@@ -74,7 +74,7 @@ pub struct Budget {
     pub time: u64,
     /// The most that can be put in.
     pub total: i128,
-    /// Who puts the first money in, or anyone could start its time.
+    /// The only one who adds money, or anyone could start its time, or take the one place that a block has for its payments.
     pub from: ContractAddress,
     pub left: i128,
     pub spent: i128,
@@ -176,14 +176,14 @@ impl Budgets {
         self.budgets.at(&id).try_get().none_if_missing()
     }
 
-    /// Adds to a budget, up to the total that its owner signed. Anyone may once `from` did, but what is left goes to its owner.
+    /// Adds to a budget, up to the total that its owner signed.
     pub fn fund(&mut self, id: u64, amount: i128) {
         let mut budget = self.running(id);
+        ensure(get_caller() == budget.from, BudgetError::NotAllowed);
         let now = get_block_timepoint();
         ensure(now < budget.ends, BudgetError::TooLate);
         ensure(amount > 0 && amount <= MOST, BudgetError::BadAmount);
         if budget.left + budget.spent == 0 {
-            ensure(get_caller() == budget.from, BudgetError::NotAllowed);
             budget.ends = self.timer(id, budget.time);
             budget.full_at = now;
         }
@@ -258,7 +258,7 @@ impl FlybyApp for Budgets {
         let config = self.config.get();
         ensure(config.port == get_caller(), BudgetError::NotAllowed);
         ensure(*app == config.home, BudgetError::Stranger);
-        // Who puts the first money in, the program's key, whom it can pay, its limit, the seconds it
+        // Who adds the money, the program's key, whom it can pay, its limit, the seconds it
         // runs, the most that can be put in, and the owner.
         let terms = data.as_slice().split_first_chunk::<32>();
         let (from, rest) = terms.or_throw(BudgetError::BadTerms);

@@ -115,7 +115,7 @@ const MOST = 1n << 50n;
 const REFUSED = {
   NotEnough: "Less is left than a purchase costs. Open the next budget once this one ends.",
   TooLate: "The budget's time is up. What's left goes back to you.",
-  NotAllowed: "The first money has to come from the browser that opened the budget.",
+  NotAllowed: "Only the browser that opened the budget can add money.",
   NotHere: "This budget is over. Open a new one.",
   TooFast: "The budget is at its limit. Wait a moment and try again.",
   NotOver: "The budget still runs. Try again in a few seconds.",

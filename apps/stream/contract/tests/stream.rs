@@ -621,12 +621,37 @@ fn only_the_one_who_opened_it_starts_its_time() {
     fails(add("anyone", 1), StreamError::NotAllowed);
     w.at(20_000);
     add("payer", 40 * RATE).assert_success();
-    // By then more brings no more time, so it may come from anyone.
+    // More brings no more time.
     w.at(21_000);
-    add("anyone", 1).assert_success();
+    add("payer", 1).assert_success();
     let stream = w.run("operator", move || streams().stream(next));
     let stream = stream.assert_return_as::<Option<Stream>>().unwrap();
     assert_eq!(*stream.ends, (w.start + 60_000) * 1_000_000);
+}
+
+#[test]
+fn nobody_else_holds_up_a_pause_or_its_end() {
+    let w = World::new();
+    w.run("operator", || {
+        port().credit(ID + 1, &XLM, &who("anyone"), 9)
+    })
+    .assert_success();
+    w.at(10);
+    w.run("anyone", || token().adjust_allowance(&who("streams"), 9))
+        .assert_success();
+    // A block has one place for a change of a stream, and theirs would take it.
+    let add = || w.run("anyone", || streams().fund(ID, 1));
+    w.at(11);
+    let added = add();
+    w.pause(true).assert_success();
+    fails(added, StreamError::NotAllowed);
+    w.at(12);
+    let added = add();
+    w.run("operator", || {
+        FlybyAppClient::new(&who("streams")).flyby_release(ID)
+    })
+    .assert_success();
+    fails(added, StreamError::NotAllowed);
 }
 
 #[test]
