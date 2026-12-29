@@ -16,6 +16,8 @@ export function since<T>(client: Client, filters: Asked["filters"], read: (event
   /** Where the look before this one ended, and where this one will. */
   let [from, until]: (bigint | undefined)[] = [];
   let [cursor, pages, found]: [string | null, number, T[]] = [null, 0, []];
+  /** The block of the last event that this look, from `from` on, has read. */
+  let last: bigint | undefined;
   async function look() {
     // Before the others, or one that comes meanwhile would be missed.
     if (from === undefined) {
@@ -29,13 +31,14 @@ export function since<T>(client: Client, filters: Asked["filters"], read: (event
     do {
       const page: Page = await client.getEvents({ filters, limit: PER_PAGE, ...(cursor ? { cursor } : { start }) }).catch((e) => {
         const oldest = oldestKept(e);
-        // It may be the place that is no good any more.
-        if (cursor && (oldest !== undefined || e?.context?.kind === "invalidCursor")) [cursor, pages, found] = [null, 0, []];
+        const isGone = oldest !== undefined && from !== undefined && oldest > from;
+        // It may be the place that is no good any more. What was read before a gap is not read again, so it stays.
+        if (cursor && (oldest !== undefined || e?.context?.kind === "invalidCursor")) [cursor, pages, found, last] = isGone ? [null, 0, found, last] : [null, 0, [], undefined];
         // The next look goes further than this one, whose end may be gone as well.
         if (oldest !== undefined) until = undefined;
-        if (oldest !== undefined && from !== undefined && oldest > from) {
-          gone?.(from, oldest);
-          from = oldest;
+        if (isGone) {
+          gone?.(last ?? from!, oldest!);
+          [from, last] = [oldest, undefined];
         }
         throw e;
       });
@@ -43,13 +46,14 @@ export function since<T>(client: Client, filters: Asked["filters"], read: (event
         const one = read(event, blockHeight);
         if (one !== undefined) found.push(one);
       }
+      last = page.events.at(-1)?.blockHeight ?? last;
       until ??= page.latestIndexedBlockHeight;
       cursor = page.nextCursor;
       pages++;
     } while (cursor && (!isFirst || (found.length < few && pages < most)));
     const all = isFirst ? found.slice(0, few).reverse() : found;
     next.upTo = until! - 1n;
-    [from, until, cursor, pages, found] = [until, undefined, null, 0, []];
+    [from, until, cursor, pages, found, last] = [until, undefined, null, 0, [], undefined];
     return all;
   }
   let looking: Promise<T[]> | undefined;
