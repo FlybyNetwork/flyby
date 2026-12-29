@@ -36,8 +36,9 @@ interface Saved {
   deposit?: string;
   /** The coin that may take its tokens. */
   app?: string;
-  /** Every coin that went up at `app` before this has come down, in the session's time. */
-  down?: { app: string; at: number };
+  /** Every coin that went up at `app` before this has come down, in the session's time, but for those in `up`, by player. The session can
+   * let go of what it has on those before they land. */
+  down?: { app: string; at: number; up?: string[] };
 }
 
 export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {
@@ -124,8 +125,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     isEmptied = true;
   }
 
-  /** Written down once a minute only. */
-  let down = saved.down?.app === app ? saved.down.at : 0;
+  /** Written down once a minute, and when another coin stays up or one of those landed. */
+  let { at: down, up = [] } = saved.down?.app === app ? saved.down : { at: 0 };
   /** Sees to the end of coins that didn't land in time, as the players may be gone. */
   async function giveUp() {
     const began = ({ at }: { at: bigint }) => Number(at / 1_000_000n);
@@ -133,15 +134,17 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const tossed = await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => TossEvent.decode(e)?.fields.flip, (seen) => began(seen.at(-1)!) < down,
       // A house that was away for long still misses none. A new one leaves the oldest to their players.
       down ? Infinity : undefined, () => report({ kind: "cut", job: "lost" }));
-    const players = new Map(tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => [toBase58(address), address]));
+    const players = new Set([...up, ...tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => toBase58(address))]);
     const { value: timer } = await FlybyTasks.v0_1.task.view({ client, address: engineAddress(status.tasks), args: { app: at.address, tag: TIMER } });
     let isSilent = !timer || Date.now() > began({ at: timer.due }) + DROPPED_MS + SPARE_MS;
-    let next = late, failed: unknown;
-    for (const player of players.values()) {
+    const still: string[] = [];
+    let failed: unknown;
+    for (const name of players) {
+      const player = engineAddress(name);
       const { flip } = (await look.view({ ...at, args: { player, stakes: [] } })).value;
       if (!flip || began(flip) >= late) continue;
       // Also after the call, as that may only begin the hour in which somebody can open their secret.
-      next = Math.min(next, began(flip));
+      still.push(name);
       // Without the timer an hour only goes on while there are such signs, less than 30 seconds apart.
       const isSign = isSilent && !!(await ends.view({ ...at, args: { player } })).value;
       if (!isSign && Date.now() < (await lostAt(flyby, at.address, flip)) + SPARE_MS) continue;
@@ -151,9 +154,9 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         if (!(e instanceof Error) || e.message !== "NotLost") failed = e;
       });
     }
-    down = next;
-    if (saved.down?.app !== app || down - saved.down.at > 60_000) {
-      saved.down = { app, at: down };
+    [down, up] = [late, still];
+    if (saved.down?.app !== app || down - saved.down.at > 60_000 || String(saved.down.up ?? []) !== String(up)) {
+      saved.down = { app, at: down, up };
       store();
     }
     if (failed) throw failed;
