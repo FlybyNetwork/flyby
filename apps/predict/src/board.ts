@@ -1,7 +1,7 @@
 // The board: the price's line up to now, and to its right one field above it and one below. A press on either is a bet.
 
 import { eased, follow, type View } from "../../tapline/src/chart.ts";
-import { type Bet, chip, type Price, seenAt } from "./bets.ts";
+import { type Bet, chip, PAYS, type Price, seenAt } from "./bets.ts";
 
 /** Seconds in view before now and after it, and between two lines up and down. */
 const WIDE = { past: 15, future: 13.5 }, SMALL = { past: 4.5, future: 13.5 }, COLUMN = 5;
@@ -127,9 +127,8 @@ export class Board {
     // A gap of a few tenths of a second only dims them a little.
     this.light += (Number(scene.isOn) - this.light) * (1 - Math.exp(-passed / 200));
     this.fields(dot, width, height, small);
-    const price = scene.isLive ? last.price : undefined;
-    const seen = (bet: Bet) => (scene.isLive || scene.now >= bet.ends ? seenAt(bet, scene.prices, scene.now) : undefined);
-    this.bands(scene.bets, x, y, price, at);
+    const seen = (bet: Bet) => (scene.isLive ? seenAt(bet, scene.prices, scene.now) : undefined);
+    this.bands(scene.bets, x, y, seen, at);
     for (const bet of scene.bets) this.level(bet, x, y, at);
     // The board runs out into the ground on its left.
     const edge = pen.createLinearGradient(0, 0, Math.min(110, width / 9), 0);
@@ -221,7 +220,7 @@ export class Board {
       this.arrow(middle + size * 0.4 - pen.measureText(up ? "Up" : "Down").width / 2 - size * 0.7, centre - size * 0.38, up, size * 0.42);
       pen.font = `400 ${small ? 13 : 15}px ${FONT}`;
       pen.fillStyle = colours.faint;
-      pen.fillText("2×", middle, centre + size * 0.7);
+      pen.fillText(`${PAYS}×`, middle, centre + size * 0.7);
       pen.globalAlpha = 1;
     }
   }
@@ -254,10 +253,10 @@ export class Board {
   }
 
   /** Beside each level the side that wins and the one that loses. Bets on both sides of one level have none, as they would cancel out. */
-  private bands(bets: readonly Bet[], x: (ms: number) => number, y: (price: number) => number, price: number | undefined, at: number) {
+  private bands(bets: readonly Bet[], x: (ms: number) => number, y: (price: number) => number, seen: (bet: Bet) => number | undefined, at: number) {
     const { pen, colours } = this;
-    for (const [start, all] of Map.groupBy(bets.filter(({ ended, dropped }) => !ended && !dropped), (bet) => bet.start)) {
-      const up = all[0]!.up;
+    for (const [start, all] of Map.groupBy(bets.filter(({ ended, dropped, waits }) => !ended && !dropped && !waits), (bet) => bet.start)) {
+      const up = all[0]!.up, price = all.map(seen).find((one) => one !== undefined);
       if (all.some((bet) => bet.up !== up)) continue;
       const height = y(start), from = x(Math.min(...all.map((bet) => bet.at))), to = Math.max(...all.map((bet) => this.until(bet, x, at)));
       for (const above of [true, false]) {
@@ -283,7 +282,7 @@ export class Board {
     pen.globalAlpha = alpha;
     pen.strokeStyle = bet.dropped ? colours.faint : colours.mark;
     pen.lineWidth = 1.5;
-    pen.setLineDash(bet.state === "sending" ? [4, 4] : []);
+    pen.setLineDash(bet.state === "sending" || bet.waits ? [4, 4] : []);
     this.line(x(bet.at), height, to, height);
     pen.setLineDash([]);
     // Where it ends.

@@ -89,7 +89,7 @@ Take somebody who quotes on an exchange and moves their offers four times a seco
 | [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked |
 | [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A square stays open until one second before its time starts |
 | Sealed bids | An auction with hidden bids | A program opens the bids |
-| Up or down | Where is Bitcoin in 10 seconds? | A bet starts at the price of the press |
+| Up or down | Where is Bitcoin in 10 seconds? | A bet starts 0.2 seconds after the press |
 | [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Up to forty calls a second from each player, and a contract checks them all |
 | Outgrow | Sixteen cells eat each other | The contract moves everyone 20 times a second |
 | Roulette | One table for everyone | A chip or an Undo counts at once |
