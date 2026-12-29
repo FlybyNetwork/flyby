@@ -41,6 +41,7 @@ export class Payments {
   readonly #db: DatabaseSync;
   #turn = 0;
 
+  /** `since` is by the computer's clock, as it stays over a restart. `due` starts anew with each and is by one that nobody sets. */
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
@@ -83,7 +84,7 @@ export class Payments {
     const put = this.#db.prepare(`
       INSERT INTO payment (token, player, recipient, total, amount, size, since, due, refusals) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)
       ON CONFLICT DO UPDATE SET total = excluded.total, amount = excluded.amount, size = excluded.size,
-        due = CASE WHEN refusals > 0 THEN MIN(due, excluded.since) ELSE due END`);
+        due = CASE WHEN refusals > 0 THEN MIN(due, ?) ELSE due END`);
     this.#db.exec("BEGIN");
     try {
       for (const out of outs) {
@@ -92,7 +93,7 @@ export class Payments {
         // account takes 1 XLM to open, so it is due now. It still counts as refused, and goes after those who were due before, or it could keep them waiting.
         if (old && BigInt(old.total) >= out.total) continue;
         const amount = BigInt(old?.amount ?? 0) + out.amount;
-        put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), Date.now());
+        put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), Date.now(), performance.now());
       }
       this.#db.exec("COMMIT");
     } catch (e) {
@@ -105,9 +106,10 @@ export class Payments {
    * Stellar refused get one turn in ten while others wait: some can never be paid.
    * Its try is counted first, so that one cut short is known to have maybe been paid. */
   next(largest: boolean) {
+    this.#setBack();
     const turn = this.#turn++;
     const first = (where: string, ...args: string[]) =>
-      this.#db.prepare(`SELECT * FROM payment WHERE due <= ? AND ${where} LIMIT 1`).get(Date.now(), ...args);
+      this.#db.prepare(`SELECT * FROM payment WHERE due <= ? AND ${where} LIMIT 1`).get(performance.now(), ...args);
     const refused = () => first("refusals > 0 ORDER BY due, rowid");
     const fresh = () => {
       if (!largest) return first("refusals = 0 ORDER BY since, rowid");
@@ -136,6 +138,7 @@ export class Payments {
 
   /** How many wait and for how long the first of them, and how many Stellar has refused, with the reasons that are the account's. */
   health() {
+    this.#setBack();
     const { fresh, first, failed, noTrustline, tooLittle, fullOrFrozen } = this.#db
       .prepare(`SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(since) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed,
         COUNT(*) FILTER (WHERE refusals > 0 AND why = ${NO_TRUSTLINE}) AS noTrustline, COUNT(*) FILTER (WHERE refusals > 0 AND why = ${TOO_LITTLE}) AS tooLittle,
@@ -193,11 +196,17 @@ export class Payments {
     const wait = hasMore ? 0 : Math.min(2000 * 2 ** Math.max(0, before ?? 0), refused ? 600_000 : 30_000);
     this.#db
       .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, why = ?, due = ? ${WHICH}`)
-      .run(Number(refused), Number(refused), !refused ? last : why !== UNSURE ? why : UNSURES.has(last) ? last : 0, Date.now() + wait, ...which(out));
+      .run(Number(refused), Number(refused), !refused ? last : why !== UNSURE ? why : UNSURES.has(last) ? last : 0, performance.now() + wait, ...which(out));
   }
 
   close() {
     this.#db.close();
+  }
+
+  /** Once a clock that ran ahead was set right, those who waited then would come after everyone new, and seem to wait for no time. */
+  #setBack() {
+    const now = Date.now();
+    this.#db.prepare("UPDATE payment SET since = ? WHERE refusals = 0 AND since > ?").run(now, now);
   }
 
   #find(out: CashOut) {

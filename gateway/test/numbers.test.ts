@@ -12,6 +12,7 @@ import { Journal } from "../src/journal.ts";
 import { Payments } from "../src/payments.ts";
 import { checkChain, checkClock, clockFault, clockOff, checkRecords, startSession } from "../src/session.ts";
 import { fromText, save, toText } from "../src/text.ts";
+import { bothClocks } from "./clocks.ts";
 
 const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
 
@@ -74,6 +75,7 @@ test("nobody can take over where another copy has paid", async (t) => {
 
 test("of two copies that send at the same moment, the one that lost sends nothing more", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
   const { tx, land, open, file, stellar } = world(t);
   const [one, two] = [open([["G1", 10n]]), open([["G1", 10n]], `${file}.copy`)];
   await one.sending(tx("G1", 11, "one"));
@@ -99,6 +101,18 @@ test("a transaction that Stellar has forgotten holds up nothing", async (t) => {
   await numbers.sending(tx("G1", 11));
   stellar.since = Date.now() / 1000 + 60;
   await numbers.sending(tx("G1", 12));
+});
+
+test("nor does one that was sent while the clock ran ahead, after a restart with the right time", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const set = bothClocks(t);
+  const { tx, open, stellar } = world(t);
+  set(86_400_000);
+  await open([["G1", 10n]]).sending(tx("G1", 11));
+  set(-86_400_000);
+  const back = open([["G1", 10n]]);
+  stellar.since = Date.now() / 1000 + 60;
+  await back.sending(tx("G1", 12));
 });
 
 test("two of our own that take the same number are both ours", async (t) => {

@@ -1,5 +1,5 @@
 import { vouches } from "./index-price.ts";
-import type { PriceSource } from "./prices.ts";
+import { type PriceSource, since } from "./prices.ts";
 
 const CHECK_MS = 60_000;
 /** After so many checks, a day, what still goes wrong is told of again. */
@@ -8,8 +8,8 @@ const AGAIN = 1440;
 export function changes() {
   let was = true, told = 0;
   return (isFine: boolean) => {
-    if (isFine === was && (isFine || Date.now() < told + AGAIN * CHECK_MS)) return false;
-    [was, told] = [isFine, Date.now()];
+    if (isFine === was && (isFine || performance.now() < told + AGAIN * CHECK_MS)) return false;
+    [was, told] = [isFine, performance.now()];
     return true;
   };
 }
@@ -23,10 +23,10 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
     /** Says when a source goes silent or doubts itself, again each day, and when it is sound again. */
     noticed(name: string, source: PriceSource, gone = "without one of its second sources, as that is silent or warns of its own price", back = "checked against a sound second source again") {
       const isNews = changes();
-      let heard = Date.now();
+      let heard = performance.now();
       timers.push(setInterval(() => {
-        if (vouches(source)) heard = Date.now();
-        const now = Date.now() - heard < AWAY_MS;
+        if (vouches(source)) heard = performance.now();
+        const now = performance.now() - heard < AWAY_MS;
         if (isNews(now)) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
       }, 1000));
       return source;
@@ -37,7 +37,7 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
       const read = async () => {
         if (!source.latest()) return;
         const at = await newest();
-        const now = at !== undefined && Date.now() - at < CHECK_MS;
+        const now = at !== undefined && since(at) < CHECK_MS;
         if (isNews(now)) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
       };
       timers.push(setInterval(() => void read().catch(onError), CHECK_MS));

@@ -37,7 +37,7 @@ export function startStock({ held, order, due, newest, low, enough = low, lostMs
   const full = new Promise<void>((done) => (filled = done));
   const again = (e: unknown, ms: number): never => {
     // From now, as an order can take longer than this to fail.
-    next = Date.now() + ms;
+    next = performance.now() + ms;
     throw e;
   };
   const round = async () => {
@@ -49,7 +49,7 @@ export function startStock({ held, order, due, newest, low, enough = low, lostMs
         const isHere = coming === undefined || (await due()) > coming;
         const has = await held();
         if (has >= enough) filled();
-        if (!isHere || has >= low || Date.now() < next) return;
+        if (!isHere || has >= low || performance.now() < next) return;
         coming = undefined;
         if (!unsure) break;
         coming = await newest().catch((e) => again(e, busyMs));
@@ -62,7 +62,7 @@ export function startStock({ held, order, due, newest, low, enough = low, lostMs
         return again(e, isQueued || !isUntaken(e) ? lostMs : busyMs);
       });
       if (coming !== undefined) return;
-      next = Date.now() + lostMs;
+      next = performance.now() + lostMs;
       filled();
     } catch (e) {
       onError(e);

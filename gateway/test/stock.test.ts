@@ -10,6 +10,7 @@ import { comesTrue, findHub, isClosing, leastLimit, orderSize, raised, refillBel
 import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
 import { land, Refused } from "../src/stellar.ts";
 import { Turns } from "../src/turns.ts";
+import { bothClocks } from "./clocks.ts";
 
 /** A stock whose orders arrive at once, unless told otherwise. */
 function stocked(t: { after: (f: () => void) => void }, given: Partial<StockOptions>) {
@@ -124,6 +125,19 @@ test("an order that takes long to fail is not made again at once", async (t) => 
   });
   await sleep(450);
   assert(gap >= 95, `${gap} ms`);
+});
+
+test("a clock that ran an hour ahead and is set right doesn't hold up the next order", async (t) => {
+  const now = Date.now;
+  let ahead = 3_600_000;
+  t.mock.method(Date, "now", () => now() + ahead);
+  let orders = 0;
+  stocked(t, { order: async () => { if (!orders++) throw new Error("no answer"); return 1n; }, due: async () => 1n, newest: async () => 0n, lostMs: 20 });
+  await sleep(5);
+  assert.equal(orders, 1);
+  ahead = 0;
+  await sleep(100);
+  assert.equal(orders, 2);
 });
 
 test("where no more may come, nobody waits for it, and it is asked about now and then", async (t) => {
@@ -284,9 +298,12 @@ test("a transaction that never lands is given up once it no longer can", async (
   const { server, tx } = stellar({ found: [] });
   const until = Number(tx.timeBounds!.maxTime) * 1000;
   t.mock.timers.enable({ apis: ["Date"], now: until - 1000 });
+  const set = bothClocks(t);
   const landing = assert.rejects(land(server, tx), /did not land/);
   await sleep(700);
-  t.mock.timers.setTime(until + 30_001);
+  // Set right meanwhile, which gives it no more time.
+  set(-3_600_000);
+  t.mock.timers.tick(31_001);
   await landing;
 });
 

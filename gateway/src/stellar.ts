@@ -156,8 +156,9 @@ export async function land(
   const hash = Buffer.from(tx.hash()).toString("hex");
   const last = Number(tx.timeBounds!.maxTime);
   let [isIn, isUnsure] = [false, false];
-  // Stellar's own clock says when it is over, and ours only if Stellar says nothing.
-  for (; Date.now() < (last + 30) * 1000; await sleep(500, undefined, { signal })) {
+  // Stellar's own clock says when it is over, and ours only if Stellar says nothing. It may be set meanwhile, so what is left is counted.
+  const end = performance.now() + (last + 30) * 1000 - Date.now();
+  for (; performance.now() < end; await sleep(500, undefined, { signal })) {
     if (isIn || isUnsure) {
       const found = await server.getTransaction(hash).catch(() => undefined);
       if (found?.status === rpc.Api.GetTransactionStatus.SUCCESS) return found;
