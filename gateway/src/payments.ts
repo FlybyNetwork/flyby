@@ -122,6 +122,12 @@ export class Payments {
     return new Map(rows.map(({ token, size }) => [String(token), BigInt(Math.floor(Number(size) * (1 - 1e-9)))]));
   }
 
+  /** Who waits for the most, and of which token. */
+  waiting(most: number) {
+    const rows = this.#db.prepare("SELECT token, player FROM payment GROUP BY token, player ORDER BY MAX(size) DESC LIMIT ?").all(most);
+    return rows as { token: string; player: Uint8Array }[];
+  }
+
   /** Whether anyone waits whom Stellar has not refused. */
   owes() {
     return !!this.#db.prepare("SELECT 1 FROM payment WHERE refusals = 0 LIMIT 1").get();

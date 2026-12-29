@@ -4,13 +4,18 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use flyby_counter::{Counter, CounterClient};
 use soroban_sdk::{
-    testutils::{storage::{Instance as _, Persistent as _}, Address as _, Events as _, Ledger as _},
+    testutils::{
+        storage::{Instance as _, Persistent as _},
+        Address as _, Events as _, Ledger as _,
+    },
     token::StellarAssetClient,
     vec,
     xdr::{ContractEventBody, ScVal},
 };
 
 mod checks;
+mod operator;
+mod together;
 
 struct World {
     env: Env,
@@ -416,7 +421,9 @@ fn a_record_that_is_away_cannot_be_handed_over_again() {
     let before = w.hub.record(&app, &key);
     let empty = Bytes::new(&w.env);
     for op in [op, other] {
-        let again = w.hub.try_delegate(&app, &key, &empty, &op, &w.id(9), &empty);
+        let again = w
+            .hub
+            .try_delegate(&app, &key, &empty, &op, &w.id(9), &empty);
         assert_eq!(again, Err(Ok(Error::AlreadyDelegated)));
     }
     assert_eq!(w.hub.record(&app, &key), before);
@@ -782,7 +789,13 @@ fn new_signers_take_over_after_a_day_with_the_same_money_and_records() {
     assert_eq!(w.accept(&m, &[1]), Ok(()));
 
     let signers = w.list(&[1]);
-    assert_eq!(w.hub.operator(&op), Operator { signers, ..operator });
+    assert_eq!(
+        w.hub.operator(&op),
+        Operator {
+            signers,
+            ..operator
+        }
+    );
     assert_eq!(w.hub.pool(&op, &w.token), pool);
     assert_eq!(w.balance(&w.hub.address), 400);
     // What the old key signed is worth nothing now. Signed again it pays, once.
@@ -1038,8 +1051,10 @@ fn a_council_drops_a_key_while_deposits_come_in() {
     assert_eq!(by(450, &[0, 1, 2, 4]), Err(Some(Error::BadSigners)));
     // The other operator's tokens stay out of reach.
     assert_eq!(by(451, &[0, 1, 2, 3]), Err(Some(Error::Underfunded)));
-    assert_eq!(by(450, &[0, 1, 2, 3]), Ok(450));
-    assert_eq!(w.balance(&w.hub.address), 200);
+    // Nor does player 7 get what came for player 8.
+    assert_eq!(by(301, &[0, 1, 2, 3]), Err(Some(Error::NotCounted)));
+    assert_eq!(by(300, &[0, 1, 2, 3]), Ok(300));
+    assert_eq!(w.balance(&w.hub.address), 350);
 }
 
 #[test]
@@ -1105,4 +1120,607 @@ fn nobody_acts_for_someone_else() {
         .try_flyby_undelegate(&key, &w.count_bytes(9))
         .is_err());
     assert!(w.counter.try_flyby_action(&app, &w.count_bytes(9)).is_err());
+}
+
+// The way out without the operator
+
+/// Players 0 to 4 have a session key. Player 9 is a session contract, which has none.
+const CONTRACT: usize = 9;
+
+impl World {
+    fn player_key(&self, n: usize) -> SigningKey {
+        SigningKey::from_bytes(&[100 + n as u8; 32])
+    }
+
+    fn player_public(&self, n: usize) -> BytesN<32> {
+        BytesN::from_array(&self.env, self.player_key(n).verifying_key().as_bytes())
+    }
+
+    fn player(&self, n: usize) -> BytesN<32> {
+        if n == CONTRACT {
+            return self.id(99);
+        }
+        session_address(&self.env, &self.player_public(n))
+    }
+
+    fn put(&self, operator: u32, n: usize, amount: i128) {
+        let player = self.player(n);
+        self.hub
+            .deposit(&self.alice, &operator, &self.token, &player, &amount);
+    }
+
+    fn due(&self, operator: u32, n: usize) -> i128 {
+        self.hub
+            .account(&operator, &self.token, &self.player(n))
+            .due()
+    }
+
+    fn results(&self, operator: u32, number: u64, results: &[(usize, i128)]) -> Results {
+        let mut players = vec![&self.env];
+        for (n, result) in results {
+            players.push_back(PlayerResult {
+                player: self.player(*n),
+                result: *result,
+            });
+        }
+        Results {
+            domain: Symbol::new(&self.env, "flyby_results_v1"),
+            network: self.env.ledger().network_id(),
+            hub: self.hub.address.clone(),
+            operator,
+            number,
+            block: 7,
+            state: BytesN::from_array(&self.env, &[9; 32]),
+            tokens: vec![
+                &self.env,
+                TokenResults {
+                    token: self.token.clone(),
+                    players,
+                },
+            ],
+        }
+    }
+
+    fn post_with(&self, m: &Results, s: &Vec<Signature>) -> Result<(), Option<Error>> {
+        self.hub
+            .try_post_results(&m.operator, &m.number, &m.block, &m.state, &m.tokens, s)
+            .map(|v| v.unwrap())
+            .map_err(|e| e.ok())
+    }
+
+    fn post(&self, op: u32, number: u64, results: &[(usize, i128)]) -> Result<(), Option<Error>> {
+        let m = self.results(op, number, results);
+        self.post_with(&m, &self.sign(&[0], m.clone().to_xdr(&self.env)))
+    }
+
+    fn cash_out_of(&self, op: u32, n: usize, to: &Address, total: i128) -> CashOut {
+        CashOut {
+            player: self.player(n),
+            ..self.cash_out(op, 0, to, total)
+        }
+    }
+
+    fn pay_player(
+        &self,
+        op: u32,
+        n: usize,
+        to: &Address,
+        total: i128,
+    ) -> Result<i128, Option<Error>> {
+        self.pay_signed(&self.cash_out_of(op, n, to, total))
+    }
+
+    fn leaving(&self, operator: u32, n: usize, to: &Address) -> Leave {
+        Leave {
+            domain: Symbol::new(&self.env, "flyby_leave_v1"),
+            network: self.env.ledger().network_id(),
+            hub: self.hub.address.clone(),
+            operator,
+            token: self.token.clone(),
+            player: self.player(n),
+            to: to.clone(),
+        }
+    }
+
+    fn leave_with(&self, n: usize, signed: &Leave, m: &Leave) -> Result<i128, Option<Error>> {
+        let bytes: std::vec::Vec<u8> = signed.clone().to_xdr(&self.env).iter().collect();
+        let signature = self.player_key(n).sign(&bytes).to_bytes();
+        self.hub
+            .try_leave(
+                &m.operator,
+                &m.token,
+                &self.player_public(n),
+                &m.to,
+                &BytesN::from_array(&self.env, &signature),
+            )
+            .map(|v| v.unwrap())
+            .map_err(|e| e.ok())
+    }
+
+    fn leave(&self, operator: u32, n: usize, to: &Address) -> Result<i128, Option<Error>> {
+        let m = self.leaving(operator, n, to);
+        self.leave_with(n, &m, &m)
+    }
+
+    fn close(&self, operator: u32) {
+        self.hub.request_closing(&operator);
+        self.wait(DAY);
+        self.hub.close(&operator);
+    }
+
+    /// Each has zero or more, and all of them together have what the hub still holds.
+    fn check_books(&self, operator: u32) {
+        let pool = self.hub.pool(&operator, &self.token);
+        let dues = [0, 1, 2, 3, 4, CONTRACT].map(|n| self.due(operator, n));
+        assert!(dues.iter().all(|due| *due >= 0), "{dues:?}");
+        let won: i128 = self.env.as_contract(&self.hub.address, || {
+            let key = Key::Won(operator, self.token.clone());
+            self.env.storage().persistent().get(&key).unwrap_or(0)
+        });
+        assert!(won <= 0);
+        let all = dues.iter().sum::<i128>() - won;
+        assert_eq!(all, pool.deposited - pool.paid);
+    }
+}
+
+#[test]
+fn nobody_is_paid_more_than_they_hold() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let to = Address::generate(&w.env);
+    let not_counted = Err(Some(Error::NotCounted));
+    w.put(op, 0, 100);
+    w.put(op, 1, 100);
+    assert_eq!(w.pay_player(op, 0, &to, 101), not_counted);
+    // The same however many places it goes to.
+    assert_eq!(w.pay_player(op, 0, &to, 60), Ok(60));
+    assert_eq!(w.pay_player(op, 0, &w.alice, 41), not_counted);
+    // What they won counts once it is posted, and so does what they lost.
+    assert_eq!(w.pay_player(op, 1, &to, 130), not_counted);
+    assert_eq!(w.post(op, 1, &[(0, -30), (1, 30)]), Ok(()));
+    assert_eq!(w.pay_player(op, 0, &to, 71), not_counted);
+    assert_eq!(w.pay_player(op, 1, &to, 130), Ok(130));
+    assert_eq!(w.pay_player(op, 0, &to, 70), Ok(10));
+    assert_eq!(w.balance(&w.hub.address), 0);
+}
+
+#[test]
+fn a_cash_out_and_the_way_out_never_pay_the_same_twice() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let (cash, home) = (Address::generate(&w.env), Address::generate(&w.env));
+    w.put(op, 0, 100);
+    w.put(op, 1, 100);
+    assert_eq!(w.pay_player(op, 0, &cash, 30), Ok(30));
+    w.close(op);
+    // Signed by the operator before it went silent, and sent only now.
+    assert_eq!(w.pay_player(op, 0, &cash, 50), Ok(20));
+    assert_eq!(w.leave(op, 0, &home), Ok(50));
+    assert_eq!(w.leave(op, 0, &home), Err(Some(Error::NothingDue)));
+    assert_eq!(w.leave(op, 0, &cash), Err(Some(Error::NothingDue)));
+    assert_eq!(
+        w.pay_player(op, 0, &cash, 100),
+        Err(Some(Error::NotCounted))
+    );
+    assert_eq!((w.balance(&cash), w.balance(&home)), (50, 50));
+    assert_eq!(w.leave(op, 1, &home), Ok(100));
+    assert_eq!(w.balance(&w.hub.address), 0);
+}
+
+#[test]
+fn old_results_are_refused_after_newer_ones_and_after_a_payment() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let to = Address::generate(&w.env);
+    w.put(op, 0, 100);
+    w.put(op, 1, 100);
+    let old = w.results(op, 1, &[(1, -50), (0, 50)]);
+    let signed = w.sign(&[0], old.clone().to_xdr(&w.env));
+    assert_eq!(w.post_with(&old, &signed), Ok(()));
+    assert_eq!(w.post_with(&old, &signed), Err(Some(Error::WrongNumber)));
+    assert_eq!(w.post(op, 2, &[(0, -50), (1, 50)]), Ok(()));
+    assert_eq!(w.post_with(&old, &signed), Err(Some(Error::WrongNumber)));
+    // Nor can one use up the numbers that later ones need.
+    assert_eq!(w.post(op, 4, &[]), Err(Some(Error::WrongNumber)));
+    assert_eq!(w.post(op, u64::MAX, &[]), Err(Some(Error::WrongNumber)));
+    assert_eq!((w.due(op, 0), w.due(op, 1)), (50, 150));
+    // Nor name another block or state under the same signature.
+    let next = w.results(op, 3, &[]);
+    let signed = w.sign(&[0], next.clone().to_xdr(&w.env));
+    let (block, state) = (next.block + 1, w.id(8));
+    let other_block = Results {
+        block,
+        ..next.clone()
+    };
+    let other_state = Results { state, ..next };
+    assert!(w.post_with(&other_block, &signed).is_err());
+    assert!(w.post_with(&other_state, &signed).is_err());
+    // Nobody can be said to have lost what was paid to them already.
+    assert_eq!(w.pay_player(op, 1, &to, 150), Ok(150));
+    let overdrawn = Err(Some(Error::Overdrawn));
+    assert_eq!(w.post(op, 3, &[(1, 49), (0, -49)]), overdrawn);
+    assert_eq!((w.due(op, 0), w.due(op, 1)), (50, 0));
+    w.check_books(op);
+}
+
+#[test]
+fn all_that_is_won_was_lost_by_somebody() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.put(op, 0, 100);
+    w.put(op, 1, 100);
+    let unbalanced = Err(Some(Error::Unbalanced));
+    assert_eq!(w.post(op, 1, &[(0, 1)]), unbalanced);
+    assert_eq!(w.post(op, 1, &[(0, 51), (1, -50)]), unbalanced);
+    assert_eq!(
+        w.post(op, 1, &[(1, -101), (0, 101)]),
+        Err(Some(Error::Overdrawn))
+    );
+    // Of many players the losers may come first and the winners with the next results.
+    assert_eq!(w.post(op, 1, &[(1, -50)]), Ok(()));
+    assert_eq!(w.post(op, 2, &[(0, 50)]), Ok(()));
+    // Said twice in one, the last counts.
+    assert_eq!(w.post(op, 3, &[(0, 10), (1, -40), (0, 40)]), Ok(()));
+    assert_eq!((w.due(op, 0), w.due(op, 1)), (140, 60));
+    w.check_books(op);
+}
+
+#[test]
+fn an_operator_that_answers_cannot_be_closed() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let early = Err(Ok(Error::TooEarly));
+    w.put(op, 0, 100);
+    assert_eq!(w.hub.try_close(&op), early);
+    for number in 1..4 {
+        let from = w.hub.request_closing(&op);
+        assert_eq!(from, w.env.ledger().sequence() + DAY);
+        w.wait(DAY - 1);
+        // Asking again brings nothing forward and puts nothing off.
+        assert_eq!(w.hub.request_closing(&op), from);
+        assert_eq!(w.hub.try_close(&op), early);
+        // Results of nobody are enough, also at the last moment.
+        w.wait(1);
+        let m = Results {
+            tokens: vec![&w.env],
+            ..w.results(op, number, &[])
+        };
+        let signed = w.sign(&[0], m.clone().to_xdr(&w.env));
+        assert_eq!(w.post_with(&m, &signed), Ok(()));
+        assert_eq!(w.hub.try_close(&op), early);
+        assert_eq!(w.leave(op, 0, &w.alice), Err(Some(Error::NotClosed)));
+    }
+    assert!(w.hub.try_request_closing(&77).is_err());
+}
+
+#[test]
+fn a_closed_operator_takes_in_nothing_and_changes_no_results() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.delegate(op);
+    w.put(op, 0, 100);
+    w.close(op);
+    let closed = Error::Closed;
+    assert_eq!(w.deposit(op, 7, 1), Err(Some(closed)));
+    assert_eq!(w.post(op, 9, &[]), Err(Some(closed)));
+    assert_eq!(w.hub.try_request_closing(&op), Err(Ok(closed)));
+    assert_eq!(w.hub.try_close(&op), Err(Ok(closed)));
+    // A record can still come home by the operator, or without it.
+    assert_eq!(w.send_one(op, w.commit(d, 1, 5, true)), Ok(()));
+    assert!(w
+        .hub
+        .try_delegate(
+            &w.alice,
+            &w.id(1).into(),
+            &w.count_bytes(1),
+            &op,
+            &w.id(9),
+            &w.count_bytes(1)
+        )
+        .is_err());
+    assert_eq!(w.leave(op, 0, &w.alice), Ok(100));
+}
+
+#[test]
+fn a_record_comes_home_from_a_closed_operator() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let d = w.delegate(op);
+    assert_eq!(w.send_one(op, w.commit(d, 1, 5, false)), Ok(()));
+    w.close(op);
+    let from = w.counter.request_undelegation(&w.alice);
+    assert!(w.counter.try_rollback(&w.alice).is_err());
+    w.wait(from - w.env.ledger().sequence());
+    w.counter.rollback(&w.alice);
+    assert_eq!(w.counter.count(&w.alice), 5);
+}
+
+#[test]
+fn what_a_contract_holds_waits_for_the_operators_signature() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let seller = Address::generate(&w.env);
+    w.put(op, 0, 100);
+    w.put(op, 1, 100);
+    // A stake of 40 in a session contract, of which it sent 25 to a seller on Stellar.
+    assert_eq!(w.post(op, 1, &[(0, -40), (CONTRACT, 40)]), Ok(()));
+    w.close(op);
+    assert_eq!(w.leave(op, 0, &w.alice), Ok(60));
+    assert_eq!(w.leave(op, 1, &w.alice), Ok(100));
+    // No key opens a contract's address, so nobody takes it, and nobody else's is short.
+    assert_eq!((w.due(op, CONTRACT), w.balance(&w.hub.address)), (40, 40));
+    assert_eq!(w.pay_player(op, CONTRACT, &seller, 25), Ok(25));
+    assert_eq!(w.balance(&w.hub.address), 15);
+}
+
+#[test]
+fn a_new_player_leaves_without_the_operator_ever_counting_them() {
+    let w = world();
+    let op = w.operator(1, 1);
+    w.put(op, 0, 100);
+    w.close(op);
+    let to = Address::generate(&w.env);
+    assert_eq!(w.leave(op, 0, &to), Ok(100));
+    assert_eq!(w.balance(&to), 100);
+}
+
+#[test]
+fn pay_that_a_stellar_address_earned_goes_to_it_and_nowhere_else() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let (payer, worker) = (w.player(0), Address::generate(&w.env));
+    w.put(op, 0, 100);
+    let mut m = w.results(op, 1, &[(0, -30), (1, 0)]);
+    let mut tokens = m.tokens.get(0).unwrap();
+    let player = stand_in(&w.env, &worker);
+    assert_ne!(player, payer);
+    tokens.players.set(1, PlayerResult { player, result: 30 });
+    m.tokens.set(0, tokens);
+    let signed = w.sign(&[0], m.clone().to_xdr(&w.env));
+    assert_eq!(w.post_with(&m, &signed), Ok(()));
+    let leave_to = |to: &Address| w.hub.try_leave_to(&op, &w.token, to);
+    assert_eq!(leave_to(&worker), Err(Ok(Error::NotClosed)));
+    w.close(op);
+    let nothing = Err(Ok(Error::NothingDue));
+    assert_eq!(leave_to(&w.alice), nothing);
+    assert_eq!(leave_to(&worker), Ok(Ok(30)));
+    assert_eq!(leave_to(&worker), nothing);
+    assert_eq!((w.balance(&worker), w.balance(&w.hub.address)), (30, 70));
+}
+
+#[test]
+fn a_player_signs_what_the_sdk_writes() {
+    // The same as in the test of `leaveMessage`.
+    let env = Env::default();
+    let address = |text| Address::from_str(&env, text);
+    let passphrase = Bytes::from_slice(&env, b"Test SDF Network ; September 2015");
+    let message = Leave {
+        domain: Symbol::new(&env, "flyby_leave_v1"),
+        network: env.crypto().sha256(&passphrase).to_bytes(),
+        hub: address("CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526"),
+        operator: 5,
+        token: address("CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ"),
+        player: BytesN::from_array(&env, &[3; 32]),
+        to: address("GADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOZPI"),
+    };
+    let made = env.crypto().sha256(&message.to_xdr(&env)).to_array();
+    let made: std::string::String = made.iter().map(|b| std::format!("{b:02x}")).collect();
+    assert_eq!(
+        made,
+        "869050e72a54f2c6ad077fbe64160c7a99b456a9292250e30421c1b0c00fc1a7"
+    );
+}
+
+#[test]
+fn a_session_names_a_stellar_address_the_same_way() {
+    // The same two as in the test of `StellarAddress::stand_in`: all bytes of both are 7.
+    let env = Env::default();
+    for (address, name) in [
+        (
+            "GADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOZPI",
+            "fc927bb4a3e5419fc49658671bc16aef7b3f777a081882cc88bf3e90fd253f8f",
+        ),
+        (
+            "CADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQP5KR",
+            "959ff8749a37737d967b850744346a5cedef2528e57ce91b1d50d5af7267fedf",
+        ),
+    ] {
+        let made = stand_in(&env, &Address::from_str(&env, address)).to_array();
+        let made: std::string::String = made.iter().map(|b| std::format!("{b:02x}")).collect();
+        assert_eq!(made, name);
+    }
+}
+
+#[test]
+fn only_the_players_key_says_where_their_money_goes() {
+    let w = world();
+    let (op, other) = (w.operator(1, 1), w.operator(1, 1));
+    w.put(op, 0, 100);
+    w.put(op, 1, 100);
+    w.put(other, 0, 100);
+    w.close(op);
+    let m = w.leaving(op, 0, &w.alice);
+    let changes: [fn(&World, &mut Leave); 7] = [
+        |w, m| m.domain = Symbol::new(&w.env, "flyby_cash_out_v1"),
+        |w, m| m.network = w.id(0xee),
+        |w, m| m.hub = w.counter.address.clone(),
+        |_, m| m.operator += 1,
+        |w, m| m.token = w.counter.address.clone(),
+        |w, m| m.player = w.player(1),
+        |w, m| m.to = w.counter.address.clone(),
+    ];
+    for change in changes {
+        let mut signed = m.clone();
+        change(&w, &mut signed);
+        assert_eq!(w.leave_with(0, &signed, &m), Err(None));
+    }
+    // Another player's key gets that player's money only, and another operator is open.
+    assert_eq!(w.leave(op, 3, &w.alice), Err(Some(Error::NothingDue)));
+    assert_eq!(w.leave(other, 0, &w.alice), Err(Some(Error::NotClosed)));
+    assert_eq!(w.leave_with(0, &m, &m), Ok(100));
+    assert_eq!(w.due(op, 1), 100);
+}
+
+#[test]
+fn results_need_the_operator_and_enough_of_its_council() {
+    let w = world();
+    let op = w.operator(4, 4);
+    w.put(op, 0, 100);
+    let m = w.results(op, 1, &[(0, -10)]);
+    let sign = |by: &[usize]| w.sign(by, m.clone().to_xdr(&w.env));
+    let few = Err(Some(Error::NotEnoughSignatures));
+    assert_eq!(w.post_with(&m, &sign(&[0, 1, 2])), few);
+    assert!(w.post_with(&m, &sign(&[1, 1, 2, 3])).is_err());
+    let changes: [fn(&World, &mut Results); 6] = [
+        |w, m| m.domain = Symbol::new(&w.env, "flyby_bundle_v1"),
+        |w, m| m.network = w.id(0xee),
+        |w, m| m.hub = w.counter.address.clone(),
+        |_, m| m.operator += 1,
+        |_, m| m.number += 1,
+        |w, m| m.tokens = w.results(1, 1, &[(0, -11)]).tokens,
+    ];
+    for change in changes {
+        let mut signed = m.clone();
+        change(&w, &mut signed);
+        let signatures = w.sign(&[0, 1, 2, 3], signed.to_xdr(&w.env));
+        assert_eq!(w.post_with(&m, &signatures), Err(None));
+    }
+    assert_eq!(w.post_with(&m, &sign(&[0, 1, 2, 3])), Ok(()));
+}
+
+/// Made with `playerOf` of the SDK, for the seed of 32 sevens.
+#[test]
+fn a_session_address_is_what_the_engine_makes_of_a_key() {
+    let w = world();
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let public = BytesN::from_array(&w.env, key.verifying_key().as_bytes());
+    let address = [
+        0x9b, 0x94, 0x6e, 0x2a, 0x8f, 0x8a, 0x28, 0x14, 0xf8, 0x81, 0xfd, 0x95, 0xf0, 0xc7, 0x3b,
+        0x36, 0xd8, 0xab, 0x81, 0x7f, 0x99, 0x64, 0xf2, 0x4a, 0xee, 0x25, 0xca, 0x80, 0x7f, 0xfb,
+        0xd0, 0x76,
+    ];
+    assert_eq!(session_address(&w.env, &public).to_array(), address);
+}
+
+/// The same numbers each time for one seed.
+fn dice(seed: u64) -> impl FnMut(u64) -> usize {
+    let mut state = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    move |sides| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % sides) as usize
+    }
+}
+
+const ALL: [usize; 6] = [0, 1, 2, 3, 4, CONTRACT];
+
+/// A session beside the hub: deposits arrive there later, players and a contract win from each
+/// other and cash out, and the operator posts results, pays, and at some point falls silent.
+#[test]
+fn an_honest_operator_is_never_stuck_and_everyone_leaves_with_what_it_last_said() {
+    for seed in 0..40 {
+        let w = world();
+        let (op, other) = (w.operator(1, 1), w.operator(1, 1));
+        w.put(other, 0, 500);
+        let mut dice = dice(seed);
+        let payees = ALL.map(|_| Address::generate(&w.env));
+        let homes = ALL.map(|_| Address::generate(&w.env));
+        // By place in ALL: deposited on Stellar, not yet on the session, there, sent out, won.
+        let (mut put, mut coming, mut has) = ([0i128; 6], [0i128; 6], [0i128; 6]);
+        let (mut out, mut won, mut said) = ([0i128; 6], [0i128; 6], [0i128; 6]);
+        let mut posts = 0;
+        for _ in 1..80 {
+            let (a, b) = (dice(6), dice(6));
+            let some = dice(has[a] as u64 + 1) as i128;
+            match dice(6) {
+                0 if a < 5 => {
+                    let amount = 1 + dice(60) as i128;
+                    if put.iter().sum::<i128>() + amount <= 1000 {
+                        w.put(op, a, amount);
+                        put[a] += amount;
+                        coming[a] += amount;
+                    }
+                }
+                1 => has[a] += core::mem::take(&mut coming[a]),
+                2 | 3 => {
+                    has[a] -= some;
+                    has[b] += some;
+                    won[a] -= some;
+                    won[b] += some;
+                }
+                4 => {
+                    has[a] -= some;
+                    out[a] += some;
+                    // It may be won and not posted. Then it waits.
+                    let _ = w.pay_player(op, ALL[a], &payees[a], out[a]);
+                }
+                _ => {
+                    said = won;
+                    let all: std::vec::Vec<_> = ALL.into_iter().zip(won).collect();
+                    posts += 1;
+                    assert_eq!(w.post(op, posts, &all), Ok(()), "seed {seed}");
+                    for i in 0..6 {
+                        let _ = w.pay_player(op, ALL[i], &payees[i], out[i]);
+                        assert_eq!(w.balance(&payees[i]), out[i], "seed {seed}");
+                    }
+                }
+            }
+            w.check_books(op);
+        }
+        w.close(op);
+        for turn in 0..5 {
+            let i = (turn + seed as usize) % 5;
+            let _ = w.leave(op, i, &homes[i]);
+            let got = w.balance(&payees[i]) + w.balance(&homes[i]);
+            assert_eq!(got, put[i] + said[i], "seed {seed}");
+        }
+        // What stays is what the contract has.
+        let stays = w.due(op, CONTRACT);
+        assert_eq!(stays, said[5] - w.balance(&payees[5]));
+        assert_eq!(w.balance(&w.hub.address), 500 + stays, "seed {seed}");
+    }
+}
+
+#[test]
+fn whatever_an_operator_signs_everyone_can_leave_with_what_the_hub_counts() {
+    let mut taken = [0; 3];
+    for seed in 0..40 {
+        let w = world();
+        let (op, other) = (w.operator(1, 1), w.operator(1, 1));
+        w.put(other, 0, 500);
+        let mut dice = dice(seed);
+        let to = Address::generate(&w.env);
+        for step in 0..60 {
+            let (a, b) = (ALL[dice(6)], ALL[dice(6)]);
+            let mut any = |most: u64| dice(2 * most + 1) as i128 - most as i128;
+            let (x, y) = (any(90), any(90));
+            match step % 3 {
+                0 if x > 0 && w.hub.pool(&op, &w.token).deposited + x <= 1000 => w.put(op, a, x),
+                1 => {
+                    let results = [(a, x), (b, -x), (CONTRACT, y)];
+                    taken[0] += w.post(op, w.hub.standing(&op).number + 1, &results).is_ok() as i32;
+                }
+                2 => taken[1] += w.pay_player(op, a, &to, x.abs() + y.abs()).is_ok() as i32,
+                _ => {}
+            }
+            w.check_books(op);
+        }
+        w.close(op);
+        for n in 0..5 {
+            let due = w.due(op, n);
+            let home = Address::generate(&w.env);
+            let expected = if due > 0 {
+                Ok(due)
+            } else {
+                Err(Some(Error::NothingDue))
+            };
+            assert_eq!(w.leave(op, n, &home), expected, "seed {seed}");
+            taken[2] += (due > 0) as i32;
+        }
+        assert_eq!(w.due(other, 0), 500);
+        assert!(w.balance(&w.hub.address) >= 500);
+    }
+    // Or it would show nothing.
+    assert!(taken.iter().all(|n| *n > 40), "{taken:?}");
 }

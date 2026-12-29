@@ -16,8 +16,10 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type Client, fromEngine, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
 import type { Payments } from "./payments.ts";
+import { Posting } from "./posting.ts";
+import { type OpenBooks, stateAfter } from "./results.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
-import { AGAINST_RULES, type Bundle, type CashOut, type HubCalls, isThere, type Queued, Refused, refusedWith } from "./stellar.ts";
+import { AGAINST_RULES, type Bundle, type CashOut, type HubCalls, isThere, NOT_COUNTED, type Queued, Refused, refusedWith } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { Turns } from "./turns.ts";
 import { answered } from "./within.ts";
@@ -28,6 +30,8 @@ const RECEIVE_TRIES = 3;
 /** How long an app may take to let go of a record. It gets twice as long with each try up to this, as one in use can be slow, and
  * most that take long never answer. */
 const RELEASE_MOST_MS = 20_000;
+/** Those who wait for a cash-out whose results go along with another's. */
+const MOST_ALONG = 50;
 /** How long a record handed over again waits for its app to let go of it from before. */
 const LET_GO_MS = 10_000;
 /** Most engine transactions of one app that go into one on Stellar. */
@@ -116,6 +120,8 @@ export interface BridgeOptions {
   tokens: Token[];
   progress: Progress;
   payments: Payments;
+  /** What players won and lost, which goes to a hub that takes results. */
+  books?: OpenBooks;
   save: (progress: Progress) => void;
   report: (event: BridgeEvent) => void;
 }
@@ -197,6 +203,7 @@ export function startBridge(options: BridgeOptions) {
     bridge.loop("cash-outs", 100, () => bridge.sendCashOuts()),
     bridge.loop("asking who was paid", 10_000, () => bridge.clearPaid()),
     bridge.loop("releases", 100, () => bridge.askReleases()),
+    bridge.loop("counting results", 1000, () => bridge.countResults()),
     bridge.loop("saving", 1000, async () => bridge.saveChanges()),
   ];
   const stop = async () => {
@@ -210,6 +217,7 @@ export function startBridge(options: BridgeOptions) {
 class Bridge {
   readonly stop = new AbortController();
   private readonly o: BridgeOptions;
+  private readonly posting?: Posting;
   private read: Pick<Progress, "ledger" | "cursor" | "block" | "delegated">;
   private readonly queues = new Map<string, Queue>();
   private readonly releases = new Map<bigint, Release>();
@@ -232,6 +240,9 @@ class Bridge {
 
   constructor(options: BridgeOptions) {
     this.o = options;
+    if (options.books && options.calls.results) {
+      this.posting = new Posting(options.books, options.calls.results, () => this.read.block - 1n, (block) => stateAfter(options.client, block));
+    }
     const { bundles, offers, releases, takenBack, ...read } = options.progress;
     this.read = read;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
@@ -604,7 +615,7 @@ class Bridge {
     const ago = (at: number) => Math.round((performance.now() - at) / 1000);
     const holds = [...this.queues.values()].flatMap((q) => [...q.held.values()]);
     const againstRules = holds.filter((h) => h.against).length;
-    return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused: holds.length, againstRules, heard: ago(this.heardAt), ...(this.isReset && { reset: true }) };
+    return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused: holds.length, againstRules, heard: ago(this.heardAt), ...(this.isReset && { reset: true }), ...(this.posting && { results: this.posting.health() }) };
   }
 
   async sendCommits() {
@@ -816,9 +827,14 @@ class Bridge {
    * cannot hold up the rest. A refused one goes to the back. */
   async sendCashOuts() {
     const { payments } = this.o;
-    while (!this.stop.signal.aborted && !this.o.held?.()) {
-      const out = payments.next(this.largest);
-      if (!out) return;
+    while (!this.stop.signal.aborted) {
+      // In between, as it is sent from the same account.
+      const hasPosted = await this.postResults();
+      const out = this.o.held?.() || this.stop.signal.aborted ? undefined : payments.next(this.largest);
+      if (!out) {
+        if (hasPosted) continue;
+        return;
+      }
       this.largest = !this.largest;
       try {
         await this.pay(out);
@@ -830,6 +846,18 @@ class Bridge {
       }
       payments.paid(out);
     }
+  }
+
+  private async postResults() {
+    try {
+      return await this.posting?.step(this.stop.signal);
+    } catch (e) {
+      if (!this.stop.signal.aborted) this.o.report({ kind: "retrying", what: "results", why: message(e) });
+    }
+  }
+
+  async countResults() {
+    await this.posting?.count();
   }
 
   /** Asks the hub about all who wait, and takes off what it has paid, whoever sent that: anyone may send a payout that was signed, and
@@ -862,7 +890,15 @@ class Bridge {
     const { calls, report } = this.o;
     const { token, player, to, total } = out;
     try {
-      const hash = await calls.cashOut(out, this.stop.signal);
+      const { signal } = this.stop;
+      const hash = await calls.cashOut(out, signal).catch(async (e) => {
+        if (refusedWith(e) !== NOT_COUNTED || !this.posting) throw e;
+        // A refusal of the results says nothing about this cash-out.
+        await this.posting.include(out, this.o.payments.waiting(MOST_ALONG), signal).catch((why) => {
+          throw new Error(`What this player won is not on the hub yet: ${message(why)}`, { cause: why });
+        });
+        return calls.cashOut(out, signal);
+      });
       report({ kind: "paid", out, hash });
     } catch (e) {
       // It may be paid already, by an earlier try that we did not see land.

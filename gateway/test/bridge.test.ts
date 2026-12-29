@@ -8,14 +8,15 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, ThruputError } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
-import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
+import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, restAfter, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
+import { Books } from "../src/results.ts";
 import {
   type Bundle,
   type CashOut,
@@ -25,6 +26,8 @@ import {
   Refused,
   TOO_LITTLE,
 } from "../src/stellar.ts";
+import type { EngineEvent } from "../src/tail.ts";
+import { asOpen, PretendResults } from "./pretend-results.ts";
 
 /** Holds to the hub's rules: each commit follows the last, all of a bundle or nothing,
  * an app's actions run in order and once, only while it has a record here, and totals
@@ -175,6 +178,7 @@ const XLM = { stellar: "xlm", engine: new Uint8Array(32).fill(3) as ContractAddr
 /** What the engine tells: one transaction with a commit of each record. */
 class PretendEngine {
   getChainTip = async () => ({});
+  getBlockByHeight = async () => ({ storageHash: new Uint8Array(32) });
   tip = 1n;
   /** No block has followed the last one yet. */
   newest = false;
@@ -257,6 +261,7 @@ function open(
   held = () => false,
   isFull = () => false,
   tokens: (typeof XLM)[] = [],
+  books?: Books,
 ) {
   const payments = new Payments(file);
   const events: BridgeEvent[] = [];
@@ -282,6 +287,7 @@ function open(
     tokens,
     progress,
     payments,
+    books: books && asOpen(books, () => books.height),
     save: (p: Progress) => {
       if (saved.fails) throw new Error("disk full");
       saved.current = structuredClone(p);
@@ -854,6 +860,58 @@ test("a cash-out that is cleared while its payout is on its way is paid once, an
   assert.deepEqual([sent, hub.paid.get("a")], [[50n, 80n], 80n]);
   assert(!b.events.some((e) => e.kind === "stuck"));
   await b.stop();
+});
+
+/** One player lost this to the one who asks for the cash-outs here. */
+function won(amount: bigint) {
+  const books = new Books(join(dir, `results ${files++}.db`), [XLM]);
+  const { MintEvent, TransferEvent } = thruput_erc20_if.v0_1.events as any;
+  MintEvent.decode = () => null;
+  TransferEvent.decode = (e: any) => e;
+  const [from, to] = [new Uint8Array(32).fill(1), new Uint8Array(32)];
+  books.add([{ event: { address: XLM.engine, topics: { from, to }, fields: { amount } } } as unknown as EngineEvent], 1n);
+  return books;
+}
+
+test("what a player won is on the hub before it is paid, and results that fail hold up nobody else", async () => {
+  const hub = new PretendHub();
+  const results = (hub.calls.results = new PretendResults());
+  const winner = toBase58(new Uint8Array(32) as ContractAddress);
+  const { cashOut: send } = hub.calls;
+  // The hub knows that "a" deposited theirs.
+  hub.calls.cashOut = async (out, signal) => {
+    if (out.to !== "a" && !results.said.has(`xlm ${winner}`)) throw new Refused("Error(Contract, #33)");
+    return send(out, signal);
+  };
+  let fails = true;
+  const { post } = results;
+  results.post = async (all) => {
+    if (fails) throw new Refused("Unbalanced");
+    return post(all);
+  };
+  const books = won(coins(60));
+  const b = open(hub, {}, undefined, {}, owing([cashOut("b", coins(50)), cashOut("a", coins(5))]), () => false, () => false, [], books);
+  await until("the first", () => hub.paid.get("a") === coins(5));
+  assert.equal(hub.paid.get("b"), undefined);
+  // It is not refused, only late.
+  assert.equal(b.payments.health().failed, 0);
+  fails = false;
+  await until("the second", () => hub.paid.get("b") === coins(50));
+  assert.equal(results.said.get(`xlm ${winner}`), coins(60));
+  assert.equal(b.health().results?.closed, undefined);
+  await b.stop();
+  books.close();
+});
+
+test("results go to the hub although cash-outs are held", async () => {
+  const hub = new PretendHub();
+  const results = (hub.calls.results = new PretendResults());
+  const books = won(coins(60));
+  const b = open(hub, {}, undefined, {}, owing([cashOut("a", coins(5))]), () => true, () => false, [], books);
+  await until("the results", () => results.said.size === 2);
+  assert.equal(hub.paid.size, 0);
+  await b.stop();
+  books.close();
 });
 
 test("what the hub has paid in part leaves the rest owed", async () => {
