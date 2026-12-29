@@ -141,3 +141,23 @@ test("a place in the history that the session let go is named, and the look goes
   assert.deepEqual(missed, [[100n, 500n]]);
   assert.deepEqual(await look(), [500]);
 });
+
+test("a look that goes on from the oldest block there is ends at the newest, so nothing is said to be gone or given twice", async () => {
+  let [oldest, latest] = [0n, 300n];
+  const getEvents = async ({ limit, start }: { limit: number; start?: { anchor: { blockHeight?: bigint } } }) => {
+    if (limit === 1) return { events: [], nextCursor: null, latestIndexedBlockHeight: latest };
+    const from = start?.anchor.blockHeight ?? 0n;
+    if (from < oldest) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: oldest } } } as never);
+    return { events: [100n, 600n, 800n].filter((block) => block >= from).map((block) => ({ event: Number(block) })), nextCursor: null, latestIndexedBlockHeight: latest };
+  };
+  const missed: bigint[][] = [];
+  const look = since({ getEvents: async (asked: never) => {
+    const answer = getEvents(asked);
+    // The session went on for long after it said how far it is.
+    [oldest, latest] = [500n, 900n];
+    return answer;
+  } } as never, [], (event) => event as unknown as number, { after: 100n, gone: (...range) => void missed.push(range) });
+  await assert.rejects(look(), (e) => oldestKept(e) === 500n);
+  assert.deepEqual([await look(), look.upTo], [[600, 800], 899n]);
+  assert.deepEqual([await look(), missed], [[], [[100n, 500n]]]);
+});
