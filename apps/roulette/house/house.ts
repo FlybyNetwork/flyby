@@ -64,8 +64,9 @@ interface Saved {
   next?: number;
   /** And what players left on those before this one is cleared, except on the next two. */
   clear?: number;
-  /** Rounds from before each long stop, and of a table that this one replaced: `to` is the one after the last. */
-  old?: { app: string; from: number; to: number }[];
+  /** Rounds from before each long stop, and of tables that this one replaced: `to` is the one after the last. While such a table still
+   * takes bets, `isOpen`, that goes on. */
+  old?: { app: string; from: number; to: number; isOpen?: true }[];
   /** Rounds that aren't cleared yet. */
   aside?: Left[];
   /** What may still have to be collected, also at a table that this one replaced. */
@@ -87,12 +88,20 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ bank: seed(), players: [seed(), seed(), seed()], bets: [] }));
   const store = () => save(file, saved);
+  const since = roundAt(Date.now()).round - LOOK_BACK;
   if (saved.app && saved.app !== app) {
     // What is left at a table that this one replaced is seen to as well.
-    if (saved.clear !== undefined) (saved.old ??= []).push({ app: saved.app, from: saved.clear, to: roundAt(Date.now()).round + 1 });
-    saved.app = saved.clear = saved.next = undefined;
-    store();
+    const from = saved.clear ?? since;
+    (saved.old ??= []).push({ app: saved.app, from, to: from, isOpen: true });
+    // It can also be one from before that is back.
+    const back = saved.old.find((range) => range.app === app && range.isOpen);
+    saved.old = saved.old.filter((range) => range !== back);
+    saved.clear = back?.from;
+    saved.app = saved.next = undefined;
   }
+  // Before the first bet, as rounds from before that are never looked at.
+  saved.clear ??= since;
+  store();
   const { client } = flyby;
   const [owner, ...players] = [saved.bank, ...saved.players].map((key) => flyby.wallet(Buffer.from(key, "hex"))) as [Wallet, ...Wallet[]];
   const at = { client, address: engineAddress(app) };
@@ -206,7 +215,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   /** Pays and deletes what players left on rounds that are over, as the table pays for its storage until then. */
   async function tidy() {
     const newest = Math.floor((Date.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), recent = newest - LOOK_BACK;
-    const from = saved.clear ?? recent;
+    const from = saved.clear!;
     const before = JSON.stringify([saved.clear, saved.old, saved.aside]);
     const old = (saved.old ??= []), aside = () => saved.aside ?? [];
     if (from < recent) old.push({ app, from, to: recent });
@@ -214,7 +223,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     /** Others write the file at any time, so what it is past and what it sets aside change together. */
     async function attempt(one: Left, pass = () => {}) {
       failing.delete(nameOf(one));
-      const job = `clear ${one.round}`;
+      const job = `clear ${one.round}${one.app === app ? "" : ` of ${one.app}`}`;
       let left: Left | undefined = one;
       try {
         if ((await isOver(one.app, one.round)) && one.round <= newest) left = (await clearUp(one)) ? undefined : { ...one, isUnseen: true };
@@ -229,22 +238,35 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       if (left) tried.set(nameOf(one), Date.now());
       else tried.delete(nameOf(one));
     }
+    let isWell = true;
+    for (const range of old) {
+      if (!range.isOpen || range.to > newest) continue;
+      const address = engineAddress(range.app);
+      const isHere = await table.view({ client, address, args: undefined }).then(({ value }) => !!value, (e) => (failed(`look at ${range.app}`, e), isWell = false, true));
+      range.to = newest + 1;
+      if (isHere) continue;
+      // Somebody may have bet up to now.
+      range.to = roundAt(Date.now()).round + 1;
+      delete range.isOpen;
+    }
     const again = () => aside().filter(({ isUnseen }) => !isUnseen);
     for (let i = 0; i < A_TURN && saved.clear <= newest && !stopped; i++) await attempt({ app, round: saved.clear }, () => saved.clear!++);
     const due = again().filter((one) => Date.now() - (tried.get(nameOf(one)) ?? 0) >= AGAIN_MS);
     for (const one of due.slice(0, A_TURN)) if (!stopped) await attempt(one);
-    for (let i = 0; i < A_TURN && old[0] && again().length < MOST_ASIDE && !stopped; i++) {
-      const range = old[0];
-      await attempt({ app: range.app, round: range.from }, () => ++range.from < range.to || old.shift());
+    for (let i = 0; i < A_TURN && again().length < MOST_ASIDE && !stopped; i++) {
+      const range = old.find(({ from, to }) => from < to);
+      if (!range) break;
+      await attempt({ app: range.app, round: range.from }, () => ++range.from < range.to || range.isOpen || old.splice(old.indexOf(range), 1));
     }
     if (JSON.stringify([saved.clear, saved.old, saved.aside]) !== before) store();
-    return !failing.size;
+    return isWell && !failing.size;
   }
 
   /** The last block before a round, or the oldest that there is if the session has let go of that one. */
   async function blockBefore(round: number, filters: ReturnType<typeof BetEvent.filter>[]) {
     const page = await client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
     let [from, to] = [page.oldestIndexedBlockHeight, page.latestIndexedBlockHeight];
+    if ((await beganAt(client, to)) < closes(round)) throw new Error("The session's list of events is behind");
     if (from > 1n && (await beganAt(client, from)) >= round * ROUND_MS) return { from, isGone: true };
     while (to - from > 1n) {
       const middle = (from + to) / 2n;
@@ -259,12 +281,15 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const address = engineAddress(app);
     // Without a ball nobody bet, and to look for bets is slow.
     if ((await ballOf(address, round)) === undefined) return true;
-    const about = { addresses: [address], topics: { round: BigInt(round) } };
-    const filters = [BetEvent.filter(about), BallEvent.filter(about)];
+    const filters = [BetEvent.filter({ addresses: [address] }), BallEvent.filter({ addresses: [address] })];
     const { from, isGone } = await blockBefore(round, filters);
     let isCut = false;
-    // From its first bet to the end of its ball, however much came after it.
-    const told = await past(client, filters, (e) => BetEvent.decode(e)?.fields ?? (BallEvent.decode(e) ? "over" : undefined), (seen) => seen.includes("over"), MOST_PAGES, () => { isCut = true; }, from);
+    // Up to the end of its ball or a bet on a later round, however much came after that.
+    const told = await past(client, filters, (e) => {
+      const bet = BetEvent.decode(e);
+      if (bet) return Number(bet.topics.round) === round ? bet.fields : bet.topics.round > round ? "over" : undefined;
+      return (BallEvent.decode(e)?.topics.round ?? -1n) >= round ? "over" : undefined;
+    }, (seen) => seen.includes("over"), MOST_PAGES, () => { isCut = true; }, from);
     const bets = told.filter((one) => one !== "over");
     const ours = new Set(players.map(({ account }) => toBase58(account.address)));
     const places = new Map(bets.map(({ player, spot }) => [`${toBase58(player)}/${spot}`, { player, spot }]));
@@ -367,7 +392,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   })();
   let played = 0;
   const tick = setInterval(() => {
-    // Also at a closed table, as there can be bets from before.
+    // Also before this table has a bank, as there can be bets from before at another one.
     void act();
     if (!isOpen) return;
     const { round, into } = roundAt(Date.now());
