@@ -20,6 +20,7 @@ import type { Block } from "../gateway/src/journal.ts";
 import type { Call } from "../gateway/src/line.ts";
 import { checkForCouncil } from "../gateway/src/node.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "../gateway/src/stellar.ts";
+import { toText } from "../gateway/src/text.ts";
 import { BAD_SIGNATURE, callOf, check, family, landed, link, net, newCounter, refused, say, server, txOf, until } from "./testnet.ts";
 
 checkForCouncil("testnet");
@@ -281,6 +282,10 @@ const all = deposited - paid;
 const theft = { token: token.stellar, player: me, to: friend.publicKey(), total: 20n * TOKEN + all, amount: all };
 say(`It asks them to sign that all ${Number(all) / Number(TOKEN)} XLM deposited with it go to the friend, who is owed nothing`);
 check((await ask({ out: theft }, cashOutMessage(hub, operator, theft))) === 0, "no member signs the theft");
+const keeps = members.map(({ name }) => JSON.parse(readFileSync(join(dir, name, "refused.jsonl"), "utf8").trimEnd().split("\n").at(-1)!).body);
+check(keeps.every((body) => body === toText({ out: theft })), "every member keeps the theft it was asked for");
+await until("the gateway's warning", async () => readFileSync(join(dir, "gateway.log"), "utf8").includes("got something else than it was asked to sign"));
+say("Each keeps that question with the operator's signature under it, and the session's log warns of it");
 const steal = callOf(hub, "cash_out", { operator, token: theft.token, player: Buffer.from(me), to: theft.to, total: theft.total, signatures: alone(cashOutMessage(hub, operator, theft)) });
 await refused("It sends that to Stellar with its own signature alone", "NotEnoughSignatures", account, steal, (await landed(cashedOut)).touches);
 check((await onStellar()) === last - 1n, "Stellar has the count of before");

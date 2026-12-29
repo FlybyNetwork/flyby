@@ -212,7 +212,7 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
 });
 
 /** A member's view of a hub with this many deposits, all of which Stellar has forgotten, on a server that fails now and then. */
-function forgotten(t: TestContext, newest: number, answer: (from: number, most: number) => void) {
+function forgotten(t: TestContext, newest: number, answer: (from: number, most: number) => unknown, later?: bigint) {
   const root = mkdtempSync(join(tmpdir(), "flyby-forgotten-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const place = (n: number) => (n ? { number: BigInt(n) } : null);
@@ -222,13 +222,15 @@ function forgotten(t: TestContext, newest: number, answer: (from: number, most: 
     newest: async () => ({ result: place(newest) }),
     arrivals: async ({ from, most }: { from: { number: bigint }; most: number }) => {
       const first = Number(from.number);
-      answer(first, most);
+      await answer(first, most);
       const notes = Array.from({ length: Math.min(most, first) }, (_, i) => first - i);
       return { result: notes.map((n) => ({ number: BigInt(n), brought: { tag: "Deposit", values: ["xlm", new Uint8Array(32), BigInt(n)] }, before: place(n - 1) })) };
     },
   };
   const stellar = { getHealth: async () => ({ oldestLedger: 9 }), getEvents: async () => ({ events: [], cursor: "5" }) };
-  return new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {}, 0);
+  const seen = new Seen(join(root, "seen.db"));
+  if (later) seen.arrived([{ name: "Deposited", data: { arrival: later } }] as never, "5");
+  return new Arrivals(seen, hub as never, 1, stellar as never, () => {}, 0);
 }
 
 test("a new member of a session with thousands of old deposits gets through all of them, whatever calls fail", { timeout: 60_000 }, async (t) => {
@@ -273,6 +275,31 @@ test("a member whose Stellar server fails, or doesn't show what a block takes in
   await Promise.all([reading, finding]);
 });
 
+test("one failed question to Stellar holds nothing up once the next goes well", { timeout: 60_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-once-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let isDown = false;
+  const getEvents = async () => {
+    if (isDown) throw new Error("Request failed with status code 503");
+    return { events: [], cursor: "5" };
+  };
+  const hub = { options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] } };
+  const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, { getHealth: async () => ({ oldestLedger: 9 }), getEvents } as never, () => {});
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const reading = arrivals.keepUp(stop.signal).catch(() => {});
+  await sleep(100);
+  isDown = true;
+  await assert.rejects(arrivals.hear(1e9, stop.signal), /503/);
+  isDown = false;
+  await sleep(11_000);
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + 25_000);
+  assert.equal(arrivals.holds, undefined);
+  stop.abort();
+  await reading;
+});
+
 test("a member says so when Stellar's server doesn't read what is in its archive", { timeout: 60_000 }, async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const pass = setInterval(() => t.mock.timers.tick(1000), 1);
@@ -284,6 +311,15 @@ test("a member says so when Stellar's server doesn't read what is in its archive
   const { signal } = new AbortController();
   assert.equal((await arrivals.find(25n, signal)).data.amount, 25n);
   await assert.rejects(arrivals.find(20n, signal), /arrival 20 is in its archive.*--rpc/);
+});
+
+test("a hub that takes longer than a try is heard all the same", { timeout: 60_000 }, async (t) => {
+  const { signal } = new AbortController();
+  const slow = forgotten(t, 30, async () => {
+    await sleep(1500);
+    throw new contract.AssembledTransaction.Errors.ExpiredState("You need to restore some contract state");
+  }, 31n);
+  await assert.rejects(slow.find(20n, signal), /arrival 20 is in its archive.*--rpc/);
 });
 
 test("an arrival is found by its event while the hub can't be read", { timeout: 60_000 }, async (t) => {
@@ -554,8 +590,8 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   // Stopped before there was a session, it goes on.
   assert.equal(await key(dir), first);
   // A session can name a key that was made before there was a session.
-  const early = keyIn(join(root, "early"));
-  assert.equal(keyIn(join(root, "early")), early);
+  const early = await keyIn(join(root, "early"));
+  assert.equal(await keyIn(join(root, "early")), early);
   assert.equal(await key(join(root, "early")), early);
   cpSync(join(dir, "key.json"), join(other, "key.json"));
   // More than once, as a start that is refused must leave nothing that lets the next one in.
@@ -598,6 +634,17 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   const its = await key(last);
   save(join(last, "session.json"), a);
   assert.equal(await key(last), its);
+  // Its key is given only for that session.
+  let there: object = a;
+  const session = createServer((_, response) => response.end(JSON.stringify(there))).listen(0, "127.0.0.1");
+  await once(session, "listening");
+  t.after(() => session.close());
+  const url = `http://127.0.0.1:${(session.address() as AddressInfo).port}/`;
+  await assert.rejects(keyIn(last), /watches operator 5 of hub H with port P1, and its key .* can't sign for another session.*an empty folder/);
+  assert.equal(await keyIn(last, url), its);
+  there = b;
+  await assert.rejects(keyIn(last, url), /empty folder\. At http.* is operator 5 of hub H with port P2/);
+  await assert.rejects(keyIn(last, "http://127.0.0.1:9/"), /one that can't be read/);
   assert.equal(await key(last), its);
   for (const other of [b, { ...a, operator: 6 }, { ...a, hub: "I" }]) {
     save(join(last, "session.json"), other);

@@ -131,15 +131,15 @@ We found no other project that borrows a record from a contract on Stellar and g
 
 - **Two contracts.** On Solana the fast chain runs the same program. Thruput's engine
   [takes another format](https://www.thruput.network/docs/architecture/coming-from/stellar/) than Soroban, so
-  [the hub](stellar/hub/src/lib.rs#L801) and [the port](engine/port/src/lib.rs#L137) carry the record between two contracts.
+  [the hub](stellar/hub/src/lib.rs#L842) and [the port](engine/port/src/lib.rs#L137) carry the record between two contracts.
 - **The lock.** On Solana the account gets another owner. A Soroban contract's storage
   [can't](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/persisting-data), so the hub keeps the locked copy.
   [Your contract refuses changes](stellar/counter/src/lib.rs#L56) until the hub [gives it back](stellar/hub/src/lib.rs#L930).
 
 ## The code
 
-The core is 4,243 lines in four files: [the hub](stellar/hub/src/lib.rs) (1625), [the port](engine/port/src/lib.rs) (201),
-[the bridge](gateway/src/bridge.ts) (1107) and [a council member](gateway/src/member.ts) (1310).
+The core is 4,280 lines in four files: [the hub](stellar/hub/src/lib.rs) (1625), [the port](engine/port/src/lib.rs) (201),
+[the bridge](gateway/src/bridge.ts) (1107) and [a council member](gateway/src/member.ts) (1347).
 [Where the rest is, and how to run the tests](https://flyby.network/docs/project/#source)
 
 To take part, open an issue or a pull request ([how](https://flyby.network/docs/project/#take-part)). A hole that could cost somebody something

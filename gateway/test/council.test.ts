@@ -47,6 +47,8 @@ let wallet: Wallet;
 /** What the session's gateway shows, and what this one makes of it. */
 let shown = "";
 let tamper = (blocks: Block[]) => blocks;
+/** What its status says is its newest block, unless it is the true one. */
+let newest: number | undefined;
 /** What its status says instead. */
 let altered: object = {};
 /** The block up to which a witness found it right. */
@@ -67,7 +69,7 @@ const server = createServer(async (request, response) => {
       random: toBase58(url.pathname.startsWith("/swapped/") ? session.tasks : session.random),
       keys: toBase58(session.keys),
       tokens: session.tokens.map((t) => ({ ...t, engine: toBase58(t.engine) })),
-      block: Number((await session.client.getChainTip()).blockHeight),
+      block: newest ?? Number((await session.client.getChainTip()).blockHeight),
       blockMs: 10,
       engine: THRUPUT,
     };
@@ -185,6 +187,59 @@ async function witnessed(path: string, upTo: number) {
   rmSync(dir, { recursive: true, force: true });
   return { ...verdict(done, why), done, lines };
 }
+
+test("a member takes the builds of a feed that it knew, and no other contract or session in its place", async () => {
+  const feed = await deploy(session.wallet, engineCode("flyby_feed"), 10n * TOKEN);
+  const listed = (...engines: typeof feed[]) => ({ feeds: engines.map((engine) => ({ name: "ETH/USD", engine: toBase58(engine) })) });
+  /** A version with another build of the feed than the session's. */
+  const other = (name: string) => (asked: string) => engineCode(asked === "flyby_feed" ? name : asked);
+  const file = join(root, "late", "session.json");
+  let isElsewhere = false;
+  const kept = () => JSON.parse(readFileSync(file, "utf8"));
+  const run = async (status: object, code: MemberOptions["code"], done = (block: number): unknown => kept().feeds?.length && block > kept().listedAt + 5) => {
+    altered = status;
+    const member = await watch("late", 9668, { session: `${shown}altered/`, code });
+    try {
+      await until("the feed's block", () => (isElsewhere ||= /another session now/.test(member.report().why ?? "")) && false || member.state === "stopped" || (member.state === "watching" && done(member.report().block)));
+      return member.why ?? member.state;
+    } finally {
+      await member.stop();
+    }
+  };
+  assert.equal(await run({ feeds: [] }, other("flyby_token"), (block) => block > 5), "watching");
+  // Found also if the first answer has no list.
+  let asked = 0;
+  assert.equal(await run({ get feeds() { return asked++ ? listed(feed).feeds : null; } }, engineCode), "watching");
+  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
+  // Started once with the address of another session.
+  const isTold = () => log.some((e: any) => e.name === "late" && /another session/.test(e.why ?? ""));
+  assert.equal(await run({ operator: 77, ...listed(feed, game) }, engineCode, () => isTold() || kept().feeds.length > 1), "watching");
+  assert.deepEqual(kept().feeds, [toBase58(feed)]);
+  assert(isElsewhere, "it says so to its session too");
+  // Folders from before the builds were kept, and from before feeds were checked.
+  const { passed, ...older } = kept();
+  assert(passed[toBase58(feed)]);
+  writeFileSync(file, JSON.stringify(older));
+  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
+  const { feeds, listedAt, code: { flyby_feed, ...code }, ...oldest } = older;
+  writeFileSync(file, JSON.stringify({ ...oldest, code }));
+  const note = (value?: string) => {
+    const seen = new DatabaseSync(join(root, "late", "seen.db"));
+    if (value) seen.prepare("INSERT OR REPLACE INTO note VALUES ('spoiled', ?)").run(value);
+    const is = seen.prepare("SELECT value FROM note WHERE name = 'spoiled'").get()!.value;
+    seen.close();
+    return is;
+  };
+  // Its engine may have to begin again just then.
+  note("yes");
+  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
+  // It says so again at each start, and has no reason to run all blocks again.
+  for (let i = 0; i < 2; i++) {
+    assert.match(await run(listed(feed, game), engineCode), /is not our flyby_feed/);
+    assert.equal(note(), "no");
+  }
+  altered = {};
+});
 
 test("a witness finds a session right", async () => {
   // Stellar's clock may be a little ahead of the block that is named.
@@ -341,19 +396,26 @@ test("what a player won from another is on the hub, with the council's signature
 test("a member signs neither more than was cashed out nor another state", async () => {
   const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 23n * TOKEN, amount: TOKEN };
+  const keptBy = (name: string) => readFileSync(join(root, name, "refused.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+  const before = keptBy("one").length;
+  // A member that is behind may still come to it, so it only waits.
+  newest = 1e9;
   await assert.rejects(askCouncil(council, operator(), { out }, Buffer.alloc(1)), /Only 1 of 3 signatures; .*Not seen/);
+  assert.equal(keptBy("one").length, before);
+  newest = undefined;
+  await assert.rejects(askCouncil(council, operator(), { out }, Buffer.alloc(1)), /Only 1 of 3 signatures; .*Not seen up to block \d+: our engine made no such cash-out/);
   const committed = log.find((e: any) => e.kind === "committed" && e.bundle.commits.length) as any;
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+  const later = { ...bundle, commits: [{ ...commit, number: commit.number + 1000n }] };
+  await assert.rejects(askCouncil(council, operator(), { bundle: later } as Claim, Buffer.alloc(1)), /our engine made no such commit/);
   // Each keeps it once, under the operator's signature, and tells the session.
-  const kept = readFileSync(join(root, "one", "refused.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
-  // The two before are results that an earlier test made up.
-  assert.equal(kept.length, 3);
+  const kept = keptBy("one");
+  assert.deepEqual(kept.slice(before).map(({ body }) => body), [{ out }, { bundle }, { bundle: later }].map(toText));
   const { header, body } = kept.at(-1);
-  assert.equal(body, toText({ bundle }));
   assert.equal(await whatIsAsked(header, operator().rawPublicKey(), members[0]!.key), hashOf(body));
-  assert.match(members[0]!.report().refused!.why, /says something else of commit/);
+  assert.match(members[0]!.report().refused!.why, /made no such commit/);
 });
 
 test("it takes enough signatures, whoever is missing, and says what the others answered", async (t) => {
@@ -484,45 +546,6 @@ test("a member stops when the random contract is not ours", async () => {
   } finally {
     await wary.stop();
   }
-});
-
-test("a member takes the builds of a feed that it knew, and no other contract or session in its place", async () => {
-  tamper = (blocks) => blocks;
-  const feed = await deploy(session.wallet, engineCode("flyby_feed"), 10n * TOKEN);
-  const listed = (...engines: typeof feed[]) => ({ feeds: engines.map((engine) => ({ name: "ETH/USD", engine: toBase58(engine) })) });
-  /** A version with another build of the feed than the session's. */
-  const other = (name: string) => (asked: string) => engineCode(asked === "flyby_feed" ? name : asked);
-  const file = join(root, "late", "session.json");
-  const kept = () => JSON.parse(readFileSync(file, "utf8"));
-  const run = async (status: object, code: MemberOptions["code"], done = (block: number): unknown => kept().feeds?.length && block > kept().listedAt + 5) => {
-    altered = status;
-    const member = await watch("late", 9668, { session: `${shown}altered/`, code });
-    try {
-      await until("the feed's block", () => member.state === "stopped" || (member.state === "watching" && done(member.report().block)));
-      return member.why ?? member.state;
-    } finally {
-      await member.stop();
-    }
-  };
-  assert.equal(await run({ feeds: [] }, other("flyby_token"), (block) => block > 5), "watching");
-  // Found also if the first answer has no list.
-  let asked = 0;
-  assert.equal(await run({ get feeds() { return asked++ ? listed(feed).feeds : null; } }, engineCode), "watching");
-  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
-  // Started once with the address of another session.
-  const isTold = () => log.some((e: any) => e.name === "late" && /another session/.test(e.why ?? ""));
-  assert.equal(await run({ operator: 77, ...listed(feed, game) }, engineCode, () => isTold() || kept().feeds.length > 1), "watching");
-  assert.deepEqual(kept().feeds, [toBase58(feed)]);
-  // Folders from before the builds were kept, and from before feeds were checked.
-  const { passed, ...older } = kept();
-  assert(passed[toBase58(feed)]);
-  writeFileSync(file, JSON.stringify(older));
-  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
-  const { feeds, listedAt, code: { flyby_feed, ...code }, ...oldest } = older;
-  writeFileSync(file, JSON.stringify({ ...oldest, code }));
-  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
-  assert.match(await run(listed(feed, game), engineCode), /is not our flyby_feed/);
-  altered = {};
 });
 
 test("a member does not follow a session into the future", async () => {

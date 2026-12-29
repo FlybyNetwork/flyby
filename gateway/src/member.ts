@@ -43,11 +43,13 @@ const WITNESS_LOOK_MS = 1000;
 const WITNESS_REST_MS = 10_000;
 /** Stellar's servers forget events after about a week, and refuse a place in them from before. */
 const KEEP_UP_MS = 60_000;
-/** The same after it failed, and how long something holds a member up before it says so: an ordinary deposit takes some seconds. */
+/** How soon it tries again after that failed, and how long something holds a member up before it says so: an ordinary deposit takes some seconds. */
 const AGAIN_MS = 10_000;
 const HELD_MS = 20_000;
 /** How often it looks for feeds that were added to the session. */
 const FEEDS_MS = 600_000;
+/** Its line brings the session a word at least twice a second. */
+const LAST_MS = 1500;
 /** How long an answer of the hub's is waited for before the events are read again. */
 const HUB_MS = 1000;
 /** Blocks run at once. */
@@ -168,6 +170,12 @@ export async function whole(blocks: Block[], ask: (height: number, call: number)
 /** An operator can run one chain after another, each with a port of its own. */
 const nameOf = ({ hub, operator, port }: Pick<Session, "hub" | "operator" | "port">) => `operator ${operator} of hub ${hub} with port ${port}`;
 
+async function statusOf(session: string) {
+  const answer = await fetch(new URL("status", session), { signal: AbortSignal.timeout(5000) });
+  if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
+  return await said(answer, MOST_BODY) as Status;
+}
+
 /** The member's key and all that it signed. One is no good without the other: a key that forgot could sign a second
  * history, in which what was paid out already is paid again. */
 function remember(dir: string) {
@@ -204,15 +212,23 @@ function remember(dir: string) {
   }
 }
 
-/** The key of the member in this folder, made now if it has none: a session can name it from its first block. */
-export function keyIn(folder: string) {
+/** The key of the member in this folder, made now if it has none: a session can name it from its first block. One that watches a session
+ * already can't sign for another, so that needs to be the one that is asked for. */
+export async function keyIn(folder: string, asked?: string) {
   const dir = resolve(folder);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const letGo = holdFolder(dir, "council member");
   try {
-    const { signer, seen } = remember(dir);
+    const { signer, seen, session } = remember(dir);
     seen.close();
-    return signer.publicKey();
+    const key = signer.publicKey();
+    if (session) {
+      const its = `The member in ${dir} watches ${nameOf(session)}, and its key ${key} can't sign for another session. For a new session start with an empty folder`;
+      if (!asked) throw new Error(its);
+      const now = await statusOf(asked).then(nameOf, (e) => `one that can't be read (${e instanceof Error ? e.message : e})`);
+      if (now !== nameOf(session)) throw new Error(`${its}. At ${asked} is ${now}`);
+    }
+    return key;
   } finally {
     letGo();
   }
@@ -261,6 +277,8 @@ export async function startMember(options: MemberOptions) {
   let doubted: string | undefined;
   /** The session's clock is ahead of ours. */
   let early: string | undefined;
+  /** Its session's address leads to another session now. */
+  let elsewhere: string | undefined;
   let signed: CouncilReport["signed"];
   let { refused } = seen;
 
@@ -297,7 +315,7 @@ export async function startMember(options: MemberOptions) {
 
   const report = (): CouncilReport => ({
     ...options.who,
-    hub: session?.hub, operator: session?.operator, state, why: (why ?? early ?? following?.stellar.holds)?.slice(0, 1000),
+    hub: session?.hub, operator: session?.operator, state, why: (why ?? early ?? elsewhere ?? following?.stellar.holds)?.slice(0, 1000),
     // After a new start the engine may run again what is known already.
     block: following ? Math.min(seen.height, at?.block ?? 1) : seen.height,
     signs: seen.signer === signer.publicKey() && !isDropped, time: Date.now(), signed, refused,
@@ -393,12 +411,19 @@ export async function startMember(options: MemberOptions) {
   async function agree(claim: Claim) {
     if ("results" in claim) return agreeOn(claim.results);
     let looked = 0;
+    // What the session asks for is in a block that it had by now.
+    let newest: number | undefined;
+    let asking: Promise<void> | undefined;
     for (const end = Date.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
       if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
       if (following && looked !== seen.height) {
         looked = seen.height;
         if (seen.supports(claim)) break;
+        asking ??= readStatus().then(({ block, ...its }) => {
+          if (nameOf(its) === nameOf(session!)) newest = block;
+        }).catch(() => {});
       }
+      if (looked >= newest!) throw new Contradiction(`Not seen up to block ${looked}: our engine made no such ${"out" in claim ? "cash-out" : "commit"}`);
       if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, stellar, session: { operator } } = following;
@@ -435,7 +460,7 @@ export async function startMember(options: MemberOptions) {
     }
     const hash = (name: OurName) => text(hashContract(rv32Contract((options.code ?? engineCode)(name))));
     // Which of its feeds an older folder checked is known, but not their builds, and the oldest checked none.
-    const isOlder = !!session.code && !session.passed && !seen.spoiled && !options.isWitness;
+    const isOlder = !!session.code && !session.passed && !options.isWitness;
     if (isOlder && (!session.code!.flyby_feed || seen.height >= (session.listedAt ?? 0))) session.feeds?.forEach((feed) => unjudged.add(feed));
     if (!session.code) {
       // Another hub could pay out whatever its maker likes, with our signature or without.
@@ -482,6 +507,10 @@ export async function startMember(options: MemberOptions) {
     ];
 
     const wanted = toStellar(port, tokens, thruput_erc20_if.v0_1.events.MintEvent);
+    timeOf = async (block) => {
+      const head = await client.getBlockByHeight({ blockHeight: BigInt(block) });
+      return head ? millis(head.blockTimepoint) : undefined;
+    };
     /** Takes over what our engine said up to `height`, after comparing it with Stellar. */
     const take = async () => {
       while (height > seen.height) {
@@ -529,10 +558,6 @@ export async function startMember(options: MemberOptions) {
     // It ends only by being stopped.
     stellar.keepUp(signal).catch(() => {});
     await take();
-    timeOf = async (block) => {
-      const head = await client.getBlockByHeight({ blockHeight: BigInt(block) });
-      return head ? millis(head.blockTimepoint) : undefined;
-    };
     if (height > 1) at = { block: height, time: (await timeOf(height))! };
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
@@ -586,11 +611,7 @@ export async function startMember(options: MemberOptions) {
     }
   }
 
-  async function readStatus() {
-    const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
-    if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-    return await said(answer, MOST_BODY) as Status;
-  }
+  const readStatus = () => statusOf(options.session);
 
   /** Feeds that an operator adds while the session runs, for `follow` to check. */
   const added: string[] = [];
@@ -599,7 +620,9 @@ export async function startMember(options: MemberOptions) {
   async function lookForFeeds() {
     for (const session = await firstLook(); ; await sleep(FEEDS_MS, undefined, { signal })) await patiently(async () => {
       const { feeds = [], block, ...its } = await readStatus();
-      if (nameOf(its) !== nameOf(session)) throw new Error(`${options.session} is another session now, ${nameOf(its)}, and this member watches ${nameOf(session)}. Name the right address with --session`);
+      elsewhere = nameOf(its) === nameOf(session) ? undefined
+        : `${options.session} is another session now, ${nameOf(its)}, and this member watches ${nameOf(session)}. Name the right address with --session, or for the new one start with an empty folder`;
+      if (elsewhere) throw new Error(elsewhere);
       const known = session.feeds ?? [];
       const more = feeds.map(({ engine }) => engine).filter((engine) => !known.includes(engine));
       if (!more.length && (known.length || session.passed)) return;
@@ -672,8 +695,10 @@ export async function startMember(options: MemberOptions) {
     state = "stopped";
     if (e instanceof Unfit) seen.spoiled = true;
     if (!(e instanceof Disagreement)) return options.onExit(why);
-    // Started again, it begins from the first block: what is really wrong shows again.
-    seen.spoiled = true;
+    // Started again, it begins from the first block: what is really wrong shows again. Another build of a contract says nothing against
+    // our own blocks, and shows again too, also in a folder that had let its feeds pass.
+    if (e.doubt !== "code") seen.spoiled = true;
+    else if (session) save(sessionFile, { ...session, passed: session.passed ?? {} });
     options.report({ kind: "disagrees", why, doubt: e.doubt });
   });
   return {
@@ -701,7 +726,12 @@ export async function startMember(options: MemberOptions) {
     },
     timeOf: (block: number) => timeOf(block),
     seen: seen as Pick<Seen, "saidIn" | "hasSaid" | "rest">,
-    stop: async () => {
+    /** With `last`, the session hears first why it's off from now on. */
+    stop: async (last?: string) => {
+      if (last) {
+        why = last;
+        await sleep(LAST_MS);
+      }
       stop.abort();
       await done;
       server.close();
@@ -927,6 +957,8 @@ export class Arrivals {
 
   async #find(arrival: bigint, signal: AbortSignal, isFound: () => boolean): Promise<Arrived> {
     let kept: Arrived | null | undefined, isAway = false, asking: Promise<void> | undefined;
+    // An answer that took longer than its try waits for the next one.
+    let isRead = true;
     let state = "it was not looked up on Stellar yet";
     for (let tries = 1; ; tries++) {
       const found = this.#seen.arrival(arrival);
@@ -937,12 +969,13 @@ export class Arrivals {
       }
       // They are read in order, so one with a later one here was gone before we came.
       const isPast = this.#seen.isPast(arrival);
-      if (!asking && (isPast || (this.#isLate && tries === 1) || tries % 10 === 5)) {
+      if (!asking && isRead && (isPast || (this.#isLate && tries === 1) || tries % 10 === 5)) {
         [kept, isAway] = [undefined, false];
         asking = this.#kept(arrival, signal, isFound).then((its) => void (kept = its), (e) => void (isAway = isArchived(e))).finally(() => (asking = undefined));
       }
       // Not for longer, as the event may come while the hub's answer doesn't.
       if (asking) await answered(asking, HUB_MS).catch(() => {});
+      isRead = !asking;
       if (isAway && tries > 10) throw new Missed(`Stellar's server says that arrival ${arrival} is in its archive, and doesn't read it there. Start this member again with another server, named by --rpc`);
       if (kept) {
         this.#isLate = true;
@@ -1011,9 +1044,13 @@ export class Arrivals {
 
   /** Reads on while nothing comes in too, so that our place never gets too old. */
   async keepUp(signal: AbortSignal) {
-    while (!signal.aborted) {
-      while (await this.#read().catch(() => false)) signal.throwIfAborted();
-      await sleep(this.#failing ? AGAIN_MS : KEEP_UP_MS, undefined, { signal });
+    for (let rested = KEEP_UP_MS; !signal.aborted; rested += AGAIN_MS) {
+      // Another question of ours may have failed since.
+      if (this.#failing || rested >= KEEP_UP_MS) {
+        while (await this.#read().catch(() => false)) signal.throwIfAborted();
+        rested = 0;
+      }
+      await sleep(AGAIN_MS, undefined, { signal });
     }
   }
 

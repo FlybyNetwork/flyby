@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import type { CouncilReport } from "@flyby/sdk";
 import { type Bundle, type CashOut, Refused, type Results } from "./stellar.ts";
 import { isSigned } from "./signature.ts";
 import type { Line } from "./line.ts";
@@ -117,6 +118,9 @@ export async function reachedBy({ threshold, members }: Council, line?: Line) {
   }));
   return heights.filter((h) => h !== undefined).sort((a, b) => b - a)[threshold - 2];
 }
+
+/** Whether a member was asked for something that its own engine didn't get, in the last five minutes. */
+export const refusedLately = (report: CouncilReport | undefined, now = Date.now()) => !!report?.refused && now - report.refused.time < 300_000;
 
 export const place = (url: string) => url.replace(/\/*$/, "/");
 

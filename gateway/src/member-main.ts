@@ -2,6 +2,7 @@
 // Usage: npm run member -- --session https://session.flyby.network --network testnet --by "Your name"
 //   [--name Attic] [--where "Lyon, France"] [--rpc https://…] [--dir data/member] [--host 127.0.0.1] [--port 8790] [--ours] [--json]
 // To have its key before the session starts: npm run member -- --dir data/member --key
+//   In a folder that watches a session already it needs --session too, and gives the key only for that one
 // To sign for a change of the council that the operator sent you: npm run member -- --dir data/member --approve <line> [--yes]
 
 import { existsSync, mkdirSync, statfsSync } from "node:fs";
@@ -44,8 +45,13 @@ const [usual, before] = ["data/member", join(import.meta.dirname, "../data/membe
 const dir = values.dir ?? (!hasKey(usual) && hasKey(before) ? before : usual);
 if (dir === before) console.error(`This member's folder is ${before}, from an older version`);
 if (values.key) {
-  console.log(keyIn(dir));
-  process.exit();
+  try {
+    console.log(await keyIn(dir, values.session?.replace(/\/*$/, "/")));
+    process.exit();
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    process.exit(1);
+  }
 }
 if (values.approve) {
   const { approve } = await import("./change.ts");
@@ -68,7 +74,7 @@ try {
 const isFull = (need: number) => {
   const free = freeOf(statfsSync(dir)) / 1e9;
   if (free < need) report({ kind: "full", free: free.toFixed(1), need: ROOM_GB } as { kind: string });
-  return free < need;
+  return free < need && `Its disk is nearly full, with ${free.toFixed(1)} GB free, so it's off until there is room`;
 };
 const [ROOM_GB, LEAST_GB] = [1.5, 1];
 const EVERY_MS = 60_000;
@@ -107,13 +113,14 @@ const checking = setInterval(checkFolder, 6 * HOUR_MS);
 let was = member.report().block;
 const progress = setInterval(async () => {
   if (closing) return;
-  if (isFull(LEAST_GB)) {
-    closing = member.stop();
+  const full = isFull(LEAST_GB);
+  if (full) {
+    closing = member.stop(full);
     await closing.then(async () => (member = await open())).catch(stopped);
     closing = undefined;
   }
   const { state, block, signed, signs, why } = member.report();
-  report({ kind: "progress", state, block, more: block - was, signed, signs, why } as { kind: string });
+  report({ kind: "progress", state, block, more: block < was ? block : block - was, signed, signs, why } as { kind: string });
   was = block;
 }, EVERY_MS);
 endAfter(async () => {

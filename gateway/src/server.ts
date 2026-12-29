@@ -403,7 +403,7 @@ export async function startServer(options: ServerOptions) {
         if (url.searchParams.has("shown")) pace.shown();
         if (url.searchParams.has("open")) pace.held();
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
-        return json(who, response, { ...options.status, ...(options.status.council && options.line && { council: { ...options.status.council, ...atWork(options.line, its, Number(blockHeight)) } }), ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, ...(options.status.council && options.line && { council: { ...options.status.council, ...atWork(options.line, its, Number(blockHeight), options.status) } }), ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc": {
         if (!background) await pace.called();
@@ -483,7 +483,7 @@ export async function startServer(options: ServerOptions) {
       }
       case "GET /council": {
         const { threshold } = options.status.council ?? { threshold: 1 };
-        return json(who, response, { threshold, members: options.line?.shown(its) ?? [], joining: options.line?.shown(councilKeys().slice(its.length)) ?? [] });
+        return json(who, response, { threshold, time: Date.now(), members: options.line?.shown(its) ?? [], joining: options.line?.shown(councilKeys().slice(its.length)) ?? [] });
       }
       case "POST /council": {
         if (!options.line || !who.startsWith(KNOWN)) throw new Refusal(403, "Not a member");
@@ -772,10 +772,10 @@ const COUNTED = 6;
 /** The operator's own programs, which run beside the gateway and do not come through its proxy. */
 const OWN = "own";
 /** How many of the council are at work, and how many have stopped signing for a reason of the session's. */
-export function atWork(line: Line, keys: string[], block: number) {
+export function atWork(line: Line, keys: string[], block: number, its: Pick<Status, "hub" | "operator">) {
   const reports = keys.map((key) => line.report(key));
   return {
-    on: reports.filter((r) => r && isAtWork(r, block)).length,
+    on: reports.filter((r) => r && isAtWork(r, block, its)).length,
     refusing: reports.filter((r) => r?.state === "stopped" || r?.state === "stuck").length,
   };
 }

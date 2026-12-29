@@ -111,7 +111,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </section>
 <section id="council">
 <h2><code>GET /council</code></h2>
-<p>Who signs with the operator, in the order the hub knows them. <code>joining</code> are those whom a change that the operator has proposed would bring in. They watch, and sign nothing yet.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/council"</code></pre><pre data-name="Answer, shortened"><code>{ "threshold": 4, "members": [{
+<p>Who signs with the operator, in the order the hub knows them. <code>joining</code> are those whom a change that the operator has proposed would bring in. They watch, and sign nothing yet. <code>time</code> is the session's clock.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/council"</code></pre><pre data-name="Answer, shortened"><code>{ "threshold": 4, "time": 1798570000000, "members": [{
   "key": "GDTW…",
   "said": "{\"name\":\"Attic\",\"by\":\"Ada\",\"state\":\"watching\",\"block\":2350114,\"signs\":true,…}",
   "by": "5d01…9c.kZ0r…Bg==",

@@ -36,16 +36,18 @@ export interface CouncilReport {
   ours?: boolean;
 }
 
+const isTime = (value: unknown) => Number.isSafeInteger(value) && !Number.isNaN(new Date(value as number).getTime());
 const isText = (value: unknown, most: number) => value === undefined || (typeof value === "string" && value.length <= most);
 /** Whether something that a member signed has all that a report needs, and nothing too long to show. */
 export function isCouncilReport(value: any): value is CouncilReport {
-  return ["waiting", "watching", "stuck", "stopped"].includes(value?.state) && [value.block, value.time].every(Number.isSafeInteger) && typeof value.signs === "boolean"
+  return ["waiting", "watching", "stuck", "stopped"].includes(value?.state) && Number.isSafeInteger(value.block) && isTime(value.time) && typeof value.signs === "boolean"
     && [value.name, value.by, value.where].every((text) => isText(text, 60)) && isText(value.why, 1000)
-    && (value.signed === undefined || (Number.isSafeInteger(value.signed?.time) && ["commit", "cash-out", "results"].includes(value.signed.what)))
-    && (value.refused === undefined || (Number.isSafeInteger(value.refused?.time) && typeof value.refused.why === "string" && value.refused.why.length <= 1000));
+    && (value.signed === undefined || (isTime(value.signed?.time) && ["commit", "cash-out", "results"].includes(value.signed.what)))
+    && (value.refused === undefined || (isTime(value.refused?.time) && typeof value.refused.why === "string" && value.refused.why.length <= 1000));
 }
-/** Whether a member can sign what the session has just made. `block` is the session's newest. */
-export const isAtWork = ({ state, why, signs, block: its }: CouncilReport, block: number) => state === "watching" && !why && signs && its > block - 1000;
+/** Whether a member can sign what the session `its` has just made. `block` is that one's newest. */
+export const isAtWork = ({ state, why, signs, block: at, hub, operator }: CouncilReport, block: number, its: Pick<Status, "hub" | "operator">) =>
+  state === "watching" && !why && signs && at > block - 1000 && hub === its.hub && operator === its.operator;
 
 /** What a gateway says about the session it runs. Engine addresses are base58. */
 export interface Status {
