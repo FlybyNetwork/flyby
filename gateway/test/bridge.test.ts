@@ -34,6 +34,7 @@ import {
   TOO_LITTLE,
 } from "../src/stellar.ts";
 import type { EngineEvent } from "../src/tail.ts";
+import { ledgerClock } from "../src/clock.ts";
 import { bothClocks } from "./clocks.ts";
 import { asOpen, PretendResults } from "./pretend-results.ts";
 
@@ -2441,33 +2442,104 @@ test("a payments file of every older kind is read, and yesterday's payout goes b
   }
 });
 
-test("a payout given its turn by a clock that ran a year ahead goes once that is set right, and any other waits its day", (t) => {
-  const [set, DAY] = [stopTime(t), 86_400_000];
-  const payments = new Payments(owing([]), 1);
+test("the day of who cashes out often goes by Stellar's time, whatever the computer's clock is set to", (t) => {
+  const [set, HOUR] = [stopTime(t), 3_600_000];
+  const file = owing([]);
+  const open = (clock?: ReturnType<typeof ledgerClock>) => new Payments(file, 1, clock);
+  let payments = open(ledgerClock(Date.now()));
   t.after(() => payments.close());
+  let total = 0n;
   const take = () => {
     const out = payments.next(false);
     if (out) payments.paid(out);
     return out?.to;
   };
-  const twice = (to: string) => {
-    payments.owe([cashOut(to, 5n)]);
-    assert.equal(take(), to);
-    payments.owe([cashOut(to, 12n, 7n)]);
-    assert.equal(take(), undefined);
-  };
-  set(365 * DAY);
-  twice("ahead");
-  twice("more");
-  set(-365 * DAY);
-  // One that is owed more meanwhile goes as well.
-  payments.owe([cashOut("more", 20n, 8n)]);
-  assert.deepEqual([take(), take(), take()].sort(), ["ahead", "more", undefined]);
-  twice("any");
-  t.mock.timers.tick(DAY - 60_000);
+  const ask = (to: string) => (payments.owe([cashOut(to, ++total, 1n)]), take());
+  const all = Array.from({ length: 50 }, (_, i) => `${i}`);
+  for (const to of all) assert.deepEqual([ask(to), ask(to)], [to, undefined]);
+  for (const hours of [-1, -12, -48, 1, 72, 365 * 24]) {
+    set(hours * HOUR);
+    assert.deepEqual([take(), ask("0"), ask(`new ${hours}`), ask(`new ${hours}`)], [undefined, undefined, `new ${hours}`, undefined], `${hours}`);
+    // Also over a start, which has the time from Stellar.
+    payments.close();
+    payments = open(ledgerClock(Date.now() - hours * HOUR));
+    assert.equal(take(), undefined, `${hours}`);
+    set(-hours * HOUR);
+    assert.equal(take(), undefined, `${hours}`);
+  }
+  t.mock.timers.tick(24 * HOUR - 1000);
   assert.equal(take(), undefined);
-  t.mock.timers.tick(120_000);
-  assert.equal(take(), "any");
+  t.mock.timers.tick(2000);
+  const paid = [];
+  for (let to; (to = take()); ) paid.push(to);
+  assert.equal(paid.length, 56);
+  // An earlier version went by the computer's clock.
+  payments.close();
+  set(365 * 24 * HOUR);
+  payments = open();
+  assert.deepEqual([ask("ahead"), ask("ahead")], ["ahead", undefined]);
+  payments.close();
+  set(-365 * 24 * HOUR);
+  payments = open(ledgerClock(Date.now()));
+  assert.deepEqual([take(), take()], ["ahead", undefined]);
+});
+
+test("a clock that is behind for a moment gives nobody more than their share of the day", (t) => {
+  const [set, HOUR] = [stopTime(t), 3_600_000];
+  for (const [most, hours] of [[1, 5 / 60], [5, 20], [5, 72]] as const) {
+    const payments = new Payments(owing([]), most, ledgerClock(Date.now()));
+    t.after(() => payments.close());
+    const holders = Array.from({ length: 10 }, (_, i) => `${i}`);
+    let total = 0n;
+    const round = () => {
+      let went = 0;
+      for (const to of holders) {
+        payments.owe([cashOut(to, ++total, 1n)]);
+        for (let out; (out = payments.next(false)); payments.paid(out)) went++;
+      }
+      return went;
+    };
+    const all = Array.from({ length: most + 1 }, round);
+    set(-hours * HOUR);
+    all.push(round());
+    set(hours * HOUR);
+    all.push(round());
+    assert.deepEqual(all, [...Array(most).fill(10), 0, 0, 0]);
+  }
+});
+
+test("who asks again during each payment goes last each time, also after an earlier version's clock ran ahead", (t) => {
+  const set = stopTime(t);
+  const file = owing([]);
+  let payments = new Payments(file);
+  set(3_600_000);
+  payments.owe([1, 2, 3, 4, 5].map((n) => cashOut(`${n}`, 1n)));
+  payments.close();
+  set(-3_600_000);
+  payments = new Payments(file, undefined, ledgerClock(Date.now()));
+  t.after(() => payments.close());
+  const order = [];
+  for (let total = 2n; order.length < 6; total++) {
+    const out = payments.next(false)!;
+    order.push(out.to);
+    if (out.to === "1") payments.owe([cashOut("1", total, 1n)]);
+    payments.paid(out);
+  }
+  assert.deepEqual(order, ["1", "2", "3", "4", "5", "1"]);
+});
+
+test("Stellar's time goes on evenly, and catches up with its ledgers after the computer slept", (t) => {
+  const set = stopTime(t);
+  const start = Date.now();
+  const clock = ledgerClock(start);
+  set(-7_200_000);
+  t.mock.timers.tick(5000);
+  // That ledger closed a while ago.
+  clock.heard(Math.floor(start / 1000) - 20);
+  clock.heard(NaN);
+  assert.equal(clock.time(), start + 5000);
+  clock.heard(Math.floor(start / 1000) + 3600);
+  assert.equal(clock.time(), Math.floor(start / 1000) * 1000 + 3_600_000);
 });
 
 test("cash-outs kept by an older version are paid", () => {

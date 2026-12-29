@@ -923,7 +923,7 @@ test("a member signs results only for the hub's next number", async () => {
   let number = 4n;
   let asked = 0;
   const hub = { standing: async () => (asked++, { result: { number, closed: false } }) };
-  const check = (of: bigint, ms = 0) => checkNumber(hub as never, 1, of, Date.now() + ms);
+  const check = (of: bigint, ms = 0) => checkNumber(hub as never, 1, of, performance.now() + ms);
   await check(5n);
   await assert.rejects(check(4n, 60_000), /the number 4 are on Stellar already/);
   await assert.rejects(check(6n, -1), /The hub takes results 5 next, not 6/);

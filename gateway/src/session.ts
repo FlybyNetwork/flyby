@@ -37,6 +37,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode, sessionCode } from "./artifacts.ts";
+import { ledgerClock } from "./clock.ts";
 import type { Line } from "./line.ts";
 import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
@@ -180,13 +181,14 @@ export async function startSession(options: SessionOptions) {
   let keys: Keys;
   let node: Awaited<ReturnType<typeof startNode>>;
   let stellar: rpc.Server;
+  let clock: ReturnType<typeof ledgerClock>;
   try {
     keys = loadKeys(dir);
     checkRecords(dir, [keys.owner, keys.payer].map((key) => key.publicKey()));
     // Those of a session that is gone, and that the new one owes nothing. Before there is a chain, or they would seem to be of this one.
     if (!existsSync(join(dir, "session.json"))) for (const file of Object.values(numbersIn(dir))) rmSync(file, { force: true });
     stellar = openRpc(net);
-    await checkClock(stellar, options.onError);
+    clock = ledgerClock(await checkClock(stellar, options.onError));
     node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519), networkHash: toBase58(randomBytes(32)) });
   } catch (e) {
     letGo();
@@ -335,7 +337,7 @@ export async function startSession(options: SessionOptions) {
     const random = engineAddress(saved.random);
     const passes = engineAddress(saved.keys);
     // Named after the port: a new session in this folder does not owe what an old one did.
-    const payments = new Payments(paymentsFile(dir, saved), options.cashOuts);
+    const payments = new Payments(paymentsFile(dir, saved), options.cashOuts, clock);
     if (saved.progress.bundles) saved.isOwnersTurn = true;
     const saver = startSaver({
       height: async () => (await client.getChainTip()).blockHeight,
@@ -396,6 +398,8 @@ export async function startSession(options: SessionOptions) {
     /** Stellar takes one transaction of an account at a time. What meets an order of the faucet's is lost, which shows only after a minute. */
     const turns = new Turns(1, 1);
     const bridge = startBridge({
+      clock,
+      onLedger: clock.heard,
       held: () => held !== false,
       isFull: options.isFull,
       appFees: options.appFees,
@@ -672,7 +676,7 @@ export const clockFault = (off: number) =>
   : off < -MOST_OFF ? `This computer's clock is ${-off} seconds behind Stellar. Until it's right, no commit or cash-out reaches Stellar`
   : undefined;
 
-/** The engine writes this computer's time into its blocks for good, and by that streams pay out and sales end. */
+/** The engine writes this computer's time into its blocks for good, and by that streams pay out and sales end. Gives the right time, also if this clock is behind. */
 export async function checkClock(server: Pick<rpc.Server, "getLatestLedger" | "serverURL">, onError: (error: unknown) => void, ms = BEHIND_MS) {
   let ahead = 0;
   const isRight = async () => {
@@ -683,10 +687,13 @@ export async function checkClock(server: Pick<rpc.Server, "getLatestLedger" | "s
   if (await comesTrue(isRight, ms)) {
     const why = clockFault(ahead);
     if (why) onError(new Error(why));
-    return;
+    return ahead < -MOST_OFF ? Date.now() - ahead * 1000 : Date.now();
   }
   const off = await clockOff(String(server.serverURL)).catch(() => NaN);
-  if (Math.abs(off) <= MOST_OFF) return onError(new Error(`Stellar's newest ledger is ${ahead} seconds old, though this computer's clock is right by its server. Commits and cash-outs wait until Stellar goes on`));
+  if (Math.abs(off) <= MOST_OFF) {
+    onError(new Error(`Stellar's newest ledger is ${ahead} seconds old, though this computer's clock is right by its server. Commits and cash-outs wait until Stellar goes on`));
+    return Date.now();
+  }
   throw new Error(`This computer's clock is ${ahead} seconds ahead of Stellar's newest ledger. The engine would write that time into its blocks for good, and pay out streams and end sales too early. Set the clock right. If it is, then this Stellar server is behind, so start again later`);
 }
 

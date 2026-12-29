@@ -903,6 +903,22 @@ test("however many requests an app has waiting for secrets, none is forgotten, a
   assert(!calls.includes(`fulfil 7 ${last}`));
 });
 
+test("a number that was lost on its way while the clock ran ahead is sent again as soon as ever once that is set right", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const secret = address(9), now = Date.now.bind(Date);
+  let ahead = 3_600_000;
+  const calls = answered(() => new Uint8Array(createHash("sha256").update(secret).digest()), (name) => {
+    if (name !== "open" || !ahead) return;
+    setTimeout(() => (ahead = 0), 50);
+    throw new Error("The call was lost");
+  });
+  mock.method(Date, "now", () => now() + ahead);
+  const memos = { read: async () => {}, find: () => ({ secret, at: [now() - 50_000] }) };
+  const { starting } = start(t, { ...none, seals: [{ app, tag: "1" }] }, [], runs, 5, undefined, undefined, undefined, undefined, memos);
+  await starting;
+  await until(() => calls.filter((call) => call === "open 7 1").length === 2);
+});
+
 test("an app that never lets its number in keeps neither its own secrets out nor those of others", { timeout: 60_000 }, async (t) => {
   t.after(() => mock.restoreAll());
   const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());

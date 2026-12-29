@@ -78,10 +78,17 @@ export class Callers {
     if (!waits) this.#take(id, sent, now);
   }
 
-  /** Counts those of these calls that came by here, by their hashes in base58. They are in a block now. */
-  ran(hashes: string[], now = Date.now()) {
+  /** Counts those of these calls that came by here, by their hashes in base58. They are in a block now. `skipped` hears of what is no hash. */
+  ran(hashes: string[], skipped: (error: unknown) => void, now = Date.now()) {
     for (const hash of hashes) {
-      const id = hexOf(fromBase58(hash, 32)), heard = this.#heard.get(id);
+      let id: string;
+      try {
+        id = hexOf(fromBase58(hash, 32));
+      } catch (e) {
+        skipped(e);
+        continue;
+      }
+      const heard = this.#heard.get(id);
       if (!heard?.sent) continue;
       this.#take(id, heard.sent, now);
       heard.sent = undefined;

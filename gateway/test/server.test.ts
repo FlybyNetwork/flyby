@@ -1,7 +1,7 @@
 // The public gateway in front of a real node. Needs no Stellar network.
 
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { type ClientRequest, createServer, type IncomingMessage, request } from "node:http";
 import { connect as connectSocket } from "node:net";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -1357,6 +1357,9 @@ const LOGS = {
   timers: Array(1000).fill({ address: "", topics: [`0x${"00".repeat(32)}`, `0x${"00".repeat(32)}`], data: `0x${"00".repeat(17)}` }),
 };
 
+/** The hash of a call, by its name here. */
+const hashOf = (name: string) => toBase58(new Uint8Array(createHash("sha256").update(name).digest()));
+
 /** An engine that tells of its blocks and makes one for each call it is sent, unless it `waits`. */
 /** As the released engine, it tells of no blocks. */
 async function loud(t: TestContext, port: number, given: Partial<ServerOptions> = {}, isReleased = false) {
@@ -1376,7 +1379,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
     if (method === "sendTransaction") {
       it.asked++;
       if (params.isLost) return void (await sleep(params.ms), answer({}));
-      const hash = params.hash ?? `call${++it.sent}`;
+      const hash = hashOf(params.hash ?? `call${++it.sent}`);
       if (said.has(hash) || params.isDropped) return answer({ transactionHash: hash });
       said.set(hash, params.logs ?? "nothing");
       if (it.waits) it.waiting.push(hash);
@@ -1409,7 +1412,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const journal = {
     askChecked: (at: string, body: string, signal?: AbortSignal) => post(at, body, signal),
-    exits: (params: { isExit?: boolean; hash?: string }) => ({ count: Number(!!params.isExit), before: params.hash, isSigned: async () => true }),
+    exits: (params: { isExit?: boolean; hash?: string }) => ({ count: Number(!!params.isExit), before: params.hash && hashOf(params.hash), isSigned: async () => true }),
   } as unknown as Journal;
   t.after(await startServer({ ...options, port, node: `http://127.0.0.1:${port + 1}`, client, pace, journal, limits: { callsPerSecond: 1e6, faucet: 1 }, ...given }));
   await shows(async () => isAsked, true);

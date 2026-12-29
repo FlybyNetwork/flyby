@@ -152,6 +152,8 @@ export interface BridgeOptions {
   save: (progress: Progress) => void;
   report: (event: BridgeEvent) => void;
   clock?: Clock;
+  /** Told when Stellar's newest ledger closed, in seconds. */
+  onLedger?: (closed: number) => void;
   /** Waits until all that was sent before the start has landed or no longer can. Returns the ledger of the last that did. */
   settled?: (signal: AbortSignal) => Promise<number>;
 }
@@ -413,6 +415,7 @@ class Bridge {
       this.isReset = true;
     });
     if (!page) return;
+    this.o.onLedger?.(Number(page.latestLedgerCloseTime));
     this.isBehind = page.events.length === PAGE;
     for (const { topic, value, ledger } of page.events) {
       const event = hub.parseEvent(topic, value);
