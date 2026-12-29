@@ -103,7 +103,8 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
 
 A session runs the engine of [Project Thruput](https://www.thruput.network/), which the Stellar Development Foundation
 [introduced](https://stellar.org/blog/foundation-news/introducing-stellar-project-thruput) as a preview on 28 October 2026. It has only a development
-network so far, and how it will relate to Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
+network so far, and how it will relate to Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/). A session is one
+node of the engine, which its own help calls "a local development node".
 
 The engine, the Rust SDK for session contracts, the TypeScript client under our SDK and the command-line tool are the work of Thruput's developers.
 We thank them for it. Ours are the hub, the port, the gateway, the council, our SDKs and [28 patches](engine-patches) for how a session uses the engine.
