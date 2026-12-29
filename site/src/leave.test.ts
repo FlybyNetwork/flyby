@@ -86,7 +86,16 @@ test("money goes only to an account that can send it on, and to a passkey's only
   answer();
   await earlier;
   assert.equal(due.textContent, "This isn't a file that one of our apps saved.");
+  // Without an answer the button looks once more, and sends nothing.
+  slow = Promise.reject(new Error("503"));
+  slow.catch(() => {});
+  await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
+  assert.deepEqual([go.textContent, go.disabled], ["Try again", false]);
+  assert.match(due.textContent, /Check your connection and try again/);
   slow = undefined;
+  await press();
+  assert.match(due.textContent, /counts nothing for you so far/);
+  assert.deepEqual([go.textContent, go.disabled, left.length], ["Take my money out", true, 0]);
   await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
 
   // A contract that isn't there, isn't one passkey's, or that nobody hears of. Then one whose passkey isn't the one on this device.

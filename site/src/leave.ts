@@ -33,6 +33,8 @@ const whyRest = (e: unknown) => (e instanceof WalletError ? DECLINED : why(e)).r
 let meant = "";
 /** Whether a press is under way, and whether there is something to press for. */
 let [isBusy, isDue] = [false, false];
+/** Stellar didn't answer the last look. */
+let isLost = false;
 /** The address and the file stay as they were pressed with, until that is over. */
 function draw() {
   go.disabled = isBusy || !isDue;
@@ -70,21 +72,32 @@ async function look() {
   const { session, seed } = mine!;
   const mineNow = ++looks;
   const account = to.value.trim();
-  const [due, { result: standing, simulation }] = await Promise.all([dueTo(session, { seed, to: isAddress(account) ? account : undefined }), openHub(session.network, session.hub).standing({ operator: session.operator })]);
-  if (mineNow !== looks) return;
+  const read = await Promise.all([dueTo(session, { seed, to: isAddress(account) ? account : undefined }), openHub(session.network, session.hub).standing({ operator: session.operator })])
+    .catch((e) => { if (mineNow === looks) throw e; });
+  if (!read || mineNow !== looks) return;
+  const [due, { result: standing, simulation }] = read;
   const some = due.filter((d) => d.amount > 0n);
   $("due").textContent = some.length ? `The hub counts ${some.map((d) => `${amount(d.amount)} ${nameOf(d.token)}`).join(" and ")} for you.` : `The hub counts nothing for you${isAddress(account) ? "" : " so far. Enter your address, as some may be kept for that"}.`;
   const { closed, close_from: from } = standing;
   const isWaiting = !closed && from != null && from > simulation!.latestLedger;
   go.textContent = isWaiting ? "See how long it has left" : closed || from != null ? "Take my money out" : "Ask the operator for a sign of life";
-  isDue = some.length > 0;
+  [isDue, isLost] = [some.length > 0, false];
   draw();
+}
+/** What is due is there to see before anything can be sent, so a look without an answer is what the next press does again. */
+function sees() {
+  return look().catch((e) => {
+    $("due").textContent = why(e);
+    go.textContent = "Try again";
+    isDue = isLost = true;
+    draw();
+  });
 }
 
 file.onchange = async () => {
   says("");
   meant = "";
-  isDue = false;
+  isDue = isLost = false;
   draw();
   mine = undefined;
   looks++;
@@ -94,22 +107,27 @@ file.onchange = async () => {
     const found = read(await chosen.text());
     if (isGone()) return;
     mine = found;
-    $("due").textContent = "Asking Stellar";
-    await look();
   } catch (e) {
     if (!isGone()) $("due").textContent = why(e);
+    return;
   }
+  $("due").textContent = "Asking Stellar";
+  await sees();
 };
 
 // Contracts of the session may keep something for the address itself.
 to.onchange = () => {
   meant = "";
-  if (mine) look().catch((e) => ($("due").textContent = why(e)));
+  if (mine) void sees();
 };
 
 $("leave").onsubmit = async (event) => {
   event.preventDefault();
   if (!mine || go.disabled) return;
+  if (isLost) {
+    $("due").textContent = "Asking Stellar";
+    return sees();
+  }
   const { session, seed, refused } = mine;
   let account: string;
   try {
