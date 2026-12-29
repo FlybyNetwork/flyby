@@ -49,7 +49,7 @@ export interface Status {
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a
    * trustline, and `tooLittle` would open one with less than 1 XLM. Those `spaced` are of holders who have had their share of today.
    * `closed` says of which tokens the hub pays nobody for now: its owner paused it, or the limit of the day is reached,
-   * and about how long it stays so. */
+   * and about how long it stays so. That time isn't in `seconds`. */
   cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; spaced?: number; held?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
   /** The link to Stellar: for how many seconds commits wait without any landing, how many the app has that
    * waits `longest` for one of its own, how many records Stellar refuses, `againstRules` of them as they break a rule of their app, and how long ago its events were read. `over` counts the apps whose commits wait as they have cost their share of today's fees. With `reset`, Stellar's network has begun again and the

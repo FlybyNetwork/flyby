@@ -5,7 +5,7 @@ import { CELL, named } from "./cell.ts";
 
 const root = normalizePath(join(import.meta.dirname, ".."));
 /** Vite serves everything in this repository to who knows the path, and the folders called data hold keys. Their files stay in here by name too, if the folder was moved. One above it, such as a disk's, is fine. */
-export const server = { fs: { allow: [root], deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", `${root.replace(/[\\$^*+?()[\]{}|!@]/g, "\\$&")}/**/data/**`, `*-${"[A-Za-z0-9]".repeat(32)}*.json*`, "{key,keys,keeper,host,site}.json*"] } };
+export const server = { fs: { allow: [root], deny: [".env", ".env.*", "*.{crt,pem,key}", "**/.git/**", `${root.replace(/[\\$^*+?()[\]{}|!@]/g, "\\$&")}/**/data/**`, `*-${"[A-Za-z0-9]".repeat(32)}*.json*`, "{key,keys,keeper,host,site,owner}.json*"] } };
 
 /** A page carries code and fonts of others, whose licences have to go along. */
 export const license = { fileName: "licenses.txt" };

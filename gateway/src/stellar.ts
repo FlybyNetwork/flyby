@@ -49,8 +49,9 @@ export interface Results {
   number: bigint;
   tokens: TokenResults[];
   block: bigint;
-  /** The hash of all that the session's contracts stored after it. */
-  state: Uint8Array;
+  /** The hash of all that the session's contracts stored after it. Not with a council: each new engine makes a first block of its own, so
+   * its members come to another one. */
+  state?: Uint8Array;
 }
 
 /** Puts our build of a contract on Stellar and returns its hash. */
@@ -102,12 +103,23 @@ export class Refused extends Error {
 /** Whether a contract has no such call, as a hub from before it was added. */
 export const lacksCall = (e: unknown) => String(e).includes("MissingValue");
 
+/** Whether an app took a record back by itself that was gone by `ledger`, or a commit brought it home. Undefined if the hub is too old to say. */
+export async function wasTakenBack(hub: Pick<Hub, "taken_back">, operator: number, delegation: bigint, ledger: number) {
+  try {
+    const { result, simulation } = await hub.taken_back({ operator, delegation });
+    if (simulation!.latestLedger < ledger) throw new Error("Stellar's server is behind");
+    return result;
+  } catch (e) {
+    if (!lacksCall(e)) throw e;
+  }
+}
+
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
 /** The hub does not know yet that the player won this. */
 export const NOT_COUNTED = 33;
-/** A result would leave a player with less than was paid to them. */
-export const OVERDRAWN = 34;
+/** All results of a token together would be above zero. */
+export const UNBALANCED = 35;
 export const NO_TRUSTLINE = 13;
 /** The hub's: the app's own contract does not allow a commit. */
 export const AGAINST_RULES = 40;
@@ -260,7 +272,7 @@ export interface Landed {
 }
 
 export interface HubCalls {
-  hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options" | "paused" | "limit">;
+  hub: Pick<Hub, "record" | "taken_back" | "sender" | "paid" | "parseEvent" | "spec" | "options" | "paused" | "limit">;
   operator: number;
   /** How many commits can be on their way at once. */
   atOnce(): number;
@@ -274,11 +286,13 @@ export interface HubCalls {
 }
 
 export interface ResultCalls {
-  standing(): Promise<Standing>;
+  /** With the ledger that it is from. */
+  standing(): Promise<Standing & { ledger: number }>;
   /** Throws as `commit` does. */
-  post(results: Results, signal?: AbortSignal): Promise<string>;
-  /** What the hub has of each of these, in their order, if anything. */
-  accounts(of: { token: string; player: Uint8Array }[]): Promise<(Account | undefined)[]>;
+  post(results: Results, signal?: AbortSignal): Promise<Landed>;
+  /** What the hub has of each of these, in their order, if anything, as of `ledger` or later. Of those that `isThere` it must have something:
+   * Stellar's server leaves out what nobody touched for a month, and a call still finds it. */
+  accounts(of: { token: string; player: Uint8Array; isThere?: boolean }[], ledger: number): Promise<(Account | undefined)[]>;
 }
 
 /** Whether players can leave this hub without the operator. */
@@ -309,6 +323,8 @@ export function hubCalls(o: {
       functionName: method,
       args: hub.spec.funcArgsToScVals(method, args),
     });
+  // Stellar takes one transaction of an account at a time. In their order, so that a sign of life gets its turn among many cash-outs.
+  let paying: Promise<unknown> = Promise.resolve();
   const send = (from: Keypair, invocation: xdr.InvokeContractArgs, asOwner: boolean, { signal, since, maxFee = MAX_FEE }: { signal?: AbortSignal; since?: number; maxFee?: bigint }) => {
     const isForOwner = asOwner && from !== o.owner;
     // A bundle runs code of apps we do not know. Signing for the hub call alone, with
@@ -325,7 +341,11 @@ export function hubCalls(o: {
       func: xdr.HostFunction.hostFunctionTypeInvokeContract(invocation),
       auth: asOwner ? [entry] : [],
     });
-    return submit(o.stellar, networkPassphrase, isForOwner ? [from, o.owner] : [from], operation, signal, maxFee, o.sending, undefined, since);
+    const go = () => submit(o.stellar, networkPassphrase, isForOwner ? [from, o.owner] : [from], operation, signal, maxFee, o.sending, undefined, since);
+    if (from !== o.payer) return go();
+    const mine = paying.then(go);
+    paying = mine.catch(() => {});
+    return mine;
   };
   const landed = ({ txHash, resultXdr, ledger }: rpc.Api.GetSuccessfulTransactionResponse) => ({ hash: txHash, fee: BigInt(resultXdr.feeCharged), ledger });
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
@@ -333,13 +353,17 @@ export function hubCalls(o: {
     ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
   ];
   const results: ResultCalls = {
-    standing: async () => (await hub.standing({ operator }, { publicKey: undefined })).result,
-    post: async (results, signal) => {
+    standing: async () => {
+      const { result, simulation } = await hub.standing({ operator }, { publicKey: undefined });
+      return { ...result, ledger: simulation!.latestLedger };
+    },
+    post: async (given, signal) => {
+      const results = o.council ? { ...given, state: undefined } : given;
       const signatures = await sign({ results }, resultsMessage(hub, operator, results), signal);
       const { number, block, state, tokens } = results;
-      return landed(await send(o.payer, call("post_results", { operator, number, block, state, tokens, signatures }), false, { signal, maxFee: MAX_RESULTS_FEE })).hash;
+      return landed(await send(o.payer, call("post_results", { operator, number, block, state, tokens, signatures }), false, { signal, maxFee: MAX_RESULTS_FEE }));
     },
-    accounts: async (of) => {
+    accounts: async (of, ledger) => {
       const keys = of.map(({ token, player }) => xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
         contract: new Address(contractId).toScAddress(),
         key: xdr.ScVal.scvVec([
@@ -347,10 +371,16 @@ export function hubCalls(o: {
         ]),
         durability: xdr.ContractDataDurability.persistent,
       })));
-      const { entries } = await o.stellar.getLedgerEntries(...keys);
+      const { entries, latestLedger } = await o.stellar.getLedgerEntries(...keys);
+      if (latestLedger < ledger) throw new Error("Stellar's server is behind");
       const found = new Map(entries.flatMap((e) =>
         e.val.type === "contractData" ? [[Buffer.from(e.key.toXdr()).toString("hex"), scValToNative(e.val.contractData.val) as Account] as const] : []));
-      return keys.map((key) => found.get(Buffer.from(key.toXdr()).toString("hex")));
+      const all: (Account | undefined)[] = [];
+      for (const [i, { token, player, isThere }] of of.entries()) {
+        const one = found.get(Buffer.from(keys[i]!.toXdr()).toString("hex"));
+        all.push(one ?? (isThere ? (await hub.account({ operator, token, player: Buffer.from(player) }, { publicKey: undefined })).result : undefined));
+      }
+      return all;
     },
   };
   const channels = () => (o.channels?.length ? o.channels : [o.owner]);
@@ -369,6 +399,11 @@ export function hubCalls(o: {
       busy.add(from);
       try {
         return landed(await send(from, call("commit", { operator, ...bundle, signatures }), true, { signal, since }));
+      } catch (e) {
+        if (!(e instanceof Refused && e.message.includes("Error(Auth"))) throw e;
+        const sender = (await hub.sender({ operator })).result.unwrap();
+        // Then it says nothing about the bundle, which would be split and set aside for it.
+        throw sender === o.owner.publicKey() ? e : new Error(`The hub takes commits only from ${sender}, so all of them wait`);
       } finally {
         busy.delete(from);
         used.splice(0, used.length, ...used.filter((key) => key !== from), from);

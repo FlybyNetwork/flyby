@@ -9,10 +9,19 @@
 <ul>
 <li>In the <a href="/docs/templates/predict/">predict</a> template, the contract on Stellar takes a <code>guard</code>, which may be none, and <code>market</code> gives the record itself instead of a result. It's the last record that kept every rule, and it has <code>checked</code>. The session's contract also calls <code>act</code>, so deploy both again.</li>
 <li>In <a data-app="tapline">Tapline</a>'s contracts, the record on Stellar has 152 bytes instead of 136: the lowest and the highest price come after the hash. The contract there also takes the asset and a <code>guard</code>, which may be none. Its <code>Totals</code> have <code>low</code>, <code>high</code> and <code>compared</code>.</li>
+<li>The <a href="/docs/reference/hub/">hub</a>'s <code>cash_out</code> returns what it paid, which <a href="/docs/operator/#owner">a daily limit</a> can make less than what is due. The same signatures bring the rest later. <code>amount</code> in the event <code>CashedOut</code> is what was paid now, and <code>total</code> still what the operator signed.</li>
+<li>On a new hub a deposit costs about 0.03 XLM instead of 0.0011, and locking a record more too: <a href="/docs/project/#costs">the hub keeps a note of each</a>.</li>
 </ul>
 <h3>New</h3>
 <ul>
 <li><code>flyby_stellar::guard_price</code> asks a <a href="/docs/prices/#guard">price guard</a>, and <code>is_near</code> compares a session's price with it. Up or down and Tapline use both on Stellar.</li>
+</ul>
+<h3>For operators</h3>
+<ul>
+<li>The operator's owner can <a href="/docs/operator/#owner">pause payouts, limit them and hand over to another key</a>, so the key that owns the operator needn't be on the server.</li>
+<li><a href="/docs/operator/#app-limits">Limits</a> on what each app and each player can cost you.</li>
+<li><a href="/docs/operator/#copy">Copies of a session's folder</a> are made and brought back with a command, which refuses one that is too old.</li>
+<li>A session or council member that was <a href="/docs/operator/#long-off">off for more than seven days</a> starts again.</li>
 </ul>
 </section>
 <section id="28-december-2026">
@@ -54,7 +63,7 @@
 <ul>
 <li>An operator <a href="/docs/commits/">commits for up to eight apps</a> in each ledger of Stellar, where it was one. With many busy apps yours no longer waits for each of the others, and the one that has waited longest goes next. A session that runs already gets the accounts for it at its next start.</li>
 <li>If an operator goes silent, users can <a href="/security/#money">take out their tokens by themselves</a> about a day after asking. The operator posts on Stellar every five minutes what they won and lost. This needs a new hub and a new session. On an earlier hub everything stays as it was.</li>
-<li>The session's token has <code>hold_for</code> and <code>hold_times</code>, with which your contract <a href="/docs/tokens/#in-your-contract">says whose tokens it holds</a>. Without them, what is in your contract stays in the hub when the operator is gone.</li>
+<li>The session's token has <code>hold_for</code> and <code>hold_times</code>, with which your contract <a href="/docs/tokens/#in-your-contract">says whose tokens it holds</a>. Without them, what is in your contract stays in the hub when the operator is gone. With <code>pay_out</code> it pays somebody else on Stellar.</li>
 <li>A user is paid what they won from others once the hub counts it, which takes one more transaction on Stellar.</li>
 <li>In the apps, “Your money” shows what you have there and on Stellar, and moves it both ways. You can also send it to another address, which is looked up and shown in full before you confirm.</li>
 <li><code>executeAndWait</code> takes <a href="/docs/reference/typescript/#CallWait"><code>onSigned</code></a>, which gets a call's hash before it's sent. Keep it to find out later whether the call ran: read <code>latestIndexedBlockHeight</code> first, then ask for the receipt. No receipt proves nothing unless that height was past the call's <code>blockExpiryHeight</code>. A crash can undo the newest block, so wait for <code>lasting</code> and ask again.</li>

@@ -277,6 +277,12 @@ pub trait FlybyToken {
     #[contract(effect = "stateChanging")]
     fn exit(&mut self, to: &StellarAddress, amount: i128);
 
+    /// The same for a contract that pays somebody else, such as the seller of an auction. Until Stellar has paid it, it counts for `to`,
+    /// who can take it out even if the operator goes silent. With `exit` it would count for the contract, which has no key.
+    /// The events name `to.stand_in()` as the player. End what `hold_for` said of it in the same call.
+    #[contract(effect = "stateChanging")]
+    fn pay_out(&mut self, to: &StellarAddress, amount: i128);
+
     /// Says that the calling contract has `amount` of this token for `player`, in place of what it last said of them under
     /// `id`. That is the contract's own number: of a bet or a lot, or always 0 if it counts all of a player's money together.
     /// An amount of 0 ends it. Whoever staked something that is still open has their stake. If the operator goes

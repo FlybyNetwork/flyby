@@ -10,6 +10,7 @@
 **/keeper.json*
 **/host.json*
 **/site.json*
+**/owner.json*
 **/*.key
 **/*.pem
 **/*.crt

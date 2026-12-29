@@ -12,8 +12,8 @@ import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { Ed25519Signer } from "@thruputchain/client";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { clientOptions, dueTo, friendbot, fund, gas, leave, NETWORKS, openRpc, openWallet, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
-import { restoreCopy, saveCopy } from "../src/backup.ts";
+import { clientOptions, dueTo, friendbot, fund, gas, leave, NETWORKS, openRpc, openWallet, run, standIn, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { ledgerOf, restoreCopy, saveCopy } from "../src/backup.ts";
 import { asOwner } from "../src/operator.ts";
 import { startSession } from "../src/session.ts";
 import { toText } from "../src/text.ts";
@@ -47,15 +47,20 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
     dir, stellar: net, hub: id, port: 9684, blockMs: 100, caps: new Map([["XLM", 20_000n * TOKEN]]),
     report: (event) => log.push(event), onError: (e) => log.push({ e: String(e) }), ...more,
   }));
+  const stop = async () => {
+    const running = session!;
+    session = undefined;
+    await running.stop();
+  };
   await open();
-  const { operator, tokens: [xlm] } = session!;
+  const { operator, hub, tokens: [xlm] } = session!;
   const token = xlm!.stellar;
   const seed = randomBytes(32);
   const wallet = () => openWallet(session!.client, Ed25519Signer.fromSeed(seed));
   const player = Buffer.from(wallet().account.address);
   await fund(session!.wallet, wallet().account.address, 10n * TOKEN);
   const deposit = async (amount: bigint) =>
-    (await (await session!.hub.deposit({ from: user.publicKey(), operator, token, player, amount: amount * TOKEN }, clientOptions(net, user))).signAndSend()).result.unwrap();
+    (await (await hub.deposit({ from: user.publicKey(), operator, token, player, amount: amount * TOKEN }, clientOptions(net, user))).signAndSend()).result.unwrap();
   const has = async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session!.client, address: xlm!.engine, args: { addr: wallet().account.address } }))).value / TOKEN;
   const exit = (amount: bigint) => run(wallet(), FlybyToken.v0_1.exit.invocation(xlm!.engine, gas(), { to: toEngine(user.publicKey()), amount: amount * TOKEN }));
   await deposit(9000n);
@@ -90,9 +95,9 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   await next.send(next.hub.accept_owner({ operator }));
   await assert.rejects(owner.send(owner.hub.pause({ operator, ledgers: 1 })));
 
-  await session!.stop();
-  const copy = join(root, "copy");
-  await saveCopy(dir, copy);
+  await stop();
+  const [copy, ledger] = [join(root, "copy"), ledgerOf(openRpc(net))];
+  await saveCopy(dir, copy, ledger);
   // A deposit that comes while it is off, and Stellar's server forgets all that was.
   await deposit(40n);
   const newest = await now();
@@ -109,15 +114,14 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   await exit(40n);
   await until("a cash-out after it", async () => (await paid()) === 2640n);
   await until("an empty list", () => !session!.cashOuts().waiting);
-  await session!.stop();
+  await stop();
   mock.restoreAll();
 
-  const lastUsed = async (account: string) => BigInt((await openRpc(net).getAccount(account)).sequenceNumber());
-  await assert.rejects(restoreCopy(copy, join(root, "old"), lastUsed), /too old/);
+  await assert.rejects(restoreCopy(copy, join(root, "old"), ledger), /too old/);
   const newer = join(root, "newer");
-  await saveCopy(dir, newer);
+  await saveCopy(dir, newer, ledger);
   rmSync(dir, { recursive: true });
-  await restoreCopy(newer, dir, lastUsed);
+  await restoreCopy(newer, dir, ledger);
   await open();
   assert.equal(await has(), 6400n);
   await exit(400n);
@@ -125,15 +129,32 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   const pool = (await session!.hub.pool({ operator, token })).result;
   assert.deepEqual([pool.deposited, pool.paid], [9040n * TOKEN, 3040n * TOKEN]);
 
+  // What an account says it holds for a friend is the friend's, and what it pays out is its recipient's, paid or not.
+  await next.send(next.hub.pause({ operator, ledgers: 40 }));
+  const [friend, seller] = [randomBytes(32), Keypair.random()];
+  await friendbot(net, seller.publicKey());
+  const friendly = Buffer.from(openWallet(session!.client, Ed25519Signer.fromSeed(friend)).account.address);
+  const { holdFor, holdTimes, payOut } = FlybyToken.v0_1;
+  await run(wallet(), holdFor.invocation(xlm!.engine, gas(), { id: 7n, player: friendly as never, amount: 500n * TOKEN }));
+  await run(wallet(), holdTimes.invocation(xlm!.engine, gas(), { id: 7n, times: 2n }));
+  await run(wallet(), payOut.invocation(xlm!.engine, gas(), { to: toEngine(seller.publicKey()), amount: 300n * TOKEN }));
+  // It posts results as it starts, and then every five minutes.
+  await stop();
+  await open();
+  const result = async (whose: Buffer) => (await hub.account({ operator, token, player: whose })).result.result / TOKEN;
+  await until("the results", async () => (await result(friendly)) === 1000n);
+  assert.deepEqual([await result(player), await result(Buffer.from(standIn(seller.publicKey())))], [-1300n, 300n]);
+
   // It never comes back. Neither the limit nor a pause of its owner keeps the player's money.
-  await session!.stop();
+  await stop();
   const left = { network: net, hub: id, operator, tokens: [token] };
   const go = () => leave(left, { seed, to: user.publicKey(), payer: user });
   const asked = await go();
   assert(asked.waitFor && !asked.paid.length);
-  await next.send(next.hub.pause({ operator, ledgers: 30 }));
   await until("the day to pass", async () => (await now()) >= asked.waitFor!.ledger);
-  assert.deepEqual(await go(), { paid: [{ token, amount: 6000n * TOKEN }], failed: [] });
-  assert.deepEqual(await dueTo(left, seed), [{ token, amount: 0n }]);
+  assert.deepEqual(await go(), { paid: [{ token, amount: 4700n * TOKEN }], failed: [] });
+  assert.deepEqual(await dueTo(left, { seed }), [{ token, amount: 0n }]);
+  assert.deepEqual((await leave(left, { seed: friend, to: user.publicKey(), payer: user })).paid, [{ token, amount: 1000n * TOKEN }]);
+  assert.deepEqual((await leave(left, { to: seller.publicKey(), payer: user })).paid, [{ token, amount: 300n * TOKEN }]);
   await assert.rejects(deposit(1n));
 });

@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, mock, test } from "node:test";
+import { after, mock, test, type TestContext } from "node:test";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
@@ -61,6 +61,8 @@ class PretendHub {
   delegated: bigint[] = [];
   /** Rollbacks its events are still to tell of, and whether they lag its records. */
   rollbacks: bigint[] = [];
+  /** What it says itself of records that were taken back. */
+  takenBack = new Set<bigint>();
   silent = false;
   /** How long a call takes. */
   delay = 1;
@@ -70,6 +72,7 @@ class PretendHub {
   fee = 0n;
   /** How much its limit still lets go, and whether its owner paused it. */
   room?: bigint;
+  isLimited = (_token: string) => this.room !== undefined;
   paused = false;
   cashOutsAsked = 0;
 
@@ -94,10 +97,11 @@ class PretendHub {
         }
         return { result, simulation: { latestLedger: this.behind ? this.behindAt : this.ledger } };
       },
+      taken_back: async ({ delegation }: any) => ({ result: this.takenBack.has(delegation), simulation: { latestLedger: this.ledger } }),
       paid: async ({ to }: any) => ({ result: this.paid.get(to) ?? 0n }),
       // An hour and half an hour until they are over.
       paused: async () => ({ result: { until: 20_720 }, simulation: { latestLedger: 20_000 } }),
-      limit: async () => ({ result: { day: 20_360 - 17_280 }, simulation: { latestLedger: 20_000 } }),
+      limit: async ({ token }: any) => ({ result: this.isLimited(token) ? { day: 20_360 - 17_280 } : null, simulation: { latestLedger: 20_000 } }),
       spec: { eventTopicFilter: () => [] },
       options: { contractId: "hub" },
       parseEvent: ([name]: string[], delegation: bigint) =>
@@ -155,6 +159,7 @@ class PretendHub {
   rollBack(app: string, delegation: bigint) {
     this.records.delete(`${app}/${delegation}`);
     this.rollbacks.push(delegation);
+    this.takenBack.add(delegation);
   }
 
   getEvents = async () => {
@@ -344,7 +349,16 @@ function open(
     await bridge.stop();
     payments.close();
   };
-  return { events, saved, stop, payments, health: bridge.health, closed: bridge.closed, clearPaid: bridge.clearPaid };
+  return { events, saved, stop, payments, health: bridge.health, closed: bridge.closed, shut: bridge.shut, clearPaid: bridge.clearPaid };
+}
+
+/** Does it again and again until what it returns is called. */
+function every(ms: number, step: () => void) {
+  const over = new AbortController();
+  void (async () => {
+    for (; !over.signal.aborted; step()) await clock.sleep(ms, over.signal);
+  })().catch(() => {});
+  return () => over.abort();
 }
 
 async function until(what: string, met: () => boolean, seconds = 10) {
@@ -1077,14 +1091,22 @@ test("a payout over the operator's limit comes in parts, and what is left stays 
 
 test("one token's limit holds up no other, and a pause holds up all", async () => {
   const hub = new PretendHub();
+  hub.isLimited = (token) => token === "xlm";
+  const long = clock.time() - 400_000;
   hub.refusesPayment = ({ token }) => {
     if (token === "xlm") throw new Refused(`Error(Contract, #${OVER_LIMIT})`);
     return false;
   };
   const tokens = [XLM, { ...XLM, stellar: "test" }];
   const file = owing([cashOut("one", 5n), ...["two", "three", "four"].map((to) => ({ ...cashOut(to, 3n), token: "test" }))]);
+  const db = new DatabaseSync(file);
+  db.exec(`UPDATE payment SET since = ${long}`);
+  db.close();
   const b = open(hub, {}, undefined, {}, file, undefined, undefined, tokens);
   await until("the others", () => hub.paid.size === 3);
+  // Whoever is told of a payout that hangs isn't told of one that the owner's limit keeps.
+  assert(b.payments.health(b.shut).seconds < 10);
+  assert(b.payments.health().seconds >= 400);
   assert.deepEqual(Object.keys(b.closed()), ["xlm"]);
   assert.equal(b.closed().xlm!.why, "limit");
   assert(Math.abs(b.closed().xlm!.seconds - 1800) < 10);
@@ -1095,6 +1117,65 @@ test("one token's limit holds up no other, and a pause holds up all", async () =
   assert(Math.abs(b.closed().xlm!.seconds - 3600) < 10);
   await b.stop();
   assert.deepEqual(waiting(file).sort(), ["five", "one", "six"]);
+});
+
+test("a payout over a day's limit takes one day, and the next is for those who wait behind it", async (t) => {
+  const file = owing([]);
+  const payments = new Payments(file);
+  t.after(() => payments.close());
+  payments.owe([cashOut("large", 100n), ...["a", "b", "c"].map((to) => cashOut(to, 2n))]);
+  const limited = new Set(["xlm"]);
+  /** What the hub pays in a day of five, however often it is asked. */
+  const day = () => {
+    const got: string[] = [];
+    for (let room = 5n; room > 0n; ) {
+      const out = payments.next(got.length % 2 === 1, [], limited)!;
+      const paid = out.amount < room ? out.amount : room;
+      room -= paid;
+      got.push(`${out.to} ${paid}`);
+      payments.paid({ ...out, total: out.total - out.amount + paid });
+    }
+    return got;
+  };
+  assert.deepEqual(day(), ["large 5"]);
+  payments.owe([cashOut("large too", 100n)]);
+  assert.deepEqual(day(), ["a 2", "b 2", "c 1"]);
+  // What is left of it is behind those who came before.
+  assert.deepEqual(day(), ["large 5"]);
+});
+
+test("a hub with a limit is known before it refuses anything", async () => {
+  const hub = new PretendHub();
+  hub.room = 5n;
+  const file = owing([cashOut("small", 1n), cashOut("other", 1n), cashOut("large", 100n)]);
+  const b = open(hub, {}, undefined, {}, file, undefined, undefined, [XLM]);
+  await until("the day's end", () => hub.room === 0n);
+  await b.stop();
+  assert.deepEqual([...hub.paid], [["small", 1n], ["other", 1n], ["large", 3n]]);
+});
+
+test("a release that Stellar refuses doesn't open the way for the rest of an app over its share", async () => {
+  const hub = new PretendHub();
+  hub.fee = 40n;
+  const engine = new PretendEngine();
+  const greedy = address(8);
+  for (const d of [1n, 2n]) hub.give(fromEngine(greedy), d);
+  hub.refuses = (b) => b.commits.some((c) => c.release && c.delegation === 2n) && "it panics";
+  const at = (d: bigint) => hub.records.get(`${fromEngine(greedy)}/${d}`)?.commits;
+  const b = open(hub, {}, engine, {}, undefined, undefined, undefined, undefined, undefined, 100n);
+  engine.release(2n, 1n, greedy);
+  await until("it to be set aside", () => b.health().refused === 1);
+  for (let number = 1n; number <= 12n; number++) {
+    engine.commit([1n], number, [`a${number}`], undefined, undefined, greedy);
+    await clock.sleep(100);
+  }
+  await clock.sleep(1500);
+  assert(at(1n)! <= 3n, `commit ${at(1n)} landed`);
+  assert.equal(b.health().over, 1);
+  engine.release(1n, 13n, greedy);
+  await until("the way home of the other", () => at(1n) === undefined);
+  await b.stop();
+  assert.equal(hub.ran.length, 12);
 });
 
 test("one app's commits wait once it has cost its share, and its records still go home", async () => {
@@ -1129,36 +1210,63 @@ test("one app's commits wait once it has cost its share, and its records still g
   assert.deepEqual(hub.ran, ["a1", "a2", "a3", "b1", "a4"]);
 });
 
-test("a holder who has had its share of today's payouts gets the rest one by one, and nobody else waits for it", (t) => {
+/** Someone who takes out one more each time, to one account. */
+function taker(t: TestContext, most?: number) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
-  const hour = 3_600_000;
   const file = join(dir, `${files++}.db`);
-  let payments = new Payments(file, 24);
+  let payments = new Payments(file, most);
   t.after(() => payments.close());
-  const player = (n: number) => new Uint8Array(32).fill(n);
-  payments.owe(Array.from({ length: 30 }, (_, i) => ({ ...cashOut(`greedy${i}`, 1n), player: player(1) })));
-  payments.owe([{ ...cashOut("other", 1n), player: player(2) }]);
   const drain = () => {
     const paid: string[] = [];
     for (let out; (out = payments.next(paid.length % 2 === 1)); payments.paid(out)) paid.push(out.to);
     return paid;
   };
-  const now = drain();
-  assert.equal(now.length, 25);
-  assert(now.includes("other"));
-  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 0, spaced: 6 });
-  assert.equal(payments.unpaid().get("xlm"), 5n, "it is owed all the same");
-  // More to an account that waits doesn't bring it forward.
-  payments.owe([{ ...cashOut("greedy29", 2n, 1n), player: player(1) }]);
+  let total = 0n;
+  return {
+    drain,
+    owe: (out: CashOut) => payments.owe([out]),
+    health: () => payments.health(),
+    unpaid: () => payments.unpaid().get("xlm"),
+    /** How many of so many went at once. */
+    take: (times: number, to = "greedy") => Array.from({ length: times }, () => (payments.owe([cashOut(to, ++total, 1n)]), drain().length)).reduce((a, b) => a + b, 0),
+    again: (most?: number) => {
+      payments.close();
+      payments = new Payments(file, most);
+    },
+  };
+}
+const HOUR = 3_600_000;
+
+test("who cashes out to one account again and again waits after its share of today, and nobody else does", (t) => {
+  const { drain, owe, health, unpaid, take, again } = taker(t, 24);
+  assert.equal(take(30), 24);
+  assert.deepEqual(health(), { waiting: 0, seconds: 0, failed: 0, spaced: 1 });
+  assert.equal(unpaid(), 5n, "it is owed all the same, rounded down");
+  // An app's contract is one holder too, and pays many.
+  for (let i = 0; i < 100; i++) owe(cashOut(`player${i}`, 1n));
+  assert.equal(drain().length, 100);
+  again(24);
   assert.deepEqual(drain(), []);
-  payments.close();
-  payments = new Payments(file, 24);
-  assert.deepEqual(drain(), []);
-  t.mock.timers.tick(hour + 1);
-  assert.equal(drain().length, 1);
-  t.mock.timers.tick(5 * hour);
-  assert.equal(drain().length, 5);
-  assert.equal(payments.health().spaced, undefined);
+  t.mock.timers.tick(HOUR + 1);
+  assert.deepEqual(drain(), ["greedy"]);
+  assert.equal(health().spaced, undefined);
+});
+
+test("another number of payouts a day counts at once for those who wait already", (t) => {
+  const { drain, take, health, again } = taker(t, 1);
+  assert.equal(take(5), 1);
+  again(1000);
+  assert.deepEqual(drain(), ["greedy"]);
+  assert.equal(take(500), 500);
+  again(1);
+  assert.equal(take(1), 0);
+  // However low the number, nobody waits for more than a day.
+  t.mock.timers.tick(24 * HOUR + 1);
+  assert.deepEqual(drain(), ["greedy"]);
+  assert.equal(take(1), 0);
+  again();
+  assert.deepEqual(drain(), ["greedy"]);
+  assert.equal(health().spaced, undefined);
 });
 
 /** An account by its number, as the engine's events have real ones. */
@@ -1311,10 +1419,10 @@ test("a cash-out that is cleared while its payout is on its way is paid once, an
 function won(amount: bigint) {
   const books = new Books(join(dir, `results ${files++}.db`), [XLM]);
   const { MintEvent, TransferEvent } = thruput_erc20_if.v0_1.events as any;
-  MintEvent.decode = () => null;
-  TransferEvent.decode = (e: any) => e;
+  MintEvent.decode = (e: any) => (e.topics.from ? null : e);
+  TransferEvent.decode = (e: any) => (e.topics.from ? e : null);
   const [from, to] = [new Uint8Array(32).fill(1), new Uint8Array(32)];
-  books.add([{ event: { address: XLM.engine, topics: { from, to }, fields: { amount } } } as unknown as EngineEvent], 1n);
+  books.add([{ to: from }, { from, to }].map((topics) => ({ event: { address: XLM.engine, topics, fields: { amount } } }) as unknown as EngineEvent), 1n);
   return books;
 }
 
@@ -1904,9 +2012,8 @@ test("a record Stellar will not take holds up nobody while they keep committing"
   const b = open(hub, {}, engine);
   engine.commit([1n, 2n], 1n);
   let n = 1n;
-  const play = setInterval(() => engine.commit([2n], ++n), 20);
-  await until("commits during play", () => hub.records.get(`${app}/2`)!.commits > 5n, 15);
-  clearInterval(play);
+  const stopPlay = every(20, () => engine.commit([2n], ++n));
+  await until("commits during play", () => hub.records.get(`${app}/2`)!.commits > 5n, 15).finally(stopPlay);
   await b.stop();
   assert(b.events.some((e) => e.kind === "stuck" && e.what.endsWith(" of 1")));
 });
@@ -1923,12 +2030,12 @@ test("a refused bundle with an action is split while others keep committing", as
   engine.commit([2n, 3n], 1n, ["act"]);
   engine.commit([4n], 1n);
   let n = 0n;
-  const play = setInterval(() => engine.commit([5n], ++n, ["tap"]), 60);
+  const stopPlay = every(60, () => engine.commit([5n], ++n, ["tap"]));
   try {
     const landed = (d: bigint) => hub.records.get(`${app}/${d}`)!.commits;
     await until("the rest", () => landed(3n) === 1n && landed(4n) === 1n && landed(5n) > 0n, 25);
   } finally {
-    clearInterval(play);
+    stopPlay();
     await b.stop();
   }
 });
@@ -1997,11 +2104,11 @@ test("with hundreds waiting, a split-off action still waits for its state", asyn
   const commit = () => engine.commit([1n], ++n, [`${n}`]);
   while (n < 250n) commit();
   const b = open(hub, {}, engine);
-  const play = setInterval(commit, 20);
+  const stopPlay = every(20, commit);
   try {
     await until("an action", () => hub.ran.length > 0, 30);
   } finally {
-    clearInterval(play);
+    stopPlay();
     await b.stop();
   }
   assert.deepEqual(early, []);
@@ -2044,6 +2151,24 @@ test("a rollback read late, or before a restart, still stops its record's action
   await again.stop();
   assert.deepEqual(hub.ran, []);
   assert.deepEqual(again.saved.current?.takenBack, []);
+});
+
+test("an action does not run for a record that was taken back while nobody listened", async () => {
+  const hub = new PretendHub();
+  const engine = new PretendEngine();
+  for (const d of [1n, 2n, 3n]) hub.give(app, d);
+  // In the last blocks before the stop, and only the hub still knows of the rollback.
+  engine.commit([1n], 1n, ["pay the winner"]);
+  engine.release(1n, 2n);
+  engine.commit([3n], 1n, ["pay another"]);
+  hub.rollBack(app, 1n);
+  hub.rollbacks = [];
+  const b = open(hub, {}, engine);
+  await until("the other action", () => hub.ran.length > 0);
+  await clock.sleep(300);
+  await b.stop();
+  assert.deepEqual(hub.ran, ["pay another"]);
+  assert.equal(b.events.filter((e) => e.kind === "stuck" && e.why === "its record was taken back").length, 1);
 });
 
 test("an action that waited with its record is dropped aloud once a later one has run", async () => {
