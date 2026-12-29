@@ -799,7 +799,7 @@ test("a request whose last secret comes in after it was looked at is looked at a
   assert.deepEqual(looks.sort(), ["1", "1", "2", "2", "3", "3"]);
 });
 
-test("a look at a request that ends after its app asked again, or was answered, forgets neither", { timeout: 60_000 }, async (t) => {
+test("a request that is asked again or answered during a look is not forgotten, and its secret on Stellar is taken in", { timeout: 60_000 }, async (t) => {
   t.after(() => mock.restoreAll());
   for (const name of ["RandomRequestEvent", "RandomSealEvent", "RandomEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
   const calls = answered(() => address(1), () => {});
@@ -820,18 +820,18 @@ test("a look at a request that ends after its app asked again, or was answered, 
   const client = {
     getEvents: async ({ start }: any) => ({ events: events.filter((e) => e.blockHeight >= start.anchor.blockHeight), latestIndexedBlockHeight: tip, nextCursor: null }),
   } as unknown as Client;
-  // No answer of ours goes out, as others' is what ends the wait here.
-  const { starting, saves } = start(t, none, [], async () => { throw new Error("It expired"); }, 5, undefined, client);
+  const memos = { read: async () => {}, find: () => ({ secret: address(9), at: [Date.now()] }) };
+  // No answer of ours goes out, as another one ends the wait here.
+  const call = async ({ invocation }: any) => { if (typeof invocation !== "function" || events.length < 7) throw new Error("It expired"); await invocation(); return {}; };
+  const { starting, saves } = start(t, none, [], call, 5, undefined, client, undefined, undefined, memos);
   await starting;
   await until(() => looks === 2);
   events.push(...ask(61n, 1n), said(61n, "RandomEvent", 2n));
   tip = 61n;
   await until(() => saves.at(-1)?.block === "61");
   land();
-  await until(() => looks >= 4);
-  await sleep(1500);
-  assert.deepEqual(saves.at(-1)!.seals, [{ app, tag: "2" }, { app, tag: "1" }]);
-  assert.deepEqual(calls.filter((call) => !call.startsWith("fulfil")), []);
+  await until(() => saves.at(-1)?.seals?.length === 0);
+  assert.deepEqual(calls.filter((call) => !call.startsWith("fulfil")).sort(), ["open 7 1", "open 7 2", "put 7 1", "put 7 2"]);
 });
 
 test("a session whose random contract is not made for our key is not opened", async (t) => {
