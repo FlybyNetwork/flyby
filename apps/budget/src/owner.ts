@@ -1,7 +1,7 @@
 import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, NotTaken, openHub, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
-import { Address, type Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
+import { Address, type contract, type Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
@@ -23,6 +23,8 @@ const AGAIN_MS = 1000;
 const TRIES = 60;
 /** So many of an owner's budgets are asked for at once. */
 const ABREAST = 5;
+/** So long a call that is ready waits for a second press. */
+const WAITS_MS = 30_000;
 
 /** Whether an open budget still waits for its first money. Until that comes, its end is only that of the wait. */
 export const isWaiting = ({ left, spent }: { left: bigint; spent: bigint }) => left + spent === 0n;
@@ -205,21 +207,45 @@ export class Owner extends Account {
     await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
-  /** Ends one early, the last one if none is named. The session then sends back what is left. */
-  async end(who: SignedIn, { id, owner }: Place = this.place!) {
-    const from = owner ? await who.signer() : this.stellar;
-    (await sendAs(await this.#home(from).end({ owner: owner ?? this.stellar.publicKey(), id }), from)).unwrap();
+  /** What was too late for a passkey, ready for the next press. */
+  #ready: { name: string; at: number; tx: unknown; from: Keypair | StellarSigner | ContractSigner } | undefined;
+  /** Has an owner agree to a call. Until it's ready a browser may no longer ask for a passkey, as `isLate` says. Then it's kept, and
+   * nothing is returned. */
+  async #agree<T>(name: string, who: SignedIn, owner: string | undefined, call: (home: Home) => Promise<contract.AssembledTransaction<T>>, isLate: () => boolean) {
+    const kept = this.#kept(name);
+    // Whatever is sent now, another one that is ready would have the same number at Stellar.
+    this.#ready = undefined;
+    const from = kept?.from ?? (owner ? await who.signer() : this.stellar);
+    const tx = (kept?.tx as contract.AssembledTransaction<T> | undefined) ?? (await call(this.#home(from)));
+    if ("payer" in from && isLate()) return void (this.#ready = { name, at: Date.now(), tx, from });
+    return sendAs(tx, from);
+  }
+  #kept(name: string) {
+    return this.#ready?.name === name && Date.now() - this.#ready.at < WAITS_MS ? this.#ready : undefined;
+  }
+
+  /** Ends one early, the last one if none is named. The session then sends back what is left. Says whether it was sent: if not, it takes
+   * another press. */
+  async end(who: SignedIn, { id, owner }: Place = this.place!, isLate = () => false) {
+    const by = owner ?? this.stellar.publicKey();
+    const sent = await this.#agree(`end ${by} ${id}`, who, owner, (home) => home.end({ owner: by, id }), isLate);
+    sent?.unwrap();
+    return !!sent;
   }
 
   /** Has Stellar tell the session to stop one of a budget's programs for good, from any browser that its owner signs in with. Gives the
-   * number of the record that tells it, for `stopped`. If one is still on its way, that is it, and nothing is signed. */
-  async stop(who: SignedIn, { id, owner }: Place, agent: ContractAddress, hub: Pick<ReturnType<typeof openHub>, "record"> = openHub(this.flyby.status.network, this.flyby.status.hub)) {
+   * number of the record that tells it, for `stopped`. If one is still on its way, that is it, and nothing is signed.
+   * Nothing if it takes another press, as for `end`. */
+  async stop(who: SignedIn, { id, owner }: Place, agent: ContractAddress, isLate = () => false, hub: Pick<ReturnType<typeof openHub>, "record"> = openHub(this.flyby.status.network, this.flyby.status.hub)) {
     const by = owner ?? this.stellar.publicKey();
-    const key = xdr.ScVal.scvVec([new Address(by).toScVal(), nativeToScVal(id, { type: "u64" }), xdr.ScVal.scvBytes(agent)]).toXdr();
-    const { result: before } = await hub.record({ app: this.#contract, key });
-    if (before) return { arrival: before.delegation, isNew: false };
-    const from = owner ? await who.signer() : this.stellar;
-    return { arrival: (await sendAs(await this.#home(from).stop({ owner: by, id, agent }), from)).unwrap(), isNew: true };
+    const name = `stop ${by} ${id} ${toBase58(agent)}`;
+    if (!this.#kept(name)) {
+      const key = xdr.ScVal.scvVec([new Address(by).toScVal(), nativeToScVal(id, { type: "u64" }), xdr.ScVal.scvBytes(agent)]).toXdr();
+      const { result: before } = await hub.record({ app: this.#contract, key });
+      if (before) return { arrival: before.delegation, isNew: false };
+    }
+    const sent = await this.#agree(name, who, owner, (home) => home.stop({ owner: by, id, agent }), isLate);
+    return sent && { arrival: sent.unwrap(), isNew: true };
   }
 
   /** What the session did with a stop: a full one sends it back, and then the program goes on. Undefined if it did neither for a minute and a

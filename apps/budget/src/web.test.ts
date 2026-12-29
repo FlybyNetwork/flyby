@@ -90,6 +90,8 @@ async function page({ isIn = true, how = "wallet", slow = 0, fields = good } = {
   const buttonOf = (row: Part) => row.children.find(({ type }) => type === "button")!;
   return {
     rows, says: () => parts.notice!.textContent, open: () => parts.open!.onclick!(), end: (i: number) => buttonOf(rows()[i]!).onclick!(),
+    /** As when another tab signs somebody else in. */
+    switched: async (to: string) => { who.address = to; change(); await settle(); },
     faster: () => { slow = 0; }, changed: async () => { change(); await settle(); }, later: async () => { look(); await settle(); await settle(); }, text: (i: number) => rows()[i]!.children.map(({ textContent }) => textContent),
   };
 }
@@ -224,6 +226,18 @@ test("a budget that ended is reported as ended, also if Stellar then doesn't say
   silent.add("C0");
   await ending;
   assert.match(web.says(), /3 XLM is back/);
+});
+
+test("once another account is signed in, the budgets of the one before are gone, also while Stellar says nothing", async () => {
+  there = { C0: standing(3n * TOKEN) };
+  const web = await page();
+  assert.equal(web.rows().length, 1);
+  silent.add("all");
+  await web.switched(shop);
+  assert.deepEqual(web.rows().map(({ textContent, children }) => [textContent.slice(0, 19), children.length]), [["This page can't see", 0]]);
+  silent.clear();
+  await web.switched(owner);
+  assert.match(web.text(0).join(), /3 XLM left/);
 });
 
 test("the money of each open budget is kept at hand for shops, once", async () => {

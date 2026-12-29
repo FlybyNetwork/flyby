@@ -152,11 +152,16 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
     await does.find();
     return !!place && !(await this.look(place.session))?.over;
   };
-  end = async (_: object, { session }: Place) => {
+  end = async (_: object, { session }: Place, isLate: () => boolean) => {
+    passed += slow;
+    if (isLate()) return false;
     ended.push(session);
     await does.end();
+    return true;
   };
-  stop = async (_: object, { session }: Place, agent: Uint8Array) => {
+  stop = async (_: object, { session }: Place, agent: Uint8Array, isLate: () => boolean) => {
+    passed += slow;
+    if (isLate()) return undefined;
     stops.push([session, agent]);
     const { isNew = true, how } = (await does.stop?.()) ?? {};
     fate = how;
@@ -164,6 +169,7 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   };
   stopped = async (id: bigint, agent: Uint8Array) => {
     waited = text("notice");
+    await holds;
     return fate ?? ((await this.look(id))?.programs.some((one) => !one.per_minute && String(one.agent) === String(agent)) ? "stopped" : undefined);
   };
   close = async (id: bigint) => {
@@ -177,6 +183,10 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
 /** What the session did with the stop, if it didn't do it, and what the page said while it waited for that. */
 let fate: "refused" | undefined;
 let waited = "";
+/** How long it takes until a passkey can be asked for. */
+let slow = 0;
+/** What it waits for before it does the stop. */
+let holds: Promise<void> | undefined;
 /** Whether the page can see what Stellar pays back. */
 let isSeen = true;
 /** Whether Stellar gave the budget to another session. */
@@ -1128,7 +1138,7 @@ test("an owner stops one program for good, and the others go on with what's left
   stops.length = 0;
   await part("stop2").click();
   assert.deepEqual([asked, stops], ["Stopping program 2 on Stellar: approve it in your wallet.", [[7n, address(2)]]]);
-  assert.equal(text("notice"), "Program 2 is stopped for good. What's left is for the others.");
+  await until(() => text("notice") === "Program 2 is stopped for good. What's left is for the others.");
   await until(() => spending === 2);
   await again();
   const each = part("each").children.map(({ children }) => [children[3]!.textContent, children[4]!.hidden]);
@@ -1148,14 +1158,54 @@ test("a stop that the session didn't act on leaves the program running, and the 
   await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
   does.stop = async () => ({ how: "refused" });
   await part("stop2").click();
-  assert.match(waited, /^Stellar has your request\. Waiting/);
+  assert.match(waited, /^Stellar has your request to stop program 2\. Waiting/);
+  await until(() => !/Waiting/.test(text("notice")));
   assert.match(text("notice"), /^Program 2 isn't stopped: .* Press Stop again in a minute\. .* program 2 can go on within its limit/);
   assert.ok(!part("each").children[1]!.children[4]!.hidden);
   // It may also be on its way still.
   does.stop = async () => ({ isNew: false });
   await part("stop2").click();
-  assert.match(waited, /^Your first request is still on its way\. Waiting/);
+  assert.match(waited, /^Your first request is still on its way for program 2\. Waiting/);
+  await until(() => !/Waiting/.test(text("notice")));
   assert.match(text("notice"), /hasn't acted on it, and may still send it back\. .* program 2 can go on within its limit/);
+});
+
+test("while a stop waits for the session, the others can be stopped too and the budget can be ended", async (t) => {
+  await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
+  let act!: () => void;
+  holds = new Promise((done) => { act = done; });
+  t.after(() => { holds = undefined; });
+  stops.length = 0;
+  await part("stop1").click();
+  assert.match(text("notice"), /^Stellar has your request to stop program 1\. Waiting/);
+  assert.ok(works("stop2") && works("end"));
+  await part("stop2").click();
+  assert.deepEqual(stops, [[7n, address(1)], [7n, address(2)]]);
+  does.end = async () => { now = { ...three(), over: true, left: 0n }; };
+  await part("end").click();
+  assert.deepEqual(ended, [7n]);
+  // What became of the stops has nothing to say any more.
+  const said = text("notice");
+  act();
+  await wait(20);
+  assert.equal(text("notice"), said);
+});
+
+test("on a slow link the page says that a stop or an end takes a second press", async (t) => {
+  t.after(() => { slow = 0; });
+  for (const [id, said] of [["stop2", /^Program 2 isn't stopped yet\. Press Stop once more/], ["end", /^It isn't ended yet\. Press "End it now" once more/]] as const) {
+    await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
+    does.end = async () => { now = { ...three(), over: true, left: 0n }; };
+    const count = () => (id === "end" ? ended : stops).length;
+    stops.length = 0;
+    slow = 2100;
+    await part(id).click();
+    assert.match(text("notice"), said);
+    assert.deepEqual([count(), works(id)], [0, true]);
+    slow = 0;
+    await part(id).click();
+    assert.equal(count(), 1);
+  }
 });
 
 test("a program that nobody confirmed the stop of goes on, and the page says so", async () => {
