@@ -4,12 +4,14 @@
 # and after a change to the Caddyfile the same with `--force-recreate web` at the end.
 # CLOSING, CAP and TAKE_OVER work as in compose.yaml.
 # Then add it to VITE_HOLDFAST_REGIONS in compose.yaml, with the title that players read, such as "US West", and build
-# every region again from the same code.
+# every region again from the same code. One that isn't below flyby.network also goes into TALKS_TO, here and there.
 # A page of one region plays in all of them, so update them together: each opens a new arena when the contract has
 # changed. Put apps/holdfast/game in place first, or its soldiers are plain shapes. live/check.ts tells if one stayed behind.
 x-names: &names
   VITE_GATEWAY: ${SESSION:?}
   VITE_HOLDFAST: ${HOLDFAST:?}
+  # Its page also plays in the regions of compose.yaml, which are below flyby.network.
+  TALKS_TO: "'self' ${SESSION} ${HOLDFAST} https://flyby.network https://*.flyby.network"
 services:
   flyby:
     command: node start.ts --host 0.0.0.0 --live --apps holdfast --council=${COUNCIL:-} ${CLOSING:-} ${CAP:-} ${TAKE_OVER:-}
