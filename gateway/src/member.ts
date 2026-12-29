@@ -29,11 +29,12 @@ import { sentIn, toStellar } from "./sent.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
-import { within } from "./within.ts";
+import { answered, within } from "./within.ts";
 
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
 const LOOK_MS = 50;
+const ANSWER_MS = 30_000;
 /** The same for a witness, and how long that rests after a server refused as it was asked too often. */
 const WITNESS_LOOK_MS = 1000;
 const WITNESS_REST_MS = 10_000;
@@ -468,8 +469,9 @@ export async function startMember(options: MemberOptions) {
       node = await start();
     }
     seen.spoiled = false;
-    const client = await connect(node.url);
-    return { client, tip: Number((await client.getChainTip()).blockHeight) };
+    // An engine that hangs from here on ends this member, which is then started again.
+    const client = await answered(connect(node.url), ANSWER_MS);
+    return { client, tip: Number((await answered(client.getChainTip(), ANSWER_MS)).blockHeight) };
   }
 
   const done = follow().catch((e) => {

@@ -74,7 +74,8 @@ export async function startNode(given: NodeOptions) {
       for (const name of ["chain", INDEX_BEFORE, INDEX_NEXT, INDEX_OLD, INDEX_ASIDE]) rmSync(join(dir, name), { recursive: true, force: true });
       return await launch(options);
     }
-    if (!strayed(e)) {
+    // After a whole day it would only read them back once more.
+    if (!strayed(e) && !wasLate(e)) {
       // The first start on the events of a block that never was dies without saying why.
       console.warn("The engine stopped while starting, trying once more:", e);
       try {
@@ -102,6 +103,7 @@ export async function startNode(given: NodeOptions) {
       if (options.signal?.aborted) break;
       if (from) console.warn("The engine does not start with the copy of its index either:", e);
       else console.warn("Nor does it without one:", e);
+      if (wasLate(e)) break;
     }
   }
   // Something else is wrong, and the index may be good.
@@ -110,7 +112,10 @@ export async function startNode(given: NodeOptions) {
   throw why;
 }
 
+const READS_BACK_MS = 86_400_000;
 const NOT_STARTED = "The Thruput node did not start";
+const LATE = `It did not read its blocks back in ${READS_BACK_MS / 3_600_000} hours`;
+const wasLate = (e: unknown) => String(e).includes(LATE);
 export const died = (e: unknown) => String(e).includes(NOT_STARTED);
 /** How the engine says that its index and its records disagree. */
 const strayed = (e: unknown) => /event outbox does not reconcile|conflicts with retained outbox/.test(String(e));
@@ -127,7 +132,6 @@ const INDEX_OLD = "index-old";
 const INDEX_ASIDE = "index-aside";
 const KEEP_MS = 30_000;
 const ASK_MS = 5000;
-const READS_BACK_MS = 86_400_000;
 
 export function lastRecord(dir: string) {
   const outbox = join(dir, OUTBOX);
@@ -314,7 +318,9 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
   });
   const spawned = performance.now(), longest = 10 * stuckMs;
   let [seen, waited, isUp] = [-1n, 0, false];
-  while (child.exitCode === null && child.signalCode === null && !signal?.aborted) {
+  // It ends by itself then, unless it hangs.
+  const isLate = () => performance.now() - spawned >= READS_BACK_MS;
+  while (child.exitCode === null && child.signalCode === null && !signal?.aborted && !isLate()) {
     const asked = performance.now();
     const at = await indexedTo(url);
     // Until it has indexed a block of its own, its last events may be of a block that never was.
@@ -357,10 +363,8 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       break;
     }
   }
-  const isLate = performance.now() - spawned >= READS_BACK_MS;
+  if (isLate()) log += `\n${LATE}`;
   await stop(child);
-  // Another try would only read them back again.
-  if (isLate) throw new Error(`The engine did not read its blocks back in ${READS_BACK_MS / 3_600_000} hours:\n${log}`);
   throw new Error(`${NOT_STARTED}:\n${log}`);
 }
 
@@ -389,16 +393,17 @@ async function stopLeftover(chain: string) {
   }
 }
 
-/** The last block whose events the engine serves; before the first one, -1. Nothing if it doesn't answer at all. */
+/** The last block whose events the engine serves; before the first one, -1, also if it only hears us. Nothing while its port is closed,
+ * as it is until all blocks are read back. */
 async function indexedTo(url: string) {
-  const client = await answered(connect(url), ASK_MS).catch(() => {});
-  if (!client) return;
   try {
+    const client = await answered(connect(url), ASK_MS);
     // It has to be asked about some contract, though none need be there.
     const filters = [{ addresses: [new Uint8Array(32) as ContractAddress] }];
     const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
     return (await answered(client.getEvents({ filters, start, limit: 1 }), ASK_MS)).latestIndexedBlockHeight;
-  } catch {
+  } catch (e) {
+    for (let why = e as Error & { code?: string } | undefined; why; why = why.cause as typeof why) if (why.code === "ECONNREFUSED") return;
     return -1n;
   }
 }

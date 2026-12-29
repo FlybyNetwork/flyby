@@ -420,16 +420,47 @@ test("an engine that answers but makes no block at its start is ended and starte
   assert.match(said.mock.calls.map(({ arguments: [...all] }) => all.join(" ")).join("\n"), /trying once more:.*It answered, and then indexed no new block for 30 s/s);
 });
 
-test("an engine that spent a day on reading its blocks back is not started again", { timeout: 60_000 }, async (t) => {
+test("an engine that hangs before it answers is ended after a day, and started again without its index", { timeout: 120_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-late-"));
   const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const started = startNode({ dir, operator, port: 9658, blockMs: 10_000 });
-  const ended = assert.rejects(started, /did not read its blocks back in 24 hours/);
-  while (!engineIn(dir).length) await sleep(10);
+  t.after(() => {
+    for (const pid of engineIn(dir)) process.kill(pid, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const start = () => startNode({ dir, operator, port: 9658, blockMs: 100 });
+  await (await start()).stop();
+  const said = t.mock.method(console, "warn", () => {});
+  const started = start();
+  while (!engineIn(dir).length) await sleep(1);
+  for (const pid of engineIn(dir)) process.kill(pid, "SIGSTOP");
   const now = performance.now.bind(performance);
   t.mock.method(performance, "now", () => now() + 86_400_000);
-  for (const pid of engineIn(dir)) process.kill(pid, "SIGKILL");
-  await ended;
-  assert.deepEqual(engineIn(dir), []);
+  await (await started).stop();
+  const all = said.mock.calls.map(({ arguments: [...all] }) => all.join(" ")).join("\n");
+  assert.match(all, /made again.*did not read its blocks back in 24 hours/s);
+  assert.doesNotMatch(all, /trying once more/);
+});
+
+test("an engine that hangs as soon as its port is open is ended within minutes", { timeout: 180_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-mute-"));
+  const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
+  t.after(() => {
+    for (const pid of engineIn(dir)) process.kill(pid, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const start = () => startNode({ dir, operator, port: 9658, blockMs: 2000, stuckMs: 3000 });
+  await (await start()).stop();
+  const said = t.mock.method(console, "warn", () => {});
+  const plain = globalThis.fetch;
+  let isPaused = false;
+  t.mock.method(globalThis, "fetch", async (...ask: Parameters<typeof plain>) => {
+    const answer = await plain(...ask);
+    // The very first question that it answers.
+    if (!isPaused) for (const pid of engineIn(dir)) process.kill(pid, "SIGSTOP");
+    isPaused = true;
+    return answer;
+  });
+  await (await start()).stop();
+  assert(isPaused);
+  assert.match(String(said.mock.calls[0]?.arguments[1]), /indexed no new block for 30 s/);
 });
