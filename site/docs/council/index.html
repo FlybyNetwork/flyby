@@ -53,20 +53,20 @@
     <table class="few">
       <thead><tr><th>What was sent to Stellar</th><th>What the hub did</th></tr></thead>
       <tbody>
-        <tr><td>A commit of 5, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/4a94a03cb18643c896f50ab0fd798b119b6c32d1cbba8b5ed5c665eab2875fe4">Took it</a></td></tr>
-        <tr><td>A commit with one member off</td><td><a href="https://testnet.steexp.com/tx/1296f349205ce565607c40b1b51042b25aa8ab653d14554389ff9b4a8ce9c090">Took it</a></td></tr>
-        <tr><td>A count of 1,000,000 instead of 21, which all four members refused to sign</td><td><a href="https://testnet.steexp.com/tx/e25c3b16b4178f6c59850cd31c0d6c92ce821f0f298c082d84457a7af8b9fa96">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
-        <tr><td>The same with three forged signatures</td><td><a href="https://testnet.steexp.com/tx/c94a818f8cd143301acd8d81f1271eb2dc9769dee792ed6fac06fc75a483c946">Refused it</a></td></tr>
-        <tr><td>Everybody's deposits, signed by the operator alone</td><td><a href="https://testnet.steexp.com/tx/2cb1845d8ec2a309eae5a6af0e9fd70ff93bb97e625686dccd6b89fa378718c6">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
-        <tr><td>The release, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/1f7a9f689f313e07200984f76415530ee3573581f6f29dd35dc3e7767e84a1b3">Took it</a></td></tr>
+        <tr><td>A commit of 5, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/e821c9fe6fb649eeafd291b16f2029df14184e9e4022de29504474f656059637">Took it</a></td></tr>
+        <tr><td>A commit with one member off</td><td><a href="https://testnet.steexp.com/tx/4e1d0951a29ed16e991f434789b19f4f8daa19b1884250b2ad24f254d5089c61">Took it</a></td></tr>
+        <tr><td>A count of 1,000,000 instead of 21, which all four members refused to sign</td><td><a href="https://testnet.steexp.com/tx/386a0652df78268a221d90b9ba50f381dbb044c8019d1ca16f1b0b217d20abc2">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The same with three forged signatures</td><td><a href="https://testnet.steexp.com/tx/69eaf245a95de4f419507e68d49baf86859856a3aa08cec3a299080dc9333042">Refused it</a></td></tr>
+        <tr><td>Everybody's deposits, signed by the operator alone</td><td><a href="https://testnet.steexp.com/tx/f17220f57980348c14d366399cd9c47ecd4d73c4ab6f1d31aff4cee63c9da09b">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The release, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/10b3b8b6a20b35d57dace5a694bce23a1ab040beb9a09f6fe8868ef12ed1dc2e">Took it</a></td></tr>
       </tbody>
     </table>
     <p>Each transaction lists its signatures by number: 0 is the operator, 1 to 4 are the members. The hub's
       <a href="/docs/reference/hub/"><code>operator</code></a> says which keys they are and how many it wants. To repeat all of it in about
-      twelve minutes, with new keys:</p>
+      twelve minutes, with new keys and a block every 100 ms:</p>
     <pre data-name="In the repository, after npm start has installed the engine"><code>node evidence/council.ts</code></pre>
-    <p>That session made a block every 100 ms. With one every 10 ms, all on the same PC, the members ran
-      <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council-10ms.txt">21 blocks a second</a>, and the session slowed down for them.</p>
+    <p>That session made a block every 10 ms, and the members kept up: they ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council.txt">100 blocks a second</a>
+      and answered in 12 ms. Their engines didn't wait for the disk. When they did, that PC's members ran 21 a second, and the session slowed down for them.</p>
   </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>

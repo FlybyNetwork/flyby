@@ -9,7 +9,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | On a clean Linux every page was up 3 minutes and 38 seconds after the first command in a fresh clone | [first-start.txt](first-start.txt), with each step | The commands are in the file | A PC with 6 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | A new project outside the repository has its own contracts on our public session after about four minutes, and its counter goes there and back | [own-project.txt](own-project.txt), with each step. The page's times are made by [own-project.mjs](own-project.mjs) | The [quickstart](https://flyby.network/docs/quickstart/#your-own-project)'s lines, then `node evidence/own-project.mjs` while `npm run dev` runs | A busy Apple M1 Max, 28 December 2026. The SDK and the crates came from the same Mac, as they weren't public yet |
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
-| A council of four signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
+| A council of four keeps up with a block every 10 ms, signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine. For 10 ms see [below](#the-council) | A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2, on Stellar testnet, 29 December 2026 |
 | A witness finds a session right, and names a commit that its operator made up | [witness.txt](witness.txt), made by [witness.ts](witness.ts) | `node evidence/witness.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | The first 553,841 blocks of our public session came out the same on another machine, and the 640 commits, 4 actions and 5 cash-outs that reached Stellar by then match them, as an earlier version of the check compared them, commit 28efcdf9 | [witness.txt](witness.txt), second part | That session is over | The same PC, with our patches to the engine and `eatmydata` |
 | The first 10,000 blocks of the present public session came out the same too, and the 22 commits, 2 actions and 3 cash-outs that reached Stellar by then match them | [witness.txt](witness.txt), third part | `npm run witness -- --session https://session.flyby.network --to 10000 --dir /dev/shm/witness`, in the first seven days after its start | The same PC, with Thruput's release |
@@ -159,22 +159,18 @@ call three times there. With the patches [eight aren't](one-address.txt), even i
 ## The council
 
 `council.ts` runs a session and its four members on one machine, so it proves nothing about independence. It takes the operator's keys
-from the session's folder to cheat with them, and needs about 7 GB of memory. We had 6, and 1 GB of it went to swap, so the engines
-can use a little more than the file says.
+from the session's folder to cheat with them, and needs about 7 GB of memory.
 
-- **The hub** was `contracts/stellar/flyby_hub.wasm` as of commit 4f2a6e8c, from before an operator could replace its keys.
-- **Time.** A member's answer took 0.53 s at the median, as each has to run the commit's block first. A commit was on Stellar 5.2 s after the
-  call, most of it Stellar's own ledger. That is once the members have caught up. If they start late, the first commit can take several
-  minutes on one machine: here about three and a half passed between the time in the first line and 14:17:46, when Stellar saw the owner's account.
-  The script prints it now.
-- **Pace.** That was with a block every 100 ms. With one every 10 ms the members didn't keep up on this PC, even with
-  [our patches](https://flyby.network/docs/operator/#our-engine), which the public session runs with: they made 21 blocks a second, the session slowed down for them, and an
-  answer took 1.8 s. The command was `FLYBY_ENGINE=$PWD/.engine node evidence/council.ts 9881 10`. We ended that run by hand once it had these numbers,
-  so [council-10ms.txt](council-10ms.txt) stops there, and we haven't seen the rest of the script finish at that speed.
-- **Memory.** About 1.2 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
+- **Pace.** With a block every 10 ms the members ran 100 blocks a second. They were three blocks behind at the end of ten commits, and an
+  answer took 12 ms at the median. A commit was on Stellar 5.1 s after the call, most of it Stellar's own ledger.
+- **The disk.** An engine waits after each block until the disk has it. In that run none did. When all five waited for this PC's one disk, the
+  members ran 21 blocks a second, an answer took 1.9 s, and the session slowed down for them. A member's engine can make its blocks again, and
+  begins from the first one if its data is damaged. What a member has signed was written to the disk in both runs.
+- **Another run.** `node evidence/council.ts` makes a block every 100 ms, which `npm start`'s engine and one disk can follow. The run in the file is
+  `node evidence/council.ts 9881 10` with our engine, and the file says how to keep the engines from waiting.
+- **Memory.** About 1.4 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
 - **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
-- **The changed block.** The file says that member 4 "stops for good". It stops signing and says why. Started again, it checks every
-  block from the first. The script now says it that way, and the output is as it came.
+- **The changed block.** Member 4 stops signing and says why. Started again, it checks every block from the first.
 
 ## The witness
 
