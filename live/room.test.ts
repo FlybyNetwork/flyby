@@ -15,8 +15,9 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, file = join(mkdtempSync(join(tmpdir(), "room-")), "seen");
   const now = Math.floor(Date.now() / 1000);
   /** What it says with so much free, after it saw these: hours ago, and GB. */
+  let more: object = {};
   const says = (freeGb: number, seen: [number, number][], memory?: number, at = url, keep = file) => {
-    room = { freeGb, memory };
+    room = { freeGb, memory, ...more };
     writeFileSync(file, seen.map(([hours, gb]) => `${now - hours * 3600} ${gb}\n`).join(""));
     return new Promise<string>((ok, no) => execFile("sh", [join(import.meta.dirname, "room.sh"), at, keep], (e, out) => (e ? no(e) : ok(out.trim()))));
   };
@@ -50,6 +51,17 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(100, [], 0.31), /^soon: /);
   assert.match(await says(100, [], 0.51), /^now: 100 GB free, no growth to tell yet, 51% of the memory in use$/);
   assert.equal(await says(100, [], 0, "http://127.0.0.1:1"), "now: http://127.0.0.1:1 doesn't answer");
+  // Whoever is owed money has to be paid.
+  const [cashOuts, link] = [{ waiting: 1, seconds: 299, failed: 400 }, { waiting: 400, seconds: 299, refused: 400, heard: 1 }];
+  more = { cashOuts, link };
+  assert.match(await says(100, [], 0), /^ok: .* 0% of the memory in use$/);
+  more = { cashOuts: { ...cashOuts, held: true }, link };
+  assert.match(await says(100, [], 0), /^now: 100 GB free, .* in use, payouts are held as Stellar holds less than the session owes$/);
+  more = { cashOuts: { ...cashOuts, seconds: 300 }, link };
+  assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout$/);
+  more = { cashOuts, link: { ...link, seconds: 300, heard: 300 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, no commit has landed on Stellar for five minutes, nothing was heard from Stellar for five minutes$/);
+  more = {};
   // It still tells what it can when it can't write.
   mkdirSync(file.replace("seen", "folder"));
   assert.match(await says(100, [], 0, url, file.replace("seen", "folder")), /^now: .*folder can't be written$/);

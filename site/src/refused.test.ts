@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { refusedText } from "./refused.ts";
+import { cashOutsNow, refusedText } from "./refused.ts";
 
 test("cash-outs that Stellar refused are told with the reason, if the gateway knows it", () => {
   const text = (failed: number, more = {}) => refusedText({ waiting: 0, seconds: 0, failed, ...more });
@@ -11,4 +11,17 @@ test("cash-outs that Stellar refused are told with the reason, if the gateway kn
     text(1003, { noTrustline: 1, tooLittle: 1 }),
     ". 1,003 refused by Stellar and tried again: 1 to an account that can't receive the token yet, 1 to an account that doesn't exist yet, which takes 1 XLM or more, 1,001 for a reason we don't know yet",
   );
+});
+
+test("the status page is not green while Stellar refuses cash-outs for no known reason, or nobody is paid", () => {
+  const now = (more: object) => cashOutsNow({ waiting: 0, seconds: 0, failed: 0, ...more });
+  assert.deepEqual(now({}), [true, "None waiting"]);
+  assert.deepEqual(now({ waiting: 2, seconds: 9 }), [true, "2 waiting, the first for 9 s"]);
+  assert.deepEqual(now({ waiting: 2, seconds: 300 }), [false, "2 waiting, the first for 300 s"]);
+  // Their accounts' own.
+  assert.deepEqual(now({ failed: 12, noTrustline: 12 }), [true, "12 refused by Stellar and tried again: 12 to accounts that can't receive the token yet"]);
+  assert.deepEqual(now({ failed: 1 }), [null, "1 refused by Stellar and tried again"]);
+  assert.deepEqual(now({ failed: 12, noTrustline: 3 })[0], null);
+  assert.deepEqual(now({ failed: 10 }), [false, "10 refused by Stellar and tried again"]);
+  assert.deepEqual(now({ waiting: 1, seconds: 400, failed: 1, held: true }), [false, "Paused, as Stellar holds less than it should. 1 waiting. 1 refused by Stellar and tried again"]);
 });

@@ -32,6 +32,16 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
       };
       timers.push(setInterval(() => void read().catch(onError), CHECK_MS));
     },
+    /** Says when something is `wrong`, once, and when it no longer is. */
+    going(wrong: () => string | undefined, back: string) {
+      let was = false;
+      const look = async () => {
+        const why = wrong();
+        if (!!why !== was) log(why ? { kind: "warning", why } : { kind: "note", why: back });
+        was = !!why;
+      };
+      timers.push(setInterval(() => void look().catch(onError), CHECK_MS));
+    },
     stop: () => timers.forEach((timer) => clearInterval(timer)),
   };
 }

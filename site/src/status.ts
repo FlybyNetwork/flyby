@@ -4,15 +4,13 @@ import { connect, engineAddress, isCrowded, readBacking, type Status } from "@fl
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
-import { refusedText } from "./refused.ts";
+import { cashOutsNow, SLOW_S } from "./refused.ts";
 import { APPS } from "./shell.ts";
 import { watchChange } from "./signers.ts";
 
 /** A price is given this long to move on, by this browser's clock, before it counts as stuck. */
 const STUCK_MS = 20_000;
 const EVERY_MS = 5000;
-/** They go one a ledger, so a minute or two is only a queue. */
-const SLOW_S = 300;
 
 const results = new Map<string, boolean>();
 const rows = [...document.querySelectorAll<HTMLElement>("[data-check]")];
@@ -58,12 +56,7 @@ onSession((s, crowded) => {
   const { freeGb, hoursLeft, memory, cashOuts, link } = s.status;
   // An older gateway does not say.
   if (!cashOuts) show("cashouts", null, "It doesn't say how many wait");
-  else {
-    const { waiting, seconds, held } = cashOuts;
-    const again = refusedText(cashOuts);
-    if (held) show("cashouts", false, `Paused, as Stellar holds less than it should. ${waiting.toLocaleString("en")} waiting`);
-    else show("cashouts", seconds < SLOW_S, waiting ? `${waiting.toLocaleString("en")} waiting, the first for ${seconds} s${again}` : `None waiting${again}`);
-  }
+  else show("cashouts", ...cashOutsNow(cashOuts));
   if (!link) show("link", null, "It doesn't say");
   else {
     const { waiting, seconds, refused, heard } = link;
