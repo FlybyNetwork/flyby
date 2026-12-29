@@ -15,6 +15,8 @@ import { stream, Streams } from "./stream.ts";
 const { stream: read, fund, collect, pause, close } = Streams.v0_1;
 const { CollectEvent, OverEvent } = stream.v0_1;
 export const START = 100;
+/** The least that one starts with, as the contract on the session says. */
+export const LEAST = TOKEN / 10n;
 /** The most seconds that a stream can run, as in stellar/src/lib.rs. */
 export const LONGEST = 258_600;
 /** So many are looked up at the same time. */

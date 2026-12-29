@@ -18,6 +18,7 @@
 <li>The random contract's <code>initialize</code> also takes <code>stellar</code>: the hash of the network's name and the keys of the validators whose ledgers count. A session that was opened before has the old contract, so open a new one.</li>
 <li>In <a data-app="coinflip">Coin flip</a>'s contract <code>flip</code> takes <code>hash</code> instead of <code>seed</code>, and <code>LandEvent</code> has <code>won</code>. In <a href="/docs/templates/dice/">Dice</a> <code>roll</code> takes <code>hash</code> instead of <code>seed</code>, and <code>unroll</code> is new. Both need the secret opened. Copies keep the old rules.</li>
 <li>In <a data-app="roulette">Roulette</a> the hash on Stellar is made of the table, the round, the operator's key and the random value.</li>
+<li>In the <a href="/docs/templates/budget/">budget</a> and <a href="/docs/templates/stream/">stream</a> templates one timer ends all budgets or streams, where each had one of its own. In stream a second one counts what was earned. A stranger could take all 1,000 that an app can have. A stream starts with 0.1 XLM at least. Copies keep the old way.</li>
 </ul>
 <h3>New</h3>
 <ul>
