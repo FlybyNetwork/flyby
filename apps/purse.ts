@@ -225,6 +225,11 @@ export class Purse {
     }
   }
 
+  /** Whether the browser had no room for its record, which is gone with the page then. */
+  isUnkept(out: Out): boolean {
+    return this.unkept.has(out.id) || this.before.some((old) => old.isUnkept(out));
+  }
+
   /** The last ones that left, the newest first. Each is kept by itself: a tab may not have another one's newest yet, and would write a list back
    * without it. */
   get outs(): Out[] {

@@ -1510,6 +1510,22 @@ test("what an earlier session owes stays in the list until its own file is saved
   }
 });
 
+test("where the browser has no room for the record, the list says that the line is gone after a reload, and that the money arrives", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open(), { setItem } = localStorage;
+  const full = t.mock.method(localStorage, "setItem", ((place: string, text: string) => {
+    if (place.startsWith("app-outs-")) throw new Error("QuotaExceededError");
+    setItem.call(localStorage, place, text);
+  }) as never);
+  page.type("money-amount", "20");
+  await go(page);
+  const row = () => shown().find(({ tag }) => tag === "li")!.textContent, GONE = /no room to keep this line, so it's gone once you reload or close the page\. What was sent arrives all the same\./;
+  assert.match(row(), GONE);
+  full.mock.restore();
+  page.money.purse["note"](page.money.purse.outs[0]!, {});
+  assert.doesNotMatch(row(), GONE);
+});
+
 test("a tab that nobody looks at says an arrival once they are back, and what one account missed is not said to the next", async (t) => {
   t.mock.method(Purse.prototype, "follow" as never, () => {});
   const page = await open(), { purse } = page.money, arrival = "5 XLM has arrived at your account.";
