@@ -14,9 +14,15 @@
 <li>In the <a href="/docs/templates/dice/">dice</a> template, the contract on Stellar has no <code>flyby_action</code> and no error 2 any more, and <code>Game</code> on the session has no <code>user</code>. Best rounds get into the table through <code>offer</code>, which the new program <code>table/main.ts</code> calls.</li>
 <li>The <a href="/docs/reference/hub/">hub</a>'s <code>cash_out</code> returns what it paid, which <a href="/docs/operator/#owner">a daily limit</a> can make less than what is due. The same signatures bring the rest later. <code>amount</code> in the event <code>CashedOut</code> is what was paid now, and <code>total</code> still what the operator signed.</li>
 <li>On a new hub a deposit costs about 0.03 XLM instead of 0.0011, and locking a record more too: <a href="/docs/project/#costs">the hub keeps a note of each</a>.</li>
+<li>The random contract's <code>initialize</code> also takes <code>stellar</code>: the hash of the network's name and the keys of the validators whose ledgers count. A session that was opened before has the old contract, so open a new one.</li>
+<li>In <a data-app="coinflip">Coin flip</a>'s contract <code>flip</code> takes <code>hash</code> instead of <code>seed</code>, and <code>LandEvent</code> has <code>won</code>. In <a href="/docs/templates/dice/">Dice</a> <code>roll</code> takes <code>hash</code> instead of <code>seed</code>, and <code>unroll</code> is new. Both need the secret opened. Copies keep the old rules.</li>
+<li>In <a data-app="roulette">Roulette</a> the hash on Stellar is made of the table, the round, the operator's key and the random value.</li>
 </ul>
 <h3>New</h3>
 <ul>
+<li><a href="/docs/random/sealed/">Sealed random numbers</a>, which not even the operator knows early: <code>request_sealed</code> takes the hashes of players' secrets, and <code>request_ledger</code> waits for a Stellar ledger. <code>request</code> works as before. Roulette, Coin flip and Dice use the sealed ones.</li>
+<li>The operator's key for random values is on its Stellar account, and <a href="/docs/reference/typescript/#randomKeyOf"><code>randomKeyOf</code></a> reads it there.</li>
+<li><a href="/docs/council/">Council members</a> and witnesses stop at a sealed number that ended without a secret which was on Stellar in time.</li>
 <li><code>flyby_stellar::guard_price</code> asks a <a href="/docs/prices/#guard">price guard</a>, and <code>is_near</code> compares a session's price with it. Up or down and Tapline use both on Stellar.</li>
 </ul>
 <h3>For operators</h3>

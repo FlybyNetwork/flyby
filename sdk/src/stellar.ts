@@ -1,4 +1,5 @@
-import { Address, Asset, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, Contract, contract, hash, Keypair, Memo, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import type { FixedBytes } from "@thruputchain/client/contract";
 import { FaucetEmpty, NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import type { Ledger } from "./random.ts";
@@ -132,6 +133,24 @@ export async function randomKeyAt(net: StellarNetwork, owner: string, port: stri
 export async function randomKeyOf({ network, hub, operator, port }: { network: StellarNetwork; hub: string; operator: number; port: string }) {
   const { owner } = (await openHub(network, hub).operator({ operator })).result.unwrap();
   return randomKeyAt(network, owner, port);
+}
+
+/** Puts a secret of a sealed request on Stellar, for a session that doesn't take it: as the memo of the smallest payment to its
+ * operator. Any account may send it, so on a test network a new one does. */
+export async function putSecret({ network, hub, operator }: { network: StellarNetwork; hub: string; operator: number }, secret: Uint8Array) {
+  const { owner } = (await openHub(network, hub).operator({ operator })).result.unwrap();
+  const from = Keypair.random(), server = openRpc(network);
+  await friendbot(network, from.publicKey());
+  const sign = async () => {
+    const tx = new TransactionBuilder(await server.getAccount(from.publicKey()), { fee: BID, networkPassphrase: network.passphrase })
+      .addOperation(Operation.payment({ destination: owner, asset: Asset.native(), amount: "0.0000001" }))
+      .addMemo(Memo.hash(Buffer.from(secret)))
+      .setTimeout(60 + (await lateBy(server)))
+      .build();
+    tx.sign(from);
+    return tx;
+  };
+  await sendOnce(network, sign, { get: () => undefined, set: () => {} });
 }
 
 /** Without a key it can only read. */
@@ -272,13 +291,13 @@ const LEDGERS = 10;
 /** About how long there is between two. */
 const LEDGER_MS = 5000;
 
-export const latestLedger = async (server: Pick<rpc.Server, "getLatestLedger">) => signedLedger((await server.getLatestLedger()).headerXdr);
+const latestLedger = async (server: Pick<rpc.Server, "getLatestLedger">) => signedLedger((await server.getLatestLedger()).headerXdr);
 
-/** The first ledger that closed after this time, in milliseconds, and that one of these validators signed. Waits for it if there
+/** The first ledger that closed after this time, in milliseconds, and that one of these validators signed, or any if none are named. Waits for it if there
  * is none yet, and throws if Stellar's server no longer has the ones around that time. */
-export async function ledgerAfter(server: Pick<rpc.Server, "getLatestLedger" | "getLedgers">, ms: number, validators: readonly Uint8Array[], signal?: AbortSignal) {
+export async function ledgerAfter(server: Pick<rpc.Server, "getLatestLedger" | "getLedgers">, ms: number, validators?: readonly Uint8Array[], signal?: AbortSignal) {
   const isAfter = (one: SignedLedger) => Number(one.closed_ms) > ms;
-  const counts = (one?: SignedLedger): one is SignedLedger => !!one && isAfter(one) && validators.some((key) => key.every((byte, i) => byte === one.validator[i]));
+  const counts = (one?: SignedLedger): one is SignedLedger => !!one && isAfter(one) && (!validators || validators.some((key) => key.every((byte, i) => byte === one.validator[i])));
   let first = await latestLedger(server);
   let last = first;
   for (; !counts(first); first = await latestLedger(server)) {
@@ -511,6 +530,6 @@ export function fromEngine(address: EngineStellarAddress) {
 }
 
 /** An address, a hash or a salt as a session contract takes it. Pass 32 bytes: the length is not checked. */
-export function bytes32(raw: Uint8Array) {
+export function bytes32(raw: Uint8Array): FixedBytes<32> {
   return Uint8Array.from(raw) as EngineStellarAddress["value"][0];
 }

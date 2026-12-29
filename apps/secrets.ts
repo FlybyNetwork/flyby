@@ -1,7 +1,7 @@
 // Secrets that this browser sent the hash of. The operator gives its part of the number without knowing them, and then they are
 // opened. Kept in the browser until then, as whoever loses one loses what it was for.
 
-import { checkSealed, engineAddress, type Flyby, gas, openedNumber, randomKeyOf, randomSecret, type run, secretHash } from "@flyby/sdk";
+import { checkSealed, engineAddress, type Flyby, gas, openedNumber, putSecret, randomKeyOf, randomSecret, type run, secretHash } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Told } from "./money.ts";
@@ -16,6 +16,8 @@ const SLOW_LOOK_MS = 500;
 const SLOW_MS = 3000;
 /** Calls that open one, before it is left to the player's next look. */
 const OPEN_TRIES = 5;
+/** A session that hasn't answered a call by then gets the secret over Stellar, where everybody can see that it was in time. */
+const PUT_MS = 8000;
 /** Longer than any app leaves for opening one. */
 const KEPT_MS = 8 * 86_400_000;
 
@@ -29,6 +31,8 @@ interface Kept {
   key?: string;
   /** The operator's part, as it was before this browser opened its secret. */
   part?: string;
+  /** Whether it is on Stellar. */
+  isPut?: boolean;
 }
 
 /** What a number came from. Only `same` leaves no other one: `unread` if this browser had not noted the operator's part before it
@@ -95,7 +99,9 @@ export class Secrets {
       const { value } = await sealed.view({ client: this.#flyby.client, address: this.#random, args: { app: this.#app, tag } });
       if (!value) return;
       const hashes = value.hashes.map(hex);
-      const place = hashes.findIndex((hash, i) => !value.secrets[i] && this.#kept(hash));
+      // With all of them in and no number, somebody put them down and left the app out.
+      const isDown = value.secrets.every(Boolean);
+      const place = hashes.findIndex((hash, i) => (isDown || !value.secrets[i]) && this.#kept(hash));
       if (place < 0) {
         // This browser's is open, and the number waits for somebody else's.
         if (hashes.some((hash) => this.#kept(hash))) return;
@@ -107,15 +113,35 @@ export class Secrets {
       }
       const kept = this.#kept(hashes[place]!)!;
       // Noted before the secret goes out, for the check.
-      this.#keep(hashes[place]!, { ...kept, part: hex(value.answer.value) });
+      if (!isDown) this.#keep(hashes[place]!, { ...kept, part: hex(value.answer.value) });
+      const late = setTimeout(() => void this.#put(hashes[place]!), PUT_MS);
       try {
         await call(open.invocation(this.#random, gas(), { app: this.#app, tag, place: BigInt(place), secret: unhex(kept.secret) }), open);
         return;
       } catch (e) {
         // It may have run without an answer, which the next look shows.
-        if (++tries >= OPEN_TRIES) throw e;
+        if (++tries >= OPEN_TRIES) {
+          await this.#put(hashes[place]!);
+          if (this.#kept(hashes[place]!)?.isPut) throw new Told("The session hasn't taken your browser's secret so far. It's on Stellar now, where everybody can see that it was in time.", { cause: e });
+          throw e;
+        }
         await new Promise((done) => setTimeout(done, SLOW_LOOK_MS));
+      } finally {
+        clearTimeout(late);
       }
+    }
+  }
+
+  async #put(hash: string) {
+    const kept = this.#kept(hash);
+    if (!kept || kept.isPut) return;
+    // Another tab may be here too, and once is enough.
+    this.#keep(hash, { ...kept, isPut: true });
+    try {
+      await putSecret(this.#flyby.status, unhex(kept.secret));
+    } catch (e) {
+      console.warn("Could not put it on Stellar:", e);
+      this.#keep(hash, kept);
     }
   }
 

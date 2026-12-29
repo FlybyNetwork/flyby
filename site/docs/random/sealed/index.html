@@ -1,0 +1,87 @@
+<title>Sealed random numbers</title>
+<meta name="description" content="Random numbers that not even the operator knows early: when to use them instead of the quick ones, and how." />
+<article>
+<h1>Sealed random numbers</h1>
+<p class="lede">A <a href="/docs/random/">quick random value</a> is there in a block or two, but the operator knows it first. A sealed number has a second part, which the operator can't know when it gives its own. Use one if money hangs on it.</p>
+<section id="which">
+<h2>Which one to use</h2>
+<div class="wide" tabindex="0" role="region" aria-label="Kinds of random numbers">
+<table>
+<thead><tr><th>Ask with</th><th>The number is there</th><th>Who knows it first</th><th>Good for</th></tr></thead>
+<tbody>
+<tr><td><code>request</code></td><td>A block or two later</td><td>The operator, once it sees the seed</td><td>Looks, maps, loot, games without stakes</td></tr>
+<tr><td><code>request_sealed</code></td><td>One call later, once each player has opened a secret</td><td>Nobody, until the last secret is open</td><td>One to four players who have the page open: Coin flip, Dice</td></tr>
+<tr><td><code>request_ledger</code></td><td>Two to eight seconds later, on testnet</td><td>Nobody, until Stellar closes a ledger</td><td>A number that many share: a round of Roulette, a raffle</td></tr>
+</tbody>
+</table>
+</div>
+<p>Don't have many players open secrets for one number. Whoever opens last knows it before the others, and could keep their secret back.</p>
+</section>
+<section id="secrets">
+<h2>With secrets</h2>
+<p>The player's browser makes a secret and sends only its hash:</p>
+<pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64, hash: [u8; 32]) {
+    let mut game = self.mine(delegation);
+    ensure(!game.rolling, DiceError::StillRolling);
+
+…
+
+    let random = self.config.get().random.client();
+    random.request_sealed(delegation, terms(&amp;game), &amp;alloc::vec![hash]);
+}</code></pre>
+<p>The operator answers with its part, which follows from its key and from this request. Then the browser opens the secret, and your contract gets the number in <code>flyby_random</code>, as with a quick one:</p>
+<pre data-name="Your page"><code>import { engineAddress, gas, randomSecret, run } from "@flyby/sdk";
+import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
+
+const { sealed, open } = FlybyRandom.v0_1;
+const random = engineAddress(flyby.status.random);
+
+// Keep the secret before you send its hash. Without it the number can't be opened.
+const { secret, hash } = await randomSecret();
+localStorage.setItem("secret", JSON.stringify([...secret]));
+await run(player, roll.invocation(app, gas(), { delegation, hash }));
+
+// Look until the operator's part is there. Only then may the secret go out.
+const { value } = await sealed.view({ client, address: random, args: { app, tag: delegation } });
+if (value?.answer) await run(player, open.invocation(random, gas(), { app, tag: delegation, place: 0n, secret }));</code></pre>
+<p><code>apps/secrets.ts</code> has all of it for a page: it keeps the secrets, opens them, also after a reload, and checks the number.</p>
+</section>
+<section id="ledger">
+<h2>With a ledger</h2>
+<p>Close the bets, then ask. The operator gives its part, and the first ledger that Stellar closes more than a second later completes the number. The gateway brings it, and anybody else can too. The random contract checks that one of Stellar's validators signed it, and when it closed.</p>
+<pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for a number that takes a Stellar ledger too, which closes after the operator has answered.
+/// For a number that many users share, where the last to open would have a choice.
+fn request_ledger(&amp;mut self, tag: u64, terms: [u8; 32]);</code></pre>
+<p>Testnet closes a ledger about every five seconds. Tell your players what they wait for: in Roulette the ball runs until then.</p>
+</section>
+<section id="rules">
+<h2>Three rules</h2>
+<ul>
+<li><b>Set a time limit.</b> <code>take_back</code> ends a request and tells you how far it was. If the operator never answered, give everybody their stake back. If it did, whoever didn't open their secret loses, or players would only open when they win. Coin flip gives them an hour.</li>
+<li><b>Put the bet into <code>terms</code>.</b> That's a hash of all that the number decides about, such as who plays, for how much and on which side. The operator's proof covers it.</li>
+<li><b>Take no secret or bet after somebody could know the other parts.</b> All hashes go into the request at once, and <code>open</code> is refused until the operator has answered.</li>
+</ul>
+</section>
+<section id="limits">
+<h2>What a bad operator can still do</h2>
+<ul>
+<li><b>Refuse to let a secret in.</b> It sees the secret in the call that opens it, so it can tell what the number would be. The contract can't force it. <code>apps/secrets.ts</code> puts a secret that isn't taken on Stellar, as the memo of a tiny payment to the operator. An honest session takes it from there. If a request ends without a secret that was on Stellar for half an hour, everybody can prove that: <a href="/docs/council/#witness">a witness</a> names it, and <a href="/docs/council/">a council</a> stops signing.</li>
+<li><b>Bring a later ledger than the first.</b> Everybody can see that on Stellar. Roulette's own check says so.</li>
+<li><b>Set the session's clock wrong</b>, so that bets close after the ledger did.</li>
+<li><b>Give its key to a player.</b> With the key, one who is alone in a request can choose a secret that wins. So let nobody but the operator lose by that: Coin flip's bank is its own. With two players, one honest one is enough.</li>
+<li><b>Work together with one of Stellar's validators</b>, which chooses what goes into its ledgers.</li>
+</ul>
+<p>On a test network the page makes a new account for that payment. Elsewhere it needs one that can pay, and it doesn't matter whose.</p>
+</section>
+<section id="check">
+<h2>Check a number</h2>
+<p>The operator puts the public part of its key on its Stellar account before the session opens, and <code>randomKeyOf</code> reads it there. <code>checkSealed</code> tells whether the operator's part fits that key, the terms and the hashes. <code>openedNumber</code> and <code>ledgerNumber</code> then work out the number.</p>
+<pre data-name="Your page"><code>import { checkSealed, openedNumber, randomKeyOf } from "@flyby/sdk";
+
+const { key } = (await randomKeyOf(flyby.status))!;
+// asked, seal, answered and opened are the events of the random contract for this tag and count
+if (!(await checkSealed(asked, seal.fields, answered, key))) say("The operator's part is wrong");
+const number = await openedNumber(answered.fields.value, [secret]);</code></pre>
+<p>Nobody has audited this code.</p>
+</section>
+</article>
