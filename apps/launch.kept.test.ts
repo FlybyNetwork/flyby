@@ -268,3 +268,17 @@ test("two contracts that only work together aren't kept apart", async (t) => {
   there = { wasm: hashOf(stellar) };
   assert.equal((await set(saved, { deploy, join, isPair: true }, "--keep-stellar")).app, toBase58(address(3)));
 });
+
+test("a session without one of the app's tokens is told before anything is kept or deployed", async (t) => {
+  canDeploy = true;
+  const said: string[] = [];
+  t.mock.method(console, "error", (text: string) => void said.push(text));
+  t.mock.method(process, "exit", () => { throw new Error("exit"); });
+  const poor = { initialize: (_: unknown, { token }: { token: (symbol: string) => unknown }) => token("TESTUSD"), join: () => { throw new Error("joined"); } };
+  for (const [saved, ...flags] of [[{ hash: "before" }, "--replace"], [{ hash: "before" }, "--keep-stellar"], [{ hash: undefined, code: undefined, home: undefined, app: undefined }]] as [object, ...string[]][]) {
+    const { hash } = saved as { hash?: string };
+    await assert.rejects(set(saved, { ...poor, deploy }, ...flags), /^Error: exit$/);
+    assert.equal((saved as { hash?: string }).hash, hash);
+  }
+  assert.deepEqual(said, Array(3).fill("This session has no TESTUSD"));
+});

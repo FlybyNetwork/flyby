@@ -9,6 +9,7 @@ type Row = { token: string; player: Uint8Array; recipient: string; total: string
 
 /** Not refused by Stellar: its payer has had its share of today's cash-outs, and this one goes when its time comes. */
 const SPACED = -1;
+const AN_HOUR = 3_600_000;
 const WHICH = "WHERE token = ? AND player = ? AND recipient = ?";
 const which = ({ token, player, to }: CashOut) => [token, player, to] as const;
 const read = (r: Row): CashOut => ({
@@ -115,16 +116,17 @@ export class Payments {
     `);
     this.#lane = Number(this.#db.prepare("SELECT MIN(lane) AS lane FROM payment WHERE refusals = 0").get()!.lane ?? 0);
     const before = Number(this.#db.prepare("PRAGMA user_version").get()!.user_version);
-    if (before === (most ?? 0)) return;
-    // Whatever waits for its turn has it by the new number, as if that had held all along.
     const now = clock.time();
-    this.#db.exec(`
+    // Whatever waits for its turn has it by the new number, as if that had held all along.
+    if (before !== (most ?? 0)) this.#db.exec(`
       BEGIN;
       ${most ? `UPDATE share SET until = ${now} + (until - ${now}) * ${before / most}` : "DELETE FROM share"};
       UPDATE payment SET due = COALESCE((SELECT until - ${DAY_MS} FROM share WHERE share.player = payment.payer AND share.recipient = payment.recipient), 0) WHERE why = ${SPACED};
       PRAGMA user_version = ${most ?? 0};
       COMMIT;
     `);
+    // Nobody waits for more than a day, so a turn well past that is from an earlier version while the computer's clock ran ahead, and has come.
+    this.#db.prepare(`UPDATE payment SET due = 0 WHERE why = ${SPACED} AND due > ?`).run(now + DAY_MS + AN_HOUR);
   }
 
   /** Says when one more payout may go: at once, or within a day. It counts, unless it has to wait and `goesAlong` with one that waits already. */
@@ -143,14 +145,8 @@ export class Payments {
     return Math.max(this.#lane, Number(this.#db.prepare("SELECT MAX(lane) AS lane FROM payment WHERE payer = ?").get(payer)!.lane ?? 0)) + 1;
   }
 
-  /** Nobody waits for more than a day, so a turn further off is from a clock that ran ahead, and has come. */
-  #letGo() {
-    this.#db.prepare(`UPDATE payment SET due = 0 WHERE why = ${SPACED} AND due > ?`).run(this.#clock.time() + DAY_MS + 60_000);
-  }
-
   owe(outs: CashOut[]) {
     if (!outs.length) return;
-    this.#letGo();
     const add = this.#db.prepare(`
       INSERT INTO payment (token, player, recipient, total, amount, size, asked, payer, lane, since, due, refusals, tries, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const more = this.#db.prepare(`
@@ -193,7 +189,6 @@ export class Payments {
    * and of one that is `limited` always the first, as the largest could take each whole day for itself. */
   next(largest: boolean, resting: string[] = [], limited: ReadonlySet<string> = new Set()) {
     this.#waited();
-    this.#letGo();
     const turn = this.#turn++;
     const first = (where: string, ...args: string[]) => firstBy(this.#clock.now(), where, ...args);
     const firstBy = (now: number, where: string, ...args: string[]) =>
@@ -324,7 +319,9 @@ export class Payments {
 
   /** For who comes now. Once a clock that ran ahead is set right, they would go before those who came until then. */
   #now() {
-    return Math.max(this.#clock.time(), Number(this.#db.prepare("SELECT MAX(since) AS last FROM payment WHERE refusals = 0").get()!.last ?? 0));
+    const last = Number(this.#db.prepare("SELECT MAX(since) AS last FROM payment WHERE refusals = 0").get()!.last ?? 0);
+    // One more, as of two with the same the one that was here first would go first, however often it comes back.
+    return last > this.#clock.time() ? last + 1 : this.#clock.time();
   }
 
   /** For how long the first has waited, by the clock that says more, as the computer's can be set back. Not if the hub was seen

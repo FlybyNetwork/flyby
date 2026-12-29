@@ -11,6 +11,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { followSoroban, followTutorial } from "../copy.ts";
+import { findEngine } from "../gateway/src/install.ts";
 import { pack, revOf } from "./pack.ts";
 import { FILE, fileOf } from "./src/project.ts";
 
@@ -30,6 +31,7 @@ git(root, "clone", "-q", "--bare", root, join(at, "flyby"));
 
 const env = {
   ...process.env,
+  FLYBY_ENGINE: (await findEngine())?.folder ?? "",
   PATH: `${join(root, ".tools/bin")}:${process.env.PATH}`,
   CARGO_NET_GIT_FETCH_WITH_CLI: "true",
   GIT_CONFIG_COUNT: "1",

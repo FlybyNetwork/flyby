@@ -35,7 +35,7 @@ late link.index && stuck="$stuck, the engine's index of events is five minutes b
 late link.heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
 late link.results.failing && stuck="$stuck, no results have reached Stellar for five minutes, which closes the operator after a day"
 none=$(of 'noPrice.[0-9]*' | paste -sd, -)
-[ -z "$none" ] || stuck="$stuck, no price for $none in the last minute"
+[ -z "$none" ] || stuck="$stuck, no price for $none in the last minute. If the exchanges are too far apart, it comes back by itself"
 warn= on=$(of council.on)
 if [ -n "$on" ]; then
   need=$(($(number council.threshold) - 1)) all=$(of 'council.members.[0-9]*.key' | wc -l | tr -d ' ') refusing=$(number council.refusing)

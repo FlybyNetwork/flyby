@@ -103,7 +103,7 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   more = { cashOuts, link: its };
   assert.match(await says(100, [], 0), /^ok: .* 0% of the memory in use$/);
   more = { cashOuts, link, noPrice: ["BTC/USD", "XLM/USD"] };
-  assert.match(await says(100, [], 0), /^now: .* in use, no price for BTC\/USD,XLM\/USD in the last minute$/);
+  assert.match(await says(100, [], 0), /^now: .* in use, no price for BTC\/USD,XLM\/USD in the last minute\. If the exchanges are too far apart, it comes back by itself$/);
   // The programs of the apps.
   more = { cashOuts, link };
   const pages = ["coin", "shop"].map((name) => `${url}/${name}`);

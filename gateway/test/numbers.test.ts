@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -362,6 +362,17 @@ test("a session whose keys are gone is not opened with new ones", async (t) => {
   assert(!existsSync(join(dir, "keys.json")));
 });
 
+test("keys that were cut short are told in words, without a piece of them", async (t) => {
+  const { file } = world(t);
+  const dir = dirname(file);
+  const whole = JSON.stringify(Object.fromEntries(["owner", "payer", "signer", "engine"].map((name) => [name, "5e".repeat(32)])));
+  for (const cut of ["", whole.slice(0, 40), whole.slice(0, -30), `x${whole}`, "{}"]) {
+    writeFileSync(join(dir, "keys.json"), cut);
+    await assert.rejects(startSession({ dir } as Parameters<typeof startSession>[0]), (e: Error) => /keys\.json is not complete.*put it back from a copy$/.test(e.message) && !/5e5e/.test(e.message));
+    assert.equal(readFileSync(join(dir, "keys.json"), "utf8"), cut);
+  }
+});
+
 test("a session without its records of money does not start, and any other does", async (t) => {
   const { file } = world(t);
   const dir = dirname(file);
@@ -486,10 +497,11 @@ test("a session doesn't start while its clock is far ahead, and does while Stell
   t.mock.method(globalThis, "fetch", async () => (isUp ? new Response("{}", { headers: { date: new Date(date()).toUTCString() } }) : Promise.reject(new Error("down"))));
   const check = (closed: () => number, ms = 0) => checkClock({ serverURL: new URL("http://127.0.0.1:1"), getLatestLedger: async () => ({ closeTime: String(closed()) }) } as never, (e) => failed.push(e), ms);
   const now = () => Math.floor(Date.now() / 1000);
-  await check(() => now() - 45);
+  const isNow = (time: number) => assert(Math.abs(time - Date.now()) < 1000);
+  isNow(await check(() => now() - 45));
   assert.deepEqual(failed, []);
   // One that is behind writes nothing that can't be made up for, but nothing is paid with it.
-  await check(() => now() + 3600);
+  assert(Math.abs((await check(() => now() + 3600)) - Date.now() - 3_600_000) < 2000);
   assert.match(String(failed.pop()), /clock is 3(600|599) seconds behind Stellar/);
   await assert.rejects(check(() => now() - 6 * 3600), /clock is 2160\d seconds ahead/);
   // It's put right, or another of Stellar's servers answers.
@@ -499,7 +511,7 @@ test("a session doesn't start while its clock is far ahead, and does while Stell
   assert.deepEqual(failed, []);
   // Its ledgers are as old, but its server has the same time as we do.
   date = () => Date.now() - 20_000;
-  await check(() => now() - 6 * 3600);
+  isNow(await check(() => now() - 6 * 3600));
   assert.match(String(failed.pop()), /newest ledger is 2160\d seconds old, though/);
   // While a session runs, only that clock is looked at.
   const running = async () => clockFault(await clockOff("http://127.0.0.1:1"));

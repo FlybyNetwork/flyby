@@ -21,7 +21,7 @@ let kept: string[] = [];
 let held: Promise<void> | undefined;
 /** How many have their money kept at hand at this moment, and the most there were. */
 let [keeping, mostKeeping] = [0, 0];
-mock.module("../../trust.ts", { namedExports: { payable: async () => {}, heldThere: async () => has } });
+mock.module("../../trust.ts", { namedExports: { payable: async () => {}, heldThere: async () => has, tied: () => 0n, inTime: (answer: unknown) => answer } });
 mock.module("../../passkey.ts", { namedExports: { ...(await import("../../passkey.ts")), fundedPayer: async (_: object, place?: string) => place ?? "the owner's payer" } });
 mock.module("../web/budgets.ts", { namedExports: {
   MOST_SHOPS: 20,

@@ -2,7 +2,7 @@
 // Settings in <dir>/settings.json win over the defaults in quotes.ts. With --app it
 // quotes on somebody else's book.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
@@ -11,7 +11,7 @@ import { Exchange } from "../src/exchange.ts";
 import { holdFolder } from "../../../gateway/src/node.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
-import { topUp } from "../../saved.ts";
+import { read, topUp } from "../../saved.ts";
 import { startMaker } from "./maker.ts";
 import { DEFAULTS, STOCK } from "./quotes.ts";
 
@@ -25,7 +25,7 @@ const { values } = parseArgs({
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 
 const own = join(values.dir, "settings.json");
-const settings = { ...DEFAULTS, ...(existsSync(own) ? JSON.parse(readFileSync(own, "utf8")) : {}) };
+const settings = { ...DEFAULTS, ...(existsSync(own) ? read(own, "Correct it, or delete it for the usual settings") : {}) };
 for (const [name, value] of Object.entries(settings)) {
   if (!(name in DEFAULTS) || typeof value !== "number" || !(value > 0)) throw new Error(`${own}: bad "${name}"`);
 }

@@ -212,6 +212,20 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     if (values.replace || !saved.app) fail(`${why} ${build}`);
     console.log(`${why} The session goes on with the ones it has.`);
   }
+  const placeFor = (home: string) => ({
+    port: engineAddress(port),
+    tasks: engineAddress(tasks),
+    random: engineAddress(random),
+    xlm: engineAddress(tokens[0]!.engine),
+    feed: engineAddress(feeds[0]!.engine),
+    token: (symbol: string) => {
+      const found = tokens.find((token) => token.symbol === symbol);
+      return found ? engineAddress(found.engine) : fail(`This session has no ${symbol}`);
+    },
+    home: toEngine(home),
+  });
+  // Only to hear now if the session has no such token, before anything is kept, asked back or deployed.
+  if (!saved.app || values.replace || takes) initialize(engineAddress(port), placeFor(hub));
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
   let owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
 
@@ -434,18 +448,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     store();
   }
   if (!saved.app) {
-    const place = {
-      port: engineAddress(port),
-      tasks: engineAddress(tasks),
-      random: engineAddress(random),
-      xlm: engineAddress(tokens[0]!.engine),
-      feed: engineAddress(feeds[0]!.engine),
-      token: (symbol: string) => {
-        const found = tokens.find((token) => token.symbol === symbol);
-        return found ? engineAddress(found.engine) : fail(`This session has no ${symbol}`);
-      },
-      home: toEngine(saved.home),
-    };
+    const place = placeFor(saved.home);
     const app = await deploy(wallet, code, 10n * TOKEN, (at) => initialize(at, place));
     await lasting(flyby);
     saved.app = toBase58(app);

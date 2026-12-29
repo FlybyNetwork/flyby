@@ -2,29 +2,25 @@ import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
 import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
+import { buildOf, type Engine, findEngine } from "./install.ts";
 import { KEEP_FROM } from "./newest.ts";
 import { isAnswered } from "./ports.ts";
 import { THRUPUT } from "./version.ts";
 import { answered } from "./within.ts";
 
-/** Where `npm start` installs the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names a folder
- * with our own build of it. */
-const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : join(import.meta.dirname, "../../.tools/bin");
-/** How our own build names itself. It makes blocks on demand. From the second on what a block does never depends on the
- * order inside it, and from the third on it also lets old blocks go. */
-const OURS = /\bflyby\.(\d+)/;
+/** From this build of ours on, the engine also lets old blocks go. */
 export const FORGETS = 3;
-const LET_GO = "This session has let old blocks go, and this engine can't start without them. Name the folder of Flyby's newest build in FLYBY_ENGINE";
-export const KEEPS_ALL = "This engine keeps all blocks. To let old ones go, name the folder of Flyby's newest build in FLYBY_ENGINE";
-
-export const BEGINS = "Only Flyby's newest build of the engine can begin at a recent state. Name its folder in FLYBY_ENGINE, or leave out --recent";
-/** From this build on, calls that race in one block come out the same on every engine. */
+const NEWEST = "`npm start` without --release fetches it where there is one for the system, and FLYBY_ENGINE can name its folder";
+const LET_GO = `This session has let old blocks go, and this engine can't start without them. Flyby's newest build can: ${NEWEST}`;
+export const KEEPS_ALL = `This engine keeps all blocks. Flyby's newest build lets old ones go: ${NEWEST}`;
+const BEGINS = `Only Flyby's newest build of the engine can begin at a recent state. ${NEWEST}. Or leave out --recent`;
+/** From this one on, calls that race in one block come out the same on every engine. */
 export const REPEATS = 2;
 
 /** What contracts store at the moment has to fit in it. */
@@ -71,8 +67,9 @@ export function holdFolder(dir: string, who = "gateway") {
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
 export async function startNode(given: NodeOptions) {
-  const build = checkEngine();
-  const options = { ...given, onDemand: !!build && !!given.blockMs, forgets: build >= FORGETS };
+  const engine = await theEngine();
+  const build = buildOf(engine);
+  const options = { ...given, engine, onDemand: !!build && !!given.blockMs, forgets: build >= FORGETS };
   const { dir } = options;
   // It would say the same as one with an orphan, whose repair takes the newest record away.
   if (!options.forgets && existsSync(join(dir, KEEP_FROM))) throw new Error(LET_GO);
@@ -180,10 +177,10 @@ export async function startAt(options: NodeOptions, state: { name: string; path:
   };
   if (!begun()) {
     if (!STATE_FILE.test(state.name)) throw new Error(`${state.name} is not a state`);
-    if (checkEngine() < FORGETS) throw new Error(BEGINS);
+    await checkForRecent();
     rmSync(join(dir, "chain"), { recursive: true, force: true });
     // It makes the files of its own that a folder needs besides, which are the same for each engine with these accounts.
-    await (await launch({ ...options, blockMs: undefined, onExit: undefined, onDemand: false, forgets: true })).stop();
+    await (await launch({ ...options, engine: await theEngine(), blockMs: undefined, onExit: undefined, onDemand: false, forgets: true })).stop();
     for (const name of ["events", "indexer", "ramdb"]) rmSync(join(dir, "chain", name), { recursive: true, force: true });
     await mkdir(join(dir, STATE), { mode: 0o700 });
     await copyFile(state.path, join(dir, STATE, state.name));
@@ -291,23 +288,27 @@ async function copyIndex(index: string, to: string) {
   throw new Error(`${index} never stayed the same for long enough to be copied`);
 }
 
-/** Another version would only fail at the first contract, once the hub is made and paid for.
- * Gives the number of our own build, and 0 for any other. */
-export function checkEngine(tools = TOOLS, named = !!process.env.FLYBY_ENGINE) {
-  // Without this another one on the PATH would run, and nobody would know.
-  const lacks = named && ["thruput", "hog-devnode"].find((name) => !existsSync(join(tools, name)));
-  if (lacks) throw new Error(`FLYBY_ENGINE names ${tools}, which has no ${lacks} in it`);
-  const env = { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` };
-  const found = execFileSync("thruput", ["--version"], { env, encoding: "utf8" }).trim();
-  if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);
-  return Number(OURS.exec(found)?.[1] ?? 0);
+/** Another version would only fail at the first contract, once the hub is made and paid for. */
+async function theEngine() {
+  const found = await findEngine();
+  if (!found) throw new Error(`Flyby needs thruput ${THRUPUT}, and there is none here. \`npm start\` in the root folder installs it`);
+  return found;
 }
 
-/** With another engine, one call of anybody's could stop every member of a council for good. On a network of your own nobody else calls. */
-export function checkForCouncil(network: string) {
-  if (network === "local" || (process.env.FLYBY_ENGINE && checkEngine() >= REPEATS)) return;
-  throw new Error(`A session with a council, and each of its members, needs Flyby's build of the engine, flyby.${REPEATS} or newer. Get it as in https://flyby.network/docs/operator/#our-engine, and name its folder in FLYBY_ENGINE`);
+/** Only a newer build of ours can begin at a recent state. */
+export async function checkForRecent() {
+  if (buildOf(await theEngine()) < FORGETS) throw new Error(BEGINS);
 }
+
+/** Which build of ours a council needs on this network. With another engine, one call of anybody's could stop every member for good. On a network of your own nobody else calls. */
+export const neededBy = (network: string) => (network === "local" ? 0 : REPEATS);
+export async function checkForCouncil(network: string) {
+  const least = neededBy(network);
+  const engine = least ? await theEngine() : undefined;
+  if (engine && buildOf(engine) < least) throw new Error(`A session with a council, and each of its members, needs Flyby's build of the engine, flyby.${least} or newer, and this is ${engine.version}. ${NEWEST}: https://flyby.network/docs/operator/#our-engine`);
+}
+/** Which engine runs here, for the records of what was measured with it. */
+export const engine = async () => `Engine: ${(await theEngine()).version}`;
 
 /** Calls `stuck` once the engine has made no block for that long. It counts its own tries,
  * so that a computer that slept does not look like an engine that hangs. */
@@ -343,7 +344,7 @@ export async function clearPort(dir: string, port: number, signal?: AbortSignal)
   if (isTaken) throw new Error(`Port ${port} is taken`);
 }
 
-async function launch({ dir, operator, port, networkHash, blockMs, onDemand, forgets, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean; forgets: boolean }) {
+async function launch({ engine, dir, operator, port, networkHash, blockMs, onDemand, forgets, stuckMs = 60_000, signal, onExit }: NodeOptions & { engine: Engine; onDemand: boolean; forgets: boolean }) {
   signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
   await clearPort(dir, port, signal);
@@ -372,9 +373,10 @@ async function launch({ dir, operator, port, networkHash, blockMs, onDemand, for
     ]),
   );
   const child = spawn(
-    "thruput",
+    join(engine.folder, "thruput"),
     [
       ...["--no-ui", "--non-interactive", "node"],
+      ...engine.core,
       // Only this machine's programs may call it, not the pages open in its browser.
       ...["--host", "127.0.0.1", "--port", String(port), "--no-cors"],
       ...["--bootstrap-accounts", accounts],
@@ -396,7 +398,7 @@ async function launch({ dir, operator, port, networkHash, blockMs, onDemand, for
       // The node refuses to share its cache folder with another one.
       env: {
         ...process.env,
-        PATH: `${TOOLS}${delimiter}${process.env.PATH}`,
+        PATH: `${engine.folder}${delimiter}${process.env.PATH}`,
         XDG_CACHE_HOME: join(dir, "cache"),
       },
     },

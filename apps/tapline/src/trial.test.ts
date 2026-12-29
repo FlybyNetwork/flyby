@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COLUMN } from "./market.ts";
+import { COLUMN, Heights } from "./market.ts";
 import { COSTS, START, Trial } from "./trial.ts";
 
 const ROW = 1_000_000_000;
@@ -13,7 +13,7 @@ const into = (seconds: number) => (C * COLUMN + seconds) * 1000;
 
 function round() {
   let time = 1000;
-  const trial = new Trial(BigInt(ROW), () => time);
+  const trial = new Trial(new Heights(BigInt(ROW)), () => time);
   const hold = (from: number, to: number, price = FAR) => {
     const ended = [];
     for (let second = from; second < to; second++) ended.push(...trial.price(price, into(second)));

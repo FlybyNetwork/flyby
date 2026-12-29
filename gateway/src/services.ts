@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import { toBase58 } from "@thruputchain/client";
 import type { rpc } from "@stellar/stellar-sdk";
-import { type Client, engineAddress, gas, ledgerAfter, type randomProver, refusal, run, type SignedLedger, type Wallet } from "@flyby/sdk";
+import { blocksIn, type Client, engineAddress, gas, ledgerAfter, type randomProver, refusal, run, type SignedLedger, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { FlybyRandom, flyby_engine as random_engine, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine as tasks_engine, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
@@ -146,8 +146,8 @@ interface Seal {
   missing: { place: bigint; hash: Uint8Array }[];
   /** An event said that all its secrets are in. */
   isFull?: boolean;
-  /** The last look found it without an answer and without a request that waits for one. */
-  isLeft?: boolean;
+  /** Without an answer or a request that waits for one, it is kept to this block: until then a call that was sent for it can land. */
+  until?: bigint;
   /** Its number is on the way to its app, and how often that was lost. */
   handing?: boolean;
   losses: number;
@@ -218,7 +218,9 @@ class Waiting {
       const yields = from && ((comes && from === other.app) || places > mine + 1);
       if (!yields) return this.#dropped(key, crowded, to);
       const newest = [...this.#apps.get(from)!].at(-1)!;
-      const isOut = newest.from.get(newest.key)!.sending;
+      const job = newest.from.get(newest.key)!;
+      // Nobody heard what came of a call that failed without a refusal, so it may still land.
+      const isOut = job.sending || job.failures > job.refusals;
       this.delete(newest.from, newest.key);
       this.#dropped(newest.key, crowded, newest.from, isOut);
     }
@@ -284,7 +286,7 @@ export async function startServices(o: ServiceOptions) {
   let sendingOthers = 0;
   const bytes = allowance(BYTES_EACH, BURST_EACH);
   const bytesOfAll = allowance(BYTES_EACH * APPS, BURST_EACH * APPS);
-  const shared = new Set([o.tasks, o.random, ...(o.shared ?? [])].map(toBase58));
+  const shared = [o.tasks, o.random, ...(o.shared ?? [])];
   /** What a call of each app logged of late, so that the next one is sent only if there is room for that in the total. */
   const logs = new Map<string, number>();
   const costOf = (size: number) => (o.isLow?.() ? size * SCARCE : size);
@@ -302,7 +304,7 @@ export async function startServices(o: ServiceOptions) {
   /** Charges the app for what its call left behind. */
   function charge(app: string, { events }: Awaited<ReturnType<typeof run>>["receipt"]) {
     // The app's alone to pay, or a few that log much would stop the calls of all.
-    const all = logged(events, ({ address }) => shared.has(toBase58(address)));
+    const all = logged(events, ({ address }) => shared.some((one) => one.every((byte, i) => byte === address[i])));
     // Without the event of the timer or request itself, whose entry was there before.
     const size = all.bytes + Math.max(0, all.entries - ENTRY);
     bytes(app, costOf(size), true);
@@ -438,13 +440,15 @@ export async function startServices(o: ServiceOptions) {
     }
   }
 
+  /** `run` gives a call 300 blocks to land. */
+  const CALL_BLOCKS = blocksIn(300n, o.blockMs);
   /** By app, so that one with many holds up only itself. */
   const seals = new Map<string, Map<bigint, Seal>>();
   let sealed = 0;
   function keepSeal(app: ContractAddress, tag: bigint, wait = PUT_MS) {
     unseal(app, tag);
     const name = toBase58(app), its = seals.get(name) ?? new Map<bigint, Seal>();
-    seals.set(name, its.set(tag, { app, tag, due: Date.now() + wait, missing: [], losses: 0 }));
+    seals.set(name, its.set(tag, { app, tag, due: performance.now() + wait, missing: [], losses: 0 }));
     sealed++;
   }
   function unseal(app: ContractAddress, tag: bigint) {
@@ -461,7 +465,7 @@ export async function startServices(o: ServiceOptions) {
     const seal = seals.get(toBase58(app))?.get(tag);
     if (!seal) return;
     seal.isFull = true;
-    if (seal.at !== undefined) Object.assign(seal, { at: undefined, due: Date.now() + PUT_MS });
+    if (seal.at !== undefined) Object.assign(seal, { at: undefined, due: performance.now() + PUT_MS });
   }
 
   /** Whether this request has to wait for others of its app to be opened or taken back. */
@@ -482,11 +486,11 @@ export async function startServices(o: ServiceOptions) {
       if (stopping.signal.aborted) return;
       try {
         // Its app runs in it, as in a timer's call.
-        if (o.isFull?.() || !affords(name)) return void (seal.due = Date.now() + PUT_MS);
+        if (o.isFull?.() || !affords(name)) return void (seal.due = performance.now() + PUT_MS);
         charge(name, (await call()).receipt);
       } catch (e) {
         o.onError(e);
-        if (!refusal(e)) return void (seal.due = Date.now() + Math.min(PUT_MS * 2 ** seal.losses++, REFUSED_RETRY_MS));
+        if (!refusal(e)) return void (seal.due = performance.now() + Math.min(PUT_MS * 2 ** seal.losses++, REFUSED_RETRY_MS));
       } finally {
         seal.handing = false;
       }
@@ -498,7 +502,7 @@ export async function startServices(o: ServiceOptions) {
 
   /** Takes in the secrets that players put on Stellar. */
   async function takeSecrets() {
-    const now = Date.now();
+    const now = performance.now();
     const { open: give, put } = FlybyRandom.v0_1;
     const by = (method: typeof give | typeof put, args: { app: ContractAddress; tag: bigint; place: bigint; secret: Uint8Array & { readonly length: 32 } }) => () =>
       run(o.wallet, method.invocation(o.random, gas(), args), method, RUN_MS);
@@ -506,17 +510,18 @@ export async function startServices(o: ServiceOptions) {
     for (const some of groups(all.filter(({ at }) => at === undefined), READ_AT_ONCE)) {
       await Promise.all(some.map(async (seal) => {
         const { app, tag } = seal;
-        const { value } = await FlybyRandom.v0_1.sealed.view({ client: o.client, address: o.random, args: { app, tag } });
+        const { value, stateBlockHeight: height } = await FlybyRandom.v0_1.sealed.view({ client: o.client, address: o.random, args: { app, tag } });
         const missing = value?.hashes.flatMap((hash, i) => (value.secrets[i] ? [] : [{ hash, place: BigInt(i) }])) ?? [];
         // Its app asked again meanwhile, and this was about the one before.
         if (!isKept(seal)) return;
-        // Pushed out by others, and the call that was out for it is over. Or it was just answered, which the next look sees.
-        const isLeft = !value?.answer && !requests.has(keyOf(app, tag));
-        if (!value || (isLeft && seal.isLeft)) unseal(app, tag);
+        // Pushed out by others. Or it was just answered, which the next look sees.
+        const isLeft = value && !value.answer && !requests.has(keyOf(app, tag));
+        seal.until = isLeft ? seal.until ?? height + CALL_BLOCKS : undefined;
+        if (!value || (seal.until !== undefined && height > seal.until)) unseal(app, tag);
         else if (!missing.length) hand(seal, by(give, { app, tag, place: 0n, secret: value.secrets[0]! as never }));
         // An answer from before the last secret came in doesn't count.
         else if (value.answer && !seal.isFull) Object.assign(seal, { at: Number(value.answer.at), missing });
-        else Object.assign(seal, { isLeft, due: now + PUT_MS });
+        else seal.due = now + PUT_MS;
       }));
     }
     const open = all.filter(({ at }) => at !== undefined);
@@ -666,7 +671,7 @@ export async function startServices(o: ServiceOptions) {
     const { app, tag } = job;
     const { bring: method } = FlybyRandom.v0_1;
     const { sequence: _, ...ledger } = job.ledger!;
-    const ok = await attempt(job, () => run(o.wallet, method.invocation(o.random, gas(), { app, tag, ledger }), method, RUN_MS));
+    const ok = await attempt(job, (pollMs) => run(o.wallet, method.invocation(o.random, gas(), { app, tag, ledger }), method, RUN_MS, pollMs));
     const key = keyOf(app, tag);
     if ((!ok && job.refusals < MAX_ANSWERS) || ledgers.get(key) !== job) return;
     waiting.delete(ledgers, key);

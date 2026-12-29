@@ -1,9 +1,10 @@
 // What Stellar charged for every transaction that reached a session's hub lately. It only reads.
-// node evidence/fees.mjs [minutes, 120] [gateway…]
-import { rpc, scValToNative } from "@stellar/stellar-sdk";
+// node evidence/fees.mjs [minutes, 120] [gateway or hub…] [--each: every lock and deposit too]
+import { rpc, scValToNative, StrKey } from "@stellar/stellar-sdk";
 
 const HORIZON = "https://horizon-testnet.stellar.org";
-const [minutes = "120", ...named] = process.argv.slice(2);
+const isEach = process.argv.includes("--each");
+const [minutes = "120", ...named] = process.argv.slice(2).filter((word) => word !== "--each");
 const gateways = named.length ? named : ["https://session.flyby.network", "https://session-us.flyby.network"];
 const server = new rpc.Server("https://soroban-testnet.stellar.org");
 const json = async (url) => {
@@ -15,7 +16,8 @@ const json = async (url) => {
 const start = new Date(Date.now() - Number(minutes) * 60_000).toISOString();
 const did = new Map();
 for (const gateway of gateways) {
-  const filters = [{ type: "contract", contractIds: [(await json(`${gateway}/status`)).hub] }];
+  const hub = StrKey.isValidContract(gateway) ? gateway : (await json(`${gateway}/status`)).hub;
+  const filters = [{ type: "contract", contractIds: [hub] }];
   const { sequence } = await server.getLatestLedger();
   for (let page, cursor; page === undefined || page.cursor !== cursor; ) {
     cursor = page?.cursor;
@@ -50,4 +52,17 @@ for (const [kind, title] of Object.entries(KINDS)) {
   if (!all.length) continue;
   const at = (part) => xlm(all[Math.ceil(part * all.length) - 1][0]);
   console.log(`${title.padEnd(28)} ${String(all.length).padStart(5)}${xlm(all[0][0])}${at(0.5)}${at(0.9)}${at(1)}  ${all.at(-1)[1]}`);
+}
+
+if (isEach) {
+  console.log("");
+  const count = new Map();
+  for (const [hash, names] of did) {
+    const kind = kindOf(names);
+    if (kind !== "delegated" && kind !== "deposited") continue;
+    const { source_account } = await json(`${HORIZON}/transactions/${hash}`);
+    const nth = (count.get(kind + source_account) ?? 0) + 1;
+    count.set(kind + source_account, nth);
+    console.log(`${xlm(fees.get(hash))}  ${`${KINDS[kind]}, ${nth} by ${source_account.slice(0, 5)}`.padEnd(28)}  ${hash}`);
+  }
 }

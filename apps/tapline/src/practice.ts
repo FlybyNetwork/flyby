@@ -1,8 +1,7 @@
-import { type Board, Chart, firstOnSale, type Mark, payAt, ROWS } from "./chart.ts";
+import { type Board, Chart, firstOnSale, type Line, type Mark, payAt, ROWS } from "./chart.ts";
 import { Prices, UNIT } from "./feed.ts";
-import { secondsLeft } from "./breaks.ts";
-import { COLUMN, COLUMNS, columnAt, LEAD, PAIRS } from "./market.ts";
-import { multiplier, ORDINARY, whyUnsold } from "./odds.ts";
+import { COLUMN, COLUMNS, columnAt, Heights, LEAD, PAIRS } from "./market.ts";
+import { heightOf, multiplier, ORDINARY } from "./odds.ts";
 import { startSounds } from "./sounds.ts";
 import { COSTS, ending, START, Trial } from "./trial.ts";
 
@@ -10,8 +9,6 @@ import { COSTS, ending, START, Trial } from "./trial.ts";
 const LEAD_MS = LEAD * 1000;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-/** Row height in dollars. */
-const ROW = Number(PAIRS.btc.row) / UNIT;
 const dollars = (n: number, digits = 0) =>
   `$${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 
@@ -19,12 +16,11 @@ const dollars = (n: number, digits = 0) =>
 export function startPractice() {
   const canvas = $<HTMLCanvasElement>("board");
   /** Only its points and squares. Here the feed's price ends them, not the session's. */
-  const trial = new Trial(PAIRS.btc.row);
+  const heights = new Heights(PAIRS.btc.row);
+  const trial = new Trial(heights);
   const marks = trial.bets.mine;
   let board: Board | undefined;
   let priced = 0;
-  let isClosed = false;
-  let back: number | undefined;
   let drawn = 0;
   let away = false;
   const hint = $("hint");
@@ -61,23 +57,19 @@ export function startPractice() {
   }
 
   function tap(column: number, row: number) {
-    const key = `${column}/${row}`;
-    if (marks.has(key)) return;
     const pays = column < firstOnSale(prices.now(), LEAD_MS) ? 0 : payAt(board, column, row);
     if (!pays || trial.points < COSTS) {
       play("refused");
       return say(pays ? "Not enough points left for a tap." : "Tap a square with a number in it.");
     }
-    trial.points -= COSTS;
-    const mark: Mark = { column, row, stake: COSTS, payout: (COSTS * pays) / 100, state: "open" };
-    marks.set(key, mark);
+    trial.tap(column, row, pays);
+    const mark = marks.get(`${column}/${row}`)!;
     play("tap", { row });
-    trial.hasTapped = true;
-    say(`${COSTS} points on ${dollars(row * ROW)} to ${dollars(row * ROW + ROW)}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
+    say(`${mark.stake} points on ${[row, row + 1].map((at) => dollars((at * heights.at(column)) / UNIT)).join(" to ")}. It pays ${mark.payout.toFixed(2)} if the line touches it.`);
     showPoints();
   }
 
-  const chart = new Chart(canvas, PAIRS.btc, tap);
+  const chart = new Chart(canvas, PAIRS.btc, heights, tap);
   chart.sign = "";
   canvas.addEventListener("keydown", (e) => {
     const hasMoved = chart.moved();
@@ -99,7 +91,7 @@ export function startPractice() {
   function settle() {
     for (const mark of marks.values()) {
       if (mark.state !== "open") continue;
-      const end = prices.outcome(mark.column, mark.row * ROW * UNIT, ROW * UNIT);
+      const end = prices.outcome(mark.column, mark.row * heights.at(mark.column), heights.at(mark.column));
       if (end) finish(mark, end);
     }
   }
@@ -108,21 +100,20 @@ export function startPractice() {
     const market = prices.market();
     if (!market) return;
     const column = columnAt(now) + 1;
-    const row = Math.max(0, chart.bottom);
     // A recording is of another time of the day than this one.
     const isLive = prices.source === "live";
-    const pays: number[] = [];
-    for (let c = column; c < column + COLUMNS; c++) {
+    const lines = Array.from({ length: COLUMNS }, (_, i): Line => {
+      const c = column + i;
       const wait = c * COLUMN * 1000 - now;
-      for (let r = row; r < row + ROWS; r++) pays.push(wait >= LEAD_MS ? multiplier(market, isLive ? c : ORDINARY, Math.floor(wait), r) : 0);
-    }
-    board = { column, row, pays };
-    const why = isLive ? whyUnsold(column, now) : undefined;
-    hint.textContent = why ?? (trial.hasTapped ? "Practice round" : invitation);
-    if (!!why !== isClosed) say(why ?? "Squares are back on sale.");
-    isClosed = !!why;
-    back = why ? secondsLeft(why) : undefined;
-    $("quote").textContent = dollars(market.price / UNIT, 2);
+      if (!heights.has(c)) heights.set(c, heightOf(market.slow, Number(PAIRS.btc.row), heights.latest));
+      const height = heights.at(c);
+      const row = Math.max(0, Math.floor(chart.middle / height) + 1 - (ROWS >> 1));
+      const pays = (r: number) => (wait >= LEAD_MS ? multiplier(market, isLive ? c : ORDINARY, Math.floor(wait), r, { ...PAIRS.btc, row: BigInt(height) }) : 0);
+      return { height, row, pays: Array.from({ length: ROWS }, (_, up) => pays(row + up)) };
+    });
+    board = { column, lines };
+    hint.textContent = trial.hasTapped ? "Practice round" : invitation;
+    $("quote").textContent = dollars(chart.shown || market.price / UNIT, 2);
   }
 
   let seen = true;
@@ -153,8 +144,7 @@ export function startPractice() {
       marks: marks.values(),
       marked: (c, r) => marks.has(`${c}/${r}`),
       lead: LEAD_MS,
-      hint: !trial.hasTapped && !isClosed,
-      back,
+      hint: !trial.hasTapped,
     });
   });
 }

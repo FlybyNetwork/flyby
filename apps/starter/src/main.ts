@@ -1,5 +1,6 @@
 import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
 import { able, whyNot } from "../../buttons.ts";
+import { GATEWAY } from "../../gateway.ts";
 import { keysFor } from "../../lent.ts";
 import { Trip } from "./trip.ts";
 
@@ -8,7 +9,7 @@ const say = (text: string) => { $("notice").textContent = text; };
 
 const contracts = await (await fetch("/app.json")).json();
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
-const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts }).catch((e) => void console.warn(e));
+const flyby = await openFlyby(GATEWAY, { expect: contracts }).catch((e) => void console.warn(e));
 const { owner, player } = await Promise.resolve(contracts.home).then(keysFor).catch((e) => {
   say(whyNot(e));
   throw e;

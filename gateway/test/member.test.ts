@@ -16,7 +16,7 @@ import { heardUpTo } from "../src/bridge.ts";
 import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
 import { Contradiction, blocksIn, whole, Arrivals, checkClock, checkNumber, checkOrder, checkRests, keptState, keyIn, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
-import { checkEngine, FORGETS } from "../src/node.ts";
+import { checkForRecent } from "../src/node.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -119,10 +119,16 @@ test("a member that began with a later state has nothing against what may be fro
   const [whole, late] = ["whole.db", "late.db"].map((name) => new Seen(join(root, name))) as [Seen, Seen];
   late.begin(900, 1, "00");
   for (const claim of claims) {
-    assert.throws(() => whole.mustHave(claim), Contradiction);
-    late.mustHave(claim);
+    assert(whole.notMade(claim) instanceof Contradiction);
+    assert(!(late.notMade(claim) instanceof Contradiction));
+    assert.match(String(late.notMade(claim)), /began with the state of block 900/);
     assert.equal(late.supports(claim), false, "it isn't signed either");
   }
+  // Once it has seen that player and that record, only smaller numbers can be from before.
+  late.add(901, { bundles: [bundle(4n)], exits: [out] } as never);
+  assert(late.notMade({ out: { ...out, total: 40n } } as never) instanceof Contradiction);
+  assert(late.notMade({ bundle: bundle(5n) } as never) instanceof Contradiction);
+  assert(!(late.notMade({ out: { ...out, total: 20n } } as never) instanceof Contradiction));
 });
 
 test("a Stellar server that is a ledger behind has not forgotten anything", async (t) => {
@@ -636,7 +642,7 @@ const waits = (dir: string) => startMember({
 });
 
 test("without an engine that can begin at a recent state a member says so at once", async (t) => {
-  if (checkEngine() >= FORGETS) return t.skip("This engine can");
+  if (await checkForRecent().then(() => true, () => false)) return t.skip("This engine can");
   const dir = join(tmpdir(), "flyby-no-recent");
   await assert.rejects(startMember({
     session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, recent: true, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
@@ -725,6 +731,15 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   writeFileSync(whole, "x".repeat(5000));
   await assert.rejects(key(dir), (e: Error) => /can't be read.*give nothing up/.test(e.message) && !/can't sign any more/.test(e.message));
   cpSync(aside, whole);
+  assert.equal(await key(dir), first);
+  // Nothing says what a damaged key file has in it.
+  const text = readFileSync(join(dir, "key.json"), "utf8");
+  for (const damaged of [text.replace(/[0-9a-f]{64}/, (seed) => `${seed}"${seed}`), text.slice(0, 30), "", "{}", text.replace(/[0-9a-f]{4}"/, '"')]) {
+    writeFileSync(join(dir, "key.json"), damaged);
+    await assert.rejects(key(dir), (e: Error) => /key\.json is not complete.*put it back from a copy$/.test(e.message) && !e.cause);
+    assert.equal(readFileSync(join(dir, "key.json"), "utf8"), damaged);
+  }
+  writeFileSync(join(dir, "key.json"), text);
   assert.equal(await key(dir), first);
   // The hub knows the old key, so another one would never count.
   save(join(dir, "session.json"), {});
@@ -923,7 +938,7 @@ test("a member signs results only for the hub's next number", async () => {
   let number = 4n;
   let asked = 0;
   const hub = { standing: async () => (asked++, { result: { number, closed: false } }) };
-  const check = (of: bigint, ms = 0) => checkNumber(hub as never, 1, of, Date.now() + ms);
+  const check = (of: bigint, ms = 0) => checkNumber(hub as never, 1, of, performance.now() + ms);
   await check(5n);
   await assert.rejects(check(4n, 60_000), /the number 4 are on Stellar already/);
   await assert.rejects(check(6n, -1), /The hub takes results 5 next, not 6/);

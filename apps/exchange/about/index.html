@@ -30,7 +30,7 @@
         <div>
           <h1>How Exchange works</h1>
           <p class="lede">One contract holds the order book and matches the orders. All the money is test money.</p>
-          <p>From a home we placed an offer here in 65 ms and cancelled it in 68. <a href="#stellar">How we measured</a></p>
+          <p>From a home we placed an offer here in 65 ms and cancelled it in 68, with our own patches to the engine. <a href="#stellar">How we measured</a></p>
           <p id="where" hidden>It's <code id="app"></code> on the session, where you can <a href="http://localhost:5172/docs/reference/http/#blocks">look up every call</a>.<span id="there" hidden> On Stellar its record is in <a id="home"></a>.</span></p>
         </div>
         <figure>
@@ -107,7 +107,7 @@
         <div>
           <p>A program of ours keeps offers on both sides. It has its own key and makes the same calls as you, and the contract treats it like anyone else.</p>
           <ul class="facts">
-            <li>Its prices follow XLM's average price on five exchanges. It stops while Stellar Index, a price service of ours, is more than 1% away from that.</li>
+            <li>Its prices follow XLM's price from eleven exchanges. It stops while Stellar Index, a price service of ours, is more than 1% away from that.</li>
             <li>It offers eight prices on each side, with larger amounts further from the middle. When the price moves fast, it moves them all further out.</li>
             <li>Its offers end after ten seconds unless it makes them again.</li>
             <li>It stops for the day once its trades have lost 5% of its funds, at the price it sees. When that price jumps by 2%, it takes its offers away for a minute.</li>

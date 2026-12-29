@@ -1,5 +1,6 @@
 import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
 import { able, toNotice, whyNot } from "../../buttons.ts";
+import { GATEWAY } from "../../gateway.ts";
 import { keysFor } from "../../lent.ts";
 import { FIRST, Loan, Trip } from "./trip.ts";
 
@@ -9,7 +10,7 @@ const NO_SESSION = "Can't reach the session. Start it, then reload the page.";
 
 const contracts = await (await fetch("/app.json")).json();
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
-const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts }).catch((e) => void console.warn(e));
+const flyby = await openFlyby(GATEWAY, { expect: contracts }).catch((e) => void console.warn(e));
 
 /** The contract has one offer with one seller: a throwaway account of the browser that makes it. */
 const { owner, player } = await Promise.resolve(contracts.home).then(keysFor).catch((e) => {

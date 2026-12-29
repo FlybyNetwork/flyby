@@ -16,7 +16,7 @@ import { freeOf, importFailed, installUntil } from "./install.ts";
 import { plainly } from "./plainly.ts";
 import { hours } from "./text.ts";
 
-const [{ NETWORKS }, { keyIn, startMember }, { checkForCouncil }, { endsEarly }] = await Promise.all([import("@flyby/sdk"), import("./member.ts"), import("./node.ts"), import("./space.ts")]).catch((e) => {
+const [{ NETWORKS }, { keyIn, startMember }, { checkForCouncil, FORGETS, neededBy }, { endsEarly }] = await Promise.all([import("@flyby/sdk"), import("./member.ts"), import("./node.ts"), import("./space.ts")]).catch((e) => {
   const why = importFailed(e);
   if (why === e) throw e;
   console.error((why as Error).message);
@@ -69,12 +69,6 @@ for (const text of [name, by, where]) if (text && text.length > 60) throw new Er
 
 const say = plainly((text) => console.log(new Date().toISOString().slice(0, 19).replace("T", " "), text));
 const report = (event: { kind: string }) => (values.json ? console.log(new Date().toISOString(), JSON.stringify(event)) : say(event));
-try {
-  checkForCouncil(network);
-} catch (e) {
-  console.error((e as Error).message);
-  process.exit(1);
-}
 /** On a full disk its engine would stop in the middle of a block. Under 2 GB a session beside it takes only cash-outs, which members still have to sign. */
 const isFull = (need: number) => {
   const free = freeOf(statfsSync(dir)) / 1e9;
@@ -100,7 +94,10 @@ const open = async () => {
     recent: values.recent,
     stellar: { ...NETWORKS[network], ...(rpc && { rpcUrl: rpc }) },
     who: { name, by, where, ...(ours && { ours }) },
-    install: (signal) => installUntil(signal, (what) => report({ kind: "installing", what } as { kind: string })),
+    install: async (signal) => {
+      await installUntil(signal, (what) => report({ kind: "installing", what } as { kind: string }), values.recent || values["keep-hours"] ? FORGETS : neededBy(network));
+      await checkForCouncil(network);
+    },
     report: (event) => report(event as { kind: string }),
     onExit: stopped,
   });

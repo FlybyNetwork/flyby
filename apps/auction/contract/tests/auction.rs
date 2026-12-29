@@ -704,6 +704,26 @@ fn a_lot_full_of_bids_that_cannot_be_read_gives_them_all_back() {
     }
 }
 
+/// The gateway runs a timer with 25 million gas.
+const MOST_GAS: u64 = 15_000_000;
+
+#[test]
+fn the_timer_of_a_lot_full_of_bids_leaves_gas_to_spare() {
+    // Late enough that a part of each is kept.
+    let h = House::full_with(&crowd()[..FULL], House::with(10 * ONE, SETTLED));
+    h.at(CLOSED + 1);
+    let ran = h.run("operator", || {
+        let before = gas_remaining();
+        FlybyTasksClient::new(&who("tasks")).run(&who("auction"), ID);
+        before - gas_remaining()
+    });
+    h.leap(CLOSED + 2);
+    assert!(h.sale().over);
+    let gas = ran.assert_return_as::<u64>();
+    println!("{gas} gas");
+    assert!(gas < MOST_GAS, "{gas}");
+}
+
 /// `BUILT=1 cargo test -p auction costs -- --ignored --nocapture` measures what was built last, with `BIDS=100` for so many.
 #[test]
 #[ignore = "a measurement"]

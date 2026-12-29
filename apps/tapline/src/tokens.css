@@ -1,4 +1,4 @@
-/* Yellow is only for what the player has on the board, green for a touch, red for a miss. */
+/* Yellow is only for what the player has on the board, green for a touch, red for a miss, violet for long shots. */
 :root {
   color-scheme: dark;
   --paper: #08090a;
@@ -12,6 +12,7 @@
   --edge: #34363c;
   --mark: #ffdc3d;
   --on-mark: #08090a;
+  --far: #b79bff;
   --win: #35c98a;
   --loss: #ff7d66;
   --cell: #0e0f11;

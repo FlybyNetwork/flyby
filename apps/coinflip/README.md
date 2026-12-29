@@ -49,6 +49,10 @@ so nobody loses a stake while they couldn't open anything.
   [a witness](https://flyby.network/docs/council/#witness), and a council then signs nothing more of this game. The contract can't force it.
 - Against a person, one honest browser is enough: the operator gains nothing if it is the other player.
 - Whoever has the operator's key can choose a secret that wins against the bank. The bank is the operator's own.
+- The session keeps up to 1,000 timers and open random numbers for an app. Somebody with that many coins of their own in the air can
+  hold up other people's for as long as they keep that up. A new flip gets no number then, and its stakes go back after a minute. If
+  a secret is missing, its hour keeps starting again. The house asks until there's room, and the coin ends an hour later. Nobody
+  loses a stake by this.
 - Only the player's browser has the secret. Whoever closes the page for more than an hour with a coin in the air loses the stake.
 - What is put in the bank stays there. Nobody can take it out, not even whoever put it in, and not when the session ends.
 

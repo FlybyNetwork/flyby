@@ -16,6 +16,7 @@ import { startMoney } from "../../panel.ts";
 import { TooLittle } from "../../account.ts";
 import { nameTag } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
+import { GATEWAY } from "../../gateway.ts";
 import { CONFIRM, payable } from "../../trust.ts";
 import { Unproven } from "../../passkey.ts";
 import { WalletError } from "../../wallet.ts";
@@ -33,7 +34,6 @@ import { Practice } from "./practice.ts";
 import { startSounds } from "./sounds.ts";
 import { type NewOrder, START, Trader } from "./trader.ts";
 
-const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 const COUNTED = 200;
 /** The page reads the book every second. From one older than this no practice order trades. */
 const BOOK_MS = 4000;

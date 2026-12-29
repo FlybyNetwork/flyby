@@ -29,14 +29,14 @@ import { keepLine } from "./line.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { Memos } from "./memos.ts";
 import { startNewest } from "./newest.ts";
-import { BEGINS, checkEngine, clearPort, died, ENGINE_MEMORY, FORGETS, holdFolder, KEEPS_ALL, type NodeOptions, startAt, startNode } from "./node.ts";
+import { checkForRecent, clearPort, died, ENGINE_MEMORY, holdFolder, KEEPS_ALL, type NodeOptions, startAt, startNode } from "./node.ts";
 import { hasTable } from "./payments.ts";
 import { bytesOf } from "./space.ts";
 import { sentIn, toStellar } from "./sent.ts";
 import { COUNT_LOST, openBooks, type OpenBooks, stateAfter } from "./results.ts";
 import { bundleMessage, cashOutMessage, lacksCall, type Results, resultsMessage, runsOurs, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
-import { fromText, load, save, toText } from "./text.ts";
+import { fromText, kept, load, save, toText } from "./text.ts";
 import { answered, within } from "./within.ts";
 
 /** A secret that is on Stellar for this long, once it could be opened, has to be on the session. */
@@ -221,7 +221,10 @@ function remember(dir: string) {
       throw new Error(`${seenFile} remembers ${seen.session}, and ${sessionFile} names ${nameOf(session)}. Put back the one that belongs here. For a new session start with an empty folder`);
     }
     if (session && !seen.session) seen.session = nameOf(session);
-    const signer = hasKey ? Keypair.fromRawEd25519Seed(Buffer.from(load(keyFile).signer, "hex")) : Keypair.random();
+    const seed: string | undefined = kept(keyFile)?.signer;
+    // Without what JSON.parse says of it, as that can show a piece of the key.
+    if (hasKey && !/^[0-9a-f]{64}$/i.test(seed ?? "")) throw new Error(`${keyFile} is not complete. The session knows this member by it, so put it back from a copy`);
+    const signer = seed ? Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex")) : Keypair.random();
     const [key, keys] = [signer.publicKey(), hasKey ? seen.keys : []];
     // An operator replaces a key that the hub has. Any other may have signed elsewhere, which nobody here remembers.
     if (keys.length && !keys.includes(key) && !seen.signer) {
@@ -267,8 +270,7 @@ export function takeKey(seen: Pick<Seen, "signer">, key: string, onHub: string[]
 }
 
 export async function startMember(options: MemberOptions) {
-  // Before it fetches a state, which can be large.
-  if (options.recent && checkEngine() < FORGETS) throw new Error(BEGINS);
+  if (options.recent && !options.install) await checkForRecent();
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const letGo = holdFolder(dir, "council member");
@@ -410,10 +412,10 @@ export async function startMember(options: MemberOptions) {
   async function agreeOn(results: Results) {
     if (typeof results.block !== "bigint") throw new Error("Results need a block");
     if (seen.from > 1 && results.tokens.length) throw new Error(`This member began with the state of block ${seen.from}, so it can't know what was won before`);
-    const end = Date.now() + HOLD_MS;
+    const end = performance.now() + HOLD_MS;
     const late = () => {
       if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
-      if (Date.now() > end) throw new Error(`Not counted up to block ${results.block} yet`);
+      if (performance.now() > end) throw new Error(`Not counted up to block ${results.block} yet`);
     };
     for (; !following || seen.height < results.block; await sleep(20, undefined, { signal })) late();
     const { client, hub, books, session: { operator } } = following;
@@ -454,7 +456,7 @@ export async function startMember(options: MemberOptions) {
           if (nameOf(its) === nameOf(session!)) newest = block;
         }).catch(() => {});
       }
-      if (looked >= newest!) seen.mustHave(claim);
+      if (looked >= newest!) throw seen.notMade(claim);
       if (performance.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, stellar, session: { operator } } = following;
@@ -482,6 +484,8 @@ export async function startMember(options: MemberOptions) {
       isStarting = true;
       await clearPort(join(dir, "engine"), options.port + 1, signal);
       await options.install(signal);
+      // Before it fetches a state, which can be large.
+      if (options.recent) await checkForRecent();
       isStarting = false;
     }
     const session = await firstLook();
@@ -1057,7 +1061,7 @@ export async function checkNumber(hub: Pick<ReturnType<typeof openHub>, "standin
     if (number === next) return;
     if (number < next) throw new Error(`Results with the number ${number} are on Stellar already`);
     // Our server may not have the last ones yet.
-    if (Date.now() > end) throw new Error(`The hub takes results ${next} next, not ${number}`);
+    if (performance.now() > end) throw new Error(`The hub takes results ${next} next, not ${number}`);
   }
 }
 
@@ -1609,11 +1613,11 @@ export class Seen {
     return Math.max(...claims(claim.bundle).map(([what]) => first(what)!));
   }
 
-  /** Throws if our own engine made no such thing, once it has run every block that this can be in. One that began with a later state
-   * can't tell that of what may be from before it: it doesn't sign that, and has nothing against it either. */
-  mustHave(claim: Sent) {
-    if (this.mayBeBefore(claim)) return;
-    throw new Contradiction(`Not seen up to block ${this.height}: our engine made no such ${"out" in claim ? "cash-out" : "commit"}`);
+  /** For what our own engine never said, though it has run every block that this can be in. One that began with a later state can't tell
+   * what was before it, and an operator who asks for something false can make it look so. It signs neither, but raises no alarm. */
+  notMade(claim: Sent) {
+    if (this.mayBeBefore(claim)) return new Error(`This member began with the state of block ${this.from}, so it can't check what is from before that`);
+    return new Contradiction(`Not seen up to block ${this.height}: our engine made no such ${"out" in claim ? "cash-out" : "commit"}`);
   }
 
   /** Whether all of a claim that our engine never said can be from before it began, as far as what it said since can tell. */

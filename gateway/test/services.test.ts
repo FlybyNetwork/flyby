@@ -903,6 +903,22 @@ test("however many requests an app has waiting for secrets, none is forgotten, a
   assert(!calls.includes(`fulfil 7 ${last}`));
 });
 
+test("a number that was lost on its way while the clock ran ahead is sent again as soon as ever once that is set right", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const secret = address(9), now = Date.now.bind(Date);
+  let ahead = 3_600_000;
+  const calls = answered(() => new Uint8Array(createHash("sha256").update(secret).digest()), (name) => {
+    if (name !== "open" || !ahead) return;
+    setTimeout(() => (ahead = 0), 50);
+    throw new Error("The call was lost");
+  });
+  mock.method(Date, "now", () => now() + ahead);
+  const memos = { read: async () => {}, find: () => ({ secret, at: [now() - 50_000] }) };
+  const { starting } = start(t, { ...none, seals: [{ app, tag: "1" }] }, [], runs, 5, undefined, undefined, undefined, undefined, memos);
+  await starting;
+  await until(() => calls.filter((call) => call === "open 7 1").length === 2);
+});
+
 test("an app that never lets its number in keeps neither its own secrets out nor those of others", { timeout: 60_000 }, async (t) => {
   t.after(() => mock.restoreAll());
   const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
@@ -963,7 +979,7 @@ test("a number whose last secret came from Stellar is offered to its app until t
   assert.equal(calls.filter((one) => one.startsWith("put")).length, 2);
 });
 
-test("a request that others push out while its answer is on the way keeps its place among those that wait for secrets", async (t) => {
+for (const isLost of [false, true]) test(`a request that others push out while its answer is on the way${isLost ? ", or after nobody heard what came of it," : ""} keeps its place among those that wait for secrets`, { timeout: 90_000 }, async (t) => {
   t.after(() => mock.restoreAll());
   let land = () => {};
   const landed = new Promise<void>((done) => (land = done));
@@ -979,14 +995,35 @@ test("a request that others push out while its answer is on the way keeps its pl
   const client = {
     getEvents: async ({ start }: any) => ({ events: events.filter((e) => e.blockHeight >= start.anchor.blockHeight), latestIndexedBlockHeight: tip, nextCursor: null }),
   } as unknown as Client;
-  const { starting, saves } = start(t, none, [], async ({ invocation }: any) => { await invocation(); await landed; return {}; }, 5, undefined, client);
+  let height = 61n, looks = 0;
+  mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
+    if (tag === 2n) looks++;
+    return { value: { answer: null, hashes: [address(1)], secrets: [null] }, stateBlockHeight: height };
+  });
+  const call = async ({ invocation }: any) => {
+    await invocation();
+    if (isLost && calls.at(-1) === "fulfil 7 2") throw new Error("Nobody heard of it");
+    await landed;
+    return {};
+  };
+  const { starting, saves } = start(t, none, [], call, 5, undefined, client);
   await starting;
   await until(() => calls.includes("fulfil 7 2"));
+  await sleep(50);
   events.push(...Array.from({ length: 19_999 }, (_, n) => said(61n, "RandomRequestEvent", other(n), 1n, { count: 1n, seed: address(0) })));
   tip = 61n;
   await until(() => saves.at(-1)?.requests.length === 20_000);
   assert(!saves.at(-1)!.requests.some((one) => one.app === app && one.tag === "2"));
-  assert.deepEqual(saves.at(-1)!.seals, [{ app, tag: "1" }, { app, tag: "2" }]);
+  const both = [{ app, tag: "1" }, { app, tag: "2" }];
+  assert.deepEqual(saves.at(-1)!.seals, both);
+  if (isLost) {
+    // While the session stands still the call can still land, however long that takes.
+    await until(() => looks === 3);
+    await sleep(500);
+    assert.deepEqual(saves.at(-1)!.seals, both);
+    height += 10_000n;
+    await until(() => saves.at(-1)!.seals!.length === 1);
+  }
   land();
 });
 
@@ -1096,7 +1133,7 @@ test("a request that is asked again or answered during a look is not forgotten, 
   const landed = new Promise<void>((done) => (land = done));
   t.after(() => land());
   // The first had landed. The second is not answered yet, and is by the time that this gets here.
-  const waits = (answer: object | null) => ({ value: { answer, hashes: [address(1)], secrets: [null] } });
+  const waits = (answer: object | null) => ({ value: { answer, hashes: [address(1)], secrets: [null] }, stateBlockHeight: 60n });
   mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
     if (++looks > 2) return waits({ at: BigInt(Date.now()) });
     await landed;

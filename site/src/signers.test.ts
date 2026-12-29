@@ -12,8 +12,8 @@ const text = (ledger: number, over: object = {}) => changeText({ ...change, ...o
 test("announced keys are told of from the first ledger until they lapse", () => {
   assert.equal(changeText(undefined, present, 5, now), "");
   assert.match(text(20_000 - 17_280), /can take over from ledger 20,000, about January [56]/);
-  assert.match(text(19_999), /from ledger 20,000.*cash out before then/);
-  assert.match(text(20_000), /at any moment until ledger 123,680, about January 1[01].*cash out now/);
+  assert.match(text(19_999), /from ledger 20,000.*withdraw before then/);
+  assert.match(text(20_000), /at any moment until ledger 123,680, about January 1[01].*withdraw now/);
   assert.match(text(20_000 + OPEN - 1), /at any moment/);
   assert.equal(text(20_000 + OPEN), "");
   assert.equal(text(20_001, { from: undefined }), "");
