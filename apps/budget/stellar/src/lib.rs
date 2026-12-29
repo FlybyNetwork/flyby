@@ -19,6 +19,8 @@ const LONGEST: u64 = 258_600;
 const MOST: i128 = 1 << 50;
 /// How far the clocks here and on the session can be apart, in seconds. A ledger's time may be a minute ahead.
 const APART: u64 = 120;
+/// The bytes for one program and one account that it paid: the two keys, and the amount.
+const PAID: usize = 80;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -32,6 +34,8 @@ pub enum Error {
     /// The session's contract holds the money, so it cannot be paid with it.
     BadPayee = 6,
     BadTotal = 7,
+    /// More was spent than the owner signed for, or somebody else was paid.
+    NotSigned = 8,
 }
 
 #[contracttype]
@@ -50,18 +54,15 @@ pub struct Budget {
     pub total: i128,
     /// When these terms were signed, by the ledger's clock.
     pub opened: u64,
-    /// Who puts the first money in on the session, which starts the time.
+    /// The only one who adds money on the session. The first starts the time.
     pub from: BytesN<32>,
     /// Whose session it went to. Another one uses the same numbers for its own.
     pub operator: u32,
     /// The budget's number on that session.
     pub session: u64,
     pub over: bool,
-    /// None while it runs, and if the session never said an amount.
+    /// None while it runs, and if the session never said an amount that these terms allow.
     pub spent: Option<i128>,
-    /// Whether the session said an amount that these terms don't allow. It comes home all the same: refusing it would
-    /// also keep back the other budgets of the same commit.
-    pub broke: bool,
 }
 
 #[contracttype]
@@ -134,7 +135,7 @@ impl Budgets {
         data.extend_from_array(&time.to_be_bytes());
         data.extend_from_array(&total.to_be_bytes());
         data.append(&owner.clone().to_xdr(&env));
-        let session = hub(&env).delegate(
+        let session = hub(&env).delegate_checked(
             &env.current_contract_address(),
             &key,
             &Bytes::new(&env),
@@ -155,7 +156,6 @@ impl Budgets {
             session,
             over: false,
             spent: None,
-            broke: false,
         };
         let place = Key::Budget(owner, id);
         env.storage().persistent().set(&place, &budget);
@@ -176,9 +176,13 @@ impl Budgets {
         owner.require_auth();
         let key = key(&env, &owner, id);
         let state = hub(&env).rollback(&env.current_contract_address(), &key);
-        // A session can commit anything. If it is no amount, what was spent stays unknown.
-        close(&env, owner.clone(), id, &state)
-            .or_else(|_| close(&env, owner, id, &Bytes::new(&env)))
+        let budget = Self::budget(env.clone(), owner, id)?;
+        let spent = match state.is_empty() {
+            true => None,
+            false => Some(spent(&env, &budget, &state)?),
+        };
+        close(&env, id, budget, spent);
+        Ok(())
     }
 
     /// How many budgets an owner has had. The next one gets this number.
@@ -192,10 +196,18 @@ impl Budgets {
         budget.ok_or(Error::NoBudget)
     }
 
+    /// The rule that Stellar holds a session to: a budget pays only whom its owner named, and no more than they signed.
+    pub fn flyby_check(env: Env, key: Bytes, _old: Bytes, new: Bytes) -> Result<(), Error> {
+        let (_, budget) = named(&env, &key)?;
+        spent(&env, &budget, &new).map(|_| ())
+    }
+
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
-        let (owner, id) = <(Address, u64)>::from_xdr(&env, &key).map_err(|_| Error::BadState)?;
-        close(&env, owner, id, &state)
+        let (id, budget) = named(&env, &key)?;
+        let spent = spent(&env, &budget, &state)?;
+        close(&env, id, budget, Some(spent));
+        Ok(())
     }
 }
 
@@ -211,6 +223,45 @@ fn key(env: &Env, owner: &Address, id: u64) -> Bytes {
     (owner.clone(), id).to_xdr(env)
 }
 
+/// The budget that a key of the hub stands for, and its number.
+fn named(env: &Env, key: &Bytes) -> Result<(u64, Budget), Error> {
+    let (owner, id) = <(Address, u64)>::from_xdr(env, key).map_err(|_| Error::BadState)?;
+    Ok((id, Budgets::budget(env.clone(), owner, id)?))
+}
+
+/// The most that the terms let `agent` pay `to` by now. None if the owner did not sign for these two.
+fn allowed(env: &Env, budget: &Budget, agent: &[u8], to: &[u8]) -> Option<i128> {
+    let is_signed = agent == budget.agent.to_array() && to == budget.to.to_array();
+    is_signed.then(|| most(env, budget))
+}
+
+/// What was spent in all, if the terms allow it. `state` has each program and account it paid once, in rising order.
+fn spent(env: &Env, budget: &Budget, state: &Bytes) -> Result<i128, Error> {
+    if state.len() % PAID as u32 != 0 {
+        return Err(Error::BadState);
+    }
+    let (mut total, mut last) = (0_i128, [0; 64]);
+    for at in (0..state.len()).step_by(PAID) {
+        let mut paid = [0; PAID];
+        state.slice(at..at + PAID as u32).copy_into_slice(&mut paid);
+        let (names, amount) = paid.split_at(64);
+        if names <= &last[..] {
+            return Err(Error::BadState);
+        }
+        last.copy_from_slice(names);
+        let amount = i128::from_be_bytes(amount.try_into().unwrap());
+        let most = allowed(env, budget, &names[..32], &names[32..]).ok_or(Error::NotSigned)?;
+        if amount <= 0 || amount > most {
+            return Err(Error::NotSigned);
+        }
+        total += amount;
+    }
+    if total > budget.total {
+        return Err(Error::NotSigned);
+    }
+    Ok(total)
+}
+
 /// The most that a budget's terms let it spend by now: its limit at once, and what came back since, up to its total.
 /// Over its whole time that is exact by the session's clock. One that ends early is timed by the clock here.
 fn most(env: &Env, budget: &Budget) -> i128 {
@@ -220,17 +271,8 @@ fn most(env: &Env, budget: &Budget) -> i128 {
     rate.min(budget.total)
 }
 
-/// `state` is what was spent, or nothing if the budget comes back as it went.
-fn close(env: &Env, owner: Address, id: u64, state: &Bytes) -> Result<(), Error> {
-    let mut budget = Budgets::budget(env.clone(), owner.clone(), id)?;
-    budget.over = true;
-    if !state.is_empty() {
-        let spent: BytesN<16> = state.clone().try_into().map_err(|_| Error::BadState)?;
-        let spent = i128::from_be_bytes(spent.to_array());
-        budget.broke = spent < 0 || spent > most(env, &budget);
-        budget.spent = Some(spent);
-    }
-    let place = Key::Budget(owner, id);
+fn close(env: &Env, id: u64, mut budget: Budget, spent: Option<i128>) {
+    (budget.over, budget.spent) = (true, spent);
+    let place = Key::Budget(budget.owner.clone(), id);
     env.storage().persistent().set(&place, &budget);
-    Ok(())
 }

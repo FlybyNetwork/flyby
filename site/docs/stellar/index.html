@@ -18,6 +18,17 @@ pub trait Hub {
         data: Bytes,
     ) -> u64;
 
+    /// The same, but each commit of this record has to pass [`Check`] until it is home.
+    fn delegate_checked(
+        env: Env,
+        app: Address,
+        key: Bytes,
+        state: Bytes,
+        operator: u32,
+        engine_app: BytesN&lt;32>,
+        data: Bytes,
+    ) -> u64;
+
     /// Asks the operator to release the record. Returns the ledger from which
     /// [`Hub::rollback`] works if it does not.
     fn request_undelegation(env: Env, app: Address, key: Bytes) -> u32;
@@ -31,6 +42,7 @@ pub trait Hub {
 <ul>
 <li><code>delegate</code> locks a record, and <code>request_undelegation</code> asks for its release. <code>key</code> is your name for the record.</li>
 <li><code>delegate</code> returns the delegation number, and <code>record</code> the last committed state, or nothing once the record is released.</li>
+<li><code>delegate_checked</code> does the same, and then <a href="#check">your contract is asked about every commit</a>.</li>
 <li>Your contract must not change a locked record.</li>
 </ul>
 <section id="record">
@@ -62,6 +74,33 @@ pub mod record;</code></pre>
 <li>A field you add changes the bytes. Release the records that are on a session first, and deploy both contracts together.</li>
 </ul>
 </section>
+<section id="check">
+<h2>Check each commit</h2>
+<p>The hub knows who signed a commit, not what your app allows. If you lock a record with <code>delegate_checked</code>, the hub calls this before each commit and before the release:</p>
+<pre data-src="stellar/sdk/src/lib.rs"><code>/// Implemented by a contract that hands over records with [`Hub::delegate_checked`].
+#[contractclient(name = "CheckClient")]
+pub trait Check {
+    /// Fails if a session may not turn `old`, the last state that Stellar took, into `new`.
+    /// Then nothing of that commit counts. States in between may have been skipped, and one
+    /// that stays the same is not asked about. Stellar lets no contract call the hub from here.
+    fn flyby_check(env: Env, key: Bytes, old: Bytes, new: Bytes);
+}</code></pre>
+<p>The counter's rule is that a count never goes down:</p>
+<pre data-src="stellar/counter/src/lib.rs"><code>pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result&lt;(), Error> {
+    if decode(&amp;new)?.total &lt; decode(&amp;old)?.total {
+        return Err(Error::GoesDown);
+    }
+    Ok(())
+}</code></pre>
+<ul>
+<li>It checks the rules that you write down, not the session's work. A count that nobody tapped still passes if it's higher.</li>
+<li>If it returns an error, panics or isn't there, Stellar takes nothing of the commit: no state, no release and no <a href="/docs/commits/">action</a> that came with it. The operator pays the fee.</li>
+<li>The choice is made when the record is locked, and holds until it's released or <a href="#if-the-operator-goes-quiet">taken back</a>. A take-back isn't checked, as it returns a state that passed.</li>
+<li>Every honest state has to pass, the last one too, or the record can only come home by a take-back. Write that as a test. If your contract has no <code>rollback</code>, don't use a check without one.</li>
+<li>For a rule about time, read <code>env.ledger().timestamp()</code> and leave some room. The session's clock is another one, and a commit can land late.</li>
+<li>It runs in the operator's transaction, so keep it small. One that needs more than Stellar allows stops the commits of your app only.</li>
+</ul>
+</section>
 <section id="take-it-back">
 <h2>Release a record</h2>
 <p>The hub calls this at the release:</p>
@@ -80,7 +119,7 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64
         .get(&amp;Key::Session)
         .ok_or(Error::NoSession)?;
     let state = stored(&amp;env, &amp;user).to_state(&amp;env);
-    Ok(hub(&amp;env).delegate(
+    Ok(hub(&amp;env).delegate_checked(
         &amp;env.current_contract_address(),
         &amp;user.to_xdr(&amp;env),
         &amp;state,
@@ -112,8 +151,7 @@ pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Err
 pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
     user.require_auth();
     let state = hub(&amp;env).rollback(&amp;env.current_contract_address(), &amp;user.clone().to_xdr(&amp;env));
-    // A session can commit anything. If it is no count, the one it was lent stays.
-    let count = Count::from_state(&amp;state).unwrap_or_else(|| stored(&amp;env, &amp;user));
+    let count = decode(&amp;state)?;
     env.storage().persistent().set(&amp;Key::Count(user), &amp;count);
     Ok(count.total)
 }</code></pre>

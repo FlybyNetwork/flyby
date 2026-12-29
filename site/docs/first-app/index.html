@@ -68,6 +68,19 @@ fn doubling_stops_at_a_thousand() {
 <pre data-name="In the engine folder"><code>cargo test -p garden</code></pre>
 </section>
 
+<section id="on-stellar">
+<h2>The rule on Stellar</h2>
+<p>That rule holds on the session. Your contract on Stellar has one too, and it holds even if the operator signs something else: a count never goes down.</p>
+<pre data-src="apps/garden/stellar/src/lib.rs"><code>pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result&lt;(), Error> {
+    if decode(&amp;new)? &lt; decode(&amp;old)? {
+        return Err(Error::GoesDown);
+    }
+    Ok(())
+}</code></pre>
+<p>Stellar calls it before it takes a commit, as the contract locks the counter with <code>delegate_checked</code>. Doubling only goes up, so it passes. If you add a call that lowers the count, change this rule too, or Stellar will refuse the commit. <a href="/docs/stellar/#check">What a check can do</a>.</p>
+<pre data-name="In the stellar folder"><code>cargo test -p flyby-garden</code></pre>
+</section>
+
 <section id="button">
 <h2>Add a button</h2>
 <p>Build the contracts again. That also writes <code>src/garden.ts</code>, the typed client.</p>

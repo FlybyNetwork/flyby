@@ -80,7 +80,9 @@
             <li>open taps could win more than the market holds</li>
             <li>the market says it holds more test dollars than there are in Flyby's hub on Stellar, for all sessions together</li>
             <li>a total is lower than before</li>
+            <li>the lowest or highest price in the hash is more than 10% from <a href="http://localhost:5172/docs/prices/#guard">a price guard's</a>, which goes by Reflector, RedStone and Chainlink</li>
           </ul>
+          <p>The last rule finds a broken feed. It doesn't find a price that is a little off, and that can be enough to change a result. If the guard has no price, or the prices are over five minutes old when they arrive, the totals are taken over without it.</p>
           <p>After a refusal, our own program opens no new squares on that board until Stellar accepts some totals, and the board says so. Bets already made play on and are paid, and withdrawals go on. That pause is up to us and not to the contract: anyone can call <code>open</code>. If Stellar only stays silent, play goes on.</p>
           <p>For what the market holds and owes, you only have the session's word. The dollars in the hub are on Stellar, where anyone can check them. Test dollars that somebody sends straight to the market count as held, though they aren't in the pool and can't be taken out.</p>
           <div class="table" id="totals">
@@ -95,6 +97,7 @@
                 <tr><th>Owed if every open tap wins</th><td class="n">…</td><td class="n">…</td></tr>
                 <tr><th>Counted since</th><td>…</td><td>…</td></tr>
                 <tr><th>Counted up to</th><td>…</td><td>…</td></tr>
+                <tr><th>Prices last compared</th><td>…</td><td>…</td></tr>
                 <tr><th>Contract</th><td>…</td><td>…</td></tr>
               </tbody>
             </table>
@@ -175,8 +178,8 @@
         <div>
           <ul>
             <li><strong>It comes back.</strong> Withdrawals are neither lost nor repeated. A crash can undo the last moment of play; a tap in it never happened, and its stake is yours. Touched squares are paid. If a column has fewer than three seconds with a price, its other stakes come back.</li>
-            <li><strong>It's replaced.</strong> Test sessions are cleared from time to time. What you leave in the old one is gone, so withdraw it when you're done.</li>
-            <li><strong>It never comes back.</strong> Your balance is stuck: tokens need the operator's signature to leave. That's one reason Tapline is for test money only.</li>
+            <li><strong>It's replaced.</strong> Test sessions are cleared from time to time. What you leave in the old one you only get as below, so withdraw it when you're done.</li>
+            <li><strong>It never comes back.</strong> You can <a href="http://localhost:5172/security/#money">get your money from Stellar yourself</a>, about a day after asking, with the file that “Your money” saves. An open tap counts as its stake. What you won or lost in the last few minutes doesn't count.</li>
             <li><strong>Only our own program stops.</strong> Anyone can call <code>settle</code> on the contract, but this site has no button for it. After a week the feed forgets the prices, and a tap nobody settled gets its stake back, even if it won.</li>
           </ul>
         </div>

@@ -14,7 +14,7 @@
 <h2><code>FlybyRandom</code></h2>
 <p>Random values. See <a href="/docs/random/">the guide</a>.</p>
 </section>
-<source-entries src="engine/sdk/src/lib.rs" item="FlybyRandom"><p data-for="initialize">Once, by the operator.</p><p data-for="key">The operator's public key.</p><p data-for="request">Refused with <code>AlreadyAsked</code> while the same tag waits.</p><p data-for="fulfil">The gateway calls it. Refused with <code>WrongProof</code>, or <code>NoRequest</code>.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="FlybyRandom"><p data-for="initialize">Once, by the operator.</p><p data-for="key">The operator's public key.</p><p data-for="sealed">How far a sealed request is: its hashes, the secrets that are open and the operator's part. Nothing once it has its number.</p><p data-for="request">Refused with <code>AlreadyAsked</code> while the same tag waits.</p><p data-for="fulfil">The gateway calls it. Refused with <code>WrongProof</code>, or <code>NoRequest</code>.</p></source-entries>
 <source-entries src="engine/sdk/src/lib.rs" item="FlybyRandomApp"></source-entries>
 <section id="proof-type"><h2><code>Proof</code></h2><source-entries src="engine/sdk/src/lib.rs" item="Proof"><p data-for="challenge">With <code>response</code>, shows that <code>point</code> was made with the key that everyone knows</p><p data-for="response">See <code>challenge</code></p></source-entries>
 </section><section id="keys">

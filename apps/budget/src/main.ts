@@ -6,6 +6,7 @@ import { $, buttons, whyNot } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { onlyCloses } from "../../keypad.ts";
+import { closer } from "../../late.ts";
 import { Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { patient, together } from "../../patient.ts";
@@ -115,7 +116,7 @@ const MOST = 1n << 50n;
 const REFUSED = {
   NotEnough: "Less is left than a purchase costs. Open the next budget once this one ends.",
   TooLate: "The budget's time is up. What's left goes back to you.",
-  NotAllowed: "The first money has to come from the browser that opened the budget.",
+  NotAllowed: "Only the browser that opened the budget can add money.",
   NotHere: "This budget is over. Open a new one.",
   TooFast: "The budget is at its limit. Wait a moment and try again.",
   NotOver: "The budget still runs. Try again in a few seconds.",
@@ -146,10 +147,10 @@ const { on, say, draw } = buttons(() => [
     : isEmpty ? (isTheirs() ? "You opened this budget in another browser, and only that one can add its first money. If none comes, it closes. You can end it here." : "Signed. Its time starts once you add the money. If none comes, it closes.")
     : !now?.over ? "" : `The last budget shown here is over. It spent ${exact(now.spent)} XLM. ${
     now.returned ? `The other ${exact(now.returned)} XLM ${returned.get(session!) === "arrived" ? "has arrived in" : "goes back to"} your Stellar account.${
-    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}${broken.has(session!) ? " It spent more than the limits you signed allow. The session broke them, and Stellar has noted that." : ""}`;
+    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}${broken.has(session!) ? " The session says that it spent more than the limits you signed allow, and Stellar refuses that." : ""}`;
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
-  $("there").hidden = !isElsewhere() || isTheirs();
+  $("there").hidden = !isElsewhere() || (isEmpty && isTheirs());
   $("there").textContent = open ? "This budget pays a shop that isn't there any more. End it to get the rest back." : "This budget paid a shop that isn't there any more. What it bought doesn't show here.";
   $("run").textContent = isOn() ? "Stop the program" : "Start the program";
   $("run").hidden = !isOurs() || (isTaken && !isOn());
@@ -208,8 +209,8 @@ const quiet = () => performance.now() - news;
 /** It is over, and its last answers don't come any more. */
 const isGivenUp = () => !!now?.over && unanswered() > 0 && isShopOpen() && quiet() > GIVES_UP_MS;
 const GIVES_UP_MS = 60_000;
-/** Whether it waits for its first money, which only the browser that opened it can put in. */
-const isTheirs = () => isOpen() && isWaiting(now!) && toBase58(now!.from) !== toBase58(me.address);
+/** Whether another browser opened it, which alone can add money. */
+const isTheirs = () => isOpen() && toBase58(now!.from) !== toBase58(me.address);
 
 const OTHER_TAB = "The program runs in another tab of yours.";
 const lockOf = (id: bigint) => `budget-${contracts.app}-${id}`;
@@ -644,8 +645,11 @@ function link(id: string, kind: string, address: string) {
 link("contract", "contract", contracts.home);
 $("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"} ${contracts.app} ${location.origin}`;
 
+/** Its timer may never come. By a clock that is fast its time would seem up, so this waits for the session's. */
+const closeLate = closer(() => (late() && clock.isTold ? session : undefined), (id) => me.close(id).then(again));
+
 signIn.onChange(() => void lookFor());
-setInterval(draw, 250);
+setInterval(() => { draw(); closeLate(); }, 250);
 void askShop();
 const seeShop = () => { if (!document.hidden || isOn()) void askShop().then(collect); };
 setInterval(seeShop, 10_000);

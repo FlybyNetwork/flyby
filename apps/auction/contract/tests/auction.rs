@@ -6,6 +6,10 @@ use flyby_token::ERC20Client;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
+
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
 const SELLER: StellarAddress = StellarAddress::Account([2; 32]);
@@ -53,6 +57,7 @@ struct House {
     env: TestEnvironmentHandle,
     start: u64,
     now: Cell<u64>,
+    said: Holds,
 }
 
 impl House {
@@ -78,6 +83,7 @@ impl House {
             env,
             start: 0,
             now: Cell::new(0),
+            said: Holds::default(),
         };
         h.run("operator", || {
             port().initialize(&who("operator"));
@@ -121,7 +127,9 @@ impl House {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     /// Goes on to then, with the timer running.
@@ -138,6 +146,11 @@ impl House {
         self.now.set(ms);
         self.env
             .advance_block_at(TimePoint::new(self.start + ms * 1_000_000));
+    }
+
+    /// What the house says it has for each, in whole XLM.
+    fn kept(&self) -> [i128; 3] {
+        BIDDERS.map(|name| self.said.of(who("token"), who("auction"), who(name)) / ONE)
     }
 
     fn balance(&self, name: &'static str) -> i128 {
@@ -242,6 +255,10 @@ fn result(ended: &TransactResult) -> Vec<u8> {
 fn seller_got(result: &TransactResult) -> i128 {
     result.assert_success();
     let exits = result.filter_events::<ExitEvent>(&who("token"));
+    // Theirs even while Stellar has not paid it, and not the contract's, which has no key.
+    for exit in &exits {
+        assert_ne!(exit.topic(1).unwrap().as_ref(), who("auction").as_slice());
+    }
     assert!(exits.iter().all(|e| e.payload().to == SELLER));
     exits.iter().map(|e| e.payload().amount).sum::<i128>() / ONE
 }
@@ -255,6 +272,8 @@ fn the_highest_bid_buys_and_the_rest_comes_back_by_itself() {
     h.at(TIME);
     assert_eq!(h.balances(), [500; 3]);
     assert_eq!(h.balance("auction"), 1500);
+    // Bids are secret, so what counts for each is what they put down.
+    assert_eq!(h.kept(), [500; 3]);
     h.open("alice", 300).assert_success();
     h.at(TIME + 1);
     assert_eq!(h.balances(), [500; 3]);
@@ -262,6 +281,7 @@ fn the_highest_bid_buys_and_the_rest_comes_back_by_itself() {
     h.at(TIME + 2);
     // Outbid, so hers is back already.
     assert_eq!(h.balances(), [1000, 500, 500]);
+    assert_eq!(h.kept(), [0, 500, 500]);
     // The last one opened ends it, at once.
     let ended = h.open("carol", 200);
     ended.assert_success();
@@ -275,7 +295,7 @@ fn the_highest_bid_buys_and_the_rest_comes_back_by_itself() {
     h.at(TIME + 3);
     assert!(h.sale().over);
     assert_eq!(h.balances(), [1000, 600, 1000]);
-    assert_eq!(h.balance("auction"), 0);
+    assert_eq!((h.balance("auction"), h.kept()), (0, [0; 3]));
 }
 
 #[test]
@@ -338,7 +358,7 @@ fn a_bid_nobody_opened_comes_back_whole() {
     assert_eq!(seller_got(&h.tick()), 200);
     h.at(CLOSED + 1);
     assert_eq!(h.balances(), [1000, 800, 1000]);
-    assert_eq!(h.balance("auction"), 0);
+    assert_eq!((h.balance("auction"), h.kept()), (0, [0; 3]));
     assert!(h.sealed().is_empty());
 }
 
@@ -370,7 +390,7 @@ fn the_opener_opens_all_at_once_and_what_it_could_not_read_goes_back() {
     h.at(TIME + 1);
     assert!(h.sale().over && h.sealed().is_empty());
     assert_eq!(h.balances(), [700, 1000, 1000]);
-    assert_eq!(h.balance("auction"), 0);
+    assert_eq!((h.balance("auction"), h.kept()), (0, [0; 3]));
 }
 
 #[test]

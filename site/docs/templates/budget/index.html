@@ -6,10 +6,10 @@
   <pre data-name="In the repository"><code>npm start -- --apps budget</code></pre>
   <p>Then open <code>http://localhost:5179</code>. A plain <code>npm start</code> has it too.</p>
   <p>On the page, a small program buys Bitcoin's price from a shop, one second for 0.01 test XLM, one purchase after another. You could use it for an agent or a subscription.</p>
-  <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single address often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money. What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the operator holds the money until the budget ends.</p>
+  <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single address often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money. What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the money is on a session until the budget ends, and it takes the operator's signature to get it back.</p>
   <section id="terms">
     <h2>Terms</h2>
-    <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session. One of them is <code>total</code>, the most that can be put in. Above that the session refuses money with <code>TooMuch</code>, from anyone.</p>
+    <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session. One of them is <code>total</code>, the most that can be put in. Above that the session refuses money with <code>TooMuch</code>. Another is <code>from</code>, the only session account that can add money. If anyone could, a stranger could hold up the payments with many small additions, as each block has one place for a change of a budget.</p>
     <p>Each owner's budgets count from 0, so <code>budgets(owner)</code> and <code>budget(owner, id)</code> find the last one from any browser.</p>
     <pre data-src="apps/budget/stellar/src/lib.rs"><code>let mut data = Bytes::from(from.clone());
 data.append(&amp;Bytes::from(agent.clone()));
@@ -33,18 +33,19 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   </section>
   <section id="end">
     <h2>Closing</h2>
-    <p>A <a href="/docs/timers/">timer</a> closes it on time. If that's late, anyone may call <code>close</code>. The owner can also end it early on Stellar. What's left goes to the owner there, and the record is released with the amount spent.</p>
-    <pre data-src="apps/budget/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).exit(&amp;owner, returned);</code></pre>
+    <p>A <a href="/docs/timers/">timer</a> closes it on time. If that's late, the page calls <code>close</code>, as anyone may. The owner can also end it early on Stellar. What's left goes to the owner there, and the record is released with the amount spent.</p>
+    <pre data-src="apps/budget/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).pay_out(&amp;owner, returned);</code></pre>
   </section>
   <section id="program">
     <h2>Program and shop</h2>
-    <p>The program, <code>apps/budget/src/program.ts</code>, holds only its own key and runs in Node or in a page. Each payment carries an order number.</p>
+    <p>The program, <code>apps/budget/src/program.ts</code>, holds only its own key and runs in Node or in a page. Each payment carries an order number, which has to be higher than the last one that the budget paid. So a call that is sent again after a lost answer pays once, and an older one that comes late pays nothing.</p>
     <p>To run one outside the page, run <code>npm ci</code> once in a copy of the repository, and then start <code>agent.ts</code> with the line that the page shows. It prints its address, which goes next to the limits, what it gets for each payment, and in the end all that a budget bought. It finds its budgets by <code>FundEvent</code>'s <code>agent</code>. It spends all that name it in turn, whoever opened them. Its key stays in <code>apps/budget/data</code>.</p>
     <pre data-src="apps/budget/src/program.ts"><code>await run(this.#wallet, pay.invocation(this.#app, gas(), { id, amount, order }), pay);</code></pre>
     <p>The shop, <code>apps/budget/shop/main.ts</code>, is a program with a key of its own. <code>npm start</code> runs it. In your own copy <code>npm run dev</code> runs it too, and <code>npm run shop</code> without the page. All budgets of a contract pay the same shop.</p>
     <p>It reads the payment events and gives each payment one second of Bitcoin's price that its budget doesn't have yet: one that has passed since, or else the one before all it has. The answers are in a file for each budget, <code>/shop/&lt;contract&gt;/&lt;budget&gt;.json</code>, on the page's server. The page and <code>agent.ts</code> read it there. To sell something else, change <code>next</code> in <code>shop.ts</code>.</p>
     <pre data-src="apps/budget/shop/shop.ts"><code>return (await nearest(feed, last + 1, 1, newest - last)) ?? nearest(feed, first - 1, -1, GAP);</code></pre>
     <ul>
+      <li>Two programs with the same key can pay from one budget. If one falls behind the other's order numbers, its next payment is refused with <code>OrderPaid</code>, and it goes on above them.</li>
       <li>The contract only moves the money. Nothing makes the shop answer, and a payment that it doesn't answer isn't paid back.</li>
       <li>The prices are free to read on the session. The shop stands in for one that sells data.</li>
       <li>Anyone who knows a budget's number can read its file.</li>
@@ -61,12 +62,12 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   </section>
   <section id="stellar">
     <h2>What Stellar checks</h2>
-    <p>As a budget comes home, the contract on Stellar compares <code>spent</code> with the signed terms. It can't be more than <code>total</code>, or than the limit at once and what came back since. If it is, the budget has <code>broke</code>, and the page says so.</p>
+    <p>As a budget comes home, its record says which program paid which address, and how much. The contract on Stellar <a href="/docs/stellar/#check">takes it only if</a> the owner signed for both, and for that much: at most <code>total</code>, and at most the limit at once and what came back since. If Stellar refuses it, the page says so, and the owner can take the budget back.</p>
     <pre data-src="apps/budget/stellar/src/lib.rs"><code>let rate = budget.per_minute * (60 + i128::from(time)) / 60;
 rate.min(budget.total)</code></pre>
     <ul>
-      <li>It notes that and refuses nothing. A refusal would undo the whole commit, so other people's budgets in it couldn't come home either.</li>
-      <li>It gets only the sum, signed by the operator. It can't check the single payments, whom they went to, how fast they came, or that the sum is true.</li>
+      <li>A refusal stops nobody else's budget. The operator sends the others without it.</li>
+      <li>It gets only the sum, signed by the operator. It can't check the single payments, how fast they came, or that the sum and the address are true.</li>
       <li>It doesn't check that the rest was sent back.</li>
       <li>A budget that ends early is timed by Stellar's clock, with two minutes to spare, as the session's is another one.</li>
     </ul>
@@ -82,13 +83,12 @@ rate.min(budget.total)</code></pre>
       <li>A budget that got no timer may not be found in another browser after three days. Take back what's left in the one that opened it.</li>
       <li>After a long sleep in a busy session, the page shows how things stood before until it has read what it missed.</li>
       <li>Only one transaction in each block can pay from a budget, because two at once could spend the same money. One transaction can hold several payments, and the shop answers each.</li>
-      <li>Adding money takes that one place too, so many small additions can hold up payments and an early end.</li>
-      <li>The contract doesn't check order numbers. The same one can be paid twice, and anyone who follows the session can read it. The shop here sells free prices. One that sells more than that has to ask the buyer to prove that an order is theirs, keep a list of what it delivered, and allow for a crash that undoes the last payments.</li>
-      <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A budget opened beyond that gets none. After its end time anyone can close it.</li>
+      <li>Anyone who follows the session can read the order numbers. The shop here sells free prices. One that sells more than that has to ask the buyer to prove that an order is theirs, and allow for a crash that undoes the last payments.</li>
+      <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A budget opened beyond that gets none. The page that shows it then closes it a few seconds after its time, also if it's opened later. Until then what's left stays on the session. Nothing can be spent from it, and anyone can call <code>close</code>.</li>
       <li>The contract on Stellar lends each budget to the session that the contract's owner has set. The app's page compares that with its own session before it puts money in, and a page of yours has to do so too.</li>
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
-      <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add what is missing up to <code>total</code>.</li>
-      <li>The operator holds the money until the budget ends. If it goes silent, the owner can take the record back on Stellar, but not the money.</li>
+      <li>Its time starts with the first money. It has to come within ten minutes. More can follow up to <code>total</code>.</li>
+      <li>Stellar holds the tokens, and what's left at the end needs the operator's signature to come back. If it goes silent, the owner can take the record back on Stellar, and <a href="/security/#money">what's left of the money</a> about a day after asking.</li>
     </ul>
   </section>
 </article>

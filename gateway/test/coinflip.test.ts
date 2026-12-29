@@ -10,14 +10,14 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
-import { checkRandom, clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, randomSeed, run, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, type Flyby, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN } from "@flyby/sdk";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
-import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/coinflip/index.js";
 import { Coinflip, coinflip } from "../../apps/coinflip/src/coinflip.ts";
-import { hex, isHeads, link, seedOf } from "../../apps/coinflip/src/flipper.ts";
-import { nextRequest, NO_SEED } from "../../apps/draws.ts";
+import { hex, isHeads, link } from "../../apps/coinflip/src/flipper.ts";
 import { past } from "../../apps/past.ts";
+import "../../apps/pretend.ts";
+import { Secrets } from "../../apps/secrets.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
@@ -72,22 +72,26 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   }
   await run(keeper, fill.invocation(app, gas(), { amount: BANK }), fill);
 
-  /** Puts the stake on a side, and gives what the coin came to. */
+  const status = { random: toBase58(session.random), port: toBase58(session.port), network: net, hub: session.hub.options.contractId, operator: session.operator };
+  const browsers = new Map<Wallet, Secrets>();
+  for (const wallet of [alice, bob]) {
+    const secrets = new Secrets({ client, status } as unknown as Flyby, app, `coin-${browsers.size}`);
+    await secrets.readKey();
+    browsers.set(wallet, secrets);
+  }
+  /** Puts the stake on a side with the hash of a secret. */
   const put = async (wallet: Wallet, heads: boolean, waits = false) => {
-    const seed = randomSeed();
-    await run(wallet, flip.invocation(app, gas(), { heads, stake: STAKE, seed, waits }), flip);
-    return hex(seed);
+    const hash = await browsers.get(wallet)!.make();
+    await run(wallet, flip.invocation(app, gas(), { heads, stake: STAKE, hash, waits }), flip);
+    return hex(hash);
   };
-  const landed = (seed: string) => until("the landing", async () => {
-    const isIt = ({ flip }: { flip: { player: { seed: Uint8Array } } }) => hex(flip.player.seed) === seed;
+  const reveal = (wallet: Wallet, tag: bigint) => browsers.get(wallet)!.open(tag, (...call) => run(wallet, ...call));
+  const inTheAir = async (wallet: Wallet) => (await whole(() => look.view({ ...at, args: { player: wallet.account.address, stakes: [STAKE] } }))).value.flip;
+  const landed = (hash: string) => until("the landing", async () => {
+    const isIt = ({ flip }: { flip: { player: { hash: Uint8Array } } }) => hex(flip.player.hash) === hash;
     const all = await past(client, [LandEvent.filter({ addresses: [app] })], (e) => LandEvent.decode(e)?.fields, (some) => some.some(isIt));
     return all.find(isIt);
   });
-
-  const { RandomEvent, RandomRequestEvent } = flyby_engine.v0_1;
-  const about = { addresses: [session.random], topics: { app } };
-  const requestOf = async (seed: string) =>
-    (await past(client, [RandomRequestEvent.filter(about)], (e) => RandomRequestEvent.decode(e)?.fields, (some) => some.some((one) => hex(one.seed) === seed))).find((one) => hex(one.seed) === seed);
 
   await shows(banked, BANK);
 
@@ -97,13 +101,15 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   for (; outcomes.size < 2; flips++) {
     assert.ok(flips < 30n, "the coin always lands on one side");
     const [had, was] = [await held(alice), await banked()];
-    // What the page asks for before it sends the seed is the request that comes.
-    const slot = await nextRequest((signal) => whole(() => flip.view({ ...at, args: { heads: true, stake: STAKE, seed: NO_SEED, waits: false }, caller: alice.account.address, signal })));
-    const seed = await put(alice, true);
-    const { heads, flip: { rival } } = await landed(seed);
-    assert.equal(rival, null);
-    const { tag, count } = (await requestOf(seed))!;
-    assert.deepEqual([slot, count], [{ tag, count }, flips + 1n]);
+    const hash = await put(alice, true);
+    const tag = await until("the toss", async () => (await inTheAir(alice))?.tag);
+    // Its stake is out until she opens her secret, whatever the operator answered.
+    await shows(() => held(alice), had - STAKE);
+    await reveal(alice, tag);
+    const { heads, won: hasWon, flip: { rival } } = await landed(hash);
+    assert.deepEqual([rival, hasWon], [null, heads]);
+    const found = (await browsers.get(alice)!.check(tag, hash))!;
+    assert.deepEqual([found.is, isHeads(found.number)], ["same", heads]);
     const won = heads ? STAKE : -STAKE;
     await shows(() => Promise.all([held(alice), banked()]), [had + won, was - won]);
     outcomes.add(heads!);
@@ -114,21 +120,32 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   await put(bob, false, true);
   await run(bob, leave.invocation(app, gas(), { heads: false, stake: STAKE }), leave);
   await shows(() => held(bob), other);
-  await put(bob, false, true);
+  const his = await put(bob, false, true);
   await shows(async () => (await seen()).seats.length, 1);
-  const met = await landed(await put(alice, true));
+  const hers = await put(alice, true);
+  const { tag } = (await until("the toss", () => inTheAir(alice)))!;
+  await reveal(alice, tag);
+  assert((await inTheAir(alice))?.tag === tag, "his secret is still missing");
+  await reveal(bob, tag);
+  const met = await landed(hers);
   flips++;
   assert.equal(toBase58(met.flip.rival!.address), toBase58(bob.account.address));
   const won = met.heads ? STAKE : -STAKE;
   await shows(() => Promise.all([held(alice), held(bob), banked()]), [had + won, other - won, was]);
 
+  // One whose browser can't reach the session puts the secret on Stellar, and the coin lands all the same.
+  const far = await put(alice, true);
+  const { tag: its } = (await until("the toss", () => inTheAir(alice)))!;
+  await assert.rejects(browsers.get(alice)!.open(its, async () => { throw new Error("No answer"); }), /It's on Stellar now/);
+  await landed(far);
+  flips++;
+  assert.equal((await browsers.get(alice)!.check(its, far))!.is, "same");
+
   // The number behind it is the only one there could be, and both had a part in it.
-  const newest = async <T>(event: { filter(of: typeof about): never; decode(e: never): T | null }) =>
-    (await past(client, [event.filter(about)], (e) => event.decode(e as never) ?? undefined, () => true))[0]!;
-  const [asked, answered] = [await newest(RandomRequestEvent as never) as never, await newest(RandomEvent as never) as never];
-  const { seed } = (asked as { fields: { seed: Uint8Array } }).fields, { value } = (answered as { fields: { value: Uint8Array } }).fields;
-  assert.deepEqual([hex(seed), isHeads(value)], [hex(seedOf(met.flip)), met.heads]);
-  assert.equal(await checkRandom(asked, answered, (await whole(() => FlybyRandom.v0_1.key.view({ client, address: session.random }))).value), true);
+  for (const [wallet, hash] of [[alice, hers], [bob, his]] as const) {
+    const found = (await browsers.get(wallet)!.check(tag, hash))!;
+    assert.deepEqual([found.is, isHeads(found.number), found.hashes], ["same", met.heads, [hers, his]]);
+  }
 
   // What Alice has leaves for an account on Stellar.
   const to = Keypair.random().publicKey();

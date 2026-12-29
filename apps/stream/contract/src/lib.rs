@@ -18,6 +18,8 @@ const MS: u64 = 1_000_000;
 const SECOND: u64 = 1000 * MS;
 /// The soonest a timer can call.
 const SOON_MS: u64 = 50;
+/// The longest it waits. Each time, whoever earns gets counted what they earned since.
+const BEAT_MS: u64 = 60_000;
 /// How long one waits for its first money. Its time starts with that, so waiting takes
 /// nothing off it.
 pub const WAIT: u64 = 600 * SECOND;
@@ -67,7 +69,7 @@ pub struct Stream {
     pub ends: TimePoint,
     /// How long it runs from the first money on, in nanoseconds.
     pub time: u64,
-    /// Who puts the first money in, or anyone could start its time.
+    /// The only one who adds money, or anyone could start its time, or take the one place that a block has for a pause.
     pub from: ContractAddress,
     /// Not earned yet, as of `since`.
     pub left: i128,
@@ -155,14 +157,21 @@ impl Streams {
         stream
     }
 
-    /// Has the timer end it once `time` is over, and says when that is.
+    /// Has the timer come in even steps and end it once `time` is over, and says when that is.
     fn timer(&self, id: u64, time: u64) -> TimePoint {
-        let wait = u32::try_from((time / MS + 1).max(SOON_MS)).ok();
+        let time_ms = time / MS;
+        let wait = (time_ms / time_ms.div_ceil(BEAT_MS).max(1) + 1).max(SOON_MS);
         let tasks = self.config.get().tasks;
-        tasks
-            .client()
-            .schedule(id, wait.or_throw(StreamError::BadTerms), 1);
+        tasks.client().schedule(id, wait as u32, u32::MAX);
         TimePoint::new(*get_block_timepoint() + time)
+    }
+
+    /// Says whose the money in a stream is: what was earned by `since` belongs to whoever earns it, and the rest to the payer.
+    fn hold(&self, id: u64, stream: &Stream) {
+        let token = FlybyTokenClient::new(&self.config.get().token);
+        // Two numbers, as both can be the same address.
+        token.hold_for(2 * id, &stream.payer.stand_in(), stream.left);
+        token.hold_for(2 * id + 1, &stream.to.stand_in(), stream.owed);
     }
 
     fn finish(&mut self, id: u64, mut stream: Stream) {
@@ -175,9 +184,10 @@ impl Streams {
         let Config { port, token, .. } = self.config.get();
         for (to, amount) in [(stream.to, owed), (stream.payer, returned)] {
             if amount > 0 {
-                FlybyTokenClient::new(&token).exit(&to, amount);
+                FlybyTokenClient::new(&token).pay_out(&to, amount);
             }
         }
+        self.hold(id, &stream);
         let state = stream.paid.to_be_bytes()[..].try_into().ok();
         port.client()
             .release(id, state.or_throw(StreamError::BadTerms));
@@ -204,14 +214,14 @@ impl Streams {
         self.streams.at(&id).try_get().none_if_missing()
     }
 
-    /// Adds money to a stream. Anyone may once `from` did, but what is not earned goes to its payer.
+    /// Adds money to a stream.
     pub fn fund(&mut self, id: u64, amount: i128) {
         let mut stream = self.running(id);
+        ensure(get_caller() == stream.from, StreamError::NotAllowed);
         let now = get_block_timepoint();
         ensure(now < stream.ends, StreamError::TooLate);
         ensure(amount > 0 && amount <= MOST, StreamError::BadAmount);
         if stream.is_waiting() {
-            ensure(get_caller() == stream.from, StreamError::NotAllowed);
             stream.ends = self.timer(id, stream.time);
             stream.since = now;
         }
@@ -224,6 +234,7 @@ impl Streams {
         token
             .client()
             .transfer_from(&get_caller(), &get_current_address(), amount);
+        self.hold(id, &stream);
         log_event(&FundEvent { stream: id, amount });
     }
 
@@ -238,7 +249,8 @@ impl Streams {
         // Exclusive, so two calls in one block cannot both pay the same money.
         self.streams.at_mut(&id).set_exclusive(&stream);
         let token = self.config.get().token;
-        FlybyTokenClient::new(&token).exit(&stream.to, amount);
+        FlybyTokenClient::new(&token).pay_out(&stream.to, amount);
+        self.hold(id, &stream);
         log_event(&CollectEvent { stream: id, amount });
     }
 
@@ -263,6 +275,7 @@ impl Streams {
             _ => return,
         }
         self.streams.at_mut(&id).set_exclusive(&stream);
+        self.hold(id, &stream);
         log_event(&PauseEvent { stream: id, paused });
     }
 
@@ -289,7 +302,7 @@ impl FlybyApp for Streams {
         let config = self.config.get();
         ensure(config.port == get_caller(), StreamError::NotAllowed);
         ensure(*app == config.home, StreamError::Stranger);
-        // Who puts the first money in, the rate, the seconds it runs, the length of the payer's
+        // Who adds the money, the rate, the seconds it runs, the length of the payer's
         // address, and both addresses.
         let terms = data.as_slice().split_first_chunk::<32>();
         let (from, rest) = terms.or_throw(StreamError::BadTerms);
@@ -343,9 +356,19 @@ impl FlybyTick for Streams {
             StreamError::NotAllowed,
         );
         // Someone may have closed it, or the payer ended it.
-        if let Some(stream) = self.stream(id).filter(|stream| !stream.over) {
+        let Some(mut stream) = self.stream(id).filter(|stream| !stream.over) else {
+            return false;
+        };
+        let now = get_block_timepoint();
+        if now >= stream.ends {
             self.finish(id, stream);
+            return false;
         }
-        false
+        if !stream.is_waiting() {
+            stream.earn(now);
+            self.streams.at_mut(&id).set_exclusive(&stream);
+            self.hold(id, &stream);
+        }
+        true
     }
 }

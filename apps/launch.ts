@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, type run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { type contract, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { load, save, topUp } from "./saved.ts";
@@ -44,11 +44,12 @@ interface Taken {
   hub: string;
   owner: string;
 }
-type Maker<Home> =
-  | { Home: { new (options: contract.ClientOptions): Home; deploy(args: Taken, options: Options): Made }; deploy?: undefined }
+type Maker<Home, More> =
+  /** `made` is what else its contract on Stellar is made with. */
+  | { Home: { new (options: contract.ClientOptions): Home; deploy(args: Taken & More, options: Options): Made }; made?: (network: StellarNetwork, owner: Keypair) => Promise<More>; deploy?: undefined }
   | { Home: new (options: contract.ClientOptions) => Home; deploy(args: Taken, options: Options): Made };
 
-export type App<Home> = Maker<Home> & {
+export type App<Home, More = unknown> = Maker<Home, More> & {
   /** Its name in contracts/stellar, without the ending, and its file in contracts/engine. */
   stellar: string;
   engine: string;
@@ -69,7 +70,7 @@ function fail(why: string): never {
   process.exit(1);
 }
 
-export async function launch<Home>(given: App<Home>) {
+export async function launch<Home, More>(given: App<Home, More>) {
   const { stellar, engine, Home, initialize, joined, waysOut, join: joinSession } = given;
   const { values } = parseArgs({
     options: {
@@ -122,7 +123,9 @@ export async function launch<Home>(given: App<Home>) {
   await topUp(flyby, wallet.account.address);
   if (!saved.home) {
     const wasmHash = await uploadCode(network, owner, wasm);
-    const made = await (given.deploy ?? given.Home.deploy)({ hub, owner: owner.publicKey() }, { ...clientOptions(network, owner), wasmHash });
+    const args = { hub, owner: owner.publicKey() };
+    const options = { ...clientOptions(network, owner), wasmHash };
+    const made = await (given.deploy ? given.deploy(args, options) : given.Home.deploy({ ...args, ...((await given.made?.(network, owner)) as More) }, options));
     saved.home = ((await made.signAndSend()).result as contract.Client).options.contractId;
     save(file, saved);
   }

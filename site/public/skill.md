@@ -95,9 +95,19 @@ The hub calls this at the release. Check the caller:
 pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes)
 ```
 
+Better, have Stellar hold the session to your app's rules. Lock with `hub.delegate_checked(…)`, which takes the same arguments, and write:
+
+```rust
+pub fn flyby_check(env: Env, key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error>
+```
+
+The hub calls it before each commit and the release. If it fails, panics or is missing, nothing of that commit counts. Every honest state has
+to pass, also the last one. Don't call the hub from it. It checks only the rules you write down, not that the session worked right.
+
 - Don't let your contract change a locked record.
 - If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
-  last committed state.
+  last committed state. Users take out their tokens by themselves about a day after asking. In your session contract, call the
+  token's `hold_for` wherever a user's part of what it holds changes, or that part stays in the hub.
 - Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the counter does.
 - In tests, use `flyby_hub::testutils::TestHub`: the real hub, with an operator whose `commit` signs as a session would.
 
@@ -152,7 +162,10 @@ after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unles
   still reads as set, so let any call do overdue work and schedule again. [More](https://flyby.network/docs/timers/)
 - Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value once you
   ask, so close the bets first. If players share a value, the operator can also work it out early and steer it with a
-  last bet of its own: say so on your page, or give each player their own value.
+  last bet of its own.
+- For money use a sealed number, which nobody knows early: `request_sealed` with the hash of each player's secret, or
+  `request_ledger` for a number that many share. Set a time limit with `take_back`.
+  [More](https://flyby.network/docs/random/sealed/)
 - Prices: `quote` and `range`, for BTC/USD and XLM/USD
 - Tokens: `exit` to cash out. Without a trustline for the token, or with less than 1 XLM for an account that doesn't exist, the
   payment waits until the account can take it. The client's `withdraw` checks for the trustline first, but not for the 1 XLM.

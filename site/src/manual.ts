@@ -30,6 +30,7 @@ export const MANUAL: { group: string; pages: [path: string, name: string][] }[] 
       ["/docs/keys/", "Session keys"],
       ["/docs/timers/", "Timers"],
       ["/docs/random/", "Random values"],
+      ["/docs/random/sealed/", "Sealed random numbers"],
       ["/docs/prices/", "Prices"],
       ["/docs/tokens/", "Tokens"],
       ["/docs/client/", "Build the page"],

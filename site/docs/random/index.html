@@ -2,7 +2,7 @@
 <meta name="description" content="Random values for a session contract, one possible for each request, each with a proof that anyone can check." />
 <article>
 <h1>Random values</h1>
-<p class="lede">Your contract asks for a value and gets it a block or two later, with a proof. Nobody can change the value, but the operator sees it first and could refuse to answer.</p>
+<p class="lede">Your contract asks for a value and gets it a block or two later, with a proof. Nobody can change the value, but the operator sees it first and could refuse to answer. If money hangs on it, use a <a href="/docs/random/sealed/">sealed number</a>, which nobody sees first.</p>
 <section id="a-roll">
 <h2>Roll a die</h2>
 <p>Ask in one call and use the value in the next. The tag says which request it answers.</p>
@@ -55,9 +55,10 @@ pub trait FlybyRandomApp {
 <ul>
 <li>Drop a call whose value it doesn't like, or not answer. Everyone can see a request without an answer.</li>
 <li>Ask first until the value suits it, if others can use the same tag or your contract counts tags up. Give each user one tag that only they can use, as above.</li>
-<li>Tell which seeds of its own would win. An operator must not play for money.</li>
-<li>Choose the result where several users add to one seed, by adding last. Roulette takes no seed for that reason: its operator knows each number early, and no bet can change it.</li>
+<li>Tell which seeds of its own would win. With these values an operator must not play for money.</li>
+<li>Choose the result where several users add to one seed, by adding last.</li>
 </ul>
+<p>Nobody can do any of that to a <a href="/docs/random/sealed/">sealed number</a> without being seen, and it takes longer. Roulette, Coin flip and Dice use those.</p>
 <p>This is a verifiable random function (VRF), after <a href="https://www.rfc-editor.org/rfc/rfc9381">RFC 9381</a> but on another curve. Nobody has audited our code.</p>
 <p>If your contract keeps refusing a value, the operator tries for about a week.</p>
 </section>
@@ -80,6 +81,6 @@ const { tag, count } = asked.fields;
 if (!(await checkRandom(asked, answered, key))) say("This value is wrong");
 else if (tag !== next?.tag || count !== next.count) say("Another value was possible");</code></pre>
 <p>The count goes up by one with each request for a tag. If the same user also plays in another tab, it moves on without your page, so another count alone doesn't mean that anyone cheated.</p>
-<p>Read the key before anyone asks, or an operator could make one that gives the value it wants. Our random contract keeps one key for good, and <a href="/docs/council/#what-a-member-checks">council members</a> make sure it's our contract. The <a href="/explorer/#random">explorer</a> checks every value as it arrives, but it only sees requests, and can't tell which count was due.</p>
+<p>Read the key before anyone asks, or an operator could make one that gives the value it wants. It's also on the operator's Stellar account since before the session opened, where <code>randomKeyOf</code> reads it. Our random contract keeps one key for good, and <a href="/docs/council/#what-a-member-checks">council members</a> make sure it's our contract. The <a href="/explorer/#random">explorer</a> checks every value as it arrives, but it only sees requests, and can't tell which count was due.</p>
 </section>
 </article>

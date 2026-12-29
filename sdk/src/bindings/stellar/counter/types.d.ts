@@ -20,6 +20,9 @@ export declare const Error: {
     4: {
         message: string;
     };
+    5: {
+        message: string;
+    };
 };
 /**
  * Struct: Count

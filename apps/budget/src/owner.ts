@@ -1,6 +1,6 @@
 import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, NotTaken, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
-import type { Keypair } from "@stellar/stellar-sdk";
+import { Address, type Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
@@ -8,6 +8,7 @@ import { broke } from "../../broke.ts";
 import { ours } from "../../ours.ts";
 import { unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
+import { fund as fundCalls } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
 import { LIFE_MS, look, Program, through } from "./program.ts";
 
@@ -34,6 +35,14 @@ export interface Place {
   key?: Uint8Array;
   /** Who signed its limits. None before there was a sign-in: then this browser's own key did. */
   owner?: string;
+}
+
+/** What the contract on the session writes to Stellar. */
+export function paid(agent: Uint8Array, to: Uint8Array, spent: bigint) {
+  const amount = Buffer.alloc(16);
+  amount.writeBigUInt64BE(BigInt.asUintN(64, spent >> 64n));
+  amount.writeBigUInt64BE(BigInt.asUintN(64, spent), 8);
+  return spent ? Buffer.concat([agent, to, amount]) : Buffer.alloc(0);
 }
 
 const fresh = () => crypto.getRandomValues(new Uint8Array(32));
@@ -164,14 +173,20 @@ export class Owner extends Account {
     });
   }
 
-  /** Whether Stellar noted that more was spent than the owner signed for. */
-  broke({ id, owner = this.stellar.publicKey() }: Place) {
+  /** Whether Stellar refuses what the session says was spent, as it's more than the owner signed for. */
+  broke({ id, session, owner = this.stellar.publicKey() }: Place) {
     const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract });
-    return broke(async () => (await home.budget({ owner, id })).result.unwrap());
+    const key = xdr.ScVal.scvVec([new Address(owner).toScVal(), nativeToScVal(id, { type: "u64" })]).toXdr();
+    return broke(async () => (await home.budget({ owner, id })).result.unwrap(), async () => {
+      const { agent, to, spent } = (await this.look(session))!;
+      return (await home.flyby_check({ key: Buffer.from(key), old: Buffer.alloc(0), new: paid(agent, to, spent) })).result.isOk();
+    });
   }
 
   /** Sends back what is left, in case the timer did not. */
   async close(id: bigint) {
+    // On a new device its owner has no session tokens yet. If the faucet has none either, the call says so.
+    await fundCalls(this.flyby, this.address).catch(console.warn);
     await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
