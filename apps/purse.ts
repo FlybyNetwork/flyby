@@ -371,8 +371,12 @@ export class Purse {
   private async link(out: Out) {
     if (out.tx || Date.now() - out.at > LEDGERS * LEDGER_MS || this.following.has(out.id)) return;
     this.following.add(out.id);
-    const tx = await this.paidIn(out, this.coinOf(out.symbol).stellar);
-    if (tx) this.note(out, { tx });
+    try {
+      const tx = await this.paidIn(out, this.coinOf(out.symbol).stellar);
+      if (tx) this.note(out, { tx });
+    } catch (e) {
+      console.warn("Stellar does not show the transaction:", e);
+    }
   }
 
   /** The transaction that paid it. Undefined if Stellar's servers don't show it. */

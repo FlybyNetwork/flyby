@@ -954,6 +954,18 @@ test("a paid one whose transaction didn't show in time has it looked up once mor
   assert.deepEqual([asks, next.outs[1], said], [6, old, []]);
 });
 
+test("a paid one whose transaction can't even be asked for breaks nothing, and stays as it is", async (t) => {
+  const { flyby, account } = playing(), warned = t.mock.method(console, "warn", () => {}).mock;
+  flyby.status.tokens[1]!.stellar = "no address";
+  const purse = new Purse(flyby, "app", account);
+  const out = { id: "a", symbol: "TESTUSD", to: me, amount: String(FIFTY), total: String(FIFTY), calls: called(), isPaid: true, at: Date.now() };
+  keep(purse, out);
+  // Asked for itself, as what nobody catches fails the file and no test in it.
+  await purse["link"](out);
+  assert.ok(warned.calls.some(({ arguments: [text] }) => /does not show the transaction/.test(text)));
+  assert.deepEqual(purse.outs, [out]);
+});
+
 test("whoever closes the panel while an earlier one is looked up has nothing sent, also when the call was to go once more", async () => {
   const { open, world, exits, calls } = playing(), purse = open(), [xlm] = purse.coins;
   let isOpen = true;
