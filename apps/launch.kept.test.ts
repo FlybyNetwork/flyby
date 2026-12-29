@@ -243,6 +243,28 @@ test("npm run dev never replaces a contract on Stellar that was kept, and says h
   assert.equal((await set(saved, { deploy, join }, "--replace", "--leave-open")).home, other);
 });
 
+test("after a --keep-stellar that ended before its deployment, the next setup goes on with the one that was kept, and says that it's older", async (t) => {
+  const said: string[] = [];
+  t.mock.method(console, "log", (text: string) => void said.push(text));
+  t.after(() => { canDeploy = true; });
+  const join = async () => ({ signAndSend: async () => ({ result: null }) });
+  there = { wasm: "00".repeat(32) };
+  for (const [flags, home] of [[["--keep-stellar"], HOME], [[], HOME], [["--replace"], HOME], [["--replace", "--leave-open"], other]] as [string[], string][]) {
+    canDeploy = false;
+    there = { wasm: "00".repeat(32) };
+    const saved: { home?: string; app?: string; hash?: string } = { hash: "before" };
+    await assert.rejects(set(saved, { deploy, join }, "--keep-stellar"), /no session/);
+    assert.deepEqual([saved.home, saved.app, saved.hash === built], [HOME, undefined, false]);
+    // Otherwise the next file gets one, as at each start here.
+    saved.app = undefined;
+    canDeploy = true;
+    said.length = 0;
+    const page = await set(saved, { deploy, join }, ...flags);
+    assert.deepEqual([page.home, page.app, saved.hash === built], [home, toBase58(address(3)), home === other]);
+    assert.equal(said.some((line) => line.startsWith(`${HOME} stays on Stellar, with its older code. To deploy both`)), home === HOME);
+  }
+});
+
 test("whether a record is lent has to be known, unless its chain may be gone with an earlier session", async (t) => {
   canDeploy = true;
   t.mock.method(console, "warn", () => {});
