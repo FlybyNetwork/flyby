@@ -88,10 +88,13 @@ It's an unaudited prototype for test money.
 
 ## Run it
 
+The first command starts a session on Stellar testnet, the site, the page and the bank. The others test the page and the bank, the session contract,
+the Stellar contract, and all of it on a local Stellar.
+
 ```sh
-npm start -- --apps site,predict       # a session on Stellar testnet, the site, the page and the bank
-npm test -w @flyby/predict             # the page and the bank
-cd engine && cargo test -p predict     # the session contract
+npm start -- --apps site,predict
+npm test -w @flyby/predict
+cd engine && cargo test -p predict
 cd stellar && cargo test -p flyby-predict
-node --test gateway/test/predict.test.ts   # all of it, on a local Stellar
+node --test gateway/test/predict.test.ts
 ```

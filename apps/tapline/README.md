@@ -40,20 +40,24 @@ running ones are on the [fair play page](https://tapline.trade/fair-play/#live).
 
 ## Run it
 
+The first command starts a session on Stellar testnet, the site and Tapline. The next three test the page and the keeper, the market's contract, and
+the one on Stellar. The last builds both contracts, after a change to either.
+
 ```sh
-npm start -- --apps site,tapline      # a session on Stellar testnet, the site and Tapline
-npm test -w @flyby/tapline            # the page and the keeper
-(cd engine && cargo test -p tapline)  # the market's contract
+npm start -- --apps site,tapline
+npm test -w @flyby/tapline
+(cd engine && cargo test -p tapline)
 (cd stellar && cargo test -p flyby-tapline)
-npm run contracts -- tapline          # after a change to either contract
+npm run contracts -- tapline
 ```
 
 These check one bet: its prices, their hash, and the transaction on Stellar that has it. The column and the row are in the address of the
-page that a result in the board's History opens.
+page that a result in the board's History opens. The first is for your own session, while it runs. The second is for the public one, with `app`
+from https://tapline.trade/market.json.
 
 ```sh
-node apps/tapline/keeper/check.ts <column> <row>     # on your own session, while it runs
-node apps/tapline/keeper/check.ts <column> <row> btc https://session.flyby.network <app>  # app: from https://tapline.trade/market.json
+node apps/tapline/keeper/check.ts <column> <row>
+node apps/tapline/keeper/check.ts <column> <row> btc https://session.flyby.network <app>
 ```
 
 This tries the board in Chrome on a built page, with a running session: practice points through Back and Forward, and a refusal beside a
