@@ -10,7 +10,6 @@ import { comesTrue, findHub, isClosing, leastLimit, orderSize, raised, refillBel
 import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
 import { land, Refused } from "../src/stellar.ts";
 import { Turns } from "../src/turns.ts";
-import { whole } from "../src/whole.ts";
 
 /** A stock whose orders arrive at once, unless told otherwise. */
 function stocked(t: { after: (f: () => void) => void }, given: Partial<StockOptions>) {
@@ -272,17 +271,6 @@ test("a transaction that Stellar does not take, or that fails, frees the turn at
     const start = Date.now();
     await assert.rejects(land(server, tx), error);
     assert(Date.now() - start < 3000);
-  }
-});
-
-test("a read that a new block interrupts is done again, and one that fails for another reason is not", async () => {
-  let reads = 0;
-  const torn = (times: number, why = "kSyscallErrorCodeInvalidSyscallInput (RPC -32602)") => () => (reads++ < times ? Promise.reject(new Error(why)) : Promise.resolve(7n));
-  assert.equal(await whole(torn(3)), 7n);
-  for (const [read, most] of [[torn(Infinity), 20], [torn(1, "no route"), 1]] as const) {
-    reads = 0;
-    await assert.rejects(whole(read));
-    assert.equal(reads, most);
   }
 });
 

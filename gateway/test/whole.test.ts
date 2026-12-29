@@ -16,7 +16,7 @@ test("a read that new blocks break off goes on past its tries for five seconds, 
     assert.equal(tries, least);
   }
   tries = 0;
-  assert.equal(await whole(async () => (++tries > 50 ? "read" : Promise.reject(new Error("retry the view")))), "read");
+  assert.equal(await whole(async () => (++tries > 50 ? "read" : Promise.reject(new Error(tries % 2 ? "retry the view" : "kSyscallErrorCodeInvalidSyscallInput (RPC -32602)")))), "read");
   tries = 0;
   await assert.rejects(whole(async () => (tries++, Promise.reject(new Error("no such contract")))), /no such contract/);
   assert.equal(tries, 1);
