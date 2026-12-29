@@ -48,6 +48,8 @@ const KEEP_UP_MS = 60_000;
 const STEP = 20;
 /** How far a block may be ahead of our own clock: time alone pays out money and ends sales. */
 const AHEAD_MS = 5000;
+/** How old a block may be whose results it signs. They say that the session is alive. */
+const OLD_MS = 3_600_000;
 /** Records looked up on Stellar at once, as the operator's gateway waits for the answer. */
 const AT_ONCE = 10;
 /** Blocks whose digest is kept: far more than an engine can be behind after a crash. */
@@ -265,10 +267,12 @@ export async function startMember(options: MemberOptions) {
     server.once("error", failed).listen(options.port, options.host, done);
   });
 
-  /** Signs what our own engine comes to at the same block. It counts only as far as it is asked, or an earlier block would be gone. */
+  /** Signs what our own engine comes to at the same block. It counts only as far as it is asked, or an earlier block would be gone. Results
+   * keep an operator from being closed, so a member that no longer agrees signs none, and none of long ago. Those of nobody, which only say
+   * that the session goes on, don't wait for the count. */
   async function agreeOn(results: Results) {
     if (typeof results.block !== "bigint") throw new Error("Results need a block");
-    if (seen.from > 1) throw new Error(`This member began with the state of block ${seen.from}, so it can't know what was won before`);
+    if (seen.from > 1 && results.tokens.length) throw new Error(`This member began with the state of block ${seen.from}, so it can't know what was won before`);
     const end = Date.now() + HOLD_MS;
     const late = () => {
       if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
@@ -276,7 +280,7 @@ export async function startMember(options: MemberOptions) {
     };
     for (; !following || seen.height < results.block; await sleep(20, undefined, { signal })) late();
     const { client, hub, books, session: { operator } } = following;
-    for (let at; (at = await books.count(results.block)) !== results.block; late()) {
+    for (let at; results.tokens.length && (at = await books.count(results.block)) !== results.block; late()) {
       if (at > results.block) throw new Error(`Results are counted up to block ${at} already`);
     }
     const said = results.tokens.flatMap(({ token, players }) =>
@@ -286,9 +290,12 @@ export async function startMember(options: MemberOptions) {
       }));
     const wrong = await books.wrong(said);
     if (wrong) throw new Contradiction(`Our engine says something else of what ${wrong.player} won`);
-    if (!seen.isAlike) throw new Error("The session's engine began with another first block than ours, so its states can't be compared");
-    if (hex(await stateAfter(client, results.block)) !== hex(results.state)) throw new Contradiction(`Our engine has another state after block ${results.block}`);
+    if (results.state && !seen.isAlike) throw new Error("The session's engine began with another first block than ours, so its states can't be compared");
+    if (results.state && hex(await stateAfter(client, results.block)) !== hex(results.state)) throw new Contradiction(`Our engine has another state after block ${results.block}`);
+    const made = await timeOf(Number(results.block));
+    if (made === undefined || made < Date.now() - OLD_MS) throw new Error(`Block ${results.block} is from too long ago`);
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
+    late();
     return signer.sign(resultsMessage(hub, operator, results));
   }
 
@@ -940,7 +947,7 @@ export class Arrivals {
         }));
     const events = page.events.flatMap(({ topic, value }) => this.#hub.parseEvent(topic, value) ?? []);
     for (const { name, data } of events) {
-      if (name === "ResultsPosted") this.#states.set(Number(data.block), hex(data.state as Uint8Array));
+      if (name === "ResultsPosted" && data.state) this.#states.set(Number(data.block), hex(data.state as Uint8Array));
     }
     this.#seen.arrived(events, page.cursor);
     return page.cursor !== cursor;

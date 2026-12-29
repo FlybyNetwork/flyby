@@ -226,7 +226,7 @@ export interface Client {
         operator: number;
         number: bigint;
         block: bigint;
-        state: Uint8Array;
+        state: Uint8Array | null;
         tokens: Array<TokenResults>;
         signatures: Array<Signature>;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;

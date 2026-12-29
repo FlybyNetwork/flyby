@@ -332,7 +332,7 @@ export async function startSession(options: SessionOptions) {
     const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
     // Named like `payments`, but it can be made again from the engine while that has all blocks.
     const books = hasResults ? openBooks(node.url, resultsFile(dir, saved), tokens) : undefined;
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, sending: (tx) => numbers.sending(tx), ...keys });
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, isAlike: node.hasFirstKey, sending: (tx) => numbers.sending(tx), ...keys });
     /** Stellar takes one transaction of an account at a time. A commit that meets an order of the faucet's is lost, which shows only after a minute. */
     const turns = new Turns(1, 1);
     const bridge = startBridge({

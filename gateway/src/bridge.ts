@@ -210,6 +210,7 @@ export function startBridge(options: BridgeOptions) {
     bridge.loop("asking who was paid", 10_000, () => bridge.clearPaid()),
     bridge.loop("releases", 100, () => bridge.askReleases()),
     bridge.loop("counting results", 1000, () => bridge.countResults()),
+    bridge.loop("sign of life", 1000, () => bridge.answerWhoAsked()),
     bridge.loop("saving", 1000, async () => bridge.saveChanges()),
   ];
   const stop = async () => {
@@ -920,7 +921,11 @@ class Bridge {
   }
 
   async countResults() {
-    await this.posting?.count();
+    await this.posting?.count(this.stop.signal);
+  }
+
+  async answerWhoAsked() {
+    await this.posting?.answer(this.stop.signal);
   }
 
   /** Asks the hub about all who wait, and takes off what it has paid, whoever sent that: anyone may send a payout that was signed, and

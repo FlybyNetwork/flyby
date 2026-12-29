@@ -269,8 +269,10 @@ export class OnStellar {
       if (!isWhole) break;
       if (event?.name === "OperatorRegistered") continue;
       if (event?.name === "CashedOut") claims.set(order, { out: event.data as CashOut });
-      else if (event?.name === "ResultsPosted") claims.set(order, { signed: { block: Number(event.data.block), state: Buffer.from(event.data.state as Uint8Array).toString("hex") } });
-      else {
+      else if (event?.name === "ResultsPosted") {
+        const { block, state } = event.data as { block: bigint; state?: Uint8Array };
+        if (state) claims.set(order, { signed: { block: Number(block), state: Buffer.from(state).toString("hex") } });
+      } else {
         const isKnown = this.#unsaid.has(hash) || says.some((s) => s.hash === hash);
         if (event?.name === "Committed") says.push({ hash, at, order, what: commitName(event.data as Numbers) });
         else if (event?.name === "ActionRan") {
