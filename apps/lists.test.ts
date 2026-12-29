@@ -27,7 +27,7 @@ test("every list of the apps has all of them", () => {
     ["site/src/shell.ts", /^ {2}(\w+): import\.meta\.env\.VITE_\w+ \?\? "http:\/\/localhost:51/gm],
     ["site/src/frame.ts", /data-app="(\w+)"/g],
     ["site/apps/index.html", /<section id="(?!oracle|yours)(\w+)" class="project"/g],
-    ["site/index.html", /class="app(?: flagship)?" data-app="(\w+)"/g],
+    ["site/index.html", /class="app(?: \w+)?" data-app="(\w+)"/g],
     ["site/status/index.html", new RegExp(`data-check="(${apps.join("|")})"`, "g")],
     [".github/workflows/check.yml", /-w apps\/(\w+)/g],
   ];
@@ -35,10 +35,8 @@ test("every list of the apps has all of them", () => {
   const named = [...FOOTER.matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name, title, Number(ports.get(name!))]);
   assert.deepEqual(APPS.map(([name, title, port]) => [name, title, port]), named, "apps/preview.ts");
   // The same order wherever people see them.
-  const order = APPS.map(([name]) => name), byUse = order.filter((name) => name !== "holdfast");
-  // The page about them has Holdfast beside the other games, after the markets and payments.
-  byUse.splice(byUse.indexOf("outgrow"), 0, "holdfast");
-  for (const [path, what] of lists.filter(([path]) => /^site\/((apps|status)\/)?index/.test(path))) assert.deepEqual(found(path, what), path === "site/apps/index.html" ? byUse : order, path);
+  const order = APPS.map(([name]) => name);
+  for (const [path, what] of lists.filter(([path]) => /^site\/((apps|status)\/)?index/.test(path))) assert.deepEqual(found(path, what), order, path);
   const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
   assert.deepEqual(apps.filter((name) => !live.includes(name)), [], "live/compose.yaml");
   const copied = found("Dockerfile", /COPY .*apps\/(\w+)\/package\.json/g);
@@ -98,7 +96,7 @@ test("every page of every app leads to Flyby, and to the next app until all were
     at = [...ports].find(([, port]) => port === next)![0];
   }
   assert.deepEqual(sorted(seen), apps);
-  assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_TAPLINE: "https://tapline.test" }), /<a href="https:\/\/tapline\.test">Next app: Tapline</);
+  assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_EXCHANGE: "https://exchange.test" }), /<a href="https:\/\/exchange\.test">Next app: Exchange</);
   assert.doesNotMatch(footed(text("apps/dice/index.html"), "VITE_ADDRESS"), /Next app/);
 });
 

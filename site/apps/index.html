@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Apps on Flyby</title>
-    <meta name="description" content="Eleven apps that run on Flyby: two markets on Bitcoin's price, an exchange, pay by the second, a budget for a program, an auction, a shooter and other games. Try them, or copy one." />
+    <meta name="description" content="Eleven apps that run on Flyby: an exchange, a budget for a program, two markets on Bitcoin's price, a shooter, pay by the second, an auction and other games. Try them, or copy one." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Apps on Flyby" />
-    <meta property="og:description" content="Eleven apps that run on Flyby: two markets on Bitcoin's price, an exchange, pay by the second, a budget for a program, an auction, a shooter and other games. Try them, or copy one." />
+    <meta property="og:description" content="Eleven apps that run on Flyby: an exchange, a budget for a program, two markets on Bitcoin's price, a shooter, pay by the second, an auction and other games. Try them, or copy one." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -18,21 +18,6 @@
         <h1>Showcase</h1>
         <p class="lede">All of these are live. Open one and try it with test money. All but Holdfast run in Europe only, so taps from far away take longer.</p>
       </div>
-
-      <section id="tapline" class="project">
-        <a class="app" data-app="tapline">
-          <div class="clip"><img src="/src/clips/tapline.jpg" width="1280" height="720" loading="lazy" alt="Tapline: Bitcoin's price line runs into a square that was tapped, and it pays." /></div>
-        </a>
-        <div>
-          <h2><a data-app="tapline">Tapline</a></h2>
-          <p class="line">Tap the square the Bitcoin price will touch, up to 40 seconds ahead.</p>
-          <p>Your odds are fixed when the tap lands, and the contract sets aside the most it could owe you.</p>
-          <p class="see">On Stellar: cash-outs, and the totals staked and paid, within a minute or two. Single bets stay on the session, and money leaves it only with the operator's signature.</p>
-          <p class="see">What the session adds: a tap lands in a fraction of a second, so a square stays open until one second before its time starts.</p>
-          <p class="see"><a class="button" data-app="tapline">Open Tapline</a></p>
-          <p class="see">Source: <code>apps/tapline</code></p>
-        </div>
-      </section>
 
       <section id="exchange" class="project">
         <a class="app" data-app="exchange">
@@ -49,21 +34,6 @@
         </div>
       </section>
 
-      <section id="stream" class="project">
-        <a class="app" data-app="stream">
-          <div class="clip"><img src="/src/clips/stream.jpg" width="960" height="540" loading="lazy" alt="Stream: what the payer still has, and what the other side has earned." /></div>
-        </a>
-        <div>
-          <h2><a data-app="stream">Stream</a></h2>
-          <p class="line">Pay someone by the second.</p>
-          <p>What they've earned can go to Stellar at any moment. If the payer stops early, it's still paid.</p>
-          <p class="see">On Stellar: the terms, every payout and the total.</p>
-          <p class="see">What the session adds: a pause stops the pay in the next block, without a wallet prompt. For steady pay, Stellar alone is enough.</p>
-          <p class="see"><a class="button" data-app="stream">Open Stream</a></p>
-          <p class="see"><a href="/docs/templates/stream/">How it works, and how to copy it</a></p>
-        </div>
-      </section>
-
       <section id="budget" class="project">
         <a class="app" data-app="budget">
           <div class="clip"><img src="/src/clips/budget.jpg" width="960" height="540" loading="lazy" alt="Budget: how much a program can spend now, out of all it was given." /></div>
@@ -76,6 +46,52 @@
           <p class="see">What the session adds: many payments a second, each checked against the limits. For a few a minute, a smart account on Stellar is better: it can have a limit too, and the money stays yours.</p>
           <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
           <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
+        </div>
+      </section>
+
+      <section id="tapline" class="project">
+        <a class="app" data-app="tapline">
+          <div class="clip"><img src="/src/clips/tapline.jpg" width="1280" height="720" loading="lazy" alt="Tapline: Bitcoin's price line runs into a square that was tapped, and it pays." /></div>
+        </a>
+        <div>
+          <h2><a data-app="tapline">Tapline</a></h2>
+          <p class="line">Tap the square the Bitcoin price will touch, up to 40 seconds ahead.</p>
+          <p>Your odds are fixed when the tap lands, and the contract sets aside the most it could owe you.</p>
+          <p class="see">On Stellar: cash-outs, and the totals staked and paid, within a minute or two. Single bets stay on the session, and money leaves it only with the operator's signature.</p>
+          <p class="see">What the session adds: a tap lands in a fraction of a second, so a square stays open until one second before its time starts.</p>
+          <p class="see"><a class="button" data-app="tapline">Open Tapline</a></p>
+          <p class="see">Source: <code>apps/tapline</code></p>
+        </div>
+      </section>
+
+      <section id="holdfast" class="project">
+        <a class="app" data-app="holdfast">
+          <div class="clip"><img src="/src/clips/holdfast.jpg" width="1024" height="576" loading="lazy" alt="Holdfast: a rifle fires at an opponent who stands in a yard of containers." /></div>
+        </a>
+        <div>
+          <h2><a data-app="holdfast">Holdfast</a></h2>
+          <p class="line">A first-person shooter for eight. First to twenty kills wins the round.</p>
+          <p>A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
+          <p class="see">It runs in Europe and in the US, as two sessions. The page picks the one that answers fastest and has room, or you choose. Players in different regions don't meet.</p>
+          <p class="see">On Stellar: the best twenty players, without our bots.</p>
+          <p class="see">What the session adds: up to forty calls a second from each player, all checked by a contract.</p>
+          <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
+          <p class="see">Source of the contract: <code>apps/holdfast</code></p>
+        </div>
+      </section>
+
+      <section id="stream" class="project">
+        <a class="app" data-app="stream">
+          <div class="clip"><img src="/src/clips/stream.jpg" width="960" height="540" loading="lazy" alt="Stream: what the payer still has, and what the other side has earned." /></div>
+        </a>
+        <div>
+          <h2><a data-app="stream">Stream</a></h2>
+          <p class="line">Pay someone by the second.</p>
+          <p>What they've earned can go to Stellar at any moment. If the payer stops early, it's still paid.</p>
+          <p class="see">On Stellar: the terms, every payout and the total.</p>
+          <p class="see">What the session adds: a pause stops the pay in the next block, without a wallet prompt. For steady pay, Stellar alone is enough.</p>
+          <p class="see"><a class="button" data-app="stream">Open Stream</a></p>
+          <p class="see"><a href="/docs/templates/stream/">How it works, and how to copy it</a></p>
         </div>
       </section>
 
@@ -109,22 +125,6 @@
         </div>
       </section>
 
-      <section id="holdfast" class="project">
-        <a class="app" data-app="holdfast">
-          <div class="clip"><img src="/src/clips/holdfast.jpg" width="1024" height="576" loading="lazy" alt="Holdfast: a rifle fires at an opponent who stands in a yard of containers." /></div>
-        </a>
-        <div>
-          <h2><a data-app="holdfast">Holdfast</a></h2>
-          <p class="line">A first-person shooter for eight. First to twenty kills wins the round.</p>
-          <p>A contract checks every step and decides every shot. A shot counts if it was on target when the shooter's page says it saw the other player, up to half a second ago.</p>
-          <p class="see">It runs in Europe and in the US, as two sessions. The page picks the one that answers fastest and has room, or you choose. Players in different regions don't meet.</p>
-          <p class="see">On Stellar: the best twenty players, without our bots.</p>
-          <p class="see">What the session adds: up to forty calls a second from each player, all checked by a contract.</p>
-          <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
-          <p class="see">Source of the contract: <code>apps/holdfast</code></p>
-        </div>
-      </section>
-
       <section id="outgrow" class="project">
         <a class="app" data-app="outgrow">
           <div class="clip"><img src="/src/clips/outgrow.jpg" width="960" height="540" loading="lazy" alt="%CELL%: a green cell has just eaten another for 6.01 XLM and is worth 16.45, beside a grey one on a black board." /></div>
@@ -138,6 +138,24 @@
           <p class="see"><a class="button" data-app="outgrow">Open %CELL%</a></p>
           <p class="see">Source: <code>apps/outgrow</code></p>
         </div>
+      </section>
+
+      <section id="oracle" class="project">
+        <a class="app" href="/prices/">
+          <div class="clip" data-film="oracle"><img src="/src/clips/oracle.jpg" width="960" height="540" loading="lazy" alt="Live prices: a line that can change with every block of the session, and the steps of its copy on Stellar." /></div>
+        </a>
+        <div>
+          <h2><a href="/prices/">Oracle</a></h2>
+          <p class="line">Puts the session's prices on Stellar, where any contract can read them.</p>
+          <p>It writes a price when it has moved 0.1%, or after 45 seconds.</p>
+          <p class="see">On Stellar: the last price of Bitcoin and XLM, with its time. <a href="/prices/#guard">A guard</a> compares it with Reflector, RedStone and Chainlink.</p>
+          <p class="see"><a href="/docs/prices/#from-a-contract-on-stellar">How to read it</a>. Source: <code>apps/oracle</code></p>
+        </div>
+      </section>
+
+      <section id="examples">
+        <h2>Examples</h2>
+        <p>Three small games with random values.</p>
       </section>
 
       <section id="roulette" class="project">
@@ -192,19 +210,6 @@
           <p class="see">What the session adds: a roll takes a few blocks and no wallet prompt.</p>
           <p class="see"><a class="button" data-app="dice">Open Dice</a></p>
           <p class="see"><a href="/docs/templates/dice/">How it works, and how to copy it</a></p>
-        </div>
-      </section>
-
-      <section id="oracle" class="project">
-        <a class="app" href="/prices/">
-          <div class="clip" data-film="oracle"><img src="/src/clips/oracle.jpg" width="960" height="540" loading="lazy" alt="Live prices: a line that can change with every block of the session, and the steps of its copy on Stellar." /></div>
-        </a>
-        <div>
-          <h2><a href="/prices/">Oracle</a></h2>
-          <p class="line">Puts the session's prices on Stellar, where any contract can read them.</p>
-          <p>It writes a price when it has moved 0.1%, or after 45 seconds.</p>
-          <p class="see">On Stellar: the last price of Bitcoin and XLM, with its time. <a href="/prices/#guard">A guard</a> compares it with Reflector, RedStone and Chainlink.</p>
-          <p class="see"><a href="/docs/prices/#from-a-contract-on-stellar">How to read it</a>. Source: <code>apps/oracle</code></p>
         </div>
       </section>
 

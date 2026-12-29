@@ -15,11 +15,11 @@ export const pictured = (html: string, at = "") => html.replace(/content="(\/soc
 
 /** In the order of the site's own list: each app's foot leads to the one after it, and the last one's to the first. */
 export const APPS: [name: string, title: string, port: number, about: string][] = [
+  ["exchange", "Exchange", 5175, "An order book for XLM"],
+  ["budget", "Budget", 5179, "Give a bot money, with limits"],
   ["tapline", "Tapline", 5173, "Tap where Bitcoin's price will go"],
   ["holdfast", "Holdfast", 5181, "A shooter that needs a mouse"],
-  ["exchange", "Exchange", 5175, "An order book for XLM"],
   ["stream", "Stream", 5171, "Pay someone by the second"],
-  ["budget", "Budget", 5179, "Give a bot money, with limits"],
   ["auction", "Sealed bids", 5177, "An auction with hidden bids"],
   ["predict", "Up or down", 5178, "Guess Bitcoin in 10 seconds"],
   ["outgrow", CELL, 5184, "Sixteen cells eat each other"],
