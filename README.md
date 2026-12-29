@@ -126,7 +126,7 @@ The public session runs [with them](https://flyby.network/docs/operator/#our-eng
 
 ## What it uses of Stellar
 
-Protocol 30 in all 19 contracts in `contracts/stellar`, passkey accounts, calls across contracts and SEP-40 oracles.
+Protocol 30 in every contract in `contracts/stellar`, passkey accounts, calls across contracts and SEP-40 oracles.
 [Each with its place in the code](evidence/README.md#what-it-uses-of-stellar)
 
 ## Related work
@@ -150,8 +150,8 @@ We found no other project that borrows a record from a contract on Stellar and g
 
 ## The code
 
-The core is 5,043 lines in four files: [the hub](stellar/hub/src/lib.rs) (1630), [the port](engine/port/src/lib.rs) (201),
-[the bridge](gateway/src/bridge.ts) (1362) and [a council member](gateway/src/member.ts) (1850).
+The core is about 5,000 lines in four files: [the hub](stellar/hub/src/lib.rs), [the port](engine/port/src/lib.rs),
+[the bridge](gateway/src/bridge.ts) and [a council member](gateway/src/member.ts).
 [Where the rest is, and how to run the tests](https://flyby.network/docs/project/#source)
 
 To take part, open an issue or a pull request ([how](https://flyby.network/docs/project/#take-part)). A hole that could cost somebody something
