@@ -30,6 +30,7 @@ const __gh_entrypoints = {
       exit: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("4fd1c471b84d9773")),
       holdFor: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("7d7b41de8ed3dba2")),
       holdTimes: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("3655577b05e84844")),
+      payOut: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("081ec4f8c9dd0ee3")),
     },
   },
 } as const;
@@ -225,6 +226,12 @@ export namespace FlybyToken {
     }
     export type HoldTimesResult = void;
 
+    export interface PayOutArgs {
+      to: __gh_codegen.flyby_engine$v0_1$StellarAddress;
+      amount: bigint;
+    }
+    export type PayOutResult = void;
+
     export type DeclaredException = never;
     export type Exception = __gh_client_contract.ContractException<DeclaredException>;
   }
@@ -362,6 +369,15 @@ export const spec: __gh_client_contract.ContractSpec = {
           args: [
             { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("times"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
+        {
+          name: __gh_s("pay_out"),
+          args: [
+            { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
@@ -917,6 +933,35 @@ export const FlybyToken = {
         },
       ],
       returnType: spec.interfaces[1]!.methods[2]!.return_type,
+      throws: [
+      ],
+      codecs: __gh_codecs,
+    }),
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    payOut: __gh_client_contract.defineContractMethod<
+      FlybyToken.v0_1.PayOutArgs,
+      FlybyToken.v0_1.PayOutResult,
+      FlybyToken.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyToken",
+      interfaceVersion: "0.1.0",
+      abiName: "pay_out",
+      publicName: "payOut",
+      entrypoint: __gh_entrypoints.FlybyToken.v0_1.payOut,
+      effect: spec.interfaces[1]!.methods[3]!.effect,
+      args: [
+        {
+          abiName: "to",
+          publicName: "to",
+          type: spec.interfaces[1]!.methods[3]!.args[0]!.ty,
+        },
+        {
+          abiName: "amount",
+          publicName: "amount",
+          type: spec.interfaces[1]!.methods[3]!.args[1]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[1]!.methods[3]!.return_type,
       throws: [
       ],
       codecs: __gh_codecs,

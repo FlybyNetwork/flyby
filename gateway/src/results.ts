@@ -3,7 +3,8 @@
 // It is added up from the tokens' events, up to one block for all. The operator and each council member keep their own. Losing the
 // file costs time and nothing else, as the engine keeps its events and the hub what was posted.
 
-import { DatabaseSync } from "node:sqlite";
+import { rmSync } from "node:fs";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parentPort, Worker, workerData } from "node:worker_threads";
 import { type ContractAddress, fromBase58, toBase58 } from "@thruputchain/client";
@@ -21,9 +22,12 @@ export const MOST = 100;
 /** Less than this is not posted by itself, or tiny amounts sent around would cost the operator more than they are worth. */
 const LEAST = 10_000n;
 /** The same for an account that the hub does not know yet, as each costs it about 0.02 XLM. */
-const LEAST_NEW = 1_000_000n;
-/** A contract that says of more owners than this what it holds for them is not listened to. Each row costs time in every round. */
-const MOST_HELD = 10_000;
+const LEAST_NEW = 10_000_000n;
+/** The largest amounts that a contract holds for others count, up to so many and one for each `LEAST` that it has. All of them are read
+ * again when one changes, and nobody can push out another's without putting in more themselves. */
+const MOST_HELD = 100_000;
+/** Rows read at once when all are. */
+const PAGE = 200;
 
 /** An account's result, and what the hub was last told of it, if anything. */
 export interface Change {
@@ -36,27 +40,25 @@ export interface Change {
 }
 const by = ({ result, said = 0n }: Change) => result - said;
 
-/** The results to post next, no more than fit in one transaction, and with at most `mostNew` new accounts that nobody waits for.
- * The hub refuses results that together are above zero, so losses go first and make room for wins. */
-export function pick(changes: Change[], waiting = new Set<string>(), mostNew = MOST, most = MOST) {
+const isWorth = (c: Change) => (by(c) < 0n ? -by(c) : by(c)) >= (c.isNew ? LEAST_NEW : LEAST);
+
+/** The results to post next, at most `most`, and with at most `mostNew` new accounts that nobody waits for. The hub refuses results that
+ * together are above zero, so losses go first and make room for wins. `room` is what those that it has leave of that, by token. */
+export function pick(changes: Change[], room: Map<string, bigint>, waiting = new Set<string>(), mostNew = MOST, most = MOST) {
   const isWaiting = (c: Change) => waiting.has(idOf(c));
-  const isWorth = (c: Change) => {
-    const size = by(c) < 0n ? -by(c) : by(c);
-    return size >= (c.isNew ? LEAST_NEW : LEAST) || (size > 0n && isWaiting(c));
-  };
+  const goes = (c: Change) => isWorth(c) || (by(c) !== 0n && isWaiting(c));
   const bySize = (a: Change, b: Change) => (by(a) < by(b) ? -1 : by(a) > by(b) ? 1 : 0);
   const wins = changes
-    .filter((c) => by(c) > 0n && isWorth(c))
+    .filter((c) => by(c) > 0n && goes(c))
     .sort((a, b) => Number(isWaiting(b)) - Number(isWaiting(a)) || bySize(b, a));
-  const room = new Map<string, bigint>();
+  room = new Map(room);
   const add = (sums: Map<string, bigint>, token: string, amount: bigint) => sums.set(token, (sums.get(token) ?? 0n) + amount);
-  for (const { token, said = 0n } of changes) add(room, token, -said);
   const lacks = new Map([...room].map(([token, has]) => [token, -has]));
   for (const c of wins) add(lacks, c.token, by(c));
-  for (const c of changes) if (by(c) < 0n && isWorth(c)) add(lacks, c.token, by(c));
+  for (const c of changes) if (by(c) < 0n && goes(c)) add(lacks, c.token, by(c));
   // Many tiny losses can make one win, which then needs them all.
-  const losses = changes.filter((c) => by(c) < 0n && (isWorth(c) || lacks.get(c.token)! > 0n)).sort(bySize);
-  for (const c of losses) if (!isWorth(c)) add(lacks, c.token, by(c));
+  const losses = changes.filter((c) => by(c) < 0n && (goes(c) || lacks.get(c.token)! > 0n)).sort(bySize);
+  for (const c of losses) if (!goes(c)) add(lacks, c.token, by(c));
   const picked: Change[] = [];
   const take = (c: Change) => {
     add(room, c.token, -by(c));
@@ -70,7 +72,7 @@ export function pick(changes: Change[], waiting = new Set<string>(), mostNew = M
     if (picked.length >= most) break;
     if (full.has(c.token)) continue;
     if (c.isNew && !isWaiting(c) && mostNew-- <= 0) continue;
-    if (by(c) <= room.get(c.token)!) take(c);
+    if (by(c) <= (room.get(c.token) ?? 0n)) take(c);
     // Unless even all losses would not make room for it, as after a theft.
     else if (lacks.get(c.token)! <= 0n) full.add(c.token);
   }
@@ -87,20 +89,38 @@ export async function stateAfter(client: Pick<Client, "getBlockByHeight">, block
 
 export const idOf = ({ token, player }: { token: string; player: string }) => `${token} ${player}`;
 
-/** What the hub has of one. With a result under `least` it would have been paid more than it had, which the hub refuses. */
+/** What the hub has of one, if anything. */
 export interface OnHub {
   token: string;
   player: string;
   result?: bigint;
-  least?: bigint;
 }
 
-type Row = { token: string; player: string; won: string; other: string; came: number; said: string | null; least: string | null };
+/** `won` is what came from other accounts less what went to them, `other` the same for Stellar, and `part` what contracts hold for it less
+ * what it holds for others. */
+type Row = { token: string; player: string; won: string; other: string; part: string; came: number; said: string | null };
+const resultOf = (row: Pick<Row, "won" | "part">) => BigInt(row.won) + BigInt(row.part);
+const changeOf = (row: Row): Change => ({
+  token: row.token,
+  player: row.player,
+  result: resultOf(row),
+  ...(row.said !== null ? { said: BigInt(row.said) } : !row.came && { isNew: true }),
+});
+
+export interface Next {
+  waiting?: Set<string>;
+  mostNew?: number;
+  without?: Set<string>;
+  most?: number;
+}
 
 /** Not in two threads at once. */
 export class Books {
   readonly #db: DatabaseSync;
   readonly #tokens: Map<string, string>;
+  readonly #find: StatementSync;
+  readonly #save: StatementSync;
+  readonly #drop: StatementSync;
 
   constructor(file: string, tokens: Token[]) {
     this.#tokens = new Map(tokens.map((t) => [toBase58(t.engine), t.stellar]));
@@ -109,17 +129,30 @@ export class Books {
       PRAGMA journal_mode = WAL;
       PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS account (
-        token TEXT, player TEXT, won TEXT NOT NULL DEFAULT '0', other TEXT NOT NULL DEFAULT '0',
-        came INTEGER NOT NULL DEFAULT 0, said TEXT, least TEXT, PRIMARY KEY (token, player)
+        token TEXT, player TEXT, won TEXT NOT NULL, other TEXT NOT NULL, part TEXT NOT NULL, came INTEGER NOT NULL, said TEXT,
+        gap REAL NOT NULL, PRIMARY KEY (token, player)
       ) WITHOUT ROWID;
+      -- What the hub should be told, without the many that are too small for it.
+      CREATE INDEX IF NOT EXISTS changed ON account (gap) WHERE gap <> 0 AND (came = 1 OR said IS NOT NULL);
+      CREATE INDEX IF NOT EXISTS new ON account (gap) WHERE gap >= ${LEAST_NEW} AND came = 0 AND said IS NULL;
       CREATE TABLE IF NOT EXISTS held (
-        token TEXT, holder TEXT, id TEXT, player TEXT, amount TEXT NOT NULL, times INTEGER NOT NULL, PRIMARY KEY (token, holder, id, player)
+        token TEXT, holder TEXT, id TEXT, player TEXT, amount TEXT NOT NULL, times INTEGER NOT NULL, counts TEXT NOT NULL DEFAULT '0',
+        PRIMARY KEY (token, holder, id, player)
       ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS largest ON held (token, holder, LENGTH(amount) DESC, amount DESC, player, id);
+      CREATE INDEX IF NOT EXISTS counting ON held (token, holder) WHERE counts <> '0';
+      -- Holders whose parts are to be worked out again.
+      CREATE TABLE IF NOT EXISTS moved (token TEXT, holder TEXT, PRIMARY KEY (token, holder)) WITHOUT ROWID;
+      -- Whom the posts since the last known number were about.
+      CREATE TABLE IF NOT EXISTS sent (token TEXT, player TEXT, PRIMARY KEY (token, player)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS times (
         token TEXT, holder TEXT, id TEXT, number INTEGER NOT NULL, times INTEGER NOT NULL, PRIMARY KEY (token, holder, id)
       ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     `);
+    this.#find = this.#db.prepare("SELECT token, player, won, other, part, came, said FROM account WHERE token = ? AND player = ?");
+    this.#save = this.#db.prepare("INSERT OR REPLACE INTO account VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    this.#drop = this.#db.prepare("DELETE FROM account WHERE token = ? AND player = ?");
   }
 
   #note(name: string) {
@@ -151,6 +184,22 @@ export class Books {
     return this.#note("number");
   }
 
+  #row(token: string, player: string): Row {
+    return (this.#find.get(token, player) as Row | undefined) ?? { token, player, won: "0", other: "0", part: "0", came: 0, said: null };
+  }
+
+  /** `gap` is only for finding and sorting them, so it needn't be exact. */
+  #put({ token, player, won, other, part, came, said }: Row) {
+    const gap = Number(resultOf({ won, part }) - BigInt(said ?? 0));
+    // Until all has been read from the hub, it may have something for one that has nothing here.
+    if (this.#isKnown && !gap && !came && said === null && won === "0" && other === "0" && part === "0") this.#drop.run(token, player);
+    else this.#save.run(token, player, won, other, part, came, said, gap);
+  }
+
+  get #isKnown() {
+    return this.number > 0n;
+  }
+
   /** Takes in all events of the tokens in the blocks after `height`, up to and including `upTo`. */
   add(events: EngineEvent[], upTo: bigint) {
     const moved = new Map<string, { token: string; player: string; won: bigint; other: bigint; came: boolean }>();
@@ -166,12 +215,13 @@ export class Books {
       const transfer = TransferEvent.decode(event);
       if (transfer) {
         const { amount } = transfer.fields;
+        if (!amount) continue;
         add(transfer.topics.from, -amount, 0n);
         add(transfer.topics.to, amount, 0n);
         continue;
       }
       const mint = MintEvent.decode(event);
-      if (mint) add(mint.topics.to, 0n, mint.fields.amount, true);
+      if (mint?.fields.amount) add(mint.topics.to, 0n, mint.fields.amount, true);
       const exit = mint ? null : ExitEvent.decode(event);
       if (exit) add(exit.topics.player, 0n, -exit.fields.amount);
       const times = mint || exit ? null : HoldTimesEvent.decode(event);
@@ -180,16 +230,14 @@ export class Books {
       if (hold) {
         const { id, amount } = hold.fields;
         holds.push({ token, holder: toBase58(hold.topics.holder), id: String(id), player: toBase58(hold.topics.player), amount });
-        // So that the player has a row, too.
-        add(hold.topics.player, 0n, 0n);
       }
     }
-    const find = this.#db.prepare("SELECT won, other FROM account WHERE token = ? AND player = ?");
-    const put = this.#db.prepare(`INSERT INTO account (token, player, won, other, came) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT DO UPDATE SET won = excluded.won, other = excluded.other, came = MAX(came, excluded.came)`);
-    const hold = this.#db.prepare("INSERT OR REPLACE INTO held VALUES (?, ?, ?, ?, ?, ?)");
-    const drop = this.#db.prepare("DELETE FROM held WHERE token = ? AND holder = ? AND id = ? AND player = ?");
-    const dropAll = this.#db.prepare("DELETE FROM held WHERE token = ? AND holder = ? AND id = ?");
+    const hold = this.#db.prepare(`INSERT INTO held (token, holder, id, player, amount, times) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT DO UPDATE SET amount = excluded.amount, times = excluded.times`);
+    const drop = this.#db.prepare("DELETE FROM held WHERE token = ? AND holder = ? AND id = ? AND player = ? RETURNING player, counts");
+    const dropAll = this.#db.prepare("DELETE FROM held WHERE token = ? AND holder = ? AND id = ? RETURNING player, counts");
+    const isHolder = this.#db.prepare("SELECT 1 FROM held WHERE token = ? AND holder = ? LIMIT 1");
+    const touch = this.#db.prepare("INSERT OR IGNORE INTO moved VALUES (?, ?)");
     const isHeld = this.#db.prepare("SELECT 1 FROM held WHERE token = ? AND holder = ? AND id = ? LIMIT 1");
     const multiply = this.#db.prepare(`INSERT INTO times VALUES (?, ?, ?, 1, ?)
       ON CONFLICT DO UPDATE SET number = number + 1, times = excluded.times`);
@@ -197,91 +245,143 @@ export class Books {
     const forget = this.#db.prepare("DELETE FROM times WHERE token = ? AND holder = ? AND id = ?");
     this.#together(() => {
       for (const { token, player, won, other, came } of moved.values()) {
-        const now = find.get(token, player) as Pick<Row, "won" | "other"> | undefined;
-        put.run(token, player, String(BigInt(now?.won ?? 0) + won), String(BigInt(now?.other ?? 0) + other), Number(came));
+        const now = this.#row(token, player);
+        this.#put({ ...now, won: String(BigInt(now.won) + won), other: String(BigInt(now.other) + other), came: came ? 1 : now.came });
+        if (isHolder.get(token, player)) touch.run(token, player);
       }
       for (const h of holds) {
         const which = [h.token, h.holder, h.id] as const;
+        let gone: { player: string; counts: string }[] = [];
         if ("times" in h) {
           // Final for what was said so far. Only a new `hold_for` counts again.
-          if (h.times === 0) dropAll.run(...which);
+          if (h.times === 0) gone = dropAll.all(...which) as typeof gone;
           else if (isHeld.get(...which)) multiply.run(...which, h.times);
         } else if (h.amount > 0n) {
           hold.run(...which, h.player, String(h.amount), (number.get(...which)?.number as number | undefined) ?? 0);
-        } else drop.run(...which, h.player);
+        } else gone = drop.all(...which, h.player) as typeof gone;
+        this.#give(h.token, h.holder, new Map(gone.map(({ player, counts }) => [player, -BigInt(counts)])));
         if (("times" in h ? h.times === 0 : h.amount <= 0n) && !isHeld.get(...which)) forget.run(...which);
+        touch.run(h.token, h.holder);
       }
       this.#write("height", upTo);
     });
   }
 
-  /** Every account's result. What a contract holds for others is theirs and not its own. */
-  results(): Change[] {
-    const rows = this.#db.prepare("SELECT * FROM account").all() as Row[];
-    const extra = new Map<string, bigint>();
-    const give = (token: string, player: string, amount: bigint) => {
-      const id = idOf({ token, player });
-      extra.set(id, (extra.get(id) ?? 0n) + amount);
-    };
-    const holders = this.#db.prepare("SELECT token, holder, COUNT(*) AS count FROM held GROUP BY token, holder").all() as { token: string; holder: string; count: number }[];
-    // Only what was said before the last `times` counts that often.
-    const said = this.#db.prepare(`SELECT player, id, amount, CASE WHEN t.number > h.times THEN t.times ELSE 1 END AS times
-      FROM held h LEFT JOIN times t USING (token, holder, id) WHERE token = ? AND holder = ?`);
-    const has = this.#db.prepare("SELECT won, other FROM account WHERE token = ? AND player = ?");
-    for (const { token, holder, count } of holders) {
-      if (count > MOST_HELD) continue;
-      const own = has.get(token, holder) as Pick<Row, "won" | "other"> | undefined;
-      const lines = said.all(token, holder) as { player: string; id: string; amount: string; times: number }[];
-      const parts = shares(own ? BigInt(own.won) + BigInt(own.other) : 0n, new Map(lines.map((l) => [`${l.player} ${l.id}`, BigInt(l.amount) * BigInt(l.times)])));
-      for (const { player, id } of lines) {
-        const part = parts.get(`${player} ${id}`) ?? 0n;
-        give(token, player, part);
-        give(token, holder, -part);
-      }
+  /** Counts so much more of what `holder` has for each of these. */
+  #give(token: string, holder: string, more: Map<string, bigint>) {
+    let all = 0n;
+    for (const [player, amount] of more) {
+      if (!amount) continue;
+      const row = this.#row(token, player);
+      this.#put({ ...row, part: String(BigInt(row.part) + amount) });
+      all += amount;
     }
-    return rows.map(({ token, player, won, came, said }) => ({
-      token,
-      player,
-      result: BigInt(won) + (extra.get(idOf({ token, player })) ?? 0n),
-      ...(said !== null ? { said: BigInt(said) } : !came && { isNew: true }),
-    }));
+    if (!all) return;
+    const own = this.#row(token, holder);
+    this.#put({ ...own, part: String(BigInt(own.part) - all) });
   }
 
-  /** Results as the hub takes them. It paid someone too much only if the operator's key was in other hands, and that must not hold up the rest. */
-  #postable() {
-    const least = new Map((this.#db.prepare("SELECT token, player, least FROM account WHERE least IS NOT NULL").all() as Row[]).map((r) => [idOf(r), BigInt(r.least!)]));
-    return this.results().map((c) => {
-      const lowest = least.get(idOf(c));
-      return lowest !== undefined && c.result < lowest ? { ...c, result: lowest } : c;
+  /** Works out anew what counts of all that a holder said, for those where anything changed. What a contract holds for others is theirs and
+   * not its own. */
+  #settle() {
+    const all = this.#db.prepare("SELECT token, holder FROM moved").all() as { token: string; holder: string }[];
+    if (!all.length) return;
+    // Only what was said before the last `times` counts that often.
+    const said = this.#db.prepare(`SELECT player, id, amount, CASE WHEN t.number > h.times THEN t.times ELSE 1 END AS times
+      FROM held h LEFT JOIN times t USING (token, holder, id) WHERE token = ? AND holder = ?
+      ORDER BY LENGTH(amount) DESC, amount DESC, player, id LIMIT ?`);
+    const counting = this.#db.prepare("SELECT player, id, counts FROM held WHERE token = ? AND holder = ? AND counts <> '0'");
+    const count = this.#db.prepare("UPDATE held SET counts = ? WHERE token = ? AND holder = ? AND id = ? AND player = ?");
+    this.#together(() => {
+      for (const { token, holder } of all) {
+        const { won, other } = this.#row(token, holder);
+        const has = BigInt(won) + BigInt(other);
+        const most = has / LEAST < MOST_HELD ? Number(has / LEAST) : MOST_HELD;
+        const lines = said.all(token, holder, Math.max(0, most)) as { player: string; id: string; amount: string; times: number }[];
+        const now = shares(has, new Map(lines.map((l) => [`${l.player} ${l.id}`, BigInt(l.amount) * BigInt(l.times)])));
+        const before = new Map((counting.all(token, holder) as { player: string; id: string; counts: string }[]).map((l) => [`${l.player} ${l.id}`, BigInt(l.counts)]));
+        const more = new Map<string, bigint>();
+        for (const line of new Set([...now.keys(), ...before.keys()])) {
+          const [counts, was] = [now.get(line) ?? 0n, before.get(line) ?? 0n];
+          if (counts === was) continue;
+          const [player, id] = line.split(" ") as [string, string];
+          count.run(String(counts), token, holder, id, player);
+          more.set(player, (more.get(player) ?? 0n) + counts - was);
+        }
+        this.#give(token, holder, more);
+      }
+      this.#db.exec("DELETE FROM moved");
     });
   }
 
-  /** What to post next. `waiting` has the ids of those who wait for it. */
-  next(waiting?: Set<string>, mostNew?: number) {
-    return pick(this.#postable(), waiting, mostNew);
+  /** Every account's result, or those of the next few after one. */
+  results(after?: { token: string; player: string }, most = -1): Change[] {
+    this.#settle();
+    return (this.#db.prepare(`SELECT token, player, won, other, part, came, said FROM account WHERE (token, player) > (?, ?) ORDER BY token, player LIMIT ?`)
+      .all(after?.token ?? "", after?.player ?? "", most) as Row[]).map(changeOf);
   }
 
-  /** Whether this one has won more than the hub knows. */
-  gains(id: string) {
-    const change = this.#postable().find((c) => idOf(c) === id);
-    return !!change && by(change) > 0n;
+  /** What to post next, and how many are due in all. `waiting` has the ids of those who wait for it, and `without` of those whom the hub
+   * refuses. Reads only what changed: anyone can make millions of accounts. */
+  next({ waiting = new Set(), mostNew = MOST, without, most }: Next = {}) {
+    this.#settle();
+    const rows = [
+      ...this.#db.prepare("SELECT * FROM account WHERE gap <> 0 AND (came = 1 OR said IS NOT NULL)").all(),
+      ...this.#db.prepare(`SELECT * FROM account WHERE gap >= ${LEAST_NEW} AND came = 0 AND said IS NULL ORDER BY gap DESC LIMIT ?`).all(mostNew),
+    ] as Row[];
+    const changes = new Map(rows.map((row) => [idOf(row), changeOf(row)]));
+    for (const id of waiting) {
+      const one = this.find(id);
+      if (one) changes.set(id, one);
+    }
+    for (const id of without ?? []) changes.delete(id);
+    const all = [...changes.values()];
+    const room = new Map([...this.#tokens.values()].map((token) => [token, -this.#note(`said ${token}`)]));
+    return { changes: pick(all, room, waiting, mostNew, most), due: all.filter(isWorth).length };
   }
 
-  /** What the hub was told, by us or, after `everything`, by whoever could sign it. */
+  find(id: string): Change | undefined {
+    this.#settle();
+    const [token, player] = id.split(" ") as [string, string];
+    const row = this.#find.get(token, player) as Row | undefined;
+    return row && changeOf(row);
+  }
+
+  /** Notes whom the next post is about. If its answer gets lost, only these have to be asked about. */
+  sending(players: { token: string; player: string }[]) {
+    const put = this.#db.prepare("INSERT OR IGNORE INTO sent VALUES (?, ?)");
+    this.#together(() => players.forEach(({ token, player }) => put.run(token, player)));
+  }
+
+  sent() {
+    return (this.#db.prepare("SELECT token, player FROM sent").all() as { token: string; player: string }[]).map((s) => this.find(idOf(s)) ?? { ...s, result: 0n, isNew: true });
+  }
+
+  /** What the hub has of these, or of nobody but them after `everything`. */
   told(number: bigint, results: OnHub[], everything = false) {
-    const put = this.#db.prepare(`INSERT INTO account (token, player, said, least) VALUES (?, ?, ?, ?)
-      ON CONFLICT DO UPDATE SET said = excluded.said, least = IFNULL(excluded.least, least)`);
     this.#together(() => {
-      if (everything) this.#db.exec("UPDATE account SET said = NULL, least = NULL");
-      for (const { token, player, result, least } of results) if (result !== undefined) put.run(token, player, String(result), least === undefined ? null : String(least));
+      const wasKnown = this.#isKnown;
+      if (number !== this.number) this.#db.exec("DELETE FROM sent");
       this.#write("number", number);
+      const sums = new Map([...this.#tokens.values()].map((token) => [token, everything ? 0n : this.#note(`said ${token}`)]));
+      const say = (row: Row, said: string | null) => {
+        sums.set(row.token, (sums.get(row.token) ?? 0n) + BigInt(said ?? 0) - (everything ? 0n : BigInt(row.said ?? 0)));
+        this.#put({ ...row, said });
+      };
+      if (everything) {
+        const now = new Set(results.flatMap((r) => (r.result === undefined ? [] : idOf(r))));
+        const old = this.#db.prepare("SELECT token, player FROM account WHERE said IS NOT NULL").all() as { token: string; player: string }[];
+        for (const { token, player } of old) if (!now.has(idOf({ token, player }))) say(this.#row(token, player), null);
+      }
+      for (const { token, player, result } of results) if (!everything || result !== undefined) say(this.#row(token, player), result === undefined ? null : String(result));
+      for (const [token, sum] of sums) this.#write(`said ${token}`, sum);
+      if (!wasKnown || everything) this.#db.exec("DELETE FROM account WHERE gap = 0 AND came = 0 AND said IS NULL AND won = '0' AND other = '0' AND part = '0'");
     });
   }
 
   /** Whether each of these is what this session's events say at `height`. Returns the first that isn't. */
   wrong(results: { token: string; player: string; result: bigint }[]) {
-    const all = new Map(this.results().map((c) => [idOf(c), c.result]));
-    return results.find((r) => all.get(idOf(r)) !== r.result);
+    return results.find((r) => (this.find(idOf(r))?.result ?? 0n) !== r.result);
   }
 
   close() {
@@ -303,14 +403,18 @@ export async function countTo(books: Books, client: Client, tokens: Token[], hei
   return books.height;
 }
 const COUNT_MS = 500;
+const SQLITE_CORRUPT = 11;
+const SQLITE_NOTADB = 26;
 
 type Ask =
   | { what: "count"; height: bigint }
-  | { what: "next"; waiting?: Set<string>; mostNew?: number }
+  | { what: "next"; how: Next }
   | { what: "told"; number: bigint; results: OnHub[]; everything?: boolean }
   | { what: "wrong"; results: { token: string; player: string; result: bigint }[] }
-  | { what: "gains"; id: string }
-  | { what: "everyone" }
+  | { what: "find"; id: string }
+  | { what: "some"; after?: { token: string; player: string } }
+  | { what: "sending"; players: { token: string; player: string }[] }
+  | { what: "sent" }
   | { what: "number" };
 
 /** Books on a thread of their own, as adding up a busy session's transfers would hold up its calls. One question at a time. */
@@ -347,12 +451,16 @@ export function openBooks(url: string, file: string, tokens: Token[]) {
   return {
     /** Goes on for up to half a second, and returns the block it has come to. That can be a later one, if it was there before. */
     count: (height: bigint) => ask<bigint>({ what: "count", height }),
-    next: (waiting?: Set<string>, mostNew?: number) => ask<Change[]>({ what: "next", waiting, mostNew }),
+    /** As of the block it has come to, which goes with them: another question may have moved it on. */
+    next: (how: Next) => ask<{ changes: Change[]; due: number; block: bigint }>({ what: "next", how }),
     told: (number: bigint, results: OnHub[], everything?: boolean) => ask<void>({ what: "told", number, results, everything }),
     wrong: (results: { token: string; player: string; result: bigint }[]) => ask<{ token: string; player: string } | undefined>({ what: "wrong", results }),
-    gains: (id: string) => ask<boolean>({ what: "gains", id }),
-    /** Everyone it knows, by token. */
-    everyone: () => ask<{ token: string; player: string }[]>({ what: "everyone" }),
+    find: (id: string) => ask<Change | undefined>({ what: "find", id }),
+    /** The next few that it knows, after this one. None if there are no more. */
+    some: (after?: { token: string; player: string }) => ask<Change[]>({ what: "some", after }),
+    sending: (players: { token: string; player: string }[]) => ask<void>({ what: "sending", players }),
+    /** Whom the posts since the last known number were about. */
+    sent: () => ask<Change[]>({ what: "sent" }),
     /** The number of the last results that `told` was given. */
     number: () => ask<bigint>({ what: "number" }),
     stop: async () => {
@@ -367,7 +475,15 @@ if (workerData?.books && parentPort) {
   const port = parentPort;
   const { url, file } = workerData.books as { url: string; file: string };
   const tokens = (workerData.books.tokens as { stellar: string; engine: string }[]).map((t) => ({ stellar: t.stellar, engine: engineAddress(t.engine) }));
-  const books = new Books(file, tokens);
+  let books: Books;
+  try {
+    books = new Books(file, tokens);
+  } catch (e) {
+    // Damaged. All that is in it can be counted again.
+    if (![SQLITE_CORRUPT, SQLITE_NOTADB].includes((e as { errcode?: number }).errcode!)) throw e;
+    for (const end of ["", "-wal", "-shm"]) rmSync(file + end, { force: true });
+    books = new Books(file, tokens);
+  }
   let client: Promise<Client> | undefined;
   const answer = async (question: Ask) => {
     switch (question.what) {
@@ -377,11 +493,13 @@ if (workerData?.books && parentPort) {
           throw e;
         });
         return countTo(books, await client, tokens, question.height, COUNT_MS);
-      case "next": return books.next(question.waiting, question.mostNew);
+      case "next": return { ...books.next(question.how), block: books.height };
       case "told": return books.told(question.number, question.results, question.everything);
       case "wrong": return books.wrong(question.results);
-      case "gains": return books.gains(question.id);
-      case "everyone": return books.results().map(({ token, player }) => ({ token, player }));
+      case "find": return books.find(question.id);
+      case "some": return books.results(question.after, PAGE);
+      case "sending": return books.sending(question.players.map(({ token, player }) => ({ token, player })));
+      case "sent": return books.sent();
       case "number": return books.number;
     }
   };

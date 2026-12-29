@@ -1006,10 +1006,10 @@ test("a cash-out that is cleared while its payout is on its way is paid once, an
 function won(amount: bigint) {
   const books = new Books(join(dir, `results ${files++}.db`), [XLM]);
   const { MintEvent, TransferEvent } = thruput_erc20_if.v0_1.events as any;
-  MintEvent.decode = () => null;
-  TransferEvent.decode = (e: any) => e;
+  MintEvent.decode = (e: any) => (e.topics.from ? null : e);
+  TransferEvent.decode = (e: any) => (e.topics.from ? e : null);
   const [from, to] = [new Uint8Array(32).fill(1), new Uint8Array(32)];
-  books.add([{ event: { address: XLM.engine, topics: { from, to }, fields: { amount } } } as unknown as EngineEvent], 1n);
+  books.add([{ to: from }, { from, to }].map((topics) => ({ event: { address: XLM.engine, topics, fields: { amount } } }) as unknown as EngineEvent), 1n);
   return books;
 }
 
