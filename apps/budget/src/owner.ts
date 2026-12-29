@@ -208,8 +208,8 @@ export class Owner extends Account {
   }
 
   /** Ends one early, the last one if none is named. The session then sends back what is left. */
-  async end(who: SignedIn, { id, owner }: Place = this.place!) {
-    const from = owner ? await who.signer() : this.stellar;
+  async end(who: SignedIn, { id, owner }: Place = this.place!, asks?: () => void) {
+    const from = owner ? await who.signer(asks) : this.stellar;
     (await sendAs(await this.#home(from).end({ owner: owner ?? this.stellar.publicKey(), id }), from)).unwrap();
   }
 

@@ -76,7 +76,12 @@ test("each player has a budget of their own, and what is from before there was a
   assert.deepEqual(me.place, { id: 1n, session: 2n, keys: [address(7)], owner: undefined });
   await assert.rejects(me.end(who), /far enough/);
   localStorage.setItem(place + mine, JSON.stringify({ id: "3", session: "4", keys: [[...address(7)]], owner: account }));
-  await assert.rejects(me.end(who), /far enough/);
+  // A passkey that this app has no proof of yet signs one first, and the page says so before.
+  let isAsked = false;
+  const asks = () => { isAsked = true; };
+  who.signer = async (asks) => (asks?.(), signer(account));
+  await assert.rejects(me.end(who, undefined, asks), /far enough/);
+  assert(isAsked);
   assert.deepEqual(asked.map(({ args }) => args), [[asked[0]!.source, 1n], [account, 3n]]);
   assert.notEqual(asked[0]!.source, account);
   assert.equal(asked[1]!.source, account);

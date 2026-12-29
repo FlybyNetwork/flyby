@@ -1360,6 +1360,19 @@ test("two tabs bring it once", async () => {
   assert.deepEqual([await first, await second, waits, seen.sent.length], [FIFTY, 0n, 1, 1]);
 });
 
+test("a press doesn't wait for ever for another tab's deposit", async (t) => {
+  const it = playing(), [one, other] = [it.open(), it.open()], [, dollar] = one.coins, { seen, fill } = bringing(it), { timeout } = AbortSignal, asked: number[] = [];
+  let approve = () => {};
+  const first = one.bring(who, dollar!, FIFTY, { prepare: () => new Promise((done) => (approve = done)) }, fill);
+  await new Promise((done) => setTimeout(done, 20));
+  t.mock.method(AbortSignal, "timeout", (ms: number) => { asked.push(ms); return timeout.call(AbortSignal, 20); });
+  await assert.rejects(other.bring(who, dollar!, FIFTY, {}, fill), /Your other tab is still adding money, so nothing was sent from this one\. Finish it there or close that tab, then try again\./);
+  assert.deepEqual([asked, seen.sent.length], [[60_000], 0]);
+  t.mock.restoreAll();
+  approve();
+  assert.deepEqual([await first, seen.sent.length], [FIFTY, 1]);
+});
+
 test("a tab that waited for another, and then finishes that one's deposit, says how much came", async () => {
   const it = playing(), [one, other] = [it.open(), it.open()], [, dollar] = one.coins, { seen, fill } = bringing(it);
   let approve = () => {};
@@ -1701,6 +1714,9 @@ test("test dollars from an earlier session are looked up as that session's, and 
   void purse.resume(who);
   await settled(() => !!of(sent.id).isPaid && !!of("coin").isPaid);
   assert.deepEqual([stellar.tokens.includes(NEW), of("bare").isPaid], [false, undefined]);
+  // A page that noted the session's tokens while it ran has only one that isn't XLM.
+  localStorage.setItem(purse.before[0]!["lists"], `${XLM} ${DOLLARS}`);
+  assert.equal(purse.tokenOf(of("bare")), DOLLARS);
 });
 
 test("a deposit that Exchange's own button made in an earlier session is listed with the others, until it is removed", () => {
