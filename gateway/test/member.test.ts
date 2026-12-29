@@ -98,6 +98,10 @@ test("a state that was signed on Stellar is compared once our engine has come to
   await assert.rejects(late.isSigned(4, 9, (block) => keptState(client, block, () => 9)), /does not have block 9/);
   assert.equal(await late.isSigned(4, 9, (block) => keptState(client, block, () => 10)), false);
   assert.equal(await late.isSigned(4, 9, other), false);
+  // A witness compares them elsewhere, and would never drop them here.
+  const kept = new Seen(join(root, "witness.db"));
+  await new Arrivals(kept, hub as never, 1, stellar as never, () => {}, undefined, true).hear(49, AbortSignal.timeout(5000));
+  assert.deepEqual(kept.states, []);
   // One that starts again before its engine is that far still knows them.
   await heard("again.db");
   signed.length = 0;

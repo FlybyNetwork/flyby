@@ -59,12 +59,18 @@ export function startNewest(o: NewestOptions) {
   if (partMs > (kept.partMs ?? partMs)) Object.assign(kept, { marks: kept.marks.slice(-1), due: kept.oldest });
   if (partMs) kept.partMs = partMs;
 
+  /** Blocks may be due, also after a try that failed. */
+  let isDue = false;
   async function look() {
     kept.ran = (kept.ran ?? 0) + lookMs;
-    if (kept.ran < partMs) return replaceAside(file, toText(kept));
-    kept.ran = 0;
-    kept.marks.push(await o.tip());
-    while (kept.marks.length > PARTS) kept.due = Math.max(kept.due, kept.marks.shift()!);
+    if (kept.ran >= partMs) {
+      const tip = await o.tip();
+      kept.ran = 0;
+      kept.marks.push(tip);
+      while (kept.marks.length > PARTS) kept.due = Math.max(kept.due, kept.marks.shift()!);
+      isDue = true;
+    }
+    if (!isDue) return replaceAside(file, toText(kept));
     const oldest = Math.max(kept.oldest, Math.min(kept.due, o.unread(), o.copied() ?? 0));
     if (oldest > kept.oldest) {
       while ((await o.count(oldest - 1)) < oldest - 1) signal.throwIfAborted();
@@ -74,9 +80,11 @@ export function startNewest(o: NewestOptions) {
     await replaceAside(file, toText(kept));
     // Only now, as from here on they are read from where they were put.
     const from = asked();
-    if (from >= oldest) return;
-    await o.forget(from, oldest, signal);
-    await replaceAside(keepFrom, String(oldest));
+    if (from < oldest) {
+      await o.forget(from, oldest, signal);
+      await replaceAside(keepFrom, String(oldest));
+    }
+    isDue = false;
   }
 
   const running = (async () => {

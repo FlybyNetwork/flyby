@@ -367,7 +367,7 @@ export async function startMember(options: MemberOptions) {
     if (!options.isWitness) noteKey(hub, session.operator).catch(() => {});
     const tokens = session.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
     const port = engineAddress(session.port);
-    const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined);
+    const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined, options.isWitness);
     isStarting = true;
     const { client, tip } = await startEngine(session).finally(() => (isStarting = false));
     following = { client, hub, stellar, session, books: openBooks(node!.url, resultsFile, tokens) };
@@ -833,13 +833,15 @@ export class Arrivals {
   readonly #stellar: rpc.Server;
   readonly #report: (event: object) => void;
   readonly #restMs: number;
+  /** It compares signed states elsewhere, so none is kept here. */
+  readonly #isWitness: boolean;
   #reading?: Promise<boolean>;
   /** The hash of the session's state after some blocks, as it was signed on Stellar. */
   readonly #states: Map<number, string>;
   /** What the blocks take in and we haven't heard from Stellar, as long as that holds them up. */
   waits?: string;
 
-  constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void, restMs = 1000) {
+  constructor(seen: Seen, hub: ReturnType<typeof openHub>, operator: number, stellar: rpc.Server, report: (event: object) => void, restMs = 1000, isWitness = false) {
     this.#seen = seen;
     this.#states = new Map(seen.states);
     this.#hub = hub;
@@ -847,6 +849,7 @@ export class Arrivals {
     this.#stellar = stellar;
     this.#report = report;
     this.#restMs = restMs;
+    this.#isWitness = isWitness;
   }
 
   /** Waits for it as long as it takes: our server may be behind the operator's. */
@@ -962,7 +965,7 @@ export class Arrivals {
         }));
     const events = page.events.flatMap(({ topic, value }) => this.#hub.parseEvent(topic, value) ?? []);
     for (const { name, data } of events) {
-      if (name === "ResultsPosted" && data.state) this.#states.set(Number(data.block), hex(data.state as Uint8Array));
+      if (name === "ResultsPosted" && data.state && !this.#isWitness) this.#states.set(Number(data.block), hex(data.state as Uint8Array));
     }
     // First, as they are not read again after the cursor moved.
     this.#seen.states = [...this.#states];
