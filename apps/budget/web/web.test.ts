@@ -604,6 +604,22 @@ test("two purchases at once don't share an answer that was paid for before", asy
   assert.deepEqual([chain.paid().length, kept.all().length], [2, 0]);
 });
 
+test("two budgets of one program that buy at a shop at once pay twice and get an answer each", async () => {
+  const shop = await open(), kept = memory<Signed>(), next = contractAt(2);
+  chain.open(next, { agent, to: [payTo], atOnce: PRICE, total: PRICE });
+  const [one, other] = [buyer(kept), new Buyer(NET, next, agent, kept, chain.server())];
+  // The first has signed and waits for its answer as the second begins.
+  let second: Promise<Bought> | undefined;
+  shop.use((request, response) => {
+    if (request.headers["payment-signature"]) second ??= other.buy(shop.url, PRICE, take);
+    void shop.till(request, response);
+  });
+  const first = await one.buy(shop.url, PRICE, take), all = [first, await second!];
+  assert.equal(new Set(all.map(({ id }) => id)).size, 2);
+  assert.equal(new Set(all.map(({ answer }) => answer.toString())).size, 2);
+  assert.deepEqual([chain.paid().map(({ from }) => from).sort(), kept.all().length], [[BUDGET, next].sort(), 0]);
+});
+
 test("one payment buys at one shop, also of two that are paid at the same account and get it at once", async () => {
   const shops = [await open(), await open()];
   shops[1]!.start(PRICE, { keys: [shopKeys[1]!] });
@@ -1136,6 +1152,26 @@ test("a payment that Stellar says nothing about, as its budget is gone with a re
   chain.open(next, { agent, to: [payTo], atOnce: PRICE, total: PRICE });
   shop.start();
   assert.equal((await program.buy(shop.url, PRICE, take)).amount, PRICE);
+});
+
+test("a payment that nobody knows about any more frees the shop's address after a week also if the program pays less by then", async () => {
+  const shop = await open(), kept = memory<Signed>(), next = contractAt(2), less = PRICE / 2n;
+  await lose(shop, kept);
+  chain = new Chain();
+  chain.open(next, { agent, to: [payTo], atOnce: PRICE, total: PRICE });
+  let sent = 0;
+  shop.use((request, response) => {
+    if (request.headers["payment-signature"]) sent++;
+    response.writeHead(402).end();
+  });
+  const program = new Buyer(NET, next, agent, kept, chain.server());
+  await assert.rejects(program.buy(shop.url, less, take), /you pay 50000 at the most/);
+  chain.ms += 8 * DAY;
+  await assert.rejects(program.buy(shop.url, less, take), /isn't asked for any more/);
+  assert.deepEqual([sent, kept.all().length], [0, 0], "it isn't sent, as it's more than the program pays now");
+  shop.start(less);
+  chain.open(next, { agent, to: [payTo], atOnce: PRICE, total: PRICE });
+  assert.equal((await program.buy(shop.url, less, take)).amount, less);
 });
 
 test("a model that never comes to an end is stopped", async () => {

@@ -118,6 +118,9 @@ const plain = (text: unknown) => String(text).replace(/[^\x20-\x7e]/g, "?").slic
 const because = (e: unknown) => plain(e instanceof Error ? e.message : e);
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+/** The payments that are being asked about now, for each `kept`: of all buyers that share one, only one may take an answer. */
+const asking = new WeakMap<Kept, Set<string>>();
+
 /** Buys at web addresses that ask for payment by x402, from a budget on Stellar. The budget's contract holds the limits: nothing
  * here can pay more than it allows. */
 export class Buyer {
@@ -126,8 +129,7 @@ export class Buyer {
   #budget: string;
   #key: Keypair;
   #kept: Kept;
-  /** Those that this program is asking for now. */
-  #busy = new Set<string>();
+  #busy: Set<string>;
 
   /** `budget` is the address of its contract, and `key` the program's. `kept` is one for all budgets of the program: an answer that is
    * still owed comes first, whichever of them paid. */
@@ -137,6 +139,8 @@ export class Buyer {
     this.#budget = budget;
     this.#key = key;
     this.#kept = kept;
+    this.#busy = asking.get(kept) ?? new Set();
+    asking.set(kept, this.#busy);
   }
 
   /** The budget as it stands. */
@@ -285,10 +289,11 @@ export class Buyer {
           this.#kept.drop(signed);
           throw new NotPaid("Nothing was paid", { said: why });
         }
-        if (amount > most && fate !== "paid") {
+        const isTooMuch = amount > most && fate !== "paid";
+        if (isTooMuch && Date.now() - signed.at < GIVE_UP_MS) {
           throw new Owed(`A payment of ${amount} that was signed there before can still be made, and you pay ${most} at the most. Ask again in a few minutes`);
         }
-        const said = await ask(signed.url, signed.payment).catch((e) => void (why = because(e)));
+        const said = isTooMuch ? undefined : await ask(signed.url, signed.payment).catch((e) => void (why = because(e)));
         if (said) {
           const settled = read(said.headers.get("payment-response"));
           // Anything can stand in front of a shop and answer in its place, such as a page that says it's closed for now.
