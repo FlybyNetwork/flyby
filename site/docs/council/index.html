@@ -86,12 +86,13 @@ chmod +x .engine/quick/thruput</code></pre>
     <ul>
       <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up. One that refuses, or sends a wrong signature, counts as off too, and the others are enough.</li>
-      <li>If a member's engine can't start, it runs every block again from the first. So never give it less memory than before.</li>
+      <li>If a member's engine can't start, it runs every block again from the first, or from the state it <a href="#recent">began with</a>. So never give it less memory than before.</li>
       <li>While too few are up, the session goes on but nothing reaches Stellar.</li>
       <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
       <li>A commit or a cash-out waits until enough of them have run its block. If the members start late, the first
         commit can take several minutes on one machine, as they first have to run every block made without them.</li>
     </ul>
+    <p>A member takes <a href="/docs/operator/#old-blocks"><code>--keep-hours</code></a> too, for its own disk, whatever the session does.</p>
     <p>A member needs as much memory, disk and speed as the session. For a block every 10 ms, see <a href="#disk">which part may skip the disk</a>. Start them together.</p>
   </section>
   <section id="witness">
@@ -114,6 +115,18 @@ chmod +x .engine/quick/thruput</code></pre>
         <tr><td>21</td><td><b>Couldn't check:</b> this proves nothing about the operator, for or against. It names what is missing: a server that didn't answer, a transaction that is still open, or a block that can't be run the way it arrived or came differently when asked for again, which may be the line's fault. It ends so too if another session answers at the address by then. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it within the seven days that they keep events, the operator made that deposit or record up</td></tr>
       </tbody>
     </table>
+    <h3 id="recent">Begin in the middle</h3>
+    <p>A session that has run for weeks has more blocks than you can run again soon. With <code>--recent</code>, a witness or a member begins with the newest
+      state that the session gives, and goes on from its block:</p>
+    <pre data-name="In the repository"><code>npm run witness -- --session https://session.flyby.network --recent</code></pre>
+    <ul>
+      <li><b>Everything before that block is taken on trust.</b> Your engine works out the hash of the whole state and compares it with the one in the session's block.
+        So the state fits the block. But the operator made both, and nothing on Stellar holds that hash.</li>
+      <li>It prints the block and the hash. Compare the hash with that of somebody who ran every block, or of another member: <code>storageHash</code> in <code>/blocks</code>.</li>
+      <li>What reached Stellar and can be from before that block is counted, and not compared. If it landed more than five minutes after the block, it's named, and the check ends with 21.</li>
+      <li>A member that began so signs only what its own engine has said since.</li>
+      <li>The engine writes down such a state now and then, and a young session has none yet. Then the command says so.</li>
+    </ul>
     <p><b>A witness doesn't stop a wrong commit.</b> It shows it afterwards, to whoever runs one. Only a council stops it. Tokens that were
       paid out wrongly don't come back.</p>
     <p>We tried it on testnet with a session of our own. It found the session right. Then we used the operator's own key to commit a count of
@@ -155,7 +168,7 @@ chmod +x .engine/quick/thruput</code></pre>
         If the session or the Stellar server gives nothing new for five minutes in which your computer was awake, it ends with 21. Without <code>--to</code> it waits an hour,
         once it has compared something.</li>
       <li>Each start reads Stellar again from where the operator was registered, and Stellar's servers keep events for about seven days. So an
-        older session can't be checked, and a check can't be continued after that, except with a Stellar server that keeps more. If a session is
+        older session can't be checked from its first block, and a check can't be continued after that, except with a Stellar server that keeps more. <a href="#recent">From a newer state</a> it can. If a session is
         nearly that old, a slow check can run out of events halfway, and ends with 21.</li>
     </ul>
   </section>

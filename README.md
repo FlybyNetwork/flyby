@@ -217,8 +217,8 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 ### Unfinished
 
-- **History is never trimmed:** about 2 GB a day idle ([measured](evidence/at-rest.txt)), far more in use. At full speed,
-  [start a new session](https://flyby.network/docs/operator/) every two days.
+- **All history stays on disk unless you say otherwise:** about 2 GB a day idle ([measured](evidence/at-rest.txt)), far more in use.
+  [`--keep-hours`](https://flyby.network/docs/operator/#old-blocks) lets old events and receipts go. It needs our build of the engine.
 - **Not built:** [a way out for deposits](https://flyby.network/security/#way-out), private sessions, one session across regions, disputes.
 - **One transaction of commits a ledger** for each operator, for one app at a time. [All limits](https://flyby.network/docs/reference/limits/)
 - **Tapline's odds** [can be beaten](https://tapline.trade/odds/) by someone who sees Binance's prices first. In Holdfast

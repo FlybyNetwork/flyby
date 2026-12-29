@@ -3,6 +3,14 @@
 <article>
 <h1>Changelog</h1>
 <p class="lede">Newest first. There are <a href="/docs/project/#versions">no version numbers yet</a>. After an update, rebuild your contracts and deploy them again.</p>
+<section id="29-december-2026">
+<h2>29 December 2026</h2>
+<h3>New</h3>
+<ul>
+<li>With <a href="/docs/operator/#old-blocks"><code>--keep-hours</code></a> a session keeps the events and receipts of its last hours only, so its disk doesn't fill up. <code>/status</code> then has <code>oldestBlock</code>, and a question about an older block gets an error. <code>oldestKept</code> of <code>@flyby/sdk</code> reads from that error where to go on.</li>
+<li>A witness or a council member <a href="/docs/council/#recent">can begin with a recent state</a> and not only with the first block.</li>
+</ul>
+</section>
 <section id="28-december-2026">
 <h2>28 December 2026</h2>
 <h3>Affects your code</h3>
