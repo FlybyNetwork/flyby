@@ -424,6 +424,32 @@ fn whoever_waits_can_leave_and_nobody_can_for_them() {
 }
 
 #[test]
+fn once_the_coin_has_gone_home_anyone_can_give_a_stake_that_waits_back_to_its_owner() {
+    let w = World::new();
+    w.flip("bob", false, 10, true).assert_success();
+    // Also one that no page offers.
+    w.flip("alice", true, 7, true).assert_success();
+    let waiting = [PURSE - 7, PURSE - 10, PURSE];
+    for name in ["alice", "carol", "bank", "operator"] {
+        fails(w.leave(name, false, 10), CoinflipError::NobodyWaits);
+    }
+    assert_eq!((w.balances(), w.kept()), (waiting, [7, 10, 0]));
+    let release = || FlybyAppClient::new(&who("coinflip")).flyby_release(ID);
+    w.run("operator", release).assert_success();
+    w.wait(1);
+    fails(w.leave("carol", true, 10), CoinflipError::NobodyWaits);
+    w.leave("carol", false, 10).assert_success();
+    assert_eq!(
+        (w.balances(), w.kept()),
+        ([PURSE - 7, PURSE, PURSE], [7, 0, 0])
+    );
+    fails(w.leave("carol", false, 10), CoinflipError::NobodyWaits);
+    w.leave("carol", true, 7).assert_success();
+    assert_eq!((w.balances(), w.kept()), ([PURSE; 3], [0; 3]));
+    assert_eq!((w.bank(), w.balance("coinflip")), (BANK, BANK));
+}
+
+#[test]
 fn nobody_flips_against_themselves() {
     let w = World::new();
     w.flip("bob", false, 10, true).assert_success();

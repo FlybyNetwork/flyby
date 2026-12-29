@@ -537,12 +537,13 @@ impl Coinflip {
             .transfer_from(&address, &get_current_address(), stake);
     }
 
-    /// Stops waiting, and gives the caller's stake back.
+    /// Gives a stake that waits back to whoever put it there, who alone may ask. Once the coin has gone home anyone may, as nobody
+    /// can come for it any more.
     pub fn leave(&mut self, heads: bool, stake: i128) {
-        let player = get_caller();
         let seat = self.seat(stake, heads);
+        let player = seat.or_throw(CoinflipError::NobodyWaits).address;
         ensure(
-            seat.is_some_and(|seat| seat.address == player),
+            player == get_caller() || self.here().is_none(),
             CoinflipError::NobodyWaits,
         );
         self.stand_up(stake, heads, &player);

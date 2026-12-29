@@ -10,13 +10,15 @@ import { fund as supply } from "../../storage.ts";
 import { Coinflip, coinflip } from "../src/coinflip.ts";
 import { LOST_MS, lostAt, STAKES } from "../src/stakes.ts";
 
-const { bank, fund, look, meet, giveBack, count, save: send } = Coinflip.v0_1;
-const { TossEvent } = coinflip.v0_1;
+const { bank, fund, look, meet, giveBack, leave, count, save: send } = Coinflip.v0_1;
+const { SeatEvent, TossEvent } = coinflip.v0_1;
 /** It gets this much when it has less than `LOW`. The contract puts a tenth of the bank on one flip at most. */
 export const PURSE = 2000n * TOKEN;
 export const LOW = 1000n * TOKEN;
 const FOREVER = 1n << 60n;
 const LOOK_MS = 5000;
+/** Seats are looked at for this many stakes at once. */
+const STAKES_A_LOOK = 50;
 /** As in contract/src/lib.rs. */
 const SAVE_MS = 60_000;
 /** The session's clock and ours may differ by this. */
@@ -97,6 +99,25 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if (failed) throw failed;
   }
 
+  let isEmptied = false;
+  /** Once the coin has gone home, gives those who still wait their stakes back, as nobody can come for them. */
+  async function empty() {
+    const view = async (stakes: bigint[]) => (await look.view({ ...at, args: { player: me, stakes } })).value;
+    if ((await view([])).is_open) return void (isEmptied = false);
+    if (isEmptied) return;
+    // A stake can be any sum, not only those on the page.
+    const sat = await past(client, [SeatEvent.filter({ addresses: [at.address] })], (e) => SeatEvent.decode(e)?.fields.stake, () => false, Infinity);
+    const stakes = [...new Set(sat)];
+    let failed: unknown;
+    for (let i = 0; i < stakes.length; i += STAKES_A_LOOK) {
+      for (const { stake, heads } of (await view(stakes.slice(i, i + STAKES_A_LOOK))).seats) {
+        await run(wallet, leave.invocation(at.address, gas(), { heads, stake }), leave).catch((e) => { failed = e; });
+      }
+    }
+    if (failed) throw failed;
+    isEmptied = true;
+  }
+
   /** Written down once a minute only. */
   let down = saved.down?.app === app ? saved.down.at : 0;
   /** Sees to the end of coins that didn't land in time, as the players may be gone. */
@@ -147,7 +168,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if ((await look.view({ ...at, args: { player: me, stakes: [] } })).value.is_open) await run(wallet, send.invocation(at.address, gas()), send);
   }
 
-  const jobs = { bank: act, calls: () => supply(flyby, me), match, lost: giveUp, count: tell };
+  const jobs = { bank: act, calls: () => supply(flyby, me), match, seats: empty, lost: giveUp, count: tell };
   let timer: NodeJS.Timeout | undefined, stopped = false;
   async function keep() {
     for (const [job, work] of Object.entries(jobs)) {
