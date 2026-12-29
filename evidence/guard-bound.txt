@@ -1,0 +1,46 @@
+How far the price guard gets from the price of a bet by itself, and what follows for the bounds in the contracts on Stellar.
+
+1. Two years, modelled. Each row is one way that RedStone and Chainlink might write: 1 or 3 minutes after a move of 0.5%. "Bet's age" is
+   how long the price was over when the guard was asked. The counts are minutes of 1,051,200.
+
+$ python3 evidence/guard-bound.py BTCUSDT 2024-12 2026-11 FOLDER
+BTCUSDT, 2024-12 to 2026-11, 1,051,200 minutes
+written after  bet's age   half     99 of 100  99.9     99.99    most     over 5%  over 10% over 20% no price
+1 min           0 min      0.18%    0.60%      0.93%    1.56%    5.92%    1        0        0        40
+1 min           1 min      0.18%    0.54%      0.76%    1.23%    5.92%    1        0        0        40
+1 min           5 min      0.17%    0.51%      0.97%    1.78%    6.57%    4        0        0        40
+1 min          10 min      0.17%    0.70%      1.40%    2.53%    9.54%    7        0        0        40
+3 min           0 min      0.18%    0.69%      1.14%    1.93%    7.75%    2        0        0        36
+3 min           1 min      0.18%    0.64%      1.02%    1.75%    7.75%    1        0        0        36
+3 min           5 min      0.17%    0.50%      0.84%    1.62%    5.61%    1        0        0        36
+3 min          10 min      0.17%    0.64%      1.33%    2.41%    5.61%    3        0        0        36
+
+$ python3 evidence/guard-bound.py XLMUSDT 2024-12 2026-11 FOLDER
+XLMUSDT, 2024-12 to 2026-11, 1,051,200 minutes
+written after  bet's age   half     99 of 100  99.9     99.99    most     over 5%  over 10% over 20% no price
+1 min           0 min      0.23%    0.87%      1.49%    2.72%    25.86%   15       5        1        382
+1 min           1 min      0.22%    0.71%      1.17%    1.97%    25.28%   8        5        2        382
+1 min           5 min      0.21%    1.00%      1.87%    3.21%    49.49%   26       8        4        382
+1 min          10 min      0.22%    1.42%      2.70%    4.94%    70.06%   98       20       8        382
+3 min           0 min      0.24%    1.07%      1.93%    3.46%    26.34%   41       9        1        259
+3 min           1 min      0.23%    0.96%      1.69%    3.00%    26.34%   27       6        2        259
+3 min           5 min      0.21%    0.82%      1.71%    2.98%    28.32%   21       10       4        259
+3 min          10 min      0.21%    1.35%      2.61%    4.84%    41.26%   92       24       8        259
+
+2. One week on testnet, up to 29 December 2026: how far each price that an oracle wrote there was from Binance's in the same minute, at the
+   worst moment of it.
+
+                         writes   half     99 of 100  99.9     most
+Bitcoin, Reflector       2,015    0.148%   0.795%     1.325%   2.548%
+Bitcoin, RedStone        278      0.217%   0.667%     1.096%   1.371%
+XLM, Reflector                    0.147%   0.705%     1.258%   1.806%
+XLM, RedStone                     0.201%   0.662%     1.020%   1.421%
+
+   Chainlink's earlier prices aren't in events. `node evidence/guard-bound.ts MINUTES` reads all three once a minute, beside Binance.
+
+3. What we chose.
+   Up or down compares Bitcoin's price with a bound of 5%, for bets that ended at most 5 minutes before. In the two years that would have
+   refused a true price in 1 to 4 minutes.
+   Tapline has a board for XLM too, whose price went more than 5% off in 8 to 41 minutes, so its bound is 10% on both boards: 5 to 10
+   minutes for XLM, none for Bitcoin.
+   In 36 to 40 minutes for Bitcoin and 259 to 382 for XLM, the guard would have had no price. Then nothing is refused or called compared.

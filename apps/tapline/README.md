@@ -23,8 +23,14 @@ running ones are on the [fair play page](https://tapline.trade/fair-play/#live).
 - **Session:** every tap, its odds, its result and its payout.
 - **Stellar:** the test dollars themselves, held by Flyby's hub; each withdrawal; and about once a minute while people play, the
   totals of all settled taps with a hash of the prices.
-- The contract on Stellar refuses totals that owe more than the market holds, hold more than the hub has for all sessions, or fall. It takes
-  reports with a gap in their prices, and doesn't say so.
+- The hub takes no totals that owe more than the market holds, hold more than the hub has for all sessions, or fall. Such a report never
+  lands, so the keeper and the page ask the contract there whether it would take the present ones.
+- The contract takes reports with a gap in their prices, and doesn't say so.
+- The contract leaves a report aside whose lowest or highest price is more than 10% from a
+  [price guard's](../../site/docs/prices/index.html), which goes by Reflector, RedStone and Chainlink. That finds a broken feed, but not a
+  price that is a little off. By two years of Binance's prices, XLM's true price would have been that far off for 5 to 10 minutes
+  ([how we counted](../../evidence/guard-bound.txt)). Then the board takes a break. If the guard has no price, or the prices are over
+  5 minutes old, the totals are taken over without this. `compared` says when it last had both.
 - After a refusal the keeper opens no columns on that board until Stellar accepts some totals. Open taps are settled and paid. If Stellar
   is only silent, the board goes on. Totals that Stellar takes over as the record comes home don't end the pause. The next accepted report does.
   A report that reaches Stellar together with that record is refused as older and starts a pause, though Stellar has the newest totals.

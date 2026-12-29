@@ -6,6 +6,9 @@
 //! simply lives and ends there.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
 use thruput_sdk::types::BytesM;
 use thruput_sdk::*;
 
@@ -50,6 +53,17 @@ impl StellarAddress {
         bytes[..start.len()].copy_from_slice(start);
         bytes[start.len()..end].copy_from_slice(id);
         bytes[..end].try_into().ok().unwrap()
+    }
+
+    /// The account that stands for this address in a session. Nobody has a key to it. What `FlybyToken::hold_for` says for it
+    /// can only be paid to the address itself, on Stellar. The hub's `leave_to` makes the same one.
+    pub fn stand_in(&self) -> ContractAddress {
+        let mut named = [0; 60];
+        named[..16].copy_from_slice(b"flyby_stellar_v1");
+        let address = self.to_stellar();
+        let end = 16 + address.len();
+        named[16..end].copy_from_slice(address.as_slice());
+        ContractAddress::from(*crypto::sha256(&named[..end]))
     }
 }
 
@@ -236,12 +250,46 @@ pub struct ExitEvent {
     pub total: i128,
 }
 
+/// `holder` now has `amount` of this token for `player` under `id`.
+#[derive(Event, Clone, Debug)]
+pub struct HoldEvent {
+    #[topic]
+    pub holder: ContractAddress,
+    #[topic]
+    pub player: ContractAddress,
+    pub id: u64,
+    pub amount: i128,
+}
+
+/// All that `holder` said under `id` before this counts `times` as much.
+#[derive(Event, Clone, Debug)]
+pub struct HoldTimesEvent {
+    #[topic]
+    pub holder: ContractAddress,
+    pub id: u64,
+    pub times: u32,
+}
+
 /// What a session's token adds to the standard one.
-#[contract(emits(ExitEvent))]
+#[contract(emits(ExitEvent, HoldEvent, HoldTimesEvent))]
 pub trait FlybyToken {
     /// Destroys the caller's tokens here and pays them out on Stellar.
     #[contract(effect = "stateChanging")]
     fn exit(&mut self, to: &StellarAddress, amount: i128);
+
+    /// Says that the calling contract has `amount` of this token for `player`, in place of what it last said of them under
+    /// `id`. That is the contract's own number: of a bet or a lot, or always 0 if it counts all of a player's money together.
+    /// An amount of 0 ends it. Whoever staked something that is still open has their stake. If the operator goes
+    /// silent, that much counts for the player on Stellar, up to what the contract has. Without a word it stays the
+    /// contract's, and nobody can take it out. Call it wherever that changes, in the same call, and let a failure undo that.
+    #[contract(effect = "stateChanging")]
+    fn hold_for(&mut self, id: u64, player: &ContractAddress, amount: i128);
+
+    /// Has all that the calling contract said under `id` so far count `times` as much, for every player: 0 for a bet that
+    /// lost, which is final, or what a bet pays that won. For contracts that keep no list of their players. A later `times`
+    /// takes the place of this one, and what `hold_for` says later counts once.
+    #[contract(effect = "stateChanging")]
+    fn hold_times(&mut self, id: u64, times: u32);
 }
 
 /// Prices carry eight decimal places.
@@ -377,6 +425,100 @@ pub enum RandomError {
     WrongProof = 4,
     /// With zeros for a key, every value would be the same.
     WrongKey = 5,
+    /// A sealed request takes one to four hashes.
+    BadSeal = 6,
+    /// The operator's part has to be out first.
+    NotAnswered = 7,
+    /// It does not fit the hash, was opened already, or the request takes the other kind of second part.
+    WrongSecret = 8,
+    /// None of the validators signed it, or it closed too early.
+    WrongLedger = 9,
+}
+
+/// The Stellar network that a session goes by, and whose word it takes for a ledger.
+#[contract_type]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Validators {
+    /// The hash of the network's name.
+    pub network: [u8; 32],
+    pub keys: Vec<[u8; 32]>,
+}
+
+/// What the validators of Stellar agreed on for a ledger, signed by the one that proposed it.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ledger {
+    pub transactions: [u8; 32],
+    /// In seconds and in milliseconds, as both are signed.
+    pub closed: u64,
+    pub closed_ms: u64,
+    pub validator: [u8; 32],
+    pub signature: [u8; 64],
+}
+
+/// A request whose number the operator's part alone does not give.
+#[contract_type]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sealed {
+    /// What the request is for, as the app says it. The operator's proof covers it.
+    pub terms: [u8; 32],
+    /// Of the secrets that open it. None if a ledger does.
+    pub hashes: Vec<[u8; 32]>,
+    pub secrets: Vec<Option<[u8; 32]>>,
+    pub answer: Option<Answer>,
+}
+
+/// The operator's part.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub value: [u8; 32],
+    /// In Unix time, in milliseconds.
+    pub at: u64,
+}
+
+/// Follows the `RandomRequestEvent` of a sealed request. The seed there is the hash of these.
+#[derive(Event, Clone, Debug)]
+pub struct RandomSealEvent {
+    #[topic]
+    pub app: ContractAddress,
+    pub tag: u64,
+    pub count: u64,
+    pub terms: [u8; 32],
+    pub hashes: Vec<[u8; 32]>,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct RandomOpenEvent {
+    #[topic]
+    pub app: ContractAddress,
+    pub tag: u64,
+    pub count: u64,
+    /// Which of the hashes this is for.
+    pub place: u32,
+    pub secret: [u8; 32],
+    /// The number, with the last of the secrets.
+    pub value: Option<[u8; 32]>,
+}
+
+#[derive(Event, Clone, Debug)]
+pub struct RandomLedgerEvent {
+    #[topic]
+    pub app: ContractAddress,
+    pub tag: u64,
+    pub count: u64,
+    pub ledger: Ledger,
+    pub value: [u8; 32],
+}
+
+/// The app gave up a sealed request before it had a number.
+#[derive(Event, Clone, Debug)]
+pub struct RandomTakenEvent {
+    #[topic]
+    pub app: ContractAddress,
+    pub tag: u64,
+    pub count: u64,
+    pub sealed: Sealed,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -408,10 +550,17 @@ pub struct RandomEvent {
 /// take the seed from your user, and do not let the operator play for money. Use a tag
 /// that only this user can ask with, and use it again: the operator could ask with a
 /// shared one until the count suits it.
-#[contract(throws = RandomError, emits(RandomRequestEvent, RandomEvent))]
+///
+/// For money, use a sealed request: the operator answers before it can know the number.
+#[contract(
+    throws = RandomError,
+    emits(
+        RandomRequestEvent, RandomEvent, RandomSealEvent, RandomOpenEvent, RandomLedgerEvent, RandomTakenEvent
+    )
+)]
 pub trait FlybyRandom {
     #[contract(effect = "stateChanging")]
-    fn initialize(&mut self, key: [u8; 32]);
+    fn initialize(&mut self, key: [u8; 32], stellar: &Validators);
 
     #[contract(effect = "readOnly")]
     fn key(&self) -> [u8; 32];
@@ -425,6 +574,37 @@ pub trait FlybyRandom {
     /// Answers a request. Anyone with the proof may.
     #[contract(effect = "stateChanging")]
     fn fulfil(&mut self, app: &ContractAddress, tag: u64, proof: &Proof);
+
+    /// Whose word this contract takes for a ledger.
+    #[contract(effect = "readOnly")]
+    fn validators(&self) -> Validators;
+
+    /// Asks for a number that takes a secret of each of one to four users too. They send only the
+    /// SHA-256 of theirs now, and `open` it once the operator has answered. Put all that the number
+    /// decides about into `terms`, as a hash: the operator's proof then shows that it took this bet.
+    #[contract(effect = "stateChanging")]
+    fn request_sealed(&mut self, tag: u64, terms: [u8; 32], hashes: &Vec<[u8; 32]>);
+
+    /// Asks for a number that takes a Stellar ledger too, which closes after the operator has answered.
+    /// For a number that many users share, where the last to open would have a choice.
+    #[contract(effect = "stateChanging")]
+    fn request_ledger(&mut self, tag: u64, terms: [u8; 32]);
+
+    /// Adds a user's secret. Anyone who has it may. The last one gives the app its number.
+    #[contract(effect = "stateChanging")]
+    fn open(&mut self, app: &ContractAddress, tag: u64, place: u32, secret: [u8; 32]);
+
+    /// Adds the ledger that a request waits for. Anyone may.
+    #[contract(effect = "stateChanging")]
+    fn bring(&mut self, app: &ContractAddress, tag: u64, ledger: &Ledger);
+
+    /// Gives up the caller's sealed request, and says how far it was. Before the answer nobody can
+    /// know the number. After it, count the time that users have to open from `answer.at`.
+    #[contract(effect = "stateChanging")]
+    fn take_back(&mut self, tag: u64) -> Sealed;
+
+    #[contract(effect = "readOnly")]
+    fn sealed(&self, app: &ContractAddress, tag: u64) -> Option<Sealed>;
 }
 
 /// Implemented by a contract that asks for random values.

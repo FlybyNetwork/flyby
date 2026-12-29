@@ -2,14 +2,16 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Asset, contract, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
+import { Asset, contract, hash, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { type BridgeEvent, MOST_OUT, type Progress, remembered, startBridge } from "./bridge.ts";
+import { Unknown, whatCame } from "./absence.ts";
+import { type BridgeEvent, heardUpTo, MOST_OUT, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
+  bytes32,
   type Client,
   clientOptions,
   connect,
@@ -28,6 +30,7 @@ import {
   type StellarNetwork,
   toEngine,
   TOKEN,
+  validatorsOf,
   type Wallet,
 } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -39,10 +42,11 @@ import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Numbers, numbersOf } from "./numbers.ts";
 import { hasTable, Payments } from "./payments.ts";
+import { openBooks } from "./results.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
-import { assetContract, hubCalls, isThere, land, payRent, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, isThere, lacksCall, land, letsLeave, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
@@ -103,6 +107,9 @@ export interface SessionOptions {
   takeOver?: bigint;
   /** Take no more deposits until `caps` sets a limit again. All else goes on, so that everyone can leave. */
   closing?: boolean;
+  /** The most stroops that one app's commits may cost in a day, and the most payouts that one holder gets. */
+  appFees?: bigint;
+  cashOuts?: number;
   /** Pay nobody before `hold(false)`, when someone has seen that Stellar holds what is owed. */
   holdFirst?: boolean;
   /** While its disk or memory is nearly full, timers and random values wait and records go back: what they call may store more. */
@@ -187,11 +194,7 @@ export async function startSession(options: SessionOptions) {
     if (isKnown) await findHub(stellar, saved.hub, dir, options.onError);
     // It would miss deposits, and records asked for or taken back, while the hub sent it more.
     const { oldestLedger } = await patiently(() => stellar.getHealth(), options.onError);
-    if (!remembered(saved.progress, oldestLedger)) {
-      throw new Error(
-        `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one, and keep it: its keys are the only ones that count for what the hub holds`,
-      );
-    }
+    const wasOff = !remembered(saved.progress, oldestLedger);
     // Its files are then from different moments, and what was cashed out in the blocks between would be lost.
     const tip = (await client.getChainTip()).blockHeight;
     if (tip < saved.progress.block - 1n) {
@@ -219,7 +222,24 @@ export async function startSession(options: SessionOptions) {
     if (!(await comesTrue(isOurs, BEHIND_MS))) {
       throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
     }
-    if (options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url) {
+    const missed = wasOff ? await patiently(() => whatCame({ hub, operator, client, port: engineAddress(saved.port), progress: saved.progress }), options.onError, (e) => e instanceof Unknown).catch((e) => {
+      if (!(e instanceof Unknown)) throw e;
+      const from = saved.progress.cursor ? heardUpTo(saved.progress.cursor) + 1 : saved.progress.ledger;
+      throw new Error(`This session was off for longer than ${net.rpcUrl} keeps events. ${e.message}. Start it once with --rpc and the address of a Stellar server that has the events from ledger ${from} on. Until then keep ${dir}: only its keys can pay out what the hub holds`, { cause: e });
+    }) : undefined;
+    if (missed) options.report({ kind: "note", why: `This session was off for longer than Stellar's servers keep events, and goes on from what the hub says: ${missed.events.length} things happened meanwhile` });
+    const ours = keys.owner.publicKey();
+    const isOwner = (await patiently(() => hub.operator({ operator }), options.onError)).result.unwrap().owner === ours;
+    const sender = await patiently(async () => (await hub.sender({ operator })).result.unwrap(), options.onError, lacksCall).catch((e) => {
+      if (!lacksCall(e)) throw e;
+    });
+    if (sender && sender !== ours) {
+      options.onError(new Error(`The hub takes this session's commits only from ${sender}, so none of its own land. Its owner can change that: npm run operator -- sender ${ours}`));
+    }
+    const isElsewhere = !!options.url && (await patiently(() => hub.url({ operator }), options.onError)).result !== options.url;
+    if (isElsewhere && !isOwner) {
+      options.onError(new Error(`The hub says another address than ${options.url}, and only the operator's owner can change it: npm run operator -- url ${options.url} --key <the owner's file>`));
+    } else if (isElsewhere) {
       // For a minute, as an order from before the start can still be on its way.
       await patiently(async () => (await (await hub.set_url({ operator, url: options.url! })).signAndSend()).result.unwrap(), options.onError, undefined, 8);
     }
@@ -238,6 +258,13 @@ export async function startSession(options: SessionOptions) {
       const wanted = asked ?? (saved.raised ? cap : raised(symbol, net, cap));
       caps.set(symbol, wanted);
       if (wanted === cap) continue;
+      if (!isOwner) {
+        if (asked === undefined) {
+          caps.set(symbol, cap);
+          continue;
+        }
+        throw new Error(`Only the operator's owner can change what the hub may hold. Do that first, and start again: npm run operator -- cap ${symbol}=${wanted / TOKEN} --key <the owner's file>`);
+      }
       const set = async () => (await (await hub.set_cap({ operator, token, cap: wanted })).signAndSend()).result.unwrap();
       // As long as for the address, as Stellar can also be busy.
       const done = patiently(set, options.onError, undefined, 8);
@@ -276,6 +303,8 @@ export async function startSession(options: SessionOptions) {
       onError: options.onError,
     });
     const prover = keys.draws(port);
+    // Before anyone can ask for one: from here on every value is settled.
+    await patiently(async () => tellRandomKey(net, keys.owner, saved.port, await prover.key, (tx) => numbers.sending(tx)), options.onError, (e) => e instanceof Refused, 8);
     const stopServices = await startServices({
       client,
       wallet,
@@ -284,6 +313,7 @@ export async function startSession(options: SessionOptions) {
       port,
       key: await prover.key,
       prove: prover.prove,
+      stellar,
       blockMs: options.blockMs,
       isFull: options.isFull,
       owed: saved.owed,
@@ -294,11 +324,14 @@ export async function startSession(options: SessionOptions) {
       onError: options.onError,
     });
     // Named after the port: a new session in this folder does not owe what an old one did.
-    const payments = new Payments(paymentsFile(dir, saved));
+    const payments = new Payments(paymentsFile(dir, saved), options.cashOuts);
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
+    const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
+    // Named like `payments`, but it can be made again from the engine.
+    const books = hasResults ? openBooks(node.url, resultsFile(dir, saved), tokens) : undefined;
     const channels: Keypair[] = [];
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys, channels });
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, sending: (tx) => numbers.sending(tx), ...keys, channels });
     /** Without some of them the others send the commits, and without any the owner's account does. */
     const openChannels = async (known: Map<string, bigint>) => {
       await Promise.all(keys.channels.filter((key) => !channels.includes(key)).map(async (key) => {
@@ -318,7 +351,10 @@ export async function startSession(options: SessionOptions) {
     const bridge = startBridge({
       held: () => held !== false,
       isFull: options.isFull,
+      appFees: options.appFees,
+      missed,
       payments,
+      books,
       stellar,
       settled: (signal) => numbers.settled([keys.owner.publicKey(), ...made.keys()], signal),
       calls: {
@@ -339,10 +375,10 @@ export async function startSession(options: SessionOptions) {
       },
       report: options.report,
     });
-    const ours = [port, tasks, random, passes, ...[...feeds, ...tokens].map((c) => c.engine)];
+    const contracts = [port, tasks, random, passes, ...[...feeds, ...tokens].map((c) => c.engine)];
     const fill = () => {
       const accounts = [keys.owner, keys.payer, ...channels].map((key) => key.publicKey());
-      void topUp(client, wallet, ours).catch(options.onError);
+      void topUp(client, wallet, contracts).catch(options.onError);
       for (const account of accounts) void refill(options.stellar, account).catch(options.onError);
       if (channels.length < keys.channels.length) void channelNumbers().then(openChannels).catch(options.onError);
       void payRent(net, keys.payer, saved.hub, (tx) => numbers.sending(tx)).catch(options.onError);
@@ -418,6 +454,7 @@ export async function startSession(options: SessionOptions) {
       coins?.stop();
       await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
       await prover.stop();
+      await books?.stop();
       payments.close();
       await journal.close();
       await node.stop();
@@ -440,7 +477,10 @@ export async function startSession(options: SessionOptions) {
       tokens,
       closing,
       owes: () => payments.owes(),
-      cashOuts: () => ({ ...payments.health(), ...(held && { held }) }),
+      cashOuts: () => {
+        const closed = bridge.closed();
+        return { ...payments.health(), ...(held && { held }), ...(Object.keys(closed).length && { closed }) };
+      },
       link: bridge.health,
       /** Pays nobody until told otherwise. What is owed is kept. */
       unpaid: () => payments.unpaid(),
@@ -537,7 +577,7 @@ export async function checkVersion(hub: ReturnType<typeof openHub>) {
   try {
     void (await hub.held({ operator: 0, app: contractId })).result;
   } catch (e) {
-    if (!String(e).includes("MissingValue")) throw e;
+    if (!lacksCall(e)) throw e;
     throw new WrongHub(`${contractId} is not a hub this version can use. Bring everything home with the version that made it, then start in a new folder`, { cause: e });
   }
 }
@@ -585,8 +625,9 @@ async function setUp(
   for (const name of FEEDS) feeds.push(await openFeed(wallet, name));
   const tasks = await deploy(wallet, engineCode("flyby_tasks"), STORAGE);
   const drawn = await draws(port).key;
+  const trusted = { network: bytes32(hash(Buffer.from(net.passphrase))), keys: await validatorsOf(net) };
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
-    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn }),
+    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn, stellar: trusted }),
   );
   const place = new TextEncoder().encode(`operator ${operator} of ${contractId}`);
   const passes = await deploy(wallet, engineCode("flyby_keys"), STORAGE, (at) =>
@@ -645,6 +686,7 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
 }
 
 const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
+const resultsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `results-${port}.db`);
 
 /** What a file holds, or nothing if it is missing or was cut short. */
 function kept(file: string) {
@@ -688,7 +730,13 @@ export function checkRecords(dir: string, accounts: string[]) {
   }
 }
 
-/** They send the commits, which the owner signs too. Made from its key, so that a session from before has them as well. */
+/** The accounts on Stellar that every session has. */
+export function accountsIn(dir: string) {
+  const { owner, payer } = loadKeys(dir);
+  return [owner, payer].map((key) => key.publicKey());
+}
+
+/** They send the commits, which the key `owner` signs too. Made from that key, so that a session from before has them as well. */
 export const channelsOf = (owner: string) =>
   Array.from({ length: MOST_OUT }, (_, i) => Keypair.fromRawEd25519Seed(createHmac("sha256", Buffer.from(owner, "hex")).update(`flyby_channel/${i}`).digest()));
 

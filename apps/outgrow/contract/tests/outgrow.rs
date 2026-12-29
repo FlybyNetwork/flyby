@@ -5,6 +5,10 @@ use flyby_token::ERC20Client;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
+
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const ROUNDS: StellarAddress = StellarAddress::Contract([9; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
@@ -30,6 +34,7 @@ fn game() -> OutgrowClient {
 struct Session {
     chain: TestEnvironmentHandle,
     now: std::cell::Cell<u64>,
+    said: Holds,
 }
 
 impl Session {
@@ -49,7 +54,7 @@ impl Session {
         let now = chain
             .transact(|tx| tx.call(&who("anyone")).run(get_block_timepoint))
             .assert_return_as::<TimePoint>();
-        let s = Session { chain, now: std::cell::Cell::new(*now) };
+        let s = Session { chain, now: std::cell::Cell::new(*now), said: Holds::default() };
         s.run("operator", || {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
@@ -109,7 +114,9 @@ impl Session {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.chain.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.chain.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     /// Runs as the contract itself, with its storage at hand.
@@ -162,6 +169,11 @@ impl Session {
 
     fn books(&self) -> Books {
         self.run("anyone", || game().books()).assert_return_as()
+    }
+
+    /// What the game says it has for them.
+    fn kept_for(&self, name: &str) -> i128 {
+        self.said.of(who("token"), who("game"), who(name))
     }
 
     fn held(&self, name: &'static str) -> i128 {
@@ -356,6 +368,12 @@ impl Session {
     fn assert_whole(&self) {
         let Books { arena, dots, waiting, owed } = self.books();
         assert_eq!(self.held("game"), (arena + dots + waiting + owed) as i128, "{:?}", self.books());
+        let sitters = self.sitters();
+        for name in NAMES {
+            let sits = sitters.iter().flatten().any(|s| s.player == who(name));
+            let owed: i128 = self.run("anyone", move || game().owed_to(&who(name))).assert_return_as();
+            assert_eq!(self.kept_for(name), owed + i128::from(sits) * STAKE as i128, "{name}");
+        }
     }
 
     fn sitters(&self) -> Vec<Option<Sitter>> {
@@ -1399,8 +1417,10 @@ fn a_payment_that_the_token_refuses_stays_owed() {
     // More than there is, so that it has to refuse.
     s.put(|arena, _, _| arena.pieces[0].worth += STAKE);
     s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
+    assert_eq!(s.kept_for("ann"), STAKE as i128);
     let out = s.tick_to_out();
     assert_eq!(s.books().owed, out.worth);
+    assert_eq!(s.kept_for("ann"), out.worth as i128);
     fails(s.run("bob", || game().collect(&who("ann"))), OutgrowError::NothingOwed);
     s.pass(5);
     s.fill_purse(3, "bob");
@@ -1409,7 +1429,7 @@ fn a_payment_that_the_token_refuses_stays_owed() {
     s.run("bob", || game().collect(&who("ann"))).assert_success();
     s.pass(5);
     assert_eq!(s.held("ann"), PURSE - STAKE as i128 + out.worth as i128);
-    assert_eq!(s.books().owed, 0);
+    assert_eq!((s.books().owed, s.kept_for("ann")), (0, 0));
     fails(s.run("bob", || game().collect(&who("ann"))), OutgrowError::NothingOwed);
 }
 

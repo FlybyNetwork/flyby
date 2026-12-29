@@ -46,6 +46,10 @@ pub const BEST: usize = 20;
 const ROW: usize = 36;
 pub const CENT: u64 = 100_000;
 
+/// What it holds for a player, by the numbers it tells the token: their stake, and what they are owed.
+const AT_STAKE: u64 = 0;
+const OWED: u64 = 1;
+
 #[contract_exception]
 pub enum OutgrowError {
     AlreadyInitialized = 1,
@@ -382,9 +386,15 @@ impl Outgrow {
         }
     }
 
+    /// Says what is here for a player: the stake of a life that goes on, whatever it is worth meanwhile, or what they are owed.
+    fn hold(&self, of: u64, player: &ContractAddress, amount: i128) {
+        FlybyTokenClient::new(&self.config.get().token).hold_for(of, player, amount);
+    }
+
     /// Writes down what a player is to get. It is paid by a later step.
     fn owe(&mut self, clock: &mut Clock, player: ContractAddress, amount: u64) {
         self.owed.at_mut(&player).increase(amount as i128);
+        self.hold(OWED, &player, self.owed.at(&player).get());
         clock.owed += amount;
         clock.queue.push(player);
     }
@@ -397,6 +407,7 @@ impl Outgrow {
             return false;
         }
         self.owed.at_mut(&player).decrease(amount);
+        self.hold(OWED, &player, 0);
         clock.owed -= amount as u64;
         true
     }
@@ -406,6 +417,7 @@ impl Outgrow {
         let Seat { player, life, .. } = seats[out.seat as usize]?;
         let eater = seats[out.by as usize].filter(|_| out.why == Why::Eaten).map(|s| s.player);
         self.ends.at_mut(&player).set(&End { life, out, eater });
+        self.hold(AT_STAKE, &player, 0);
         log_event(&OutEvent { out, player });
         Some(player)
     }
@@ -698,6 +710,7 @@ impl Outgrow {
         });
         let token = self.config.get().token;
         token.client().transfer_from(&player, &get_current_address(), STAKE as i128);
+        self.hold(AT_STAKE, &player, STAKE as i128);
         log_event(&SeatEvent { seat, life, player });
     }
 

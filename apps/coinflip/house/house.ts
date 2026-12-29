@@ -8,7 +8,7 @@ import { isThruputError, toBase58 } from "@thruputchain/client";
 import { past } from "../../past.ts";
 import { fund as supply } from "../../storage.ts";
 import { Coinflip, coinflip } from "../src/coinflip.ts";
-import { LOST_MS, STAKES } from "../src/stakes.ts";
+import { endsAt, LOST_MS, STAKES } from "../src/stakes.ts";
 
 const { bank, fund, look, meet, giveBack, count, save: send } = Coinflip.v0_1;
 const { TossEvent } = coinflip.v0_1;
@@ -99,7 +99,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   /** Written down once a minute only. */
   let down = saved.down?.app === app ? saved.down.at : 0;
-  /** Gives the stakes back of coins that never landed, as the players may be gone. */
+  /** Ends coins that can't land any more, as the players may be gone. */
   async function giveUp() {
     const began = ({ at }: { at: bigint }) => Number(at / 1_000_000n);
     const late = Date.now() - LOST_MS - SPARE_MS;
@@ -111,6 +111,11 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     for (const player of players.values()) {
       const { flip } = (await look.view({ ...at, args: { player, stakes: [] } })).value;
       if (!flip || began(flip) >= late) continue;
+      // The operator has given its part, and somebody still has time to open their secret.
+      if (Date.now() < (await endsAt(flyby, at.address, flip)) + SPARE_MS) {
+        next = Math.min(next, began(flip));
+        continue;
+      }
       await run(wallet, giveBack.invocation(at.address, gas(), { player: flip.player.address }), giveBack).catch((e) => {
         next = Math.min(next, began(flip));
         failed = e;

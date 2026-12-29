@@ -14,7 +14,7 @@ import { Client as Guard } from "@flyby/sdk/bindings/stellar/guard/index.js";
 import { Client as Worth } from "@flyby/sdk/bindings/stellar/worth/index.js";
 import { Contract, Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { REFLECTOR } from "../../gateway/src/reflector.ts";
+import { OTHERS } from "../guarded.ts";
 import { reasonOf } from "../reason.ts";
 import { load, save, topUp } from "../saved.ts";
 
@@ -63,12 +63,6 @@ interface Home {
   worth?: { home: string; hash: string; tx?: string };
 }
 
-/** The other oracles on testnet that the guard asks: https://developers.stellar.org/docs/data/oracles/oracle-providers */
-const OTHERS = {
-  Reflector: REFLECTOR,
-  RedStone: "CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3",
-  Chainlink: "CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4",
-};
 /** Of an asset in the record, as both contracts have it. */
 const BYTES = 200;
 /** As many as the contract on the session takes, which has a test for it. */
@@ -255,10 +249,9 @@ async function takeOver() {
 const isGuarded = network.passphrase === NETWORKS.testnet.passphrase;
 
 const ours = { kind: { tag: "Flyby" as const, values: undefined }, address: home };
-const others = (Object.entries(OTHERS) as [keyof typeof OTHERS, string][]).map(([tag, address]) => ({ kind: { tag, values: undefined }, address }));
 // Elsewhere ours takes the places of others too, for the example to have an answer. That guards nothing.
 const standIn = { ...ours, kind: { tag: "Reflector" as const, values: undefined } };
-const sources = isGuarded ? [ours, ...others] : [ours, standIn, standIn];
+const sources = isGuarded ? [ours, ...OTHERS] : [ours, standIn, standIn];
 const hashWith = (contract: Uint8Array, made: unknown) => hashOf(Buffer.concat([contract, Buffer.from(JSON.stringify(made))]));
 /** In ledgers, 10 days: with less left before Stellar archives the guard, the setup sends it a transaction, which gives it 30. */
 const RENEW = 172_800;

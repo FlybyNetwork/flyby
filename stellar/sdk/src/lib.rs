@@ -3,10 +3,12 @@
 //! 1. Take a record out of your own storage and pass it to [`HubClient::delegate`].
 //!    While it is away your contract has nothing to change, so nothing can clash.
 //! 2. Implement [`App`] to put the record back when the session releases it.
-//! 3. Optionally implement [`Action`] to run code right after a commit.
+//! 3. Optionally implement [`Check`] and hand over with [`HubClient::delegate_checked`]:
+//!    then Stellar takes no commit that breaks your rules.
+//! 4. Optionally implement [`Action`] to run code right after a commit.
 #![no_std]
 
-use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env};
+use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env, Symbol};
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -40,6 +42,17 @@ pub trait Hub {
         data: Bytes,
     ) -> u64;
 
+    /// The same, but each commit of this record has to pass [`Check`] until it is home.
+    fn delegate_checked(
+        env: Env,
+        app: Address,
+        key: Bytes,
+        state: Bytes,
+        operator: u32,
+        engine_app: BytesN<32>,
+        data: Bytes,
+    ) -> u64;
+
     /// Asks the operator to release the record. Returns the ledger from which
     /// [`Hub::rollback`] works if it does not.
     fn request_undelegation(env: Env, app: Address, key: Bytes) -> u32;
@@ -58,10 +71,39 @@ pub trait App {
     fn flyby_undelegate(env: Env, key: Bytes, state: Bytes);
 }
 
+/// Implemented by a contract that hands over records with [`Hub::delegate_checked`].
+#[contractclient(name = "CheckClient")]
+pub trait Check {
+    /// Fails if a session may not turn `old`, the last state that Stellar took, into `new`.
+    /// Then nothing of that commit counts. States in between may have been skipped, and one
+    /// that stays the same is not asked about. Stellar lets no contract call the hub from here.
+    fn flyby_check(env: Env, key: Bytes, old: Bytes, new: Bytes);
+}
+
 /// Implemented by a contract that runs code after a commit.
 #[contractclient(name = "ActionClient")]
 pub trait Action {
     /// `app` is the contract whose session asked for this. Check the hub
     /// called (`hub.require_auth()`) and that you trust `app`.
     fn flyby_action(env: Env, app: Address, data: Bytes);
+}
+
+/// The part of the price guard in `stellar/guard` that a contract asks.
+#[contractclient(name = "GuardClient")]
+pub trait Guard {
+    fn median(env: Env, asset: Symbol) -> i128;
+}
+
+/// What the asset costs in dollars now, with 14 decimals, by oracles that
+/// the session's operator has no say in. None if too few of them answer or
+/// agree. Whoever sends the transaction can bring that about, so never take it
+/// for a price that fits.
+pub fn guard_price(env: &Env, guard: &Address, asset: &Symbol) -> Option<i128> {
+    GuardClient::new(env, guard).try_median(asset).ok()?.ok()
+}
+
+/// Whether a price of a session's feed, with 8 decimals, is off the guard's by
+/// no more than a `part`th of that.
+pub fn is_near(price: u64, guard: i128, part: i128) -> bool {
+    (i128::from(price) * 1_000_000 - guard).abs() <= guard / part
 }

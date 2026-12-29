@@ -9,6 +9,7 @@ export class PretendClock implements Clock {
   readonly #sleepers: { at: number; wake: () => void }[] = [];
 
   now = () => this.#now;
+  time = this.now;
 
   /** For what takes time without anybody sleeping. */
   pass(ms: number) {

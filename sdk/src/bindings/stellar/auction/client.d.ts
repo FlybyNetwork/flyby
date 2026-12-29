@@ -35,6 +35,15 @@ export interface Client {
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
+     * The rule that Stellar holds a session to: a buyer pays more than nothing and at most the lot's `top`. Every
+     * honest end passes, as there is no other way home for a lot.
+     */
+    flyby_check(args: {
+        key: Uint8Array;
+        old: Uint8Array;
+        new: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
      * Chooses where auctions go. Whoever runs the session decides what becomes of
      * them there, so this is not up to the user.
      */
@@ -71,6 +80,7 @@ export declare class Client extends ContractClient {
         open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         page: (json: string) => AssembledTransaction<Result<Lot[], Error>>;
         cancel: (json: string) => AssembledTransaction<Result<number, Error>>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
@@ -81,6 +91,7 @@ export declare class Client extends ContractClient {
         open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         page: (json: string) => AssembledTransaction<Result<Lot[], Error>>;
         cancel: (json: string) => AssembledTransaction<Result<number, Error>>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };

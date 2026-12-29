@@ -51,6 +51,8 @@ interface Running {
   fullAt: number;
   /** When to try the next one. */
   next: number;
+  /** The highest order that it was paid for, or that was tried. The contract takes only a higher one. */
+  order: bigint;
 }
 type Budget = NonNullable<Awaited<ReturnType<typeof look>>>;
 
@@ -179,7 +181,8 @@ export class Program {
 
   /** Pays once, and notes when to try again. */
   async #once(one: Running, amount: bigint, now: () => number, told?: Pick<Told, "sent"> & Partial<Pick<Told, "paying">>) {
-    const order = BigInt(Date.now()), from = now();
+    const clock = BigInt(Date.now()), from = now();
+    const order = one.order = clock > one.order ? clock : one.order + 1n;
     told?.paying?.(one.id, order);
     let isPaid = true;
     try {
@@ -189,6 +192,12 @@ export class Program {
       one.fullAt = Math.min(Math.max(one.fullAt, from), from + MINUTE_MS) + one.time;
     } catch (e) {
       told?.sent(one.id, order, e instanceof NoAnswer ? undefined : false);
+      if ((e as Error).message === "OrderPaid") {
+        // Another program with this key paid for a higher one.
+        one.order = (await look(this.#flyby, this.#app, one.id))?.order ?? one.order;
+        one.next = now() + PAUSE_MS;
+        return;
+      }
       if ((e as Error).message !== "TooFast") throw e;
       isPaid = false;
       one.fullAt = from + MINUTE_MS;
@@ -198,4 +207,4 @@ export class Program {
   }
 }
 
-const running = (id: bigint, amount: bigint, { per_minute }: Budget): Running => ({ id, time: back(amount, per_minute), fullAt: -Infinity, next: -Infinity });
+const running = (id: bigint, amount: bigint, { per_minute, order }: Budget): Running => ({ id, time: back(amount, per_minute), fullAt: -Infinity, next: -Infinity, order });

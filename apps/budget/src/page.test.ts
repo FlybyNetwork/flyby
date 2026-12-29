@@ -35,6 +35,12 @@ Object.assign(globalThis, {
   }),
   location: { origin: "https://budget.test" }, sessionStorage: new Store(), setInterval: () => 0, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0,
 });
+/** What the page does four times a second. */
+let beats = () => {};
+globalThis.setInterval = ((beat: () => void, ms: number) => { if (ms === 250) beats = beat; return 0; }) as never;
+/** Whether a price has told the page's clock the time, and the budgets that it closed. */
+let isTold = false;
+const closes: bigint[] = [];
 Object.defineProperty(globalThis, "navigator", { value: { locks: {
   query: async () => ({ held: [...held].map((name) => ({ name })) }),
   request: async (name: string, _: object, work: (lock: object | null) => unknown) => {
@@ -85,7 +91,7 @@ modules.module("../../signin.ts", { namedExports: { NotSignedIn, startSignIn: ()
 /** What the money panel says on the page. */
 let sayOfMoney = (_text: string) => {};
 modules.module("../../panel.ts", { namedExports: { startMoney: (given: { say: typeof sayOfMoney }) => ((sayOfMoney = given.say), { open: async () => {} }) } });
-modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: () => Date.now() + ahead, heard() {}, told: async () => { ahead = 0; } }) } });
+modules.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: () => Date.now() + ahead, heard() {}, get isTold() { return isTold; }, told: async () => { ahead = 0; } }) } });
 const { FundEvent, PayEvent } = budget.v0_1;
 modules.method(PayEvent, "decode", ((e: { to?: Uint8Array }) => e.to && { topics: { to: e.to, budget: e.to === shop ? 7n : 8n }, fields: { order: 1n, amount: 1n } }) as never);
 modules.method(FundEvent, "decode", ((e: { funded?: bigint }) => e.funded && { topics: { budget: e.funded } }) as never);
@@ -135,6 +141,11 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   end = async (_: object, { session }: Place) => {
     ended.push(session);
     await does.end();
+  };
+  close = async (id: bigint) => {
+    closes.push(id);
+    if (refuses) throw new Error(refuses);
+    now = over();
   };
   returned = async () => isSeen;
   broke = async ({ session }: Place) => (compared.push(session), isBroken);
@@ -335,8 +346,8 @@ test("a budget takes no more than was signed, and what is missing of that can be
 test("a session that spent more than was signed is named, once Stellar says so", async () => {
   isBroken = true;
   await visit(over(), mine);
-  await until(() => /noted/.test(text("state")));
-  assert.match(text("state"), /It spent more than the limits you signed allow\. The session broke them, and Stellar has noted that\.$/);
+  await until(() => /refuses/.test(text("state")));
+  assert.match(text("state"), /The session says that it spent more than the limits you signed allow, and Stellar refuses that\.$/);
   isBroken = false;
 });
 
@@ -932,6 +943,28 @@ test("a budget can be ended until the contract says it's over, whatever the cloc
   now = over();
   await again();
   assert.deepEqual([works("end"), works("close")], [false, false]);
+});
+
+test("a budget whose timer never comes is closed by the page, once it knows the time", async () => {
+  const beat = async () => { beats(); await wait(5); };
+  await visit({ ...running(), ends: at(-4) }, mine);
+  isTold = true;
+  await beat();
+  assert.deepEqual(closes, [], "its timer may still come");
+  isTold = false;
+  await visit({ ...running(), ends: at(-10) }, mine);
+  await beat();
+  assert.deepEqual(closes, [], "the clock here may be wrong");
+  isTold = true;
+  await beat();
+  await beat();
+  assert.deepEqual([closes, works("close")], [[7n], false]);
+  await visit({ ...running(), ends: at(-10) }, mine);
+  refuses = "NotOver";
+  await beat();
+  await beat();
+  assert.deepEqual([closes, works("close"), text("notice")], [[7n, 7n], true, ""], "then it takes a press");
+  [isTold, refuses] = [false, ""];
 });
 
 test("who waits half a minute before the second press has it look again for a budget opened elsewhere", async () => {
