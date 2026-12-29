@@ -16,6 +16,7 @@ await launch({
   engine: "auction.rv32a",
   Home,
   owes,
+  isPair: true,
   initialize: (at, { port, home, tasks, xlm }) =>
     Auction.v0_1.initialize.invocation(at, gas(), { config: { port, home, tasks, token: xlm } }),
   waysOut: [Auction.v0_1.open, Auction.v0_1.openAll, Auction.v0_1.settle],

@@ -119,7 +119,7 @@ mock.module("@flyby/sdk", { namedExports: {
 const { launch } = await import("./launch.ts");
 
 /** One computer with the files of both sessions. Without `shares`, each user of the app has a record, as in the counter. */
-function world(t: TestContext, seed: number, shares = true) {
+function world(t: TestContext, seed: number, shares = true, holds = shares) {
   random = dice(seed);
   [now, pauses, made, fails] = [1e12, [], 0, 0];
   [told, records, bets, places, closed, wrong] = [new Map(), new Map(), new Map(), new Map(), new Set(), []];
@@ -169,7 +169,7 @@ function world(t: TestContext, seed: number, shares = true) {
     const args = process.argv;
     process.argv = ["node", "deploy.ts", "--gateway", `http://session-${operator}`, "--dir", dir, "--out", out, ...flags];
     const going = launch({
-      stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}), owes: shares ? async () => ({ parts: [] }) : undefined,
+      stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}), owes: holds ? async () => ({ parts: [] }) : undefined,
       deploy: async () => ({ signAndSend: async () => (await answers(), { result: { options: { contractId: StrKey.encodeContract(Buffer.alloc(32, 200 + ++made % 50)) } } }) }),
       join: (home: Home, to: Lent) => shares ? home.open(to) : home.set_session(to),
       lends: shares ? { key: "table", close: (home: Home) => home.close(), rollback: (home: Home) => home.rollback() } : undefined,
@@ -201,13 +201,15 @@ function world(t: TestContext, seed: number, shares = true) {
     saved: (operator: number) => read(fileOf(operator)), page: () => read(out),
     /** Whose session takes bets now. */
     where: () => { play(); return [...records.keys()].map(held).filter((one) => !!one && !one.rollback_from).map((one) => one!.operator); },
+    /** Its file says nothing of a move, as a copy from before. */
+    forget: (operator: number) => { const { moved, lent, ...its } = read(fileOf(operator)); assert(moved > 0); writeFileSync(fileOf(operator), JSON.stringify({ ...its, lent: true })); },
     /** Its contracts are changed and built. */
     change: (operator: number) => { const its = read(fileOf(operator)); if (its.app) writeFileSync(fileOf(operator), JSON.stringify({ ...its, hash: "of other code", code: "of other code" })); },
   };
 }
 
 test("an app that moved to another session stays there, however often the old one's setup is run again, also while that one ends", async (t) => {
-  const { run, where, wait, said, page, move, fileOf } = world(t, 7);
+  const { run, where, wait, said, page, move, forget } = world(t, 7);
   await run(1);
   assert.deepEqual(where(), [1]);
   await move(2);
@@ -217,7 +219,8 @@ test("an app that moved to another session stays there, however often the old on
     for (let i = 0; i < 3; i++) {
       wait(1_200_000);
       assert(await run(1));
-      assert.deepEqual([where(), page().stopped], [[2], true]);
+      // Its page's file is the other session's now.
+      assert.deepEqual([where(), page().operator, page().stopped], [[2], 2, undefined]);
       await run(2);
       assert.deepEqual([where(), page().stopped], [[2], undefined]);
     }
@@ -225,12 +228,23 @@ test("an app that moved to another session stays there, however often the old on
   assert(said.some((line) => /Another session has dice now/.test(line)));
   assert(!(await run(1, "--go-on")), "it doesn't");
   // Nor from one whose files were copied before the move, or that stops.
-  writeFileSync(fileOf(1), readFileSync(fileOf(1), "utf8").replace(/,\s*"moved": true/, ""));
+  forget(1);
   await run(1);
+  assert.deepEqual(where(), [2]);
+  // Also while its record is home, as that one was stopped.
+  forget(1);
+  sessions[1]!.closing = false;
+  assert(await run(2, "--stop"));
+  for (const flags of [[], ["--replace"]] as Flag[][]) {
+    assert(await run(1, ...flags));
+    assert.deepEqual([where(), page().stopped], [[], true]);
+  }
+  assert(said.some((line) => /another session may have had it last/.test(line)), said.slice(-9).join("\n"));
+  await run(2, "--go-on");
+  assert.deepEqual(where(), [2]);
   assert(await run(1, "--stop"));
   assert.deepEqual([where(), wrong], [[2], []]);
   // Told so, it takes it back.
-  sessions[1]!.closing = false;
   await move(1);
   await run(2);
   assert.deepEqual(where(), [], "it was stopped");
@@ -265,6 +279,38 @@ test("a contract without a shared record knows the session that it was moved to 
   }
 });
 
+test("a contract without a shared record stays with the session that Stellar names, whatever a copied file or a refused move says", async (t) => {
+  const { run, saved, page, change, said, forget } = world(t, 7, false, true);
+  await run(1);
+  const { home } = saved(1);
+  const knows = () => { const its = told.get(home)!; return [its.operator, toBase58(its.engine_app as never)]; };
+  assert(await run(2, "--keep-stellar"));
+  forget(1);
+  change(1);
+  assert(await run(1));
+  assert.deepEqual(knows(), [2, saved(2).app]);
+  forget(1);
+  // Somebody uses the old one while this one is made.
+  const told_ = told.set.bind(told), was = saved(2).app;
+  told.set = (...its) => (bets.set(was, [now + 60_000]), told_(...its));
+  assert(await run(1, "--keep-stellar"));
+  told.set = told_;
+  assert(said.includes(`In ${was}, on the session before: 1 bets are open`));
+  assert(await run(2));
+  assert.deepEqual(knows(), [1, saved(1).app]);
+  // Players still have something there.
+  bets.set(saved(1).app, [now + 600_000]);
+  assert(!(await run(2, "--keep-stellar")));
+  assert.match(said.at(-1)!, /1 bets are open/);
+  assert.equal(saved(1).moved, undefined);
+  now += 3_600_000;
+  change(1);
+  const { app } = saved(1);
+  assert(await run(1, "--replace"));
+  assert.notEqual(saved(1).app, app);
+  assert.deepEqual([knows(), page().app], [[1, saved(1).app], saved(1).app]);
+});
+
 test("from a session that is gone an app is taken back after an hour, and from one that runs never", async (t) => {
   const { run, where, wait, said } = world(t, 3);
   await run(1);
@@ -290,8 +336,6 @@ test("from a session that is gone an app is taken back after an hour, and from o
 test("a move that comes while the old session's setup lends the record finds the bets there", async (t) => {
   for (let seed = 5; seed < 12; seed++) {
     const { setUp, run, move } = world(t, seed);
-    await run(1);
-    records.clear();
     await pass(Promise.all([setUp(1), pause(seed * 500).then(() => setUp(2, "--keep-stellar"))]));
     await move(2);
     assert.deepEqual(wrong, [], `seed ${seed}`);
@@ -329,8 +373,8 @@ test("in any order, and with setups at the same time, nobody bets where they may
     fails = 0.1;
     const pick = <T>(from: readonly T[]) => from[Math.floor(random() * from.length)]!;
     const did: string[] = [];
-    /** Which session is to have it, and which contracts on Stellar are to take no bets. */
-    let at = 1;
+    /** Which session is to have it, whether it has to be told so again as that was refused, and which contracts on Stellar are to take no bets. */
+    let at = 1, isRefused = false;
     const stopped = new Map<string, "yes" | "maybe">();
     await run(1);
     for (let i = 0; i < 12; i++) {
@@ -345,11 +389,10 @@ test("in any order, and with setups at the same time, nobody bets where they may
       // The one that is told something, and those that come every 20 minutes.
       const all = [setUp(operator, ...flags), ...[operator, other].filter((one) => saved(one).app && random() < 0.6).map((one) => pause(random() * 30_000).then(() => setUp(one)))];
       const [isDone] = await pass(Promise.all(all));
-      // Also one that was refused, as it's asked for from then on.
-      if (flags.includes("--keep-stellar") && (isDone || saved(other).moved)) at = operator;
+      if (flags.includes("--keep-stellar") || (flags.includes("--go-on") && saved(operator).stopped === false)) [at, isRefused] = [operator, !isDone];
       // With a new one on Stellar, which a move that never came about knows nothing of.
       if (saved(operator).home !== home && flags.includes("--replace")) {
-        if (!saved(other).app) at = operator;
+        if (operator === at || !saved(other).app) [at, isRefused] = [operator, false];
         if (stopped.has(home)) stopped.set(home, "maybe");
       }
       // It may not have got to the other one yet, and then a stop goes along. Of one that it left, only if it goes back there.
@@ -363,7 +406,7 @@ test("in any order, and with setups at the same time, nobody bets where they may
     fails = 0;
     wait(600_000);
     for (let i = 0; i < 3 && saved(at).replacing; i++) await run(at, "--replace"), wait(600_000);
-    for (let i = 0; i < 3 && (!saved(at).app || saved(at).moved); i++) await run(at, "--keep-stellar"), wait(600_000);
+    for (let i = 0; i < 3 && isRefused; i++) isRefused = !(await run(at, "--keep-stellar")), wait(600_000);
     for (const operator of [1, 2, 1, 2]) if (saved(operator).app) await run(operator), wait(600_000);
     const its = saved(at);
     const now = its.home && held(its.home);

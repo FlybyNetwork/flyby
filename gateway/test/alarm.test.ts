@@ -9,7 +9,7 @@ import { bothClocks } from "./clocks.ts";
 function resting(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_400 });
   const set = bothClocks(t);
-  const it = { hears: true, takes: true, isDoubted: false, posts: 0, answers: true };
+  const it = { hears: true, takes: true, isDoubted: false, posts: 0, answers: true, isStopped: false };
   const source = { latest: () => (it.hears ? { price: 100, at: Date.now(), isDoubted: it.isDoubted } : undefined), stop: () => {} };
   let at: number | undefined;
   const join = async () => {
@@ -19,7 +19,7 @@ function resting(t: TestContext) {
   const said: string[] = [];
   const { noticed, taken, noPrice, stop } = startAlarm(({ kind, why }) => said.push(`${kind}: ${why}`), (e) => { if (it.answers) assert.ifError(e); });
   noticed("BTC/USD", source, "not posted", "posted again");
-  taken("BTC/USD", source, async () => { if (!it.answers) throw new Error("no answer"); return at; });
+  taken("BTC/USD", source, async () => { if (!it.answers) throw new Error("no answer"); return at; }, () => it.isStopped);
   const pace = { blockMs: () => 1000, resting: () => true };
   t.after(postPrices({ execute: () => assert.fail("not at rest"), join } as never, new Uint8Array(32) as ContractAddress, source, pace, assert.ifError));
   t.after(stop);
@@ -166,6 +166,13 @@ test("a contract without a price from the last minute is named, whoever is to bl
     assert.deepEqual(noPrice(), [], trouble);
   }
   // One look that failed is no news.
+  // One that the operator stopped is missed by nobody.
+  Object.assign(it, { hears: false, isStopped: true });
+  await pass(300);
+  assert.deepEqual(noPrice(), []);
+  Object.assign(it, { hears: true, isStopped: false });
+  await pass(120);
+  assert.deepEqual(noPrice(), []);
   it.answers = false;
   await pass(60);
   assert.deepEqual(noPrice(), []);

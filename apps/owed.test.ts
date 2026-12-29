@@ -75,3 +75,32 @@ test("a lot that isn't over owes its best bid, and what it kept of false ones to
   const { parts } = await ofAuction(address(1), { client: {} as never, all: async () => [{ auction: 1n, bidder: address(2) }], each: async () => [sale] });
   assert.deepEqual([sale, { ...sale, best: null }, { ...sale, over: true }].map((it) => parts[0]!.owes(it)), [55n, 5n, 0n].map(lumens));
 });
+
+test("a contract with more bets than fit in one page of events or one request has each of them counted once", async (t) => {
+  const { flyby } = session();
+  const BETS = 25, PAGE = 7, BATCH = 10, asked: number[] = [];
+  /** The newest first, as the session lists them. */
+  const listed = Array.from({ length: BETS }, (_, i) => BETS - i);
+  Object.assign(flyby.status, { account: toBase58(address(3)) });
+  Object.assign(flyby.client, {
+    getServerLimits: async () => ({ simulationBatch: { maxInvocations: BATCH } }),
+    getChainTip: async () => ({ blockHeight: 50n }),
+    getEvents: async ({ filters, cursor }: { filters: unknown[]; cursor?: string }) => {
+      const from = Number(cursor ?? 0), all = filters[0] === "bets" ? listed : [];
+      return { events: all.slice(from, from + PAGE).map((id) => ({ event: id, blockHeight: BigInt(id) })), nextCursor: from + PAGE < all.length ? String(from + PAGE) : null, latestIndexedBlockHeight: 50n };
+    },
+    readViews: async ({ calls }: { calls: { id?: number; request: { address: ContractAddress } }[] }) => {
+      asked.push(calls.length);
+      return { results: calls.map(({ id, request }) => ({ kind: "return", value: id ? BigInt(id) * TOKEN : toBase58(request.address) === flyby.status.tokens[0]!.engine ? 325n * TOKEN : 0n })) };
+    },
+  });
+  const kind = { filter: () => "bets", decode: (id: number) => ({ topics: { id }, fields: {} }) };
+  const owes: Owing = async (at, { all, each }) => {
+    const ids = (await all(at, "BetEvent", kind)).map(({ id }) => id as number);
+    assert.deepEqual(await each(ids.map((id) => ({ id, request: { address: at } }) as never)), ids.map((id) => BigInt(id) * TOKEN), "each answer belongs to its question");
+    return { parts: ids.map((id) => ({ ask: { id, request: { address: at } } as never, owes: lumens })) };
+  };
+  // 1 + 2 + … + 25.
+  assert.equal(await leftIn(flyby, owes, toBase58(address(1))), "Players still have up to 325.0000000 XLM there, in 25 places");
+  assert(Math.max(...asked) === BATCH && asked.length > BETS / BATCH);
+});

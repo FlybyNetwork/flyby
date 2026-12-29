@@ -136,6 +136,12 @@ test("a page that stays up is told that its contracts are old, and one without t
   tell(served, file);
   assert.deepEqual(readdirSync(served), ["app.json"]);
   assert.equal(readFileSync(join(served, "app.json"), "utf8"), '{"app":"a","old":true}');
+  // One that was made for another contract, until it's made again.
+  writeFileSync(file, '{"app":"b","old":true}');
+  assert.equal(tell(served, file), false);
+  assert.match(readFileSync(join(served, "app.json"), "utf8"), /"a"/);
+  assert.equal(tell(served, file, true), true);
+  assert.match(readFileSync(join(served, "app.json"), "utf8"), /"b"/);
 });
 
 test("what an app writes of its contract reaches the page that is up, but not one for another contract", (t) => {

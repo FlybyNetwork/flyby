@@ -280,6 +280,23 @@ test("an app that is left out is not kept up, and one that is up is", { timeout:
   assert.equal(await over, 0);
 });
 
+test("on a server a page is only told of a contract that it was made for", { timeout: 60_000 }, async () => {
+  const says = (its: object) => `import { mkdirSync, writeFileSync } from "node:fs"; mkdirSync("public", { recursive: true }); writeFileSync("public/app.json", '${JSON.stringify(its)}');`;
+  const dir = await folder({
+    // The same older contract, one that this code's page fits, and an older one that came in between.
+    "apps/dice/deploy.ts": says({ app: "A", old: true, stopped: true }), "apps/auction/deploy.ts": says({ app: "B" }), "apps/budget/deploy.ts": says({ app: "B", old: true }),
+    ...Object.fromEntries(["dice", "auction", "budget"].flatMap((name) => [[`dist/${name}/app.json`, '{"app":"A"}'], [`dist/${name}/index.html`, "before"], [`dist/${name}/assets/before.js`, ""]])),
+    "node_modules/vite/bin/vite.js": 'import { cpSync, mkdirSync, writeFileSync } from "node:fs"; const to = process.argv[process.argv.indexOf("--outDir") + 1]; mkdirSync(`${to}/assets`, { recursive: true }); cpSync("public", to, { recursive: true }); writeFileSync(`${to}/index.html`, "new");',
+  });
+  const { child, over, until, said } = run(dir, "--live", "--apps", "site,dice,auction,budget");
+  await until("Live: the pages are in dist/");
+  const up = (name: string) => [readFileSync(join(dir, "dist", name, "index.html"), "utf8"), JSON.parse(readFileSync(join(dir, "dist", name, "app.json"), "utf8"))];
+  assert.deepEqual(["dice", "auction", "budget"].map(up), [["before", { app: "A", old: true, stopped: true }], ["new", { app: "B" }], ["before", { app: "A" }]]);
+  assert.match(said(), /budget: the page that is up is for another contract/);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
 test("while one app never gets ready, the others are kept up and a session that hangs is started again", { timeout: 60_000 }, async () => {
   const dir = await folder({
     "gateway/src/main.ts": GATEWAY.replace(READY, `import { createServer } from "node:http";

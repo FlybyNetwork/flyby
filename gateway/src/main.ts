@@ -307,7 +307,7 @@ const post = (name: string, from: PriceSource, repeatMs?: number, leastMs?: numb
   taken(name, source, async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     return value ? Number(value.at / 1_000_000n) : undefined;
-  });
+  }, () => off.includes(name));
 };
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;

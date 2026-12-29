@@ -219,20 +219,23 @@ export async function holder(gateway: string) {
 export const waysOf = (listed: Record<string, string[]>, { app, waysOut }: { app: string; waysOut?: string[] }, old: boolean) =>
   (old && listed[app]) || waysOut || [];
 
-/** Gives a page that is not made again what the setup says now, such as that its contracts are old: `live/check.ts` goes by it. */
-export function tell(served: string, file: string) {
+const appIn = (file: string) => (JSON.parse(readFileSync(file, "utf8")) as { app?: string }).app;
+/** Gives a page that is up what the setup says now, such as that its contracts are old: `live/check.ts` goes by it. One that was made for
+ * another contract would call this one wrongly, so it's left alone, and the answer is false. `isNew` if it was just made for this one. */
+export function tell(served: string, file: string, isNew = false) {
   const to = join(served, basename(file));
-  if (!existsSync(to)) return;
+  if (!existsSync(to)) return true;
+  if (!isNew && appIn(to) !== appIn(file)) return false;
   copyFileSync(file, `${to}.new`);
   renameSync(`${to}.new`, to);
+  return true;
 }
 
-/** Writes down what a page reads of its contract, also for the page that is up, unless that is about another contract: it is made again then. */
+/** Writes down what a page reads of its contract, also for the page that is up. One for another contract is made again. */
 export function publish(file: string, its: { app: string; [more: string]: unknown }, served?: string) {
   writeFileSync(`${file}.new`, JSON.stringify(its));
   renameSync(`${file}.new`, file);
-  const up = served && join(served, basename(file));
-  if (up && existsSync(up) && JSON.parse(readFileSync(up, "utf8")).app === its.app) tell(served, file);
+  if (served) tell(served, file);
 }
 
 export interface Template {

@@ -139,7 +139,7 @@ async function moved(hub: string, joins: unknown[] = []) {
     await launch({
       stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}),
       deploy: () => { throw new Error("a new contract on Stellar"); },
-      join: async (_: Home, to: unknown) => (joins.push(to), { signAndSend: async () => ({ result: null }) }),
+      join: async (_: Home, to: unknown) => (joins.push(to), { signAndSend: async () => ((there = { wasm: hashOf(stellar), app: 3 }), { result: null }) }),
     } as unknown as App<Home>);
     return { page: JSON.parse(readFileSync(out, "utf8")), saved: JSON.parse(readFileSync(join(dir, `app-${PORT}.json`), "utf8")) };
   } finally {
@@ -169,7 +169,7 @@ test("a contract that goes by another hub can't be kept", async () => {
   await assert.rejects(moved(`C${"B".repeat(55)}`), /exit/);
 });
 
-test("a changed contract on Stellar that stayed counts as old, and is only replaced on purpose", async () => {
+test("a changed contract on Stellar that stayed is only replaced on purpose, and the page is made for the new one on the session", async () => {
   canDeploy = true;
   const other = StrKey.encodeContract(Buffer.alloc(32, 9));
   const deploy = async () => ({ signAndSend: async () => ({ result: { options: { contractId: other } } }) });
@@ -178,9 +178,9 @@ test("a changed contract on Stellar that stayed counts as old, and is only repla
   for (const now of [{ wasm: "00".repeat(32) }, undefined]) {
     there = now;
     const kept = await again(saved, undefined, "--keep-stellar");
-    assert.deepEqual([kept.home, kept.app, kept.old], [HOME, toBase58(address(3)), true]);
+    assert.deepEqual([kept.home, kept.app, kept.old], [HOME, toBase58(address(3)), undefined]);
     assert.notEqual(saved.hash, built);
-    assert.equal((await again(saved)).old, true);
+    assert.equal((await again(saved)).old, undefined);
     const page = await set(saved, { deploy, join }, "--replace", "--leave-open");
     assert.deepEqual([page.home, page.old, saved.hash], [other, undefined, built]);
     Object.assign(saved, { hash: "before", code: "before", home: HOME });
@@ -237,7 +237,7 @@ test("npm run dev never replaces a contract on Stellar that was kept, and says h
     if (code) saved.code = code;
     said.length = 0;
     const page = await set(saved, { deploy, join }, "--replace");
-    assert.deepEqual([page.home, page.old], [HOME, true]);
+    assert.deepEqual([page.home, page.old], [HOME, undefined]);
     assert(said.some((line) => line.startsWith(`${HOME} stays on Stellar, with its older code. To deploy both`)));
   }
   assert.equal((await set(saved, { deploy, join }, "--replace", "--leave-open")).home, other);
@@ -251,4 +251,20 @@ test("whether a record is lent has to be known, unless its chain may be gone wit
   lentTo.set(lentThrough = "OLD HUB", new Error("fetch failed"));
   await assert.rejects(set({ app: undefined }, { deploy, lends }, "--replace"), /fetch failed/);
   assert.equal((await set({ home: undefined, app: undefined }, { deploy, lends, page: PAGE }, "--replace")).home, other);
+});
+
+test("two contracts that only work together aren't kept apart", async (t) => {
+  canDeploy = true;
+  const said: string[] = [];
+  t.mock.method(console, "error", (text: string) => void said.push(text));
+  t.mock.method(process, "exit", () => { throw new Error("exit"); });
+  const join = async () => ({ signAndSend: async () => ({ result: null }) });
+  there = { wasm: "00".repeat(32) };
+  const saved = { hash: "before" };
+  await assert.rejects(set(saved, { deploy, join, isPair: true }, "--keep-stellar"), /^Error: exit$/);
+  assert.match(said.at(-1)!, /from before this code.*both have to be replaced\..*--replace --leave-open$/);
+  assert.equal(saved.hash, "before");
+  // Only the one on the session has changed.
+  there = { wasm: hashOf(stellar) };
+  assert.equal((await set(saved, { deploy, join, isPair: true }, "--keep-stellar")).app, toBase58(address(3)));
 });

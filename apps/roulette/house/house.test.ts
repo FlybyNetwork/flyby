@@ -28,7 +28,7 @@ test("a computer bets ten cents to five dollars on two or three spots, and risks
 });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
-async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; isPoor?: boolean; refuse?: number; stop?: number; breaks?: string; isAlone?: () => boolean; isCleared?: (round: number) => boolean } = {}) {
+async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; says?: object; onGift?: () => void; balls?: Record<number, bigint>; isPoor?: boolean; refuse?: number; stop?: number; breaks?: string; isAlone?: () => boolean; isCleared?: (round: number) => boolean } = {}) {
   let now = at;
   t.mock.method(Date, "now", () => now);
   const dir = mkdtempSync(join(tmpdir(), "house-"));
@@ -44,6 +44,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
   const bets = new Map<string, bigint[]>();
   const { table, ball, bank, betsOf, fund, bet, spin, collect, clear, void: giveBack } = Roulette.v0_1;
   t.mock.method(table, "view", async () => ({ value: world.gone ? null : new Uint8Array() }));
+  t.mock.method(globalThis, "fetch", async () => Response.json(world.says ?? {}));
   t.mock.method(bank, "view", async () => ({ value: banked }));
   t.mock.method(ball, "view", async ({ args }: { args: { round: bigint } }) => {
     const stage = balls[Number(args.round)];
@@ -93,6 +94,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
   const answered: Record<number, number> = {};
   t.mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args }: { args: { tag: bigint } }) => ({ value: { answer: Number(args.tag) in answered ? { at: BigInt(answered[Number(args.tag)]!) } : null } }));
   const flyby = {
+    url: "http://session",
     client: { getEvents: async ({ filters }: { filters: { topics: { round: bigint } }[] }) => ({
       events: (placed[Number(filters[0]!.topics.round)] ?? []).map(([who, spot]) => ({ event: { fields: { player: address(who), spot: BigInt(spot) } }, blockHeight: 1n })), nextCursor: null,
     }), getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 10n ** 12n }) },
@@ -113,17 +115,19 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
     faucet: async (who: ContractAddress) => {
       if (++gifts === world.stop) throw new Error("the gateway stopped");
       held[who[0]!]! += 1000n * DOLLAR;
+      world.onGift?.();
     },
   } as unknown as Flyby;
   /** Its jobs that go wrong. */
   const wrong = new Set<string>();
-  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
+  let looks = 0;
+  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive: () => void looks++ };
   const stop = await startHouse(flyby, APP, file, (event) => said.push(event as (typeof said)[0]), world.isAlone, signs);
   t.after(stop);
   if (!world.isPoor) await stop.opened;
   return {
     calls, said, wrong, balls, bets, answered, placed, held, house: stop, to: (time: number) => void (now = time),
-    banked: () => banked, gifts: () => gifts, saved: () => JSON.parse(readFileSync(file, "utf8")),
+    looks: () => looks, banked: () => banked, gifts: () => gifts, saved: () => JSON.parse(readFileSync(file, "utf8")),
   };
 }
 
@@ -221,6 +225,28 @@ test("a table that went home gets nothing for its bank, as nobody could take it 
   await it.house.stock();
   await new Promise((done) => setTimeout(done, 50));
   assert.deepEqual([it.calls, [...it.wrong]], [[], []]);
+});
+
+test("a new house at a closed table does its other jobs, and gets its bank once the table is there", async (t) => {
+  const world: Parameters<typeof house>[3] = { banked: 0n, gone: true, isPoor: true, balls: { [ROUND]: WAITING } };
+  const it = await house(t, late, { app: undefined }, world);
+  await until(() => it.looks() > 1 && it.calls.includes(`spin ${ROUND}`));
+  assert.deepEqual([[...it.wrong], it.banked()], [[], 0n]);
+  world.gone = false;
+  await until(() => it.banked() > 0n);
+  await it.house.opened;
+});
+
+test("no bank is filled in a session that is about to end, nor once the table went home meanwhile", async (t) => {
+  const it = await house(t, late, {}, { banked: 0n, isPoor: true, says: { closing: true } });
+  await until(() => it.looks() > 1);
+  assert.equal(it.gifts(), 0);
+  const world: Parameters<typeof house>[3] = { banked: 0n, isPoor: true };
+  world.onGift = () => { world.gone = true; };
+  const its = await house(t, late, {}, world);
+  await until(() => its.gifts() > 0 && its.looks() > 1);
+  await new Promise((done) => setTimeout(done, 50));
+  assert.equal(its.banked(), 0n);
 });
 
 test("a refill that fails goes wrong until one goes well, also while the rest does", async (t) => {

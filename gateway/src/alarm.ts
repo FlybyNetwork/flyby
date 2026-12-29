@@ -32,21 +32,21 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
       }, 1000));
       return source;
     },
-    /** The contracts with no price from the last minute, whatever the reason. */
+    /** The contracts with no price from the last minute, but for those that the operator stopped. */
     noPrice: () => [...noPrice],
     /** A price that the contract refuses is no error to who posts it. `newest` reads when its last one is from. */
-    taken(name: string, source: PriceSource, newest: () => Promise<number | undefined>) {
+    taken(name: string, source: PriceSource, newest: () => Promise<number | undefined>, isStopped = () => false) {
       const isNews = changes();
       let answered = performance.now();
       const read = async () => {
         const at = await newest().catch((e) => {
           // Once can be a hiccup. After that there's no telling whether it has one.
-          if (performance.now() - answered > 1.5 * CHECK_MS) noPrice.add(name);
+          if (performance.now() - answered > 1.5 * CHECK_MS && !isStopped()) noPrice.add(name);
           throw e;
         });
         answered = performance.now();
         const now = at !== undefined && since(at) < CHECK_MS;
-        noPrice[now ? "delete" : "add"](name);
+        noPrice[now || isStopped() ? "delete" : "add"](name);
         if (!source.latest()) return;
         if (isNews(now)) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
       };
