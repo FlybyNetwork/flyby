@@ -975,6 +975,12 @@ test("a budget's address follows from its owner's, so one whose opening had no a
   } };
   assert.deepEqual(await budgetsOf(NET, payTo, server as never), { all: [...there], next: 51 });
   assert.deepEqual(await budgetsOf(NET, shopKey.publicKey(), server as never), { all: [], next: 0 });
+  // Stellar's servers still list one that they archived, with this.
+  const archived = { getLedgerEntries: async (...keys: any[]) => {
+    const { entries, ...rest } = await server.getLedgerEntries(...keys);
+    return { ...rest, entries: entries.map((entry) => ({ ...entry, liveUntilLedgerSeq: 0 })) };
+  } };
+  assert.equal((await budgetsOf(NET, payTo, archived as never)).next, 51);
 });
 
 test("the code that a budget is opened with is the one in contracts/", () => {
