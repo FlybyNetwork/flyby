@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { deploy, engineAddress, type Flyby, gas, lasting, run, toEngine, TOKEN } from "@flyby/sdk";
-import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
@@ -90,6 +90,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   };
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
   const feed = engineAddress(flyby.status.feeds.find((feed) => feed.name === options.pair.feed)!.engine);
+  if (!options.ending) await knowsMoments(flyby, feed);
   const app = options.ending ? engineAddress(saved.app!) : await setUp(flyby, wallet, feed, saved, options, store);
   const { client } = flyby;
   const view = { client, address: app };
@@ -472,6 +473,20 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       clearInterval(retrying);
     },
   };
+}
+
+/** A feed from before it kept its last prices can't say which one a tap counts at, or whether the exchanges are apart. */
+async function knowsMoments({ client }: Flyby, feed: ContractAddress) {
+  for (let tries = 1; ; tries++) {
+    try {
+      return void (await FlybyMoments.v0_1.first.view({ client, address: feed, args: { at: 0n } }));
+    } catch (cause) {
+      // An old one answers this all the same. If it doesn't, the session is what fails.
+      await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
+      if (tries === 3) throw new Error("This session's price feed is too old for Tapline, so its board stays closed. It needs a new session", { cause });
+      await sleep(200);
+    }
+  }
 }
 
 async function setUp(

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
 import { type Flyby, gas, NETWORKS, NoAnswer } from "@flyby/sdk";
-import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { nativeToScVal, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
@@ -25,6 +25,7 @@ const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 /** What the contract has of a square: `counts` or not, with so many taps that wait. */
 const square = (counts: boolean, waits: number, block: bigint) => ({ value: { stake: counts ? 10n : 0n, waits: Array.from({ length: waits }, () => ({ came: BigInt(Date.now()) * 1_000_000n })) }, stateBlockHeight: block });
 mock.method(Tapline.v0_1.tapOf, "view", (async () => square(false, 1, 7n)) as never);
+mock.method(FlybyMoments.v0_1.first, "view", (async () => ({ value: undefined })) as never);
 
 function event(kind: "TapEvent" | "LandEvent" | "SettleEvent", player: number, column: bigint, height = PAIRS.btc.row, counted = true) {
   const { topics: wanted } = tapline.v0_1[kind].filter({ addresses: [address(1)], topics: { player: address(player) } });
@@ -358,6 +359,30 @@ test("a square stays open when a tap on top of what counts there is given back, 
   assert.equal(keeper.openTaps(), 1);
   tell("SettleEvent", 1);
   assert.equal(keeper.openTaps(), 0);
+});
+
+test("on a session whose feed is too old no market is made or gone on with, and it says so", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const seen: string[] = [];
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => new Proxy({}, { get: (_, asked) => (seen.push(String(asked)), undefined) }),
+    client: {},
+  } as unknown as Flyby;
+  const start = (saved: object) => {
+    const file = join(dir, "keeper.json");
+    writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), ...saved }));
+    return startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
+  };
+  let isDown = false;
+  t.mock.method(FlybyMoments.v0_1.first, "view", (async () => Promise.reject(new Error("no such call"))) as never);
+  t.mock.method(FlybyFeed.v0_1.quote, "view", (async () => (isDown ? Promise.reject(new Error("no answer")) : { value: undefined })) as never);
+  await assert.rejects(start({}), /price feed is too old for Tapline/);
+  await assert.rejects(start({ app: toBase58(address(1)), funded: true }), /price feed is too old for Tapline/);
+  isDown = true;
+  await assert.rejects(start({}), /no answer/);
+  assert.deepEqual(seen, [], "nothing was sent");
 });
 
 test("the pool is stocked from the faucet, and a keeper stopped halfway asks only for the rest", async (t) => {
