@@ -30,6 +30,8 @@ interface World {
   hours?: number[];
   up?: number[];
   isOpen?: boolean;
+  /** What its gateway says of the session. */
+  says?: { closing?: boolean; full?: boolean };
   /** Empty pages before the coins. */
   pages?: number;
   /** When the session's oldest block began, if it let older ones go. */
@@ -76,7 +78,9 @@ async function house(t: TestContext, left: object, world: World) {
   t.mock.method(SeatEvent, "decode", ((stake: bigint) => ({ fields: { stake } })) as never);
   t.mock.method(TossEvent, "filter", () => ({}) as never);
   t.mock.method(TossEvent, "decode", ((flip: object) => ({ fields: { flip } })) as never);
+  t.mock.method(globalThis, "fetch", async () => Response.json(world.says ?? {}));
   const flyby = {
+    url: "http://session",
     client: {
       getChainTip: async () => ({ blockHeight: ++tip }),
       getBalance: async () => ({ rawBalance: 100n * TOKEN }),
@@ -101,11 +105,14 @@ async function house(t: TestContext, left: object, world: World) {
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
   const reports: { job?: string; why?: string; kind?: string }[] = [];
-  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event));
+  /** Its jobs that go wrong. */
+  const wrong = new Set<string>();
+  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
+  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event), signs);
   t.after(stop);
   await stop.opened;
   const asks = () => calls.filter((call) => call === "count").length;
-  return { get calls() { return calls.filter((call) => call !== "count"); }, asks, reports, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { get calls() { return calls.filter((call) => call !== "count"); }, asks, reports, wrong, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 
 test("it fills a bank that is low, and leaves another alone", async (t) => {
@@ -205,10 +212,24 @@ test("Stellar gets the last flips once nobody plays", async (t) => {
 test("a coin from before this program, whose count it can't read, is reported once, and still sends Stellar the last flips", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   // The flips, the heads, the XLM, and when and with how many Stellar was told, without the hash.
-  const old = await house(t, {}, { ...calm, count: new Uint8Array([1, 5, 3, 9, 7, 3]) });
+  const world: World = { ...calm, count: new Uint8Array([1, 5, 3, 9, 7, 3]) }, old = await house(t, {}, world);
   for (let i = 0; i < 16; i++) {
     t.mock.timers.tick(5000);
     for (let turns = 0; turns < 30; turns++) await new Promise(setImmediate);
   }
   assert.deepEqual([old.asks(), old.reports.filter(({ job, why }) => job === "count" && why?.includes("decode")).length, old.calls], [1, 1, ["save", "save"]], "once a minute, as it can't know whether there are any");
+  assert.deepEqual([...old.wrong], ["count"], "also between two tries that failed");
+  world.runs = true;
+  for (let i = 0; i < 14; i++) {
+    t.mock.timers.tick(5000);
+    for (let turns = 0; turns < 30; turns++) await new Promise(setImmediate);
+  }
+  assert.deepEqual([...old.wrong], []);
+});
+
+test("a coin that went home, or a session that is about to end or has no room, gets nothing for its bank, and that's no trouble", async (t) => {
+  for (const world of [{ isOpen: false }, { says: { closing: true } }, { says: { full: true } }]) {
+    const { calls, wrong } = await house(t, {}, { banked: 0n, held: PURSE, ...world });
+    assert.deepEqual([calls, [...wrong]], [[], []]);
+  }
 });

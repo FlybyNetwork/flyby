@@ -4,6 +4,7 @@
 import { gas } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/coinflip/index.js";
 import { launch } from "../launch.ts";
+import { owes } from "./owes.ts";
 import { Coinflip } from "./src/coinflip.ts";
 
 const { initialize, leave, giveBack } = Coinflip.v0_1;
@@ -12,8 +13,9 @@ await launch({
   stellar: "flyby_coinflip",
   engine: "coinflip.rv32a",
   Home,
+  owes,
   initialize: (at, { port, home, tasks, random, xlm }) => initialize.invocation(at, gas(), { config: { port, home, tasks, random, token: xlm } }),
-  record: "coin",
   waysOut: [leave, giveBack],
   join: (home, session) => home.open(session),
+  lends: { key: "coin", close: (home) => home.close(), rollback: (home) => home.rollback() },
 });

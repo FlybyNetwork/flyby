@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
+import { signs } from "../../alive.ts";
 import { watchRest } from "../../rest.ts";
 import { load, tellBots } from "../../saved.ts";
 import { startHouse } from "./house.ts";
@@ -21,7 +22,7 @@ const flyby = await openFlyby(values.gateway, { background: true });
 const { app } = load<{ app?: string }>(join(values.dir, `app-${flyby.status.port}.json`), () => {
   throw new Error(`No table in ${values.dir} for this session: run deploy.ts first`);
 });
-const stop = await startHouse(flyby, app!, join(values.dir, `house-${flyby.status.port}.json`), log, watchRest(values.gateway).rests);
+const stop = await startHouse(flyby, app!, join(values.dir, `house-${flyby.status.port}.json`), log, watchRest(values.gateway).rests, signs(log));
 // The page reads this to label them. Not in app.json, which every setup writes anew.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });

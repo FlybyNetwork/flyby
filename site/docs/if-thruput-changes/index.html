@@ -19,13 +19,14 @@
 <thead><tr><th></th><th>While the session runs</th><th>If it has stopped</th></tr></thead>
 <tbody>
 <tr><td>Records</td><td>Your contract asks for its release, and the record is back a few ledgers later with its latest state</td><td>Your contract asks too, and after 720 ledgers, about an hour, takes it back at its last committed state</td></tr>
-<tr><td>Tokens</td><td><code>flyby.withdraw</code>, to any Stellar address</td><td>Anyone <a href="/leave/">asks for a sign of life</a>. After 17,280 ledgers without one, about a day, the hub pays each player what it counts for them, on their own signature</td></tr>
-<tr><td>Tokens in a session contract, such as a stake</td><td>First out of that contract, by its own functions, then the same</td><td>The same, if the contract <a href="/docs/tokens/#in-your-contract">says whose they are</a></td></tr>
+<tr><td>Tokens</td><td><code>flyby.withdraw</code>, to any Stellar address</td><td>Anyone <a href="/leave/">asks for a sign of life</a>. After 17,280 ledgers without one, about a day, the hub pays each player what it counts for them, if they sign with the session key that your page keeps</td></tr>
+<tr><td>Tokens in a session contract, such as a stake</td><td>First out of that contract, by its own functions, then the same</td><td>The same, if the contract says whose they are with <a href="/docs/tokens/#in-your-contract"><code>hold_for</code></a>. The rest stays in the hub</td></tr>
 </tbody>
 </table></div>
 <ul>
-<li>Those calls are the hub's <code>request_undelegation</code> and <code>rollback</code>, and need only Stellar. Give your contract functions for both, as <a href="/docs/stellar/#if-the-operator-goes-quiet">the counter</a> does.</li>
-<li>For their tokens, players need the key that the app keeps in their browser. “Your money” in our apps saves it to a file. What they won or lost since the operator last posted results, every five minutes, isn't counted. <a href="/security/#money">More on this</a>.</li>
+<li>For records those are the hub's <code>request_undelegation</code> and <code>rollback</code>, which need only Stellar. Give your contract functions for both, as <a href="/docs/stellar/#if-the-operator-goes-quiet">the counter</a> does.</li>
+<li>For tokens they are <code>request_closing</code>, <code>close</code> and <code>leave</code>, and need only Stellar too. The page <a href="/leave/">/leave/</a> and <code>npm run leave</code> make them. <a href="/docs/tokens/#way-out">Give your users a file</a> with their session key for that. “Your money” in our apps saves it.</li>
+<li>What somebody won or lost since the operator's last results, which come every five minutes, isn't in it. A deposit counts at once. <a href="/security/#money">More on that</a>.</li>
 <li>A contract can choose not to take a record back. <a href="/docs/templates/auction/">Sealed bids</a> does, as it could pay a seller twice.</li>
 <li><b>Shown on testnet for records:</b> we stopped an operator for good, <a href="https://testnet.steexp.com/tx/e7cdc5b8ae3b0e418f8edb92b4a9c6b1421f9e25c7daf9c48babd55f2e286f8c">asked for a counter</a>, and <a href="https://testnet.steexp.com/tx/409a361510ab2a438ae41888503812e403f78e719a3c30a687eb3c00d1d869b0">took it back an hour later</a>.</li>
 <li><b>Shown on testnet for tokens, with a short wait:</b> on a hub that waits half a minute in place of a day, two players <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/leave.txt">took out all 61 XLM they had deposited</a>, through our page and from an operator that never answered. With the full day's wait we haven't finished it yet.</li>
@@ -35,9 +36,11 @@
 <section id="new-version">
 <h2>A new version of Thruput</h2>
 <p>A project keeps the engine, SDK and crates it was made with. Contracts run only on the engine they were built for, so a session that moves to a new one starts empty, and you build and deploy your session contract again. The <a href="/docs/changelog/">changelog</a> says when our public session does that, and whether your code has to change.</p>
-<p>Your contract on Stellar can stay where it is if it lets you name another session contract. The counter's owner does that with <code>set_session</code>, and the offer's seller names it with each <code>lend</code>. Records that are still away have to come home first. If the contract has only one, as in Roulette, name it as <code>record</code> in <code>deploy.ts</code>, and this stops with nothing deployed while it is away. Then, on another session of the same hub, or with a new build of your session contract:</p>
+<p>Your contract on Stellar can stay where it is if it lets you name another session contract. The counter's owner does that with <code>set_session</code>, and the offer's seller names it with each <code>lend</code>. Records that are still away have to come home first. Then, on another session of the same hub, or with a new build of your session contract:</p>
 <pre data-name="In apps/garden"><code>node deploy.ts --keep-stellar</code></pre>
-<p>It deploys only the contract on the session, and tells the one on Stellar about it with <code>join</code>, if your <code>deploy.ts</code> has that. It needs the files in <code>data/dev</code> from the first time, as they have the key of the contract's owner. <code>npm run dev</code> replaces both contracts when one has changed, so run this before it.</p>
+<p>It deploys only the contract on the session, and tells the one on Stellar about it with <code>join</code>, if your <code>deploy.ts</code> has that. It needs the files in <code>data/dev</code> from the first time, as they have the key of the contract's owner. Run it before <code>npm run dev</code>, which replaces both contracts when one has changed. From then on <code>npm run dev</code> keeps the contract on Stellar too, and only puts new builds of the other on the session.</p>
+<p>Some apps have a single record that all share, such as Roulette's table and the offer's prices. Their <code>deploy.ts</code> names it in <code>lends</code>. For Up or down, Roulette and Coin flip, <code>--keep-stellar</code> <a href="/docs/operator/#stop-bets">brings it home</a> from the session before. The offer's prices come home only on its page, in the browser that lent them. So while they are away, <code>--keep-stellar</code> refuses, and <code>npm run dev</code> replaces nothing and opens that page, whichever session they are on.</p>
+<p>If the record itself has changed, the contract on Stellar has to be new as well. <code>node deploy.ts --replace --leave-open</code> deploys both, also after <code>--keep-stellar</code>, and leaves the old ones with all that is in them.</p>
 </section>
 <section id="another-engine">
 <h2>Another engine</h2>
@@ -47,10 +50,10 @@
 <tbody>
 <tr><td><b>Stays</b>: contract on Stellar</td><td>173</td><td>302</td></tr>
 <tr><td><b>Stays</b>: the record and its rules</td><td>17</td><td>12</td></tr>
-<tr><td><b>Stays</b>: tests on Stellar</td><td>77</td><td>366</td></tr>
+<tr><td><b>Stays</b>: tests on Stellar</td><td>76</td><td>366</td></tr>
 <tr><td><b>Written again</b>: contract on the session</td><td>177</td><td>117</td></tr>
 <tr><td><b>Written again</b>: its tests</td><td>482</td><td>157</td></tr>
-<tr><td><b>To check</b>: lines of the page and <code>deploy.ts</code> that call that contract or name its types</td><td>19 of 215</td><td>14 of 215</td></tr>
+<tr><td><b>To check</b>: lines of the page and <code>deploy.ts</code> that call that contract or name its types</td><td>19 of 254</td><td>14 of 351</td></tr>
 </tbody>
 </table></div>
 <p>The rules in <a href="/docs/stellar/#record"><code>record.rs</code></a> are plain Rust that both contracts compile, so what you put there isn't written again.</p>

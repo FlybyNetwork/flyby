@@ -7,6 +7,7 @@ import { clientOptions, engineAddress, type Flyby, gas, lasting, NotTaken, refil
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Rounds } from "@flyby/sdk/bindings/stellar/outgrow/index.js";
 import { Keypair } from "@stellar/stellar-sdk";
+import { type Signs, silent } from "../../alive.ts";
 import { closeRoom, openRoom, type Room, WASM } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { Outgrow } from "../src/outgrow.ts";
@@ -58,7 +59,7 @@ export function spend(saved: { pocketed?: Spent; given?: Spent }, on: "pocketed"
   return () => void (saved[on] = saved[on]!.filter((o) => o !== one));
 }
 
-export async function startHost(flyby: Flyby, file: string, report: (event: Record<string, unknown>) => void) {
+export async function startHost(flyby: Flyby, file: string, report: (event: Record<string, unknown>) => void, signs: Signs = silent) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed(), bots: Array.from({ length: COMPANY - 1 }, seed) }));
   const store = () => save(file, saved);
@@ -136,14 +137,17 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     });
     return true;
   }
-  let renewAt = 0;
+  let renewAt = 0, missed = 0;
+  /** The rounds last for weeks without it, so one try that failed is nothing yet: it tells whether it's no more than that. */
   async function renew() {
-    if (!rounds || Date.now() < renewAt) return;
+    if (!rounds || Date.now() < renewAt) return missed < 2;
     // It costs money, so one that failed is not tried again at once.
     renewAt = Date.now() + 3_600_000;
+    missed++;
     const read = await new Rounds({ ...clientOptions(network, owner), contractId: rounds }).rounds();
     await read.signAndSend({ force: true });
-    renewAt = Date.now() + RENEW_MS;
+    [renewAt, missed] = [Date.now() + RENEW_MS, 0];
+    return true;
   }
   let isStocking = false;
   async function keepStocked() {
@@ -151,7 +155,10 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     isStocking = true;
     // Each by itself, or a purse that cannot be filled would let the rounds be archived.
     for (const [job, work] of Object.entries({ stock, renew })) {
-      await work().catch((e) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) }));
+      signs.went(job, await work().then((is) => is !== false, (e) => {
+        report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
+        return job === "renew" && missed < 2;
+      }));
     }
     isStocking = false;
   }
@@ -166,11 +173,13 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       const { value } = await Outgrow.v0_1.books.view({ client: flyby.client, address: at, args: undefined });
       const inCells = [...(game.frames.at(-1)?.pieces.values() ?? [])].reduce((sum, p) => sum + p.worth, 0);
       const amount = GROUND - (value.arena + value.dots - BigInt(Math.round(inCells)));
-      if (amount < TOKEN) return;
+      if (amount < TOKEN) return signs.went("fill", true);
       const isGiven = await send("given", amount, GIVEN_HOURLY, () => run(purse, Outgrow.v0_1.give.invocation(at, gas(), { amount }), Outgrow.v0_1.give));
+      signs.went("fill", true);
       if (!isGiven) return report({ kind: "resting", why: "the house has given what it may in an hour" });
       report({ kind: "given", round, amount: Number(amount) / Number(TOKEN) });
     } catch (e) {
+      signs.went("fill", false);
       [filled, fillsAt] = [0, Date.now() + 10_000];
       report({ kind: "retrying", job: "fill", why: e instanceof Error ? e.message : String(e) });
     }
@@ -203,6 +212,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     const left = game.round.ends - game.now();
     const people = game.sitters.filter((s) => s && !names.includes(s.name)).length;
     if (people) personAt = Date.now();
+    else signs.over("fill");
     if (people && !game.round.isOver && left > 60_000) void fill(game.round.number);
     const now = Date.now();
     for (const [i, s] of game.sitters.entries()) if (s && !names.includes(s.name) && s.isIn && !came.has(lifeOf(s, i))) came.set(lifeOf(s, i), now);
@@ -243,13 +253,18 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     try {
       const { closing, full } = await (await fetch(`${flyby.url}/status`, { signal: AbortSignal.timeout(5000) })).json() as Flyby["status"];
       isShut = !!(closing || full);
+      // Those aren't done any more.
+      if (isShut) for (const job of ["stock", "renew", "fill"]) signs.over(job);
       // That pays everyone who is in the arena, and nobody gets in any more.
       if (closing && (await closeRoom(flyby, saved))) report({ kind: "closing" });
       // The gateway drops a timer that was refused too often.
       if (!isShut && game.isStopped()) await run(purse, calls.wake(at), methods.wake);
+      signs.went("look", true);
     } catch (e) {
+      signs.went("look", false);
       report({ kind: "retrying", job: "look", why: e instanceof Error ? e.message : String(e) });
     }
+    signs.alive();
   }
 
   const unfollow = game.follow(flyby, at);

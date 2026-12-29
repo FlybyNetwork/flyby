@@ -1,0 +1,373 @@
+// Setups of one app on two sessions, in any order and at the same time, with players who bet whenever they can.
+
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mock, test, type TestContext } from "node:test";
+import * as sdk from "@flyby/sdk";
+import { StrKey } from "@stellar/stellar-sdk";
+import { toBase58 } from "@thruputchain/client";
+import type { App } from "./launch.ts";
+import { address, toldOf } from "./pretend.ts";
+
+const LEDGER_MS = 5000, HOUR = 720;
+const HUB = StrKey.encodeContract(Buffer.alloc(32, 99));
+interface Lent { operator: number; engine_app: Uint8Array; rollback_from?: number; goes?: number }
+interface Session { runs: boolean; closing: boolean; /** How long it takes to let go of a record. */ takes: number; tells: boolean }
+type Flag = "--stop" | "--go-on" | "--replace" | "--keep-stellar" | "--leave-open";
+
+/** The same numbers each time for a seed. */
+const dice = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
+};
+
+/** How often Stellar refuses a call. */
+let fails = 0;
+let random = dice(1), now = 1e12;
+let pauses: { at: number; go: () => void }[] = [];
+const pause = (ms: number) => new Promise<void>((go) => void pauses.push({ at: now + ms, go }));
+/** Lets the time pass that these wait for. */
+async function pass<T>(work: Promise<T>) {
+  let isOver = false;
+  void work.catch(() => {}).finally(() => { isOver = true; });
+  for (;;) {
+    for (let i = 0; i < 3; i++) await new Promise(setImmediate);
+    if (isOver) return work;
+    pauses.sort((a, b) => a.at - b.at);
+    const next = pauses.shift();
+    if (!next) continue;
+    now = Math.max(now, next.at);
+    next.go();
+  }
+}
+
+let sessions: Record<number, Session> = {}, records = new Map<string, Lent>();
+/** When the bets in each contract on a session end, whose session that is, and those that nobody may bet in any more. */
+let bets = new Map<string, number[]>(), places = new Map<string, number>(), closed = new Set<string>();
+let made = 0;
+/** The session that each contract without a shared record was told of. */
+let told = new Map<string, { operator: number; engine_app: Uint8Array }>();
+const WASM = createHash("sha256").update(readFileSync(new URL("../contracts/stellar/flyby_dice.wasm", import.meta.url))).digest("hex");
+/** What somebody did that they may not. */
+let wrong: string[] = [];
+const held = (home: string) => {
+  const its = records.get(home);
+  if (its?.goes && sessions[its.operator]!.runs && now >= its.goes) records.delete(home);
+  return records.get(home);
+};
+/** Somebody bets wherever that can be done. */
+function play() {
+  for (const home of records.keys()) {
+    const its = held(home);
+    if (!its || !sessions[its.operator]!.runs || random() < 0.5) continue;
+    const app = toBase58(its.engine_app as never);
+    if (closed.has(app)) wrong.push(`a bet in ${app}, which was replaced`);
+    bets.set(app, [...(bets.get(app) ?? []), now + random() * 60_000]);
+  }
+}
+/** Stellar, or a session, answers after a while. */
+const answers = async () => { await pause(random() * 4000); play(); };
+const hub = {
+  record: async ({ app }: { app: string }) => (await answers(), { result: structuredClone(held(app)) }),
+  url: async ({ operator }: { operator: number }) => (await answers(), { result: sessions[operator]!.tells ? `http://session-${operator}` : undefined }),
+};
+const flybyOf = (operator: number) => ({
+  url: `http://session-${operator}`, operator,
+  status: {
+    network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HUB, operator, port: toBase58(address(100 + operator)), closing: sessions[operator]!.closing || undefined,
+    tasks: toBase58(address(4)), random: toBase58(address(5)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
+  },
+  faucet: answers,
+  client: { getBalance: async () => (await answers(), { rawBalance: random() < 0.2 ? 0n : 1000n * sdk.TOKEN }) },
+  wallet: () => ({ operator, account: { address: address(2) } }),
+});
+// Mocks of these would end with the first test.
+Date.now = () => now;
+globalThis.fetch = (async (url: string) => {
+  await answers();
+  const operator = Number(/session-(\d)\/status/.exec(url)![1]);
+  if (!sessions[operator]!.runs) throw new Error("Nobody answers");
+  return Response.json({ operator });
+}) as typeof fetch;
+mock.module("node:timers/promises", { namedExports: { setTimeout: pause } });
+mock.module("./stale.ts", { namedExports: { isStale: () => false } });
+mock.module("./owed.ts", { namedExports: { leftIn: async (flyby: ReturnType<typeof flybyOf>, _owes: object, app: string) => {
+  await answers();
+  assert.equal(places.get(app), flyby.operator, "each session knows its own contracts only");
+  const open = (bets.get(app) ?? []).filter((end) => end > now).length;
+  return open ? `${open} bets are open` : undefined;
+} } });
+mock.module("@flyby/sdk", { namedExports: {
+  ...sdk, uploadCode: async () => "hash", lasting: async () => {}, openHub: () => hub, openRpc: () => ({ getLatestLedger: async () => (await answers(), { sequence: Math.floor(now / LEDGER_MS) }), getContractData: async (home: string) => (await answers(), toldOf(WASM, told.get(home))) }),
+  openFlyby: async (url: string) => {
+    const operator = Number(url.at(-1));
+    if (!sessions[operator]!.runs) throw new Error("Nobody answers");
+    return flybyOf(operator);
+  },
+  deploy: async ({ operator }: { operator: number }) => {
+    await answers();
+    const app = new Uint8Array(32).fill(1).with(0, 50 + ++made % 200).with(1, Math.floor(made / 200));
+    places.set(toBase58(app as never), operator);
+    return app;
+  },
+} });
+const { launch } = await import("./launch.ts");
+
+/** One computer with the files of both sessions. Without `shares`, each user of the app has a record, as in the counter. */
+function world(t: TestContext, seed: number, shares = true) {
+  random = dice(seed);
+  [now, pauses, made, fails] = [1e12, [], 0, 0];
+  [told, records, bets, places, closed, wrong] = [new Map(), new Map(), new Map(), new Map(), new Set(), []];
+  sessions = Object.fromEntries([1, 2].map((operator) => [operator, { runs: true, closing: false, takes: 5000, tells: true }]));
+  const dir = mkdtempSync(join(tmpdir(), "launch-order-")), out = join(dir, "page/app.json");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const fileOf = (operator: number) => join(dir, `app-${toBase58(address(100 + operator))}.json`);
+  const said: string[] = [];
+  t.mock.method(console, "log", (text: string) => void said.push(text));
+  t.mock.method(console, "error", (text: string) => void said.push(text));
+  t.mock.method(process, "exit", () => { throw new Error("exit"); });
+  const read = (file: string) => existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  async function setUp(operator: number, ...flags: Flag[]) {
+    const takes = flags.includes("--keep-stellar"), before = read(fileOf(operator)).app, elsewhere = read(fileOf(3 - operator)), isMove = !before || read(fileOf(operator)).moved || !elsewhere.moved;
+    // It may go on with the one it has.
+    if (takes) closed.delete(before);
+    class Home {
+      id: string;
+      constructor({ contractId }: { contractId: string }) { this.id = contractId; }
+      call = (work: () => void) => ({ signAndSend: async () => {
+        await answers();
+        if (random() < fails) throw new Error("Stellar is busy");
+        work();
+        await answers();
+        return { result: null };
+      } });
+      close = async () => this.call(() => {
+        const its = held(this.id);
+        if (!its) throw new Error("NotLent");
+        if (its.operator !== operator && !takes) wrong.push(`${operator} closed the app of ${its.operator}`);
+        its.rollback_from ??= Math.floor(now / LEDGER_MS) + HOUR;
+        its.goes ??= now + sessions[its.operator]!.takes * random();
+      });
+      open = async (to: Lent) => this.call(() => {
+        if (held(this.id)) throw new Error("AlreadyLent");
+        records.set(this.id, { ...to });
+      });
+      set_session = async (to: Lent) => this.call(() => void told.set(this.id, to));
+      rollback = async () => this.call(() => {
+        const its = held(this.id);
+        if (!its) throw new Error("NotLent");
+        if (now / LEDGER_MS < its.rollback_from!) throw new Error("TooEarly");
+        if (sessions[its.operator]!.runs) wrong.push(`the app was taken back from ${its.operator}, which runs`);
+        records.delete(this.id);
+      });
+    }
+    const args = process.argv;
+    process.argv = ["node", "deploy.ts", "--gateway", `http://session-${operator}`, "--dir", dir, "--out", out, ...flags];
+    const going = launch({
+      stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}), owes: shares ? async () => ({ parts: [] }) : undefined,
+      deploy: async () => ({ signAndSend: async () => (await answers(), { result: { options: { contractId: StrKey.encodeContract(Buffer.alloc(32, 200 + ++made % 50)) } } }) }),
+      join: (home: Home, to: Lent) => shares ? home.open(to) : home.set_session(to),
+      lends: shares ? { key: "table", close: (home: Home) => home.close(), rollback: (home: Home) => home.rollback() } : undefined,
+    } as unknown as App<Home>);
+    process.argv = args;
+    const isDone = await going.then(() => true, (e: Error) => (e.message === "exit" || said.push(String(e)), false));
+    const [saved, page] = [read(fileOf(operator)), read(out)];
+    const its = saved.home && held(saved.home);
+    if (page.stopped && its && its.operator === page.operator && toBase58(its.engine_app) === page.app) wrong.push(`the page of ${page.operator} says stopped, and it takes bets`);
+    if (isDone && flags.includes("--stop") && its?.operator === operator) wrong.push(`${operator} said that it stopped, and it takes bets`);
+    if (isDone && !flags.includes("--leave-open")) {
+      // Those that it replaced, not the setup that it waited for, and the one on the session that it moved from.
+      const gone = [saved.app !== before && (takes || flags.includes("--replace")) && before, takes && isMove && elsewhere.home === saved.home && elsewhere.app].filter(Boolean) as string[];
+      for (const app of gone) {
+        if ((bets.get(app) ?? []).some((end) => end > now)) wrong.push(`${app} was left with bets in it`);
+        closed.add(app);
+      }
+    }
+    return isDone;
+  }
+  const run = (operator: number, ...flags: Flag[]) => pass(setUp(operator, ...flags));
+  const wait = (ms: number) => { now += ms; play(); };
+  return {
+    said, setUp, run, wait, fileOf,
+    /** Until those who bet on the session before have their money. */
+    move: async (operator: number) => {
+      for (let i = 0; !(await run(operator, "--keep-stellar")); i++) assert(i < 5, said.slice(-5).join("\n")), wait(60_000);
+    },
+    saved: (operator: number) => read(fileOf(operator)), page: () => read(out),
+    /** Whose session takes bets now. */
+    where: () => { play(); return [...records.keys()].map(held).filter((one) => !!one && !one.rollback_from).map((one) => one!.operator); },
+    /** Its contracts are changed and built. */
+    change: (operator: number) => { const its = read(fileOf(operator)); if (its.app) writeFileSync(fileOf(operator), JSON.stringify({ ...its, hash: "of other code", code: "of other code" })); },
+  };
+}
+
+test("an app that moved to another session stays there, however often the old one's setup is run again, also while that one ends", async (t) => {
+  const { run, where, wait, said, page, move, fileOf } = world(t, 7);
+  await run(1);
+  assert.deepEqual(where(), [1]);
+  await move(2);
+  assert.deepEqual(where(), [2]);
+  for (const closing of [false, true]) {
+    sessions[1]!.closing = closing;
+    for (let i = 0; i < 3; i++) {
+      wait(1_200_000);
+      assert(await run(1));
+      assert.deepEqual([where(), page().stopped], [[2], true]);
+      await run(2);
+      assert.deepEqual([where(), page().stopped], [[2], undefined]);
+    }
+  }
+  assert(said.some((line) => /Another session has dice now/.test(line)));
+  assert(!(await run(1, "--go-on")), "it doesn't");
+  // Nor from one whose files were copied before the move, or that stops.
+  writeFileSync(fileOf(1), readFileSync(fileOf(1), "utf8").replace(/,\s*"moved": true/, ""));
+  await run(1);
+  assert(await run(1, "--stop"));
+  assert.deepEqual([where(), wrong], [[2], []]);
+  // Told so, it takes it back.
+  sessions[1]!.closing = false;
+  await move(1);
+  await run(2);
+  assert.deepEqual(where(), [], "it was stopped");
+  await run(1, "--go-on");
+  assert.deepEqual([where(), wrong], [[1], []], said.slice(-12).join("\n"));
+
+});
+
+test("a contract without a shared record knows the session that it was moved to last, however the setups take turns", async (t) => {
+  for (let seed = 1; seed < 10; seed++) {
+    const { setUp, run, change, saved, said } = world(t, seed, false);
+    await run(1);
+    const { home } = saved(1);
+    const did: string[] = [];
+    const knows = (at: number) => {
+      const its = told.get(home)!;
+      assert.deepEqual([saved(at).home, its.operator, toBase58(its.engine_app as never)], [home, at, saved(at).app], `seed ${seed}: ${did.join(", ")}\n${said.slice(-8).join("\n")}`);
+    };
+    for (const at of [2, 1, 2]) {
+      did.push(`${at} --keep-stellar`);
+      assert(await run(at, "--keep-stellar"));
+      for (let i = 0; i < 4; i++) {
+        const operator = random() < 0.5 ? 1 : 2;
+        if (random() < 0.4) change(operator);
+        // `npm run dev`, or the setup that comes every 20 minutes.
+        const flags: Flag[] = random() < 0.5 && saved(operator).kept ? ["--replace"] : [];
+        did.push(`${operator} ${flags.join(" ")}`);
+        await pass(Promise.all([setUp(operator, ...flags), setUp(3 - operator)]));
+        knows(at);
+      }
+    }
+  }
+});
+
+test("from a session that is gone an app is taken back after an hour, and from one that runs never", async (t) => {
+  const { run, where, wait, said } = world(t, 3);
+  await run(1);
+  wait(60_000);
+  sessions[1]!.runs = false;
+  assert(!(await run(2, "--keep-stellar")));
+  assert.match(said.join("\n"), /doesn't answer\. Run this again in (59|58|57|56) minutes, which takes it back/);
+  wait(3_600_000);
+  assert(!(await run(2, "--keep-stellar")), "nobody can tell what is left there");
+  assert.match(said.at(-1)!, /Nobody can tell.*--leave-open$/);
+  await run(2, "--keep-stellar", "--leave-open");
+  assert.deepEqual([where(), wrong], [[2], []]);
+  // This one runs, but doesn't let go of it.
+  sessions[1]!.runs = true;
+  sessions[2]!.takes = Infinity;
+  assert(!(await run(1, "--keep-stellar")));
+  wait(7_200_000);
+  assert(!(await run(1, "--keep-stellar")));
+  assert.match(said.join("\n"), /hasn't let go of it yet/);
+  assert.deepEqual(wrong, []);
+});
+
+test("a move that comes while the old session's setup lends the record finds the bets there", async (t) => {
+  for (let seed = 5; seed < 12; seed++) {
+    const { setUp, run, move } = world(t, seed);
+    await run(1);
+    records.clear();
+    await pass(Promise.all([setUp(1), pause(seed * 500).then(() => setUp(2, "--keep-stellar"))]));
+    await move(2);
+    assert.deepEqual(wrong, [], `seed ${seed}`);
+  }
+});
+
+test("a session that said nowhere where it runs is found where its setup found it", async (t) => {
+  const { run, where, said, move } = world(t, 4);
+  sessions[1]!.tells = false;
+  await run(1);
+  await move(2);
+  assert.deepEqual([where(), wrong, said.filter((line) => /Nobody can tell/.test(line))], [[2], [], []]);
+});
+
+test("a stop is only told once it's true, and holds over a move", async (t) => {
+  const { run, where, page, said, move } = world(t, 5);
+  await run(1);
+  sessions[1]!.takes = Infinity;
+  assert(!(await run(1, "--stop")));
+  assert.match(said.at(-1)!, /was asked to stop, but bets may still be taken/);
+  assert.equal(page().stopped, undefined);
+  records.values().next().value!.goes = now;
+  assert(await run(1));
+  assert.deepEqual([where(), page().stopped], [[], true]);
+  await move(2);
+  assert.deepEqual([where(), page().stopped], [[], true]);
+  await run(2, "--go-on");
+  assert.deepEqual([where(), page().stopped, wrong], [[2], undefined, []]);
+});
+
+test("in any order, and with setups at the same time, nobody bets where they may not, and the app goes on where it's told to", async (t) => {
+  const until = Number(process.env.RUNS ?? 25);
+  for (let seed = Number(process.env.SEED ?? 1), last = seed + until; seed < last; seed++) {
+    const { setUp, run, where, change, wait, saved, said } = world(t, seed);
+    fails = 0.1;
+    const pick = <T>(from: readonly T[]) => from[Math.floor(random() * from.length)]!;
+    const did: string[] = [];
+    /** Which session is to have it, and which contracts on Stellar are to take no bets. */
+    let at = 1;
+    const stopped = new Map<string, "yes" | "maybe">();
+    await run(1);
+    for (let i = 0; i < 12; i++) {
+      const operator = pick([1, 1, 2]), other = 3 - operator;
+      const flags = pick<Flag[]>([[], [], ["--stop"], ["--go-on"], ["--replace"], ["--replace", "--leave-open"], ["--keep-stellar"], ["--keep-stellar", "--leave-open"]]);
+      // It has the app only after a move.
+      if (!saved(operator).app && !flags.includes("--keep-stellar")) continue;
+      if (random() < 0.3) change(operator);
+      did.push(`${operator} ${flags.join(" ")}`);
+      sessions[operator]!.takes = pick([5000, 5000, 60_000, 300_000]);
+      const { home } = saved(operator);
+      // The one that is told something, and those that come every 20 minutes.
+      const all = [setUp(operator, ...flags), ...[operator, other].filter((one) => saved(one).app && random() < 0.6).map((one) => pause(random() * 30_000).then(() => setUp(one)))];
+      const [isDone] = await pass(Promise.all(all));
+      // Also one that was refused, as it's asked for from then on.
+      if (flags.includes("--keep-stellar") && (isDone || saved(other).moved)) at = operator;
+      // With a new one on Stellar, which a move that never came about knows nothing of.
+      if (saved(operator).home !== home && flags.includes("--replace")) {
+        if (!saved(other).app) at = operator;
+        if (stopped.has(home)) stopped.set(home, "maybe");
+      }
+      // It may not have got to the other one yet, and then a stop goes along. Of one that it left, only if it goes back there.
+      if (flags.includes("--stop")) stopped.set(home, operator === at || !saved(at).app || saved(at).moved ? "yes" : stopped.get(home) ?? "maybe");
+      if (flags.includes("--go-on") && saved(operator).stopped === false) saved(other).stopped ? stopped.set(home, "maybe") : stopped.delete(home);
+      assert.deepEqual(wrong, [], `seed ${seed}: ${did.join(", ")}\n${said.slice(-12).join("\n")}`);
+      if (random() < 0.5) wait(random() * 1_200_000);
+    }
+    // A move or a replacement that was refused is done again, and time passes.
+    for (const operator of [1, 2]) sessions[operator]!.takes = 5000;
+    fails = 0;
+    wait(600_000);
+    for (let i = 0; i < 3 && saved(at).replacing; i++) await run(at, "--replace"), wait(600_000);
+    for (let i = 0; i < 3 && (!saved(at).app || saved(at).moved); i++) await run(at, "--keep-stellar"), wait(600_000);
+    for (const operator of [1, 2, 1, 2]) if (saved(operator).app) await run(operator), wait(600_000);
+    const its = saved(at);
+    const now = its.home && held(its.home);
+    const expected: unknown[] = { yes: [undefined], maybe: [undefined, at], no: [at] }[stopped.get(its.home) ?? "no"];
+    assert(expected.includes(now?.operator) && !wrong.length, `seed ${seed}: ${did.join(", ")}; ${JSON.stringify([saved(1), saved(2)].map(({ stellar, engine, before, ...rest }) => rest))}\n${said.slice(-20).join("\n")}`);
+  }
+});

@@ -28,7 +28,7 @@ test("a computer bets ten cents to five dollars on two or three spots, and risks
 });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
-async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; isPoor?: boolean; refuse?: number; stop?: number; isAlone?: () => boolean; isCleared?: (round: number) => boolean } = {}) {
+async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; isPoor?: boolean; refuse?: number; stop?: number; breaks?: string; isAlone?: () => boolean; isCleared?: (round: number) => boolean } = {}) {
   let now = at;
   t.mock.method(Date, "now", () => now);
   const dir = mkdtempSync(join(tmpdir(), "house-"));
@@ -69,6 +69,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
     balls[Number(round)] ??= WAITING;
   });
   invoke(spin, (_of, { round }: { round: bigint }) => () => {
+    if (world.breaks === "spin") throw new Error("broken");
     calls.push(`spin ${round}`);
     balls[Number(round)] = ROLLING;
   });
@@ -81,6 +82,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
     bets.delete(`${round}/${who}`);
   });
   invoke(clear, (_of, { round, left }: { round: bigint; left: { player: ContractAddress; spots: bigint[] }[] }) => (who) => {
+    if (world.breaks === "clear") throw new Error("broken");
     calls.push(`clear ${round} by ${who}: ${left.map(({ player, spots }) => `${player[0]} on ${spots.length > 5 ? spots.length : spots}`).join(", ")}`);
     if (world.isCleared?.(Number(round))) throw new NotTaken("NothingToCollect");
   });
@@ -113,11 +115,14 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
       held[who[0]!]! += 1000n * DOLLAR;
     },
   } as unknown as Flyby;
-  const stop = await startHouse(flyby, APP, file, (event) => said.push(event as (typeof said)[0]), world.isAlone);
+  /** Its jobs that go wrong. */
+  const wrong = new Set<string>();
+  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
+  const stop = await startHouse(flyby, APP, file, (event) => said.push(event as (typeof said)[0]), world.isAlone, signs);
   t.after(stop);
   if (!world.isPoor) await stop.opened;
   return {
-    calls, said, balls, bets, answered, placed, held, house: stop, to: (time: number) => void (now = time),
+    calls, said, wrong, balls, bets, answered, placed, held, house: stop, to: (time: number) => void (now = time),
     banked: () => banked, gifts: () => gifts, saved: () => JSON.parse(readFileSync(file, "utf8")),
   };
 }
@@ -182,6 +187,51 @@ test("it leaves a faucet alone that has little for others", async (t) => {
   await new Promise((done) => setTimeout(done, 50));
   assert.equal(it.gifts(), 0);
   assert.match(it.said[0]!.why!, /few TESTUSD/);
+});
+
+test("a round that can't be ended or cleared goes wrong until it can, and nothing else does", async (t) => {
+  const world: Parameters<typeof house>[3] = { balls: { [ROUND]: WAITING } };
+  const its = await house(t, late, { clear: ROUND }, world);
+  world.breaks = "spin";
+  its.balls[ROUND] = WAITING;
+  its.to(late + 3000);
+  await its.house.act();
+  assert.deepEqual([...its.wrong], ["watch"]);
+  world.breaks = undefined;
+  await its.house.act();
+  assert.deepEqual([...its.wrong], []);
+  its.balls[ROUND] = LANDED;
+  its.placed[ROUND] = [[5, 1]];
+  world.breaks = "clear";
+  its.to(late + CLEAR_MS + 3000);
+  await its.house.act();
+  assert.deepEqual([...its.wrong], ["tidy"]);
+  world.breaks = undefined;
+  await its.house.act();
+  assert.deepEqual([...its.wrong], ["tidy"], "it isn't tried again yet");
+  its.to(late + CLEAR_MS + 3000 + AGAIN_MS);
+  await its.house.act();
+  assert.deepEqual([...its.wrong], []);
+});
+
+test("a table that went home gets nothing for its bank, as nobody could take it out again", async (t) => {
+  const it = await house(t, late, {}, { banked: 50_000n * DOLLAR, gone: true });
+  it.to(late + 120_000 - (120_000 % ROUND_MS));
+  await it.house.act();
+  await it.house.stock();
+  await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual([it.calls, [...it.wrong]], [[], []]);
+});
+
+test("a refill that fails goes wrong until one goes well, also while the rest does", async (t) => {
+  const its = await house(t, ROUND * ROUND_MS + BETS_MS, {}, { banked: 50_000n * DOLLAR, faucet: 100n });
+  its.to((ROUND + 1) * ROUND_MS - 100);
+  await its.house.act();
+  await until(() => its.wrong.has("stock"));
+  // It isn't tried again yet.
+  its.to((ROUND + 1) * ROUND_MS - 50);
+  await its.house.act();
+  assert.deepEqual([...its.wrong], ["stock"]);
 });
 
 test("one computer opens a round by itself, again if it came too early, and the bets are kept", async (t) => {
