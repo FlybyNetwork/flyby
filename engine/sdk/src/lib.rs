@@ -9,6 +9,7 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
+use thruput_sdk::crypto::sha256;
 use thruput_sdk::types::BytesM;
 use thruput_sdk::*;
 
@@ -468,6 +469,29 @@ pub struct Sealed {
     pub answer: Option<Answer>,
 }
 
+/// The most secrets that one number takes.
+pub const MOST_SECRETS: usize = 4;
+
+impl Sealed {
+    /// The number, once the operator's part and every secret are there. One that a ledger opens has none here.
+    pub fn number(&self) -> Option<[u8; 32]> {
+        let secrets: Vec<_> = self.secrets.iter().copied().collect::<Option<_>>()?;
+        let part = self.answer?.value;
+        (!secrets.is_empty()).then(|| opened(&part, &secrets))
+    }
+}
+
+/// The number that the operator's part and the users' secrets give.
+pub fn opened(part: &[u8; 32], secrets: &[[u8; 32]]) -> [u8; 32] {
+    let mut bytes = [0; 48 + 32 * MOST_SECRETS];
+    bytes[..16].copy_from_slice(b"flyby_random/end");
+    bytes[16..48].copy_from_slice(part);
+    for (at, secret) in bytes[48..].chunks_exact_mut(32).zip(secrets) {
+        at.copy_from_slice(secret);
+    }
+    *sha256(&bytes[..48 + 32 * secrets.len()])
+}
+
 /// The operator's part.
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -593,6 +617,11 @@ pub trait FlybyRandom {
     /// Adds a user's secret. Anyone who has it may. The last one gives the app its number.
     #[contract(effect = "stateChanging")]
     fn open(&mut self, app: &ContractAddress, tag: u64, place: u32, secret: [u8; 32]);
+
+    /// Adds a user's secret without a call to the app, so that no app can keep it out. `open` with one of them
+    /// gives the app its number then.
+    #[contract(effect = "stateChanging")]
+    fn put(&mut self, app: &ContractAddress, tag: u64, place: u32, secret: [u8; 32]);
 
     /// Adds the ledger that a request waits for. Anyone may.
     #[contract(effect = "stateChanging")]

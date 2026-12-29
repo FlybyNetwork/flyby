@@ -510,6 +510,61 @@ fn whoever_does_not_open_loses_after_an_hour() {
 }
 
 #[test]
+fn a_secret_that_was_only_put_down_lands_the_coin_all_the_same() {
+    let w = World::new();
+    let put = |name: &'static str| {
+        let place = u32::from(name != "alice");
+        w.run("operator", move || {
+            random().put(&who("coinflip"), tag(&who("alice")), place, secret(name))
+        })
+        .assert_success();
+        w.wait(1);
+    };
+    let has_won = |landed: &TransactResult| {
+        let landed = landed.filter_events::<LandEvent>(&who("coinflip"));
+        landed[0].payload().won.unwrap()
+    };
+    // The operator puts a winner's secret down and doesn't let the coin land. An hour later it does.
+    let mut seen = [false; 2];
+    while seen != [true; 2] {
+        let before = (w.balance("alice"), w.bank());
+        w.flip("alice", true, 10, false).assert_success();
+        w.answer("alice");
+        put("alice");
+        fails(w.give_back("alice"), CoinflipError::NotLost);
+        w.wait(OPEN_MS);
+        let landed = w.give_back("alice");
+        let won = has_won(&landed);
+        assert_eq!(shown(&landed), Some(won));
+        let share = if won { 10 } else { -10 };
+        assert_eq!(
+            (w.balance("alice"), w.bank()),
+            (before.0 + share, before.1 - share)
+        );
+        seen[usize::from(won)] = true;
+    }
+    let flips = w.count().flips;
+    // Of two, one is open and the other put down. Anybody with either of them lands it at once.
+    let before = [w.balance("alice"), w.balance("bob")];
+    w.flip("bob", false, 10, true).assert_success();
+    w.flip("alice", true, 10, false).assert_success();
+    w.answer("alice");
+    w.open("alice", "alice").assert_success();
+    put("bob");
+    let share = if has_won(&w.open("alice", "alice")) {
+        10
+    } else {
+        -10
+    };
+    assert_eq!(
+        [w.balance("alice"), w.balance("bob")],
+        [before[0] + share, before[1] - share]
+    );
+    assert_eq!(w.count().flips, flips + 1);
+    assert_eq!(w.balance("coinflip"), w.bank());
+}
+
+#[test]
 fn a_coin_ends_once() {
     let w = World::new();
     let ends: [fn(&World); 3] = [

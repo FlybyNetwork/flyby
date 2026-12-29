@@ -544,15 +544,20 @@ impl Coinflip {
         }
     }
 
-    /// Ends a coin that can't land. Without an answer in time each side gets its stake back. With one, whoever opened their
-    /// secret gets both, or the bank if it is the rival, and if neither did each gets their own. Anyone may ask for it.
+    /// Ends a coin that hasn't landed. Without an answer in time each side gets its stake back. With one, whoever opened their
+    /// secret gets both, or the bank if it is the rival, and if neither did each gets their own. If both did, it lands.
+    /// Anyone may ask for it.
     pub fn give_back(&mut self, player: &ContractAddress) {
         let flip = self.in_the_air(player).or_throw(CoinflipError::NotLost);
+        let sealed = self.config.get().random.client().take_back(flip.tag);
         let Sealed {
             answer, secrets, ..
-        } = self.config.get().random.client().take_back(flip.tag);
+        } = &sealed;
         let ends = answer.map_or(*flip.at / MS + LOST_MS, |answer| answer.at + OPEN_MS);
         ensure(*get_block_timepoint() / MS >= ends, CoinflipError::NotLost);
+        if let Some(value) = sealed.number() {
+            return self.land(flip, value);
+        }
         let opened = |place: usize| secrets.get(place).copied().flatten().is_some();
         let won = match (opened(0), flip.rival.is_none() || opened(1)) {
             _ if answer.is_none() => None,
