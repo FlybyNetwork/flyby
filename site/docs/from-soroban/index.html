@@ -12,7 +12,7 @@
 <tr><td>Contract on Stellar</td><td>166 before, 302 after</td><td>137 added, 1 taken out</td></tr>
 <tr><td>The record, for both contracts</td><td>12</td><td>All</td></tr>
 <tr><td>Contract on the session</td><td>117</td><td>38, and the rest is from the counter that <code>npm run new</code> makes</td></tr>
-<tr><td>Page and <code>deploy.ts</code></td><td>370</td><td>268, as it also buys and has the ways home. The rest is the counter's too</td></tr>
+<tr><td>Page and <code>deploy.ts</code></td><td>382</td><td>278, as it also buys and has the ways home. The rest is the counter's too</td></tr>
 <tr><td>New tests</td><td>193 on Stellar, 157 on the session</td><td>262</td></tr>
 </tbody>
 </table></div>
@@ -228,15 +228,15 @@ fn take_back(e: &amp;Env, lent: &amp;Lent, state: &amp;Bytes) {
 </section>
 <section id="run">
 <h2>5. Deploy and run it</h2>
-<p>In <a data-file="apps/offer/deploy.ts" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/deploy.ts"><code>deploy.ts</code></a>, <code>deploy</code> says how your contract on Stellar is made. This one has no constructor. <code>joined</code> says whether its only record is lent, and <a href="/docs/if-thruput-changes/#new-version">another session</a> has to wait until it is home:</p>
+<p>In <a data-file="apps/offer/deploy.ts" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/deploy.ts"><code>deploy.ts</code></a>, <code>deploy</code> says how your contract on Stellar is made. This one has no constructor. <code>lends</code> names its only record, and <code>hubOf</code> reads from the contract which hub has it. While it is lent, <a href="/docs/if-thruput-changes/#new-version">no other contract</a> takes the place of this one:</p>
 <pre data-src="apps/offer/deploy.ts"><code>await launch({
   stellar: "flyby_offer",
   engine: "offer.rv32a",
   Home,
   deploy: (_, options) => Home.deploy(options),
   initialize: (at, { port, home }) => Offer.v0_1.initialize.invocation(at, gas(), { config: { port, home } }),
-  // The only record of its contract.
-  joined: async (flyby, home) => !!(await flyby.record(home, new TextEncoder().encode("prices"))),
+  // Its seller brings them home on the page.
+  lends: { key: "prices", hub: hubOf },
 });</code></pre>
 <p>If yours has one, put its arguments first: <code>Home.deploy({ admin }, options)</code>.</p>
 <p>The page is <a data-file="apps/offer/index.html" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/index.html"><code>index.html</code></a>, <a data-file="apps/offer/src/main.ts" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/src/main.ts"><code>src/main.ts</code></a> and <a data-file="apps/offer/src/style.css" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/src/style.css"><code>src/style.css</code></a>. Every call it makes is in <a data-file="apps/offer/src/trip.ts" href="https://github.com/FlybyNetwork/flyby/blob/main/apps/offer/src/trip.ts"><code>src/trip.ts</code></a>. The browser that opens the page first is the seller, and gives the offer 1,000 test XLM to sell. Every browser can buy. If you have a project of your own without our repository, keep the session's address that your <code>main.ts</code> has.</p>

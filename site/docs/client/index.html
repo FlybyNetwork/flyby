@@ -47,12 +47,12 @@ export async function connect(theme: object): Promise&lt;StellarSigner> {
   this.delegation = id;
 }</code></pre>
 <p><code>resume</code> goes on with a record that is still on the session:</p>
-<pre data-src="apps/lent.ts"><code>/** The number of a record that is still on the session, to go on with. Nothing once it is home. */
-export async function stillThere(flyby: Pick&lt;Flyby, "arrived" | "status">, record: () => Promise&lt;Held>) {
+<pre data-src="apps/lent.ts"><code>/** The number of a record that `app` still has on the session, to go on with. Nothing once it is home. */
+export async function stillThere(flyby: Pick&lt;Flyby, "arrived" | "status">, app: string, record: () => Promise&lt;Held>) {
   const held = await record();
   if (!held) return;
-  // Its number means another record here.
-  if (held.operator !== flyby.status.operator) throw new Told("Another session has it. Bring it home first.");
+  // Its number means nothing to this contract.
+  if (held.operator !== flyby.status.operator || toBase58(held.engine_app) !== app) throw new Told("Another session or an older contract has it. Bring it home first.");
   const isHome = async () => (await record())?.delegation !== held.delegation;
   if (held.rollback_from) {
     // It was asked to come home, so the session lets go of it any moment.

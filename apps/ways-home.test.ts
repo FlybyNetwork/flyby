@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
-import { contract, Keypair, scValToNative } from "@stellar/stellar-sdk";
+import { contract, Keypair, scValToNative, StrKey } from "@stellar/stellar-sdk";
 import { document, Element } from "./pretend.page.ts";
-import { localStorage } from "./pretend.ts";
+import { localStorage, offerLentTo } from "./pretend.ts";
 
 // Only Vite fills in `import.meta.env`.
 registerHooks({ load(url, context, next) {
@@ -25,8 +25,9 @@ const BUTTONS = ["price", "over", "add", "raise", "move", "commit", "buy", "home
 Object.assign(document, { getElementById: part, querySelectorAll: (which: string) => BUTTONS.map(part).filter((b) => which === "button" || b.ariaDisabled === "false") });
 
 const seller = Keypair.random();
+const [HUB, OTHER_HUB] = [1, 2].map((n) => StrKey.encodeContract(Buffer.alloc(32, n))) as [string, string];
 const HOME = "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI";
-const contracts = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test", friendbot: "" }, hub: "HUB", operator: 3, home: HOME, app: "11111111111111111111111111111111" };
+const contracts = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test", friendbot: "" }, hub: HUB, operator: 3, home: HOME, app: "11111111111111111111111111111111" };
 globalThis.fetch = async () => Response.json(contracts);
 
 /** `pretend.ts` ends the others after each test. */
@@ -38,10 +39,14 @@ let offer: { seller: string; sell_price: number; buy_price: number } | undefined
 let isDown = false;
 let record: { delegation: bigint; operator: number; rollback_from?: number } | undefined;
 let sequence = 100;
+/** The hub that has it. */
+let through = HUB;
 /** Whether the gateway answers, the loan that the session has, and whether it lets go of one that is asked for. */
 let [answers, held, lets]: [boolean, bigint | undefined, boolean] = [true, undefined, true];
 let calls: string[] = [];
 let failing = "";
+/** Whether the session takes longer to have a loan than the page waits. */
+let isSlow = false;
 const call = <T>(name: string, then: (args: never) => T) => async (args: never) => ({
   sign: async () => { if (failing) throw new Told(failing); },
   send: async () => (calls.push(name), { result: then(args) }),
@@ -53,7 +58,7 @@ class Offer {
   };
   create = call("create", () => { offer = { seller: seller.publicKey(), sell_price: 1000, buy_price: 250 }; });
   updt_price = call("price", (to: { sell_price: number; buy_price: number }) => { offer = { ...offer!, ...to }; });
-  lend = call("lend", () => { record = { delegation: 9n, operator: 3 }; held = 9n; return 9n; });
+  lend = call("lend", () => { record = { delegation: 9n, operator: 3 }; held = isSlow ? undefined : 9n; return 9n; });
   request_undelegation = call("ask", () => { if (lets) record = held = undefined; else record!.rollback_from = sequence + 720; });
   rollback = call("rollback", () => { record = undefined; offer = { ...offer!, sell_price: 0, buy_price: 0 }; });
 }
@@ -80,8 +85,8 @@ const flyby = {
 modules.module("@flyby/sdk", { namedExports: {
   ...sdk, until,
   openFlyby: async () => answers ? flyby : Promise.reject(new Error("fetch failed")),
-  openHub: () => ({ record: async () => ({ result: record }) }),
-  openRpc: () => ({ getAccount: async () => ({}), getLatestLedger: async () => ({ sequence }) }),
+  openHub: (_: unknown, hub: string) => ({ record: async () => ({ result: record && hub === through ? { engine_app: new Uint8Array(32), ...record } : null }) }),
+  openRpc: () => ({ getAccount: async () => ({}), getLatestLedger: async () => ({ sequence }), getContractData: async () => offerLentTo(record && through) }),
 } });
 modules.module("@flyby/sdk/bindings/stellar/offer/index.js", { namedExports: { Client: Offer } });
 modules.module("@flyby/sdk/bindings/stellar/counter/index.js", { namedExports: { Client: Counter } });
@@ -180,7 +185,51 @@ test("prices that another session has can be asked for", async () => {
   assert.match(says(), /^The prices are lent, and this session doesn't have them/);
   press("over");
   await has("over", "home");
-  assert.deepEqual([calls, says()], [[], "Another session has it. Bring it home first."]);
+  assert.deepEqual([calls, says()], [[], "Another session or an older contract has it. Bring it home first."]);
+  press("home");
+  await has("over", "buy");
+});
+
+test("prices that were lent through another hub come home on the page of this one", async () => {
+  [record, held, through, lets, sequence] = [{ delegation: 9n, operator: 3, engine_app: new Uint8Array(32).fill(1) } as typeof record, undefined, OTHER_HUB, false, 100];
+  await open();
+  await has("over", "home");
+  press("home");
+  await new Promise((done) => wait(done, 100));
+  sequence += 720;
+  await has("back");
+  press("back");
+  await has("price");
+  assert.deepEqual(calls, ["rollback"]);
+  [through, lets] = [HUB, true];
+  offer = { seller: seller.publicKey(), sell_price: 1000, buy_price: 500 };
+});
+
+test("a browser that keeps no keys lends nothing, and says why", async (t) => {
+  t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", () => { throw new Error("QuotaExceededError"); });
+  for (const app of ["offer", "starter"]) {
+    parts.clear();
+    localStorage.removeItem(`test-keys ${HOME}`);
+    await assert.rejects(import(`./${app}/src/main.ts?${opened++}`), /doesn't keep the page's keys/);
+    assert.deepEqual(free(), []);
+    assert.match(says(), /^This browser doesn't keep the page's keys/);
+  }
+});
+
+test("prices that take long to arrive can't be changed before, and can come home", async () => {
+  [record, held, isSlow] = [undefined, undefined, true];
+  await open();
+  await has("over", "buy");
+  press("over");
+  await new Promise((done) => wait(done, 5));
+  assert.deepEqual([free(), says()], [[], "Lending the prices. Stellar takes about 10 seconds."]);
+  await has("over", "home");
+  // It arrived after all.
+  held = 9n;
+  press("over");
+  await has(...UP);
+  assert.deepEqual(calls, []);
+  isSlow = false;
   press("home");
   await has("over", "buy");
 });

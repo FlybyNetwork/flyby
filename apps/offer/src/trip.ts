@@ -3,7 +3,7 @@
 import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, run, type StellarNetwork, TOKEN, until } from "@flyby/sdk";
 import { Client as StellarOffer } from "@flyby/sdk/bindings/stellar/offer/index.js";
 import { Address, Asset, contract, type Keypair, nativeToScVal, Operation, scValToNative, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
-import { bringHome, recordOf, standing, stillThere } from "../../lent.ts";
+import { bringHome, instanceOf, recordOf, standing, stillThere } from "../../lent.ts";
 import { Told } from "../../money.ts";
 import { send } from "../../send.ts";
 import { fund, STORAGE } from "../../storage.ts";
@@ -27,6 +27,12 @@ interface Contracts {
   app: string;
 }
 
+/** The hub that has the prices, whichever session they were lent to. Nothing while they are home. */
+export async function hubOf(network: StellarNetwork, home: string): Promise<string | undefined> {
+  const kept = (await instanceOf(network, home))?.storage?.find(({ key }) => String(scValToNative(key)) === "Lent");
+  return kept && scValToNative(kept.val).hub;
+}
+
 /** The offer on Stellar, and the ways to get its prices back, which need nothing of a session. */
 export class Loan {
   readonly contracts;
@@ -48,8 +54,10 @@ export class Loan {
   isMine = (offer: { seller: string }) => offer.seller === this.user;
 
   /** What the hub keeps of the prices while they are lent, by whichever session. */
-  protected record() {
-    return recordOf(this.contracts, this.contracts.home, KEY);
+  protected async record() {
+    const { network, home } = this.contracts;
+    const hub = await hubOf(network, home);
+    return hub ? recordOf({ network, hub }, home, KEY) : undefined;
   }
 
   /** How it stands with their loan, and whether `takeBack` would work. */
@@ -146,7 +154,6 @@ export class Trip extends Loan {
     await this.flyby.hasRoom();
     const { hub, operator, app } = this.contracts;
     const id = await send(await this.home.lend({ to: hub, operator, engine_app: engineAddress(app), player: this.#player.account.address, floor: FLOOR }));
-    this.delegation = id;
     let isOnStellar = false;
     // Not before a server of Stellar's has shown the loan, as one that is behind doesn't know of it yet.
     const isHome = async () => {
@@ -155,6 +162,7 @@ export class Trip extends Loan {
       return isOnStellar && !isLent;
     };
     if (!(await this.flyby.arrived(id, isHome))) throw new Told("The session sent the prices straight home. Try again in a few minutes.");
+    this.delegation = id;
   }
 
   /** For an offer that came home without a valid price. */
@@ -164,7 +172,7 @@ export class Trip extends Loan {
 
   /** Goes on with prices that are still on the session. */
   async resume() {
-    this.delegation = await stillThere(this.flyby, () => this.record());
+    this.delegation = await stillThere(this.flyby, this.contracts.app, () => this.record());
     return this.delegation !== undefined;
   }
 

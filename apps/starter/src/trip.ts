@@ -72,7 +72,7 @@ export class Trip {
 
   /** Goes on with a counter that is still on the session. False once it is home. */
   async resume() {
-    const there = await stillThere(this.flyby, () => this.#record());
+    const there = await stillThere(this.flyby, this.contracts.app, () => this.#record());
     if (there !== undefined) this.delegation = there;
     return there !== undefined;
   }

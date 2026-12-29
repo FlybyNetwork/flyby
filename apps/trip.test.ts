@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
-import "./pretend.ts";
+import { offerLentTo } from "./pretend.ts";
 
-type Held = { delegation: bigint; operator?: number; rollback_from?: number } | undefined;
+type Held = { delegation: bigint; operator?: number; engine_app?: Uint8Array; rollback_from?: number } | undefined;
 
 /** What the hub has of the record, one after the other. */
 let hub: () => Promise<Held>;
-mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ record: async () => ({ result: await hub() }) }) } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ record: async () => ({ result: await hub() }) }),
+  openRpc: () => ({ getContractData: async () => offerLentTo(contracts.home) }) } });
 const { Game } = await import("./dice/src/game.ts");
 const { bringHome } = await import("./lent.ts");
 const { Trip: Offer } = await import("./offer/src/trip.ts");
@@ -27,7 +28,7 @@ const lent = {
 const flyby = (records: Held[], onSession: boolean) => {
   const record = async () => {
     const held = records.length > 1 ? records.shift() : records[0];
-    return held && { operator: 1, ...held };
+    return held && { operator: 1, engine_app: new Uint8Array(32), ...held };
   };
   hub = record;
   return {
@@ -63,10 +64,10 @@ for (const [name, open] of Object.entries(lent)) {
   });
 }
 
-test("a record that another session has can come home, and its number is no record here", async () => {
-  for (const name of ["counter", "offer"] as const) {
-    const it = lent[name]([{ delegation: 7n, operator: 2 }], true);
-    await assert.rejects(it.resume(), /Another session has it/);
+test("a record that another session or contract has can come home, and its number is no record here", async () => {
+  for (const [name, where] of [["counter", { operator: 2 }], ["counter", { engine_app: keys.engine }], ["offer", { operator: 2 }], ["offer", { engine_app: keys.engine }]] as const) {
+    const it = lent[name]([{ delegation: 7n, ...where }], true);
+    await assert.rejects(it.resume(), /Another session or an older contract has it/);
     assert.equal(it.delegation, undefined);
     assert.deepEqual([await it.isAway(), (await it.loan()).away], [true, true]);
   }

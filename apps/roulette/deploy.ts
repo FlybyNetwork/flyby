@@ -14,9 +14,8 @@ await launch({
   Home,
   initialize: (at, { port, home, tasks, random, token }) =>
     initialize.invocation(at, gas(), { config: { port, home, tasks, random, token: token("TESTUSD") } }),
-  // The only record of its contract, so it is open or it is home.
-  joined: async (flyby, home) => !!(await flyby.record(home, new TextEncoder().encode("table"))),
   // Nothing can be collected from a round whose ball is stuck until one of the last two is called.
   waysOut: [collect, takeBack, spin, giveBack],
   join: (home, session) => home.open(session),
+  lends: { key: "table", close: (home) => home.close() },
 });

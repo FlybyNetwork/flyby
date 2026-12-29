@@ -9,7 +9,10 @@ const say = (text: string) => { $("notice").textContent = text; };
 const contracts = await (await fetch("/app.json")).json();
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
 const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts }).catch((e) => void console.warn(e));
-const { owner, player } = keysFor(contracts.home);
+const { owner, player } = await Promise.resolve(contracts.home).then(keysFor).catch((e) => {
+  say(whyNot(e));
+  throw e;
+});
 // What the page does without a session needs only to know where Stellar is.
 const trip = new Trip(flyby ?? ({ status: contracts, wallet() {} } as unknown as Flyby), contracts, owner, player);
 // Its events reach the page this way. It also says which block is the newest, so a call after a pause needs no trip to ask.

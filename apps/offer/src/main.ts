@@ -12,7 +12,10 @@ const contracts = await (await fetch("/app.json")).json();
 const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts }).catch((e) => void console.warn(e));
 
 /** The contract has one offer with one seller: a throwaway account of the browser that makes it. */
-const { owner, player } = keysFor(contracts.home);
+const { owner, player } = await Promise.resolve(contracts.home).then(keysFor).catch((e) => {
+  say(whyNot(e));
+  throw e;
+});
 const trip = flyby ? new Trip(flyby, contracts, owner, player) : new Loan(contracts, owner);
 
 /** One button at a time. `next` are the ones that make sense once this one is done, or else Stellar says that. */

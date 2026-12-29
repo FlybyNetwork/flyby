@@ -1,7 +1,7 @@
 import { afterEach, mock } from "node:test";
 import { addressOf, type CallWait, type ContractSigner, type Flyby, fromEngine, type Kept, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
-import { type Keypair, rpc } from "@stellar/stellar-sdk";
+import { Address, type Keypair, nativeToScVal, rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 
 export const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -120,4 +120,10 @@ export function anything(has: Record<PropertyKey, unknown> = {}): never {
     apply: () => anything(),
     construct: () => anything(),
   }) as never;
+}
+
+/** Stellar's answer about the single offer's contract, whose prices are lent through `hub`, or home. */
+export function offerLentTo(hub?: string) {
+  const storage = hub ? [{ key: nativeToScVal(["Lent"], { type: "symbol" }), val: nativeToScVal({ hub: new Address(hub) }, { type: { hub: ["symbol", "address"] } }) }] : null;
+  return { val: { type: "contractData", contractData: { val: { type: "scvContractInstance", instance: { executable: {}, storage } } } } };
 }
