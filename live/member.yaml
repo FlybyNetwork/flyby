@@ -8,6 +8,7 @@
 #
 # A new session with a council, in this order:
 # 1. On each machine, with the lines above: docker compose -p council-eu -f live/member.yaml run --build --rm member --key
+#    It refuses in the folder of a member that has watched a session, as that key can't sign for a new one. Take another -p then.
 # 2. The session, with all the keys that this printed and those from others: COUNCIL=G…,G…,G…,G… in front of compose.yaml.
 # 3. Each member: up -d --build, as above. The others start theirs. Payouts wait until three sign.
 #

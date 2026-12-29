@@ -14,7 +14,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Callers, listedIn } from "./callers.ts";
 import { waysOut } from "./journal.ts";
 import { joiningIn } from "./change.ts";
-import { leastThreshold, reachedBy } from "./council.ts";
+import { leastThreshold, reachedBy, refusedLately } from "./council.ts";
 import { openLine } from "./line.ts";
 import { changes, startAlarm } from "./alarm.ts";
 import { backed, checked, seconded, stellarIndex } from "./index-price.ts";
@@ -278,8 +278,9 @@ for (const { key } of signers?.members ?? []) {
   let heard = performance.now();
   going(() => {
     const now = line.report(key);
-    if (now && isAtWork(now, newest)) heard = performance.now();
-    return performance.now() > heard + SLOW * 1000 ? `Council member ${name()} ${now ? now.why ? `signs nothing new (${now.why})` : "is too far behind to sign" : "is away"}, for five minutes now` : undefined;
+    if (now && isAtWork(now, newest, { hub: session.hub.options.contractId, operator: session.operator })) heard = performance.now();
+    const last = line.last(key)?.why;
+    return performance.now() > heard + SLOW * 1000 ? `Council member ${name()} ${now ? now.why ? `signs nothing new (${now.why})` : "is too far behind to sign, or watches another session" : last ? `is away, and last said: ${last}` : "is away"}, for five minutes now` : undefined;
   }, `Council member ${key.slice(0, 6)}… is at work again`);
   // By itself, as it would go unseen of one that was away before.
   going(() => {
@@ -287,8 +288,8 @@ for (const { key } of signers?.members ?? []) {
     return said?.state === "stopped" || said?.state === "stuck" ? `Council member ${name()} signs nothing new: ${said.why}` : undefined;
   }, `Council member ${key.slice(0, 6)}… signs again`);
   going(() => {
-    const { refused } = line.last(key) ?? {};
-    return refused && Date.now() - refused.time < SLOW * 1000 ? `Council member ${name()} got something else than it was asked to sign: ${refused.why}` : undefined;
+    const said = line.last(key);
+    return refusedLately(said) ? `Council member ${name()} got something else than it was asked to sign: ${said!.refused!.why}` : undefined;
   }, `Council member ${key.slice(0, 6)}… was asked for nothing else that it didn't get, for five minutes now`);
 }
 /** Whoever a change of the council brings in has to catch up first. */

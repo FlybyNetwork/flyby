@@ -28,9 +28,21 @@ test("the page counts only what a member signed for this session", () => {
     assert.deepEqual(seatOf(bad, place), { key: bad.key, on: false });
   }
   assert.equal(seatOf(good, { ...place, operator: 2 }).report, undefined);
+  // A number, but no date.
+  for (const more of [{ time: 9e15 }, { signed: { what: "commit", time: 9e15 } }, { refused: { why: "x", time: -9e15 } }] as const) assert.equal(seatOf(told(keys[0]!, more), place).report, undefined);
 });
 
 const text = (its: Parameters<typeof trustText>[0]) => trustText(its, 5010, now);
+
+test("the members' words are compared with the session's clock, and a visitor hears if that differs from theirs", () => {
+  const its = council(4, ours, ours, ours, theirs);
+  assert.equal(trustText({ ...its, time: now }, 5010, now + 200_000), text(its));
+  const early = trustText({ ...its, time: now }, 5010, now + 400_000);
+  assert.match(early, /^4 members check every block.* The session's clock and yours are 7 minutes apart\. If yours is right, don't rely on this\. /);
+  // One that answers with its members' old words can't do so unseen.
+  assert.match(trustText({ ...its, time: now }, 5010, now + 86_400_000), /are 1,440 minutes apart/);
+  assert.match(trustText(its, 5010, now + 400_000), /None of them is at work now/);
+});
 
 test("it says whom one has to trust with nobody, one, and four members", () => {
   assert.equal(text(council(1)), "The operator signs alone, and nobody checks it.");
@@ -75,6 +87,10 @@ test("a row says whose a member is and what it does", () => {
   assert.match(row({ state: "stopped", why: "Block 7 comes out differently" })[3], /^Refuses to sign: Block 7/);
   assert.match(row({ why: "The session's clock is 40 seconds ahead of this member's. One of the two is wrong" })[3], /^Waits at block 5,000: The session's clock/);
   assert.equal(seatText({ key: keys[0]!.publicKey(), on: false }, 1)[3], "Not heard since the session last started");
+  assert.match(row({ why: "Its disk is nearly full" }, false)[3], /^Off, last heard 1 second ago, at block 5,000\. It last said: Its disk is nearly full$/);
+  // Whatever one of them says, the others are shown.
+  const odd = { state: "watching", block: 1, signs: true, time: 9e15 } as const;
+  assert.equal(seatText({ key: keys[0]!.publicKey(), on: true, report: odd }, 5010, now)[3], "What it said can't be shown");
 });
 
 test("only a member that can sign now counts as at work", () => {

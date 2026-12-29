@@ -18,6 +18,8 @@ export interface Council {
   joining: Seat[];
   /** Whether the hub on Stellar has the same keys and threshold. Nothing if it couldn't be read. */
   isOnHub?: boolean;
+  /** The session's clock as it said all this, in milliseconds. Older gateways do not say. */
+  time?: number;
 }
 interface Told { key: string; said?: string; by?: string; on: boolean; ago?: number }
 
@@ -59,9 +61,9 @@ type Asked = Pick<Status, "network" | "hub" | "operator">;
 export async function readCouncil(gateway: string, status: Asked): Promise<Council> {
   const answer = await fetch(`${gateway}/council`, { signal: AbortSignal.timeout(ANSWER_MS) });
   if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-  const { threshold, members, joining } = await answer.json() as { threshold: number; members: Told[]; joining: Told[] };
+  const { threshold, time, members, joining } = await answer.json() as { threshold: number; time?: number; members: Told[]; joining: Told[] };
   return {
-    threshold, members: members.map((m) => seatOf(m, status)), joining: joining.map((m) => seatOf(m, status)),
+    threshold, time, members: members.map((m) => seatOf(m, status)), joining: joining.map((m) => seatOf(m, status)),
     isOnHub: await isOnHub(status, threshold, members.map(({ key }) => key)),
   };
 }
@@ -70,7 +72,8 @@ export const NOBODY = "None. The operator signs alone, and nobody checks it";
 const many = (n: number, of: number) => (n === of ? (n === 1 ? "it" : "all of them") : `${n} of them`);
 
 /** Whether one has to trust the operator all the same, by whose the members are. `block` is the session's newest. */
-export function trustText({ threshold, members, isOnHub }: Council, block: number, now = Date.now()) {
+export function trustText({ threshold, members, isOnHub, time }: Council, block: number, here = Date.now()) {
+  const now = time ?? here;
   if (isOnHub === false) return "The hub on Stellar has other keys than the council that the session names, so don't rely on what it says of its members.";
   if (!members.length) return "The operator signs alone, and nobody checks it.";
   const need = threshold - 1;
@@ -82,7 +85,9 @@ export function trustText({ threshold, members, isOnHub }: Council, block: numbe
   const its = (atWork === members.length
     ? `${atWork === 1 ? "1 member checks" : `${atWork} members check`} every block, and ${need} ${sign} to sign with the operator. `
     : `${need} of the council's ${members.length} ${members.length === 1 ? "member" : "members"} ${sign} to sign with the operator. ${atWork || "None"} of them ${atWork > 1 ? "are" : "is"} at work now${
-      atWork < need ? ", so nothing is paid or committed until more are" : ""}. `) + (isOnHub ? "" : "Your browser couldn't compare that with the hub on Stellar now. ");
+      atWork < need ? ", so nothing is paid or committed until more are" : ""}. `) + (isOnHub ? "" : "Your browser couldn't compare that with the hub on Stellar now. ")
+    // Or a session could set its clock back and show what its members said long ago.
+    + (Math.abs(now - here) < 300_000 ? "" : `The session's clock and yours are ${Math.round(Math.abs(now - here) / 60_000).toLocaleString("en")} minutes apart. If yours is right, don't rely on this. `);
   if (!others) return `${its}The operator runs ${many(ours, ours)} itself. That finds mistakes and stops a break-in on one machine, but not the operator.`;
   if (ours >= need) return `${its}By their own word, the operator runs ${many(ours, members.length)}, which is enough without ${others === 1 ? "the other. It can't stop a wrong result, but it'd" : "the others. They can't stop a wrong result, but they'd"} say so here.`;
   const least = need - ours;
@@ -96,11 +101,21 @@ const ago = (seconds: number) => {
 
 /** The session's word that it hears a member now counts only if the member itself dated what it said. */
 const isDated = ({ time }: CouncilReport, now: number) => Math.abs(now - time) < 300_000;
-export const works = ({ on, report }: Seat, block: number, now = Date.now()) => on && !!report && isDated(report, now) && isAtWork(report, block);
+export const works = ({ on, report }: Seat, block: number, now = Date.now()) => on && !!report && isDated(report, now) && isAtWork(report, block, { hub: report.hub!, operator: report.operator! });
 
-/** What a row of the status page says of a member. `block` is the session's newest. */
-export function seatText({ key, on, ago: heard, report }: Seat, block: number, now = Date.now()): [name: string, whose: string, where: string, state: string, signed: string] {
-  const name = report?.name || `${key.slice(0, 6)}…${key.slice(-4)}`;
+type Row = [name: string, whose: string, where: string, state: string, signed: string];
+const short = (key: string) => `${key.slice(0, 6)}…${key.slice(-4)}`;
+/** What a row of the status page says of a member, whatever that one said. `block` is the session's newest. */
+export function seatText(seat: Seat, block: number, now = Date.now()): Row {
+  try {
+    return rowOf(seat, block, now);
+  } catch {
+    return [short(seat.key), "", "", "What it said can't be shown", ""];
+  }
+}
+
+function rowOf({ key, on, ago: heard, report }: Seat, block: number, now: number): Row {
+  const name = report?.name || short(key);
   if (!report) return [name, "It hasn't said", "", "Not heard since the session last started", ""];
   const whose = report.ours ? `The operator${report.by ? `, ${report.by}` : ""}` : report.by ? `${report.by}, by its own word` : "Not the operator, by its own word";
   const behind = block - report.block;
@@ -108,7 +123,7 @@ export function seatText({ key, on, ago: heard, report }: Seat, block: number, n
   const hasRefused = report.refused && now - report.refused.time < 86_400_000 ? `. Its engine got something else than it was asked to sign, ${ago(Math.max(0, Math.round((now - report.refused.time) / 1000)))}: ${report.refused.why}` : "";
   const state = report.state === "stopped" ? `Refuses to sign: ${report.why}`
     : report.state === "stuck" ? `Can sign nothing new: ${report.why}`
-    : !on ? `Off${heard === undefined ? "" : `, last heard ${ago(heard)}`}, ${at}`
+    : !on ? `Off${heard === undefined ? "" : `, last heard ${ago(heard)}`}, ${at}${report.why ? `. It last said: ${report.why}` : ""}`
     : !isDated(report, now) ? `Can't tell: it last spoke at ${new Date(report.time).toISOString().slice(0, 16).replace("T", " ")} UTC by its own clock, ${at}`
     : report.state === "waiting" ? "Starting"
     : report.why ? `Waits ${at}: ${report.why}`

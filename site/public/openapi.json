@@ -758,6 +758,7 @@
                   "type": "object",
                   "required": [
                     "threshold",
+                    "time",
                     "members",
                     "joining"
                   ],
@@ -765,6 +766,10 @@
                     "threshold": {
                       "type": "integer",
                       "description": "How many must sign, the operator included"
+                    },
+                    "time": {
+                      "type": "integer",
+                      "description": "The session's clock, in milliseconds since 1970"
                     },
                     "members": {
                       "type": "array",

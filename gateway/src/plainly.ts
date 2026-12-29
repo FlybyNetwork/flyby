@@ -50,7 +50,7 @@ export function plainly(say: (text: string) => void) {
       case "secret":
       case "unchecked": return say(String(why));
       case "ext4": return say(`Look at this soon: ${why}`);
-      case "full": return once("full", `Its disk is nearly full, with ${event.free} GB free. It signs nothing until there are ${event.need}. Make room, and it goes on by itself`);
+      case "full": return once("full", `Its disk is nearly full, with ${event.free} GB free. It signs nothing until there are ${event.need}. Make room, and it goes on by itself. If live/member.sh made its disk, run that again as before, with GB= and a larger number in front of sh`);
       case "error": return say(`It stopped: ${why}. ${FIX}`);
       case "stopped": return say("Stopped. It signs nothing while it's off, so start it again soon");
       default: say(JSON.stringify(event));

@@ -17,7 +17,7 @@ import { FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { clientOptions, friendbot, fund, gas, isAtWork, NETWORKS, openRpc, openWallet, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { approve, finish, gather, joiningIn, propose } from "../src/change.ts";
-import { said } from "../src/council.ts";
+import { askCouncil, said, refusedLately } from "../src/council.ts";
 import { MOST_BLOCKS } from "../src/journal.ts";
 import { type Call, openLine } from "../src/line.ts";
 import { startMember } from "../src/member.ts";
@@ -134,12 +134,13 @@ test("a member joins a running session and another leaves, and payments go on", 
   const keys = members.map(({ key }) => key);
   const areThere = async (keys: string[]) => {
     const block = Number((await session!.client.getChainTip()).blockHeight);
-    return keys.every((key) => line.report(key) && isAtWork({ ...line.report(key)!, signs: true }, block));
+    return keys.every((key) => line.report(key) && isAtWork({ ...line.report(key)!, signs: true }, block, { hub: id, operator: session!.operator }));
   };
   await until("those who are not members to hear so", () => ["third", "fourth"].every((name) => log.some((e) => e.name === name && e.how === "unknown")));
   await assert.rejects(finish(dir, net), /Another gateway is using/);
   line.keep();
   await assert.rejects(propose(dir, net, { add: [`${keys[0]}@https://moved.example`], drop: [] }), /like that already.*change its url in session\.json/);
+  await assert.rejects(propose(dir, net, { add: [keys[2]!, keys[2]!], drop: [] }), /Two of them have the same key/);
   const { line: asked, more, accept } = await propose(dir, net, { add: [`${keys[2]}@https://typo.example`, ...keys.slice(3)], drop: [keys[1]!] });
   assert.equal(more, 2);
   assert.deepEqual(accept, [keys[0], keys[2], keys[3], keys[4]].toSorted((a, b) => accept.indexOf(a!) - accept.indexOf(b!)));
@@ -203,6 +204,16 @@ test("a member joins a running session and another leaves, and payments go on", 
   await exit(5n * TOKEN);
   await until("a payment that the new members signed too", async () => (await paid()) === 15n * TOKEN);
   assert(members.every((m) => m.report().signed));
+  // Whoever has the operator's key asks them to pay out what nobody cashed out.
+  const signer = Keypair.fromRawEd25519Seed(Buffer.from(JSON.parse(readFileSync(join(dir, "keys.json"), "utf8")).signer, "hex"));
+  const theft = { out: { token: xlm!.stellar, player: wallet.account.address, to: sender.publicKey(), total: 35n * TOKEN, amount: 35n * TOKEN } };
+  assert(members.every(({ key }) => !refusedLately(line.last(key))));
+  await assert.rejects(askCouncil(session!.council!, signer, theft, Buffer.alloc(1), undefined, line), /Only 1 of 4 signatures/);
+  for (const name of ["first", "third", "fourth"]) {
+    assert.deepEqual(readFileSync(join(root, name, "refused.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line).body), [toText(theft)]);
+  }
+  await until("the session to hear of it", () => members.every(({ key }) => refusedLately(line.last(key))));
+  assert(!refusedLately(line.last(members[0]!.key), Date.now() + 301_000));
 
   // The one that is off has lost its folder for good, and another takes its place. By then the session is older than Stellar's events.
   rmSync(join(root, "fifth"), { recursive: true });
@@ -229,7 +240,13 @@ test("a member joins a running session and another leaves, and payments go on", 
   cpSync(join(dir, "change.json"), join(away, "change.json"));
   const key = join(root, "owner.json");
   writeFileSync(key, JSON.stringify({ owner: Buffer.from(owner.rawSecretKey()).toString("hex") }));
+  // What is proposed here meanwhile gets the same number, as the hub knows of neither.
+  const first = readFileSync(join(dir, "change.json"));
+  await propose(dir, net, { add: [sixth], drop: [keys[4]!], threshold: 5 });
   const { from: announced } = await gather(away, net, [], key);
+  await assert.rejects(gather(dir, net, []), /announced another change/);
+  await assert.rejects(propose(dir, net, { add: [sixth], drop: [keys[4]!], threshold: 5 }), /announced another change/);
+  writeFileSync(join(dir, "change.json"), first);
   const change = await gather(dir, net, []);
   assert.deepEqual([change.from, change.accept], [announced, []]);
   await exit(5n * TOKEN);
