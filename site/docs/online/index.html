@@ -8,8 +8,8 @@
 <p><code>session.flyby.network</code> takes anyone's contracts, without an account. This deploys the app you <a href="/docs/first-app/">made</a> there and to Stellar testnet, then builds its page:</p>
 <pre data-name="In apps/garden"><code>node deploy.ts --gateway https://session.flyby.network --dir data/online --out data/online/app.json --replace
 VITE_GATEWAY=https://session.flyby.network VITE_FLYBY=https://flyby.network npm run build
-cp data/online/app.json dist/                # where the page finds its contracts</code></pre>
-<p>Upload <code>dist</code> to a host with HTTPS, as browsers don't make keys without it.</p>
+cp data/online/app.json dist/</code></pre>
+<p>The page finds its contracts in <code>app.json</code>. Upload <code>dist</code> to a host with HTTPS, as browsers don't make keys without it.</p>
 <ul>
 <li>It's in Europe, so calls from far away take longer. For users elsewhere, run <a href="/docs/client/#regions">a session near them</a>.</li>
 <li>It's a testnet prototype, and we clear it now and then. After that, run all three lines and upload the page again.</li>

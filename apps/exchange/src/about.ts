@@ -1,6 +1,7 @@
 // Fills in where the market is, which changes with each session.
 
-const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
+import { GATEWAY } from "../../gateway.ts";
+
 const $ = (id: string) => document.getElementById(id)!;
 const read = async <T>(url: string) => (await fetch(url)).json() as Promise<T>;
 

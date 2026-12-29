@@ -1,8 +1,8 @@
 <title>Tokens</title>
-<meta name="description" content="Move Stellar tokens onto a session and cash them out again." />
+<meta name="description" content="Move Stellar tokens onto a session and withdraw them again." />
 <article>
 <h1>Tokens</h1>
-<p class="lede">People deposit on Stellar, spend on the session, and cash out to any Stellar address.</p>
+<p class="lede">People deposit on Stellar, spend on the session, and withdraw to any Stellar address.</p>
 <section id="from-the-page">
 <h2>In the page</h2>
 <p>The tokens will belong to <code>player</code>, <a href="/docs/keys/#make-one">a key in this page</a>, so save its bytes before the deposit.</p>
@@ -46,7 +46,7 @@ fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);
 /// The events name `to.stand_in()` as the player. End what `hold_for` said of it in the same call.
 fn pay_out(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
 <ul>
-<li>Cash-outs go one a ledger. What the account can't take yet waits and is tried again.</li>
+<li>Withdrawals go one a ledger. What the account can't take yet waits and is tried again.</li>
 <li>Tokens other than XLM need a trustline on the receiving account. <code>withdraw</code> refuses without one, but doesn't notice one that is full or frozen. A contract can't see Stellar, so check the address on your page first: <code>await lacksTrustline(flyby.status.network, xlm.stellar, address)</code> with your token in place of <code>xlm</code>, <code>await needsMemo(flyby.status.network, address)</code> for an exchange's, and <code>await isLocked(flyby.status.network, address)</code> for one that no key can move money out of any more. All are in <code>@flyby/sdk</code>, and pay only if all are false.</li>
 <li>An account that doesn't exist yet needs 1 XLM or more. Less waits until the account exists or the same user is owed 1 XLM at that address, and <code>withdraw</code> doesn't warn you.</li>
 <li>What a user won from others is paid once the hub counts it. The gateway posts that first, which takes one more transaction, about five seconds.</li>

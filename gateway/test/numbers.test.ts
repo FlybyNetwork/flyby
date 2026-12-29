@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -360,6 +360,17 @@ test("a session whose keys are gone is not opened with new ones", async (t) => {
   save(join(dir, "session.json"), {});
   await assert.rejects(startSession({ dir } as Parameters<typeof startSession>[0]), /keys\.json is missing/);
   assert(!existsSync(join(dir, "keys.json")));
+});
+
+test("keys that were cut short are told in words, without a piece of them", async (t) => {
+  const { file } = world(t);
+  const dir = dirname(file);
+  const whole = JSON.stringify(Object.fromEntries(["owner", "payer", "signer", "engine"].map((name) => [name, "5e".repeat(32)])));
+  for (const cut of ["", whole.slice(0, 40), whole.slice(0, -30), `x${whole}`, "{}"]) {
+    writeFileSync(join(dir, "keys.json"), cut);
+    await assert.rejects(startSession({ dir } as Parameters<typeof startSession>[0]), (e: Error) => /keys\.json is not complete.*put it back from a copy$/.test(e.message) && !/5e5e/.test(e.message));
+    assert.equal(readFileSync(join(dir, "keys.json"), "utf8"), cut);
+  }
 });
 
 test("a session without its records of money does not start, and any other does", async (t) => {

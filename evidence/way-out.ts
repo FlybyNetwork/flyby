@@ -11,6 +11,7 @@ import { Address, Keypair, rpc, TransactionBuilder, xdr } from "@stellar/stellar
 import { engineAddress, friendbot, gas, openFlyby, openHub, run, TOKEN } from "@flyby/sdk";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { engine } from "../gateway/src/node.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "../gateway/src/stellar.ts";
 import { BAD_SIGNATURE, callOf, check, family, landed, link, net, newCounter, operationOf, refused, say, server, txOf, until } from "./testnet.ts";
 
@@ -53,6 +54,7 @@ const flyby = await openFlyby(url);
 const { hub: hubId, operator, tokens } = flyby.status;
 const token = tokens[0]!;
 check(await runsOurs(server, hubId, "flyby_hub"), "the hub runs contracts/stellar/flyby_hub.wasm");
+say(await engine());
 say(`${new Date().toISOString()}  Stellar testnet`);
 say(`Hub ${hubId}, new, and byte for byte contracts/stellar/flyby_hub.wasm`);
 

@@ -28,6 +28,23 @@ test("what the docs quote is what the code says", () => {
   assert.deepEqual(stale, []);
 });
 
+test("the tutorial uses only fields that the counter's page has", () => {
+  const code = snippets(source("/docs/first-app/")).filter((s) => s.src?.endsWith("/trip.ts")).map((s) => s.code).join("\n");
+  const trip = readFileSync(join(root, "apps/starter/src/trip.ts"), "utf8");
+  const used = [...new Set([...code.matchAll(/this\.(#?\w+)/g)].map(([, name]) => name!))];
+  assert(used.length > 2);
+  assert.deepEqual(used.filter((name) => !new RegExp(`^  (readonly |async |get )*${name}\\b`, "m").test(trip)), []);
+});
+
+test("no command to paste has a comment, which the Mac's shell takes for words of the command", () => {
+  const blocks = [...pages, { path: "/security/", html: readFileSync(join(site, "security/index.html"), "utf8") }]
+    .flatMap(({ path, html }) => snippets(html).map(({ code }) => ({ path, code })));
+  for (const path of ["README.md", "AGENTS.md"]) for (const [, code] of readFileSync(join(root, path), "utf8").matchAll(/```sh\n(.*?)```/gs)) blocks.push({ path, code: code! });
+  const commands = blocks.flatMap(({ path, code }) => code.split("\n").filter((line) => /^\(?([A-Z_]+=\S+ |cd |np[mx] |cargo |curl |node |cp |git |docker |brew |rustup )/.test(line)).map((line) => `${path} ${line}`));
+  assert(commands.length > 50);
+  assert.deepEqual(commands.filter((line) => /\s#/.test(line)), []);
+});
+
 test("the status page has a line for every app", () => {
   const [, list] = readFileSync(join(site, "src/shell.ts"), "utf8").match(/const APPS[^{]*\{(.*?)\};/s)!;
   const names = [...list!.matchAll(/^  (\w+):/gm)].map(([, name]) => name!);

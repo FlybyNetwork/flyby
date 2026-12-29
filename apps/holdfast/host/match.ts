@@ -1,12 +1,12 @@
 // Eight bots play one round in an arena of their own on your session, and the winner goes to Stellar.
 // Usage, with `npm start` running: npm run match [-- --gateway http://127.0.0.1:8787]
 
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { holdFolder } from "../../../gateway/src/node.ts";
-import { topUp } from "../../saved.ts";
+import { read, topUp } from "../../saved.ts";
 import { openArena } from "./arena.ts";
 import { startHost } from "./host.ts";
 import { playRound, summary, winOnStellar } from "./round.ts";
@@ -37,7 +37,7 @@ console.log("Opening an arena for eight bots. The first time, that deploys two c
 const { app, home } = await openArena(room, (report) => startHost(flyby, room, report, true), ({ note }) => note && console.log(note));
 await topUp(flyby, engineAddress(app));
 
-const { bots }: { bots: string[] } = JSON.parse(readFileSync(room, "utf8"));
+const { bots }: { bots: string[] } = read(room, "It holds keys, so put it back from a copy");
 const result = await playRound(flyby, app, bots, console.log).catch((e) => fail(why(e)));
 console.log(`\n${summary(result)}`);
 const tx = await winOnStellar(flyby, app, home, result.winner);

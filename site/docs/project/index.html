@@ -45,7 +45,7 @@
 <li>An outside audit.</li>
 <li>A way out for an operator that signs alone and whose key is stolen, or that has lost its own key. Others can <a href="/docs/operator/#new-keys">replace keys</a>.</li>
 <li>A list of apps an operator serves, or a price. It pays Stellar's fees for anyone today.</li>
-<li>A fee on cash-outs, so that nobody can clog the queue.</li>
+<li>A fee on withdrawals, so that nobody can clog the queue.</li>
 </ul>
 <p>Private sessions, one session across several regions and a way to settle disputes aren't built either. <a href="/security/#unfinished">Known limits</a>.</p>
 </section>
@@ -68,11 +68,12 @@
 <section id="tests">
 <h2>Tests</h2>
 <p><code>npm test</code> needs Docker for a private Stellar network. Stop your session first, as it uses the same ports. Port 8400 has to be free too.</p>
-<pre data-name="In the repository"><code>npm start -- --network local   # once, until every page is up, then Ctrl-C
-npm test                       # most of the TypeScript: what the apps share, each app, the gateway
-(cd stellar &amp;&amp; cargo test)     # the hub and the apps' Stellar contracts
-(cd engine &amp;&amp; cargo test)      # session contracts, the apps' rules
-npm run check:templates        # an app from every template. Needs what building contracts does</code></pre>
+<p>Before the first <code>npm test</code>, run <code>npm start -- --network local</code> until every page is up, then stop it with <code>Ctrl-C</code>.</p>
+<pre data-name="In the repository"><code>npm test
+(cd stellar &amp;&amp; cargo test)
+(cd engine &amp;&amp; cargo test)
+npm run check:templates</code></pre>
+<p><code>npm test</code> covers most of the TypeScript: what the apps share, each app, the gateway. <code>stellar</code> has the hub and the apps' Stellar contracts, <code>engine</code> the session contracts and the apps' rules. <code>check:templates</code> makes an app from every template, and needs what building contracts does.</p>
 <p><code>gateway/test/crash.test.ts</code> kills the gateway five times, then counts every token. In <code>gateway/test/council.test.ts</code> the operator lies.</p>
 </section>
 <section id="take-part">

@@ -54,7 +54,7 @@ import { Memos } from "./memos.ts";
 import { assetContract, hubCalls, isThere, lacksCall, land, letsLeave, newSigners, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
-import { load, replaceAside, save, toText } from "./text.ts";
+import { kept, load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
 import { hasAll, type InFile, Waiting, type Waits } from "./waiting.ts";
 import { answered } from "./within.ts";
@@ -834,15 +834,6 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
 export const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
 const resultsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `results-${port}.db`);
 
-/** What a file holds, or nothing if it is missing or was cut short. */
-function kept(file: string) {
-  try {
-    return existsSync(file) ? load(file) : undefined;
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-  }
-}
-
 /** What says that a session was at work here, whatever else is gone. */
 function traceOf(dir: string) {
   const payments = readdirSync(dir).find((name) => /^payments-.+\.db$/.test(name));
@@ -899,7 +890,9 @@ function loadKeys(dir: string) {
     const fresh = () => randomBytes(32).toString("hex");
     save(file, { owner: fresh(), payer: fresh(), signer: fresh(), engine: fresh() });
   }
-  const seeds: Record<"owner" | "payer" | "signer" | "engine", string> = load(file);
+  const seeds: Record<"owner" | "payer" | "signer" | "engine", string> | undefined = kept(file);
+  // Without what JSON.parse says of it, as that can show a piece of a key.
+  if (!seeds || !(["owner", "payer", "signer", "engine"] as const).every((name) => /^[0-9a-f]{64}$/i.test(seeds[name]))) throw new Error(`${file} is not complete. Only its keys can pay out what this session holds, so put it back from a copy`);
   const stellar = (seed: string) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex"));
   return {
     /** Bound to the port: a new session with old keys must not give the values of the last one. */

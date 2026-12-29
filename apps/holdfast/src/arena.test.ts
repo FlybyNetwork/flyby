@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { openArena } from "../host/arena.ts";
 import { load, sameCode, save } from "../../saved.ts";
+
+test("a file with keys that was cut short is named, and stays as it is", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "arena-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, "host.json");
+  for (const cut of ["", '{"key": "SECRET']) {
+    writeFileSync(file, cut);
+    assert.throws(() => load(file, () => ({})), (e: Error) => e.message.startsWith(`${file} is not complete. It holds keys`) && !e.message.includes("SECRET"));
+    assert.equal(readFileSync(file, "utf8"), cut);
+  }
+});
 
 test("a new contract gets a new arena, and the old one's keys are kept", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "arena-"));

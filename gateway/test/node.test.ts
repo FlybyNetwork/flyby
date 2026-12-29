@@ -15,8 +15,10 @@ import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
 import { stateAfter } from "../src/results.ts";
 import { takeFirst } from "../src/session.ts";
-import { checkEngine, checkForCouncil, dropOrphan, FIRST_KEY, FORGETS, holdFolder, keepIndex, records, REPEATS, startNode } from "../src/node.ts";
-import { THRUPUT } from "../src/version.ts";
+import { BUILDS } from "../src/build.ts";
+import { buildOf } from "../src/install.ts";
+import { checkForCouncil, checkForRecent, dropOrphan, FIRST_KEY, holdFolder, keepIndex, records, REPEATS, startNode } from "../src/node.ts";
+import { CORE, THRUPUT } from "../src/version.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -80,7 +82,7 @@ test("a session that let blocks go is not started by an engine that needs them a
   dropOrphan(dir);
   assert.equal(records(dir).count, 5);
 
-  if (checkEngine() >= FORGETS) return t.skip("This engine can start it");
+  if (await checkForRecent().then(() => true, () => false)) return t.skip("This engine can start it");
   writeFileSync(join(dir, "chain/events/keep-from"), "5000");
   const operator = toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519);
   await assert.rejects(startNode({ dir, operator, port: 9662 }), /has let old blocks go/);
@@ -510,7 +512,12 @@ test("the engine that a member's image and the operator page name is one that a 
   const patches = readdirSync(new URL("../../engine-patches/thruput/", import.meta.url)).sort().map((name) => read(`engine-patches/thruput/${name}`)).join("");
   assert.equal([...patches.matchAll(/^\+const BUILD_NAME: &str = "flyby\.(\d+)";$/gm)].at(-1)?.[1], build, "engine-patches build another version");
   assert.deepEqual([...new Set(page.match(/engine-flyby\.\d+/g))], [`engine-flyby.${build}`]);
-  assert(page.includes(/^ARG ENGINE_SHA256=([0-9a-f]{64})$/m.exec(image)![1]!), "the page has another hash");
+  // What `npm start` fetches, the image and the page are the same files.
+  const fetched = read("gateway/src/build.ts");
+  assert.deepEqual([...new Set(fetched.match(/engine-flyby\.\d+/g))], [`engine-flyby.${build}`]);
+  assert.equal(/^ARG ENGINE_SHA256=([0-9a-f]{64})$/m.exec(image)![1], BUILDS["linux-x64"]!.sha256);
+  const named = [...page.matchAll(/([0-9a-f]{64})  (flyby-engine-\S+\.tgz)/g)].map(([, sha256, file]) => `${file} ${sha256}`);
+  assert.deepEqual([...new Set(named)].sort(), Object.values(BUILDS).map(({ file, sha256 }) => `${file} ${sha256}`).sort());
 });
 
 test("an engine that hangs is over too, and another version is not started", async (t) => {
@@ -521,16 +528,20 @@ test("an engine that hangs is over too, and another version is not started", asy
   const old = join(dir, "old");
   mkdirSync(old);
   writeFileSync(join(old, "thruput"), "#!/bin/sh\necho 'thruput 0.48.0 (x)'\n", { mode: 0o755 });
-  assert.throws(() => checkEngine(old, true), /no hog-devnode in it/);
-  writeFileSync(join(old, "hog-devnode"), "");
-  assert.throws(() => checkEngine(old), /0\.48\.0/);
-  assert.throws(() => checkEngine(join(dir, "nowhere"), true), /no thruput in it/);
-  for (const [name, build] of [["", 0], ["-flyby.1", 1], ["-flyby.2", 2], ["-flyby.12", 12]] as const) {
-    writeFileSync(join(old, "thruput"), `#!/bin/sh\necho 'thruput ${THRUPUT} (x${name})'\n`, { mode: 0o755 });
-    assert.equal(checkEngine(old, true), build);
-  }
-  if (!process.env.FLYBY_ENGINE) assert.throws(() => checkForCouncil("testnet"), /flyby\.2 or newer/);
-  checkForCouncil("local");
+  const named = process.env.FLYBY_ENGINE;
+  t.after(() => (named === undefined ? delete process.env.FLYBY_ENGINE : (process.env.FLYBY_ENGINE = named)));
+  process.env.FLYBY_ENGINE = old;
+  await assert.rejects(startNode({ dir, operator, port: 9651 }), /which has no thruput 0\.49.* Build it again/);
+  writeFileSync(join(old, "thruput"), `#!/bin/sh\necho 'thruput ${THRUPUT} (x) flyby.1'\n`);
+  await assert.rejects(startNode({ dir, operator, port: 9651 }), /or not the hog-devnode that belongs to it/);
+  writeFileSync(join(old, "hog-devnode"), "#!/bin/sh\necho 'hog-devnode 0.1.30'\n", { mode: 0o755 });
+  await assert.rejects(startNode({ dir, operator, port: 9651 }), /or not the hog-devnode that belongs to it/);
+  for (const [name, build] of [["", 0], [" flyby.1", 1], [" flyby.2", 2], [" flyby.12", 12]] as const) assert.equal(buildOf({ folder: old, version: `thruput ${THRUPUT} (x)${name}`, core: [] }), build);
+  writeFileSync(join(old, "hog-devnode"), `#!/bin/sh\necho 'hog-devnode ${CORE}'\n`);
+  await assert.rejects(checkForCouncil("testnet"), /flyby\.2 or newer/);
+  await checkForCouncil("local");
+  if (named === undefined) delete process.env.FLYBY_ENGINE;
+  else process.env.FLYBY_ENGINE = named;
 
   let over = () => {};
   const ended = new Promise<string>((done) => (over = () => done("over")));

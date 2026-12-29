@@ -1,6 +1,7 @@
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { able, whyNot } from "../../buttons.ts";
+import { GATEWAY } from "../../gateway.ts";
 import { Trip } from "./trip.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -8,7 +9,7 @@ const say = (text: string) => { $("notice").textContent = text; };
 
 const contracts = await (await fetch("/app.json")).json();
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
-const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts })
+const flyby = await openFlyby(GATEWAY, { expect: contracts })
   .catch((e) => {
     say("Can't reach the session. Start it, then reload the page.");
     throw e;

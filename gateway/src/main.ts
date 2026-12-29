@@ -21,8 +21,9 @@ import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges, MARKETS } from "./exchanges.ts";
 import { startNames } from "./names.ts";
-import { checkForCouncil } from "./node.ts";
+import { checkForCouncil, FORGETS, neededBy } from "./node.ts";
 import { EACH_SECOND_MS, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
+import { installUntil } from "./install.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, newAccount, startServer } from "./server.ts";
@@ -143,7 +144,12 @@ const checkRoom = async () => {
   if (short.low && (isNews || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
 };
 const saved = join(dir, "session.json");
-if (council || (existsSync(saved) && load(saved).council)) checkForCouncil(network);
+const hasCouncil = !!council || (existsSync(saved) && !!load(saved).council);
+const installing = new AbortController();
+parts.push(() => installing.abort());
+// A stop during it ends this program by itself.
+await installUntil(installing.signal, (what) => log({ kind: "installing", what }), values["keep-hours"] ? FORGETS : hasCouncil ? neededBy(network) : 0).catch((e) => (stopping ? new Promise<never>(() => {}) : Promise.reject(e)));
+if (hasCouncil) await checkForCouncil(network);
 const line = openLine(join(dir, "members.json"));
 /** It only feeds a page, so a full disk must not end the session over it. */
 const keepSaid = () => {

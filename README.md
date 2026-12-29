@@ -17,12 +17,15 @@ It's an unaudited prototype on testnet, and [one operator has to be trusted](#tr
 ```sh
 git clone https://github.com/FlybyNetwork/flyby
 cd flyby
-npm start        # then open http://localhost:5172/fly/ and send the counter up
+npm start
 ```
+
+Then open http://localhost:5172/fly/ and send the counter up.
 
 This starts a session on Stellar testnet, the site and eleven apps. The terminal prints the address of every page, and `Ctrl-C` stops them.
 
-- You need Node 22.18 or newer and [Rust](https://rustup.rs), or only Docker and `docker compose up`.
+- You need Node 22.18 or newer. `npm start` fetches the engine for Linux on x86-64 and for Macs with an Apple chip. On an
+  [older or other system](https://flyby.network/docs/operator/#our-engine) it needs [Rust](https://rustup.rs). Or use only Docker and `docker compose up`.
 - It takes 8 GB of memory and well over 10 GB of free disk. `npm start -- --apps site,tapline` starts less.
 - No environment variables or keys are needed. Testnet's faucet pays.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
@@ -35,10 +38,13 @@ and test XLM there and back, and links each transaction ([what it printed](evide
 ### Your own app
 
 ```sh
-npm run new -- garden              # makes apps/garden: both contracts, their deployment and a page
-npm run contracts -- garden        # builds the contracts, and again after you change them
-npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page on port 5180
+npm run new -- garden
+npm run contracts -- garden
+npm run dev -w @flyby/garden
 ```
+
+The first makes `apps/garden`: both contracts, their deployment and a page. The second builds the contracts, also after you change them.
+The third, with `npm start` running in another terminal, deploys them and opens the page on port 5180.
 
 The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need for that, and how to do it without this repository.
 [Your first app](https://flyby.network/docs/first-app/) goes on from there.
@@ -113,7 +119,8 @@ node of the engine, which its own help calls "a local development node".
 
 The engine, the Rust SDK for session contracts, the TypeScript client under our SDK and the command-line tool are the work of Thruput's developers.
 We thank them for it. Ours are the hub, the port, the gateway, the council, our SDKs and [34 patches](engine-patches) for how a session uses the engine.
-The public session runs [with them](https://flyby.network/docs/operator/#our-engine), `npm start` with Thruput's release.
+The public session runs [with them](https://flyby.network/docs/operator/#our-engine), and
+`npm start` fetches the same build where there is one for the system. Elsewhere it uses Thruput's release.
 
 ## What it uses of Stellar
 
