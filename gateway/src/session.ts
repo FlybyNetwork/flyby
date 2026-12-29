@@ -9,6 +9,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { Unknown, whatCame } from "./absence.ts";
+import { Apart } from "./apart.ts";
 import { type BridgeEvent, heardUpTo, MOST_OUT, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
   bytes32,
@@ -46,7 +47,7 @@ import { openBooks } from "./results.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
-import { assetContract, hubCalls, isThere, lacksCall, land, letsLeave, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, isThere, lacksCall, land, letsLeave, newSigners, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
@@ -299,11 +300,19 @@ export async function startSession(options: SessionOptions) {
     const tasks = engineAddress(saved.tasks);
     const random = engineAddress(saved.random);
     const passes = engineAddress(saved.keys);
+    // Named after the port: a new session in this folder does not owe what an old one did.
+    const payments = new Payments(paymentsFile(dir, saved), options.cashOuts);
+    const apart = new Apart(paymentsFile(dir, saved));
+    let rest = apart.all(saved.progress.bundles);
     const saver = startSaver({
       height: async () => (await client.getChainTip()).blockHeight,
       write: (text) => replaceAside(file, text),
       onError: options.onError,
     });
+    const store = () => {
+      const now = rest;
+      saver.save(toText(saved), () => apart.keep(now));
+    };
     const prover = keys.draws(port);
     // Before anyone can ask for one: from here on every value is settled.
     await patiently(async () => tellRandomKey(net, keys.owner, saved.port, await prover.key, (tx) => numbers.sending(tx)), options.onError, (e) => e instanceof Refused, 8);
@@ -321,12 +330,10 @@ export async function startSession(options: SessionOptions) {
       owed: saved.owed,
       save: (owed) => {
         saved.owed = owed;
-        saver.save(toText(saved));
+        store();
       },
       onError: options.onError,
     });
-    // Named after the port: a new session in this folder does not owe what an old one did.
-    const payments = new Payments(paymentsFile(dir, saved), options.cashOuts);
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
     const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
@@ -370,19 +377,25 @@ export async function startSession(options: SessionOptions) {
       wallet,
       port,
       tokens,
-      progress: saved.progress,
-      save: (p: Progress) => {
+      progress: { ...saved.progress, bundles: [...saved.progress.bundles, ...rest] },
+      save: (p: Progress, apart) => {
         saved.progress = p;
-        saver.save(toText(saved));
+        rest = apart;
+        store();
       },
       report: options.report,
     });
+    let newKeys: number | undefined;
+    const lookForKeys = async () => {
+      newKeys = await newSigners(hub, operator);
+    };
     const contracts = [port, tasks, random, passes, ...[...feeds, ...tokens].map((c) => c.engine)];
     const fill = () => {
       const accounts = [keys.owner, keys.payer, ...channels].map((key) => key.publicKey());
       void topUp(client, wallet, contracts).catch(options.onError);
       for (const account of accounts) void refill(options.stellar, account).catch(options.onError);
       if (channels.length < keys.channels.length) void channelNumbers().then(openChannels).catch(options.onError);
+      void lookForKeys().catch(options.onError);
       void payRent(net, keys.payer, saved.hub, (tx) => numbers.sending(tx)).catch(options.onError);
     };
     fill();
@@ -447,7 +460,7 @@ export async function startSession(options: SessionOptions) {
     if (saved.isNew) {
       await Promise.all([stock?.ready(), coins?.ready()]);
       saved.isNew = undefined;
-      saver.save(toText(saved));
+      store();
     }
     const stop = async () => {
       stopped = true;
@@ -457,6 +470,7 @@ export async function startSession(options: SessionOptions) {
       await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
       await prover.stop();
       await books?.stop();
+      apart.close();
       payments.close();
       await journal.close();
       await node.stop();
@@ -483,7 +497,7 @@ export async function startSession(options: SessionOptions) {
         const closed = bridge.closed();
         return { ...payments.health(bridge.shut), ...(held && { held }), ...(Object.keys(closed).length && { closed }) };
       },
-      link: bridge.health,
+      link: () => ({ ...bridge.health(), ...(newKeys !== undefined && { newKeys }) }),
       /** Pays nobody until told otherwise. What is owed is kept. */
       unpaid: () => payments.unpaid(),
       hold: (yes: boolean) => void (held = yes),

@@ -191,6 +191,11 @@ going(() => {
   if (closed) return "The operator was closed on the hub, as it posted no results for a day after somebody asked. Players can only leave now";
   return failing >= SLOW ? "No results have reached Stellar for five minutes. If somebody asks for a sign of life, the operator is closed after a day of that" : undefined;
 }, "Results reach Stellar again");
+going(() => {
+  const { newKeys } = session.link();
+  return newKeys === undefined ? undefined : `Other keys were announced on the hub to sign for this operator, and can take over from ledger ${newKeys}. If that wasn't you, announce the present ones again: https://flyby.network/docs/operator/#new-keys`;
+}, "No other keys wait on the hub to sign for this operator: they took over, or the change was called off");
+going(() => (session.link().read >= SLOW ? "What the session sends to Stellar was not read for five minutes, so no commit, record or cash-out goes out" : undefined), "What the session sends to Stellar is read again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {

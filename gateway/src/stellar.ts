@@ -114,6 +114,24 @@ export async function wasTakenBack(hub: Pick<Hub, "taken_back">, operator: numbe
   }
 }
 
+/** How many ledgers announced signers have to take over, as in stellar/hub/src/lib.rs. */
+const SIGNERS_OPEN = 103_680;
+
+/** The ledger from which other signers that were announced on the hub can take the operator's place, if there are any. */
+export async function newSigners(hub: Pick<Hub, "signer_change" | "operator">, operator: number) {
+  try {
+    const { result, simulation } = await hub.signer_change({ operator });
+    if (result?.from == null || simulation!.latestLedger >= result.from + SIGNERS_OPEN) return;
+    const present = (await hub.operator({ operator })).result.unwrap();
+    // Announcing the present ones calls off another change.
+    const list = (of: { signers: Uint8Array[]; threshold: number }) => [of.threshold, ...of.signers.map((key) => Buffer.from(key).toString("hex"))].join();
+    return list(result) === list(present) ? undefined : result.from;
+  } catch (e) {
+    // A hub from before keys could be replaced.
+    if (!lacksCall(e)) throw e;
+  }
+}
+
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
 /** The hub does not know yet that the player won this. */

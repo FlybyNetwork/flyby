@@ -14,7 +14,9 @@ import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, restAfter, startBridge } from "../src/bridge.ts";
+import { Apart } from "../src/apart.ts";
 import { Payments } from "../src/payments.ts";
+import { fromText, toText } from "../src/text.ts";
 import { PretendClock } from "./clock.ts";
 import { Books } from "../src/results.ts";
 import {
@@ -310,6 +312,7 @@ function open(
   tokens: (typeof XLM)[] = [],
   books?: Books,
   appFees?: bigint,
+  apart?: (rest: Queued[]) => void,
 ) {
   const payments = new Payments(file, undefined, clock.time);
   const events: BridgeEvent[] = [];
@@ -339,8 +342,10 @@ function open(
     progress,
     payments,
     books: books && asOpen(books, () => books.height),
-    save: (p: Progress) => {
+    save: (p: Progress, rest: Queued[]) => {
       if (saved.fails) throw new Error("disk full");
+      assert(apart || !rest.length, "commits have no room");
+      apart?.(rest);
       saved.current = structuredClone(p);
       saved.times++;
     },
@@ -1243,7 +1248,8 @@ test("one token's limit holds up no other, and a pause holds up all", async () =
 
 test("a payout over a day's limit takes one day, and the next is for those who wait behind it", async (t) => {
   const file = owing([]);
-  const payments = new Payments(file);
+  let at = 0;
+  const payments = new Payments(file, undefined, () => ++at);
   t.after(() => payments.close());
   payments.owe([cashOut("large", 100n), ...["a", "b", "c"].map((to) => cashOut(to, 2n))]);
   const limited = new Set(["xlm"]);
@@ -2293,6 +2299,141 @@ test("an action does not run for a record that was taken back while nobody liste
   assert.equal(b.events.filter((e) => e.kind === "stuck" && e.why === "its record was taken back").length, 1);
 });
 
+test("records that Stellar always refuses don't make every save larger, and none is lost", async () => {
+  const hub = new PretendHub();
+  const [stranger, count] = ["stranger", 5000];
+  const state = Buffer.alloc(4096, 1);
+  const bundles = Array.from({ length: count }, (_, i) => {
+    hub.records.set(`${stranger}/${i}`, { delegation: BigInt(i + 1), commits: 0n });
+    const b = bundle(stranger, BigInt(i + 1), 1n);
+    Object.assign(b.commits[0]!, { key: Buffer.from([i & 255, i >> 8]), state, release: true });
+    return b;
+  });
+  // Only its two bytes tell these apart.
+  const at = (key: Uint8Array) => `${stranger}/${key[0]! + 256 * (key[1] ?? 0)}`;
+  hub.calls.hub.record = (async ({ key }: { key: Uint8Array }) => ({ result: { ...hub.records.get(at(key)), operator: 1 }, simulation: { latestLedger: hub.ledger } })) as never;
+  let isOpen = false;
+  hub.calls.commit = async (b) => {
+    if (!isOpen) throw new Refused("it can't take it back");
+    for (const c of b.commits) hub.records.delete(at(c.key));
+    return { hash: "hash", fee: 0n, ledger: ++hub.ledger };
+  };
+  const file = join(dir, `${files++}.db`);
+  let apart = new Apart(file);
+  let rest: Queued[] = [];
+  let written = () => {};
+  const keep = (some: Queued[]) => void ([rest, written] = [some, apart.keep(some)]);
+  const b = open(hub, { bundles }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, keep);
+  await until("some to be refused", () => b.events.filter((e) => e.kind === "stuck").length > 20, 600);
+  await b.stop();
+  written();
+  const text = toText(b.saved.current);
+  assert(text.length < 3_000_000, `${text.length} bytes each time`);
+  apart.close();
+  apart = new Apart(file);
+  const progress = fromText(text) as Progress;
+  const back = [...progress.bundles, ...apart.all(progress.bundles)];
+  assert.deepEqual(new Set(back.flatMap((b) => b.commits.map((c) => c.delegation))).size, count);
+  assert.equal(back.length, rest.length + progress.bundles.length);
+  isOpen = true;
+  const again = open(hub, { ...progress, bundles: back }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, keep);
+  await until("all of them", () => hub.records.size === 0, 6000);
+  await again.stop();
+  written();
+  apart.close();
+  apart = new Apart(file);
+  assert.deepEqual(apart.all([]), []);
+  apart.close();
+});
+
+test("a commit with an action that waits for it is always saved beside that", async () => {
+  const hub = new PretendHub();
+  hub.refuses = () => "app trapped";
+  const state = Buffer.alloc(60_000);
+  const bundles = Array.from({ length: 100 }, (_, i) => {
+    hub.give("a", BigInt(i));
+    const b = bundle("a", BigInt(i), 1n, i % 2 ? `${i}` : undefined);
+    b.commits[0]!.state = state;
+    return b;
+  });
+  let rest: Queued[] = [];
+  const b = open(hub, { bundles }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (some) => void (rest = some));
+  await until("all to be refused", () => b.health().refused === 100, 600);
+  await b.stop();
+  assert(rest.length > 0 && rest.every(({ commits }) => commits.every((c) => c.delegation % 2n === 0n)));
+});
+
+test("an app whose release Stellar refuses gets no more turns than others", async () => {
+  const position: number[] = [];
+  for (const isRelease of [true, false]) {
+    const hub = new PretendHub();
+    const landed: string[] = [];
+    hub.refuses = (b) => {
+      if (b.app !== "home" && b.commits.some((c) => c.delegation === 1n)) return "it can't take it back";
+      landed.push(b.app);
+      return false;
+    };
+    const engine = new PretendEngine();
+    const apps = Array.from({ length: 30 }, (_, i) => address(i + 20));
+    const bundles = apps.map((one) => {
+      for (const d of [1n, 2n]) hub.give(fromEngine(one), d);
+      const b = bundle(fromEngine(one), 1n, 1n);
+      b.commits[0]!.release = isRelease;
+      return b;
+    });
+    const home = address(9);
+    hub.give(fromEngine(home), 3n);
+    const b = open(hub, { bundles }, engine);
+    await until("all to be refused", () => b.health().refused === 30, 60);
+    engine.release(3n, 1n, home);
+    for (let n = 1n; n <= 3n; n++) for (const one of apps) engine.commit([2n], n, [], undefined, undefined, one);
+    await until("the way home", () => landed.includes(fromEngine(home)), 60);
+    await b.stop();
+    position.push(landed.indexOf(fromEngine(home)));
+  }
+  assert.equal(position[0], position[1]);
+  assert(position[0]! <= 30, `it was number ${position[0]}`);
+});
+
+test("an app that has sent nothing for an hour is forgotten", async () => {
+  const hub = new PretendHub();
+  const engine = new PretendEngine();
+  for (const d of [1n, 2n]) for (const one of [app, fromEngine(address(5))]) hub.give(one, d);
+  let asked = 0;
+  const { record } = hub.calls.hub;
+  hub.calls.hub.record = ((of: { app: string }) => (asked += Number(of.app === app), record(of as never))) as never;
+  const b = open(hub, {}, engine);
+  const lands = async (from: typeof APP, n: bigint) => {
+    engine.commit([1n], n, [], undefined, undefined, from);
+    await until(`commit ${n}`, () => hub.records.get(`${fromEngine(from)}/1`)!.commits === n);
+    await clock.sleep(300);
+  };
+  await lands(APP, 1n);
+  await lands(address(5), 1n);
+  await lands(APP, 2n);
+  assert.equal(asked, 1);
+  hub.ledger += 700;
+  await lands(address(5), 2n);
+  hub.ledger += 100;
+  await lands(address(5), 3n);
+  await lands(APP, 3n);
+  await b.stop();
+  // Forgotten, so it is looked at again.
+  assert.equal(asked, 2);
+});
+
+test("the link's health tells how long ago the session's events were read", async () => {
+  const engine = new PretendEngine();
+  const b = open(new PretendHub(), {}, engine);
+  await clock.sleep(5000);
+  assert(b.health().read <= 1);
+  engine.getEvents = async () => { throw new Error("no answer"); };
+  await clock.sleep(400_000);
+  assert(b.health().read >= 399);
+  assert(b.health().heard <= 1);
+  await b.stop();
+});
+
 test("an action that waited with its record is dropped aloud once a later one has run", async () => {
   const hub = new PretendHub();
   hub.give(app, 1n);
@@ -2540,6 +2681,76 @@ test("a deposit of a token the session lacks does not hold up what comes after i
   await b.stop();
   assert.equal(next, 2n);
   assert(b.events.some((e) => e.kind === "stuck" && e.what === "deposit 1"));
+});
+
+test("a request to hand a record back does not wait behind thousands of arrivals", async (t) => {
+  t.after(() => mock.restoreAll());
+  let next = 10n;
+  mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next }));
+  mock.method(FlybyPort.v0_1.delegation, "view", async () => ({ value: { engine_app: new Uint8Array(32), app: APP } }));
+  const [defer, release] = [FlybyPort.v0_1.defer, FlybyApp.v0_1.flybyRelease].map((call) => Buffer.from(call.entrypoint)) as [Buffer, Buffer];
+  const asked: number[] = [];
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      const entrypoint = Buffer.from(invocation.entrypoint);
+      if (release.equals(entrypoint)) asked.push(invocation.calldata.at(-1));
+      if (!defer.equals(entrypoint)) return;
+      await clock.sleep(100);
+      next++;
+    },
+  };
+  const hub = new PretendHub();
+  // Deposits of a token that the session lacks, and behind them somebody who wants record 7 back, and record 90 that is yet to come.
+  const log = [
+    ...Array.from({ length: 2000 }, (_, i) => ({ name: "Deposited", data: { arrival: BigInt(i + 10), token: app, player: new Uint8Array(32), amount: 5n } })),
+    ...[7n, 90n].map((delegation) => ({ name: "UndelegationRequested", data: { delegation } })),
+  ];
+  hub.calls.hub.spec.eventTopicFilter = ((name: string) => name) as never;
+  hub.getEvents = (async ({ filters: [{ topics }], cursor, limit }: any) => {
+    const from = Number(cursor ?? 0);
+    const found = log.map((value, i) => ({ value, i })).filter(({ value, i }) => i >= from && topics.includes(value.name)).slice(0, limit);
+    const end = found.length === limit ? found.at(-1)!.i + 1 : log.length;
+    return { events: found.map(({ value }) => ({ topic: [], value, ledger: 1 })), cursor: String(end) };
+  }) as never;
+  hub.calls.hub.parseEvent = ((_: never, value: never) => value) as never;
+  const b = open(hub, { delegated: 9n }, undefined, wallet);
+  await until("the asking", () => asked.length > 0, 20);
+  assert.deepEqual([asked, next < 300n], [[7], true]);
+  await until("the other once it has come", () => asked.includes(90), 600);
+  assert(next > 2000n);
+  await b.stop();
+});
+
+test("apps that were asked in vain do not take the places of those asked for the first time", async (t) => {
+  t.after(() => mock.restoreAll());
+  mock.method(FlybyPort.v0_1.delegation, "view", async ({ args }: any) => ({
+    value: { engine_app: new Uint8Array(32), app: args.delegation === 99n ? APP : address(Number(args.delegation % 200n) + 10) },
+  }));
+  let last: number | undefined;
+  let isIn = false;
+  const wallet = {
+    executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
+      if (invocation.calldata.at(-1) === 99) last ??= clock.now();
+      else await clock.sleep(timeoutMs);
+    },
+  };
+  const hub = new PretendHub();
+  // Four records each of two hundred apps that never answer.
+  const releases = Array.from({ length: 800 }, (_, i) => BigInt(1000 + i));
+  const { getEvents } = hub;
+  hub.getEvents = async () => {
+    const page = await getEvents();
+    if (!isIn) return page;
+    isIn = false;
+    return { ...page, events: [{ topic: ["UndelegationRequested"], value: 99n, ledger: 1 }] };
+  };
+  const b = open(hub, { releases }, undefined, wallet);
+  await clock.sleep(120_000);
+  const from = clock.now();
+  isIn = true;
+  await until("the asking", () => last !== undefined, 60);
+  await b.stop();
+  assert(last! - from < 2000, `it took ${last! - from} ms`);
 });
 
 test("records that wait for their app do not keep others from being asked home", async (t) => {

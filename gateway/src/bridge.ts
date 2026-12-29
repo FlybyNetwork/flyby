@@ -49,12 +49,16 @@ const MOST_ACTING = 1000;
 const MOST_BYTES = 1_000_000;
 /** And for all apps together, who share it equally once there are too many for that. */
 const MOST_BYTES_ALL = 16_000_000;
+/** What of it goes into the file that is rewritten each time. Of the rest, which no limit stops, each is written once. */
+const MOST_BYTES_SAVED = 1_000_000;
 /** Apps with less than this waiting lose nothing and do not count in that. */
 const FEW_BYTES = 16_000;
 /** Calls to apps that are out at once, of one owner and of all. Anyone can bring an app that
  * does not answer, or hundreds of them. */
 const EACH = 4;
 const ASKING = 32;
+/** How many of them for records that were asked for in vain. Those get longer, and must not take the places of others. */
+const ASKING_AGAIN = 16;
 const OFFERING = 64;
 /** Commits that are on their way to Stellar at once, if there are accounts for as many. */
 export const MOST_OUT = 8;
@@ -73,6 +77,10 @@ export const restAfter = (rest: number, hasFailed: boolean) => (hasFailed ? Math
 const CLOSED_MS = 60_000;
 const LEDGERS_A_DAY = 17_280;
 const LEDGER_MS = 5000;
+/** How long an app that sends nothing is remembered, in ledgers. */
+const AN_HOUR = 720;
+/** Stellar's events on one page. */
+const PAGE = 100;
 /** Newer than any commit: for a record that is no longer ours. */
 const GONE = 2n ** 64n;
 
@@ -136,7 +144,8 @@ export interface BridgeOptions {
   payments: Payments;
   /** What players won and lost, which goes to a hub that takes results. */
   books?: OpenBooks;
-  save: (progress: Progress) => void;
+  /** `apart` are commits that are not among the progress, as they have no room there. */
+  save: (progress: Progress, apart: Queued[]) => void;
   report: (event: BridgeEvent) => void;
   clock?: Clock;
   /** Waits until all that was sent before the start has landed or no longer can. Returns the ledger of the last that did. */
@@ -229,6 +238,7 @@ export function startBridge(options: BridgeOptions) {
   const bridge = new Bridge(options);
   const loops = [
     bridge.loop("Stellar to engine", 500, () => bridge.bringIn()),
+    bridge.loop("requests from Stellar", 1000, () => bridge.readAhead()),
     bridge.loop("engine to Stellar", 100, () => bridge.collect()),
     ...Array.from({ length: MOST_OUT }, () => bridge.loop("commits", 100, () => bridge.sendCommits())),
     bridge.loop("cash-outs", 100, () => bridge.sendCashOuts()),
@@ -258,6 +268,7 @@ class Bridge {
   private readonly offers = new Map<string, Offer[]>();
   private readonly offering = new Turns(EACH, OFFERING);
   private readonly asking = new Turns(EACH, ASKING);
+  private readonly askingAgain = new Turns(EACH, ASKING_AGAIN);
   /** Records that the engine is asked about. */
   private looking = 0;
   private changed = false;
@@ -276,8 +287,12 @@ class Bridge {
   /** The tokens of which the hub pays only so much a day, and when it is asked again which. */
   private readonly limited = new Set<string>();
   private limitsAt = 0;
-  /** When Stellar's events were last read, and when a commit last landed or none was waiting. */
+  /** Whether more of Stellar's events wait than were read last, and how far they were looked through for requests. */
+  private isBehind = false;
+  private ahead?: string;
+  /** When Stellar's events were last read, and the engine's, and when a commit last landed or none was waiting. */
   private heardAt: number;
+  private readAt: number;
   private landedAt: number;
   private readonly clock: Clock;
   private readonly settled: Promise<number>;
@@ -289,7 +304,7 @@ class Bridge {
   constructor(options: BridgeOptions) {
     this.o = options;
     this.clock = options.clock ?? realClock;
-    this.heardAt = this.landedAt = this.clock.now();
+    this.heardAt = this.readAt = this.landedAt = this.clock.now();
     this.settled = options.settled?.(this.stop.signal) ?? Promise.resolve(0);
     if (options.books && options.calls.results) {
       this.posting = new Posting(options.books, options.calls.results, () => this.read.block - 1n, (block) => stateAfter(options.client, block), undefined, this.clock.now);
@@ -324,14 +339,15 @@ class Bridge {
   // Losing the last second does no harm: what was sent is found to be done, and
   // what was read is read again, since the position is saved with what it led to.
   private save() {
+    const { bundles, apart } = parted([...this.queues.values()].map((q) => q.bundles));
     this.o.save({
       ...this.read,
-      bundles: [...this.queues.values()].flatMap((q) => q.bundles),
+      bundles,
       offers: [...this.offers.values()].flat(),
       releases: [...this.releases].map(([d, { record }]) => (record ? [d, record] : d)),
       takenBack: [...this.takenBack],
       ...(this.costs.size && { costs: [...this.costs] }),
-    });
+    }, apart);
     this.changed = false;
   }
 
@@ -364,7 +380,7 @@ class Bridge {
     ];
     const { cursor, ledger } = this.read;
     const page = await stellar.getEvents(
-      cursor ? { filters, cursor, limit: 100 } : { filters, startLedger: ledger, limit: 100 },
+      cursor ? { filters, cursor, limit: PAGE } : { filters, startLedger: ledger, limit: PAGE },
     ).catch(async (e) => {
       // It refuses a place past its last ledger, and so does a server that is far behind.
       const { latestLedger } = await stellar.getHealth();
@@ -377,6 +393,7 @@ class Bridge {
       this.isReset = true;
     });
     if (!page) return;
+    this.isBehind = page.events.length === PAGE;
     for (const { topic, value, ledger } of page.events) {
       const event = hub.parseEvent(topic, value);
       this.read.ledger = Math.max(this.read.ledger, ledger);
@@ -386,6 +403,22 @@ class Bridge {
     if (page.cursor === cursor) return;
     this.read.cursor = page.cursor;
     this.changed = true;
+  }
+
+  /** Arrivals are taken in one after the other, and anyone can make many. Meanwhile this finds who wants a record back behind them. */
+  async readAhead() {
+    if (!this.isBehind) return void (this.ahead = undefined);
+    const { stellar, calls: { hub, operator } } = this.o;
+    const cursor = this.ahead ?? this.read.cursor;
+    const topics = [hub.spec.eventTopicFilter("UndelegationRequested", { operator })];
+    const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [hub.options.contractId], topics }];
+    const page = await stellar.getEvents(cursor ? { filters, cursor, limit: PAGE } : { filters, startLedger: this.read.ledger, limit: PAGE });
+    for (const { topic, value } of page.events) {
+      const event = hub.parseEvent(topic, value);
+      // One that has yet to arrive is asked for once it has.
+      if (event?.name === "UndelegationRequested" && event.data.delegation! <= this.read.delegated) this.wantBack(event.data.delegation!);
+    }
+    this.ahead = page.cursor;
   }
 
   private async take({ name, data }: ContractEvent | Missed) {
@@ -579,7 +612,9 @@ class Bridge {
       const { engine_app, app } = value;
       const release = FlybyApp.v0_1.flybyRelease.invocation(engine_app, gas(), args);
       // Its contract on Stellar can name any number of apps here.
-      await this.asking.run(fromEngine(app), () => run(wallet, release, undefined, Math.min(RECEIVE_MS * 2 ** r.tries++, RELEASE_MOST_MS)));
+      const owner = fromEngine(app);
+      const ask = () => this.asking.run(owner, () => run(wallet, release, undefined, Math.min(RECEIVE_MS * 2 ** r.tries++, RELEASE_MOST_MS)));
+      await (r.tries ? this.askingAgain.run(owner, ask) : ask());
       // Asked again later if the app said yes but kept it.
       r.patience.failed();
       return;
@@ -607,9 +642,13 @@ class Bridge {
     const { client, port, tokens, report } = this.o;
     const from = this.read.block;
     const read = await readEvents(client, toStellar(port, tokens), from);
+    this.readAt = this.clock.now();
     // Before more comes in, and not where commits are sent, as that never pauses while enough apps are busy.
     const idle = [...this.queues].filter(([app, q]) => !this.open(app, q).some((b) => !isHeld(q, b)));
-    for (const [, q] of idle) q.landedAt = this.clock.now();
+    for (const [app, q] of idle) {
+      q.landedAt = this.clock.now();
+      if (!q.bundles.length && !q.acting && q.ledger + AN_HOUR < this.landedIn) this.queues.delete(app);
+    }
     if (idle.length === this.queues.size) this.landedAt = this.clock.now();
     // Going on would skip what its next blocks send, cash-outs included.
     if (read.tip < from - 1n) throw new Error(`The engine is at block ${read.tip}, but was read up to ${from - 1n}: its chain is an older copy`);
@@ -722,7 +761,7 @@ class Bridge {
     const againstRules = holds.filter((h) => h.against).length;
     const over = [...this.queues].filter(([app, q]) => this.open(app, q).length < q.bundles.length).length;
     return {
-      waiting, seconds: waiting ? ago(this.landedAt) : 0, longest, refused: holds.length, againstRules, heard: ago(this.heardAt), ...(over && { over }), ...(this.isReset && { reset: true }),
+      waiting, seconds: waiting ? ago(this.landedAt) : 0, longest, refused: holds.length, againstRules, heard: ago(this.heardAt), read: ago(this.readAt), ...(over && { over }), ...(this.isReset && { reset: true }),
       ...(this.posting && { results: this.posting.health() }),
     };
   }
@@ -1151,6 +1190,27 @@ function merge(bundles: Queued[]): Queued {
   }
   const actions = bundles.flatMap((b) => b.actions).sort((a, b) => Number(a.number - b.number));
   return { app: bundles[0]?.app ?? "", commits: [...commits.values()], actions };
+}
+
+/** What is saved with the progress, and which commits have no room there. What an action waits for stays with it, so nothing in
+ * the first ever has to come after something in the second. */
+function parted(queues: Queued[][]) {
+  const [bundles, apart]: [Queued[], Queued[]] = [[], []];
+  let room = MOST_BYTES_SAVED;
+  for (const queue of queues) {
+    const needed = new Set<bigint>();
+    const fixed = new Set<Queued>();
+    for (const b of queue.toReversed()) {
+      if (!b.actions.length && !about(b).some((d) => needed.has(d))) continue;
+      fixed.add(b);
+      for (const d of about(b)) needed.add(d);
+    }
+    for (const b of queue) {
+      if (!fixed.has(b)) room -= weight([b]);
+      (fixed.has(b) || room > 0 ? bundles : apart).push(b);
+    }
+  }
+  return { bundles, apart };
 }
 
 /** Roughly the bytes these take. */

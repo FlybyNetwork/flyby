@@ -29,6 +29,22 @@ test("nothing is written while a kill could still undo what it says", async (t) 
   assert.deepEqual(s.written, ["credited in block 6"]);
 });
 
+test("what belongs beside a save is written just before it, and no sooner", async (t) => {
+  const s = open(t);
+  const told: string[] = [];
+  const beside = (name: string) => () => {
+    told.push(`${name}, then [${s.written}]`);
+    return () => void told.push(`${name} after [${s.written}]`);
+  };
+  s.save("a", beside("a"));
+  s.save("b", beside("b"));
+  await sleep(600);
+  assert.deepEqual(told, []);
+  s.height = 9n;
+  await sleep(600);
+  assert.deepEqual(told, ["b, then []", "b after [b]"]);
+});
+
 test("what cannot be known to last is not written on the way out", async (t) => {
   const s = open(t);
   s.save("credited in block 6");
