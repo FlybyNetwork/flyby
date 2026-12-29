@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
-import { Breaks, LATE, NO_PRICE, RACING, Refusal, REFUSED, secondsLeft, whyPaused, whyShut } from "./breaks.ts";
+import { Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, TOO_WILD, whyPaused, whyShut } from "./breaks.ts";
 import { tapline } from "./tapline.ts";
 import type { Verdict } from "./verdict.ts";
 
@@ -53,16 +53,17 @@ test("no new squares for want of money is told apart from any other reason", asy
   assert.deepEqual([await says(ColumnAlreadyOpen), await says()], [undefined, undefined]);
 });
 
-test("a refusal is told before a late or racing price and before a countdown, but not before a silence", () => {
+test("a refusal is told before a late price and before a countdown, but not before a silence", () => {
   const now = 1_798_000_000_000;
-  const quote = { price: 1n, at: BigInt(now) * 1_000_000n, since: BigInt(now / 1000 - 600), fast: 1n, slow: 1n };
-  const says = (facts: Partial<Parameters<typeof whyPaused>[0]>) => whyPaused({ silent: 0, isRefused: false, quote: quote as never, now, fastest: 10n, ...facts });
+  const quote = { price: 1_000_000n, at: BigInt(now) * 1_000_000n, since: BigInt(now / 1000 - 600), fast: 1n, slow: 1n };
+  const says = (facts: Partial<Parameters<typeof whyPaused>[0]>) => whyPaused({ silent: 0, isRefused: false, quote: quote as never, now, wildest: 1540n, ...facts });
   assert.equal(says({}), undefined);
+  assert.equal(says({ quote: { ...quote, slow: 1540n } as never }), undefined);
   const others: [Partial<Parameters<typeof whyPaused>[0]>, string][] = [
     [{ now: now + 501 }, LATE],
-    [{ quote: { ...quote, slow: 11n } as never }, RACING],
     [{ quote: { ...quote, since: BigInt(now / 1000 - 15) } as never }, "Squares open in 45 s"],
     [{ quote: null as never }, "Squares open in 60 s"],
+    [{ quote: { ...quote, slow: 1541n } as never }, TOO_WILD],
   ];
   for (const [facts, why] of others) assert.deepEqual([says(facts), says({ ...facts, isRefused: true })], [why, REFUSED]);
   assert.equal(says({ isRefused: true, silent: 3001 }), NO_PRICE);

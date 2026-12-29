@@ -1,7 +1,7 @@
 // The public gateway in front of a real node. Needs no Stellar network.
 
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { type ClientRequest, createServer, type IncomingMessage, request } from "node:http";
 import { connect as connectSocket } from "node:net";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -1235,11 +1235,21 @@ test("without a proxy, whoever is on this machine gets what an app needs to star
     const body = JSON.stringify({ engine });
     return (await fetch("http://127.0.0.1:9633/faucet", { method: "POST", headers, body })).status;
   };
-  for (let i = 0; i < 3; i++) assert.equal(await ask(), 200);
-  assert.equal(await ask(), 429);
   // This came through a proxy that the gateway was not told of.
   assert.deepEqual([await ask({ "x-forwarded-for": "1.1.1.1" }), await ask({ "x-forwarded-for": "2.2.2.2" })], [200, 429]);
-  assert.deepEqual(askers, ["own", "own", "own", "stranger"]);
+  // A browser here says which site a page is from, or the page's own name leads here.
+  assert.equal(await ask({ origin: "https://elsewhere.example" }), 429, "it's the same stranger");
+  const named = await new Promise<number>((done, fail) => {
+    const asked = request("http://127.0.0.1:9633/faucet", { method: "POST", headers: { host: "elsewhere.example:9633" } }, (answer) => (answer.resume(), done(answer.statusCode!)));
+    asked.on("error", fail).end(JSON.stringify({ engine }));
+  });
+  assert.equal(named, 429, "it's the same stranger");
+  // For what needs no answer, such as a picture, a browser names no site.
+  assert.equal(await ask({ "sec-fetch-site": "cross-site" }), 429, "it's the same stranger");
+  assert.equal(await ask({ origin: "http://localhost:5173" }), 200);
+  for (let i = 0; i < 2; i++) assert.equal(await ask(), 200);
+  assert.equal(await ask(), 429);
+  assert.deepEqual(askers, ["stranger", "own", "own", "own"]);
 });
 
 test("with little disk left the apps of a first start still fit, and whoever sends too much hears that it's the disk", async (t) => {
@@ -1347,6 +1357,9 @@ const LOGS = {
   timers: Array(1000).fill({ address: "", topics: [`0x${"00".repeat(32)}`, `0x${"00".repeat(32)}`], data: `0x${"00".repeat(17)}` }),
 };
 
+/** The hash of a call, by its name here. */
+const hashOf = (name: string) => toBase58(new Uint8Array(createHash("sha256").update(name).digest()));
+
 /** An engine that tells of its blocks and makes one for each call it is sent, unless it `waits`. */
 /** As the released engine, it tells of no blocks. */
 async function loud(t: TestContext, port: number, given: Partial<ServerOptions> = {}, isReleased = false) {
@@ -1366,7 +1379,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
     if (method === "sendTransaction") {
       it.asked++;
       if (params.isLost) return void (await sleep(params.ms), answer({}));
-      const hash = params.hash ?? `call${++it.sent}`;
+      const hash = hashOf(params.hash ?? `call${++it.sent}`);
       if (said.has(hash) || params.isDropped) return answer({ transactionHash: hash });
       said.set(hash, params.logs ?? "nothing");
       if (it.waits) it.waiting.push(hash);
@@ -1399,7 +1412,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const journal = {
     askChecked: (at: string, body: string, signal?: AbortSignal) => post(at, body, signal),
-    exits: (params: { isExit?: boolean; hash?: string }) => ({ count: Number(!!params.isExit), before: params.hash, isSigned: async () => true }),
+    exits: (params: { isExit?: boolean; hash?: string }) => ({ count: Number(!!params.isExit), before: params.hash && hashOf(params.hash), isSigned: async () => true }),
   } as unknown as Journal;
   t.after(await startServer({ ...options, port, node: `http://127.0.0.1:${port + 1}`, client, pace, journal, limits: { callsPerSecond: 1e6, faucet: 1 }, ...given }));
   await shows(async () => isAsked, true);

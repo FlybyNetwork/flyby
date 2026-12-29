@@ -77,15 +77,14 @@ export class Payer extends Account {
   }
 
   /** Whether Stellar refuses what the session says was earned, as it's more than the payer signed for. */
-  broke({ id, session, payer = this.stellar.publicKey() }: Place) {
-    const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract });
+  broke({ id, session, payer = this.stellar.publicKey() }: Place, home: Pick<Home, "stream" | "flyby_check"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
     const key = xdr.ScVal.scvVec([new Address(payer).toScVal(), nativeToScVal(id, { type: "u64" })]).toXdr();
     return broke(async () => (await home.stream({ payer, id })).result.unwrap(), async () => {
       const { paid } = (await this.look(session))!;
-      const earned = Buffer.alloc(16);
-      earned.writeBigUInt64BE(BigInt.asUintN(64, paid >> 64n));
-      earned.writeBigUInt64BE(BigInt.asUintN(64, paid), 8);
-      return (await home.flyby_check({ key: Buffer.from(key), old: Buffer.alloc(0), new: earned })).result.isOk();
+      const earned = new Uint8Array(16), numbers = new DataView(earned.buffer);
+      numbers.setBigInt64(0, paid >> 64n);
+      numbers.setBigUint64(8, BigInt.asUintN(64, paid));
+      return (await home.flyby_check({ key, old: new Uint8Array(), new: earned })).result.isOk();
     });
   }
 
@@ -137,7 +136,7 @@ export class Payer extends Account {
         if (!payout) continue;
         if (!last) {
           last = payout;
-          paid = (await hub.paid({ operator, token: tokens[0]!.stellar, player: Buffer.from(standIn(to)), to })).result;
+          paid = (await hub.paid({ operator, token: tokens[0]!.stellar, player: standIn(to), to })).result;
         }
         // Totals run over all streams to this worker, and Stellar pays them in that order.
         const missing = payout.total - paid;

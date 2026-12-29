@@ -1,5 +1,5 @@
 <title>If Thruput changes</title>
-<meta name="description" content="What of an app stays on Stellar, how users get their records and money out of a session, and what an app would rewrite for another engine." />
+<meta name="description" content="What of an app stays on Stellar, how users get their records and money out without the operator, what an app would rewrite, and what isn't decided." />
 <article>
 <h1>If Thruput changes</h1>
 <p class="lede">A session runs on <a href="https://www.thruput.network/">Thruput</a>, which is a preview. This is what of your app depends on it, and what doesn't.</p>
@@ -19,12 +19,16 @@
 <thead><tr><th></th><th>While the session runs</th><th>If it has stopped</th></tr></thead>
 <tbody>
 <tr><td>Records</td><td>Your contract asks for its release, and the record is back a few ledgers later with its latest state</td><td>Your contract asks too, and after 720 ledgers, about an hour, takes it back at its last committed state</td></tr>
-<tr><td>Tokens</td><td><code>flyby.withdraw</code>, to any Stellar address</td><td>No way out yet without the operator's signature</td></tr>
-<tr><td>Tokens in a session contract, such as a stake</td><td>First out of that contract, by its own functions, then the same</td><td>No way out yet</td></tr>
+<tr><td>Tokens</td><td><code>flyby.withdraw</code>, to any Stellar address</td><td>Anyone <a href="/leave/">asks for a sign of life</a>. After 17,280 ledgers without one, about a day, the hub pays each player what it counts for them, on their own signature</td></tr>
+<tr><td>Tokens in a session contract, such as a stake</td><td>First out of that contract, by its own functions, then the same</td><td>The same, if the contract <a href="/docs/tokens/#in-your-contract">says whose they are</a></td></tr>
 </tbody>
 </table></div>
 <ul>
 <li>Those calls are the hub's <code>request_undelegation</code> and <code>rollback</code>, and need only Stellar. Give your contract functions for both, as <a href="/docs/stellar/#if-the-operator-goes-quiet">the counter</a> does.</li>
+<li>For their tokens, players need the key that the app keeps in their browser. “Your money” in our apps saves it to a file. What they won or lost since the operator last posted results, every five minutes, isn't counted. <a href="/security/#money">More on this</a>.</li>
+<li>A contract can choose not to take a record back. <a href="/docs/templates/auction/">Sealed bids</a> does, as it could pay a seller twice.</li>
+<li><b>Shown on testnet for records:</b> we stopped an operator for good, <a href="https://testnet.steexp.com/tx/e7cdc5b8ae3b0e418f8edb92b4a9c6b1421f9e25c7daf9c48babd55f2e286f8c">asked for a counter</a>, and <a href="https://testnet.steexp.com/tx/409a361510ab2a438ae41888503812e403f78e719a3c30a687eb3c00d1d869b0">took it back an hour later</a>.</li>
+<li><b>Shown on testnet for tokens, with a short wait:</b> on a hub that waits half a minute in place of a day, two players <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/leave.txt">took out all 61 XLM they had deposited</a>, through our page and from an operator that never answered. With the full day's wait we haven't finished it yet.</li>
 <li>An operator who ends a session on purpose <a href="/docs/operator/#close">stops deposits first</a> and leaves time to withdraw.</li>
 </ul>
 </section>
@@ -50,6 +54,23 @@
 </tbody>
 </table></div>
 <p>The rules in <a href="/docs/stellar/#record"><code>record.rs</code></a> are plain Rust that both contracts compile, so what you put there isn't written again.</p>
-<p>The port, the session's tokens, timers, random values and prices, <code>flyby-engine</code>, and the parts of the gateway and the TypeScript SDK that talk to the engine are written for Thruput too. They're ours to change.</p>
+<p>We haven't moved an app to another engine, so we can't say how long that takes.</p>
+<p>The port, the session's tokens, timers, random values and prices, <code>flyby-engine</code>, and the parts of the gateway, of a council's member, of a witness and of the TypeScript SDK that talk to the engine are written for Thruput too. They're ours to change.</p>
+</section>
+<section id="keep-it-small">
+<h2>Keep the session contract small</h2>
+<ul>
+<li>Lend only the record that changes often. Everything else stays in your contract on Stellar, as in <a href="/docs/from-soroban/#choose">the single offer</a>.</li>
+<li>Put limits on Stellar too: a lowest price, or a rule that <a href="/docs/stellar/#check">the hub asks about before each commit</a>. They hold whatever runs the session.</li>
+<li>Write rules and sums in plain Rust, in files that don't use Thruput's SDK. Those that need no storage can go into <code>record.rs</code>. Tapline's odds are 1,255 lines like that, in <code>odds.rs</code> and <code>fitted.rs</code>.</li>
+</ul>
+</section>
+<section id="open">
+<h2>Not decided</h2>
+<ul>
+<li>Whether and when Thruput becomes part of Stellar's network. Its docs say that <a href="https://www.thruput.network/docs/architecture/">no decisions have been made</a> about timelines or how it will relate to that network. It isn't ours to decide.</li>
+<li>So we have no date for sessions with real money, and don't know what they would run on. An <a href="/docs/project/#real-money">audit and more</a> would come first.</li>
+<li>Flyby on another engine. Nothing of it is built.</li>
+</ul>
 </section>
 </article>

@@ -6,12 +6,12 @@ export const crowdedOut = (e: unknown) => isCrowded(e) || (e instanceof NotTaken
 /** What to say while a session cannot be opened, and is tried again: `down`, unless it answers and only turned this network away. */
 export const silent = (e: unknown, down: string) => `${crowdedOut(e) ? "Too many calls from your network" : down}. Trying again.`;
 
-/** Whether nobody was there, so that the session's programs sleep. It throws what `silent` can tell. */
-export async function restsNow(url: string) {
+/** What the session says of itself: `resting` as nobody was there, so that its programs sleep. It throws what `silent` can tell. */
+export async function stateNow(url: string) {
   const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(3000) });
   if (answer.status === 429) throw new NotTaken("Too many calls from your network. Trying again");
   if (!answer.ok) throw new Error(`The session's status: ${answer.status}`);
-  return ((await answer.json()) as { resting?: boolean }).resting === true;
+  return (await answer.json()) as { resting?: boolean; feeds?: { name: string; unsettled?: boolean }[] };
 }
 
 const CLOSING = "This session is about to end and takes no more deposits. Finish up and withdraw what you have here: what's left can't be paid out later.";
@@ -31,7 +31,7 @@ export function whenClosing({ url, onCrowded }: Pick<Flyby, "url" | "onCrowded">
   let [state, refused] = ["", ""];
   const check = async () => {
     let away = AWAY;
-    const now = await fetch(`${url}/status`, { signal: AbortSignal.timeout(5000) })
+    const now = await fetch(`${url}/status`, { signal: AbortSignal.timeout(10_000) })
       .then((r) => {
         if (r.status === 429) away = CROWDED;
         return r.json() as Promise<{ closing?: boolean; full?: boolean }>;

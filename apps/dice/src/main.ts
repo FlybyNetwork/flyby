@@ -7,6 +7,7 @@ import { nameTag, playAs } from "../../names.ts";
 import { whyNoGift } from "../../patient.ts";
 import { sayDraw } from "../../secrets.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
+import { CONFIRM } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
 import { face, land, spin } from "./die.ts";
@@ -477,7 +478,7 @@ on("bank", "", async () => {
   play("banked");
   say(`${was.pot} banked.`);
   const isBest = best() > kept;
-  more(isBest ? "Your best round reaches Stellar in 10 to 40 seconds. A ledger closes about every 5 seconds, and our apps take turns." : "", isBest);
+  more(isBest ? "Your best round reaches Stellar in about 10 seconds. A ledger closes about every 5 seconds." : "", isBest);
   draw();
   const failed = await guess.until(game.bank, () => { more(""); if (now === banked) [now, rolls, banking] = [was, had, undefined]; }, again).then(() => "", topUp);
   if (failed) return failed;
@@ -533,7 +534,7 @@ async function keepIt() {
     isKeeping = false;
   }
   say(who.how === "wallet" ? "Confirm it in your wallet." : "Confirm it on your device.");
-  await game.keep(who);
+  await game.keep(who, () => say(`${CONFIRM}.`));
   await stellar().catch(console.warn);
   return `Your best round is under ${brief(who.address)} now.`;
 }

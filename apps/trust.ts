@@ -1,11 +1,19 @@
 import { Asset, contract, Keypair, Operation, scValToNative, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { addressOf, friendbot, lateBy, needsMemo, NotTaken, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, friendbot, isLocked, lateBy, needsMemo, NotTaken, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
 import type { SignedIn } from "./signin.ts";
+import { Told } from "./money.ts";
 import { brief } from "./who.ts";
 
-/** An account has to keep half an XLM for each thing it holds, two for itself, and one for the new trustline. */
 const RESERVE = TOKEN / 2n;
-const enough = (holds: number) => TOKEN + RESERVE * BigInt(holds + 3);
+/** The XLM that an account can't use: half of one for each thing it holds and two for itself, and what it offers for sale. */
+export function tied({ numSubEntries, ext }: Pick<xdr.AccountEntry, "numSubEntries" | "ext">) {
+  const more = ext.type === "v1" ? ext.v1 : undefined;
+  // What it reserves for others, and others for it.
+  const { numSponsoring = 0, numSponsored = 0 } = more?.ext.type === "v2" ? more.ext.v2 : {};
+  return RESERVE * BigInt(numSubEntries + numSponsoring - numSponsored + 2) + (more?.liabilities.selling ?? 0n);
+}
+/** With less room than this under its limit, a trustline is made to take any amount. It is far more than people play for. */
+const ROOM = 100_000n * TOKEN;
 
 /** The asset that a token's contract on Stellar stands for. */
 async function assetOf(net: StellarNetwork, token: string) {
@@ -22,9 +30,13 @@ async function assetOf(net: StellarNetwork, token: string) {
 
 export const isXlm = (net: StellarNetwork, token: string) => token === Asset.native().contractId(net.passphrase);
 
-/** Whether an account on Stellar can be paid a token. A contract's account always can. */
-export async function isTrusting(net: StellarNetwork, address: string, token: string) {
-  return address.startsWith("C") || !!(await lineOf(net, address, await assetOf(net, token)));
+/** Whether an account on Stellar can be paid this much of a token. A contract's account always can, and any that is there can take XLM. One
+ * that isn't is opened by 1 XLM or more. */
+export async function isTrusting(net: StellarNetwork, address: string, token: string, amount = 0n) {
+  if (address.startsWith("C")) return true;
+  if (isXlm(net, token)) return amount >= TOKEN || !!(await entryOf(net, address));
+  const room = await roomFor(net, address, token);
+  return room !== undefined && room >= amount;
 }
 
 /** What an account on Stellar can send of a token. Without a trustline for it that is nothing. */
@@ -59,15 +71,23 @@ async function lineOf(net: StellarNetwork, address: string, asset: Asset) {
   return line && (line.val.value as xdr.TrustLineEntry);
 }
 
-/** Sees to it that an account on the test network can be paid a token: makes it if it is new, and gives it a trustline,
+/** Sees to it that an account on the test network can be paid a token: makes it if it is new, and gives it a trustline with room,
  * which its owner has to approve once. `asks` is called just before. A contract's account needs none of this. */
 export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner, token: string, asks = () => {}) {
   const address = addressOf(owner);
   const server = openRpc(net);
   if (!(await entryOf(net, address))) await friendbot(net, address);
   const asset = await assetOf(net, token);
-  if (await lineOf(net, address, asset)) return;
-  await refill(net, address, enough((await server.getAccountEntry(address)).numSubEntries));
+  const line = await lineOf(net, address, asset);
+  const [made, raised] = ["trustline", "trustline-room"].map((what) => `${what}-${address}-${token}`) as [string, string];
+  const buying = line?.ext.type === "v1" ? line.ext.v1.liabilities.buying : 0n;
+  if (line && line.limit - line.balance - buying >= ROOM) {
+    // Or one that landed after the page was closed would count as done when the owner changes the trustline later.
+    for (const place of [made, raised]) localStorage.removeItem(place);
+    return;
+  }
+  // For the new trustline, and fees.
+  await refill(net, address, tied(await server.getAccountEntry(address)) + RESERVE + TOKEN);
   const sign = async () => {
     const plain = new TransactionBuilder(await server.getAccount(address), { fee: "1000000", networkPassphrase: net.passphrase })
       .addOperation(Operation.changeTrust({ asset }))
@@ -89,40 +109,73 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
     return signed;
   };
   // After a reload the one that was approved goes on.
-  const place = `trustline-${address}-${token}`;
+  const place = line ? raised : made;
+  const isLeft = localStorage.getItem(place) !== null;
   await sendOnce(net, sign, {
     get: () => localStorage.getItem(place),
     set: (xdr) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
   });
-  localStorage.removeItem(place);
+  for (const one of [made, raised]) localStorage.removeItem(one);
+  if (!isLeft) return;
+  // This server may not have heard of it yet, and would have it approved again. Or its owner has changed the trustline since.
+  for (let tries = 5; tries && ((await roomFor(net, address, token)) ?? 0n) < ROOM; tries--) await new Promise((done) => setTimeout(done, 1000));
+  await trust(net, owner, token, asks);
 }
 
+/** How long a person waits for what Stellar only might tell. */
+const ANSWER_MS = 5000;
+/** For an answer without which nothing is sent, so a slow connection gets longer. */
+export const NEEDED_MS = 10_000;
+/** Whether the player's own account is locked. Without an answer nothing may go there. */
+export const isStuckAt = (net: StellarNetwork, address: string) => inTime(isLocked(net, address), NEEDED_MS).catch((e) => {
+  throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.", { cause: e });
+});
+export const THEIRS_LOCKED = "Your account on Stellar is locked: no key can move money out of it any more. Nothing was sent.";
+/** Friendbot needs a ledger to make an account, and may be busy. */
+const FRIENDBOT_MS = 15_000;
+/** The answer to a question, or an error if it takes too long. What comes after that is dropped. */
+export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const over = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(`No answer in ${ms} ms`)), ms)));
+  return Promise.race([question, over]).finally(() => clearTimeout(timer));
+}
+
+/** Said before a passkey is asked for though nothing is paid with it. */
+export const CONFIRM = "Confirm it with your passkey. Each app now asks for that once, also if you've used it before, so it only pays the account that is really yours";
+
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
- * where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account can't take yet waits at the hub. It stops if
- * an account that is known to be missing can't be made. A passkey's account has to be made ready first, which takes Stellar's answer, and
- * Friendbot's if it is low on XLM. */
-export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false) {
+ * without Stellar's answer about a memo, which was looked up when they first signed in too, and about what the account can't take yet, which waits
+ * at the hub. Nothing goes to a wallet's account that may be locked, or to a passkey's that may not be theirs alone, so that waits for the
+ * answer. A passkey's account doesn't need the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
+ * take, if Stellar says so. */
+export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false): Promise<bigint | undefined> {
   if (who.how === "passkey") {
-    step("Getting your account on Stellar ready. The first time takes a few seconds");
-    await who.signer();
+    step(isWithdrawal ? "Looking up your account on Stellar" : "Getting your account on Stellar ready. The first time takes a few seconds");
+    await (isWithdrawal && who.takesPayment ? who.takesPayment(() => step(CONFIRM)) : who.signer(() => step(CONFIRM)));
     return;
   }
   step(`Looking up ${brief(who.address)}`);
-  const hasMemo = await needsMemo(net, who.address).catch((e) => {
-    if (!isWithdrawal) throw e;
-    console.warn("Stellar does not say whether the account needs a memo:", e);
-  });
-  if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
-  if (isXlm(net, token)) {
+  const isCoin = !isXlm(net, token), ask = <T>(question: Promise<T>) => (isWithdrawal ? inTime(question) : question);
+  const unsaid = (what: string) => (e: unknown) => void console.warn(`Stellar does not say ${what}:`, e);
+  const [hasMemo, isMissing, line, isStuck] = await Promise.all([
+    ask(needsMemo(net, who.address)).catch((e) => {
+      if (!isWithdrawal) throw e;
+      unsaid("whether the account needs a memo")(e);
+    }),
     // Without an answer it goes on: what is sent to an account that isn't there yet waits for it.
-    const isMissing = await entryOf(net, who.address).then((entry) => !entry, (e) => void console.warn("Stellar does not say whether the account is there:", e));
-    if (isMissing) await friendbot(net, who.address);
+    isCoin ? undefined : ask(entryOf(net, who.address)).then((entry) => !entry, unsaid("whether the account is there")),
+    isCoin && isWithdrawal ? ask(roomFor(net, who.address, token)).then((room) => ({ room }), unsaid("how much the account can take")) : undefined,
+    isWithdrawal ? isStuckAt(net, who.address) : undefined,
+  ]);
+  if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
+  if (isStuck) throw new Told(`${THEIRS_LOCKED} Withdraw to another address.`);
+  if (!isCoin) {
+    const made = isMissing ? friendbot(net, who.address) : undefined;
+    // What is sent to it waits until it is there.
+    await (isWithdrawal && made ? inTime(made, FRIENDBOT_MS).catch(unsaid("that the account was made")) : made);
     return;
   }
-  if (isWithdrawal && await isTrusting(net, who.address, token).catch((e) => {
-    console.warn("Stellar does not say whether the trustline is there:", e);
-    return true;
-  })) return;
+  if (isWithdrawal && (!line || line.room !== undefined)) return line?.room;
   const owner = (await who.signer()) as StellarSigner;
   await trust(net, owner, token, () => step("Approve one thing in your wallet: that your account may hold this token"));
 }

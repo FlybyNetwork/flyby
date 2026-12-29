@@ -37,12 +37,13 @@ test("a call counts for who the list says, also if the list comes later, and a c
 
 test("with an engine that tells of its blocks only what is in one counts, once, and with the contracts it went to", () => {
   const callers = new Callers(), now = Date.now(), [sent, refused] = [call(some()), call(some())];
-  let tells = true;
+  let tells = true, skipped = 0;
   callers.tells = () => tells;
   for (const one of [sent, refused, sent]) callers.heard(one, false, now);
   assert.deepEqual(counts(callers, now), [[0, 0], [0, 0], [0, 0]]);
   // It tells of calls that came by another way, too.
-  for (let i = 0; i < 2; i++) callers.ran([sent.hash, some()].map((hash) => toBase58(hash)), now);
+  for (let i = 0; i < 2; i++) callers.ran(["no hash", ...[sent.hash, some()].map((hash) => toBase58(hash))], () => skipped++, now);
+  assert.equal(skipped, 2);
   callers.heard(sent, false, now);
   assert.deepEqual(counts(callers, now + 1000), [[0, 0], [0, 0], [1, 1]]);
   assert.deepEqual(callers.told(now + 1000).others.newest.map((one) => one.tx), [toBase58(sent.hash)]);

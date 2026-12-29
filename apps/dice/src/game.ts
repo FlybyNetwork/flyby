@@ -189,9 +189,9 @@ export class Game extends Loan {
   }
 
   /** Puts this player's best round, now and later, under the account of whoever signed in, who signs once. */
-  async keep(who: SignedIn) {
+  async keep(who: SignedIn, asks?: () => void) {
     const { network } = this.#flyby.status;
-    const from = await who.signer();
+    const from = await who.signer(asks);
     // A wallet's account pays for the call, and may be new.
     if (!("payer" in from)) await openRpc(network).getAccount(from.address).catch(() => friendbot(network, from.address));
     const home = new Home({ ...clientOptions(network, "payer" in from ? from.payer : from), contractId: this.contracts.home });

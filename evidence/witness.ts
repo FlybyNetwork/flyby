@@ -14,6 +14,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { engineAddress, friendbot, gas, openFlyby, openHub, run, TOKEN } from "@flyby/sdk";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
+import { engine } from "../gateway/src/node.ts";
 import { hubCalls } from "../gateway/src/stellar.ts";
 import { ENDS } from "../gateway/src/verdict.ts";
 import { check, family, link, net, newCounter, say, txOf, until, server } from "./testnet.ts";
@@ -63,6 +64,7 @@ await until("the session", async () => {
 const flyby = await openFlyby(session);
 const { hub: hubId, operator, tokens } = flyby.status;
 const hub = openHub(net, hubId);
+say(await engine());
 say(`${now()}  Stellar testnet. ${cpus()[0]?.model.trim()}, one machine for the session and the witness`);
 say(`Hub ${hubId}, new. Operator ${operator} signs alone, and there is no council`);
 

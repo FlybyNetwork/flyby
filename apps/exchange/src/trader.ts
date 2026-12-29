@@ -1,10 +1,11 @@
 import { engineAddress, type Flyby, gas, openRpc, refill, run, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Account, toDeposit } from "../../account.ts";
+import { Account, toDeposit, toDepositFrom } from "../../account.ts";
 import type { Arrival, Places } from "../../arrival.ts";
 import { bringMore, silent, type Steps } from "../../deposit.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund } from "../../storage.ts";
+import { know } from "../../who.ts";
 import { answers } from "./book.ts";
 import { Exchange } from "./exchange.ts";
 
@@ -79,7 +80,7 @@ export class Trader extends Account {
     return localStorage.getItem(this["given"]) !== null;
   }
 
-  /** The deposit on its way. Not among those that `balance` forgets once there is money: there may be some already. */
+  /** The deposit on its way, beside money that may be here already. */
   private get deposit() {
     const { hub, operator } = this.flyby.status;
     // Another amount is another deposit.
@@ -97,22 +98,23 @@ export class Trader extends Account {
   }
 
   /** Brings more from the account that signed in, or without `prepare` only goes on with the deposit on its way. */
-  bring(who: SignedIn, steps: Steps = {}, fill = refill) {
+  async bring(who: SignedIn, steps: Steps = {}, fill = refill) {
     const { network, tokens } = this.flyby.status;
     const sum = BigInt(START) * TOKEN;
-    return bringMore({
+    const isDone = await bringMore({
       flyby: this.flyby, me: this, who, token: tokens[0]!.stellar, deposit: this.deposit,
       sum: async (signer, isNew) => {
         if (!isNew) return sum;
         await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
         // It is test money, so nobody has to go and find some.
-        const holds = "payer" in signer ? 0 : (await openRpc(network).getAccountEntry(who.address)).numSubEntries;
-        await fill(network, who.address, toDeposit(sum, holds));
+        await fill(network, who.address, "payer" in signer ? toDeposit(sum) : toDepositFrom(await openRpc(network).getAccountEntry(who.address), sum));
         return sum;
       },
       again: "You can add it again under \"Your money\".",
       seen: () => this.balance(),
     }, steps);
+    if (isDone) know("exchange", who.address);
+    return isDone;
   }
 
   /** Lets the exchange take what is traded, if the page closed before that. It asks for no approval, as nobody pressed anything. */

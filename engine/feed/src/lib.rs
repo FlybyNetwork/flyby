@@ -10,6 +10,8 @@ thruput_sdk::declare_mock_contract!();
 const SECOND: u64 = 1_000_000_000;
 /// Seconds of history kept: a week, longer than a session is meant to run.
 const KEPT: u64 = 604_800;
+/// So many prices are kept with their averages: 40 seconds and more, as one comes in each block at most.
+const RECENT: u64 = 4096;
 /// A longer silence than this starts the averages again.
 const PATIENCE: u64 = 3;
 /// The averages are kept in this part of a unit: in whole ones, an average over 256 seconds takes no notice of a change
@@ -42,6 +44,9 @@ pub struct Feed {
     /// When the last price was seen.
     seen: Value<u64>,
     averages: Value<Averages>,
+    /// How many prices came, and the last of them by their number.
+    count: Value<u64>,
+    recent: Map<u64, Value<Moment>>,
 }
 
 impl Feed {
@@ -68,27 +73,12 @@ impl Feed {
             quote.slow = (now.slow + FINE / 2) / FINE;
         }
     }
-}
 
-fn average(value: u64, next: u64, over: u64) -> u64 {
-    if next >= value {
-        value + (next - value) / over
-    } else {
-        value - (value - next) / over
-    }
-}
-
-#[contract]
-impl FlybyFeed for Feed {
-    fn initialize(&mut self, keeper: &ContractAddress) {
-        ensure(
-            self.keeper.try_get().none_if_missing().is_none(),
-            FeedError::AlreadyInitialized,
-        );
-        self.keeper.set_exclusive(keeper);
+    fn count(&self) -> u64 {
+        self.count.try_get().none_if_missing().unwrap_or(0)
     }
 
-    fn push(&mut self, price: u64, seen: u64, until: u64) {
+    fn post(&mut self, price: u64, seen: u64, until: u64, apart: bool) {
         ensure(get_caller() == self.keeper.get(), FeedError::NotKeeper);
         ensure(price > 0, FeedError::BadPrice);
         let at = get_block_timepoint();
@@ -136,7 +126,40 @@ impl FlybyFeed for Feed {
         }
         self.bars.at_mut(&(second % KEPT)).set_exclusive(&bar);
         self.quote.set_exclusive(&quote);
+        let count = self.count();
+        let (low, high) = (bar.low, bar.high);
+        let recent = Moment {
+            quote,
+            low,
+            high,
+            apart,
+        };
+        self.recent.at_mut(&(count % RECENT)).set_exclusive(&recent);
+        self.count.set_exclusive(&(count + 1));
         log_event(&PriceEvent { price, at });
+    }
+}
+
+fn average(value: u64, next: u64, over: u64) -> u64 {
+    if next >= value {
+        value + (next - value) / over
+    } else {
+        value - (value - next) / over
+    }
+}
+
+#[contract]
+impl FlybyFeed for Feed {
+    fn initialize(&mut self, keeper: &ContractAddress) {
+        ensure(
+            self.keeper.try_get().none_if_missing().is_none(),
+            FeedError::AlreadyInitialized,
+        );
+        self.keeper.set_exclusive(keeper);
+    }
+
+    fn push(&mut self, price: u64, seen: u64, until: u64) {
+        self.post(price, seen, until, false);
     }
 
     fn quote(&self) -> Option<Quote> {
@@ -163,5 +186,40 @@ impl FlybyFeed for Feed {
             complete: bars == seconds,
             ..range
         })
+    }
+}
+
+#[contract]
+impl FlybyMoments for Feed {
+    fn push_apart(&mut self, price: u64, seen: u64, until: u64) {
+        self.post(price, seen, until, true);
+    }
+
+    fn first(&self, at: u64) -> Option<Moment> {
+        let end = self.count();
+        let oldest = end.saturating_sub(RECENT);
+        let nth = |n: u64| self.recent.at(&(n % RECENT)).get();
+        let (mut low, mut high, mut step) = (oldest, end, 1);
+        // From the newest back, as those are asked for most.
+        while high > oldest {
+            let n = high.saturating_sub(step).max(oldest);
+            if *nth(n).quote.at < at {
+                low = n + 1;
+                break;
+            }
+            high = n;
+            step *= 2;
+        }
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if *nth(middle).quote.at < at {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        // An earlier one may be gone.
+        let is_known = low > oldest || oldest == 0;
+        (is_known && low < end).then(|| nth(low))
     }
 }

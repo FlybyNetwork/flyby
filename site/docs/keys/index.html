@@ -52,9 +52,9 @@ pub fn increment(&amp;mut self, delegation: u64) {
 </section>
 <section id="limit-it">
 <h2>Limit the key</h2>
-<p>On the session the key is a full account. A thief can call any contract with it, and spend or cash out all it holds.</p>
+<p>On the session the key is a full account. A thief can call any contract with it, and spend or withdraw all it holds.</p>
 <ul>
-<li>Deposit what one sitting needs, and cash out after it.</li>
+<li>Deposit what one sitting needs, and withdraw after it.</li>
 <li>Have your contract take only what the user allowed with <code>flyby.approve</code>.</li>
 <li>To replace a key, release the record. The next lock names a new one.</li>
 <li>For a time limit, send an end time in <code>data</code> and refuse later moves. The <a href="/docs/templates/budget/">budget template</a> does this, and limits how fast the key spends.</li>
@@ -80,6 +80,7 @@ Until: 2026-12-31 09:05:00 UTC</code></pre>
 let account = account.or_throw(AppError::NotSignedIn);</code></pre>
 <ul>
 <li>Only the key itself can hand in the signature, so nobody can make your user's key act for them.</li>
+<li>The text names your app only by its address. Another site could ask your user to sign one for your app with a key of its own, and would then act as them there. So tell people to sign only on a site they trust.</li>
 <li>An account has one key at a time in each app. If a device is lost, sign in on another to end the old key.</li>
 <li><code>flyby.dropKey</code> signs out. An older signature never works again.</li>
 <li>A key lasts 30 days at most, and its signature has to arrive within 10 minutes.</li>

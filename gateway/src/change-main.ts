@@ -32,7 +32,7 @@ const left = ({ more, can, accept }: { more: number; can: string[]; accept: stri
   if (accept.length) console.log(`Before the new keys take over, all of these have to agree:\n  ${accept.join("\n  ")}`);
 };
 // With any other the gateway refuses to start, once the hub has the new keys already.
-if (step === "finish" || (step === "propose" && values.add.length)) checkForCouncil(network);
+if (step === "finish" || (step === "propose" && values.add.length)) await checkForCouncil(network);
 if (step === "propose") {
   const { text, line, ...rest } = await propose(dir, net, { ...values, threshold: values.threshold ? Number(values.threshold) : undefined });
   console.log(`${text}\nTell each of them yourself what this is about, and have them run, in the folder where they start their member:\n  npm run member -- --approve ${line}\nOr with Docker:\n  docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve ${line}`);

@@ -1,12 +1,15 @@
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { addressOf, blocksIn, type ContractSigner, engineAddress, type Flyby, friendbot, gas, NotTaken, openRpc, refill, refusal, run, type StellarSigner, TOKEN, toEngine } from "@flyby/sdk";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { blockHeight, type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
+import { onlyTheirs } from "./passkey.ts";
 import { fund, STORAGE } from "./storage.ts";
-import { brief, playsFor } from "./who.ts";
+import { inTime, tied } from "./trust.ts";
+import { brief, know, playsFor } from "./who.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
 export type How = "test" | "wallet" | "passkey";
@@ -16,6 +19,8 @@ const FEES = TOKEN;
 const RESERVE = TOKEN / 2n;
 /** What an account that holds this many other things needs to deposit `sum`. */
 export const toDeposit = (sum: bigint, holds = 0) => sum + FEES + RESERVE * BigInt(2 + holds);
+/** The same for one that Stellar has told of. */
+export const toDepositFrom = (entry: Parameters<typeof tied>[0], sum: bigint) => sum + FEES + tied(entry);
 /** After this long, no payment that a wallet was asked for can still land. */
 const TOO_OLD_MS = 15 * 60_000;
 /** So long a call that sends money can run once it is signed, in blocks of 10 ms, as for any other call. */
@@ -41,6 +46,12 @@ export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false, 
 }
 /** What the faucet gives at once, at most. */
 const MOST_XLM = 1000n * TOKEN;
+/** So many times what a player starts with an app may take, before it is let take more. */
+export const TIMES = 10n;
+/** So long after that failed it is not tried again. */
+const RENEW_AGAIN_MS = 60_000;
+/** So long it waits for another tab that is at it. */
+const RENEW_WAIT_MS = 10_000;
 
 /** What the faucet gave, or may have given, is not here after all that time. */
 export class Late extends Told {
@@ -84,6 +95,10 @@ export class Account {
   private chosenAt: string;
   private askedAt: string;
   private queue: Promise<unknown> = Promise.resolve();
+  /** From when on what the app may take of a token can be brought back again. */
+  private renewAt = new Map<string, number>();
+  /** The tokens that this page has seen the app allowed to take. */
+  private wasLet = new Set<string>();
   protected since = 0n;
 
   constructor(flyby: Flyby, app: ContractAddress, options: AccountOptions) {
@@ -102,14 +117,36 @@ export class Account {
     this.wallet = flyby.wallet(engine);
     this.address = this.wallet.account.address;
     playAs(flyby, this.wallet);
+    gathers = () => void this.gather();
+    gathers();
   }
 
-  /** The wallet's account, if the player chose one. */
+  /** Brings here what keys that were put aside in this browser still have, as nobody plays with them any more. They are kept all the same: a
+   * bet of theirs may still pay. */
+  private async gather() {
+    const whose = [owner() ?? "guest", "guest"].map((one) => `${this.options.name}-older-${one}-`);
+    for (const [place, text] of Object.entries(localStorage)) {
+      if (!whose.some((start) => place.startsWith(start))) continue;
+      try {
+        const wallet = this.flyby.wallet(Uint8Array.from(JSON.parse(text).engine)), older = wallet.account.address;
+        for (const { engine } of this.flyby.status.tokens) {
+          const token = engineAddress(engine), amount = await this.flyby.balance(token, older);
+          if (!amount || older === this.address) continue;
+          const { receipt } = await run(wallet, ERC20.v0_1.transfer.invocation(token, gas(), { receiver: this.address, amount }));
+          this.changed(receipt.blockHeight);
+        }
+      } catch (e) {
+        console.warn("What older keys have stays with them for now:", e);
+      }
+    }
+  }
+
   /** For a loop of the page, before it asks: see `flyby.turn`. */
   turn() {
     return this.flyby.turn();
   }
 
+  /** The wallet's account, if the player chose one. */
   get chosen() {
     return localStorage.getItem(this.chosenAt) ?? undefined;
   }
@@ -149,17 +186,33 @@ export class Account {
   async balance() {
     const asked = localStorage.getItem(this.coming);
     const now = await this.flyby.balance(this.coin, this.address, this.since);
-    // The deposit is here, so the next one is a new one, whichever account it is from.
-    if (now >= this.least) {
-      // So is the gift, if it was asked for before this was read.
-      if (asked && asked === localStorage.getItem(this.coming)) localStorage.removeItem(this.coming);
-      // Another account that signed in here may have one of its own on the way.
-      const from = owner() && [owner(), this.stellar.publicKey()];
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith(`${this.deposits}-`) && (!from || from.includes(key.slice(this.deposits.length + 1)))) localStorage.removeItem(key);
-      }
-    }
+    // The gift is here, if it was asked for before this was read.
+    if (now >= this.least && asked && asked === localStorage.getItem(this.coming)) localStorage.removeItem(this.coming);
     return now;
+  }
+
+  /** Forgets the account's deposit once it is no longer on its way: the session has it, or Stellar refused it or takes it no more. Other
+   * money that came first says nothing about that, and the deposit goes on then instead of a second one. */
+  private async clearDeposit(account: string) {
+    const kept = this.kept(account), xdr = kept.get();
+    if (!xdr) return;
+    const { network, port } = this.flyby.status;
+    const isOver = async () => {
+      let tx: Transaction;
+      try {
+        tx = TransactionBuilder.fromXdr(xdr, network.passphrase) as Transaction;
+      } catch {
+        // It could not be sent either.
+        return true;
+      }
+      const found = await openRpc(network).getTransaction(Array.from(tx.hash(), (byte) => byte.toString(16).padStart(2, "0")).join(""));
+      if (found.status === "FAILED") return true;
+      // As long as whoever sends it allows for a server that is behind.
+      if (found.status !== "SUCCESS") return found.latestLedgerCloseTime > Number(tx.timeBounds!.maxTime) + 30;
+      const { value: next } = await FlybyPort.v0_1.nextArrival.view({ client: this.flyby.client, address: engineAddress(port), args: undefined });
+      return next > (scValToNative(found.returnValue!) as bigint);
+    };
+    if ((await isOver()) && kept.get() === xdr) kept.set();
   }
 
   /** Whether the app holds more of this player's than their balances show, for apps that take wallets. */
@@ -179,10 +232,37 @@ export class Account {
     return isThruputError(e, "contractViewFailed") && this.flyby.client.getContractDeployment({ address: app }).then(({ deployment }) => !deployment, () => false);
   }
 
-  /** What the app may still take of a token. */
-  async allowed(token = this.coin) {
+  private async mayTake(token: ContractAddress) {
     const args = { owner: this.address, spender: this.app };
     return (await ERC20.v0_1.allowance.view({ client: this.flyby.client, address: token, args })).value;
+  }
+
+  /** What the app may still take of a token. That is `TIMES` as much as they `start` with, or all they hold if that is more. It is brought
+   * back there behind this, once half of it is used up or they hold more than it, so that play never stops for it, and also where it is far more. */
+  async allowed(token = this.coin, start = this.options.start) {
+    if (!start) return this.mayTake(token);
+    const name = toBase58(token), read = async () => {
+      const [may, held] = await Promise.all([this.mayTake(token), this.flyby.balance(token, this.address, this.since)]);
+      const most = start * TIMES > held ? start * TIMES : held;
+      // Before the first time, `start` does it.
+      if (may > 0n) this.wasLet.add(name);
+      const isOff = this.wasLet.has(name) && (may < (held > most / 2n ? held : most / 2n) || may > 2n * most);
+      return { may, more: isOff ? most - may : 0n };
+    };
+    const { may, more } = await read();
+    if (more && Date.now() > (this.renewAt.get(name) ?? 0)) {
+      this.renewAt.set(name, Number.POSITIVE_INFINITY);
+      // Read again, as another tab may have done it: a call only adds or takes away. The player's calls don't wait for that tab.
+      const renew = async () => {
+        const { more } = await read();
+        if (more) await this.flyby.approve(this.wallet, token, this.app, more);
+      };
+      void inTurn(`${this.options.name}-allowance-${toBase58(this.address)}-${name}`, () => this.inTurn(renew), false, RENEW_WAIT_MS).then(() => this.renewAt.delete(name), (e) => {
+        console.warn("What the app may take stays as it is:", e);
+        this.renewAt.set(name, Date.now() + RENEW_AGAIN_MS);
+      });
+    }
+    return may;
   }
 
   /** Whether the app may take what a player starts with. If not, `start` lets it. */
@@ -295,17 +375,23 @@ export class Account {
     const from = wallet ?? this.stellar;
     const account = addressOf(from);
     at(0);
+    let isSaid = true;
+    await Promise.all([account, this.chosen ?? account].map((one) => inTime(this.clearDeposit(one)).catch((e) => {
+      isSaid = false;
+      console.warn("Nobody knows whether a deposit is still on its way:", e);
+    })));
     const stellar = openRpc(network);
     // A contract is not listed as an account; a passkey's was made and filled just before.
     const contract = !!wallet && "payer" in wallet;
     const isThere = async () => contract || stellar.getAccount(account).then(() => true, () => false);
     const allow = async () => {
       for (const token of this.options.spends) {
-        if ((await this.allowed(token)) < start) await this.flyby.approve(this.wallet, token, this.app, start * 1000n);
+        if ((await this.mayTake(token)) < start) await this.flyby.approve(this.wallet, token, this.app, start * TIMES);
       }
     };
     // It can leave only to an account that is there, as that of whoever signed in, and this page's own is made on the long way.
-    if (!wallet && owner() && start <= MOST_XLM && !this.kept(account).get()) {
+    // Test money that may still be on its way waits for Stellar, and the faucet doesn't. It is kept, so it goes on later.
+    if (!wallet && owner() && start <= MOST_XLM && (!isSaid || !this.kept(account).get())) {
       const isHere = (await this.balance()) >= this.least;
       if (isHere) {
         this.had();
@@ -345,8 +431,8 @@ export class Account {
     if (empty) {
       const token = this.flyby.status.tokens[0]!.stellar;
       if (wallet && !contract && !kept.get()) {
-        const { balance, numSubEntries } = await stellar.getAccountEntry(account);
-        if (balance < toDeposit(start, numSubEntries)) throw new TooLittle();
+        const entry = await stellar.getAccountEntry(account);
+        if (entry.balance < toDepositFrom(entry, start)) throw new TooLittle();
       }
       // The page's own account is used up after some hundred lost deposits.
       if (!wallet && exists && !kept.get()) await refill(network, account, toDeposit(start));
@@ -359,6 +445,7 @@ export class Account {
       const answered = () => wallet && localStorage.removeItem(this.askedAt);
       const deposit = this.flyby.deposit(from, token, this.address, start, watched).then((hash) => {
         answered();
+        know(this.options.name, account);
         sent(hash);
         if (!arrived) at(2);
         end = Date.now() + 90_000;
@@ -374,6 +461,7 @@ export class Account {
         }
         arrived = true;
       })();
+      deposit.then(() => arrival).then(() => this.clearDeposit(account)).catch(() => {});
       // Stellar's servers can be slow to show a deposit the session has already.
       await Promise.race([arrival, deposit.then(() => arrival)]);
     }
@@ -394,10 +482,16 @@ export class Account {
       const send = async (sum: bigint) => {
         const { blockHeight: from } = await client.getChainTip(), until = from + blocksIn(CALL_BLOCKS, status.blockMs);
         let no: { why: unknown } | undefined;
-        const onSigned = (hash: Uint8Array) => before(sum, { hash: toBase58(hash), from: String(from), until: String(until) }).catch((why) => {
-          no = { why };
-          throw why;
-        });
+        // The last moment before it leaves.
+        const onSigned = async (hash: Uint8Array) => {
+          try {
+            onlyTheirs(to);
+            await before(sum, { hash: toBase58(hash), from: String(from), until: String(until) });
+          } catch (why) {
+            no = { why };
+            throw why;
+          }
+        };
         const executeAndWait: typeof this.wallet.executeAndWait = ({ expiryBlocks: _, ...call }, wait) =>
           this.wallet.executeAndWait({ ...call, blockExpiryHeight: blockHeight(until) } as never, { ...wait, onSigned });
         const { receipt } = await run({ ...this.wallet, executeAndWait }, FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount: sum }))
@@ -451,6 +545,8 @@ export function keys(place: string) {
 /** An app keeps the keys that nobody has signed in for at one of these. */
 const FREE = ["-test-keys", "-test-key"];
 const placeOf = (app: string, account: string) => `${app}-keys-${account}`;
+/** Whether this browser has what an account played with. */
+export const hasKeys = (app: string, account: string) => localStorage.getItem(placeOf(app, account)) !== null;
 
 /** The keys that this page plays with, by the place they were asked for. */
 const inUse = new Map<string, string>();
@@ -461,6 +557,8 @@ const before = new Map<string, string | null>();
 /** The app and the account that they belong to, once someone signed in. */
 let claimed: { app: string; account: string } | undefined;
 const owner = () => claimed?.account;
+/** Collects what put-aside keys still have, for whoever plays on this page now. */
+let gathers = () => {};
 
 /** The player's keys as an app writes them: those of whoever signed in, or those at `free` that nobody has yet, made with
  * `fresh` if there are none. For apps that do not use `Account`; `free` is `<app>-test-key` or `<app>-test-keys`. */
@@ -534,5 +632,6 @@ export function claim(app: string, account: string, goesAlong = false) {
   if (playing !== undefined && playing !== localStorage.getItem(theirs)) return false;
   claimed = { app, account };
   playsFor(account);
+  gathers();
   return true;
 }

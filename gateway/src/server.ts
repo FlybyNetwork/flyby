@@ -276,7 +276,7 @@ export async function startServer(options: ServerOptions) {
   };
 
   const closing = new AbortController();
-  const news = startNews(options.node, options.onError, (hashes) => options.callers.ran(hashes));
+  const news = startNews(options.node, options.onError, (hashes) => options.callers.ran(hashes, options.onError));
   options.callers.tells = news.isOn;
   const beat = byBlock(options.status.blockMs, POLL_MS);
   /** Ends the rest between two reads, for whoever comes meanwhile. */
@@ -569,7 +569,7 @@ export async function startServer(options: ServerOptions) {
           giveBack();
           if (e instanceof NothingGiven) {
             settleGift(Math.min(size, GAVE_NOTHING));
-            e = e.cause;
+            throw unsent(e.message === NO_ACCOUNT ? e : e.cause);
           }
           // The XLM goes last, so it was not sent. The tokens may have come, and one who asked for no more has to look.
           if (!(e instanceof NotTaken || (e instanceof NoAnswer && xlm !== undefined))) throw e;
@@ -961,12 +961,17 @@ export function atWork(line: Line, keys: string[], block: number, its: Pick<Stat
 /** Whether it may be one of the operator's own programs: with no proxy, all on this computer may. */
 const isOurs = (who: string) => isKnown(who) || who === HERE;
 
+const isLocal = (url: string | undefined) => /^(localhost|.+\.localhost|127\.[\d.]+|\[::1\])$/.test((url && URL.parse(url)?.hostname) || "");
+/** Whether a page of some other site asks through a browser on this computer. Its name is in the call, or leads here. For a picture or the like
+ * the browser says only that another site asks. */
+const isPage = ({ headers: { origin, host, "sec-fetch-site": from } }: IncomingMessage) =>
+  (origin === undefined ? from === "cross-site" : !isLocal(origin)) || !isLocal(`http://${host}`);
 /** Whether one of the operator's own programs calls. With no proxy a page on this machine does too, but a browser says where its page is from. */
 const isProgram = (who: string, request: IncomingMessage) => isKnown(who) || (who === HERE && !request.headers.origin);
 
 function caller(request: IncomingMessage, behindProxy: boolean) {
   // One that a proxy we were not told of passed on comes from anywhere.
-  if (!request.headers["x-forwarded-for"] && /^(::1$|(::ffff:)?127\.)/.test(request.socket.remoteAddress ?? "")) return behindProxy ? OWN : HERE;
+  if (!request.headers["x-forwarded-for"] && !isPage(request) && /^(::1$|(::ffff:)?127\.)/.test(request.socket.remoteAddress ?? "")) return behindProxy ? OWN : HERE;
   // The last entry is the one our own proxy added; earlier ones can be made up.
   const forwarded = behindProxy && String(request.headers["x-forwarded-for"] ?? "").split(",");
   const address = (forwarded && forwarded.at(-1)?.trim()) || request.socket.remoteAddress || "";

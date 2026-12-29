@@ -13,9 +13,8 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, MOST_PAYOUT, tapKey, PATIENCE, WAIT } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
-import { isSold } from "../src/odds.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 import type { Verdict } from "../src/verdict.ts";
 import { onStellar } from "./stellar.ts";
@@ -41,6 +40,12 @@ const ROUND_MS = 50;
 /** Settlements under way at once. The gateway answers only so many calls a second,
  * and a rush of taps must leave room to open and close columns. */
 const MOST_SETTLING = 32;
+/** The most taps that one call decides. */
+export const MOST_LANDED = 25;
+/** And the most such calls under way at once. */
+const MOST_LANDINGS = 8;
+/** How long the news of a decision may take. */
+const LANDED_MS = 200;
 /** Wait this long to open a column after the contract said that the pool loses too fast. */
 const REST_MS = 10_000;
 
@@ -50,6 +55,8 @@ interface Saved {
   /** What it was made from. */
   hash?: string;
   funded?: boolean;
+  /** The limit in dollars that it was given last, see `Pair`. */
+  mostLost?: number;
   /** The key of its contract on Stellar, and that contract. A market made before there was one has neither. */
   owner?: string;
   home?: string;
@@ -60,7 +67,7 @@ interface Saved {
   /** Every tap made and column opened before this block has been settled or closed. */
   block?: number;
   /** What was open as of that block, each with its own: the session may let go of the events that tell it. */
-  open?: { taps: { column: string; row: string; player: string; block: number }[]; columns: [number, number][] };
+  open?: { taps: { column: string; row: string; player: string; height: string; block: number }[]; columns: [number, number][] };
 }
 
 export interface KeeperOptions {
@@ -89,15 +96,21 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   const { client } = flyby;
   const view = { client, address: app };
 
-  /** `hit` once a price touched the tap's square. */
-  const taps = new Map<string, OpenTap & { block: number; hit?: boolean }>();
-  for (const { column, row, player, block } of saved.open?.taps ?? []) {
-    const tap = { column: BigInt(column), row: BigInt(row), player: engineAddress(player), block };
-    taps.set(tapKey(tap), tap);
+  /** All that a player tapped on a square. `hit` once a price touched it, `waits` is when this heard of each that is not decided
+   * yet, oldest first, and `counts` once one does. `read` is the block it was last read from the contract at. */
+  const taps = new Map<string, OpenTap & { height: bigint; block: number; waits: number[]; counts?: boolean; hit?: boolean; read?: number; last?: number }>();
+  for (const { column, row, player, height, block } of saved.open?.taps ?? []) {
+    const tap = { column: BigInt(column), row: BigInt(row), player: engineAddress(player) };
+    // Until it is read from the contract it is taken to count, so that no event of a tap there ends it.
+    taps.set(tapKey(tap), { ...tap, height: BigInt(height), block, waits: [], counts: true });
   }
   /** Open columns, and the block each opened in. */
   const columns = new Map<number, number>(saved.open?.columns);
   const busy = new Set<string>();
+  /** Taps whose decision is under way, and those that a call failed for. */
+  const [deciding, failed] = [new WeakSet<object>(), new WeakSet<object>()];
+  let [landings, underWay] = [0, 0];
+  let landing: ReturnType<typeof setTimeout> | undefined;
   let settling = 0;
   let resting = 0;
   const { report } = options;
@@ -107,7 +120,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   /** No column is opened before this. A market without a contract on Stellar has no answer to wait for. */
   let unheard = saved.home ? Date.now() + FIRST_ANSWER_MS : 0;
   /** What the market was made with, which is not always what new ones get. */
-  let rules: { row: bigint; lead: bigint } | undefined;
+  let rules: { lead: bigint } | undefined;
   void (async () => {
     while (!rules && !isClosed) {
       try {
@@ -140,23 +153,63 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     }
   }
 
-  function settle(tap: OpenTap) {
+  /** Reads what there is of a square from the contract: this may have heard only of its last tap. */
+  async function readTap(key: string) {
+    const { column, row, player } = taps.get(key)!;
+    const { value, stateBlockHeight } = await Tapline.v0_1.tapOf.view({ ...view, args: { column, row, player } });
+    reached(stateBlockHeight);
+    const mine = taps.get(key);
+    const read = Number(stateBlockHeight);
+    // Its events told more meanwhile.
+    if (!mine || read < (mine.last ?? 0)) return;
+    if (!value) taps.delete(key);
+    else Object.assign(mine, { read, waits: value.waits.map(({ came }) => Number(came / 1_000_000n)), counts: value.stake > 0n });
+  }
+
+  function settle(tap: OpenTap & { waits: number[] }) {
     const { column, row, player } = tap;
     const key = tapKey(tap);
     if (settling >= MOST_SETTLING || busy.has(`settle ${key}`)) return;
     settling++;
     const invocation = Tapline.v0_1.settle.invocation(app, gas(), { column, row, player });
-    void once(`settle ${key}`, invocation, () => taps.delete(key)).then(async (failed) => {
+    void once(`settle ${key}`, invocation, () => {}).then(async () => {
       const mine = taps.get(key);
-      if (!failed || !mine) return;
+      if (!mine) return;
+      busy.add(`settle ${key}`);
       // To the back of the queue, so that one that keeps failing holds up no other.
       taps.delete(key);
       taps.set(key, mine);
-      // Someone else may have settled it first.
-      const left = await Tapline.v0_1.tapOf.view({ ...view, args: { column, row, player } });
-      reached(left.stateBlockHeight);
-      if (!left.value) taps.delete(key);
-    }).catch(() => {}).finally(() => settling--);
+      // Only the contract knows whether all of it is over: it gives a tap that waits back first, and this may not have read of that one yet.
+      await readTap(key);
+    }).catch(() => {}).finally(() => (busy.delete(`settle ${key}`), settling--));
+  }
+
+  /** Has the taps decided whose price came, all in one call. One that this fails for is tried again by itself, so that it holds up no other. */
+  function land() {
+    clearTimeout(landing);
+    landing = undefined;
+    const now = Date.now();
+    const waiting = [...taps.values()].filter(({ waits, column }) => waits.length && column > columnAt(now));
+    const isDue = ({ waits: [since] }: { waits: number[] }) => priced >= since! + WAIT || now >= since! + PATIENCE;
+    const due = waiting.filter((tap) => isDue(tap) && !deciding.has(tap));
+    const [again, first] = [due.filter((tap) => failed.has(tap)), due.filter((tap) => !failed.has(tap))];
+    const calls = again.map((tap) => [tap]);
+    for (let i = 0; i < first.length; i += MOST_LANDED) calls.push(first.slice(i, i + MOST_LANDED));
+    for (const some of calls.slice(0, MOST_LANDINGS - underWay)) {
+      underWay++;
+      for (const tap of some) deciding.add(tap);
+      const places = some.map(({ column, row, player }) => ({ column, row, player }));
+      void once(`land ${++landings}`, Tapline.v0_1.land.invocation(app, gas(), { taps: places }), () => {}).then((hasFailed) => {
+        underWay--;
+        for (const tap of some) {
+          if (hasFailed) failed.add(tap);
+          // Its event follows. Without one it is due again.
+          setTimeout(() => deciding.delete(tap), hasFailed ? 0 : LANDED_MS);
+        }
+      });
+    }
+    const next = Math.min(...waiting.map(({ waits }) => waits[0]! + PATIENCE).filter((at) => at > now));
+    if (next < Infinity) landing = setTimeout(land, next - now);
   }
 
   function take(event: ReturnType<typeof decodeEvent>, block: number) {
@@ -164,8 +217,22 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     if (event.name === "OpenEvent") return void columns.set(Number(event.fields.column), block);
     if (event.name === "CloseEvent") return void columns.delete(Number(event.fields.column));
     const tap = { ...event.fields, player: event.topics.player };
-    if (event.name === "TapEvent") taps.set(tapKey(tap), { ...tap, block });
-    else taps.delete(tapKey(tap));
+    const mine = taps.get(tapKey(tap));
+    if (mine && block <= (mine.read ?? 0)) return;
+    if (mine) mine.last = block;
+    if (event.name === "TapEvent") {
+      if (mine) mine.waits.push(Date.now());
+      else taps.set(tapKey(tap), { column: tap.column, row: tap.row, height: event.fields.height, player: tap.player, block, last: block, waits: [Date.now()] });
+      landing ??= setTimeout(land, PATIENCE);
+      return;
+    }
+    if (event.name === "SettleEvent" && event.fields.counted) return void taps.delete(tapKey(tap));
+    if (!mine) return;
+    // The oldest was decided. Those after it, and what counts already, are still there.
+    mine.waits.shift();
+    deciding.delete(mine);
+    if (event.name === "LandEvent") mine.counts = true;
+    else if (!mine.counts && !mine.waits.length) taps.delete(tapKey(tap));
   }
 
   /** Finds taps and columns this did not hear of, whoever opened them. */
@@ -198,15 +265,19 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       }
       cursor = page.nextCursor;
     } while (cursor);
+    const open = [...taps.keys()];
+    for (let i = 0; i < open.length; i += MOST_SETTLING) await Promise.all(open.slice(i, i + MOST_SETTLING).map(readTap));
   }
 
   let last = { price: 0n, second: 0 };
+  /** When the last price came, in the session's milliseconds. */
+  let priced = 0;
   /** The newest block that anything here came from. A kill can undo that one, but
    * none before it, so `next` is written only once the stream is past it: after a
    * kill, answers can come before the stream is back and all is read again. */
   let newest = 0;
   let heard = 0;
-  let next: { block: number; seen: number; taps: (OpenTap & { block: number })[]; columns: [number, number][] } | undefined;
+  let next: { block: number; seen: number; taps: (OpenTap & { height: bigint; block: number })[]; columns: [number, number][] } | undefined;
   const reached = (block: number | bigint) => (newest = Math.max(newest, Number(block)));
   let caughtUp = false;
   let streams = 0;
@@ -242,15 +313,14 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
         const from = second - last.second <= 1 ? last.price : price;
         const [low, high] = from < price ? [from, price] : [price, from];
         last = { price, second };
-        // Taps are settled as their column ends all the same.
-        if (!rules) continue;
-        const { row: height } = rules;
         const now = BigInt(Math.floor(second / COLUMN));
         for (const tap of taps.values()) {
           if (tap.column !== now) continue;
-          tap.hit ||= tap.row >= low / height && tap.row <= high / height;
+          tap.hit ||= high >= tap.row * tap.height && low < (tap.row + 1n) * tap.height;
           if (tap.hit) settle(tap);
         }
+        priced = Number(at / 1_000_000n);
+        if (landing) land();
       }
     },
   });
@@ -262,7 +332,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     // The first who comes waits for one, and the engine runs calls on one pool one by one: the nearest gets a head start.
     const isFirst = ![...columns.keys()].some((c) => c >= now + first) && ![...busy].some((job) => job.startsWith("open"));
     for (let column = now + first; column <= now + COLUMNS && !options.ending; column++) {
-      if (columns.has(column) || !isSold(column) || Date.now() < Math.max(resting, unheard) || isRefused() || options.isAlone?.()) continue;
+      if (columns.has(column) || Date.now() < Math.max(resting, unheard) || isRefused() || options.isAlone?.()) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
         if (!columns.has(column)) columns.set(column, newest);
@@ -277,12 +347,13 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
         if (failed) void reconcile(column);
       });
     }
+    land();
     for (const tap of taps.values()) if (tap.column < now) settle(tap);
     if (caughtUp && heard) {
       if (next && heard > next.seen) {
         saved.block = next.block;
         saved.open = {
-          taps: next.taps.map(({ column, row, player, block }) => ({ column: String(column), row: String(row), player: toBase58(player), block })),
+          taps: next.taps.map(({ column, row, player, height, block }) => ({ column: String(column), row: String(row), player: toBase58(player), height: String(height), block })),
           columns: next.columns,
         };
         next = undefined;
@@ -379,7 +450,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
 
   /** Someone else may have opened or closed it; the contract knows. */
   async function reconcile(column: number) {
-    const args = { column: BigInt(column) };
+    const args = { column: BigInt(column), isAbove: true };
     const answer = await Tapline.v0_1.room.view({ ...view, args }).catch(() => undefined);
     if (answer) reached(answer.stateBlockHeight);
     if (answer?.value === null) columns.delete(column);
@@ -403,6 +474,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       unfollow();
       streams++;
       clearInterval(timer);
+      clearTimeout(landing);
       clearInterval(saver);
       while (busy.size) await sleep(20);
       const end = performance.now() + STOP_MS;
@@ -440,13 +512,23 @@ async function setUp(
         feed,
         row: pair.row,
         more: pair.more,
+        thin: pair.thin,
+        soon: pair.soon,
+        jumpy: pair.jumpy,
+        most: pair.most,
+        wild: pair.wild,
+        cut: pair.cut,
+        wildest: pair.wildest,
+        apart: pair.apart,
         lead: BigInt(LEAD),
         leastStake,
+        mostPayout: BigInt(MOST_PAYOUT) * DOLLAR,
       }),
     );
     await lasting(flyby);
     saved.app = toBase58(app);
     saved.owner = randomBytes(32).toString("hex");
+    saved.mostLost = 0;
     store();
     report({ kind: "deployed", app: saved.app });
   }
@@ -470,6 +552,13 @@ async function setUp(
     await run(wallet, Tapline.v0_1.fund.invocation(app, gas(), { amount: pool }));
     await lasting(flyby);
     saved.funded = true;
+    store();
+  }
+  // Markets from before there was a limit don't know the call.
+  if (saved.mostLost !== undefined && saved.mostLost !== pair.mostLost) {
+    await run(wallet, Tapline.v0_1.limit.invocation(app, gas(), { most: BigInt(pair.mostLost) * DOLLAR }), Tapline.v0_1.limit);
+    await lasting(flyby);
+    saved.mostLost = pair.mostLost;
     store();
   }
   return app;

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import { type Board, Chart, eased, firstOnSale, follow, ROWS, squaresOn } from "./chart.ts";
-import { COLUMN, COLUMNS, leastOf, PAIRS } from "./market.ts";
+import { test, type TestContext } from "node:test";
+import { type Board, Chart, eased, firstOnSale, follow, renewed, ROWS, squaresOn } from "./chart.ts";
+import { COLUMN, COLUMNS, Heights, PAIRS } from "./market.ts";
+import { multiplier } from "./odds.ts";
 import { countdown } from "./panel.ts";
+
+const PAIR = { ...PAIRS.btc, row: 1_000_000_000n };
+const ROW = Number(PAIR.row);
 
 test("a square keeps its size to the pixel while somebody plays", () => {
   for (const [all, tall, dots] of [[1440, 730, 1], [1280, 550, 2], [390, 480, 3], [844, 390, 2], [821, 640, 1.5]] as const) {
@@ -50,6 +54,20 @@ test("the tip of the line smooths ticks, is quick over a real move, and never go
   assert.ok(walk(1000, 1010, 600) > 0.97);
 });
 
+test("the board goes by the newest price, and a square that rises above the most shows the most", () => {
+  const at = (price: number) => ({ price, fast: 4 * 10 ** 8, slow: 4 * 10 ** 8, low: price - 1, high: price + 1, then: Array<number>(6).fill(price) });
+  const [now, column] = [1_700_000_000_000, 340_000_003];
+  const from = 6000 - (ROWS - 1) / 2;
+  const odds = (price: number) => Array.from({ length: ROWS }, (_, j) => multiplier(at(price), column, 15_000, from + j, { ...PAIR, row: PAIR.row }));
+  const [before, after] = [6000.5 * ROW, 5998.5 * ROW].map(odds) as [number[], number[]];
+  const board = { column, lines: [{ height: ROW, row: from, pays: before }, { height: 0, row: 0, pays: [] }, { height: ROW, row: from, pays: before.map(() => 0) }] };
+  const { lines } = renewed(board, at(5998.5 * ROW), now, PAIR);
+  const rose = before.flatMap((pays, j) => (pays && !after[j] ? [j] : []));
+  assert.ok(rose.length > 0 && after.some(Boolean));
+  assert.deepEqual(lines[0]!.pays, after.map((pays, j) => (rose.includes(j) ? Number(PAIR.most) : pays)));
+  assert.deepEqual(lines.slice(1), board.lines.slice(1), "what is not open stays so");
+});
+
 test("a column goes off sale as long before it starts as the market says", () => {
   assert.equal(firstOnSale(100_000, 0), 20, "the one that starts now");
   assert.equal(firstOnSale(103_999, 1000), 21);
@@ -62,20 +80,76 @@ test("a square counts down to its start and then to its end", () => {
   assert.deepEqual([92_100, 99_999, 100_000, 104_100, 106_000].map((now) => countdown(20, now)), ["in 8 s", "in 1 s", "5 s left", "1 s left", "0 s left"]);
 });
 
-test("a tap goes by the odds that were seen or read out, so they fall by a tenth at most in all", (t) => {
+/** As much of a browser as the chart needs. */
+function browser(t: TestContext) {
   const were = Object.fromEntries(["getComputedStyle", "ResizeObserver", "matchMedia", "document", "devicePixelRatio"].map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
   t.after(() => { for (const [name, was] of Object.entries(were)) was ? Object.defineProperty(globalThis, name, was) : Reflect.deleteProperty(globalThis, name); });
   for (const [name, value] of Object.entries({
     getComputedStyle: () => ({ getPropertyValue: () => "#101010" }), ResizeObserver: class { observe() {} }, matchMedia: () => ({ matches: false, addEventListener() {} }),
     document: { fonts: { load: async () => {} } }, devicePixelRatio: 1,
   })) Object.defineProperty(globalThis, name, { value, configurable: true });
+}
+
+test("a square that is not on sale beside others that are shows a dash, the price goes with the line, and the line has a gap where nobody knows it", (t) => {
+  browser(t);
+  const words: string[] = [];
+  const calls: string[] = [];
+  const pen: object = new Proxy({}, {
+    get: (_, name) => (name === "measureText" ? () => ({ width: 8 }) : name === "fillText" ? (text: string) => words.push(text) : () => (calls.push(String(name)), { addColorStop() {} })),
+    set: () => true,
+  });
+  const canvas = { clientWidth: 1200, clientHeight: 600, style: {}, getContext: () => pen, addEventListener() {} };
+  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIR, new Heights(PAIR.row), () => {});
+  const column = 340_000_002, now = (column * COLUMN - 3) * 1000;
+  /** The first column pays these, and nothing is sold in the others. */
+  const board = (column: number, pays: number[]): Board => ({ column, lines: Array.from({ length: COLUMNS }, (_, i) => ({ height: ROW, row: 5992, pays: i ? none : pays })) });
+  const none = Array<number>(ROWS).fill(0);
+  const shows = (pays: number[], price = 60_005) => {
+    words.length = 0;
+    // The second time all has faded in.
+    for (let i = 0; i < 2; i++) {
+      Object.assign(chart, { drawn: performance.now() - 200 });
+      chart.draw({ now, prices: [{ at: now, price }], board: board(column, pays), marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
+    }
+    return words;
+  };
+  assert(shows(none).includes("–"), "a square that isn't for sale says so");
+  assert.equal(chart.shown, 60_005);
+  const one = none.with(8, 200);
+  assert(shows(one).includes("2.00") && words.includes("–") && !words.includes("0.00"));
+  const far = (pays: number[], column: number) => {
+    words.length = 0;
+    chart.draw({ now, prices: [{ at: now, price: 60_005 }], board: board(column, pays), marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
+    return words.filter((word) => word === "–").length;
+  };
+  Object.assign(chart, { cells: new Map() });
+  const [all, fewer] = [far(one, column), (Object.assign(chart, { cells: new Map() }), far(one, column - 4))];
+  assert(all > 0 && fewer >= all, "and so do those that the board does not reach");
+  shows(one, 60_006);
+  assert(chart.shown > 60_005 && chart.shown < 60_006, "on its way");
+  assert(words.includes(chart.shown.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })), "and so does the price beside the board");
+  const moves = (ago: number[]) => {
+    calls.length = 0;
+    chart.draw({ now, prices: ago.map((s) => ({ at: now - 1000 * s, price: 60_006 })), board: undefined, marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
+    return calls.filter((name) => name === "moveTo").length;
+  };
+  const whole = moves([9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
+  assert.equal(moves([9, 8, 7, 4.2, 3, 2, 1, 0]), whole, "nearly three seconds are no gap");
+  assert.equal(moves([9, 8, 7, 3.8, 3, 2, 1, 0]), whole + 1, "no line over a longer time without prices");
+  const lines = (ago: number) => (moves([9, 8, 7, 6, 5, 4, ago]), calls.filter((name) => name === "lineTo").length);
+  assert.equal(lines(3.2), lines(2.8) - 1, "nor on to now, once none has come for as long");
+});
+
+test("a tap goes by the odds that were seen or read out, and nobody buys far from those", (t) => {
+  browser(t);
   const hears: Record<string, (e: object) => void> = {};
   const canvas = { clientWidth: 1200, clientHeight: 600, style: {}, getContext: () => ({}), addEventListener: (name: string, hear: (e: object) => void) => (hears[name] = hear) };
   const taps: number[][] = [];
-  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIRS.btc, (...tap) => taps.push(tap));
-  const step = Number(PAIRS.btc.row) / 1e8;
+  const heights = new Heights(PAIR.row);
+  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIR, heights, (...tap) => taps.push(tap));
+  const step = ROW / 1e8;
   const column = 340_000_002;
-  const board = (pays: number) => ({ column, row: 5992, pays: Array(COLUMNS * ROWS).fill(pays) }) as unknown as Board;
+  const board = (pays: number) => ({ column, lines: Array.from({ length: COLUMNS }, () => ({ height: ROW, row: 5992, pays: Array<number>(ROWS).fill(pays) })) });
   /** What the canvas shows. */
   const draws = (pays: number) => Object.assign(chart, { board: board(pays) });
   Object.assign(chart, { now: (column * COLUMN - 3) * 1000, lead: 1000, view: { middle: 6000 * step, centre: 6000 * step, speed: 0 } });
@@ -89,15 +163,27 @@ test("a tap goes by the odds that were seen or read out, so they fall by a tenth
   taps.length = 0;
   press("ArrowUp");
   assert.match(chart.describe(board(200)), /pays 2.00 times/);
-  draws(180);
+  draws(141);
   press("Enter");
   assert.equal(chart.moved(), false);
   assert.equal(taps.length, 1);
-  assert.equal(leastOf(taps[0]![2]!), 180n, "with the keyboard");
-  draws(179);
+  assert.equal(taps[0]![2], 200, "with the keyboard, what was read out");
+  draws(139);
   press("Enter");
   assert.deepEqual([taps.length, chart.moved()], [1, true]);
-  chart.describe(board(179));
+  chart.describe(board(139));
   press("Enter");
-  assert.deepEqual([taps.length, taps[1]![2]], [2, 179], "it was read out anew");
+  assert.deepEqual([taps.length, taps[1]![2]], [2, 139], "it was read out anew");
+
+  // The next column has rows twice as high, so the square beside is the one that has the same price.
+  heights.set(column, ROW);
+  heights.set(column + 1, 2 * ROW);
+  press("ArrowRight");
+  assert.deepEqual(chart.aimed, { column: column + 1, row: 3000 });
+  const beside = chart.middleOf(column + 1, 3000);
+  assert(beside.y < chart.middleOf(column, 6000).y && beside.y > chart.middleOf(column, 6001).y);
+  taps.length = 0;
+  hears.click!({ offsetX: beside.x, offsetY: beside.y });
+  hears.click!({ offsetX: x, offsetY: beside.y - 1 });
+  assert.deepEqual(taps.map(([c, r]) => [c, r]), [[column + 1, 3000], [column, 6001]]);
 });

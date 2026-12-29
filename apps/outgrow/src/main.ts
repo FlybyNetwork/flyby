@@ -627,6 +627,8 @@ for (;;) {
     me = new Player(flyby, contracts.app);
     me.isIn = () => seat() >= 0;
     bots = contracts.bots;
+    // What it may take is brought back to the limit here, as they may never press play.
+    void me.approved().catch(console.warn);
     here({ flyby, contracts });
     game.follow(flyby, engineAddress(contracts.app));
     $<HTMLAnchorElement>("contract").href = `https://testnet.steexp.com/contract/${contracts.home}`;

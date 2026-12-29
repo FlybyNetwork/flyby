@@ -6,8 +6,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, lasting, openFlyby, openHub, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
-import { type contract, Keypair } from "@stellar/stellar-sdk";
+import { clientOptions, deploy, engineAddress, lasting, openFlyby, openHub, openRpc, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { type contract, Keypair, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { load, save, topUp } from "./saved.ts";
 import { isStale } from "./stale.ts";
@@ -59,6 +59,8 @@ export type App<Home, More = unknown> = Maker<Home, More> & {
   record?: string;
   /** Calls of its contract on the session that bring players' money out. They go on while the session is nearly out of room. */
   waysOut?: { entrypoint: Uint8Array }[];
+  /** Other contracts in contracts/stellar whose code the page opens copies of. */
+  also?: string[];
   /** Tells the contract on Stellar where its records go, unless it hears that with each record. */
   join?: (home: Home, session: { operator: number; engine_app: Buffer }) => Made;
 };
@@ -72,7 +74,7 @@ function fail(why: string): never {
 }
 
 export async function launch<Home, More>(given: App<Home, More>) {
-  const { stellar, engine, Home, initialize, record, waysOut, join: joinSession } = given;
+  const { stellar, engine, Home, initialize, record, waysOut, also = [], join: joinSession } = given;
   const { values } = parseArgs({
     options: {
       gateway: { type: "string", default: "http://127.0.0.1:8787" },
@@ -97,6 +99,8 @@ export async function launch<Home, More>(given: App<Home, More>) {
   const file = join(values.dir, `app-${port}.json`);
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
   const keeps = values["keep-stellar"];
+  // An earlier setup only noted which contract to keep, and was refused then.
+  if (!keeps && !saved.hash) saved.home = undefined;
   if (keeps && !saved.home) {
     const before = existsSync(values.out) ? JSON.parse(readFileSync(values.out, "utf8")) : fail(`${values.out} says which contract to keep on Stellar, and isn't there`);
     // Where a contract is joined, it was made for one hub.
@@ -124,6 +128,20 @@ export async function launch<Home, More>(given: App<Home, More>) {
     fail(`The record of ${saved.home} is still on ${isOurs ? "the session" : `the session of operator ${held.operator}`}, with ${toBase58(new Uint8Array(held.engine_app) as ContractAddress)}, so a new contract there would have none. Nothing was deployed. ` +
       "Have the owner call close on Stellar, or rollback later if that session is gone, and run this again once the record is home. Without --keep-stellar both contracts are new");
   }
+  const placeFor = (home: string) => ({
+    port: engineAddress(port),
+    tasks: engineAddress(tasks),
+    random: engineAddress(random),
+    xlm: engineAddress(tokens[0]!.engine),
+    feed: engineAddress(feeds[0]!.engine),
+    token: (symbol: string) => {
+      const found = tokens.find((token) => token.symbol === symbol);
+      return found ? engineAddress(found.engine) : fail(`This session has no ${symbol}`);
+    },
+    home: toEngine(home),
+  });
+  // Only to hear now if the session has no such token, before anything is kept or deployed.
+  if (!stays && (saved.hash !== hash || !saved.app)) initialize(engineAddress(port), placeFor(hub));
   if (stays) {
     console.log(`The contracts have changed. Still using ${old}, since they may hold what users left there. Add --replace to deploy the new ones, or --keep-stellar for a new one on the session only.`);
   } else if (saved.hash !== hash) {
@@ -149,18 +167,7 @@ export async function launch<Home, More>(given: App<Home, More>) {
     save(file, saved);
   }
   if (!saved.app) {
-    const place = {
-      port: engineAddress(port),
-      tasks: engineAddress(tasks),
-      random: engineAddress(random),
-      xlm: engineAddress(tokens[0]!.engine),
-      feed: engineAddress(feeds[0]!.engine),
-      token: (symbol: string) => {
-        const found = tokens.find((token) => token.symbol === symbol);
-        return found ? engineAddress(found.engine) : fail(`This session has no ${symbol}`);
-      },
-      home: toEngine(saved.home),
-    };
+    const place = placeFor(saved.home);
     const app = await deploy(wallet, code, 10n * TOKEN, (at) => initialize(at, place));
     await lasting(flyby);
     saved.app = toBase58(app);
@@ -175,6 +182,12 @@ export async function launch<Home, More>(given: App<Home, More>) {
     void (await tx.signAndSend()).result;
     saved.joined = true;
     save(file, saved);
+  }
+
+  for (const one of also) {
+    const wasm = readFileSync(new URL(`contracts/stellar/${one}.wasm`, root));
+    const code = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: createHash("sha256").update(wasm).digest() }));
+    if (!(await openRpc(network).getLedgerEntries(code)).entries.length) await uploadCode(network, owner, wasm);
   }
 
   mkdirSync(dirname(values.out), { recursive: true });

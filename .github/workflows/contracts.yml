@@ -10,6 +10,8 @@ on:
       - stellar/**
       - apps/**
       - sdk/**
+      - gateway/src/build.ts
+      - gateway/src/install.ts
       - gateway/src/version.ts
       - package.json
       - package-lock.json

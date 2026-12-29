@@ -4,28 +4,40 @@
 //
 // The file is the one that "Your money" saves in an app. Run it once to ask the operator for a sign of life, and again
 // about a day later, when it says so. The money goes to the account behind --to. Stellar's fees are paid by the account
-// in STELLAR_SECRET, or by a new one of the test network.
+// in STELLAR_SECRET, or by a new one of the test network. An address that starts with C has to be the account of a passkey.
+// What the hub holds for an address itself goes there too, as it can go nowhere else. One that needs a memo gets nothing until its owner takes that entry away.
 
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { friendbot, leave, type Left, NETWORKS } from "@flyby/sdk";
-import { Keypair } from "@stellar/stellar-sdk";
+import { dueTo, friendbot, leave, type Left, NETWORKS } from "@flyby/sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 
 const { positionals: [file], values } = parseArgs({ allowPositionals: true, options: { to: { type: "string" } } });
 if (!file || !values.to) {
   console.error("Call it like this: npm run leave -- <file> --to G… (or C…)");
   process.exit(1);
 }
-const { key, ...session } = JSON.parse(await readFile(file, "utf8")) as Left & { key?: string };
+const { key, refused, ...session } = JSON.parse(await readFile(file, "utf8")) as Left & { key?: string; refused?: string[] };
+// The server named in the file may have been the operator's own, and gone with it.
+session.network = Object.values(NETWORKS).find(({ passphrase }) => passphrase === session.network.passphrase) ?? session.network;
 const seed = key === undefined ? undefined : Uint8Array.from(Buffer.from(key, "hex"));
 if (seed && seed.length !== 32) throw new Error(`The key in ${file} is not 32 bytes in hex`);
+const isRefused = !!refused?.includes(values.to);
+if (isRefused) {
+  // What the hub holds for the address itself can go nowhere else.
+  const isHeld = (await dueTo(session, { to: values.to })).some(({ amount }) => amount > 0n);
+  console.error(`Somebody else may be able to spend from this passkey account, so ${isHeld ? "only what the hub holds for it alone" : "nothing"} is sent to it. Name another account of yours${isHeld ? " for the rest" : ""}.`);
+  if (!isHeld) process.exit(1);
+}
 const isTest = [NETWORKS.local, NETWORKS.testnet].some(({ passphrase }) => passphrase === session.network.passphrase);
 const secret = process.env.STELLAR_SECRET;
 if (!secret && !isTest) throw new Error("Set STELLAR_SECRET to an account that pays Stellar's fees");
 const payer = secret ? Keypair.fromSecret(secret) : Keypair.random();
 if (!secret) await friendbot(session.network, payer.publicKey());
 
-const { waitFor, paid, failed } = await leave(session, { seed, to: values.to, payer });
+// `leave` asks Stellar about it and refuses any other.
+if (StrKey.isValidContract(values.to)) console.log("Nothing of your own is sent to this address unless Stellar says that it's the account of one passkey, which alone can spend from it. Only a browser can check that the passkey is yours, so do that at https://flyby.network/leave/ or name an account that starts with G. What the hub holds for this address itself goes there all the same.");
+const { waitFor, paid, failed } = await leave(session, { seed: isRefused ? undefined : seed, to: values.to, payer });
 if (waitFor) {
   const hours = Math.ceil(waitFor.seconds / 3600);
   console.log(`The operator has until ledger ${waitFor.ledger} to answer, in about ${hours} ${hours === 1 ? "hour" : "hours"}. Run this again then.`);

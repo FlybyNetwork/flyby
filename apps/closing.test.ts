@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { restsNow, silent, whenClosing } from "./closing.ts";
+import { silent, stateNow, whenClosing } from "./closing.ts";
 
 test("a session that turns this network away, or never answers, is told apart from one that rests", { timeout: 10_000 }, async (t) => {
   let answer: [status: number, body: string] | undefined = [200, '{"resting":true}'];
@@ -10,7 +10,7 @@ test("a session that turns this network away, or never answers, is told apart fr
   await new Promise((ok) => server.once("listening", ok));
   t.after(() => (server.closeAllConnections(), server.close()));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const says = () => restsNow(url).catch((e) => silent(e, "Down"));
+  const says = () => stateNow(url).then(({ resting }) => resting === true).catch((e) => silent(e, "Down"));
   assert.equal(await says(), true);
   answer = [200, "{}"];
   assert.equal(await says(), false);
@@ -20,6 +20,14 @@ test("a session that turns this network away, or never answers, is told apart fr
   assert.equal(await says(), "Down. Trying again.");
   answer = undefined;
   assert.equal(await says(), "Down. Trying again.");
+});
+
+test("a session that takes the question and never answers it is given up on", (t) => {
+  const asked = t.mock.method(globalThis, "fetch", () => new Promise(() => {}));
+  const limit = t.mock.method(AbortSignal, "timeout", () => new AbortController().signal);
+  Object.assign(globalThis, { addEventListener() {} });
+  whenClosing({ url: "", onCrowded: () => () => {} });
+  assert.deepEqual([limit.mock.calls[0]?.arguments, (asked.mock.calls[0]!.arguments as unknown as [string, RequestInit])[1].signal], [[10_000], limit.mock.calls[0]?.result]);
 });
 
 test("a session that stops answering is said on top of the page until it is back, and one lost answer is not", async () => {

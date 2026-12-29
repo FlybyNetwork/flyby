@@ -3,10 +3,13 @@ import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { NoAnswer, NotTaken, TOKEN, toEngine } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { Keypair, rpc, StrKey, type xdr } from "@stellar/stellar-sdk";
+import { contract as contractApi, Keypair, rpc, scValToNative, StrKey, xdr } from "@stellar/stellar-sdk";
 import "../../errors.ts";
 import { Late } from "../../account.ts";
 import { stream as events } from "./stream.ts";
+import { Told } from "../../money.ts";
+import { REAL } from "../../pretend.passkey.ts";
+import { refuse } from "../../who.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
@@ -22,8 +25,10 @@ class Part {
   classes = new Set<string>();
   classList = { toggle: (name: string, on: boolean) => void this.classes[on ? "add" : "delete"](name) };
   pressed: ((e: object) => unknown)[] = [];
+  left: ((e: object) => unknown)[] = [];
   addEventListener(kind: string, heard: (e: object) => unknown) {
     if (kind === "click") this.pressed.push(heard);
+    if (kind === "change") this.left.push(heard);
   }
   press() { for (const heard of this.pressed) void heard({ isTrusted: true, preventDefault() {} }); }
   checkVisibility = () => true;
@@ -34,13 +39,15 @@ const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const frames: (() => void)[] = [];
 const frame = () => { for (const draw of frames.splice(0)) draw(); };
-const BUTTONS = ["open", "example", "fund", "pause", "end", "close", "collect", "out", "copy"];
+const BUTTONS = ["open", "fund", "pause", "end", "close", "collect", "out", "copy"];
+const stored = new Map<string, string>();
 Object.assign(globalThis, {
+  localStorage: { getItem: (place: string) => stored.get(place) ?? null, setItem: (place: string, text: string) => void stored.set(place, text) },
   document: {
     activeElement: null, getElementById: part, createElement: () => new Part(),
     querySelectorAll: (of: string) => (of.startsWith("button[id]") ? BUTTONS.map((id) => Object.assign(part(id), { id })) : []),
   },
-  location: { search: "", origin: "https://stream.test", pathname: "/" },
+  location: { hostname: "localhost", search: "", origin: "https://stream.test", pathname: "/" },
   requestAnimationFrame: (draw: () => void) => void frames.push(draw), matchMedia: () => ({ matches: false }),
 });
 /** What the page does four times a second. */
@@ -177,9 +184,9 @@ let me = "ME";
 const stellarAsked: string[] = [];
 /** Told that somebody signed in. */
 const told: (() => void)[] = [];
-const HUB = StrKey.encodeContract(Buffer.alloc(32, 5));
+const HUB = StrKey.encodeContract(Buffer.alloc(32, 5)), COIN = StrKey.encodeContract(Buffer.alloc(32, 6));
 const flyby = {
-  status: { operator: 1, hub: HUB, network: { passphrase: "Test", rpcUrl: "https://rpc.test", friendbot: "https://friendbot.test" }, tokens: [{ stellar: "XLM" }], feeds: [{ engine: "11111111111111111111111111111111" }] },
+  status: { operator: 1, hub: HUB, network: { passphrase: "Test", rpcUrl: "https://rpc.test", friendbot: "https://friendbot.test" }, tokens: [{ stellar: COIN }], feeds: [{ engine: "11111111111111111111111111111111" }] },
   watch: ({ read, show, take: takes }: { read(): Promise<unknown>; show(now: unknown): void; take: typeof take }) => {
     take = takes;
     const again = async () => show(await read());
@@ -199,16 +206,17 @@ mock.module("../../past.ts", { namedExports: {
   },
   beganAt: async () => oldestAt,
 } });
+let seenLately: ((asks: () => void) => Promise<void>) | undefined;
 mock.module("../../signin.ts", { namedExports: {
   NotSignedIn: class extends Error {}, EXPLORER: "https://explorer.test", pageOf: (address: string) => `see ${address}`,
-  startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { get address() { return me; }, how }, need: async () => ({ address: "ME", how }), moneyAgain: async () => { did.push("money"); await topUp(); }, wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
+  startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { get address() { return me; }, how, get seenLately() { return seenLately; } }, need: async () => ({ address: "ME", how }), moneyAgain: async () => { did.push("money"); await topUp(); }, wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
 } });
 /** For each page whether it brings money to start with. */
 const brings: boolean[] = [];
 /** Holds up what an end on Stellar does on the session. */
 let ending = Promise.resolve();
 mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
-mock.module("../../trust.ts", { namedExports: { payable: async () => void stellarAsked.push("payable") } });
+mock.module("../../trust.ts", { namedExports: { ...await import("../../trust.ts"), payable: async () => void stellarAsked.push("payable") } });
 mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
 
@@ -313,6 +321,18 @@ test("a pause stops the count and the coins at once, and says how long this pres
   stream = { ...stream, from };
   await look();
   assert.deepEqual([part("fund").hidden, part("fund").disabled], [false, false]);
+  let asked = "";
+  did.length = 0;
+  seenLately = async (asks) => {
+    asks();
+    asked = part("notice").textContent;
+    throw new Told("Somebody else may be able to spend from it.");
+  };
+  part("fund").press();
+  await settled();
+  seenLately = undefined;
+  assert.deepEqual([did, part("notice").textContent], [[], "Somebody else may be able to spend from it."]);
+  assert.match(asked, /^Confirm it with your passkey\. .*really yours\.$/);
   // No pay runs yet, so there's none to stop.
   let signed = () => {};
   ending = new Promise((done) => { signed = done; });
@@ -605,16 +625,29 @@ test("no second stream starts while one from another browser runs, or while nobo
   [stream, there] = [over, undefined];
 });
 
-test("nobody can stream to the hub, which could never be paid", async () => {
+for (const [name, to, says] of [["hub", HUB, /^That's Flyby's own contract\./], ["contract of the coin", COIN, /^That's the coin's own contract\. Money sent there is lost\./]] as const) test(`nobody can stream to the ${name}, which could never give it back`, async () => {
   [place, did.length] = [undefined, 0];
-  Object.assign(part("to"), { value: HUB });
+  Object.assign(part("to"), { value: to });
   Object.assign(part("rate"), { value: "1" });
   Object.assign(part("time"), { value: "10" });
   await look();
   part("open").press();
   await settled();
   assert.deepEqual(did, []);
-  assert.match(part("notice").textContent, /^That's Flyby's own contract/);
+  assert.match(part("notice").textContent, says);
+  Object.assign(part("to"), { value: "" });
+});
+
+test("nobody can stream to an account that our apps refused in this browser", async () => {
+  const theirs = StrKey.encodeContract(new Uint8Array(32).fill(7));
+  refuse(theirs);
+  [place, did.length] = [undefined, 0];
+  Object.assign(part("to"), { value: theirs });
+  await look();
+  part("open").press();
+  await settled();
+  assert.deepEqual(did, []);
+  assert.match(part("notice").textContent, /^Somebody else may be able to spend from this address/);
   Object.assign(part("to"), { value: "" });
 });
 
@@ -681,18 +714,18 @@ test("a comma in the rate is a decimal comma or refused, and never left out, and
   await fill("1", "10");
 });
 
-test("whoever names nobody is told that they pay themselves, and one press names a new account", async () => {
+test("whoever names nobody is told that they pay themselves, and of an address that starts with C that nobody can tell whose it is", async () => {
   Object.assign(part("to"), { value: "" });
   await look();
   assert.deepEqual([part("worker").textContent, part("theirs").textContent], ["You earn it too", "your Stellar account"]);
-  part("example").press();
+  Object.assign(part("to"), { value: StrKey.encodeContract(Buffer.alloc(32, 9)) });
+  for (const heard of part("to").left) heard({});
   await look();
-  const named = part("to").value;
-  assert(StrKey.isValidEd25519PublicKey(named));
   assert.deepEqual([part("worker").textContent, part("theirs").textContent], ["They earn", "their Stellar account"]);
-  assert.match(part("wrong").textContent, /^A new test account/);
-  part("example").press();
-  assert.notEqual(part("to").value, named);
+  assert.match(part("wrong").textContent, /^We can't tell whose an address that starts with C is\. Only pay one that its owner gave you\.$/);
+  Object.assign(part("to"), { value: worker });
+  for (const heard of part("to").left) heard({});
+  assert.equal(part("wrong").textContent, "");
   Object.assign(part("to"), { value: "" });
 });
 
@@ -746,7 +779,7 @@ test("a new account is opened before its stream starts, as less than 1 XLM may b
   let isThere = false, isAway = true;
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
     if (type === "account" && isAway) throw new Error("No answer");
-    return { entries: type === "account" && isThere ? [{}] : [] };
+    return { entries: type === "account" && isThere ? [{ val: {} }] : [] };
   });
   t.mock.method(globalThis, "fetch", async (url: string) => {
     did.push(url);
@@ -763,7 +796,38 @@ test("a new account is opened before its stream starts, as less than 1 XLM may b
   did.length = 0;
   await start(worker);
   assert.deepEqual(did, ["prepare", `open for ${worker}`], "it is there by now");
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => (
+    { entries: type === "account" ? [{ val: { type, account: { thresholds: { toBytes: () => [0, 0, 0, 0] }, signers: [] } } }] : [] }));
+  did.length = 0;
+  await start(worker);
+  assert.deepEqual([did, part("notice").textContent], [[], "That account is locked: no key can move money out of it any more. Enter another address."]);
   part("to").value = "";
+});
+
+test("a stream to an address that starts with C needs an account of one passkey alone there, and Stellar's word for it", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const press = async (to: string) => {
+    [place, there, did.length] = [undefined, undefined, 0];
+    await look();
+    await start(to);
+    return [did.length > 0, part("notice").textContent];
+  };
+  const contract = StrKey.encodeContract(new Uint8Array(32).fill(9));
+  let found = (): unknown => { throw Object.assign(new Error("not found"), { code: 404 }); };
+  t.mock.method(rpc.Server.prototype, "getContractData", async () => found());
+  assert.deepEqual(await press(contract), [false, "There's no account at that address yet, so nothing was sent. Use another address."]);
+  found = () => { throw new Error("503"); };
+  assert.deepEqual(await press(contract), [false, "Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment."]);
+  const val = (state: xdr.ScVal) => ({ lastModifiedLedgerSeq: 5, val: { type: "contractData", contractData: { val: state } } });
+  found = () => val(xdr.ScVal.scvVoid());
+  assert.match((await press(contract))[1] as string, /isn't an account that one passkey alone can spend from/);
+  found = () => val(xdr.ScVal.fromXdr(REAL.state, "base64"));
+  t.mock.method(rpc.Server.prototype, "getHealth", async () => ({ oldestLedger: 100 }));
+  t.mock.method(contractApi.AssembledTransaction, "build", async () => ({ result: scValToNative(xdr.ScVal.fromXdr(REAL.rule, "base64")) }));
+  assert.equal((await press(REAL.address))[0], true);
+  assert(did.some((one) => String(one).startsWith("open for")));
+  part("to").value = "";
+  [place, there] = [undefined, undefined];
 });
 
 test("while a signed stream is on its way to the session no second one is started", async (t) => {
@@ -831,7 +895,7 @@ test("nothing waits for the passkey any more once another browser signed a strea
   t.mock.method(performance, "now", () => now);
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
     now += 3000;
-    return { entries: type === "account" ? [{}] : [] };
+    return { entries: type === "account" ? [{ val: {} }] : [] };
   });
   const isStill = () => [/^Approve/.test(part("open").textContent), !part("steps").hidden, /Press Approve/.test(part("notice").textContent)];
   how = "passkey";
@@ -889,7 +953,7 @@ test("a press that comes too late for the passkey spares the next one what Stell
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
     stellarAsked.push(type === "account" ? "account" : "memo");
     now += 1500;
-    return { entries: type === "account" ? [{}] : [] };
+    return { entries: type === "account" ? [{ val: {} }] : [] };
   });
   t.mock.method(console, "warn", () => {});
   [how, place, stellarAsked.length, did.length] = ["passkey", undefined, 0, 0];
@@ -897,21 +961,21 @@ test("a press that comes too late for the passkey spares the next one what Stell
   now = 1_000_000;
   await start(worker);
   assert.match(part("notice").textContent, /^Ready\. Press Approve/);
-  assert.deepEqual([stellarAsked, did], [["find", "memo", "account", "payable"], ["prepare"]]);
+  assert.deepEqual([stellarAsked, did], [["find", "memo", "account", "account", "payable"], ["prepare"]]);
   stellarAsked.length = did.length = 0;
   await start(worker);
   assert.deepEqual([stellarAsked, did], [["find"], ["prepare", `open for ${worker}`]], "one may have been opened elsewhere meanwhile");
   // It is only kept for that press, and for that worker.
   stellarAsked.length = 0;
   await start(worker);
-  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"]);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "account", "payable"]);
   stellarAsked.length = 0;
   await start(payer);
-  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"]);
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "account", "payable"]);
   stellarAsked.length = 0;
   now += 61_000;
   await start(payer);
-  assert.deepEqual(stellarAsked, ["find", "memo", "account", "payable"], "a minute later it may have changed");
+  assert.deepEqual(stellarAsked, ["find", "memo", "account", "account", "payable"], "a minute later it may have changed");
   [how, part("to").value] = ["wallet", ""];
 });
 

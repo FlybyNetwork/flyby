@@ -7,7 +7,7 @@ import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, 
 import { type MessageSigner, signKey } from "./keys.ts";
 import { ANSWER_MS, type Reach, reachOf } from "./reach.ts";
 import {
-  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
+  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, isLocked, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -72,7 +72,8 @@ export interface Status {
   council?: { threshold: number; members: { url?: string; key: string }[]; on?: number; refusing?: number };
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
-  feeds: { name: string; engine: string }[];
+  /** `unsettled` while there is no price, and while the exchanges it is made from are too few or unusually far apart, and five seconds more. */
+  feeds: { name: string; engine: string; unsettled?: boolean }[];
   /** Accounts of the operator's own programs, tests and bots, only with `/status?accounts`. */
   accounts?: { ours: string[]; bots: string[] };
   /** Contracts that call an app back: on a timer, and with random values. */
@@ -105,12 +106,13 @@ export interface Status {
    * `closed` says of which tokens the hub pays nobody for now: its owner paused it, or the limit of the day is reached,
    * and about how long it stays so. That time isn't in `seconds`. */
   cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; spaced?: number; held?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
-  /** The link to Stellar: for how many seconds commits wait without any landing, how many records
-   * Stellar refuses, `againstRules` of them as they break a rule of their app, and how long ago its events were read. `over` counts the apps whose
-   * commits wait as they have cost their share of today's fees. With `reset`, Stellar's network has begun again and the session's hub is gone.
-   * `index` is there once the engine's index of events is five minutes behind: for how many seconds, in which nobody hears of new commits and
-   * cash-outs. Older gateways do not say. */
-  link?: { waiting: number; seconds: number; refused: number; againstRules?: number; heard: number; over?: number; reset?: boolean; index?: number; results?: { seconds?: number; failing?: number; closeFrom?: number; closed?: boolean } };
+  /** The link to Stellar: for how many seconds commits wait without any landing, how many the app has that waits `longest` for one of its own,
+   * how many records Stellar refuses, `againstRules` of them as they break a rule of their app, and how long ago its events and the session's
+   * were `heard` and `read`. `over` counts the apps whose commits wait as they have cost their share of today's fees. With `reset`, Stellar's
+   * network has begun again and the session's hub is gone. `newKeys` is the ledger from which other keys that were announced can sign in place
+   * of the operator's and its council's. `index` is there once the engine's index of events is five minutes behind: for how many seconds, in
+   * which nobody hears of new commits and cash-outs. Older gateways do not say. */
+  link?: { waiting: number; seconds: number; longest?: number; refused: number; againstRules?: number; heard: number; read?: number; over?: number; reset?: boolean; newKeys?: number; index?: number; results?: { seconds?: number; failing?: number; closeFrom?: number; closed?: boolean } };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */
@@ -398,6 +400,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
         if (now.cashOuts.held) throw new NotTaken("This session pays nobody out for now, so it takes no deposits either");
       };
       const sign = async () => {
+        if (earlier) kept!.anew?.();
         await takes();
         const timeoutInSeconds = seconds + (await lateBy(openRpc(network)));
         const tx = await hub.deposit(args, { ...clientOptions(network, payer), timeoutInSeconds });
@@ -414,22 +417,25 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return sendSurely(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } }, undefined, undefined, stillTakes);
     },
 
-    /** Sends a player's tokens back out to any Stellar address. An account that needs a memo, such as an exchange's, is refused.
-     * Throws `NotTaken` if the account has no trustline for the token, unless `status.tokens` does not have that token. With
-     * `check: false` that is not looked up, and the tokens wait until it has one. Less than 1 XLM to an account that does not
-     * exist waits too, until it exists or this player is owed 1 XLM there. */
+    /** Sends a player's tokens back out to any Stellar address. An account that needs a memo, such as an exchange's, is refused, and
+     * one that no key can move money out of. Throws `NotTaken` if the account has no trustline for the token, unless `status.tokens` does
+     * not have that token. With `check: false` that is not looked up, and the tokens wait until it has one. Less than 1 XLM to an account that
+     * does not exist waits too, until it exists or this player is owed 1 XLM there. */
     async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint, { check = true } = {}) {
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
+      if (status.tokens.some(({ stellar }) => stellar === to)) throw new Error("A token's own contract cannot give back what is sent to it");
       const known = check && status.tokens.find((t) => t.engine === toBase58(token));
       const lacks = known && lacksTrustline(status.network, known.stellar, to);
-      const hasMemo = (tries: number): Promise<boolean> => needsMemo(status.network, to).catch(async (cause) => {
+      const looks = (tries: number): Promise<[hasMemo: boolean, isStuck: boolean]> => Promise.all([needsMemo(status.network, to), isLocked(status.network, to)]).catch(async (cause) => {
         if (tries === 1) throw new NotTaken("Stellar doesn't say whether this address can be paid, so nothing was sent. Try again in a moment", { cause });
         await new Promise((done) => setTimeout(done, 1000));
-        return hasMemo(tries - 1);
+        return looks(tries - 1);
       });
-      if (await hasMemo(3)) {
+      const [hasMemo, isStuck] = await looks(3);
+      if (hasMemo) {
         throw new Error("This address needs a memo, which a cash-out cannot carry. Use a wallet of your own instead of an exchange's address");
       }
+      if (isStuck) throw new Error("This account is locked: no key can move money out of it any more. Use another one");
       if (known && await lacks) {
         throw new NotTaken(`${to} has no trustline for ${known.symbol}, so nothing was sent. Its owner has to add one on Stellar first. With \`check: false\` the tokens are sent now and wait for it`);
       }
@@ -472,7 +478,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
     /** Lets a session key act for a Stellar account in one app. The owner signs a text once, which
      * is no transaction and costs nothing; `account` then tells the app's contract whose key it is.
-     * An account has one key at a time in each app. 30 days is the longest. */
+     * An account has one key at a time in each app. 30 days is the longest.
+     * Its signers on Stellar are not looked at: its first key counts even if the owner took its rights away there. */
     async allowKey(wallet: Wallet, app: ContractAddress, owner: Keypair | MessageSigner, seconds = 86_400) {
       const { place, allow } = FlybyKeys.v0_1;
       const address = engineAddress(status.keys);

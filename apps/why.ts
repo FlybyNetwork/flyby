@@ -18,6 +18,8 @@ const MEANS: [said: RegExp, means: string][] = [
   [/pays nobody out/, "The session has paused withdrawals, so it takes no deposits either. Try again later."],
   [/OverCap/, "The session holds as much of this token as it may, so it can't take more. Try again later."],
   [/needs a memo/, "Your account needs a note with each payment, and we can't add one. Log in with another account."],
+  [/account is locked/, "That account is locked: no key can move money out of it any more. Nothing was sent. Use another address."],
+  [/no account at this address/, "There's no account at that address yet, so nothing was sent. Use another address."],
   [/did not sign this transaction/, "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you logged in with."],
   [/did not (confirm|approve) it/, ALONE],
   [/whether this address can be paid/, "Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment."],
@@ -25,7 +27,7 @@ const MEANS: [said: RegExp, means: string][] = [
   [/[Ff]riendbot/, "Stellar's test faucet didn't answer. Try again in a minute."],
   [/fee of over/, "Stellar is very busy and asks for a high fee, so nothing was sent. Try again later."],
   [/did not land in time|did not take the transaction/, "Stellar is busy and didn't take it in time, so nothing was sent. Try again."],
-  [/Transaction failed!/, "Stellar took it, but it failed, so nothing changed. Try again."],
+  [/Transaction failed!|refused the transaction/, "Stellar took it, but it failed, so nothing changed. Try again."],
   [/cannot say whether/, "We don't know yet whether it went through. Look at what you have before you try again."],
   [/balance is too low/, "Your account on Stellar has too little for that. Try a smaller amount."],
   [/no trustline/, "Your account on Stellar can't hold this token yet. Try again, and approve it in your wallet."],
@@ -52,10 +54,11 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwi
   if (needsTokens(e)) return `Your account has run out of session tokens, which pay for calls. ${e instanceof NotTaken ? "Nothing was sent." : "Look before you try again."}`;
   const isOff = navigator.onLine === false;
   if (isOff && e instanceof NotTaken) return "You're offline, so nothing was sent. Connect and try again.";
-  if (isOff) return "You're offline. It may still have gone through, so connect and look before you try again.";
+  const known = MEANS.find(([said]) => said.test(text));
+  // Whatever Stellar said of it before the connection went is still so.
+  if (isOff && !(known && /did not land in time|(did not take|refused) the transaction/.test(text))) return "You're offline. It may still have gone through, so connect and look before you try again.";
   if (e instanceof NoAnswer && isReplaced(e)) return "A new session has started. Your last press may still have counted in the one before. Reload the page to join the new one.";
   if (e instanceof NoAnswer) return "No answer yet. It may still have gone through, so wait a few seconds and look before you try again.";
-  const known = MEANS.find(([said]) => said.test(text));
   if (known) return known[1];
   if (/too much at once|^Too many/.test(text)) return CROWDED;
   if (e instanceof NotTaken) return "The session didn't take that, so nothing was sent. Try again in a moment.";

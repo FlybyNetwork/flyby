@@ -29,17 +29,12 @@ const served = { shut: 0, late: 0, answers: 0 };
 /** Each feed's quote from when prices began to be late. */
 const quotes = new Map();
 
-/** As many squares as it has, and none of them for sale. */
-function none(board) {
-  const bytes = Buffer.from(board.slice(2), "hex");
-  // Larger numbers have a mark before them: 3f for one byte, 7f for two.
-  const [size, count] = { 0x3f: [2, bytes[1]], 0x7f: [3, bytes.readUInt16LE(1)] }[bytes[0]] ?? [1, bytes[0]];
-  return hex(Buffer.concat([bytes.subarray(0, size), Buffer.alloc(count)]));
-}
+/** A board without columns. */
+const NONE = "0x00";
 function changed({ method, params }, answer) {
   const { output } = answer.result ?? {};
   if (method !== "simulateInvocation" || !output?.returnData) return answer;
-  if (params.entrypoint === BOARD && world.isShut) [output.returnData, served.shut] = [none(output.returnData), served.shut + 1];
+  if (params.entrypoint === BOARD && world.isShut) [output.returnData, served.shut] = [NONE, served.shut + 1];
   if (params.entrypoint === QUOTE) {
     if (world.isLate) [output.returnData, served.late] = [quotes.get(params.address) ?? output.returnData, served.late + 1];
     else quotes.set(params.address, output.returnData);

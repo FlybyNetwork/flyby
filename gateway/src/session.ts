@@ -9,7 +9,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { Unknown, whatCame } from "./absence.ts";
-import { type BridgeEvent, heardUpTo, type Progress, remembered, startBridge } from "./bridge.ts";
+import { type BridgeEvent, heardUpTo, MOST_OUT, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
   bytes32,
   type Client,
@@ -37,12 +37,13 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { engineCode, sessionCode } from "./artifacts.ts";
+import { ledgerClock } from "./clock.ts";
 import type { Line } from "./line.ts";
 import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { FIRST_KEY, holdFolder, KEEPS_ALL, newestState, startNode } from "./node.ts";
 import { startNewest } from "./newest.ts";
-import { Numbers } from "./numbers.ts";
+import { AnotherCopy, Numbers, numbersIn, numbersOf } from "./numbers.ts";
 import { Packs } from "./packs.ts";
 import { hasTable, Payments } from "./payments.ts";
 import { openBooks } from "./results.ts";
@@ -50,11 +51,12 @@ import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
 import { Memos } from "./memos.ts";
-import { assetContract, hubCalls, isThere, lacksCall, land, letsLeave, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, isThere, lacksCall, land, letsLeave, newSigners, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
-import { load, replaceAside, save, toText } from "./text.ts";
+import { kept, load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
+import { hasAll, type InFile, Waiting, type Waits } from "./waiting.ts";
 import { answered } from "./within.ts";
 
 const CLOSED = "This session's operator was closed on Stellar, as nothing came from it for a day after somebody asked. So the session is over, and players take out what the hub counts for them at https://flyby.network/leave/. Start a new one in another folder. See https://flyby.network/docs/operator/#closed";
@@ -136,7 +138,7 @@ export interface SessionOptions {
   onClosed?: (why: string) => void;
 }
 
-interface Saved {
+export interface Saved {
   /** What its contracts were made from. */
   code?: string;
   hub: string;
@@ -148,7 +150,7 @@ interface Saved {
   random: string;
   keys: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
-  progress: Progress;
+  progress: Omit<Progress, keyof Waits> & InFile;
   owed: Owed;
   /** Set up, but nobody was let in yet, as the faucet waited for its first stock. */
   isNew?: boolean;
@@ -160,6 +162,8 @@ interface Saved {
   last?: { height: bigint; hash: Uint8Array };
   /** Whether the hub took none of them any more after that. A limit there is then a later one of its owner's. */
   shut?: boolean;
+  /** Whether the owner's account sends the next commit. An earlier version knows no other, and only so finds out that a copy it made is old. */
+  isOwnersTurn?: boolean;
 }
 
 const JOURNAL = "journal.db";
@@ -177,13 +181,14 @@ export async function startSession(options: SessionOptions) {
   let keys: Keys;
   let node: Awaited<ReturnType<typeof startNode>>;
   let stellar: rpc.Server;
+  let clock: ReturnType<typeof ledgerClock>;
   try {
     keys = loadKeys(dir);
     checkRecords(dir, [keys.owner, keys.payer].map((key) => key.publicKey()));
     // Those of a session that is gone, and that the new one owes nothing. Before there is a chain, or they would seem to be of this one.
-    if (!existsSync(join(dir, "session.json"))) rmSync(join(dir, "numbers.json"), { force: true });
+    if (!existsSync(join(dir, "session.json"))) for (const file of Object.values(numbersIn(dir))) rmSync(file, { force: true });
     stellar = openRpc(net);
-    await checkClock(stellar, options.onError);
+    clock = ledgerClock(await checkClock(stellar, options.onError));
     node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519), networkHash: toBase58(randomBytes(32)) });
   } catch (e) {
     letGo();
@@ -197,7 +202,7 @@ export async function startSession(options: SessionOptions) {
     const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
     if (node.hasFirstKey) await takeFirst(client, wallet.account.address);
     const file = join(dir, "session.json");
-    const numbersFile = join(dir, "numbers.json");
+    const numbersFile = numbersIn(dir).own;
     const isKnown = existsSync(file);
     if (!isKnown) save(file, await setUp(options, keys, wallet, numbersFile));
     const saved: Saved = load(file);
@@ -224,12 +229,14 @@ export async function startSession(options: SessionOptions) {
     const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
     // Before the numbers, as a rest that was paid by hand has used one.
     if (hasResults && (await patiently(() => openHub(net, saved.hub).standing({ operator }), options.onError)).result.closed) throw new Error(CLOSED);
-    const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => {
-      const account = await stellar.getAccount(key.publicKey());
-      return [account.accountId(), BigInt(account.sequenceNumber())] as const;
-    })), options.onError);
+    const usedBy = async (key: Keypair) => BigInt((await stellar.getAccount(key.publicKey())).sequenceNumber());
+    const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => [key.publicKey(), await usedBy(key)] as const)), options.onError);
+    const channelNumbers = () => numbersOf(stellar, keys.channels.map((key) => key.publicKey()));
+    // They tell of another copy too, so what Stellar has of them must be known.
+    const made = await patiently(channelNumbers, options.onError);
     const closed = Number((await patiently(() => stellar.getLatestLedger(), options.onError)).closeTime);
-    const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver }, closed ? closed * 1000 : Infinity);
+    const accounts = { getTransaction: (hash: string) => stellar.getTransaction(hash), channels: channelNumbers };
+    const numbers = Numbers.open(dir, new Map(used), made, accounts, { account: keys.owner.publicKey(), takeOver: options.takeOver }, closed ? closed * 1000 : Infinity);
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {
@@ -245,8 +252,10 @@ export async function startSession(options: SessionOptions) {
     if (!(await comesTrue(isOurs, BEHIND_MS))) {
       throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
     }
+    const waiting = new Waiting(paymentsFile(dir, saved));
+    let waits = waiting.read(saved.progress);
     const missed = wasOff ? await whatCame({
-      hub, operator, client, port: engineAddress(saved.port), progress: saved.progress, patiently: (ask) => patiently(ask, options.onError, lacksCall),
+      hub, operator, client, port: engineAddress(saved.port), progress: { ...saved.progress, ...waits }, patiently: (ask) => patiently(ask, options.onError, lacksCall),
     }).catch((e) => {
       if (!(e instanceof Unknown)) throw e;
       const from = saved.progress.cursor ? heardUpTo(saved.progress.cursor) + 1 : saved.progress.ledger;
@@ -327,6 +336,9 @@ export async function startSession(options: SessionOptions) {
     const tasks = engineAddress(saved.tasks);
     const random = engineAddress(saved.random);
     const passes = engineAddress(saved.keys);
+    // Named after the port: a new session in this folder does not owe what an old one did.
+    const payments = new Payments(paymentsFile(dir, saved), options.cashOuts, clock);
+    if (saved.progress.bundles) saved.isOwnersTurn = true;
     const saver = startSaver({
       height: async () => (await client.getChainTip()).blockHeight,
       write: async (text) => {
@@ -338,6 +350,7 @@ export async function startSession(options: SessionOptions) {
       },
       onError: options.onError,
     });
+    const store = () => saver.save(...waiting.write(saved, waits));
     const prover = keys.draws(port);
     // Before anyone can ask for one: from here on every value is settled.
     await patiently(async () => tellRandomKey(net, keys.owner, saved.port, await prover.key, (tx) => numbers.sending(tx)), options.onError, (e) => e instanceof Refused, 8);
@@ -358,20 +371,35 @@ export async function startSession(options: SessionOptions) {
       owed: saved.owed,
       save: (owed) => {
         saved.owed = owed;
-        saver.save(toText(saved));
+        store();
       },
       onError: options.onError,
     });
-    // Named after the port: a new session in this folder does not owe what an old one did.
-    const payments = new Payments(paymentsFile(dir, saved), options.cashOuts);
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
     // Named like `payments`, but it can be made again from the engine while that has all blocks.
     const books = hasResults ? openBooks(node.url, resultsFile(dir, saved), tokens) : undefined;
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, line: options.line, hasResults, isAlike: node.hasFirstKey, sending: (tx) => numbers.sending(tx), ...keys });
-    /** Stellar takes one transaction of an account at a time. A commit that meets an order of the faucet's is lost, which shows only after a minute. */
+    const channels: Keypair[] = [];
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, line: options.line, hasResults, isAlike: node.hasFirstKey, sending: (tx) => numbers.sending(tx), ...keys, channels: () => (saved.isOwnersTurn ? [] : channels) });
+    /** Without some of them the others send the commits, and without any the owner's account does. */
+    const openChannels = async (known: Map<string, bigint>) => {
+      await Promise.all(keys.channels.filter((key) => !channels.includes(key)).map(async (key) => {
+        const account = key.publicKey();
+        try {
+          if (!known.has(account)) await friendbot(net, account);
+          numbers.add(account, known.get(account) ?? await usedBy(key));
+          channels.push(key);
+        } catch (e) {
+          options.onError(e instanceof AnotherCopy ? e : new Error(`An account that sends commits could not be made, so fewer go at once until it is tried again: ${e instanceof Error ? e.message : e}`));
+        }
+      }));
+    };
+    await openChannels(made);
+    /** Stellar takes one transaction of an account at a time. What meets an order of the faucet's is lost, which shows only after a minute. */
     const turns = new Turns(1, 1);
     const bridge = startBridge({
+      clock,
+      onLedger: clock.heard,
       held: () => held !== false,
       isFull: options.isFull,
       appFees: options.appFees,
@@ -379,25 +407,42 @@ export async function startSession(options: SessionOptions) {
       payments,
       books,
       stellar,
-      calls: { ...calls, commit: (bundle, signal) => turns.run("", () => calls.commit(bundle, signal), signal) },
+      settled: (signal) => numbers.settled([keys.owner.publicKey(), ...made.keys()], signal),
+      calls: {
+        ...calls,
+        commit: async (bundle, signal, since) => {
+          const go = () => calls.commit(bundle, signal, since);
+          if (channels.length && !saved.isOwnersTurn) return go();
+          const done = await turns.run("", go, signal);
+          saved.isOwnersTurn = undefined;
+          return done;
+        },
+      },
       client,
       wallet,
       port,
       tokens,
-      progress: saved.progress,
+      progress: { ...saved.progress, ...waits },
       tip,
-      save: (p: Progress) => {
-        saved.progress = p;
-        saver.save(toText(saved));
+      save: ({ bundles, offers, ...progress }: Progress) => {
+        waits = { bundles, offers };
+        saved.progress = progress;
+        store();
       },
       report: options.report,
       onClosed: () => options.onClosed?.(CLOSED),
     });
+    let newKeys: number | undefined;
+    const lookForKeys = async () => {
+      newKeys = await newSigners(hub, operator);
+    };
     const contracts = [port, tasks, random, passes, ...[...feeds, ...tokens].map((c) => c.engine)];
-    const accounts = [keys.owner, keys.payer].map((key) => key.publicKey());
     const fill = () => {
+      const accounts = [keys.owner, keys.payer, ...channels].map((key) => key.publicKey());
       void topUp(client, wallet, contracts).catch(options.onError);
       for (const account of accounts) void refill(options.stellar, account).catch(options.onError);
+      if (channels.length < keys.channels.length) void channelNumbers().then(openChannels).catch(options.onError);
+      void lookForKeys().catch(options.onError);
       void payRent(net, keys.payer, saved.hub, (tx) => numbers.sending(tx)).catch(options.onError);
     };
     fill();
@@ -462,7 +507,7 @@ export async function startSession(options: SessionOptions) {
     if (saved.isNew) {
       await Promise.all([stock?.ready(), coins?.ready()]);
       saved.isNew = undefined;
-      saver.save(toText(saved));
+      store();
     }
     const packs = new Packs(join(dir, "blocks"));
     const newest = startNewest({
@@ -485,6 +530,7 @@ export async function startSession(options: SessionOptions) {
       await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
       await prover.stop();
       await books?.stop();
+      waiting.close();
       payments.close();
       await journal.close();
       await node.stop();
@@ -515,7 +561,7 @@ export async function startSession(options: SessionOptions) {
         const closed = bridge.closed();
         return { ...payments.health(bridge.shut), ...(held && { held }), ...(Object.keys(closed).length && { closed }) };
       },
-      link: bridge.health,
+      link: () => ({ ...bridge.health(), ...(newKeys !== undefined && { newKeys }) }),
       /** Pays nobody until told otherwise. What is owed is kept. */
       unpaid: () => payments.unpaid(),
       hold: (yes: boolean) => void (held = yes),
@@ -630,7 +676,7 @@ export const clockFault = (off: number) =>
   : off < -MOST_OFF ? `This computer's clock is ${-off} seconds behind Stellar. Until it's right, no commit or cash-out reaches Stellar`
   : undefined;
 
-/** The engine writes this computer's time into its blocks for good, and by that streams pay out and sales end. */
+/** The engine writes this computer's time into its blocks for good, and by that streams pay out and sales end. Gives the right time, also if this clock is behind. */
 export async function checkClock(server: Pick<rpc.Server, "getLatestLedger" | "serverURL">, onError: (error: unknown) => void, ms = BEHIND_MS) {
   let ahead = 0;
   const isRight = async () => {
@@ -641,10 +687,13 @@ export async function checkClock(server: Pick<rpc.Server, "getLatestLedger" | "s
   if (await comesTrue(isRight, ms)) {
     const why = clockFault(ahead);
     if (why) onError(new Error(why));
-    return;
+    return ahead < -MOST_OFF ? Date.now() - ahead * 1000 : Date.now();
   }
   const off = await clockOff(String(server.serverURL)).catch(() => NaN);
-  if (Math.abs(off) <= MOST_OFF) return onError(new Error(`Stellar's newest ledger is ${ahead} seconds old, though this computer's clock is right by its server. Commits and cash-outs wait until Stellar goes on`));
+  if (Math.abs(off) <= MOST_OFF) {
+    onError(new Error(`Stellar's newest ledger is ${ahead} seconds old, though this computer's clock is right by its server. Commits and cash-outs wait until Stellar goes on`));
+    return Date.now();
+  }
   throw new Error(`This computer's clock is ${ahead} seconds ahead of Stellar's newest ledger. The engine would write that time into its blocks for good, and pay out streams and end sales too early. Set the clock right. If it is, then this Stellar server is behind, so start again later`);
 }
 
@@ -750,7 +799,7 @@ async function setUp(
     random: toBase58(random),
     keys: toBase58(passes),
     tokens,
-    progress: { ledger, block: 0n, bundles: [], offers: [], releases: [], takenBack: [], delegated: 0n },
+    progress: { ledger, block: 0n, releases: [], takenBack: [], delegated: 0n },
     owed: { block: "0", tasks: [], requests: [] },
     raised: true,
     isNew: true,
@@ -782,24 +831,15 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
   return (await tx.signAndSend()).result.options.contractId;
 }
 
-const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
+export const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
 const resultsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `results-${port}.db`);
-
-/** What a file holds, or nothing if it is missing or was cut short. */
-function kept(file: string) {
-  try {
-    return existsSync(file) ? load(file) : undefined;
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-  }
-}
 
 /** What says that a session was at work here, whatever else is gone. */
 function traceOf(dir: string) {
   const payments = readdirSync(dir).find((name) => /^payments-.+\.db$/.test(name));
   if (payments) return payments;
   // A set-up that was cut short has only the owner's number beside its chain. An old session's numbers without a chain are taken over.
-  const numbers = kept(join(dir, "numbers.json"));
+  const numbers = kept(numbersIn(dir).own);
   return existsSync(join(dir, "chain")) && numbers && Object.keys(numbers).length > 1 ? "numbers.json" : undefined;
 }
 
@@ -816,23 +856,32 @@ export function checkRecords(dir: string, accounts: string[]) {
   }
   // Set up and never at work. Older versions did not say that it is new.
   if (saved.isNew || saved.progress.block === 0n) return;
-  const numbers = join(dir, "numbers.json");
+  const { own: numbers, channels } = numbersIn(dir);
   const known = kept(numbers);
   const missing = [
+    ...(existsSync(channels) && !kept(channels) ? [`${channels}, which says what this session last committed,`] : []),
     ...(accounts.every((account) => known?.[account] !== undefined) ? [] : [`${numbers}, which says what this session last sent to Stellar,`]),
     ...(hasTable(paymentsFile(dir, saved), "payment") ? [] : [`${paymentsFile(dir, saved)}, which says who waits for a cash-out,`]),
     ...(hasTable(join(dir, JOURNAL), "signature") ? [] : [`${join(dir, JOURNAL)}, which has the signatures of all calls,`]),
+    ...(hasAll(paymentsFile(dir, saved), saved.progress) ? [] : [`What ${paymentsFile(dir, saved)} has of what waits for Stellar and for apps`]),
   ];
   if (missing.length) {
     throw new Error(`${missing.join(" and ")} is missing or not complete. Without it a cash-out could be forgotten or paid twice, or the session's blocks never be checked again, so it doesn't start. Look for it where the folder was before, and bring back the whole folder as it was when the session last stopped, not an older copy. Delete nothing here. See https://flyby.network/docs/operator/#missing-files`);
   }
 }
 
-/** The accounts on Stellar that a session sends from. */
+/** The accounts on Stellar that every session has. */
 export function accountsIn(dir: string) {
   const { owner, payer } = loadKeys(dir);
   return [owner, payer].map((key) => key.publicKey());
 }
+
+/** Those that send its commits, as far as they are made yet. */
+export const channelsIn = (dir: string) => loadKeys(dir).channels.map((key) => key.publicKey());
+
+/** They send the commits, which the key `owner` signs too. Made from that key, so that a session from before has them as well. */
+export const channelsOf = (owner: string) =>
+  Array.from({ length: MOST_OUT }, (_, i) => Keypair.fromRawEd25519Seed(createHmac("sha256", Buffer.from(owner, "hex")).update(`flyby_channel/${i}`).digest()));
 
 function loadKeys(dir: string) {
   const file = join(dir, "keys.json");
@@ -841,7 +890,9 @@ function loadKeys(dir: string) {
     const fresh = () => randomBytes(32).toString("hex");
     save(file, { owner: fresh(), payer: fresh(), signer: fresh(), engine: fresh() });
   }
-  const seeds: Record<"owner" | "payer" | "signer" | "engine", string> = load(file);
+  const seeds: Record<"owner" | "payer" | "signer" | "engine", string> | undefined = kept(file);
+  // Without what JSON.parse says of it, as that can show a piece of a key.
+  if (!seeds || !(["owner", "payer", "signer", "engine"] as const).every((name) => /^[0-9a-f]{64}$/i.test(seeds[name]))) throw new Error(`${file} is not complete. Only its keys can pay out what this session holds, so put it back from a copy`);
   const stellar = (seed: string) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex"));
   return {
     /** Bound to the port: a new session with old keys must not give the values of the last one. */
@@ -850,6 +901,7 @@ function loadKeys(dir: string) {
     owner: stellar(seeds.owner),
     payer: stellar(seeds.payer),
     signer: stellar(seeds.signer),
+    channels: channelsOf(seeds.owner),
     engine: Ed25519Signer.fromSeed(Buffer.from(seeds.engine, "hex")),
   };
 }

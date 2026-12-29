@@ -32,7 +32,7 @@ const count = (n: bigint) => {
   return state;
 };
 interface Lent { app: string; key: Buffer; delegation: bigint }
-interface Change { state: Buffer; release?: boolean; score?: bigint }
+interface Change { state: Uint8Array; release?: boolean; score?: bigint }
 /** The next commit of a record, signed by the operator. With `score`, the counter's action comes with it. */
 async function signed({ app, key, delegation }: Lent, { state, release = false, score }: Change) {
   const { commits } = (await hub.record({ app, key })).result!;
@@ -84,25 +84,29 @@ check((await counter.count({ user: owner.publicKey() })).result.unwrap() === 8n 
 say("  The counter is home, at 8");
 
 const xlm = (amount: bigint) => `${Number(amount) / Number(TOKEN)} XLM`;
-const [total, perMinute, time] = [10n * TOKEN, TOKEN, 3600n];
-say(`\nA budget. Its owner signs that one program may pay one shop ${xlm(perMinute)} a minute, and ${xlm(total)} in all`);
+const [total, perMinute, time] = [6n * TOKEN, TOKEN, 3600n];
+say(`\nA budget. Its owner signs that one program may pay a shop ${xlm(perMinute)} a minute and a second one ${xlm(3n * perMinute)}, and both ${xlm(total)} in all`);
 const budgetCode = await uploadCode(net, operatorKey, "flyby_budget");
 const budgetId = (await (await Budget.deploy({ hub: hubId, owner: operatorKey.publicKey() }, { ...by, wasmHash: budgetCode })).signAndSend()).result.options.contractId;
 await (await new Budget({ ...by, contractId: budgetId }).set_session({ operator, engine_app: engineApp })).signAndSend();
 const budgets = new Budget({ ...clientOptions(net, owner), contractId: budgetId });
-const [agent, shop, thief] = [randomBytes(32), randomBytes(32), randomBytes(32)];
-const opened = await (await budgets.open({ owner: owner.publicKey(), agent, to: shop, per_minute: perMinute, time, total, from: randomBytes(32) })).signAndSend();
+const [agent, second, shop, thief] = [randomBytes(32), randomBytes(32), randomBytes(32), randomBytes(32)];
+const programs = [{ agent, to: shop, per_minute: perMinute }, { agent: second, to: shop, per_minute: 3n * perMinute }];
+/** The record, by what the first program paid, whom, and what the second paid the shop. */
+const state = (spent: bigint, to = shop, others = 0n) => paid([{ agent, to, spent }, { agent: second, to: shop, spent: others }]);
+const opened = await (await budgets.open({ owner: owner.publicKey(), programs, time, total, from: randomBytes(32) })).signAndSend();
 const id = opened.result.unwrap();
 const terms = async () => (await budgets.budget({ owner: owner.publicKey(), id })).result.unwrap();
 const key = Buffer.from(xdr.ScVal.scvVec([new Address(owner.publicKey()).toScVal(), nativeToScVal(id, { type: "u64" })]).toXdr());
 const spending: Lent = { app: budgetId, key, delegation: (await terms()).session };
 say(`It is signed\n${link(opened.getTransactionResponse!.txHash)}`);
-const half = await takes(`A commit that the program paid the shop ${xlm(perMinute / 2n)}`, spending, { state: paid(agent, shop, perMinute / 2n) });
-await refuses(`A commit that it paid the shop ${xlm(total + 1n)}, signed by the operator`, spending, { state: paid(agent, shop, total + 1n) }, half);
-await refuses(`A commit that it paid ${xlm(total)} all at once, soon after it was signed`, spending, { state: paid(agent, shop, total) }, half);
-await refuses(`A commit that it paid someone else ${xlm(perMinute / 2n)}`, spending, { state: paid(agent, thief, perMinute / 2n) }, half);
-await takes(`The end, with ${xlm(perMinute)} paid to the shop`, spending, { state: paid(agent, shop, perMinute), release: true });
+const half = await takes(`A commit that the first program paid the shop ${xlm(perMinute / 2n)}`, spending, { state: state(perMinute / 2n) });
+await refuses(`A commit that it paid the shop ${xlm(total + 1n)}, signed by the operator`, spending, { state: state(total + 1n) }, half);
+await refuses(`A commit that it paid ${xlm(total)} all at once, soon after it was signed`, spending, { state: state(total) }, half);
+await refuses(`A commit that the first paid ${xlm(2n * TOKEN)} and the second ${xlm(5n * TOKEN)}, which each may, but not both`, spending, { state: state(2n * TOKEN, shop, 5n * TOKEN) }, half);
+await refuses(`A commit that it paid someone else ${xlm(perMinute / 2n)}`, spending, { state: state(perMinute / 2n, thief) }, half);
+await takes(`The end, with ${xlm(perMinute)} paid to the shop by each`, spending, { state: state(perMinute, shop, perMinute), release: true });
 const { over, spent } = await terms();
-check(over && spent === perMinute, "the budget is over, with what was spent");
+check(over && spent === 2n * perMinute, "the budget is over, with what was spent");
 say(`  The budget is over, and its contract says that ${xlm(spent!)} were spent`);
 process.exit(0);

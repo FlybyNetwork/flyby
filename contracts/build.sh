@@ -4,10 +4,16 @@
 # What a full build writes is in built.sh.
 # Needs Rust, and the `stellar` and `thruput` command-line tools. For the same bytes: Rust 1.99.1, `stellar` 30.0.1, and a Mac with an Apple chip.
 set -eu
+# With it, cd prints the folder too.
+unset CDPATH
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
+# FLYBY_ENGINE is a folder with the engine to take before any other. Only its thruput: a stellar beside it may be an old one.
+thruput=thruput
+if [ -n "${FLYBY_ENGINE:-}" ]; then thruput=$(cd "$FLYBY_ENGINE" 2>/dev/null && pwd)/thruput || :; fi
 version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
-thruput --version 2>/dev/null | grep -qF " $version " || {
+"$thruput" --version 2>/dev/null | grep -qF " $version " || {
+  [ -z "${FLYBY_ENGINE:-}" ] || { echo "FLYBY_ENGINE names $FLYBY_ENGINE, which has no thruput $version. Name another folder, or none." >&2; exit 1; }
   echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --root .tools" >&2
   exit 1
 }
@@ -18,7 +24,7 @@ if [ $# -gt 0 ]; then
 else
   engine="port token counter feed tasks random keys"
   apps=$(cd apps && ls -d */contract | cut -d/ -f1)
-  stellar="hub counter guard worth standings"
+  stellar="hub allowance counter guard worth standings"
 fi
 for app in $apps; do
   if [ -d "apps/$app/stellar" ]; then stellar="$stellar $app"; fi
@@ -47,7 +53,7 @@ elif [ -n "$stellar" ]; then
   (cd stellar && stellar contract build)
 fi
 for name in $engine; do
-  (cd engine && thruput build --package "flyby-$name" --bindings ts)
+  (cd engine && "$thruput" build --package "flyby-$name" --bindings ts)
   cp "$on_engine/thruput/flyby_$name.rv32a" contracts/engine/
   cp "$on_engine/thruput/flyby_$name.ts" sdk/src/bindings/
 done
@@ -56,7 +62,7 @@ for app in $apps; do
   # Others say so in their Cargo.toml, which `npm run new` copies.
   stack=$(sed -n 's/^stack = "\(.*\)"$/--stack-size \1/p' "apps/$app/contract/Cargo.toml")
   case $app in holdfast | outgrow) stack="--stack-size 12K" ;; esac
-  (cd engine && thruput build --package "$app" --bindings ts $stack)
+  (cd engine && "$thruput" build --package "$app" --bindings ts $stack)
   cp "$on_engine/thruput/$app.rv32a" contracts/engine/
   cp "$on_engine/thruput/$app.ts" "apps/$app/src/"
 done

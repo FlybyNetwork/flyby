@@ -6,10 +6,11 @@ import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
-import { Account, Address, Asset, contract as contracts, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { asOf, connect, deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, openWallet, run, until, type Wallet } from "@flyby/sdk";
+import { Account, Address, Asset, contract as contracts, Keypair, nativeToScVal, Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { asOf, connect, deploy, gas, isLocked, leave, NETWORKS, NoAnswer, NotTaken, openFlyby, openHub, openWallet, run, until, type Wallet } from "@flyby/sdk";
 import { ERC20, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { bringMore } from "../../apps/deposit.ts";
 import { Reach } from "../../sdk/src/reach.ts";
 import { engineCode } from "../src/artifacts.ts";
 
@@ -948,6 +949,28 @@ test("a cash-out goes on at once if the account can be paid or the trustline loo
   assert.equal(seen.ended, "sent");
 });
 
+test("nothing is sent to a token's own contract, with a session or without its operator", async (t) => {
+  const to = StrKey.encodeContract(new Uint8Array(32).fill(2)), hub = StrKey.encodeContract(new Uint8Array(32).fill(3));
+  const { seen } = await cashOut(t, async () => 0, { to });
+  assert.match(seen.ended, /token's own contract cannot give back/);
+  await assert.rejects(leave({ network: NETWORKS.local, hub, operator: 1, tokens: [to] }, { to, payer: Keypair.random() }), /token's own contract cannot give back/);
+});
+
+test("nothing is sent to an account that no key can move money out of, with a session or without its operator", async (t) => {
+  const to = Keypair.random().publicKey(), hub = StrKey.encodeContract(new Uint8Array(32).fill(3)), network = NETWORKS.local;
+  for (const [weights, signers, isStuck] of [[[0, 0, 0, 0], [], true], [[1, 0, 2, 0], [], true], [[1, 0, 2, 0], [{ weight: 1 }], false], [[1, 0, 0, 0], [], false]] as const) {
+    const account = () => t.mock.method(stellar.Server.prototype, "getLedgerEntries", async (key: xdr.LedgerKey) => (
+      { entries: key.type === "account" ? [{ val: { type: "account", account: { thresholds: { toBytes: () => weights }, signers } } }] : [] }));
+    account();
+    assert.equal(await isLocked(network, to), isStuck);
+    if (!isStuck) continue;
+    await assert.rejects(leave({ network, hub, operator: 1, tokens: [] }, { to, payer: Keypair.random() }), /account is locked/);
+    const { url } = await gateway(t, () => {}, { operator: 3, tokens: [] });
+    await assert.rejects((await openFlyby(url)).withdraw({} as Wallet, contract, to, 1n), /account is locked/);
+  }
+  assert.equal(await isLocked(network, hub), false, "a contract has no keys");
+});
+
 test("no trustline is looked for if none is needed or `check` is false, and an account that needs a memo is refused at once", async (t) => {
   const cases: [Parameters<typeof cashOut>[2], RegExp, number][] = [
     [{ to: StrKey.encodeContract(new Uint8Array(32).fill(4)) }, /^sent$/, 0],
@@ -1006,6 +1029,31 @@ test("a deposit is not signed if the Stellar server asks for a large fee", async
   const { done, sent, kept } = await deposit(t, { fee: "199000001" });
   await assert.rejects(done, /a fee of over 20 XLM/);
   assert.deepEqual([kept(), sent], [undefined, []]);
+});
+
+test("a deposit that was approved and ran out is told as that, and nobody is asked for another", async (t) => {
+  const [hub, token, from] = [1, 2, 4].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string];
+  const { url } = await gateway(t, () => {}, { operator: 3, hub, cashOuts: {} });
+  const flyby = await openFlyby(url);
+  const args = openHub(NETWORKS.local, hub).spec.funcArgsToScVals("deposit", { from, operator: 3, token, player: contract, amount: 100n });
+  const payer = Keypair.random();
+  const old = new TransactionBuilder(new Account(payer.publicKey(), "1"), { fee: "100", networkPassphrase: NETWORKS.local.passphrase, timebounds: { minTime: 0, maxTime: 1000 } })
+    .addOperation(Operation.invokeContractFunction({ contract: hub, function: "deposit", args })).build();
+  old.sign(payer);
+  const { prototype } = stellar.Server;
+  t.mock.method(prototype, "getAccount", async (id: string) => {
+    if (id !== payer.publicKey()) throw new Error(`Account not found: ${id}`);
+    return new Account(id, "1");
+  });
+  t.mock.method(prototype, "getLatestLedger", async () => ({ closeTime: "2000" }));
+  t.mock.method(prototype, "getTransaction", async () => ({ status: "NOT_FOUND", latestLedgerCloseTime: 2000 }));
+  let kept: string | undefined = old.toXdr();
+  const who = { address: from, how: "passkey" as const, signer: () => assert.fail("nobody pressed anything") };
+  await assert.rejects(bringMore({
+    flyby, who, token, me: { address: contract, changed: () => {} }, again: "You can add it again.", sum: async () => 100n, seen: async () => {},
+    deposit: { place: "coming", get: () => kept, set: (now) => { kept = now; } },
+  }), { message: "The deposit you approved wasn't sent in time, so nothing was taken. You can add it again." });
+  assert.equal(kept, undefined);
 });
 
 test("a deposit that pays for months of storage is signed and sent once", async (t) => {

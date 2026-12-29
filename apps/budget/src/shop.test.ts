@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { type Flyby, oldestKept } from "@flyby/sdk";
-import { ThruputError } from "@thruputchain/client";
+import { ThruputError, toBase58 } from "@thruputchain/client";
 import { address } from "../../pretend.ts";
 import { budget } from "./budget.ts";
 import { payments, PRICE } from "./shop.ts";
@@ -9,11 +9,12 @@ import { since } from "./since.ts";
 
 const { PayEvent } = budget.v0_1;
 type Paid = [block: bigint, budget: bigint, order: bigint];
+const agent = address(7);
 
 /** A session with these payments, which counts how many blocks of history were asked for. */
 function shop(paid: Paid[]) {
   const session = { height: 1000n, blocks: 0n };
-  mock.method(PayEvent, "decode", ([, budget, order]: Paid) => ({ topics: { budget }, fields: { order, amount: PRICE } }));
+  mock.method(PayEvent, "decode", ([, budget, order]: Paid) => ({ topics: { budget }, fields: { agent, order, amount: PRICE } }));
   const getEvents = async ({ start, limit = 100 }: { start: { order: string; anchor: { blockHeight?: bigint } }; limit?: number }) => {
     const from = start.anchor.blockHeight ?? 0n;
     if (limit > 1) session.blocks += session.height - from;
@@ -26,7 +27,10 @@ function shop(paid: Paid[]) {
     };
   };
   const look = payments({ getEvents } as unknown as Flyby["client"], address(1), address(2), 8);
-  return { session, look: async () => (await look()).map(({ budget, order, block }) => `${budget}/${order} in ${block}`) };
+  return { session, look: async () => (await look()).map((paid) => {
+    assert.equal(paid.agent, toBase58(agent));
+    return `${paid.budget}/${paid.order} in ${paid.block}`;
+  }) };
 }
 
 test("a shop that starts reads the newest few payments, each with its block", async () => {

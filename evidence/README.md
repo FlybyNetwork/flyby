@@ -3,13 +3,16 @@
 The raw output behind the numbers in the [README](../README.md), and how to get it again: [transactions](#transactions),
 [the way out](#the-way-out), [the rules of an app](#the-rules-of-an-app), [speed](#speed), [the council](#the-council).
 
+Our public session runs Thruput's engine [with our patches](https://flyby.network/docs/operator/#our-engine), so every time that was measured on it is with them.
+
 | Claim | File | Run it again | Machine and date |
 |---|---|---|---|
 | Anyone can take a record and tokens through our public session in about two minutes | [example.txt](example.txt) | `npm install`, then `npm run example -- https://session.flyby.network` | A new clone on an Apple M1 Max, 28 December 2026: 22 s to install, 65 s to run. Two earlier runs took 92 and 100 s |
-| On a clean Linux every page was up 3 minutes and 38 seconds after the first command in a fresh clone | [first-start.txt](first-start.txt), with each step | The commands are in the file | A PC with 6 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
+| On a clean Linux every page was up 3 minutes and 38 seconds after the first command in a fresh clone, 86 of the seconds for building Thruput's release | [first-start.txt](first-start.txt), with each step | The commands are in the file | A PC with 6 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | A new project outside the repository has its own contracts on our public session after about four minutes, and its counter goes there and back | [own-project.txt](own-project.txt), with each step. The page's times are made by [own-project.mjs](own-project.mjs) | The [quickstart](https://flyby.network/docs/quickstart/#your-own-project)'s lines, then `node evidence/own-project.mjs` while `npm run dev` runs | A busy Apple M1 Max, 28 December 2026. The SDK and the crates came from the same Mac, as they weren't public yet |
 | A record of one of Stellar's example contracts goes to a session and back, with 137 lines added to that contract and 1 taken out | [single-offer.txt](single-offer.txt), with each step and transaction | `node evidence/single-offer.ts`, with `npm start` running | A Mac with an M1 Max and much else to do, on Stellar testnet, 29 December 2026 |
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
+| Two players get their deposits out of a hub whose operator never answered, through the page in Chrome, one with a wallet's account and one with a passkey's. What contracts kept for an address goes there without the passkey, even before its account is made | [leave.txt](leave.txt), with each transaction | [flyby.network/leave](https://flyby.network/leave/) with the file from an app, once its operator has gone silent | An Apple M1 Max, on Stellar testnet, 29 December 2026. This hub's days had 5 ledgers |
 | Stellar refuses six commits that break an app's rules, though the operator's own key signed them, and takes the honest ones | [rules.txt](rules.txt), made by [rules.ts](rules.ts) | `node evidence/rules.ts` | A Mac, on Stellar testnet, 29 December 2026 |
 | A council of four keeps up with a block every 10 ms, on our patched engine and if the engines don't wait for the disk. It signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine. For 10 ms see [below](#the-council) | A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2, on Stellar testnet, 29 December 2026 |
 | A witness finds a session right, and names a commit that its operator made up | [witness.txt](witness.txt), made by [witness.ts](witness.ts) | `node evidence/witness.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
@@ -23,7 +26,9 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |
 | The [table](#speed) for 1, 50 and 200 users in a fresh session on our server | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
 | Eight players of Holdfast behind one address, who all run and fire without a pause, have no call refused. An address that sends all it can adds 14 to 49 ms to the others' median | [one-address.txt](one-address.txt), made by [one-address.ts](one-address.ts) | The commands below, with `node evidence/one-address.ts http://127.0.0.1:8787` as the last | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
-| A lock cost 0.018 to about 0.10 XLM on testnet, a commit 0.0006 to 0.042 and a release 0.0010 to 0.0035. One lock cost 2.75, as the first with new contract code | [fees.txt](fees.txt), partly made by [fees.mjs](fees.mjs) | `node evidence/fees.mjs` | All 3,829 transactions of the first seven hours on our public hubs, 28 and 29 December 2026, and 18 single ones from the days before |
+| Before the hub kept a note of each, a lock cost 0.018 to about 0.10 XLM on testnet, a commit 0.0006 to 0.042 and a release 0.0010 to 0.0035. One lock cost 2.75, as the first with new contract code | [fees.txt](fees.txt), partly made by [fees.mjs](fees.mjs) | `node evidence/fees.mjs` | All 3,829 transactions of the first seven hours on our public hubs, 28 and 29 December 2026, and 18 single ones from the days before |
+| On the hub as it is now a deposit cost 0.033 XLM, a player's first 0.059, and locking our counter's record 0.079. The first deposit on the hub cost 0.091 and the first lock 0.115 | [fees.txt](fees.txt), last part, made by [fees.mjs](fees.mjs) | `node evidence/fees.mjs 15 <hub> --each`, within a week of the transactions | Eight transactions on Stellar testnet, 29 December 2026, 20:16 to 20:18 UTC |
+| With eight busy apps, eight accounts got 8 transactions of commits into each ledger, and one account got 1. An app's next commit came after 5 seconds instead of 40 | [commits.txt](commits.txt), made by [commits.ts](../gateway/scripts/commits.ts) | `node gateway/scripts/commits.ts 8 8 100 testnet`, and with `0` for the first `8` | A Mac at a home, on Stellar testnet, with a pretend engine, 29 December 2026 |
 | With nobody there a session keeps about 2 GB a day | [at-rest.txt](at-rest.txt), with the commands | They are in the file, for a session whose data has a disk of its own | Our US server, on Stellar testnet, 28 December 2026 |
 | A tap from a home took 67 ms at the median, 124 at worst, and 38 of 40 clicks were confirmed | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 28 December 2026 |
 | From a home a turn in Outgrow came back in a step of the contract after 97 ms at the median, 226 at worst. A step comes every 50 ms | [steer.txt](steer.txt), made by [steer.ts](steer.ts) | `node evidence/steer.ts https://outgrow.flyby.network https://session.flyby.network` | Node on a busy Mac, over a home's line to our public session, 28 December 2026. 300 turns, nine of ten within 119 ms |
@@ -32,12 +37,14 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Placing an offer took 65 ms at the median on Exchange and 3.2 s in Stellar's own order book, cancelling it 68 ms and 3.2 s | [offers.txt](offers.txt), made by [offers.ts](offers.ts) | `node evidence/offers.ts 20` | Node on a busy Mac at a home, on Stellar testnet, 28 December 2026 |
 | Tapline's Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
 | On Bitcoin's nearest squares, someone who saw Binance's price first got back 130 of every 100 | [odds-bitcoin-ahead.txt](odds-bitcoin-ahead.txt) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
-| On XLM's board players got back 87 of every 100 | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices-47h.csv.gz](xlm-prices-47h.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded from 27 December 2026, 00:32 to 28 December, 23:44 UTC, played again on 28 December |
+| On XLM's board players got back 87 of every 100, with its price made from five exchanges | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices-47h.csv.gz](xlm-prices-47h.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded from 27 December 2026, 00:32 to 28 December, 23:44 UTC, played again on 28 December |
 | The two squares beside XLM's price, tapped just before sales end, gave back 98.8 of every 100, give or take 1.8 | [odds-xlm-beside.txt](odds-xlm-beside.txt), made by [beside.ts](beside.ts) | The commands are in the file | The same 47 hours |
-| XLM's average price on five exchanges changed 1.1 million times in 47 hours, 6.5 times a second | [xlm-prices-47h.csv.gz](xlm-prices-47h.csv.gz), about a line for each change | `gunzip -c evidence/xlm-prices-47h.csv.gz \| wc -l` | The same 47 hours |
+| XLM's average price on five exchanges, as our price was made then, changed 1.1 million times in 47 hours, 6.5 times a second | [xlm-prices-47h.csv.gz](xlm-prices-47h.csv.gz), about a line for each change | `gunzip -c evidence/xlm-prices-47h.csv.gz \| wc -l` | The same 47 hours |
 | Of 100 bets of 10 seconds in Up or down 13 end at the price they started from, 10 on the median day and 42 on the quietest, and 6 if bets took 30 seconds | [rounds.txt](rounds.txt), made by [rounds.py](rounds.py) | `python3 evidence/rounds.py FOLDER`. It needs numpy and fetches 91 days of prices from Binance | Apple M1 Max, 28 December 2026, on prices from 25 September to 24 December |
 | A price guard's Bitcoin price would have been over 5% from the market's for 1 to 4 of the 1,051,200 minutes of two years, for bets up to 5 minutes old. XLM's would have been over 10% off for 5 to 10 | [guard-bound.txt](guard-bound.txt), made by [guard-bound.py](guard-bound.py) and [guard-bound.ts](guard-bound.ts) | `python3 evidence/guard-bound.py BTCUSDT 2024-12 2026-11 FOLDER`. It fetches 24 months of prices from Binance | Apple M1 Max, 29 December 2026. It's a model of how the oracles write, on real prices |
 | Stellar doesn't take over a record of Up or down with a bet 6% off the price guard's price. The player is paid all the same, and the next good record is taken over. That commit cost 0.0028 XLM, with the guard's answer in it | [guarded.txt](guarded.txt), made by [guarded.ts](guarded.ts) | `node evidence/guarded.ts`, after `npm start` has installed the engine. It takes ten minutes | A busy Apple M1 Max with a session of its own, on Stellar testnet, 29 December 2026 |
+| Moving XLM's price by $0.00003 (0.027%) for a moment usually costs about $14, and Bitcoin's by $15 (0.03%) about $13,500 | [push.txt](push.txt), made by [push.ts](push.ts) | `node evidence/push.ts record FILE`, and after some hours `node evidence/push.ts FILE` | Order books read from a Mac, 29 December 2026 |
+| Half of a move at the exchanges is in our prices 0 to 50 ms later at the median, and within 150 ms in 90 of 100, over 26 moves of Bitcoin and 27 of XLM. In the prices we had before it took 1.9 seconds for Bitcoin and 0.35 for XLM | [late.txt](late.txt), made by [late.ts](late.ts) | The command is in the file, but the recording isn't in the project | A Mac, 29 December 2026, for 15 minutes |
 | In Up or down, a program that sees Binance first is right in up to 62 of 100 bets that don't end level, and in up to 76 if a bet started at the press and not 0.2 seconds later. Someone who holds off the end of a bet for a tenth of a second gains about 1.7% of a stake, and the bank keeps 2.5% | [updown-edge.txt](updown-edge.txt), made by [updown-edge.mjs](updown-edge.mjs) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 29 December |
 | Our public session runs a timer about 22 ms after it's due at the median, and 99 of 100 within 37 ms. We restarted it twice in those 105 minutes, and five timers ran 4 to 12 seconds late | [updown-late.txt](updown-late.txt), made by [updown-late.mjs](updown-late.mjs) | `node evidence/updown-late.mjs https://session.flyby.network 105` | Our public session, read from a Mac, 28 December 2026 |
 | The public session's own contracts are the ones in `contracts/engine`, byte for byte, by its own answer | Made by [code.mjs](code.mjs) | `node evidence/code.mjs https://session.flyby.network`, and an app's address after it to compare that too | Our public session, 28 December 2026 |
@@ -45,8 +52,8 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Thruput's engine with our patches, built from an empty cache, gives the same three files again, in 50 minutes | [engine-build.txt](engine-build.txt), with the hashes | `docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches`. The file has the folder's older name | 4 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | All 36 contract files, built on a Mac in a fresh clone, came out with the same bytes | [build.txt](build.txt) | `npm run contracts`, then `git status` | Apple M1 Max, 29 December 2026 |
 
-To time a session of your own, stop `npm start`, which has installed the engine, and run these in two terminals. For the
-engine with our patches, put `FLYBY_ENGINE=$PWD/.engine` before the first.
+To time a session of your own, stop `npm start` and run these in two terminals. They use the build with our patches, if
+it's there. For Thruput's release, start `npm start -- --release` once: it says the release's folder. Then put `FLYBY_ENGINE=<that folder>` before both.
 
 ```sh
 npm start --workspace gateway -- --network testnet --behind-proxy
@@ -169,8 +176,8 @@ On the server that runs our apps, with our patches to the engine:
 
 The engine is the work of Thruput's developers, and we thank them for it. Our patches fit it to how a session uses it.
 
-On a fresh session on 27 December 2026, for users on the same server (medians, with the 95th percentile in brackets). `npm start` runs Thruput's release. Both
-ran as one node on our server, on a private Stellar network, so this is how a session uses the engine and says nothing about Thruput's own network:
+On a fresh session on 27 December 2026, for users on the same server (medians, with the 95th percentile in brackets). `npm start` fetches a build with our patches, if there is one
+for the system. Both engines ran as one node on our server, on a private Stellar network, so this is how a session uses the engine and says nothing about Thruput's own network:
 
 | Users | Thruput's release | [With our patches](https://flyby.network/docs/operator/#our-engine) |
 | --- | --- | --- |
@@ -182,7 +189,7 @@ The timings with the patches are from before patch 21 in `engine-patches/hogd`. 
 
 The blocks are the range over the rounds. To count your own session's, run `node evidence/pace.mjs http://127.0.0.1:8787 1`.
 
-With `npm start`, more than three busy players of Holdfast behind one internet address are held back now and then, as our gateway counts a
+With Thruput's release, more than three busy players of Holdfast behind one internet address are held back now and then, as our gateway counts a
 call three times there. With the patches [eight aren't](one-address.txt), even if all of them fire without a pause.
 
 ## The council
@@ -196,8 +203,8 @@ from the session's folder to cheat with them, and needs about 7 GB of memory.
   members ran 21 blocks a second, an answer took 1.9 s, and the session slowed down for them. A member's engine can make its blocks again, and
   begins from the first one if its data is damaged. What a member has signed was written to the disk in both runs,
   and [has to be](https://flyby.network/docs/council/#disk).
-- **Another run.** `FLYBY_ENGINE=$PWD/.engine node evidence/council.ts` makes a block every 100 ms, with
-  [our engine](https://flyby.network/docs/operator/#our-engine), `flyby.2` or newer. The run in the file has `9881 10` at its end, and the file says how to keep the engines from waiting.
+- **Another run.** `node evidence/council.ts` makes a block every 100 ms, with
+  [our engine](https://flyby.network/docs/operator/#our-engine), `flyby.2` or newer, which `npm start` fetches. The run in the file has `9881 10` at its end, and the file says how to keep the engines from waiting.
 - **Memory.** About 1.4 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
 - **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
 - **The changed block.** Member 4 stops signing and says why. Started again, it checks every block from the first.

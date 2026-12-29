@@ -36,10 +36,15 @@ test("only an account's own address is taken, whatever is around it", () => {
     [`${to} ${to}`, /isn't a Stellar address/],
     ["alice*example.com", /isn't a Stellar address/],
   ] as const) assert.throws(() => addressIn(text, ours), says, text);
+  // A page that looks at contracts gets those too, but never the ones that keep what they get.
+  const contract = contractOf();
+  assert.equal(addressIn(` ${contract} `, ours, true), contract);
+  for (const lost of [ours.hub, XLM, DOLLARS]) assert.throws(() => addressIn(lost, ours, true), /own contract/);
+  assert.throws(() => addressIn("alice", ours, true), /starts with G or C/);
 });
 
 /** Stellar, with what it has of that account. */
-function stellar({ isThere = true, needsMemo = false, line = undefined as { balance: bigint; limit: bigint; flags: number; buying?: bigint } | undefined, isDown = false } = {}) {
+function stellar({ isThere = true, needsMemo = false, line = undefined as { balance: bigint; limit: bigint; flags: number; buying?: bigint } | undefined, isDown = false, weights = [1, 0, 0, 0], signers = [] as { weight: number }[] } = {}) {
   // One over another would be left behind.
   mock.restoreAll();
   mock.method(contract.AssembledTransaction, "build", async () => ({ result: `TESTUSD:${asset.getIssuer()}` }));
@@ -47,7 +52,7 @@ function stellar({ isThere = true, needsMemo = false, line = undefined as { bala
     if (isDown) throw new Error("429 Too Many Requests");
     const kind = key.type;
     if (kind === "data") return { entries: needsMemo ? [{}] : [] };
-    if (kind === "account") return { entries: isThere ? [{ val: { value: { balance: TOKEN, numSubEntries: 0, ext: { type: "v0" } } } }] : [] };
+    if (kind === "account") return { entries: isThere ? [{ val: { type: "account", account: { thresholds: { toBytes: () => weights }, signers }, value: { balance: TOKEN } } }] : [] };
     return { entries: line ? [{ val: { value: { ...line, ext: line.buying ? { type: "v1", v1: { liabilities: { buying: line.buying, selling: 0n } } } : { type: "v0" } } } }] : [] };
   });
 }
@@ -70,7 +75,19 @@ test("test dollars go only to an account that can hold that many", async () => {
   await assert.rejects(ask("TESTUSD", TOKEN), /can't hold TESTUSD yet/, "its issuer has not allowed it");
   stellar({ line: { balance: 4n * TOKEN, limit: 10n * TOKEN, flags: 1, buying: 5n * TOKEN } });
   assert.deepEqual(await ask("TESTUSD", TOKEN), { opens: false });
-  await assert.rejects(ask("TESTUSD", TOKEN + 1n), /can't take that much TESTUSD/);
+  await assert.rejects(ask("TESTUSD", TOKEN + 1n), /can't take that much TESTUSD\./);
+  await assert.rejects(canReceive(to, { net, ours, token: DOLLARS, symbol: "TESTUSD", amount: TOKEN, before: 1n }), /can't take that much TESTUSD with what's on its way there already\./);
+});
+
+test("an account whose keys can't move money any more gets nothing", async () => {
+  for (const [weights, signers, isOpen] of [
+    [[1, 0, 0, 0], [], true], [[0, 0, 0, 0], [], false], [[0, 0, 0, 0], [{ weight: 1 }], true],
+    [[1, 0, 3, 3], [{ weight: 1 }], false], [[1, 0, 3, 3], [{ weight: 1 }, { weight: 1 }], true],
+  ] as const) {
+    stellar({ weights: [...weights], signers: [...signers] });
+    const asked = ask("XLM", TOKEN);
+    await (isOpen ? asked : assert.rejects(asked, /That account is locked: no key can move money out of it any more/));
+  }
 });
 
 test("an account that asks for a memo gets nothing, and neither does one that Stellar says nothing of", async () => {
@@ -78,6 +95,14 @@ test("an account that asks for a memo gets nothing, and neither does one that St
   await assert.rejects(ask("XLM", TOKEN), /needs a note with each payment/);
   stellar({ isDown: true });
   for (const symbol of ["XLM", "TESTUSD"] as const) await assert.rejects(ask(symbol, TOKEN), /Stellar didn't answer.*Nothing was sent/);
+});
+
+test("while Stellar hangs, a check of an address gives up after ten seconds", async (t) => {
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", () => new Promise(() => {}));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const refused = assert.rejects(ask("XLM", TOKEN), /Stellar didn't answer.*Nothing was sent/);
+  t.mock.timers.tick(10_000);
+  await refused;
 });
 
 test("a server that fails is not one that says there is no account, no trustline or no money", async (t) => {

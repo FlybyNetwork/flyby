@@ -8,6 +8,7 @@ import { claim } from "../../account.ts";
 import { address, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
 import { WalletError } from "../../wallet.ts";
+import { isKnown } from "../../who.ts";
 import { Exchange } from "./exchange.ts";
 import { START, Trader } from "./trader.ts";
 
@@ -46,8 +47,10 @@ test("the deposit comes from the account that signed in, and all XLM goes back t
   const { flyby, asked, balances } = session();
   offers([]);
   const { who, trader } = signedIn(flyby);
+  assert.equal(isKnown("exchange", who.address), false);
   await trader.bring(who, ready);
   assert.deepEqual([asked.deposits, balances[XLM]], [[first], BigInt(START) * TOKEN]);
+  assert.equal(isKnown("exchange", who.address), true, "they approved it with that account");
   // It was all dollars for a while, and then they bought more than they brought.
   [balances[XLM], balances[DOLLAR]] = [0n, 200n * TOKEN];
   await trader.bring(who, ready);
@@ -68,7 +71,8 @@ test("a deposit that was approved before the page closed is finished by the next
   const { deposit } = flyby;
   flyby.deposit = async (...args) => {
     assert.equal(args[4]!.get(), "signed", "the one that was approved goes on");
-    await assert.rejects((args[0] as StellarSigner).signTransaction("", {}), /nothing was taken/);
+    assert.throws(() => args[4]!.anew!(), /nothing was taken/);
+    await assert.rejects((args[0] as StellarSigner).signTransaction("", {}));
     return deposit(...args);
   };
   // There is money here by now, so a look at the balance must not forget it.

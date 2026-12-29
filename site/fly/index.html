@@ -50,6 +50,11 @@
               <button id="home" type="button">Finish</button>
             </div>
             <p><span id="notice" role="status"></span> <span id="waited" aria-hidden="true"></span></p>
+            <div id="last" hidden>
+              <h3 class="label">The last trip that finished on this page</h3>
+              <p id="ended"></p>
+              <ol id="steps" class="trail"></ol>
+            </div>
           </div>
           <div class="count">
             <p><span class="label stellar">On Stellar</span><b id="there">–</b></p>
@@ -59,7 +64,7 @@
             <p id="way" title="The quickest of the last five requests that this page made for the session's status"></p>
           </div>
           <div class="record" role="log" aria-label="Your counter's flight so far">
-            <ol id="log"></ol>
+            <ol id="log" class="trail"></ol>
             <p class="empty">Each step shows here, with its Stellar transaction.</p>
           </div>
         </div>

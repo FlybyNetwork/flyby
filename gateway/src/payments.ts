@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { type ContractAddress } from "@thruputchain/client";
+import { type Clock, realClock } from "./clock.ts";
 import { isWithin, DAY_MS, use } from "./share.ts";
 import { BALANCE, type CashOut, DEAUTHORIZED, FULL_OR_FROZEN, NO_TRUSTLINE, TOO_LITTLE, UNSURE } from "./stellar.ts";
 
@@ -8,6 +9,7 @@ type Row = { token: string; player: Uint8Array; recipient: string; total: string
 
 /** Not refused by Stellar: its payer has had its share of today's cash-outs, and this one goes when its time comes. */
 const SPACED = -1;
+const AN_HOUR = 3_600_000;
 const WHICH = "WHERE token = ? AND player = ? AND recipient = ?";
 const which = ({ token, player, to }: CashOut) => [token, player, to] as const;
 const read = (r: Row): CashOut => ({
@@ -43,6 +45,7 @@ export function hasTable(file: string, table: string) {
 export class Payments {
   readonly #db: DatabaseSync;
   readonly #most?: number;
+  readonly #clock: Pick<Clock, "now" | "time">;
   #turn = 0;
   /** The lane of the last one that went for its lane. */
   #lane: number;
@@ -50,10 +53,11 @@ export class Payments {
   /** Who waits longest, and since when that is known by the clock that nobody sets. */
   #first?: { id: string; at: number };
 
-  /** `most` is how many payouts a day each payer can have to one account. `since` is by the computer's clock, as it stays over a restart, but
-   * never before that of one who waits already. `due` starts anew with each and is by one that nobody sets, but for those that are spaced. */
-  constructor(file: string, most?: number) {
+  /** `most` is how many payouts a day each payer can have to one account. `since` is by the time of day, as it stays over a restart, but
+   * never before that of one who waits already. `due` starts anew with each and is by the clock that nobody sets, but for those that are spaced. */
+  constructor(file: string, most?: number, clock: Pick<Clock, "now" | "time"> = realClock) {
     this.#most = most;
+    this.#clock = clock;
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
@@ -108,26 +112,27 @@ export class Payments {
       CREATE INDEX IF NOT EXISTS spaced_by_due ON payment (due) WHERE why = ${SPACED};
       UPDATE payment SET due = 0 WHERE why <> ${SPACED};
       CREATE TABLE IF NOT EXISTS share (player BLOB, recipient TEXT, until REAL NOT NULL, PRIMARY KEY (player, recipient)) WITHOUT ROWID;
-      DELETE FROM share WHERE until < ${Date.now()};
+      DELETE FROM share WHERE until < ${clock.time()};
     `);
     this.#lane = Number(this.#db.prepare("SELECT MIN(lane) AS lane FROM payment WHERE refusals = 0").get()!.lane ?? 0);
     const before = Number(this.#db.prepare("PRAGMA user_version").get()!.user_version);
-    if (before === (most ?? 0)) return;
+    const now = clock.time();
     // Whatever waits for its turn has it by the new number, as if that had held all along.
-    const now = Date.now();
-    this.#db.exec(`
+    if (before !== (most ?? 0)) this.#db.exec(`
       BEGIN;
       ${most ? `UPDATE share SET until = ${now} + (until - ${now}) * ${before / most}` : "DELETE FROM share"};
       UPDATE payment SET due = COALESCE((SELECT until - ${DAY_MS} FROM share WHERE share.player = payment.payer AND share.recipient = payment.recipient), 0) WHERE why = ${SPACED};
       PRAGMA user_version = ${most ?? 0};
       COMMIT;
     `);
+    // Nobody waits for more than a day, so a turn well past that is from an earlier version while the computer's clock ran ahead, and has come.
+    this.#db.prepare(`UPDATE payment SET due = 0 WHERE why = ${SPACED} AND due > ?`).run(now + DAY_MS + AN_HOUR);
   }
 
   /** Says when one more payout may go: at once, or within a day. It counts, unless it has to wait and `goesAlong` with one that waits already. */
   #place({ player, payer = player, to }: CashOut, goesAlong = false) {
     if (!this.#most) return 0;
-    const now = Date.now();
+    const now = this.#clock.time();
     const before = Number(this.#db.prepare("SELECT until FROM share WHERE player = ? AND recipient = ?").get(payer, to)?.until ?? 0);
     const until = Math.min(use(before, now, 1, this.#most), now + 2 * DAY_MS);
     const isNow = isWithin(until, now);
@@ -140,14 +145,8 @@ export class Payments {
     return Math.max(this.#lane, Number(this.#db.prepare("SELECT MAX(lane) AS lane FROM payment WHERE payer = ?").get(payer)!.lane ?? 0)) + 1;
   }
 
-  /** Nobody waits for more than a day, so a turn further off is from a clock that ran ahead, and has come. */
-  #letGo() {
-    this.#db.prepare(`UPDATE payment SET due = 0 WHERE why = ${SPACED} AND due > ?`).run(Date.now() + DAY_MS + 60_000);
-  }
-
   owe(outs: CashOut[]) {
     if (!outs.length) return;
-    this.#letGo();
     const add = this.#db.prepare(`
       INSERT INTO payment (token, player, recipient, total, amount, size, asked, payer, lane, since, due, refusals, tries, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const more = this.#db.prepare(`
@@ -161,7 +160,7 @@ export class Payments {
         // account takes 1 XLM to open, so it is due now. It still counts as refused, and goes after those who were due before, or it could keep them waiting.
         if (old && BigInt(old.total) >= out.total) continue;
         const amount = BigInt(old?.amount ?? 0) + out.amount;
-        const now = Date.now();
+        const now = this.#clock.time();
         const sums = [`${out.total}`, `${amount}`, Number(amount)] as const;
         if (!old) {
           const due = this.#place(out);
@@ -173,7 +172,7 @@ export class Payments {
         const isSent = !isSpaced && old.tries > old.refusals;
         const due = isSpaced || isSent ? this.#place(out, isSpaced || old.next > 0) : 0;
         const waits = isSent && due > 0;
-        more.run(...sums, waits ? old.asked : `${out.total}`, waits ? old.next || due : 0, performance.now(), ...which(out));
+        more.run(...sums, waits ? old.asked : `${out.total}`, waits ? old.next || due : 0, this.#clock.now(), ...which(out));
         if (isSpaced && !due) this.#db.prepare(`UPDATE payment SET since = ?, due = 0, refusals = 0, tries = 0, why = 0 ${WHICH}`).run(since, ...which(out));
       }
       this.#db.exec("COMMIT");
@@ -190,14 +189,13 @@ export class Payments {
    * and of one that is `limited` always the first, as the largest could take each whole day for itself. */
   next(largest: boolean, resting: string[] = [], limited: ReadonlySet<string> = new Set()) {
     this.#waited();
-    this.#letGo();
     const turn = this.#turn++;
-    const first = (where: string, ...args: string[]) => firstBy(performance.now(), where, ...args);
+    const first = (where: string, ...args: string[]) => firstBy(this.#clock.now(), where, ...args);
     const firstBy = (now: number, where: string, ...args: string[]) =>
       this.#db.prepare(`SELECT * FROM payment WHERE due <= ? AND ${where} LIMIT 1`).get(now, ...args);
     // Of the two kinds that go by other clocks, whichever is overdue for longer.
     const refused = () => {
-      const [uptime, now] = [performance.now(), Date.now()];
+      const [uptime, now] = [this.#clock.now(), this.#clock.time()];
       const goes = `token NOT IN (${resting.map(() => "?")}) ORDER BY due, rowid`;
       const failed = firstBy(uptime, `refusals > 0 AND why <> ${SPACED} AND ${goes}`, ...resting);
       const spaced = firstBy(now, `why = ${SPACED} AND ${goes}`, ...resting);
@@ -254,7 +252,7 @@ export class Payments {
         COUNT(*) FILTER (WHERE refusals > 0 AND why = ${NO_TRUSTLINE}) AS noTrustline, COUNT(*) FILTER (WHERE refusals > 0 AND why = ${TOO_LITTLE}) AS tooLittle,
         COUNT(*) FILTER (WHERE refusals > 0 AND why = ${FULL_OR_FROZEN}) AS fullOrFrozen FROM payment`)
       .get() as { fresh: number; failed: number; noTrustline: number; tooLittle: number; fullOrFrozen: number; spaced: number };
-    return { waiting: fresh, seconds: Math.round(Math.max(0, Date.now() - first, this.#waited(shut)) / 1000), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }), ...(fullOrFrozen && { fullOrFrozen }), ...(spaced && { spaced }) };
+    return { waiting: fresh, seconds: Math.round(Math.max(0, this.#clock.time() - first, this.#waited(shut)) / 1000), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }), ...(fullOrFrozen && { fullOrFrozen }), ...(spaced && { spaced }) };
   }
 
   /** `total` of it is paid, and up to `signed` is signed for on Stellar's ledger. */
@@ -312,7 +310,7 @@ export class Payments {
     const shown = row ? Math.max(0, Number(BigInt(row.amount) - BigInt(row.total) + out.total)) : 0;
     this.#db
       .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, why = ?, shown = CASE WHEN ? THEN ? ELSE shown END, due = ? ${WHICH}`)
-      .run(Number(refused), Number(refused), reason, Number(isShown), shown, (reason === SPACED ? Date.now() : performance.now()) + wait, ...which(out));
+      .run(Number(refused), Number(refused), reason, Number(isShown), shown, (reason === SPACED ? this.#clock.time() : this.#clock.now()) + wait, ...which(out));
   }
 
   close() {
@@ -321,7 +319,9 @@ export class Payments {
 
   /** For who comes now. Once a clock that ran ahead is set right, they would go before those who came until then. */
   #now() {
-    return Math.max(Date.now(), Number(this.#db.prepare("SELECT MAX(since) AS last FROM payment WHERE refusals = 0").get()!.last ?? 0));
+    const last = Number(this.#db.prepare("SELECT MAX(since) AS last FROM payment WHERE refusals = 0").get()!.last ?? 0);
+    // One more, as of two with the same the one that was here first would go first, however often it comes back.
+    return last > this.#clock.time() ? last + 1 : this.#clock.time();
   }
 
   /** For how long the first has waited, by the clock that says more, as the computer's can be set back. Not if the hub was seen
@@ -330,9 +330,9 @@ export class Payments {
     const first = this.#db.prepare("SELECT rowid AS id, token, since FROM payment WHERE refusals = 0 ORDER BY since, rowid LIMIT 1").get();
     if (!first) return (this.#first = undefined, 0);
     const id = `${first.id} ${first.since}`;
-    if (this.#first?.id !== id) this.#first = { id, at: performance.now() };
+    if (this.#first?.id !== id) this.#first = { id, at: this.#clock.now() };
     if (shut.has(String(first.token))) return 0;
-    return Math.max(Date.now() - Number(first.since), performance.now() - this.#first!.at);
+    return Math.max(this.#clock.time() - Number(first.since), this.#clock.now() - this.#first!.at);
   }
 
   #find(out: CashOut) {

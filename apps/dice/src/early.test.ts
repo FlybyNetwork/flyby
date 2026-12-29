@@ -14,7 +14,7 @@ Object.assign(document, { getElementById: (id: string) => part(`#${id}`), queryS
 const modules = new (mock.constructor as new () => typeof mock)();
 modules.module("../../join.ts", { namedExports: { join: () => new Promise(() => {}) } });
 modules.module("../../passkey.ts", { namedExports: {
-  createPasskey: async () => who, findPasskey: async () => who, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async () => {}, NoAccount: class extends Error {},
+  createPasskey: async () => who, findPasskey: async () => who, loadPasskeys: async () => {}, takesPayment: async () => {}, ready: async () => {}, notRefused: () => {}, onlyTheirs: () => {}, seenLately: async () => {}, readyBehind: async () => {}, NoAccount: class extends Error {},
 } });
 modules.module("../../wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [], pickWallet: async () => address, reopen: () => ({}), WalletError: class extends Error {}, TEST: "test-account", testAccount: () => ({}),

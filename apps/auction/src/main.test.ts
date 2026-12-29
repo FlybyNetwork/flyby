@@ -5,6 +5,7 @@ import { TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import "../../errors.ts";
+import { Told } from "../../money.ts";
 
 const player = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
@@ -146,8 +147,13 @@ const bring = (how: string) => async () => {
 class NotSignedIn extends Error {}
 const signIn = { who: {} as object | undefined, need: async () => { asked.push("to sign in"); throw new NotSignedIn(); }, wanted: () => undefined, onChange() {}, money: bring("by itself"), moneyAgain: bring("pressed") };
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn, pageOf: (address: string) => `see ${address}` } });
-mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
-mock.module("../../trust.ts", { namedExports: { payable: async () => {} } });
+mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {}, sure: (why: string) => sure(why) }) } });
+mock.module("../../trust.ts", { namedExports: { CONFIRM: "Confirm it", payable: async () => {} } });
+/** Asks whether the account is theirs. */
+let sure = async (_: string) => {};
+/** An account that somebody else can use, too. */
+let refused: string | undefined;
+mock.module("../../passkey.ts", { namedExports: { notRefused: (address?: string) => { if (address && address === refused) throw new Told("Somebody else may be able to spend from it."); } } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
   contracts: { app, home: "CHOME" },
   flyby: {
@@ -229,6 +235,65 @@ test("a first bid goes to the lot it was pressed on, whichever is chosen while t
   await bidding;
   assert.deepEqual(bids, [[{ id: 1n, auction: 11n }, 10n * TOKEN]]);
   assert.equal(part("#notice").textContent, "Your bid on Lot 1 is sealed.");
+});
+
+test("nobody bids with a refused account, as what they win would go there", async () => {
+  await choose("Lot 1");
+  part("#amount").value = "10";
+  [bids.length, refused, signIn.who] = [0, "CREFUSED", { address: "CREFUSED" }];
+  await press(part("#bid"));
+  [refused, signIn.who] = [undefined, {}];
+  assert.deepEqual([bids, part("#notice").textContent], [[], "Somebody else may be able to spend from it."]);
+});
+
+test("nobody bids with a passkey's account that isn't theirs, also if this app knows it", async () => {
+  await choose("Lot 1");
+  part("#amount").value = "10";
+  // The panel asks nothing about an account that the app knows.
+  let asks = "";
+  [bids.length, signIn.who] = [0, { address: "CNEW", seenLately: async (asked: () => void) => {
+    asked();
+    asks = part("#notice").textContent;
+    throw new Told("Somebody else may be able to spend from it.");
+  } }];
+  await press(part("#bid"));
+  signIn.who = {};
+  assert.deepEqual([bids, asks, part("#notice").textContent], [[], "Confirm it.", "Somebody else may be able to spend from it."]);
+});
+
+test("nobody bids for an account that they didn't say is theirs, or that was refused while they were asked", async (t) => {
+  await choose("Lot 1");
+  part("#amount").value = "10";
+  bids.length = 0;
+  const was = sure;
+  t.after(() => { sure = was; signIn.who = {}; });
+  let asks = "";
+  sure = async (why) => { asks = why; throw new Told("Nothing was sent, as you didn't say that it's your account."); };
+  signIn.who = { address: "CNEW" };
+  await press(part("#bid"));
+  assert.deepEqual([bids, asks, part("#notice").textContent], [[], "If you win, the lot goes to this account on Stellar.", "Nothing was sent, as you didn't say that it's your account."]);
+  // Refused by another app while the question stood.
+  sure = async () => { refused = "CNEW"; };
+  await press(part("#bid"));
+  refused = undefined;
+  assert.deepEqual([bids, part("#notice").textContent], [[], "Somebody else may be able to spend from it."]);
+  sure = was;
+  await press(part("#bid"));
+  assert.equal(bids.length, 1);
+});
+
+test("a first bid isn't sealed if the account was refused while its money came", async () => {
+  [funded, bids.length, signIn.who] = [false, 0, { address: "CREFUSED" }];
+  part("#amount").value = "10";
+  await choose("Lot 1");
+  const bidding = press(part("#bid"));
+  await settled();
+  refused = "CREFUSED";
+  arrive();
+  await bidding;
+  await settled();
+  [refused, signIn.who] = [undefined, {}];
+  assert.deepEqual([bids, part("#notice").textContent], [[], "Somebody else may be able to spend from it."]);
 });
 
 test("a first bid that comes too late is offered to the next lot, for no more than that one takes", async () => {

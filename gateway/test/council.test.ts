@@ -22,6 +22,7 @@ import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js"
 import {
   clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN, type Wallet,
 } from "@flyby/sdk";
+import { whyLate } from "../../apps/payouts.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { ASKED_BY, askedBy, type Claim, askCouncil, hashOf, isCouncil, meetCouncil, reachedBy, whatIsAsked } from "../src/council.ts";
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
@@ -179,7 +180,10 @@ test("a record and tokens come home with the council's signatures", async () => 
   await sleep(3000);
   assert.equal(await paid(user), 0n);
   assert.equal(session.cashOuts().held, undefined);
+  session.hold(true);
+  assert.match(whyLate({ cashOuts: session.cashOuts(), link: session.link() }, xlm().stellar)!.text, /^Payouts are on hold.*goes out by itself/);
   session.hold(false);
+  assert.equal(whyLate({ cashOuts: session.cashOuts(), link: session.link() }, xlm().stellar), undefined);
   await until("the cash-out", async () => (await paid(user)) === 20n * TOKEN);
 });
 

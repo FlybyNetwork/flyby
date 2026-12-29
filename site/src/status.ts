@@ -3,6 +3,7 @@
 import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, works } from "./council.ts";
+import { serverOf } from "./hub.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
 import { cashOutsNow, linkNow } from "./refused.ts";
@@ -49,7 +50,7 @@ onSession((s, crowded) => {
     return;
   }
   const { closing, full } = s.status;
-  show("session", !closing && !full, closing ? "It's about to end. Cash out what you have in it" : full ? "Nearly out of room, so it takes only cash-outs" : "It answers");
+  show("session", !closing && !full, closing ? "It's about to end. Withdraw what you have in it" : full ? "Nearly out of room, so it takes only withdrawals" : "It answers");
   if (s.perSecond !== undefined) {
     const pace = `${paceText(s)} a second`;
     show("blocks", s.perSecond > 0, s.perSecond === 0 ? "No new blocks" : !isResting(s) ? pace : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `Idle, ${pace}. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
@@ -96,12 +97,13 @@ async function price(name: string, feed: string) {
 }
 
 let short = 0;
-/** Read from Stellar and from the session by this browser, so nobody has to believe the operator's sums. */
+/** Read from Stellar and from the session by this browser, so nobody has to believe the operator's sums. Which hub it is the session says
+ * itself, so its address stands there, to compare with the one that the operator has made known. */
 async function money() {
   if (!status) return;
   try {
     client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
-    const all = await readBacking(status, client);
+    const all = await readBacking({ ...status, network: serverOf(status.network) }, client);
     const lacks = all.find((t) => t.held < t.owed);
     // Once can be a Stellar server that is a ledger behind.
     short = lacks ? short + 1 : 0;
@@ -111,8 +113,8 @@ async function money() {
     // The engine has let go of these, and only the operator knows for how much.
     const { waiting, failed } = status.cashOuts;
     const many = waiting + failed;
-    const besides = many ? `. Not counted: ${many} cash-out${many > 1 ? "s" : ""} that wait${many > 1 ? "" : "s"} to be paid` : "";
-    show("money", !lacks, (lacks ? `Only ${say(lacks)}` : all.map(say).join(", ")) + besides);
+    const besides = many ? `. Not counted: ${many} withdrawal${many > 1 ? "s" : ""} that wait${many > 1 ? "" : "s"} to be paid` : "";
+    show("money", !lacks, `${lacks ? `Only ${say(lacks)}` : all.map(say).join(", ")}${besides}. The hub is ${status.hub}`);
   } catch (e) {
     if (status && !isCrowded(e)) show("money", false, "It can't be read");
   }

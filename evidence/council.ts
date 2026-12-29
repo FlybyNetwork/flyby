@@ -1,6 +1,6 @@
 // A council at work on Stellar testnet: a session of its own, whose four members sign its commits and refuse a wrong one.
 // Usage: node evidence/council.ts [port] [milliseconds between blocks]
-// It takes about twelve minutes. It needs our build of the engine, flyby.2 or newer, in the folder that FLYBY_ENGINE names, some 7 GB of memory, and 14 free ports from 9881 on.
+// It takes about twelve minutes. It needs our build of the engine, flyby.2 or newer, which `npm start` fetches, some 7 GB of memory, and 14 free ports from 9881 on.
 // One person runs all of it here, so it shows that the check works, and not that its members are independent.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -19,12 +19,12 @@ import { askCouncil, type Claim, hashOf } from "../gateway/src/council.ts";
 import type { Block } from "../gateway/src/journal.ts";
 import type { Call } from "../gateway/src/line.ts";
 import { unsignedIn } from "../gateway/src/member.ts";
-import { checkForCouncil } from "../gateway/src/node.ts";
+import { checkForCouncil, engine } from "../gateway/src/node.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "../gateway/src/stellar.ts";
 import { toText } from "../gateway/src/text.ts";
 import { BAD_SIGNATURE, callOf, check, family, landed, link, net, newCounter, refused, say, server, txOf, until } from "./testnet.ts";
 
-checkForCouncil("testnet");
+await checkForCouncil("testnet");
 const COUNT = 4;
 const port = Number(process.argv[2] ?? 9881);
 /** Slower than our public session: on most disks, members on one machine can't follow a block every 10 ms. */
@@ -125,6 +125,7 @@ const token = tokens[0]!;
 check(await runsOurs(server, hubId, "flyby_hub"), "the hub runs contracts/stellar/flyby_hub.wasm");
 await until("the members", async () => (await Promise.all(members.map((m) => m.look()))).every((m) => m.state === "watching"), 300);
 
+say(`${await engine()}, a block every ${blockMs} ms at most`);
 say(`${now()}  Stellar testnet. ${cpus()[0]?.model.trim()}, one machine for the session and all its members`);
 say(`Hub ${hubId}, new, and byte for byte contracts/stellar/flyby_hub.wasm`);
 const hub = openHub(net, hubId);
@@ -166,8 +167,6 @@ const tap = async (times: number) => {
 const send = () => run(player, commit.invocation(game, gas(), { delegation }));
 const lands = (seconds = 180) => until(`${count} on Stellar`, async () => (await onStellar()) === count, seconds);
 
-const engine = execFileSync("thruput", ["--version"], { encoding: "utf8", env: { ...process.env, PATH: `${process.env.FLYBY_ENGINE ?? join(root, ".tools/bin")}:${process.env.PATH}` } }).trim();
-say(`Engine ${engine}, a block every ${blockMs} ms at most`);
 
 say("\nIt signs what is right");
 const delegation = (await (await counter.delegate({ user: owner.publicKey(), player: Buffer.from(me) })).signAndSend()).result.unwrap();
@@ -292,16 +291,17 @@ const steal = callOf(hub, "cash_out", { operator, token: theft.token, player: Bu
 await refused("It sends that to Stellar with its own signature alone", "NotEnoughSignatures", account, steal, (await landed(cashedOut)).touches);
 check((await onStellar()) === last - 1n, "Stellar has the count of before");
 
-holding = false;
-await until("the gateway to notice", async () => readFileSync(join(dir, "gateway.log"), "utf8").includes("--take-over"));
-// It may have noticed the first of the wrong transactions, and has to be told the number of the last.
-const number = (await server.getAccount(account.publicKey())).sequenceNumber();
-say("The gateway, held back meanwhile, sees that somebody used its operator's account, and commits nothing until it is started again with --take-over");
 await gateway.stop();
+gateway = open();
+await until("the gateway to refuse", async () => readFileSync(join(dir, "gateway.log"), "utf8").includes("--take-over"));
+const number = (await server.getAccount(account.publicKey())).sequenceNumber();
+say("The gateway, held back meanwhile, is started again. It sees that somebody used its operator's account, and refuses until --take-over says that no other copy of it runs");
+await gateway.stop();
+holding = false;
 gateway = open("--take-over", number);
 await lands(600);
 const honest = await newest("committed");
-say(`Started again, it asks for the right one, and ${count} lands, ${await signedBy(honest)}\n${link(honest)}`);
+say(`Told so, it asks for the right one, and ${count} lands, ${await signedBy(honest)}\n${link(honest)}`);
 
 say("\nIt sees a block that was changed");
 let changed = 0;

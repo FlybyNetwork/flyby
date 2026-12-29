@@ -2,8 +2,9 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Account, Address, Asset, type contract, Keypair, nativeToScVal, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { checkAllowed, type Kept, lateBy, NETWORKS, NoAnswer, NotTaken, sendOnce, sendSurely, signFor } from "@flyby/sdk";
+import { Account, Address, Asset, type contract, Keypair, nativeToScVal, Operation, rpc, SorobanDataBuilder, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { checkAllowed, type Kept, lateBy, NETWORKS, NoAnswer, NotTaken, sendOnce, sendSurely, signFor, uploadCode } from "@flyby/sdk";
+import { assetContract, payRent, Refused } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const key = Keypair.random();
@@ -305,4 +306,34 @@ test("one that was never sent, as the session went silent, says that and not tha
     throw new Error("The session doesn't answer");
   }), why);
   assert.deepEqual([both.kept.get(), both.state.landed], [undefined, 0]);
+});
+
+test("code is not put up if Stellar's server asks for too much", async (t) => {
+  const { prototype } = rpc.Server;
+  let signed = 0;
+  t.mock.method(prototype, "getAccount", async () => new Account(key.publicKey(), "5"));
+  t.mock.method(prototype, "getLatestLedger", async () => ({ closeTime: "0" }));
+  t.mock.method(prototype, "getContractWasmByHash", async () => { throw new Error("not there"); });
+  t.mock.method(prototype, "prepareTransaction", async () => ({ fee: "200000001", sign: () => signed++ }));
+  await assert.rejects(uploadCode(net, key, new Uint8Array(8)), /fee of over 20 XLM/);
+  assert.equal(signed, 0);
+  // The transaction is made up, so it gets no further than the signature.
+  await assert.rejects(uploadCode(net, key, new Uint8Array(8), { mostXlm: 21 }), (e: Error) => !/fee of over/.test(e.message));
+  assert.equal(signed, 1);
+});
+
+test("neither the hub's rent nor a token's contract is paid for at any price", async (t) => {
+  const { prototype } = rpc.Server;
+  let price = "200000001";
+  t.mock.method(prototype, "getAccount", async () => new Account(key.publicKey(), "5"));
+  t.mock.method(prototype, "getContractWasmByContractId", async () => Buffer.alloc(8));
+  t.mock.method(prototype, "getLedgerEntries", async () => ({ entries: [], latestLedger: 100 }));
+  t.mock.method(prototype, "simulateTransaction", async () => ({ minResourceFee: price, transactionData: new SorobanDataBuilder(), result: { auth: [] }, latestLedger: 100, id: "", events: [], _parsed: true }));
+  t.mock.method(prototype, "sendTransaction", async () => { throw new Refused("sent"); });
+  const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
+  await assert.rejects(payRent(net, key, hub), /over the limit/);
+  await assert.rejects(assetContract(net, key), /over the limit/);
+  price = "60000000";
+  await assert.rejects(payRent(net, key, hub), /sent/, "what it does cost is paid");
+  await assert.rejects(assetContract(net, key), /sent/);
 });
