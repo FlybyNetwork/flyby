@@ -88,21 +88,23 @@ interface Rule { context_type: unknown[]; policies: string[]; signer_ids: number
  * other contract. It can't tell whose passkey it is: only the passkey itself can, by signing. */
 export async function passkeyOf(net: StellarNetwork, address: string): Promise<AccountPasskey | undefined> {
   let code: string | undefined;
-  let state = "";
+  let held: { key: xdr.ScVal; val: xdr.ScVal }[] = [];
   let changed = 0;
   try {
     const { val, lastModifiedLedgerSeq } = await openRpc(net).getContractData(address, xdr.ScVal.scvLedgerKeyContractInstance());
     if (!lastModifiedLedgerSeq) throw new Error(`Stellar does not say when ${address} was changed`);
     changed = lastModifiedLedgerSeq;
-    const held = val.type === "contractData" ? val.contractData.val : undefined;
-    const instance = held?.type === "scvContractInstance" ? held.instance : undefined;
+    const data = val.type === "contractData" ? val.contractData.val : undefined;
+    const instance = data?.type === "scvContractInstance" ? data.instance : undefined;
     if (instance?.executable.type === "contractExecutableWasm") code = xdr.encodeBytes(instance.executable.wasmHash.toBytes(), "hex");
-    state = String((instance?.storage ?? []).map(({ key, val }) => [scValToNative(key), scValToNative(val)]));
+    held = instance?.storage ?? [];
   } catch (e) {
     if ((e as { code?: number }).code === 404) return;
     throw e;
   }
   if (code !== PASSKEY_ACCOUNT.code) throw new NotOnePasskeys("It runs other code");
+  // Only now, as other code can hold what doesn't read.
+  const state = String(held.map(({ key, val }) => [scValToNative(key), scValToNative(val)]));
   if (state !== UNTOUCHED) throw new NotOnePasskeys(`Its rules were changed: ${state}`);
   await checkOrigin(net, address, changed);
   const { result: { context_type, policies, signer_ids, signers, valid_until } } = await contract.AssembledTransaction.build<Rule>({

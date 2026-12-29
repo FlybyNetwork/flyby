@@ -65,6 +65,10 @@
 <tr><td>The hub cannot give back what is cashed out to it</td><td>Cash out to an account, not to the hub</td></tr>
 <tr><td>A token's own contract cannot give back what is sent to it</td><td>Send it to an account, not to the token's contract</td></tr>
 <tr><td>This account is locked: …</td><td>Its keys together don't have the weight that a payment needs. Send it to another account</td></tr>
+<tr><td>This contract on Stellar isn't an account that one passkey alone can sign for …</td><td>Many contracts can't send money on, so <code>leave</code> sends the user's own to none but a passkey's account, as our apps make them. Send it to another account</td></tr>
+<tr><td>There is no account at this address on Stellar yet …</td><td>Its passkey hasn't made it, and somebody else still could. Send the user's own money to another account</td></tr>
+<tr><td>Stellar did not say who can spend from this address …</td><td><code>leave</code> couldn't check the address. Call it again</td></tr>
+<tr><td>The token refused: there is no account yet …</td><td>Send 1 XLM or more, which opens it, or name an account that is open</td></tr>
 <tr><td>The session does not show block … yet</td><td>Reads are over two seconds behind. The session is overloaded or stopping</td></tr>
 </tbody></table></div>
 </section>

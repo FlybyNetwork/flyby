@@ -183,21 +183,26 @@ export class Purse {
   private coinOf(symbol: string) {
     return this.coins.find((coin) => coin.symbol === symbol)!;
   }
+  /** The tokens of this session, as a page noted them while it ran. */
+  private get noted() {
+    return localStorage.getItem(this.lists)?.split(" ") ?? [];
+  }
   /** The contract on Stellar of what one is of. Each session has test dollars of its own, so without a note only XLM's is known of an earlier one. */
   tokenOf(out: Out): string | undefined {
     const old = this.from(out);
     if (out.token || old) return out.token ?? old?.tokenOf(out);
     const { stellar } = this.coinOf(out.symbol);
-    return !this.isBefore || isXlm(this.flyby.status.network, stellar) ? stellar : undefined;
+    if (!this.isBefore || isXlm(this.flyby.status.network, stellar)) return stellar;
+    const dollars = this.noted.filter((token) => !isXlm(this.flyby.status.network, token));
+    return dollars.length === 1 ? dollars[0] : undefined;
   }
 
   /** What the file for leaving this session names. All of its tokens are known only if a page noted them while it ran. */
   get session(): Left {
     const { network, hub, operator } = this.flyby.status;
     if (!this.isBefore) return this.flyby;
-    const noted = localStorage.getItem(this.lists)?.split(" ") ?? [];
     const xlm = this.coins.map(({ stellar }) => stellar).filter((token) => isXlm(network, token));
-    const all = new Set([...xlm, ...noted, ...this.outs.flatMap((out) => this.tokenOf(out) ?? [])]);
+    const all = new Set([...xlm, ...this.noted, ...this.outs.flatMap((out) => this.tokenOf(out) ?? [])]);
     return { status: { network, hub, operator, tokens: [...all].map((stellar) => ({ stellar })) } };
   }
   /** The player has just saved it. */

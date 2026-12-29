@@ -22,6 +22,9 @@ const absent = ({ address, how }: SignedIn): Signer => {
   return how === "passkey" ? { address, payer: Keypair.random(), approve: no } : { address, signTransaction: no };
 };
 
+/** So long a press waits for the deposit of another tab, which the browser may have put to sleep. */
+const WAITS_MS = 60_000;
+
 /** What a deposit tells, and what it needs to be a new one. */
 export interface Steps {
   /** Gets the account that signed in ready. Without it no new deposit is made. */
@@ -54,11 +57,11 @@ export interface Bringing {
 
 /** Brings money. The transaction is kept until the session has it. Without `prepare` it only goes on with the one that is kept, once no
  * other tab is at it, and so it does if another tab is when this is called. Returns whether this tab saw one through. */
-export async function bringMore(it: Bringing, { prepare, proves, asks, waits, sent }: Steps = {}): Promise<boolean> {
+export async function bringMore(it: Bringing, { prepare, proves, asks, waits, sent }: Steps = {}, ms?: number): Promise<boolean> {
   const { flyby, me, who, token, deposit } = it;
   const signer = prepare ? await who.signer(proves) : absent(who);
   let [isFree, isDone] = [false, false];
-  await inTurn(deposit.place, async () => {
+  const work = async () => {
     isFree = true;
     if (!prepare && !deposit.get()) return;
     await prepare?.();
@@ -75,10 +78,14 @@ export async function bringMore(it: Bringing, { prepare, proves, asks, waits, se
     await it.seen();
     deposit.set();
     isDone = true;
-  }, !!prepare);
+  };
+  await (prepare ? inTurn(deposit.place, work, true) : inTurn(deposit.place, work, false, ms)).catch((e) => {
+    if (isFree) throw e;
+    throw new Told("Your other tab is still adding money, so nothing was sent from this one. Finish it there or close that tab, then try again.", { cause: e });
+  });
   if (isFree) return isDone;
   waits?.();
-  return bringMore(it, { sent });
+  return bringMore(it, { sent }, WAITS_MS);
 }
 
 /** Waits until the session has the deposit that Stellar has in this transaction. */
