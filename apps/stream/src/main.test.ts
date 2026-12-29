@@ -187,7 +187,15 @@ const flyby = {
 };
 mock.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app: "11111111111111111111111111111111", home: "CHOMEOFSTREAMS" } }) } });
 mock.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date.now, heard() {}, get isTold() { return isTold; } }) } });
-mock.module("../../past.ts", { namedExports: { past: async () => [] } });
+/** The payouts that the session still tells of, the newest first, and when its oldest block began if older ones are gone. */
+let [collected, oldestAt]: [bigint[], number | undefined] = [[], undefined];
+mock.module("../../past.ts", { namedExports: {
+  past: async (...[, , , , , , , gone]: [unknown, unknown, unknown, unknown, unknown, unknown, unknown, ((oldest: bigint) => void)?]) => {
+    if (oldestAt !== undefined) gone?.(9n);
+    return collected;
+  },
+  beganAt: async () => oldestAt,
+} });
 mock.module("../../signin.ts", { namedExports: {
   NotSignedIn: class extends Error {}, EXPLORER: "https://explorer.test", pageOf: (address: string) => `see ${address}`,
   startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { get address() { return me; }, how }, need: async () => ({ address: "ME", how }), moneyAgain: async () => { did.push("money"); await topUp(); }, wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
@@ -992,4 +1000,27 @@ test("a link to a stream of an earlier session, or to none, or a damaged one say
     assert.equal(part("rest").textContent, "0.0000", "what the hidden form would cost is nobody's");
     assert.equal(part("open").hidden, true);
   }
+});
+
+test("of a stream that is over, payouts that the session no longer has are told as such, and not as one", async () => {
+  const before = stream;
+  const began = Date.now() - 100_000;
+  stream = { ...stream, over: true, ends: at(0), time: 100_000_000_000n, left: 0n, owed: 0n, paid: 60n * TOKEN };
+  for (const [i, [found, oldest, rows]] of ([
+    [[3n, 2n], undefined, ["55 XLM", "3 XLM", "2 XLM"]],
+    // Older blocks are gone, but none since it began.
+    [[3n, 2n], began, ["55 XLM", "3 XLM", "2 XLM"]],
+    [[3n, 2n], began + 1, ["3 XLM", "2 XLM", "55 XLM in earlier payouts or at the end"]],
+    [[9n, 8n, 7n, 6n, 5n, 4n, 3n], began + 1, ["9 XLM", "8 XLM", "7 XLM", "36 XLM in earlier payouts or at the end"]],
+  ] as [bigint[], number | undefined, string[]][]).entries()) {
+    parts.clear();
+    [collected, oldestAt] = [found.map((amount) => amount * TOKEN), oldest];
+    let shown: string[] = [];
+    part("payouts").replaceChildren = (...those: Part[]) => { shown = those.map(({ textContent }) => textContent); };
+    Object.assign(location, { search: "?stream=1-9-CHOMEOFS" });
+    await import(`./main.ts?over${i}` as string);
+    await settled();
+    assert.deepEqual(shown, rows);
+  }
+  [stream, collected, oldestAt] = [before, [], undefined];
 });
