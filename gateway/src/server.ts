@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Client, engineAddress, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
-import { allowance, HERE, isKnown, KNOWN, OWN, PLACES, rangeOf, shelf, tally } from "./allowance.ts";
+import { allowance, HERE, isKnown, KNOWN, logged, OWN, PLACES, rangeOf, shelf, tally } from "./allowance.ts";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
@@ -61,7 +61,7 @@ const GAS_A_CALL = 1_000_000;
 const LEFT_READ = 100;
 const MAX_STREAMS = 1000;
 const MAX_STREAMS_EACH = 250;
-/** What it counts as each time that the engine is asked for a read again. */
+/** What each read of it counts as when the engine is asked again. */
 const RETRY = 0.25;
 /** Different contracts watched from one place: each 25 cost a query every few milliseconds. */
 const MAX_WATCHED_EACH = 50;
@@ -85,9 +85,8 @@ const SCARCE = 20;
 /** And for this many while all together send and log more than so many places may. */
 const CROWDED = 4;
 const KEPT_FROM_ALL = 20;
-/** What an event of one of the session's own contracts counts as beside its bytes. An entry may come with it, which its caller does not pay
- * for, and all entries share one memory: at this price one address needs days to fill it. */
-const ENTRY = 1000;
+/** And for at most so many seconds after, whatever they logged. */
+const CROWDED_FOR = 10;
 /** A few bytes can log a megabyte. So a call counts as this many until it is known what it logged. */
 const MAY_LOG = 100_000;
 /** How long the engine has to tell of a call by itself before it is asked, and how often one is asked that does not tell. */
@@ -208,7 +207,7 @@ export async function startServer(options: ServerOptions) {
   const gifts = allowance(limits.faucet / 86_400, limits.faucet, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST, here);
-  const bytesOfAll = allowance(KEPT_BYTES * KEPT_FROM_ALL, KEPT_BYTES_BURST * KEPT_FROM_ALL);
+  const bytesOfAll = allowance(KEPT_BYTES * KEPT_FROM_ALL, KEPT_BYTES_BURST * KEPT_FROM_ALL, 1, CROWDED_FOR * KEPT_BYTES * KEPT_FROM_ALL);
   /** Whether the caller may send so many bytes more. What is `done` is charged whatever is left. */
   function keeps(who: string, size: number, done = false) {
     if (!bytes(who, size * (options.isLow() ? SCARCE : bytesOfAll("all", 0) ? 1 : CROWDED), done)) return false;
@@ -263,7 +262,7 @@ export async function startServer(options: ServerOptions) {
   }
 
   /** Calls sent lately, by hash, oldest first. */
-  const sent = new Map<string, { params: unknown; until: number; next: number; isCounted?: boolean }>();
+  const sent = new Map<string, { params?: unknown; until: number; next: number; isCounted?: boolean; isTaken?: boolean }>();
 
   const stopTail = tail(
     client,
@@ -302,7 +301,7 @@ export async function startServer(options: ServerOptions) {
         }
       }
       if (lanes.size < MAX_LANES) return setApart(loudest, BigInt(wire.at(-1)!.block));
-      busy.set(loudest, Date.now() + REST_MS);
+      busy.set(loudest, performance.now() + REST_MS);
       cutOff(loudest);
     },
     options.onError,
@@ -596,28 +595,32 @@ export async function startServer(options: ServerOptions) {
     const computes = method.startsWith("simulate");
     // Nothing more is asked for someone who has left, but what they sent is sent, and what is computed for them keeps its place and is charged.
     if (method !== "sendTransaction" && !computes) whenGone(response, () => left.abort());
+    // A batch is computed anew as a whole.
+    const { invocations } = (params ?? {}) as { invocations?: unknown };
+    const many = Array.isArray(invocations) ? Math.max(1, invocations.length) : 1;
     const mine = waits ? held : asked;
     mine.add(who, 1);
+    /** Has the logs of this call counted once it ran, unless they are already, as one that is sent again runs once. */
+    const counts = (hash?: string) => {
+      const kept = hash === undefined ? undefined : sent.get(hash);
+      if (!hash || kept?.isCounted) return false;
+      sent.set(hash, { until: performance.now() + KEEP_MS, next: 0, ...kept, isCounted: true });
+      void countLogs(who, hash, mayLog);
+      return true;
+    };
     let got = 0, isRunning = false, limit: AbortSignal | undefined;
     try {
       return await within(left.signal, ANSWER_MS, async (signal) => {
         limit = signal;
-        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; }, () => asked.fits(who, MOST_LONG_EACH, 0), () => calls(who, RETRY, true));
+        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; }, () => asked.fits(who, MOST_LONG_EACH, 0), () => calls(who, RETRY * many, true));
         if (computes) calls(who, [...text.matchAll(/"gasUsed":"(\d+)"/g)].reduce((sum, [, gas]) => sum + Number(gas), 0) / GAS_A_CALL, true);
-        if (method === "sendTransaction" && !isKnown(who)) {
-          const hash = JSON.parse(text).result?.transactionHash;
-          const kept = sent.get(hash);
-          // One that is sent again runs once.
-          if (hash && !kept?.isCounted) {
-            if (kept) kept.isCounted = true;
-            isRunning = true;
-            void countLogs(who, hash, mayLog);
-          }
-        }
+        if (method === "sendTransaction" && !isKnown(who)) isRunning = counts(JSON.parse(text).result?.transactionHash);
         return settles ? await withReceipt(who, id, text, signal) : text;
       });
     } finally {
       mine.add(who, -1);
+      // The engine may have taken it, and only been late to say so.
+      if (method === "sendTransaction" && limit?.aborted && !isKnown(who)) isRunning ||= counts(options.journal.exits(params, options.waysOut()).before);
       if (!isRunning) bytes(who, -mayLog, true);
       if (left.signal.aborted) calls(who, got / ANSWERED_A_CALL, true);
       else if (computes && limit?.aborted) calls(who, LEFT_READ, true);
@@ -627,9 +630,9 @@ export async function startServer(options: ServerOptions) {
   /** What the engine knows of a call. */
   const askOf = async (method: string, transactionHash: string) =>
     JSON.parse((await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { transactionHash } }), AbortSignal.timeout(ANSWER_MS))).text).result;
-  const isKept = (transactionHash: string) => Date.now() < (sent.get(transactionHash)?.until ?? 0);
+  const isKept = (transactionHash: string) => performance.now() < (sent.get(transactionHash)?.until ?? 0);
   /** Whether the engine took this call and may have run it. One that it refused or gave up never ran, and would now. */
-  const hasTaken = async (transactionHash: string) => isKept(transactionHash) || !NOT_TAKEN.has((await askOf("getTransactionStatus", transactionHash)).status);
+  const hasTaken = async (transactionHash: string) => (isKept(transactionHash) && sent.get(transactionHash)!.isTaken) || !NOT_TAKEN.has((await askOf("getTransactionStatus", transactionHash)).status);
 
   /** Charges the sender for what a call logged, once it ran. Until then it counts as `mayLog`. */
   async function countLogs(who: string, transactionHash: string, mayLog: number) {
@@ -648,14 +651,16 @@ export async function startServer(options: ServerOptions) {
       const { events = [] } = receipt as { events?: Logged[] };
       const { tasks, random, keys, tokens } = options.status;
       const shared = new Set([tasks, random, keys, ...tokens.map((token) => token.engine)]);
-      keeps(who, events.reduce((sum, event) => sum + sizeOf(event) + (shared.has(event.address) ? ENTRY : 0), 0), true);
+      const { bytes, entries } = logged(events, ({ address }) => shared.has(address));
+      // In hex, two letters are a byte.
+      keeps(who, bytes / 2 + entries, true);
       break;
     }
     bytes(who, -mayLog, true);
   }
 
   async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void, hasRoom = () => false, retried = () => {}) {
-    const began = Date.now();
+    const began = performance.now();
     const ask = async (method: string, params: unknown) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
       const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal, heard);
@@ -667,12 +672,12 @@ export async function startServer(options: ServerOptions) {
       if (method === "sendTransaction") keep(text, params);
       if (method === "getTransactionStatus" && CLASHED.test(text)) {
         const call = sent.get((params as { transactionHash?: string } | undefined)?.transactionHash ?? "");
-        if (call && Date.now() >= call.next && Date.now() < call.until) {
-          call.next = Date.now() + RESEND_MS * (0.5 + Math.random());
+        if (call?.params && performance.now() >= call.next && performance.now() < call.until) {
+          call.next = performance.now() + RESEND_MS * (0.5 + Math.random());
           await ask("sendTransaction", call.params);
         }
       }
-      const waited = Date.now() - began;
+      const waited = performance.now() - began;
       const isStatus = method === "getTransactionStatus";
       const again = isStatus
         ? UNFINISHED.test(text) && waited < holdMs
@@ -701,7 +706,7 @@ export async function startServer(options: ServerOptions) {
       if ((await ask("getTransactionStatus", HOLD_MS))?.status !== "committed") return text;
       let receipt = await ask("getTransactionReceipt", 0);
       // It is there some milliseconds later, sooner than its caller could ask again.
-      for (const end = Date.now() + SLOW_AFTER_MS; !receipt && Date.now() < end; receipt = await ask("getTransactionReceipt", 0)) await sleep(held.all() <= QUICK_HELD ? RECEIPT_MS : QUICK_MS);
+      for (const end = performance.now() + SLOW_AFTER_MS; !receipt && performance.now() < end; receipt = await ask("getTransactionReceipt", 0)) await sleep(held.all() <= QUICK_HELD ? RECEIPT_MS : QUICK_MS);
       return receipt ? whole(receipt) : text;
     } catch {
       return text;
@@ -709,16 +714,16 @@ export async function startServer(options: ServerOptions) {
   }
 
   function keep(answer: string, params: unknown) {
-    const now = Date.now();
+    const now = performance.now();
     for (const [hash, { until }] of sent) {
       if (until > now) break;
       sent.delete(hash);
     }
     const hash = JSON.parse(answer).result?.transactionHash;
-    if (!hash || JSON.stringify(params).length > KEEP_BYTES) return;
+    if (!hash) return;
     const isCounted = sent.get(hash)?.isCounted;
     sent.delete(hash);
-    sent.set(hash, { isCounted, params, until: now + KEEP_MS, next: now + RESEND_MS });
+    sent.set(hash, { isCounted, isTaken: true, ...(JSON.stringify(params).length <= KEEP_BYTES && { params }), until: now + KEEP_MS, next: now + RESEND_MS });
   }
 
   function open(who: string, names: string[], response: ServerResponse, background: boolean) {
@@ -726,7 +731,7 @@ export async function startServer(options: ServerOptions) {
       throw new Refusal(400, `Name 1 to ${MAX_CONTRACTS} contracts`);
     }
     const contracts = names.map(parseAddress);
-    for (const [contract, until] of busy) if (until < Date.now()) busy.delete(contract);
+    for (const [contract, until] of busy) if (until < performance.now()) busy.delete(contract);
     if (contracts.some((c) => busy.has(toBase58(c)))) throw new Refusal(429, "That contract logs too much to follow");
     const range = rangeOf(who);
     const inRange = [...streams].filter((s) => rangeOf(s.who) === range);
@@ -816,7 +821,6 @@ interface Logged {
   topics: string[];
   data: string;
 }
-const sizeOf = ({ topics, data }: Logged) => topics.reduce((sum, topic) => sum + topic.length, data.length) / 2;
 
 function toWire({ event, blockHeight, transactionHash }: EngineEvent) {
   return {

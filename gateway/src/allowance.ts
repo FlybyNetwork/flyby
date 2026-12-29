@@ -13,12 +13,22 @@ export const PLACES = 4;
 /** Who holds the address, as anyone can rent a range that shares three parts. */
 export const rangeOf = (who: string) => (who.includes(".") ? who : who.split(":").slice(0, 3).join(":"));
 
+/** What an event of one of the session's own contracts counts as beside its bytes. An entry may come with it, which nobody pays for, and all
+ * entries share one memory: at this price one address, or one app, needs days to fill it. */
+export const ENTRY = 1000;
+/** What a call counts as for what it logged. An event `isOurs` if one of the session's own contracts logged it. */
+export const logged = <E extends { topics: { length: number }[]; data: { length: number } }>(events: E[], isOurs: (event: E) => boolean) => ({
+  bytes: events.reduce((sum, { topics, data }) => topics.reduce((sum, topic) => sum + topic.length, sum + data.length), 0),
+  entries: ENTRY * events.filter(isOurs).length,
+});
+
 /** Lets each caller but the operator and its council do `perSecond` things on average and `most` at once,
- * and all who are `HERE` together some `times` as much. */
-export function allowance(perSecond: number, most: number, times = 1) {
+ * and all who are `HERE` together some `times` as much. What is `done` already leaves nobody more than `mostDebt` behind. */
+export function allowance(perSecond: number, most: number, times = 1, mostDebt = Infinity) {
   const left = new Map<string, { count: number; at: number; rate: number }>();
   let clearAt = 10_000;
-  const now = () => Date.now() / 1000;
+  // By a clock that nobody sets.
+  const now = () => performance.now() / 1000;
   /** What is left for the caller, and for its range. */
   const has = (who: string) => [...new Map([[rangeOf(who), PLACES], [who, who === HERE ? times : 1]])].map(([key, rate]) => {
     const { count, at } = left.get(key) ?? { count: most * rate, at: now() };
@@ -34,8 +44,9 @@ export function allowance(perSecond: number, most: number, times = 1) {
       clearAt = Math.max(10_000, 2 * left.size);
     }
     const all = has(who);
-    const yes = done || all.every(({ have, rate }) => have - cost >= most * rate * (1 - share));
-    for (const { key, rate, have } of all) left.set(key, { count: !yes ? have : key === who ? have - cost : Math.max(0, have - cost), at: now(), rate });
+    // With a margin, as a full allowance less the whole share can round to just under what has to stay.
+    const yes = done || all.every(({ have, rate }) => have - cost >= most * rate * (1 - share - 1e-9));
+    for (const { key, rate, have } of all) left.set(key, { count: !yes ? have : Math.max(key === who ? -mostDebt : 0, have - cost), at: now(), rate });
     return yes;
   };
   return Object.assign(may, {
@@ -78,34 +89,38 @@ export function tally() {
  * theirs, so that a few places cannot keep everyone else out. The operator and its council always get their share, and keep it. */
 export function shelf(each: number, all: number) {
   const bytes = tally();
-  const held = new Map<string, Set<() => void>>();
+  const held = new Map<string, Set<{ size: number; lose: () => void }>>();
   return (who: string, drop: () => void) => {
-    let size = 0;
     const end = () => {
-      bytes.add(who, -size);
-      size = 0;
-      const mine = held.get(who);
-      mine?.delete(lose);
-      if (!mine?.size) held.delete(who);
+      bytes.add(who, -mine.size);
+      mine.size = 0;
+      const others = held.get(who);
+      others?.delete(mine);
+      if (!others?.size) held.delete(who);
     };
-    const lose = () => {
-      end();
-      drop();
-    };
+    const mine = { size: 0, lose: () => (end(), drop()) };
     return {
       end,
       /** Whether there is room for so many more. */
       add(more: number) {
         if (!bytes.fits(who, each, more)) return false;
-        while (!isKnown(who) && bytes.all() + more > all) {
+        // Counted first, as nobody should lose theirs for one who gets no room all the same.
+        const gone: { from: string; size: number; lose: () => void }[] = [];
+        let isFair = true;
+        while (isFair && !isKnown(who) && bytes.all() + more > all) {
           const top = bytes.top();
-          const [first] = held.get(top.who) ?? [];
-          if (!first || top.share <= bytes.share(who, more)) return false;
-          first();
+          const next = [...(held.get(top.who) ?? [])][gone.filter(({ from }) => from === top.who).length];
+          isFair = !!next && top.share > bytes.share(who, more);
+          if (!isFair) break;
+          gone.push({ from: top.who, size: next!.size, lose: next!.lose });
+          bytes.add(top.who, -next!.size);
         }
+        for (const { from, size } of gone) bytes.add(from, size);
+        if (!isFair) return false;
+        for (const { lose } of gone) lose();
         bytes.add(who, more);
-        size += more;
-        held.set(who, (held.get(who) ?? new Set()).add(lose));
+        mine.size += more;
+        held.set(who, (held.get(who) ?? new Set()).add(mine));
         return true;
       },
     };
