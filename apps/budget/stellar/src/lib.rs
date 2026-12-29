@@ -1,12 +1,12 @@
-//! Budget on Stellar: where an owner signs what a program may spend, and for
-//! how long. The program spends on a session, which pays back the rest here.
+//! Budget on Stellar: where an owner signs what programs may spend, and for
+//! how long. They spend on a session, which pays back the rest here.
 #![no_std]
 
 use flyby_stellar::HubClient;
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype,
     xdr::{FromXdr, ToXdr},
-    Address, Bytes, BytesN, Env,
+    Address, Bytes, BytesN, Env, Vec,
 };
 
 #[cfg(test)]
@@ -17,6 +17,8 @@ mod test;
 const LONGEST: u64 = 258_600;
 /// As in the contract on the session.
 const MOST: i128 = 1 << 50;
+/// The most programs in one budget, as in the contract on the session.
+const MANY: u32 = 8;
 /// How far the clocks here and on the session can be apart, in seconds. A ledger's time may be a minute ahead.
 const APART: u64 = 120;
 /// The bytes for one program and one account that it paid: the two keys, and the amount.
@@ -36,21 +38,30 @@ pub enum Error {
     BadTotal = 7,
     /// More was spent than the owner signed for, or somebody else was paid.
     NotSigned = 8,
+    /// None, too many, or two with the same key.
+    BadPrograms = 9,
+}
+
+/// One that spends a budget on the session.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Program {
+    /// Its key.
+    pub agent: BytesN<32>,
+    /// The only one that it can pay.
+    pub to: BytesN<32>,
+    /// The most it can spend at once. That much comes back over a minute.
+    pub per_minute: i128,
 }
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Budget {
     pub owner: Address,
-    /// The program's key on the session.
-    pub agent: BytesN<32>,
-    /// The only one on the session that it can pay.
-    pub to: BytesN<32>,
-    /// The most it can spend at once. That much comes back over a minute.
-    pub per_minute: i128,
+    pub programs: Vec<Program>,
     /// The seconds it runs, once money is put in on the session.
     pub time: u64,
-    /// The most that can be put in, and so the most it can spend in all.
+    /// The most that can be put in, and so the most that all programs can spend together.
     pub total: i128,
     /// When these terms were signed, by the ledger's clock.
     pub opened: u64,
@@ -97,22 +108,17 @@ impl Budgets {
             .set(&Key::Session, &(operator, engine_app));
     }
 
-    /// Lets `agent` pay `to` on the session for `time` seconds, and returns the number that
+    /// Lets `programs` pay on the session for `time` seconds, out of one sum, and returns the number that
     /// the budget has among its owner's. The money is added there, `total` at most.
     pub fn open(
         env: Env,
         owner: Address,
-        agent: BytesN<32>,
-        to: BytesN<32>,
-        per_minute: i128,
+        programs: Vec<Program>,
         time: u64,
         total: i128,
         from: BytesN<32>,
     ) -> Result<u64, Error> {
         owner.require_auth();
-        if per_minute <= 0 || per_minute > MOST {
-            return Err(Error::BadLimit);
-        }
         if time == 0 || time > LONGEST {
             return Err(Error::BadTime);
         }
@@ -121,20 +127,33 @@ impl Budgets {
         }
         let session = env.storage().instance().get(&Key::Session);
         let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
-        if to == engine_app {
-            return Err(Error::BadPayee);
+        if programs.is_empty() || programs.len() > MANY {
+            return Err(Error::BadPrograms);
         }
+        let mut data = Bytes::from(from.clone());
+        data.extend_from_array(&time.to_be_bytes());
+        data.extend_from_array(&total.to_be_bytes());
+        data.push_back(programs.len() as u8);
+        for (at, program) in programs.iter().enumerate() {
+            if program.per_minute <= 0 || program.per_minute > MOST {
+                return Err(Error::BadLimit);
+            }
+            if program.to == engine_app {
+                return Err(Error::BadPayee);
+            }
+            let mut before = programs.iter().take(at);
+            if before.any(|other| other.agent == program.agent) {
+                return Err(Error::BadPrograms);
+            }
+            data.append(&Bytes::from(program.agent));
+            data.append(&Bytes::from(program.to));
+            data.extend_from_array(&program.per_minute.to_be_bytes());
+        }
+        data.append(&owner.clone().to_xdr(&env));
         let id = Self::budgets(env.clone(), owner.clone());
         let count = Key::Budgets(owner.clone());
         env.storage().persistent().set(&count, &(id + 1));
         let key = key(&env, &owner, id);
-        let mut data = Bytes::from(from.clone());
-        data.append(&Bytes::from(agent.clone()));
-        data.append(&Bytes::from(to.clone()));
-        data.extend_from_array(&per_minute.to_be_bytes());
-        data.extend_from_array(&time.to_be_bytes());
-        data.extend_from_array(&total.to_be_bytes());
-        data.append(&owner.clone().to_xdr(&env));
         let session = hub(&env).delegate_checked(
             &env.current_contract_address(),
             &key,
@@ -145,9 +164,7 @@ impl Budgets {
         );
         let budget = Budget {
             owner: owner.clone(),
-            agent,
-            to,
-            per_minute,
+            programs,
             time,
             total,
             opened: env.ledger().timestamp(),
@@ -231,8 +248,9 @@ fn named(env: &Env, key: &Bytes) -> Result<(u64, Budget), Error> {
 
 /// The most that the terms let `agent` pay `to` by now. None if the owner did not sign for these two.
 fn allowed(env: &Env, budget: &Budget, agent: &[u8], to: &[u8]) -> Option<i128> {
-    let is_signed = agent == budget.agent.to_array() && to == budget.to.to_array();
-    is_signed.then(|| most(env, budget))
+    let mut programs = budget.programs.iter();
+    let signed = programs.find(|one| agent == one.agent.to_array() && to == one.to.to_array());
+    signed.map(|program| most(env, budget, program.per_minute))
 }
 
 /// What was spent in all, if the terms allow it. `state` has each program and account it paid once, in rising order.
@@ -262,12 +280,12 @@ fn spent(env: &Env, budget: &Budget, state: &Bytes) -> Result<i128, Error> {
     Ok(total)
 }
 
-/// The most that a budget's terms let it spend by now: its limit at once, and what came back since, up to its total.
+/// The most that a budget's terms let a program spend by now: its limit at once, and what came back since, up to the total.
 /// Over its whole time that is exact by the session's clock. One that ends early is timed by the clock here.
-fn most(env: &Env, budget: &Budget) -> i128 {
+fn most(env: &Env, budget: &Budget, per_minute: i128) -> i128 {
     let since = env.ledger().timestamp().saturating_sub(budget.opened);
     let time = budget.time.min(since + APART);
-    let rate = budget.per_minute * (60 + i128::from(time)) / 60;
+    let rate = per_minute * (60 + i128::from(time)) / 60;
     rate.min(budget.total)
 }
 

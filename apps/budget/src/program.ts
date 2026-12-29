@@ -1,5 +1,5 @@
 import { blocksIn, type Flyby, gas, needsTokens, NoAnswer, refusal, run } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { fund } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
 import { since } from "./since.ts";
@@ -42,6 +42,11 @@ export async function through<T>(work: () => Promise<T>, isOn = () => true) {
   }
 }
 
+type Budget = NonNullable<Awaited<ReturnType<typeof look>>>;
+type Part = Budget["programs"][number];
+/** What a budget says of one of its programs. */
+export const partOf = ({ programs }: Budget, agent: ContractAddress) => programs.find((one) => toBase58(one.agent) === toBase58(agent));
+
 /** What it knows of a budget that it spends. */
 interface Running {
   id: bigint;
@@ -54,13 +59,12 @@ interface Running {
   /** The highest order that it was paid for, or that was tried. The contract takes only a higher one. */
   order: bigint;
 }
-type Budget = NonNullable<Awaited<ReturnType<typeof look>>>;
 
 /** What a program that spends all budgets it gets tells of. */
 export interface Told {
   /** Once it can pay and has read what came before, which takes a while in a busy session. A short budget could end meanwhile. */
   ready(): void;
-  found(id: bigint, budget: Budget): void;
+  found(id: bigint, budget: Budget, own: Part): void;
   /** Before a payment is sent, as its answer can be lost. */
   paying(id: bigint, order: bigint): void;
   /** What became of it: it was paid, in this block, it was not, or nobody knows. */
@@ -101,8 +105,9 @@ export class Program {
     isOn?: () => boolean; may?: () => boolean | Promise<boolean>; now?: () => number; told?: Pick<Told, "sent">;
   } = {}) {
     const budget = await through(() => look(this.#flyby, this.#app, id), isOn);
-    if (!budget) throw new Error("NotHere");
-    const one = running(id, amount, budget);
+    const own = budget && partOf(budget, this.address);
+    if (!own) throw new Error("NotHere");
+    const one = running(id, amount, own);
     while (isOn()) {
       // Each try asks, as the shop can close and answers can go missing while calls don't get through.
       await through(async () => {
@@ -142,12 +147,12 @@ export class Program {
             told.ready();
           }
           for (const id of fresh) {
-            const budget = await look(this.#flyby, this.#app, id);
+            const budget = await look(this.#flyby, this.#app, id), own = budget && partOf(budget, this.address);
             fresh.delete(id);
             // The contract says whether its time is up, as the clock here may be wrong.
-            if (!budget || budget.over || budget.left < amount || budget.per_minute < amount) continue;
-            all.set(id, running(id, amount, budget));
-            told.found(id, budget);
+            if (!own || budget.over || budget.left < amount || own.per_minute < amount) continue;
+            all.set(id, running(id, amount, own));
+            told.found(id, budget, own);
           }
           // One that waits is not paid from, so nothing else tells that it is over.
           for (const id of all.keys()) {
@@ -194,7 +199,8 @@ export class Program {
       told?.sent(one.id, order, e instanceof NoAnswer ? undefined : false);
       if ((e as Error).message === "OrderPaid") {
         // Another program with this key paid for a higher one.
-        one.order = (await look(this.#flyby, this.#app, one.id))?.order ?? one.order;
+        const budget = await look(this.#flyby, this.#app, one.id);
+        one.order = (budget && partOf(budget, this.address))?.order ?? one.order;
         one.next = now() + PAUSE_MS;
         return;
       }
@@ -207,4 +213,4 @@ export class Program {
   }
 }
 
-const running = (id: bigint, amount: bigint, { per_minute, order }: Budget): Running => ({ id, time: back(amount, per_minute), fullAt: -Infinity, next: -Infinity, order });
+const running = (id: bigint, amount: bigint, { per_minute, order }: Part): Running => ({ id, time: back(amount, per_minute), fullAt: -Infinity, next: -Infinity, order });

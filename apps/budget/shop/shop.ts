@@ -7,7 +7,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { save } from "../../saved.ts";
 import { Budgets, budget } from "../src/budget.ts";
 import { LIFE_MS } from "../src/program.ts";
-import { type Payment, PRICE, settled, type Sign, type Sold } from "../src/shop.ts";
+import { MOST_OPEN, type Payment, PRICE, settled, type Sign, type Sold, spentAt } from "../src/shop.ts";
 import { since } from "../src/since.ts";
 
 export interface Range { low: number; high: number }
@@ -19,8 +19,8 @@ export interface Feed {
   range(from: number, seconds: number): Promise<Range | undefined>;
 }
 
-/** So many answers are kept in a budget's file. A program that waits once `MOST_OPEN` payments are unanswered misses none. */
-const KEPT = 64;
+/** So many answers are kept in a budget's file. Eight programs that each wait once `MOST_OPEN` payments are unanswered miss none. */
+const KEPT = 8 * MOST_OPEN + 16;
 /** A longer time without prices ends the look back, in seconds. */
 const GAP = 600;
 /** So many the feed can look through in one call. From about 300 on, that costs too much. */
@@ -75,7 +75,7 @@ export async function next(feed: Feed, { first, last }: Pick<Sold, "first" | "la
 /** As many blocks as a budget can live. */
 export const lifeOf = ({ blockMs }: Flyby["status"]) => blocksIn(BigInt(LIFE_MS / 10), blockMs);
 
-/** What the session says an open budget had spent, up to and with this block. */
+/** What the session says that an open budget had paid the shop, up to and with this block. */
 export interface Standing { budget: bigint; spent: bigint; block: bigint }
 
 /** Reads how each open budget stands that pays `shop`. Whoever looks for payments after `standing` finds all that it counts. `find` goes
@@ -90,8 +90,8 @@ export function standing({ client, status }: Pick<Flyby, "client" | "status">, a
     let last = 0n;
     for (const id of open) {
       const { value, stateBlockHeight: block } = await Budgets.v0_1.budget.view({ client, address: app, args: { id } });
-      if (!value || value.over || toBase58(value.to) !== toBase58(shop)) open.delete(id);
-      else found.push({ budget: id, spent: value.spent, block });
+      if (!value || value.over || !value.programs.some(({ to }) => toBase58(to) === toBase58(shop))) open.delete(id);
+      else found.push({ budget: id, spent: spentAt(value.programs, toBase58(shop)), block });
       if (block > last) last = block;
     }
     // The events can be behind, and the last block can still get more. A session at rest makes one every second or so.
@@ -179,7 +179,7 @@ export class Shop {
     for (const [budget, queue] of this.#waiting) {
       let [sold, done] = [this.#of(budget), 0];
       for (; done < queue.length; done++) {
-        const { order, amount, block, nth } = queue[done]!;
+        const { agent, order, amount, block, nth } = queue[done]!;
         if (amount >= PRICE) {
           const found = await next(this.#feed, sold);
           if (!found) break;
@@ -187,7 +187,7 @@ export class Shop {
           sold = {
             ...sold, first: Math.min(sold.first ?? second, second), last: Math.max(sold.last ?? second, second),
             low: Math.min(sold.low, low), high: Math.max(sold.high, high), count: sold.count + 1,
-            bought: [...sold.bought, { order: String(order), second, low, high }].slice(-KEPT),
+            bought: [...sold.bought, { by: agent, order: String(order), second, low, high }].slice(-KEPT),
           };
         }
         sold = { ...sold, paid: String(BigInt(sold.paid) + amount), block: String(block), nth };

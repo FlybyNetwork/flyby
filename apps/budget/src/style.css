@@ -73,10 +73,30 @@ main > .works { position: relative; z-index: 2; padding: 1.75rem 2.25rem; border
 #board .now { fill: #14332b; stroke: var(--mine); }
 /* The next to go. */
 #board .spent + .now, #board .now:first-child { fill: var(--mine); }
-#board .spent { fill: #08090a; stroke: var(--line); }
+#board .spent { fill: color-mix(in srgb, var(--by) 22%, #08090a); stroke: color-mix(in srgb, var(--by) 55%, #08090a); }
 .key { display: flex; flex-wrap: wrap; gap: 0 1.25rem; font-size: 0.8125rem; color: var(--soft); }
 .key .now { color: var(--mine); }
 .key i { font-style: normal; color: #4a4d55; }
+
+/* One colour for each program, wherever it shows. */
+.by1, li:nth-child(1) > i { --by: #a99bf5; }
+.by2, li:nth-child(2) > i { --by: #f0b45f; }
+.by3, li:nth-child(3) > i { --by: #6fb9f7; }
+.by4, li:nth-child(4) > i { --by: #f08ca9; }
+.by5, li:nth-child(5) > i { --by: #c3d063; }
+.by6, li:nth-child(6) > i { --by: #ef8d62; }
+.by7, li:nth-child(7) > i { --by: #c9a78a; }
+.by8, li:nth-child(8) > i { --by: #9fb0c8; }
+.terms li > i { flex: none; width: 0.75rem; height: 0.875rem; background: var(--by); clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+#programs, #each { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+#programs li { display: grid; grid-template-columns: 0.75rem 5rem minmax(0, 1fr) 2.25rem; align-items: center; gap: 0.5rem; }
+#programs input { font-size: 0.9375rem; }
+#programs input + input { font-size: 0.8125rem; }
+#programs button { padding: 0; }
+.heads { display: grid; grid-template-columns: 5rem 1fr; gap: 0.5rem; margin: 0 0 0.3rem 1.25rem; font-size: 0.8125rem; }
+#another { margin: 0.5rem 0 0 1.25rem; }
+#each li { display: grid; grid-template-columns: 0.75rem 1fr auto 5.5rem; align-items: center; gap: 0.5rem; padding-bottom: 0.4rem; font-size: 0.8125rem; border-bottom: 1px solid var(--line); }
+#each li > :last-child { text-align: right; font-family: var(--mono); color: var(--mine); }
 
 #open { height: auto; padding-block: 0.5rem; white-space: normal; }
 #pace { flex: 1 1 0; min-width: 8rem; line-height: 1.35; }
@@ -84,6 +104,7 @@ main > .shop { padding-left: 1.75rem; overflow: hidden; }
 #orders { padding: 0; list-style: none; mask: linear-gradient(#000 60%, #0000); }
 #orders li { display: flex; justify-content: space-between; padding: 0.55rem 0; font: 0.8125rem/1.4 var(--mono); border-bottom: 1px solid var(--line); animation: bought 0.6s; }
 #orders span:nth-child(2) { color: var(--ink); }
+#orders [class^="by"] span:first-child::before { content: "⬢ "; color: var(--by); }
 @keyframes bought { from { color: var(--mine); background: #5fe0b71a; } }
 
 #said { position: sticky; bottom: 0; z-index: 1; grid-column: 1 / -1; display: flex; align-items: center; gap: 0.75rem; min-height: 4.5rem; margin: 0 calc(-1 * var(--edge)); padding: 0.75rem var(--edge); background: #08090a; border-top: 1px solid var(--line); }

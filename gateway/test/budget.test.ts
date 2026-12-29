@@ -1,5 +1,5 @@
 // Budget on real chains: apps/budget/agent.ts, run as its page says, finds the budget it was given, spends it within the limits, and
-// the rest is with the owner on Stellar. Needs a local Stellar network; see NETWORKS.local in the SDK. It takes a minute and a half.
+// the rest is with the owner on Stellar. Three programs that pay at once out of one budget spend all of it, and no more. Needs a local Stellar network; see NETWORKS.local in the SDK. It takes a minute and a half.
 
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
@@ -86,16 +86,17 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   })) as [SignedIn, SignedIn];
   await until("the shop", async () => existsSync(join(page, "shop.json")) && file("shop.json").at > 0);
   const shop = engineAddress(file("shop.json").address);
-  const terms = { perMinute: LIMIT, time: TIME, total: AMOUNT, to: shop, agent: engineAddress(its!) };
+  const mine = { perMinute: LIMIT, to: shop, agent: engineAddress(its!) };
+  const terms = { programs: [mine], time: TIME, total: AMOUNT };
   const program = flyby.wallet(randomBytes(32));
-  const [{ session: id }, other] = await Promise.all([me.open(owner, terms), me.open(another, { ...terms, agent: program.account.address })]);
+  const [{ session: id }, other] = await Promise.all([me.open(owner, terms), me.open(another, { ...terms, programs: [{ ...mine, agent: program.account.address }] })]);
   const home = new Home({ ...readOptions(net), contractId: contracts.home });
   for (const { address } of [owner, another]) assert.equal((await home.budgets({ owner: address })).result, 1n);
 
   // Another browser of the owner's finds it on Stellar.
   for (const key of Object.keys(localStorage)) if (key.startsWith("budget-open-")) localStorage.removeItem(key);
   await me.find(owner.address);
-  assert.deepEqual([me.place?.id, me.place?.session, me.place?.key], [0n, id, undefined]);
+  assert.deepEqual([me.place?.id, me.place?.session, me.place?.keys], [0n, id, undefined]);
 
   await me.fund(id, AMOUNT);
   await assert.rejects(me.fund(id, 1n), /TooMuch/);
@@ -142,6 +143,21 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   await me.end(another, other);
   await until("the early end", async () => (await me.look(other.session))?.over);
   await until("its record", async () => (await home.budget({ owner: another.address, id: 0n })).result.unwrap().over);
+
+  // Three programs with one budget, which is less than what two of them may spend at once. They all pay at the same time until it's gone.
+  const total = 15n * PRICE, shared = await me.open(another, { programs: Array.from({ length: 3 }, () => ({ perMinute: LIMIT, to: shop })), time: 600, total });
+  await me.fund(shared.session, total);
+  const three = await me.programs(shared.session);
+  await Promise.all(three.map((one) => one.ready()));
+  const paid = [0, 0, 0];
+  const why = await Promise.all(three.map((one, i) => one.spend(shared.session, PRICE, { now: () => Date.now(), told: { sent: (_id, _order, isPaid) => { if (isPaid) paid[i]!++; } } }).then(() => "", (e: Error) => e.message)));
+  assert.ok(why.every((text) => /NotEnough/.test(text)), why.join("; "));
+  const spentUp = (await me.look(shared.session))!;
+  assert.deepEqual([spentUp.left, spentUp.spent, spentUp.programs.map(({ spent }) => spent)], [0n, total, paid.map((count) => BigInt(count) * PRICE)]);
+  assert.ok(paid.every((count) => count > 0), String(paid));
+  await me.end(another, shared);
+  await until("the shared record", async () => (await home.budget({ owner: another.address, id: 1n })).result.unwrap().spent === total);
+  assert.equal(await me.broke(shared), false);
 
   const { FundEvent, OverEvent, PayEvent } = budget.v0_1;
   const spent = await Promise.all(Object.entries({ fund: FundEvent, pay: PayEvent, end: OverEvent }).map(async ([call, event]) => {

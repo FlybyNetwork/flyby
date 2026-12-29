@@ -10,7 +10,7 @@ import { toBase58 } from "@thruputchain/client";
 import { load } from "../saved.ts";
 import { look, Program } from "./src/program.ts";
 import { Buyer } from "./src/buyer.ts";
-import { exact, PRICE, signAt, soldTo } from "./src/shop.ts";
+import { exact, PRICE, signAt, soldTo, spentAt } from "./src/shop.ts";
 
 const [gateway, contract, page] = process.argv.slice(2);
 if (!gateway || !contract || !page) {
@@ -34,15 +34,22 @@ const trouble = (e: unknown) => {
   last = why;
 };
 const { origin } = new URL(page);
-const buyer = new Buyer((id) => soldTo(origin, contract, id), () => signAt(origin, contract), async (id) => (await look(flyby, app, id))?.spent, console.log);
+/** Whom it pays from each budget. */
+const shops = new Map<bigint, string>();
+const buyer = new Buyer(toBase58(program.address), (id) => soldTo(origin, contract, id), () => signAt(origin, contract), async (id) => {
+  const budget = await look(flyby, app, id);
+  return budget && spentAt(budget.programs, shops.get(id)!);
+}, console.log);
 void (async () => {
   for (;; await new Promise((done) => setTimeout(done, 500))) await buyer.look().catch(trouble);
 })();
 await program.work(PRICE, {
   ready: () => console.log(`Your program's address: ${toBase58(program.address)}\nPaste it on the page and open a budget. It starts once the money is in, and spends every budget that names it, whoever opened it.`),
-  found: (id, { left, per_minute, to, spent }) => {
-    console.log(`Budget ${id}: ${exact(left)} XLM, ${exact(per_minute)} at once, all for ${toBase58(to)}`);
-    buyer.found(id, toBase58(to), spent);
+  found: (id, { left, programs }, { per_minute, to }) => {
+    const [shop, others] = [toBase58(to), programs.length - 1];
+    shops.set(id, shop);
+    console.log(`Budget ${id}: ${exact(left)} XLM${others ? `, shared with ${others} other ${others === 1 ? "program" : "programs"}` : ""}, ${exact(per_minute)} at once, all for ${shop}`);
+    buyer.found(id, shop, spentAt(programs, shop));
   },
   paying: (id, order) => buyer.paying(id, order),
   sent: (id, order, isPaid) => {

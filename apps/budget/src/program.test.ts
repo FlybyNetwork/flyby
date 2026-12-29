@@ -6,6 +6,9 @@ import { Budgets, budget } from "./budget.ts";
 import { Program } from "./program.ts";
 
 const MINUTE = 60_000;
+const me = new Program(session().flyby, address(1), address(3)).address;
+/** A budget can have others, whose limits and numbers are theirs. */
+const another = { agent: address(8), per_minute: 1000n * TOKEN, full_at: 1n << 62n, order: 77n };
 
 /** A budget that keeps to its limit as the contract does, with a clock that only the program's own waiting moves. */
 function program({ left = 10n * TOKEN, perMinute = TOKEN, ahead = 0 } = {}) {
@@ -13,7 +16,7 @@ function program({ left = 10n * TOKEN, perMinute = TOKEN, ahead = 0 } = {}) {
   const at = { ms: 1_000_000, fullAt: 1_000_000, asked: 0, left };
   mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => { at.ms += ms; queueMicrotask(done); });
   mock.method(Budgets.v0_1.budget, "view", async ({ args }: { args: { id: bigint } }) => ({
-    value: args.id === 3n ? { over: true } : { over: false, left: at.left, per_minute: perMinute, full_at: BigInt(at.fullAt) * 1_000_000n, order: 0n },
+    value: args.id === 3n ? { over: true } : { over: false, left: at.left, programs: [{ ...another, per_minute: 1n }, { agent: me, per_minute: perMinute, full_at: BigInt(at.fullAt) * 1_000_000n, order: 0n }] },
   }));
   const it = new Program(flyby, address(1), address(3));
   const orders: number[] = [];
@@ -173,7 +176,7 @@ test("each order is higher than the last, whatever the clock says, and after ano
   /** As the contract keeps it, with what another program with the same key paid for far ahead of this clock. */
   let last = BigInt(Date.now()) + 1_000_000n;
   const told: unknown[] = [];
-  mock.method(Budgets.v0_1.budget, "view", async () => ({ value: { over: false, left: TOKEN, per_minute: TOKEN, full_at: 0n, order: last } }));
+  mock.method(Budgets.v0_1.budget, "view", async () => ({ value: { over: false, left: TOKEN, programs: [{ agent: me, per_minute: TOKEN, full_at: 0n, order: last }, { ...another, order: last + 9n }] } }));
   let calls = 0;
   mock.method(it, "pay", async (_id: bigint, _amount: bigint, order: bigint) => {
     // The other one pays between this one's look and its call.
@@ -204,14 +207,14 @@ test("once the money is spent it says so and stops", async () => {
 });
 
 /** A program elsewhere, on a session with these budgets, where a page of history is a thousand events of anybody's. */
-function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; over?: boolean; fails?: string }>, events: bigint[]) {
+function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; over?: boolean; isForAnother?: boolean; fails?: string }>, events: bigint[]) {
   const { it, flyby } = program();
   const at = { ms: 1_000_000, paid: [] as [bigint, number][], asked: {} as Record<string, number>, fails: false, told: [] as [bigint, unknown][] };
   mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => { at.ms += Math.max(ms, 1); queueMicrotask(done); });
   const fullAt: Record<string, number> = {};
   mock.method(Budgets.v0_1.budget, "view", async ({ args: { id } }: { args: { id: bigint } }) => {
     const one = budgets[String(id)];
-    return { value: one && { over: !!one.over, left: one.left, per_minute: one.perMinute ?? TOKEN, full_at: BigInt(fullAt[String(id)] ?? 0) * 1_000_000n, order: 0n } };
+    return { value: one && { over: !!one.over, left: one.left, programs: one.isForAnother ? [another] : [another, { agent: me, per_minute: one.perMinute ?? TOKEN, full_at: BigInt(fullAt[String(id)] ?? 0) * 1_000_000n, order: 0n }] } };
   });
   mock.method(it, "pay", async (id: bigint, amount: bigint) => {
     const key = String(id), one = budgets[key]!, { perMinute = TOKEN } = one;
@@ -266,11 +269,13 @@ test("budgets that can buy nothing, or little, hold up no other", async () => {
     5: { left: TOKEN, fails: "TooLate" },
     6: { left: 0n, over: true },
     7: { left: TOKEN / 1000n },
-  }, [2n, 3n, 4n, 5n, 6n, 7n]);
+    // Of other programs only.
+    8: { left: TOKEN, isForAnother: true },
+  }, [2n, 3n, 4n, 5n, 6n, 7n, 8n]);
   await work(MINUTE);
   assert.ok(paidOf(2n) > 150, String(paidOf(2n)));
   assert.ok(paidOf(4n) >= 1 && paidOf(4n) <= 2);
-  assert.deepEqual([at.asked["3"], at.asked["5"], at.asked["6"], at.asked["7"]], [undefined, 1, undefined, undefined]);
+  assert.deepEqual([at.asked["3"], at.asked["5"], at.asked["6"], at.asked["7"], at.asked["8"]], [undefined, 1, undefined, undefined, undefined]);
   assert.deepEqual(said, ["ready", "found 2", "found 4", "found 5", "done 5 TooLate"]);
 });
 

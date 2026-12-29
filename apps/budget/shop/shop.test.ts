@@ -31,7 +31,7 @@ const folder = () => {
   const root = mkdtempSync(join(tmpdir(), "shop-"));
   return { kept: join(root, "data"), page: join(root, "public"), served: join(root, "dist") };
 };
-const pay = (block: number, budget = 1, amount = PRICE, order = block * 10): Payment => ({ budget: BigInt(budget), order: BigInt(order), amount, block: BigInt(block) });
+const pay = (block: number, budget = 1, amount = PRICE, order = block * 10): Payment => ({ budget: BigInt(budget), agent: "it", order: BigInt(order), amount, block: BigInt(block) });
 /** Under another name, as some tests have a `settled` of their own. */
 const paidOrMissed = settled;
 const none = { find: async () => {}, standing: async () => [] };
@@ -43,7 +43,7 @@ test("each payment gets a second that the budget has not got yet: first the newe
   await shop.answer();
   assert.deepEqual(files.read(1n), {
     first: 998, last: 1000, low: 998, high: 1000.5, count: 3, paid: String(3n * PRICE), block: "3", nth: 1,
-    bought: [{ order: "10", second: 1000, low: 1000, high: 1000.5 }, { order: "20", second: 999, low: 999, high: 999.5 }, { order: "30", second: 998, low: 998, high: 998.5 }],
+    bought: [{ by: "it", order: "10", second: 1000, low: 1000, high: 1000.5 }, { by: "it", order: "20", second: 999, low: 999, high: 999.5 }, { by: "it", order: "30", second: 998, low: 998, high: 998.5 }],
   });
   // What has passed meanwhile comes before what is older.
   prices.newest = 1002;
@@ -160,8 +160,8 @@ test("only the newest answers stay in the file: more than a program that waits f
   shop.take(Array.from({ length: 200 }, (_, i) => pay(i + 1)));
   await shop.answer();
   const sold = files.read(1n)!;
-  assert.deepEqual([sold.count, sold.bought.length, sold.first, sold.last, sold.bought.at(-1)!.second], [200, 64, 801, 1000, 801]);
-  assert(sold.bought.length > 2 * MOST_OPEN);
+  assert.deepEqual([sold.count, sold.bought.length, sold.first, sold.last, sold.bought.at(-1)!.second], [200, 96, 801, 1000, 801]);
+  assert(sold.bought.length > 8 * MOST_OPEN);
 });
 
 test("the next second is found across a time without prices, and never one that has none", async () => {
@@ -305,13 +305,13 @@ test("a copy keeps its file's date, and a page that is being swapped is not made
  * next 1,000 of all. `lag` is how far its events are behind, `blocks` how far it is at least. */
 function session(t: { mock: typeof import("node:test").mock }, all: number[][]) {
   const it = { lag: 0, blocks: 1, to: address(2), over: new Set<bigint>(), pages: 0 };
-  t.mock.method(budget.v0_1.PayEvent, "decode", ([, id, order]: number[]) => ({ topics: { budget: BigInt(id!) }, fields: { order: BigInt(order!), amount: PRICE } }));
+  t.mock.method(budget.v0_1.PayEvent, "decode", ([, id, order]: number[]) => ({ topics: { budget: BigInt(id!) }, fields: { agent: address(8), order: BigInt(order!), amount: PRICE } }));
   t.mock.method(budget.v0_1.PayEvent, "filter", () => "pay");
   t.mock.method(budget.v0_1.FundEvent, "decode", ([, id]: number[]) => ({ topics: { budget: BigInt(id!) } }));
   t.mock.method(budget.v0_1.FundEvent, "filter", () => "fund");
   const tip = () => BigInt(Math.max(all.at(-1)?.[0] ?? 1, it.blocks));
   t.mock.method(Budgets.v0_1.budget, "view", async ({ args: { id } }: { args: { id: bigint } }) =>
-    ({ value: { to: it.to, over: it.over.has(id), spent: BigInt(all.filter(([, one]) => one === Number(id)).length) * PRICE }, stateBlockHeight: tip() }));
+    ({ value: { programs: [{ to: address(6), spent: 7n * PRICE }, { to: it.to, spent: BigInt(all.filter(([, one]) => one === Number(id)).length) * PRICE }], over: it.over.has(id) }, stateBlockHeight: tip() }));
   const getEvents = async ({ filters, limit, cursor, start }: { filters: string[]; limit: number; cursor?: string; start?: { order: string; anchor: { blockHeight?: bigint } } }) => {
     const latestIndexedBlockHeight = tip() - BigInt(it.lag && it.lag--);
     // Another block comes before the next question.
@@ -359,7 +359,7 @@ for (const [others, more, hasNote, answered] of [
     const said: string[] = [];
     let clock = 1_000_000;
     t.mock.method(Date, "now", () => clock);
-    const buyer = new Buyer(async (id) => files.read(id), async () => ({ app, address: "shop", at: clock }), async () => 15n * PRICE, (text) => said.push(text));
+    const buyer = new Buyer("it", async (id) => files.read(id), async () => ({ app, address: "shop", at: clock }), async () => 15n * PRICE, (text) => said.push(text));
     buyer.found(1n, "shop", 0n);
     for (let i = 6; i <= 15; i++) {
       all.push([100 + i, 1, i]);
@@ -591,7 +591,7 @@ test("payments that are answered while the budgets are compared hide none of tho
     await new Promise<void>((done) => { read = done; });
     return then;
   } };
-  const buyer = new Buyer(async (id) => files.read(id), async () => ({ app, address: "shop", at: Date.now() }), async () => BigInt(spent) * PRICE, () => {});
+  const buyer = new Buyer("it", async (id) => files.read(id), async () => ({ app, address: "shop", at: Date.now() }), async () => BigInt(spent) * PRICE, () => {});
   buyer.found(1n, "shop", 9n * PRICE);
   await buyer.look();
   let hear = () => {};

@@ -137,17 +137,32 @@ impl World {
         time_ms: u64,
         total: i128,
     ) -> TransactResult {
+        self.receive_many(&[("agent", to, per_minute)], arrival, app, time_ms, total)
+    }
+
+    /// One for several programs, each with whom it can pay and its limit.
+    fn receive_many(
+        &self,
+        programs: &[(&str, &str, i128)],
+        arrival: u64,
+        app: StellarAddress,
+        time_ms: u64,
+        total: i128,
+    ) -> TransactResult {
+        let mut data = [
+            who("owner").as_slice(),
+            &(time_ms / 1000).to_be_bytes(),
+            &total.to_be_bytes(),
+            &[programs.len() as u8],
+        ]
+        .concat();
+        for (agent, to, per_minute) in programs {
+            data.extend_from_slice(who(agent).as_slice());
+            data.extend_from_slice(who(to).as_slice());
+            data.extend_from_slice(&per_minute.to_be_bytes());
+        }
+        data.extend_from_slice(OWNER.to_stellar().as_slice());
         self.run("operator", move || {
-            let data = [
-                who("owner").as_slice(),
-                who("agent").as_slice(),
-                who(to).as_slice(),
-                &per_minute.to_be_bytes(),
-                &(time_ms / 1000).to_be_bytes(),
-                &total.to_be_bytes(),
-                OWNER.to_stellar().as_slice(),
-            ]
-            .concat();
             let (key, state) = (bytes(&[0; 8]), bytes(&[]));
             port().receive(arrival, &who("budgets"), &app, key, state, bytes(&data))
         })
@@ -159,7 +174,7 @@ impl World {
 
     /// For the next order.
     fn pay(&self, amount: i128) -> TransactResult {
-        self.pay_for(amount, self.budget().order + 1)
+        self.pay_for(amount, self.budget().programs[0].order + 1)
     }
 
     fn pay_for(&self, amount: i128, order: u64) -> TransactResult {
@@ -342,7 +357,7 @@ fn no_order_is_paid_twice() {
     fails(w.pay_for(PER_MINUTE, 9), BudgetError::TooFast);
     w.pay_for(1, 9).assert_success();
     w.at(4);
-    assert_eq!((w.budget().spent, w.budget().order), (2, 9));
+    assert_eq!((w.budget().spent, w.budget().programs[0].order), (2, 9));
 }
 
 #[test]
@@ -473,16 +488,125 @@ fn a_program_that_spends_as_fast_as_it_can_stays_within_what_stellar_allows() {
     assert!(spent <= most && spent > most - 10, "{spent} of {most}");
 }
 
+/// Budget 3, for three programs with limits of their own, and `total` in it.
+fn shared(w: &World, total: i128) -> u64 {
+    let next = ID + 1;
+    let programs = [("one", "shop", 600), ("two", "shop", 300), ("three", "another", 60)];
+    w.receive_many(&programs, next, HOME, ENDS, total)
+        .assert_success();
+    w.at(3);
+    let fund = w.run("owner", move || budgets().fund(next, total));
+    fund.assert_success();
+    // Each program finds it by its own key.
+    let told = fund.filter_events::<FundEvent>(&who("budgets"));
+    let keys = ["one", "two", "three"].map(|name| who(name).into_inner());
+    assert_eq!(told.len(), 3);
+    for (event, key) in told.iter().zip(keys) {
+        assert_eq!(event.topic(2).unwrap().as_ref(), key);
+    }
+    w.at(4);
+    next
+}
+
+fn all_of(w: &World, id: u64) -> Budget {
+    let budget = w.run("operator", move || budgets().budget(id));
+    budget.assert_return_as::<Option<Budget>>().unwrap()
+}
+
+#[test]
+fn several_programs_spend_one_sum_and_each_keeps_to_its_own_limit() {
+    let w = World::new();
+    let next = shared(&w, 700);
+    let pay = |name, amount, order| w.run(name, move || budgets().pay(next, amount, order));
+    // They count their orders each for themselves.
+    pay("one", 500, 1).assert_success();
+    w.at(5);
+    pay("three", 60, 1).assert_success();
+    w.at(6);
+    fails(pay("three", 1, 2), BudgetError::TooFast);
+    fails(pay("two", 301, 1), BudgetError::TooFast);
+    // 140 are left, whoever asks for them.
+    fails(pay("two", 141, 1), BudgetError::NotEnough);
+    pay("two", 139, 1).assert_success();
+    w.at(7);
+    fails(pay("one", 2, 2), BudgetError::NotEnough);
+    pay("one", 1, 2).assert_success();
+    w.at(8);
+    for name in ["one", "two"] {
+        fails(pay(name, 1, 3), BudgetError::NotEnough);
+    }
+    fails(pay("agent", 1, 1), BudgetError::NotAllowed);
+    let budget = all_of(&w, next);
+    let each: Vec<_> = budget.programs.iter().map(|one| one.spent).collect();
+    assert_eq!((each, budget.spent, budget.left), (vec![501, 139, 60], 700, 0));
+    assert_eq!((w.balance("shop"), w.balance("another")), (640, 60));
+}
+
+#[test]
+fn of_programs_that_pay_in_the_same_block_one_gets_through_and_the_others_ask_again() {
+    let w = World::new();
+    let next = shared(&w, 500);
+    let pay = |name, order| w.run(name, move || budgets().pay(next, 300, order));
+    pay("one", 1).assert_success();
+    assert!(!pay("two", 1).is_success());
+    assert!(!pay("three", 1).is_success());
+    w.at(5);
+    fails(pay("two", 1), BudgetError::NotEnough);
+    let budget = all_of(&w, next);
+    assert_eq!((budget.spent, budget.left), (300, 200));
+}
+
+#[test]
+fn stellar_hears_what_each_program_paid_in_rising_order() {
+    let w = World::new();
+    let next = shared(&w, 700);
+    for (at, name, amount) in [(5, "two", 100), (6, "one", 200)] {
+        w.at(at);
+        w.run(name, move || budgets().pay(next, amount, 1))
+            .assert_success();
+    }
+    w.at(7);
+    let end = w.run("operator", move || {
+        FlybyAppClient::new(&who("budgets")).flyby_release(next)
+    });
+    end.assert_success();
+    let commits = end.filter_events::<CommitEvent>(&who("port"));
+    let mut paid = [("one", 200_i128), ("two", 100)]
+        .map(|(name, amount)| [who(name).as_slice(), who("shop").as_slice(), &amount.to_be_bytes()].concat());
+    paid.sort();
+    assert_eq!(commits[0].payload().state.as_slice(), paid.concat());
+    w.at(8);
+    assert_eq!(all_of(&w, next).returned, 400);
+}
+
+#[test]
+fn a_budget_has_one_to_eight_programs_and_each_key_once() {
+    let w = World::new();
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
+    let programs = names.map(|name| (name, "shop", 1));
+    let receive = |programs: &[_], arrival| w.receive_many(programs, arrival, HOME, ENDS, 9);
+    fails(receive(&[], ID + 1), BudgetError::BadTerms);
+    assert!(!receive(&programs, ID + 1).is_success());
+    let twice = [("a", "shop", 1), ("b", "shop", 1), ("a", "another", 1)];
+    fails(receive(&twice, ID + 1), BudgetError::BadTerms);
+    fails(receive(&[("a", "budgets", 1)], ID + 1), BudgetError::BadTerms);
+    fails(receive(&[("a", "shop", 0)], ID + 1), BudgetError::BadTerms);
+    receive(&programs[..8], ID + 1).assert_success();
+    w.at(3);
+    assert_eq!(all_of(&w, ID + 1).programs.len(), 8);
+}
+
 #[test]
 fn terms_without_a_total_are_refused() {
     let w = World::new();
     let received = w.run("operator", || {
         let data = [
             who("owner").as_slice(),
+            &60_u64.to_be_bytes(),
+            &[1],
             who("agent").as_slice(),
             who("shop").as_slice(),
             &PER_MINUTE.to_be_bytes(),
-            &60_u64.to_be_bytes(),
             OWNER.to_stellar().as_slice(),
         ]
         .concat();
