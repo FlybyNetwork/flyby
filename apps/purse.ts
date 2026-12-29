@@ -361,7 +361,10 @@ export class Purse {
   }
   /** The player looked for themselves, and wants no more word of it. */
   dismiss(id: string) {
-    for (const one of [this, ...this.before]) one.drop(id);
+    for (const one of [this, ...this.before]) {
+      one.drop(id);
+      one.following.delete(id);
+    }
     this.open.delete(id);
     this.changed();
   }
@@ -525,7 +528,7 @@ export class Purse {
     this.following.add(out.id);
     const whose = { operator, token, player: this.me.address };
     let isShort = false;
-    for (let tries = 0, isPaid = false; !isPaid && !hasEnd(this.now(out)); tries++) {
+    for (let tries = 0, isPaid = false; !isPaid && this.following.has(out.id) && !hasEnd(this.now(out)); tries++) {
       try {
         const on = openHub(network, hub);
         // Both count everything this player ever sent there.
