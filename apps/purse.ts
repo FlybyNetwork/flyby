@@ -9,7 +9,7 @@ import { bringMore, type Steps } from "./deposit.ts";
 import { plain, Told } from "./money.ts";
 import { past } from "./past.ts";
 import type { SignedIn } from "./signin.ts";
-import { fund } from "./storage.ts";
+import { ENOUGH, STORAGE } from "./storage.ts";
 import { entryOf, heldThere, isXlm } from "./trust.ts";
 import { isSure, whyNot } from "./why.ts";
 
@@ -114,7 +114,7 @@ export class Purse {
         // To their own account nothing can be lost, so they need not wait.
         if (went === undefined && !isOwn) throw new Told(`We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. Try again in a minute.`);
       }
-      await fund(this.flyby, this.me.address).catch((e) => console.warn("No new funds:", e));
+      await this.fund();
       step("Sending it");
       const out: Out = { id: crypto.randomUUID(), symbol: coin.symbol, to, amount: String(amount), from: "0", at: Date.now() };
       let isNoted = false;
@@ -142,6 +142,16 @@ export class Purse {
     if (!id) throw new Told("Your other tab is sending something right now, so nothing was sent from this one. Try again in a moment.");
     void this.follow(id);
     return id;
+  }
+
+  /** Gets what calls are paid with, but only if the session says that they have too little: test dollars come along with it. */
+  private async fund() {
+    const { client } = this.flyby, { address } = this.me;
+    try {
+      if ((await client.getBalance({ address })).rawBalance < ENOUGH) await this.flyby.faucet(address, undefined, STORAGE);
+    } catch (e) {
+      console.warn("No new funds:", e);
+    }
   }
 
   /** Whether one without an answer went out after all. Undefined if nobody can say yet. Only for whoever has the turn: then nothing signs
@@ -277,7 +287,7 @@ export class Purse {
             throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.");
           });
           if (amount! > free) throw new Told("Your account on Stellar has less than that to send, so nothing was sent.");
-          await fund(this.flyby, this.me.address).catch((e) => console.warn("No new funds:", e));
+          await this.fund();
           // Whoever has a passkey pays no fee.
           if (!("payer" in signer) && !isXlm(network, coin.stellar)) await fill(network, who.address, toDeposit(0n, (await entryOf(network, who.address))?.numSubEntries));
           return (deposit.sum = amount!);

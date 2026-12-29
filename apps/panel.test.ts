@@ -246,7 +246,7 @@ test("one whose passkey does not work any more can still send to another address
   assert.deepEqual(page.went.map(({ to }) => to), [friend]);
 });
 
-test("a coin the app does not play with shows while they have some of it here, and can leave", async () => {
+test("XLM in an app that plays with dollars shows while they have some here, and can leave, and dollars elsewhere do not", async () => {
   const page = await open({ coins: ["TESTUSD"] });
   assert.ok(says(/^Test XLM$/) && says(/^Test dollars$/));
   await press("Test XLM");
@@ -254,6 +254,14 @@ test("a coin the app does not play with shows while they have some of it here, a
   await go(page);
   assert.deepEqual(page.went, [{ to: me, amount: 100n * TOKEN, symbol: "XLM" }]);
   await until(() => !shown().some(({ textContent }) => textContent === "Test XLM"));
+  dialog()!.close();
+  leave();
+  const plain = await open();
+  plain.held.TESTUSD = 1000n * TOKEN;
+  dialog()!.close();
+  await plain.money.open();
+  await turns();
+  assert.ok(!shown().some(({ textContent }) => /TESTUSD|dollars/.test(textContent)));
 });
 
 test("what the app owes them is collected as it opens, and what can't leave yet is named", async () => {

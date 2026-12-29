@@ -21,7 +21,7 @@ export interface MoneyOptions {
   signIn: Pick<SignIn, "who" | "need" | "onChange">;
   /** The app's, as in the keys it keeps. */
   name: string;
-  /** What it plays with. Another coin shows only while they have some of it here. */
+  /** What it plays with. XLM shows also while they have some of it here. */
   coins: string[];
   /** What else is theirs and can't leave yet, such as "$20.00 is in open bets." */
   inPlay?: () => string;
@@ -91,8 +91,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const to = signIn.who!.address;
     return isTestnet ? link(pageOf(to), brief(to), `${brief(to)}, see it on Stellar`) : brief(to);
   };
-  /** The app's own coins, and any other that they have some of here. */
-  const shown = () => purse.coins.filter((one) => coins.includes(one.symbol) || here.get(one));
+  /** The app's own coins, and XLM that they have here. The faucet gives test dollars to everybody, so those say nothing. */
+  const shown = () => purse.coins.filter((one) => coins.includes(one.symbol) || (one.symbol === "XLM" && here.get(one)));
   const nameOf = ({ symbol }: Coin) => NAMES[symbol] ?? symbol;
 
   function side(label: string, foot: (string | Node)[], sum: (coin: Coin) => bigint | undefined) {
@@ -112,7 +112,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     if (now !== drawnSides) {
       drawnSides = now;
       sides.replaceChildren(
-        side("In this app", [["To use here, at once.", inPlay()].filter(Boolean).join(" ")], (one) => here.get(one)),
+        side("In this app", [["Ready to use.", inPlay()].filter(Boolean).join(" ")], (one) => here.get(one)),
         side("On Stellar", ["Account ", accountText()], (one) => there.get(one)?.all),
       );
     }

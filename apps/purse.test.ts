@@ -205,6 +205,19 @@ test("what the session did not take is forgotten, and says why", async () => {
   assert.deepEqual([exits, purse.outs], [[], []]);
 });
 
+test("the faucet is asked only if they are known to have too little for a call, as it brings test dollars too", async () => {
+  const { open, flyby, exits } = playing(), purse = open(), [xlm] = purse.coins, asks = mock.method(flyby, "faucet", async () => {});
+  for (const [reads, asked] of [[async () => ({ rawBalance: 6n * TOKEN }), 0], [async () => { throw new Error("the page is reloaded"); }, 0], [async () => ({ rawBalance: 5n * TOKEN }), 1]] as const) {
+    Object.assign(flyby.client, { getBalance: reads });
+    await purse.withdraw(xlm!, me, TOKEN);
+    assert.equal(asks.mock.callCount(), asked);
+  }
+  // One that has nothing to give stops nobody.
+  asks.mock.mockImplementation(async () => { throw new Error("empty"); });
+  await purse.withdraw(xlm!, me, TOKEN);
+  assert.equal(exits.length, 4);
+});
+
 test("a browser that has no room sends to their own account all the same, and to nobody else", async () => {
   const { open, exits } = playing(), purse = open(), [xlm] = purse.coins;
   mock.method(localStorage, "setItem", (() => { throw new Error("QuotaExceededError"); }) as never);

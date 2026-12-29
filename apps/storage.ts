@@ -5,7 +5,7 @@ import type { ContractAddress } from "@thruputchain/client";
  * leaves more for others behind the same address. */
 export const STORAGE = 6;
 /** One who holds this much needs no more for a long time. */
-const ENOUGH = (11n * TOKEN) / 2n;
+export const ENOUGH = (11n * TOKEN) / 2n;
 
 /** Has the faucet give a player what a call needs, unless they have it, and with it their account on `stellar`. */
 export async function fund(flyby: Flyby, player: ContractAddress, stellar?: string) {
