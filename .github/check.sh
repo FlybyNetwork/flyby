@@ -6,9 +6,10 @@ set -eu
 cd "$(dirname "$0")/.."
 box=flyby-check-$$
 trap 'docker rm -f $box >/dev/null 2>&1' EXIT
-docker run -d --init --cpuset-cpus "${CORES:-0-3}" --name $box -u node -w /home/node/flyby node:24 sleep 36000 >/dev/null
-git archive HEAD | docker exec -i $box tar -xf -
-docker exec $box sh -c 'git init -q && git add -A && git -c user.name=check -c user.email=check@localhost commit -qm check'
+docker run -d --init --cpuset-cpus "${CORES:-0-3}" --name $box -u node node:24 sleep 36000 >/dev/null
+docker exec $box mkdir /home/node/flyby
+git archive HEAD | docker exec -i -w /home/node/flyby $box tar -xf -
+docker exec -w /home/node/flyby $box sh -c 'git init -q && git add -A && git -c user.name=check -c user.email=check@localhost commit -qm check'
 awk '/^  [a-z]+:$/ { ours = $1 == "typescript:" }
   !ours { next }
   /^ +- / { if (run) print dir "\t" run; run = ""; dir = "." }
