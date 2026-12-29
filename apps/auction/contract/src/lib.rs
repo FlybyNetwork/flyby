@@ -339,16 +339,15 @@ impl Auction {
     fn was_away(&mut self, auction: u64, sale: &mut Sale, by_hand: bool) -> bool {
         let at = get_block_timepoint();
         let last = self.looks.at(&auction).get();
-        let gap = (*at).saturating_sub(*last.at);
-        let away = !(by_hand && last.by_hand)
-            && gap > AWAY_MS * MS
-            && (last.by_hand || sale.stalls < MOST_STALLS);
-        if away || !by_hand {
+        let gap = away_since(last.at, AWAY_MS)
+            .filter(|_| !(by_hand && last.by_hand))
+            .filter(|_| last.by_hand || sale.stalls < MOST_STALLS);
+        if gap.is_some() || !by_hand {
             self.looks.at_mut(&auction).set(&Look { at, by_hand });
         }
-        if !away {
+        let Some(gap) = gap else {
             return false;
-        }
+        };
         // Bidding never opens again: a call to `open` is public, also one that was refused.
         if at < sale.ends {
             sale.ends = TimePoint::new(*sale.ends + gap);

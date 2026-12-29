@@ -1,6 +1,6 @@
 use flyby_engine::*;
 use flyby_random::prover::{key, ledger, prove, stellar, value};
-use flyby_random::{AFTER_MS, closed, seal, signed};
+use flyby_random::{AFTER_MS, WITHIN_MS, closed, seal, signed};
 use flyby_testapp::AppClient;
 use thruput_sdk::crypto::{sha256, verify_signature_ed25519};
 use thruput_sdk::*;
@@ -321,6 +321,27 @@ fn a_sealed_request_has_one_to_four_hashes() {
     assert!(c.value().is_some());
 }
 
+/// Stellar's ledgers are five seconds apart at least, wherever the operator's part falls between two.
+#[test]
+fn only_one_ledger_can_count() {
+    for into in [0, 1, 999, 1000, 1001, 2500, 4999] {
+        let mut taken = Vec::new();
+        for nth in 0..4 {
+            let c = Chain::new();
+            c.ask_sealed(vec![], true).assert_success();
+            c.next_block();
+            c.answer(1, &[]);
+            let at = c.sealed().unwrap().answer.unwrap().at;
+            let closed = at - into + nth * 5000;
+            if c.bring(ledger(7, [5; 32], closed)).is_success() {
+                taken.push(closed - at);
+            }
+        }
+        assert_eq!(taken.len(), 1, "{into} ms into a ledger: {taken:?}");
+        assert!(taken[0] > AFTER_MS && taken[0] <= AFTER_MS + WITHIN_MS);
+    }
+}
+
 #[test]
 fn a_ledger_has_to_be_signed_and_later_than_the_operators_part() {
     let c = Chain::new();
@@ -335,6 +356,8 @@ fn a_ledger_has_to_be_signed_and_later_than_the_operators_part() {
     let good = ledger(7, [5; 32], at + AFTER_MS + 1);
     for wrong in [
         ledger(7, [5; 32], at + AFTER_MS),
+        // By then an earlier one has closed.
+        ledger(7, [5; 32], at + AFTER_MS + WITHIN_MS + 1),
         // Nobody that the session knows.
         ledger(8, [5; 32], good.closed_ms),
         Ledger {

@@ -404,6 +404,13 @@ pub trait FlybyTasks {
     fn run(&mut self, app: &ContractAddress, tag: u64);
 }
 
+/// How long the session was away, in nanoseconds, if a timer that looks far more often than `away_ms` last did so at `last`.
+/// Nobody could call anything then, so no time limit may run on.
+pub fn away_since(last: TimePoint, away_ms: u64) -> Option<u64> {
+    let gap = (*get_block_timepoint()).saturating_sub(*last);
+    (gap > away_ms * 1_000_000).then_some(gap)
+}
+
 /// Implemented by a contract that schedules tasks.
 #[contract]
 pub trait FlybyTick {
@@ -629,7 +636,7 @@ pub trait FlybyRandom {
     #[contract(effect = "stateChanging")]
     fn put(&mut self, app: &ContractAddress, tag: u64, place: u32, secret: [u8; 32]);
 
-    /// Adds the ledger that a request waits for. Anyone may.
+    /// Adds the ledger that a request waits for: the only one that closes from one to six seconds after the operator's part. Anyone may.
     #[contract(effect = "stateChanging")]
     fn bring(&mut self, app: &ContractAddress, tag: u64, ledger: &Ledger);
 
