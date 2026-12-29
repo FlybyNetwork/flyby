@@ -63,8 +63,8 @@ export class Posting {
     this.#answerAt = Date.now() + Math.min(AFTER_FAILURE_MS, this.#everyMs);
     const { number, close_from } = await this.#standing();
     if (close_from != null) {
-      const block = this.#block();
-      await this.#calls.post({ number: number + 1n, tokens: [], block, state: await this.#stateAfter(block) }, signal);
+      // Without the state: a member whose engine has another one signs this all the same.
+      await this.#calls.post({ number: number + 1n, tokens: [], block: this.#block() }, signal);
       this.#state.closeFrom = undefined;
     }
     this.#answerAt = Date.now() + this.#everyMs;
