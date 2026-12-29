@@ -259,6 +259,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     ...(isOpen ? ["What Stellar counts for you there you can also take out by yourself, with that session's file."] : []),
     el("button", { type: "button", className: "money-link", onclick: () => { saveWayOut(old.session, name, `-${old.session.status.operator}`); old.saved(); } }, "Save that session's file"),
     link("https://flyby.network/leave/", "How to use it"),
+    ...(old.isWhole ? [] : ["This browser doesn't know all of that session's tokens, so the file doesn't name them all."]),
   ]);
   function drawMoves() {
     const first = purse.coins.find(({ symbol }) => symbol === coins[0])!;
@@ -288,8 +289,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       if ((mayGo(old) || isNameless) && (old || purse.isLost(out))) look.push(remove(`${sumOf(out)} to ${to}`, () => purse.dismiss(out.id)));
       const when = new Date(out.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       return el("li", {}, `${when} `, says, unkept, ...look.flatMap((one) => [one, " "]));
-    }), ...lost.map(({ symbol, sum, place, old }) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar in an earlier session, and we can't tell whether it was taken. Look at your account${mayGo(old) ? ", and remove this once you know" : ""}. `,
-      ...file(old, true).flatMap((one) => [one, " "]), ...(mayGo(old) ? [remove(`${amountOf(sum, symbol)} from Stellar`, () => purse.forget(place))] : []))));
+    }), ...lost.map(({ symbol, sum, place, old, isNamed }) => {
+      const goes = mayGo(old) && (isNamed || old.canLeave === false);
+      return el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar in an earlier session, and we can't tell whether it was taken. Look at your account${goes ? ", and remove this once you know" : ""}. `,
+        ...(isNamed ? file(old, true) : []).flatMap((one) => [one, " "]), ...(goes ? [remove(`${amountOf(sum, symbol)} from Stellar`, () => purse.forget(place))] : []));
+    }));
   }
 
   /** Reads what they have here. */

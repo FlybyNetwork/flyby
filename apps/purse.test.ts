@@ -7,7 +7,7 @@ import { after, beforeEach, mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Keypair, nativeToScVal, rpc, StrKey } from "@stellar/stellar-sdk";
+import { Contract, Keypair, nativeToScVal, rpc, Account as Source, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, type Exits, exiting, localStorage, replaced, session, signer, Store } from "./pretend.ts";
 import type { Call } from "./account.ts";
@@ -1487,6 +1487,21 @@ test("one that Roulette or Tapline kept so in an earlier session is listed with 
     purse.forget(purse.lost[0]!.place);
     assert.deepEqual(purse.lost, []);
   }
+});
+
+test("the file of an earlier session names the token of a deposit that was never seen there, as the kept call has it", async (t) => {
+  const it = playing(), { hub, operator, network } = it.flyby.status, theirs = StrKey.encodeContract(Buffer.alloc(32, 77));
+  const call = new Contract(StrKey.encodeContract(Buffer.alloc(32, 1))).call("deposit",
+    nativeToScVal(me, { type: "address" }), nativeToScVal(9000, { type: "u32" }), nativeToScVal(theirs, { type: "address" }), nativeToScVal(Buffer.alloc(32, 2)), nativeToScVal(FIFTY, { type: "i128" }));
+  const xdr = new TransactionBuilder(new Source(me, "1"), { fee: "100", networkPassphrase: network.passphrase }).addOperation(call).setTimeout(60).build().toXdr();
+  t.mock.method(console, "warn", () => {});
+  const place = `app-in-${hub}-${9000 + operator}-${toBase58(it.account.address)}-${me}-TESTUSD`;
+  for (const [kept, isNamed] of [[xdr, true], ["unreadable", false]] as const) {
+    localStorage.setItem(place, `${FIFTY} ${kept}`);
+    const [lost] = it.open().lost;
+    assert.deepEqual([lost!.sum, lost!.isNamed, lost!.old.isWhole, lost!.old.session.status.tokens.map(({ stellar }) => stellar)], [FIFTY, isNamed, isNamed, [XLM, ...(isNamed ? [theirs] : [])]]);
+  }
+  localStorage.removeItem(place);
 });
 
 test("a withdrawal that came in parts has no transaction, and one that came whole before another has its own", async () => {
