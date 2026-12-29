@@ -1,5 +1,4 @@
 //! How a record becomes the bytes that travel. Both contracts use this file: `engine/sdk/src/codec.rs` is a link to it.
-//! Its functions are inlined, so that a contract without a `record!` is built into the same bytes as without this file.
 
 use crate::fields::Env;
 
