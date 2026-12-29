@@ -1034,8 +1034,8 @@ test("somebody who sends their own failed payout again has nobody else's held", 
     if (out.to === stranger) throw Object.assign(new Refused("no trustline"), { fee: 100n });
     return pay(out, signal);
   };
-  // Nobody hears of it by asking.
-  hub.calls.hub.paid = (async () => { throw new Error("busy"); }) as never;
+  // As it was asked before each time.
+  hub.calls.hub.paid = (async () => ({ result: 0n })) as never;
   const s = counted(hub, engine, owing([]));
   s.count();
   engine.exit(stranger, coins(50));
