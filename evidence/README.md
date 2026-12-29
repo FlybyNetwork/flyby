@@ -50,7 +50,7 @@ Our public session runs Thruput's engine [with our patches](https://flyby.networ
 | The public session's own contracts were byte for byte an earlier version of those in `contracts/engine`, by its own answer | Made by [code.mjs](code.mjs) | `node evidence/code.mjs https://session.flyby.network` with the files of that version, and an app's address after it to compare that too | Our public session, 29 December 2026 |
 | We broke the hub's rules in 119 ways, one at a time. Tests caught 109, and the other 10 didn't build | [break-rules-hub.txt](break-rules-hub.txt) | `python3 contracts/break-rules.py stellar/hub`, in a copy of the repository | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, 28 December 2026 |
 | Thruput's engine with our patches, built from an empty cache, gives the same three files again, in 50 minutes | [engine-build.txt](engine-build.txt), with the hashes | `docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches`. The file has the folder's older name | 4 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
-| All 36 contract files, built on a Mac in a fresh clone, came out with the same bytes | [build.txt](build.txt) | `npm run contracts`, then `git status` | Apple M1 Max, 29 December 2026 |
+| Every built contract file came out with the same bytes in a fresh clone on a Mac | [build.txt](build.txt) | `npm run contracts`, then `git status` | Apple M1 Max, 29 December 2026 |
 
 To time a session of your own, stop `npm start` and run these in two terminals. They use the build with our patches, if
 it's there. For Thruput's release, start `npm start -- --release` once: it says the release's folder. Then put `FLYBY_ENGINE=<that folder>` before both.
@@ -255,6 +255,6 @@ public sessions in the table above, so it shows that the check works, and not th
   ten of these hours, in [xlm-prices.csv.gz](xlm-prices.csv.gz). The file also has the runs with the smaller squares of before.
 - **The build.** CI builds every contract and its bindings again and compares each byte (`.github/workflows/contracts.yml`). To do the same, run
   `npm run contracts` on a Mac with Apple silicon, Rust 1.99.1 for the Stellar half and `stellar` 30.0.1. Another `stellar` version
-  gives other bytes. On Linux (x86-64, 29 December) 33 of the 36 contracts came out the same. Budget, `flyby_counter` and
+  gives other bytes. On Linux (x86-64, 29 December) all contracts but three came out the same. Budget, `flyby_counter` and
   `flyby_oracle` had the same functions in another order, as Cargo numbers the crates differently there. On Linux (arm64), earlier,
   it was the port, the token and Dice that differed.
