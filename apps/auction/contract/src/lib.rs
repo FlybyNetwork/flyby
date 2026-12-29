@@ -620,7 +620,7 @@ impl FlybyApp for Auction {
         tasks.schedule(delegation, BEAT_MS, u32::MAX);
     }
 
-    /// The seller called it off on Stellar, so everyone gets everything back. That
+    /// The seller called it off on Stellar, so everyone gets their bid back. What was kept of false ones stays the seller's. That
     /// the seller asked is the operator's word: nothing here can check it.
     fn flyby_release(&mut self, delegation: u64) {
         let port = self.config.get().port;

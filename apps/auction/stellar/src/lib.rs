@@ -177,7 +177,7 @@ impl Auction {
         Ok(id)
     }
 
-    /// Calls the auction off. Nobody buys, and bidders get everything back.
+    /// Calls the auction off. Nobody buys, and bidders get their money back, but for what false bids cost.
     pub fn cancel(env: Env, id: u64) -> Result<u32, Error> {
         Self::lot(env.clone(), id)?.seller.require_auth();
         Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key(&env, id)))

@@ -321,7 +321,7 @@ fn a_sealed_request_has_one_to_four_hashes() {
     assert!(c.value().is_some());
 }
 
-/// Stellar's ledgers are five seconds apart at least, wherever the operator's part falls between two.
+/// Of ledgers that are five seconds apart, wherever the operator's part falls between two.
 #[test]
 fn only_one_ledger_can_count() {
     for into in [0, 1, 999, 1000, 1001, 2500, 4999] {
