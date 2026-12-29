@@ -58,7 +58,7 @@ function world(t: TestContext) {
 const names = (events: Missed[]) => events.map(({ name, data }) => `${name} ${"arrival" in data ? data.arrival : data.delegation}`);
 
 test("what came while a session was off for long is read from the hub", async (t) => {
-  const { look } = world(t);
+  const { look, records } = world(t);
   const { events, ledger } = await look();
   assert.equal(ledger, 100);
   assert.deepEqual(names(events), [
@@ -67,6 +67,11 @@ test("what came while a session was off for long is read from the hub", async (t
   ]);
   assert.deepEqual(events.find((e) => e.name === "Deposited")!.data, { arrival: 6n, token: xlm, player, amount: 9n });
   assert.deepEqual(events.find((e) => e.name === "Delegated")!.data, { arrival: 7n, app, key: key(3), engine_app: game, state, data: more });
+  // Its key was lent again since, first to this operator and then to one that counts the same numbers.
+  for (const again of [{ delegation: 9n, operator: 1, state }, { delegation: 8n, operator: 2, state }]) {
+    records.set(8, again);
+    assert.deepEqual(names((await look()).events).filter((n) => n.endsWith(" 8")), ["Gone 8"]);
+  }
 });
 
 test("a record that the session let go of was taken back only if the hub says so", async (t) => {
