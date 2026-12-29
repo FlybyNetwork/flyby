@@ -14,21 +14,29 @@ const ONE: u64 = 1 << 20;
 const FINE: u64 = 1 << 10;
 const SURE: u64 = 10_000 * FINE;
 /// Multipliers have two decimal places.
-const LEAST: u64 = 105;
-const MOST: u64 = 2500;
+pub const LEAST: u64 = 105;
+pub const MOST: u64 = 10_000;
+/// Columns that start sooner, in milliseconds, pay half of `MOST` at most: who sees other exchanges first gains most from long shots there.
+const SOON: u64 = 10_000;
 /// Rows sold above and below the price: the tables were tested on these.
 const ROWS: u64 = 12;
 
-/// Nothing is sold while an average five-second move is above this many rows:
-/// there were too few such moments to price them.
-pub const FASTEST: u64 = 8;
-
-/// Bitcoin jumps on the hour and the half hour before any average can know, so no
-/// column that starts in this many seconds after one is sold.
-pub const CLOSED: u64 = 60;
-/// Weekday minutes of the day, first and how many: just after US shares start to trade, and the last
-/// before they stop, in summer and in winter. Nothing is sold.
-const WILD: [(u64, u64); 4] = [(811, 2), (871, 2), (1199, 1), (1259, 1)];
+/// How much more prices move just after an hour and a half hour than the averages can know, in hundredths, for each
+/// five seconds of that minute.
+const HOUR_JUMPS: [u64; 12] = [230, 210, 140, 120, 115, 115, 115, 115, 115, 110, 110, 100];
+const HALF_JUMPS: [u64; 12] = [165, 160, 115, 105, 105, 105, 105, 105, 105, 100, 100, 100];
+/// And in weekday minutes of the day, first, how many, and how much: as US shares start to trade, and in the last
+/// minute before they stop, in summer and in winter.
+const WILD: [(u64, u64, u64); 8] = [
+    (810, 1, 230),
+    (811, 1, 180),
+    (812, 1, 130),
+    (870, 1, 230),
+    (871, 1, 180),
+    (872, 1, 130),
+    (1199, 1, 165),
+    (1259, 1, 165),
+];
 /// Those in which more is asked: just after, as the closing orders are shown, and as futures start again.
 const WARY: [(u64, u64); 7] = [
     (813, 5),
@@ -43,9 +51,8 @@ const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 
-/// What the pool keeps, in thousandths of a chance, and in ten thousandths on top of it.
+/// What the pool keeps, in thousandths of a chance.
 const EDGE: u64 = 15;
-const THIN: u64 = 15;
 /// What `asked` adds, in thousandths: in calm, when the pace just rose, at a whole minute,
 /// in the minutes above, and behind a sudden move.
 const CALM: u64 = 400;
@@ -55,6 +62,14 @@ const WARIER: u64 = 100;
 const BEHIND: u64 = 100;
 /// And in ten thousandths, when the price moves wildly.
 const WILDER: u64 = 100;
+/// What is added of `extra`, in thousandths of it: towards where the price just went, and on weekends.
+const TOWARDS: u64 = 2500;
+const WEEKEND: u64 = 625;
+
+/// A row is about this many tenths of an average five-second move high,
+const TALL: u64 = 8;
+/// in steps of 1, 2, 3, 5 and 10. The step that is nearest changes at these, in thousandths.
+const STEPS: [(u64, u64); 4] = [(1414, 1), (2449, 2), (3873, 3), (7071, 5)];
 
 /// Seconds to look back to for a price. The first two tell which way it goes, the others how far.
 pub const LOOKS: [u64; 6] = [1, 10, 120, 300, 600, 3600];
@@ -65,6 +80,25 @@ const UNKNOWN: [u64; 4] = [10, 15, 22, 54];
 /// The part of a least average move at which its way counts for half, and how many of them count at most.
 const HALFWAY: i128 = 25;
 const FURTHEST: i128 = 6;
+
+/// What a market asks beyond the odds' own margin.
+#[derive(Clone, Copy)]
+pub struct Share {
+    /// In thousandths of a box's chance: all of it for one that hardly ever wins, nothing for one that always does.
+    /// See `margin`.
+    pub more: u64,
+    /// For every box alike, in ten thousandths of a sure thing. It weighs most on long shots, whose chance is known least.
+    pub thin: u64,
+    /// Asked on top of `thin` for a column that starts now, less for later ones, and nothing from `SOON` milliseconds on.
+    pub soon: u64,
+    /// Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then.
+    pub jumpy: u64,
+    /// The most hundredths that a box pays. `MOST` at most, or half of that for columns that start within `SOON`.
+    pub most: u64,
+    /// While the slow average is more than this, in millionths of the price, all boxes pay `cut` hundredths less.
+    pub wild: u64,
+    pub cut: u64,
+}
 
 /// The market at the moment of a tap.
 #[derive(Clone, Copy)]
@@ -80,9 +114,18 @@ pub struct Market {
     pub then: [Option<u64>; 6],
 }
 
-/// Whether a column that starts at this Unix second is ever sold.
-pub fn is_sold(starts: u64) -> bool {
-    starts % (HOUR / 2) >= CLOSED && !is_among(&WILD, starts)
+/// How high the rows of a new column are, if a five-second move is `slow` on average: the height that the
+/// column before it `had`, until that is a half too much or too little.
+pub fn height(slow: u64, least: u64, had: Option<u64>) -> u64 {
+    let want = (slow.saturating_mul(TALL) / 10).max(least);
+    let near = |had: &u64| want <= had.saturating_mul(3) / 2 && *had <= want.saturating_mul(3) / 2;
+    had.filter(near).unwrap_or_else(|| {
+        let ten = 10u64.pow(want.max(1).ilog10());
+        let part = (want as u128 * 1000 / ten as u128) as u64;
+        let step = STEPS.iter().find(|(end, _)| part < *end);
+        ten.saturating_mul(step.map_or(10, |(_, step)| *step))
+            .max(least)
+    })
 }
 
 fn is_among(minutes: &[(u64, u64)], starts: u64) -> bool {
@@ -98,34 +141,70 @@ fn is_weekend(at: u64) -> bool {
 
 /// Hundredths paid per unit staked on `low..low + row`, for a column that starts
 /// at the Unix second `starts`, in `wait` milliseconds. None when the box is not on sale.
-/// `extra` is asked on top, in thousandths of the chance.
 pub fn multiplier(
     market: &Market,
     starts: u64,
     wait: u64,
     low: u64,
     row: u64,
-    extra: u64,
+    share: Share,
 ) -> Option<u32> {
+    let pays = offer(market, starts, wait, low, row, share)?;
+    (LEAST..=most(wait, share))
+        .contains(&pays)
+        .then_some(pays as u32)
+}
+
+/// The same for a tap that was sold already: also when the box has become too likely to be sold since, as long as it
+/// brings more than the stake, and what is sold at most when it has become less likely than that.
+pub fn landing(
+    market: &Market,
+    starts: u64,
+    wait: u64,
+    low: u64,
+    row: u64,
+    share: Share,
+) -> Option<u32> {
+    let pays = offer(market, starts, wait, low, row, share)?;
+    (pays > 100).then_some(pays.min(most(wait, share)) as u32)
+}
+
+/// The most that is sold for a column that starts in `wait` milliseconds.
+fn most(wait: u64, share: Share) -> u64 {
+    share.most.min(if wait < SOON { MOST / 2 } else { MOST })
+}
+
+/// Whether the average five-second move is more than `limit` millionths of the price.
+pub fn is_wild(slow: u64, price: u64, limit: u64) -> bool {
+    slow as u128 * 1_000_000 > price as u128 * limit as u128
+}
+
+fn offer(market: &Market, starts: u64, wait: u64, low: u64, row: u64, share: Share) -> Option<u64> {
     let far = (low / row).abs_diff(market.price / row) > ROWS;
-    let fast = market.fast.max(market.slow) > FASTEST * row;
     // After a gap nobody can tell which way it is going, but who sees prices elsewhere.
     let gap = market.then[..2].contains(&None);
-    if !is_sold(starts) || far || fast || gap {
+    if far || gap {
         return None;
     }
+    let soon = share.soon * SOON.saturating_sub(wait) / SOON;
+    let thin = share.thin + soon + share.jumpy * (jumps_by_clock(starts) - 100) / 100;
     let ask = |unknown: &[u64; 4]| {
         let level = level(market, starts, wait, unknown);
         let chance = chance(market, level, starts, wait, low, row);
-        asked(market, level, starts, chance, low, row) + chance * extra / 1000
+        let asked = asked(market, level, starts, chance, low, row) + thin * FINE;
+        asked + asked * margin(market, starts, chance, low, row, share.more) / FINE / 1000
     };
     let mut most = ask(&UNKNOWN);
     // More movement makes some rows likelier and others less so: a market nobody knows may have stood still as well.
     if market.then[2..].contains(&None) {
         most = most.max(ask(&[0; 4]));
     }
-    let pays = 100 * SURE / most;
-    (LEAST..=MOST).contains(&pays).then_some(pays as u32)
+    let part = if is_wild(market.slow, market.price, share.wild) {
+        100 - share.cut
+    } else {
+        100
+    };
+    Some(part * SURE / most)
 }
 
 /// What a square is priced at: its chance and a little more. More still where
@@ -143,7 +222,19 @@ fn asked(market: &Market, level: u64, starts: u64, chance: u64, low: u64, row: u
         + is_among(&WARY, starts) as u64 * WARIER
         + jump.saturating_sub(300).min(2000) * BEHIND / 1000;
     let wild = moves.saturating_sub(3000).min(1500) * WILDER / 1500;
-    chance * (1000 + more) / 1000 + (THIN + wild) * FINE
+    chance * (1000 + more) / 1000 + wild * FINE
+}
+
+/// What is asked on top, in thousandths of what a square is priced at, times `FINE`: `extra` of the chance that it
+/// loses. More towards where the price went in the last second, as who sees another exchange first taps
+/// there, and more on weekends, when fewer trades say where the price is.
+fn margin(market: &Market, starts: u64, chance: u64, low: u64, row: u64, extra: u64) -> u64 {
+    let (price, then) = (market.price, market.then[0].unwrap_or(market.price));
+    let towards = price < low && price > then || price >= low + row && price < then;
+    let usual = market.fast.max(market.slow).max(1);
+    let went = towards as u64 * (price.abs_diff(then).min(usual) * 2000 / usual).min(1000);
+    let more = 1000 + TOWARDS * went / 1000 + is_weekend(starts) as u64 * WEEKEND;
+    extra * more * SURE.saturating_sub(chance) / 10_000 / 1000
 }
 
 /// The average move in thousandths of a hundredth of a percent of the price.
@@ -226,8 +317,25 @@ fn kind(starts: u64) -> usize {
 
 /// The milliseconds that these five seconds count for: the price moves more at some times.
 fn busy(starts: u64) -> u64 {
-    let part = PATH[kind(starts)] * MINUTES[(starts / MINUTE % 60) as usize];
+    let part = PATH[kind(starts)] * MINUTES[(starts / MINUTE % 60) as usize] * jumps(starts) / 100;
     crate::COLUMN * part * part / 100_000
+}
+
+fn jumps(starts: u64) -> u64 {
+    let minute = starts % DAY / MINUTE;
+    let mut wild = WILD.iter().filter(|_| !is_weekend(starts));
+    let much = wild.find(|(first, n, _)| (*first..first + n).contains(&minute));
+    much.map_or(jumps_by_clock(starts), |(_, _, much)| *much)
+}
+
+/// The same for the first minute of each hour and half hour.
+fn jumps_by_clock(starts: u64) -> u64 {
+    let slot = (starts % MINUTE / crate::COLUMN) as usize;
+    match starts / MINUTE % 60 {
+        0 => HOUR_JUMPS[slot],
+        30 => HALF_JUMPS[slot],
+        _ => 100,
+    }
 }
 
 /// The same for the time until a column starts.
