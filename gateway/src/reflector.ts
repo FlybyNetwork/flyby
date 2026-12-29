@@ -1,6 +1,6 @@
 import { NETWORKS, readOptions } from "@flyby/sdk";
 import { contract } from "@stellar/stellar-sdk";
-import type { PriceSource } from "./prices.ts";
+import { type PriceSource, since } from "./prices.ts";
 
 /** Reflector's prices from outside Stellar, on testnet: https://reflector.network */
 export const REFLECTOR = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63";
@@ -44,7 +44,7 @@ export function reflector(symbol: string, ask = onStellar, askMs = ASK_MS): Pric
   };
   void look();
   return {
-    latest: () => (last && Date.now() - last.at < OLD_MS ? last : undefined),
+    latest: () => (last && since(last.at) < OLD_MS ? last : undefined),
     stop: () => {
       stopped = true;
       clearTimeout(timer);

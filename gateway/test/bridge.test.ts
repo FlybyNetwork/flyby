@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, mock, test } from "node:test";
+import { after, mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, ThruputError } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
@@ -27,6 +27,13 @@ import {
   UNSURE,
   TOO_LITTLE,
 } from "../src/stellar.ts";
+import { bothClocks } from "./clocks.ts";
+
+/** Lets time pass only when told to. Gives back what sets the computer's clock. */
+function stopTime(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  return bothClocks(t);
+}
 
 /** Holds to the hub's rules: each commit follows the last, all of a bundle or nothing,
  * an app's actions run in order and once, only while it has a record here, and totals
@@ -882,7 +889,7 @@ test("whatever happens, a payout is made once, and payouts are held only while S
 });
 
 test("payments nobody can take do not keep a small one from its turn", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  stopTime(t);
   const hub = new PretendHub();
   const tried: string[] = [];
   // So slow that the first refused one is due again before the next is tried.
@@ -988,7 +995,7 @@ test("an exit during a payment, read twice, and read again after it was paid, is
 });
 
 test("payments that Stellar refuses hold up nobody, however large and however often a little more is owed", (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  stopTime(t);
   const payments = new Payments(owing([cashOut("bad", 1_000_000n), cashOut("bad2", 1n)]));
   t.after(() => payments.close());
   for (let i = 0; i < 2; i++) payments.failed(payments.next(false)!, true);
@@ -1008,7 +1015,7 @@ test("payments that Stellar refuses hold up nobody, however large and however of
 });
 
 test("a payment that was too small for a new account goes at once when more is owed", (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  stopTime(t);
   const payments = new Payments(owing([cashOut("new", 5n)]));
   t.after(() => payments.close());
   for (let i = 0; i < 12; i++) {
@@ -1085,7 +1092,7 @@ test("refusals kept from before the account's side was told from the hub's count
 });
 
 test("of two that Stellar refused, one that is owed more before each turn does not keep the other from being paid", (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  stopTime(t);
   for (const isBusy of [false, true]) {
     const payments = new Payments(owing([cashOut("never", 5n), cashOut("later", 5n)]));
     t.after(() => payments.close());
@@ -1131,7 +1138,7 @@ test("those who wait for a cash-out are owed it, but for one that may have been 
 });
 
 test("after an hour without Stellar a payment is tried within half a minute", (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  stopTime(t);
   const payments = new Payments(owing([cashOut("a", 1n)]));
   t.after(() => payments.close());
   for (let i = 0; i < 120; i++) {
@@ -1143,7 +1150,7 @@ test("after an hour without Stellar a payment is tried within half a minute", (t
 });
 
 test("those who waited while Stellar could not be reached stay first, and are said to wait", (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  stopTime(t);
   const file = owing([]);
   let payments = new Payments(file);
   t.after(() => payments.close());
@@ -1207,8 +1214,36 @@ test("cash-outs that Stellar refused before the reason was kept stay as they are
   db.close();
 });
 
+test("a clock that ran an hour ahead and is set right holds up no cash-out, and nobody who waited is forgotten", (t) => {
+  const set = stopTime(t);
+  const file = owing([]);
+  let payments = new Payments(file);
+  t.after(() => payments.close());
+  set(3_600_000);
+  payments.owe([cashOut("refused", 1n), cashOut("unanswered", 1n)]);
+  payments.failed(payments.next(false)!, true);
+  payments.failed(payments.next(false)!, false);
+  set(-3_600_000);
+  assert.equal(payments.next(false), undefined);
+  t.mock.timers.tick(2000);
+  assert.deepEqual([payments.next(false)!.to, payments.next(false)!.to], ["unanswered", "unanswered"]);
+  payments.owe([cashOut("new", 1n)]);
+  t.mock.timers.tick(400_000);
+  assert.equal(payments.health().seconds, 402);
+  assert.equal(payments.next(false)!.to, "unanswered", "who waited longer goes first");
+  // Also if it's set right while the session is off.
+  set(3_600_000);
+  payments.owe([cashOut("later", 1n)]);
+  payments.close();
+  set(-3_600_000);
+  payments = new Payments(file);
+  for (const out of [cashOut("unanswered", 1n), cashOut("new", 1n)]) payments.paid(out);
+  payments.owe([cashOut("last", 1n)]);
+  assert.equal(payments.next(false)!.to, "later");
+});
+
 test("one who exits again during each of their payments does not keep the others waiting", (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  stopTime(t);
   const payments = new Payments(owing([cashOut("again", 1n)]));
   t.after(() => payments.close());
   const paid: string[] = [];

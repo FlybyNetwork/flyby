@@ -40,7 +40,7 @@ export function startNews(node: string, onError: (error: unknown) => void) {
   }
 
   function take({ blockHeight, transactions, receipts: ran }: Next) {
-    const now = Date.now();
+    const now = performance.now();
     for (const [hash, { until }] of receipts) {
       if (until > now) break;
       receipts.delete(hash);

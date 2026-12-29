@@ -257,13 +257,13 @@ export async function startMember(options: MemberOptions) {
   /** Signs once our own engine has said the same. */
   async function agree(claim: Claim) {
     let looked = 0;
-    for (const end = Date.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
+    for (const end = performance.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
       if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
       if (following && looked !== seen.height) {
         looked = seen.height;
         if (seen.supports(claim)) break;
       }
-      if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
+      if (performance.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, stellar, session: { operator } } = following;
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);

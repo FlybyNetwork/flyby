@@ -1,6 +1,6 @@
 // One price for a coin in dollars from several exchanges at once, for a coin that is quiet at each of them.
 
-import { type PriceSource, SILENT_MS } from "./prices.ts";
+import { type PriceSource, SILENT_MS, since } from "./prices.ts";
 
 /** The best offers at one exchange, and how much is on offer at each. */
 interface Offers {
@@ -105,7 +105,7 @@ function follow(exchange: Exchange, coin: string) {
       if (offers && String(Object.values(offers)) === String(Object.values(now))) return;
       // Without offers on both sides there is no price.
       offers = bid > 0 && ask >= bid && bids > 0 && asks > 0 ? now : undefined;
-      changed = heard;
+      changed = performance.now();
     };
     // Always followed by the end of the line, which is dealt with there.
     mine.onerror = () => {};
@@ -118,7 +118,7 @@ function follow(exchange: Exchange, coin: string) {
   open();
   const pings = exchange.ping && setInterval(() => socket?.readyState === 1 && socket.send(JSON.stringify(exchange.ping)), PING_MS);
   return {
-    said: () => (offers && since(heard) < AWAY_MS && since(changed) < STANDS_MS ? { price: middle(offers), at: heard } : undefined),
+    said: () => (offers && since(heard) < AWAY_MS && performance.now() - changed < STANDS_MS ? { price: middle(offers), at: heard } : undefined),
     stop: () => {
       clearTimeout(retry);
       clearInterval(pings);
@@ -128,9 +128,6 @@ function follow(exchange: Exchange, coin: string) {
     },
   };
 }
-
-/** Either way, as this clock can be put right meanwhile. */
-const since = (time: number) => Math.abs(Date.now() - time);
 
 /** The average of those exchanges that agree, and since when enough of them have said so. */
 export function average(said: { price: number; at: number }[]) {
@@ -152,7 +149,7 @@ export function exchanges(coin: string): PriceSource {
       // Once an exchange is lost the others may have been heard before what was told last, and the feed takes nothing older.
       // What was told while this clock ran ahead counts no more once it is put right.
       if (told > Date.now()) told = 0;
-      if (!now || now.at < told || Date.now() - now.at >= SILENT_MS) return;
+      if (!now || now.at < told || since(now.at) >= SILENT_MS) return;
       told = now.at;
       return now;
     },

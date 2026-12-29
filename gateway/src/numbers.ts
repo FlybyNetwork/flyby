@@ -47,7 +47,8 @@ export class Numbers {
     const last: Record<string, Last> = {};
     for (const [account, used] of accounts) {
       const old = saved[account] ?? used;
-      last[account] = typeof old === "bigint" ? { number: old, hashes: [], at: 0 } : old;
+      // Sent while this clock ran ahead. It would seem to be known to Stellar for longer than it is.
+      last[account] = typeof old === "bigint" ? { number: old, hashes: [], at: 0 } : { ...old, at: Math.min(old.at, Date.now()) };
       if (account === owner.account && used === owner.takeOver && used >= last[account].number) last[account] = { number: used, hashes: [], at: 0 };
     }
     const ahead = [...accounts].filter(([account, used]) => used > last[account]!.number);
@@ -78,13 +79,13 @@ export class Numbers {
   /** Whether it was one of ours that used the number, and not another copy at the same moment. */
   async #isOurs({ hashes, at }: Last) {
     if (!hashes.length) return true;
-    for (const end = Date.now() + LAG_MS; ; await sleep(1000)) {
+    for (const end = performance.now() + LAG_MS; ; await sleep(1000)) {
       for (const hash of hashes) {
         const { status, oldestLedgerCloseTime } = await this.#server.getTransaction(hash);
         // Stellar forgets, after a day or more.
         if (status !== rpc.Api.GetTransactionStatus.NOT_FOUND || at / 1000 < Number(oldestLedgerCloseTime)) return true;
       }
-      if (Date.now() > end) return false;
+      if (performance.now() > end) return false;
     }
   }
 }

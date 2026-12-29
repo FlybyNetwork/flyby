@@ -342,6 +342,7 @@ function stopTime(t: TestContext) {
   const waiting = new Set<{ until: number; done: () => void }>();
   const mocks = [
     t.mock.method(Date, "now", () => now),
+    t.mock.method(performance, "now", () => now),
     t.mock.method(timers, "setTimeout", (ms: number, value: unknown, { signal }: { signal?: AbortSignal } = {}) => new Promise((done, fail) => {
       const one = { until: now + ms, done: () => done(value) };
       const abort = () => {

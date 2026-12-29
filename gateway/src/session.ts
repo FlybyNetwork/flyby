@@ -510,8 +510,8 @@ export async function patiently<T>(ask: () => Promise<T>, onError: (error: unkno
 /** Asks again for `ms` after the first no, as a Stellar server can be a few ledgers behind another. */
 export async function comesTrue(ask: () => Promise<boolean>, ms: number, pauseMs = 1000) {
   for (let end: number | undefined; !(await ask()); await sleep(pauseMs)) {
-    end ??= Date.now() + ms;
-    if (Date.now() > end) return false;
+    end ??= performance.now() + ms;
+    if (performance.now() > end) return false;
   }
   return true;
 }

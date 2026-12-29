@@ -3,10 +3,12 @@ import { test, type TestContext } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
 import { startAlarm } from "../src/alarm.ts";
 import { postPrices } from "../src/prices.ts";
+import { bothClocks } from "./clocks.ts";
 
 /** A session at rest whose prices are posted and watched as in main.ts, and the time in it. */
 function resting(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_400 });
+  const set = bothClocks(t);
   const it = { hears: true, takes: true, isDoubted: false, posts: 0 };
   const source = { latest: () => (it.hears ? { price: 100, at: Date.now(), isDoubted: it.isDoubted } : undefined), stop: () => {} };
   let at: number | undefined;
@@ -27,7 +29,7 @@ function resting(t: TestContext) {
       await Promise.resolve();
     }
   };
-  return { it, said, pass };
+  return { it, said, pass, set };
 }
 
 test("an hour of rest raises no alarm", async (t) => {
@@ -59,6 +61,21 @@ test("a source that stays silent and a contract that goes on taking no price are
   [it.hears, it.takes] = [true, false];
   for (let i = 0; i < 1470; i++, await Promise.resolve()) t.mock.timers.tick(60_000);
   assert.deepEqual(said.filter((one) => one.includes("has taken no price")).length, 2);
+});
+
+test("a clock that is set right by an hour hides no silence, and is no silence itself", async (t) => {
+  const { it, said, pass, set } = resting(t);
+  set(3_600_000);
+  await pass(60);
+  set(-3_600_000);
+  await pass(5);
+  assert.deepEqual(said, []);
+  set(3_600_000);
+  await pass(5);
+  it.hears = false;
+  set(-3_600_000);
+  await pass(12);
+  assert.deepEqual(said, ["warning: BTC/USD is not posted"]);
 });
 
 test("a source that warns of its own price is told of like a silent one, and so is the end of it", async (t) => {
