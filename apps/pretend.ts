@@ -38,13 +38,13 @@ globalThis.fetch = async (at, init) => {
 export const replaced = ({ url, status }: Flyby, by: Partial<Flyby["status"]> = { operator: status.operator + 1000 }) => void gateways.set(`${url}/status`, { ...status, ...by });
 
 /** A session where a deposit arrives at once, and what was asked of it. */
-export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) {
+export function session(entry: { balance: bigint; numSubEntries: number; ext?: object } = { balance: 10_000n * TOKEN, numSubEntries: 0 }) {
   const asked = { deposits: [] as string[], exits: [] as string[], funded: [] as (string | undefined)[] };
   const balances: Record<string, bigint> = { [toBase58(address(8))]: 0n, [toBase58(address(9))]: 0n };
   let fail: Error | undefined;
   let blockHeight = 0n;
   mock.method(rpc.Server.prototype, "getAccount", async () => ({}));
-  mock.method(rpc.Server.prototype, "getAccountEntry", async () => entry);
+  mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({ ext: { type: "v0" }, ...entry }));
   mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 10n ** 20n }));
   const flyby = {
     url: `http://session-${gateways.size}`,

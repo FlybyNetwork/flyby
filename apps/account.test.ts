@@ -163,6 +163,12 @@ test("an account that cannot afford the deposit is told before it signs", async 
   const enough = session({ balance: 103n * TOKEN, numSubEntries: 2 });
   await new Player(enough.flyby).start(none, none, wallet);
   assert.deepEqual(enough.asked.deposits, [wallet.address]);
+  // What it offers for sale can't leave either, nor what it reserves for others.
+  const ext = { type: "v1", v1: { liabilities: { selling: 5n * TOKEN, buying: 0n }, ext: { type: "v2", v2: { numSponsoring: 2, numSponsored: 0 } } } };
+  await assert.rejects(new Player(session({ balance: 109n * TOKEN - 1n, numSubEntries: 2, ext }).flyby).start(none, none, wallet), TooLittle);
+  const selling = session({ balance: 109n * TOKEN, numSubEntries: 2, ext });
+  await new Player(selling.flyby).start(none, none, wallet);
+  assert.deepEqual(selling.asked.deposits, [wallet.address]);
 });
 
 test("the page's own account is filled up before it cannot pay for a deposit", async () => {

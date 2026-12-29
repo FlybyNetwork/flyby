@@ -7,6 +7,7 @@ import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
 import { fund, STORAGE } from "./storage.ts";
+import { tied } from "./trust.ts";
 import { brief, know, playsFor } from "./who.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
@@ -17,6 +18,8 @@ const FEES = TOKEN;
 const RESERVE = TOKEN / 2n;
 /** What an account that holds this many other things needs to deposit `sum`. */
 export const toDeposit = (sum: bigint, holds = 0) => sum + FEES + RESERVE * BigInt(2 + holds);
+/** The same for one that Stellar has told of. */
+export const toDepositFrom = (entry: Parameters<typeof tied>[0], sum: bigint) => sum + FEES + tied(entry);
 /** After this long, no payment that a wallet was asked for can still land. */
 const TOO_OLD_MS = 15 * 60_000;
 /** So long a call that sends money can run once it is signed, in blocks of 10 ms, as for any other call. */
@@ -378,8 +381,8 @@ export class Account {
     if (empty) {
       const token = this.flyby.status.tokens[0]!.stellar;
       if (wallet && !contract && !kept.get()) {
-        const { balance, numSubEntries } = await stellar.getAccountEntry(account);
-        if (balance < toDeposit(start, numSubEntries)) throw new TooLittle();
+        const entry = await stellar.getAccountEntry(account);
+        if (entry.balance < toDepositFrom(entry, start)) throw new TooLittle();
       }
       // The page's own account is used up after some hundred lost deposits.
       if (!wallet && exists && !kept.get()) await refill(network, account, toDeposit(start));
