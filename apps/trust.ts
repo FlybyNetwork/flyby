@@ -126,6 +126,11 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
 const ANSWER_MS = 5000;
 /** For an answer without which nothing is sent, so a slow connection gets longer. */
 export const NEEDED_MS = 10_000;
+/** Whether the player's own account is locked. Without an answer nothing may go there. */
+export const isStuckAt = (net: StellarNetwork, address: string) => inTime(isLocked(net, address), NEEDED_MS).catch((e) => {
+  throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.", { cause: e });
+});
+export const THEIRS_LOCKED = "Your account on Stellar is locked: no key can move money out of it any more. Nothing was sent.";
 /** Friendbot needs a ledger to make an account, and may be busy. */
 const FRIENDBOT_MS = 15_000;
 /** The answer to a question, or an error if it takes too long. What comes after that is dropped. */
@@ -160,12 +165,10 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
     // Without an answer it goes on: what is sent to an account that isn't there yet waits for it.
     isCoin ? undefined : ask(entryOf(net, who.address)).then((entry) => !entry, unsaid("whether the account is there")),
     isCoin && isWithdrawal ? ask(roomFor(net, who.address, token)).then((room) => ({ room }), unsaid("how much the account can take")) : undefined,
-    isWithdrawal ? inTime(isLocked(net, who.address), NEEDED_MS).catch((e) => {
-      throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.", { cause: e });
-    }) : undefined,
+    isWithdrawal ? isStuckAt(net, who.address) : undefined,
   ]);
   if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
-  if (isStuck) throw new Told("Your account on Stellar is locked: no key can move money out of it any more. Nothing was sent. Withdraw to another address.");
+  if (isStuck) throw new Told(`${THEIRS_LOCKED} Withdraw to another address.`);
   if (!isCoin) {
     const made = isMissing ? friendbot(net, who.address) : undefined;
     // What is sent to it waits until it is there.

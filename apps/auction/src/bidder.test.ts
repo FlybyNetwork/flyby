@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { mock, test } from "node:test";
-import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { beforeEach, mock, test } from "node:test";
+import { Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import nacl from "tweetnacl";
 import { address, localStorage, session, showTheirs, signer } from "../../pretend.ts";
@@ -32,6 +32,9 @@ mock.module("@flyby/sdk/bindings/stellar/auction/index.js", {
     },
   },
 });
+/** What Stellar says of the account that would get the lot. */
+let entries = async (): Promise<object[]> => [];
+beforeEach(() => void mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: await entries() })));
 const { Bidder } = await import("./bidder.ts");
 const { copyFor, readCopy } = await import("./seal.ts");
 const { bid, open, reader, settle } = Auction.v0_1;
@@ -313,6 +316,22 @@ test("no bid is sealed for a passkey's account before that is shown to be theirs
   assert.equal(called.mock.callCount(), 0);
   showTheirs(account);
   await bidder.bid({ id: 0n, auction: 77n }, 5n);
+  assert.equal(called.mock.callCount(), 1);
+});
+
+test("no bid is sealed for an account that no key can move anything out of, nor before Stellar has said whether it is one", async (t) => {
+  const bidder = new Bidder(session().flyby, { home, app }), called = t.mock.fn(async () => {});
+  t.mock.method(bidder, "call" as never, called);
+  t.mock.method(reader, "view", async () => ({ value: undefined }));
+  t.mock.getter(bidder, "account", () => seller.publicKey());
+  const nobody = entries;
+  entries = async () => [{ val: { type: "account", account: { thresholds: { toBytes: () => [0, 0, 0, 0] }, signers: [] } } }];
+  await assert.rejects(bidder.bid({ id: 0n, auction: 78n }, 5n), /account on Stellar is locked: .* Nothing was sent\. Log in with another account to bid\./);
+  entries = async () => { throw new Error("503"); };
+  await assert.rejects(bidder.bid({ id: 0n, auction: 78n }, 5n), /Stellar didn't answer, so nothing was sent/);
+  assert.equal(called.mock.callCount(), 0);
+  entries = nobody;
+  await bidder.bid({ id: 0n, auction: 78n }, 5n);
   assert.equal(called.mock.callCount(), 1);
 });
 

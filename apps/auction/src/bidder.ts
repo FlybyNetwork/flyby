@@ -5,9 +5,11 @@ import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import type { contract } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
+import { Told } from "../../money.ts";
 import { onlyTheirs } from "../../passkey.ts";
 import { past } from "../../past.ts";
 import { unsure } from "../../send.ts";
+import { isStuckAt, THEIRS_LOCKED } from "../../trust.ts";
 import { Auction, auction as events } from "./auction.ts";
 import { copyFor, sealOf, type Secret } from "./seal.ts";
 
@@ -228,6 +230,8 @@ export class Bidder extends Account {
 
   async bid({ id, auction }: { id: bigint; auction: bigint }, amount: bigint) {
     onlyTheirs(this.account);
+    // What they win goes there.
+    if (await isStuckAt(this.flyby.status.network, this.account)) throw new Told(`${THEIRS_LOCKED} Log in with another account to bid.`);
     this.#remember(id);
     const { value: opener } = await reader.view({ client: this.flyby.client, address: this.app, args: undefined });
     const secret = { amount, salt: crypto.getRandomValues(new Uint8Array(32)) };
