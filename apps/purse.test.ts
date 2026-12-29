@@ -1215,6 +1215,20 @@ test("a tab that waited for another, and then finishes that one's deposit, says 
   assert.deepEqual([await second, seen.sent], [FIFTY, [`signed-1-for-${FIFTY}`]]);
 });
 
+test("a tab whose account was slow to answer brings nothing if another one's deposit has no end by then", async () => {
+  const it = playing(), [one, other] = [it.open(), it.open()], [, dollar] = one.coins, { seen, fill } = bringing(it);
+  let ready = () => {};
+  const slow = { ...who, signer: () => new Promise<ReturnType<typeof signer>>((done) => (ready = () => done(signer(me)))) };
+  // Of the same amount, so that it could pass for this one.
+  const second = assert.rejects(other.bring(slow, dollar!, FIFTY, { asks: () => assert.fail("nobody is asked twice") }, fill), /Your \$50\.00 from before is still on its way/);
+  seen.isSilent = true;
+  await assert.rejects(one.bring(who, dollar!, FIFTY, {}, fill), NoWord);
+  seen.isSilent = false;
+  ready();
+  await second;
+  assert.deepEqual([seen.sent.length, other.coming(dollar!)], [1, FIFTY]);
+});
+
 test("a tab that takes another one's deposit over and then gets no answer never says that nothing was sent", async () => {
   const it = playing(), [one, other] = [it.open(), it.open()], [, dollar] = one.coins, { seen, fill } = bringing(it), { deposit } = it.flyby;
   let approve = () => {}, turns = 0;
