@@ -16,6 +16,9 @@ export const realClock: Clock = {
   sleep: (ms, signal) => sleep(ms, undefined, { signal }),
 };
 
+/** Only to wait by: whoever has it can't take the computer's time of day for Stellar's. */
+export const stopwatch: Pick<Clock, "now" | "sleep"> = realClock;
+
 /** One whose time of day is Stellar's from its start on, whatever the computer's is set to. `heard` is told when a ledger closed, in seconds,
  * as this one stands still while the computer sleeps. */
 export function ledgerClock(time: number) {

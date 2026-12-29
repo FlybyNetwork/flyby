@@ -168,11 +168,16 @@ export interface Saved {
 
 const JOURNAL = "journal.db";
 
+/** Refuses a limit on a token that no session of ours has. */
+export function checkCaps(caps: ReadonlyMap<string, bigint>) {
+  const strange = [...caps.keys()].find((symbol) => !["XLM", DOLLAR].includes(symbol));
+  if (strange) throw new Error(`This session has no ${strange}, only XLM and ${DOLLAR}`);
+}
+
 /** Starts an engine, sets it up on first use, and links it to Stellar. */
 export async function startSession(options: SessionOptions) {
   const { stellar: net } = options;
-  const strange = [...(options.caps?.keys() ?? [])].find((symbol) => !["XLM", DOLLAR].includes(symbol));
-  if (strange) throw new Error(`This session has no ${strange}, only XLM and ${DOLLAR}`);
+  if (options.caps) checkCaps(options.caps);
   // The node runs in this folder, so its paths cannot be relative.
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -256,6 +261,7 @@ export async function startSession(options: SessionOptions) {
     let waits = waiting.read(saved.progress);
     const missed = wasOff ? await whatCame({
       hub, operator, client, port: engineAddress(saved.port), progress: { ...saved.progress, ...waits }, patiently: (ask) => patiently(ask, options.onError, lacksCall),
+      say: (why) => options.report({ kind: "note", why }),
     }).catch((e) => {
       if (!(e instanceof Unknown)) throw e;
       const from = saved.progress.cursor ? heardUpTo(saved.progress.cursor) + 1 : saved.progress.ledger;

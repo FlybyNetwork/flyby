@@ -39,6 +39,19 @@ test("the status page is not green while the session is behind with its own even
   const late = { ...link, index: 600 };
   assert.deepEqual(linkNow(late), [false, "The session is 600 s behind in reading its own events, so new commits and cash-outs wait"]);
   assert.deepEqual(cashOutsNow({ waiting: 0, seconds: 0, failed: 0 }, late), [null, "It can't tell of new ones"]);
+  const blind = { ...link, read: 900 };
+  assert.deepEqual(linkNow(blind), [false, "The session hasn't read its own events for 900 s, so new commits and cash-outs wait"]);
+  assert.deepEqual(cashOutsNow({ waiting: 0, seconds: 0, failed: 0 }, blind), [null, "It can't tell of new ones"]);
+  const fresh = { ...link, read: 1, longest: 0 };
+  assert.deepEqual([linkNow(fresh), cashOutsNow({ waiting: 0, seconds: 0, failed: 0 }, fresh)], [[true, "All saved"], [true, "None waiting"]]);
+});
+
+test("the status page tells of an app whose commits wait while others land", () => {
+  const link = { waiting: 1200, seconds: 2, longest: 3600, refused: 0, heard: 1, read: 1 };
+  assert.deepEqual(linkNow(link), [null, "On its way: 1,200. One app has waited 3600 s, while others go on"]);
+  assert.deepEqual(linkNow({ ...link, longest: 299 }), [true, "On its way: 1,200"]);
+  // None lands at all.
+  assert.deepEqual(linkNow({ ...link, seconds: 300 }), [false, "1,200 commits waiting, and none has landed for 300 s"]);
 });
 
 test("records that break a rule of their app are told apart from those that their app does not take", () => {

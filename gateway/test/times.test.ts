@@ -6,9 +6,10 @@ import { test } from "node:test";
 /** Where the computer's time of day is right, and how often. It can be set, so a time that is kept in a file or compared with one there is
  * Stellar's (`clock.time()`), and a wait goes by `performance.now()`. */
 const RIGHT: Record<string, [times: number, what: string]> = {
+  "backup.ts": [1, "when a copy was made, only shown"],
   "callers.ts": [5, "when each was here, only in memory and told as it is"],
   "change-main.ts": [1, "shows about when new keys count"],
-  "clock.ts": [1, "the clock of whoever has no ledger to go by"],
+  "clock.ts": [4, "the clock of tests and scripts, as whatever keeps a time has to be given one"],
   "council.ts": [1, "how long ago a member refused, by its own computer's word"],
   "exchanges.ts": [5, "the age of prices in memory, and how old the usual distances in its file are: with a wrong one they are learned anew"],
   "index-price.ts": [1, "the age of a price, only in memory"],
@@ -30,7 +31,7 @@ const RIGHT: Record<string, [times: number, what: string]> = {
 test("the computer's time of day is read only where it does no harm if somebody sets it", () => {
   const src = join(import.meta.dirname, "../src");
   const found = readdirSync(src).flatMap((file) => {
-    const times = readFileSync(join(src, file), "utf8").match(/Date\.now\(\)|Date\.now\b(?!\()|new Date\(\)/g)?.length;
+    const times = readFileSync(join(src, file), "utf8").match(/Date\.now\(\)|Date\.now\b(?!\()|new Date\(\)|\brealClock\b/g)?.length;
     return times ? [[file, times]] : [];
   });
   assert.deepEqual(Object.fromEntries(found), Object.fromEntries(Object.entries(RIGHT).map(([file, [times]]) => [file, times])));

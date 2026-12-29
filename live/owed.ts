@@ -109,7 +109,7 @@ for (const [name, app] of asked) {
     console.log("UNREAD", name, app.slice(0, 8), e.code === "contractDecodeFailed" ? "is from other code than this. Run live/owed.ts from the commit it was deployed from" : e.message);
   });
   if (!found) continue;
-  const { rows, off, oldest, looked, live } = found;
+  const { rows, off, oldest, mayOwe, looked, live } = found;
   for (const { symbol, held, owes, gift, more, why } of rows) {
     if (!held && !owes) continue;
     if (more < 0n) short++;
@@ -120,10 +120,10 @@ for (const [name, app] of asked) {
     wrong++;
     console.log("OFF", name, app.slice(0, 8), off);
   }
-  if (oldest !== undefined) {
+  if (mayOwe) {
     old++;
     console.log("OLD", name, app.slice(0, 8), `may owe more: the session has let go of the events from before block ${oldest}, so what began before isn't counted`);
-  }
+  } else if (oldest !== undefined) console.log("  ", `The events from before block ${oldest} are gone, and it holds nothing that they would have to explain but the faucet's gifts`);
   console.log("  ", `${looked} looked at, ${live} open`);
 }
 if (short || unread || wrong || old) throw new Error([short && `${short} hold less than they owe`, unread && `${unread} could not be read`, wrong && `${wrong} count wrongly what they owe`, old && `${old} may owe more than the session can still tell`].filter(Boolean).join(", "));

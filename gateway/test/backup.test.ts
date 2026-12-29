@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { randomBytes } from "node:crypto";
 import { goBack, restoreCopy, saveCopy } from "../src/backup.ts";
+import { realClock } from "../src/clock.ts";
 import { holdFolder } from "../src/node.ts";
 import { Payments } from "../src/payments.ts";
 import { accountsIn, channelsIn, checkRecords } from "../src/session.ts";
@@ -25,7 +26,7 @@ function world(t: TestContext) {
   const [owner, payer] = accountsIn(dir) as [string, string];
   const channels = channelsIn(dir);
   write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: [], at: 0 }, [payer]: 3n });
-  new Payments(join(dir, "payments-port.db")).close();
+  new Payments(join(dir, "payments-port.db"), undefined, realClock).close();
   const journal = new DatabaseSync(join(dir, "journal.db"));
   journal.exec("CREATE TABLE signature (call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)) WITHOUT ROWID");
   journal.close();
@@ -44,7 +45,7 @@ function world(t: TestContext) {
       if (silent.is) throw new Error("no answer");
       return new Map([...used].filter(([account]) => accounts.includes(account)));
     },
-    getTransaction: async (hash: string) => ({ status: landed.has(hash) ? "SUCCESS" : "NOT_FOUND", oldestLedger: since.ledger }) as never,
+    getTransaction: async (hash: string) => ({ status: landed.has(hash) ? "SUCCESS" : "NOT_FOUND", oldestLedger: since.ledger, latestLedgerCloseTime: Math.floor(clock.time() / 1000) }) as never,
   };
   return { dir, copy, back, owner, payer, channels, silent, used, landed, since, ledger, clock, save: () => saveCopy(dir, copy, ledger, clock), restore: (from = copy, to = back) => restoreCopy(from, to, ledger) };
 }
@@ -210,6 +211,18 @@ test("what is still on its way when a session is copied is waited for, until it 
     since.ledger = 51;
     await restore();
   }
+});
+
+test("a computer whose clock went ahead while the session ran waits as long for what is on its way", async (t) => {
+  const { dir, copy, payer, used, landed, since, ledger, clock, restore } = world(t);
+  write(join(dir, "numbers.json"), { ...load(join(dir, "numbers.json")), [payer]: { number: 4n, hashes: ["late"], at: clock.time(), ledger: 50 } });
+  void clock.sleep(20_000).then(() => (used.set(payer, 4n), landed.add("late")));
+  const ahead = { now: () => clock.now(), time: () => clock.time() + 600_000, sleep: (ms: number, signal?: AbortSignal) => clock.sleep(ms, signal) };
+  assert.equal((await saveCopy(dir, copy, ledger, ahead)).unknown, undefined);
+  assert((load(join(copy, "copied.json")) as { landed: string[] }).landed.includes(payer));
+  landed.clear();
+  since.ledger = 51;
+  await restore();
 });
 
 test("a session goes on from its copy with what waited, and a copy made by hand of two moments starts nothing", async (t) => {

@@ -8,6 +8,7 @@ export const owes: Owing = async (address, { all }) => {
   const players = once((await all(address, "TossEvent", coinflip.v0_1.TossEvent)).map((e) => e.player as ContractAddress), toBase58);
   const stakes = once((await all(address, "SeatEvent", coinflip.v0_1.SeatEvent)).map((e) => e.stake as bigint));
   return {
+    isXlmOnly: true,
     parts: [
       { ask: Coinflip.v0_1.bank.viewRequest({ address, args: undefined }), owes: lumens, stays: true },
       ...stakes.map((stake) => ({

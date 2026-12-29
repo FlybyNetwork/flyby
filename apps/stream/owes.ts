@@ -5,7 +5,7 @@ import { stream, Streams } from "./src/stream.ts";
 /** What players have in the contract, for --replace and live/owed.ts. */
 export const owes: Owing = async (address, { all }) => {
   const ids = once((await all(address, "FundEvent", stream.v0_1.FundEvent)).map((e) => e.stream as bigint));
-  return { parts: ids.map((id) => ({ ask: orShorter(Streams.v0_1.stream.viewRequest({ address, args: { id } })), owes: (s) => lumens(s.over ? 0n : s.left + s.owed) })) };
+  return { isXlmOnly: true, parts: ids.map((id) => ({ ask: orShorter(Streams.v0_1.stream.viewRequest({ address, args: { id } })), owes: (s) => lumens(s.over ? 0n : s.left + s.owed) })) };
 };
 
 /** Also reads the answer of a contract from before its record got an optional field at the end. */

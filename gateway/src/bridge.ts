@@ -10,7 +10,7 @@
 
 import type { rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
-import { type Clock, realClock } from "./clock.ts";
+import type { Clock } from "./clock.ts";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
@@ -152,7 +152,7 @@ export interface BridgeOptions {
   tip?: bigint;
   save: (progress: Progress) => void;
   report: (event: BridgeEvent) => void;
-  clock?: Clock;
+  clock: Clock;
   /** Told when Stellar's newest ledger closed, in seconds. */
   onLedger?: (closed: number) => void;
   /** Waits until all that was sent before the start has landed or no longer can. Returns the ledger of the last that did. */
@@ -325,7 +325,7 @@ class Bridge {
 
   constructor(options: BridgeOptions) {
     this.o = options;
-    this.clock = options.clock ?? realClock;
+    this.clock = options.clock;
     this.heardAt = this.readAt = this.landedAt = this.clock.now();
     this.settled = options.settled?.(this.stop.signal) ?? Promise.resolve(0);
     if (options.books && options.calls.results) {

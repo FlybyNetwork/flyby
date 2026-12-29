@@ -15,19 +15,22 @@ export function cashOutsNow(cashOuts: Status["cashOuts"], link?: Status["link"])
   if (shut("paused").length) return [false, `Paused by the operator. ${goOn(shut("paused"))}`];
   if (shut("limit").length) return [null, `The operator's limit for today is reached. ${goOn(shut("limit"))}`];
   const odd = failed - noTrustline - tooLittle - fullOrFrozen;
-  const good = seconds >= SLOW_S || odd >= MANY ? false : odd > 0 || link?.index ? null : true;
-  return [good, waiting ? `${wait}, the first for ${seconds} s${again}` : again.slice(2) || (link?.index ? "It can't tell of new ones" : "None waiting")];
+  const isBlind = !!link?.index || (link?.read ?? 0) >= SLOW_S;
+  const good = seconds >= SLOW_S || odd >= MANY ? false : odd > 0 || isBlind ? null : true;
+  return [good, waiting ? `${wait}, the first for ${seconds} s${again}` : again.slice(2) || (isBlind ? "It can't tell of new ones" : "None waiting")];
 }
 
 /** What it says of the link to Stellar. */
-export function linkNow(link: NonNullable<Status["link"]>): [good: boolean, text: string] {
-  const { waiting, seconds, heard, reset, index } = link;
+export function linkNow(link: NonNullable<Status["link"]>): [good: boolean | null, text: string] {
+  const { waiting, seconds, longest = 0, heard, read = 0, reset, index } = link;
   // One app's fault, which holds up nobody else.
   const own = recordsRefused(link);
   if (reset) return [false, "Stellar's network has begun again, and this session's hub is gone with all in it"];
   if (heard >= SLOW_S) return [false, `Nothing heard from Stellar for ${heard} s`];
   if (index) return [false, `The session is ${index} s behind in reading its own events, so new commits and cash-outs wait`];
+  if (read >= SLOW_S) return [false, `The session hasn't read its own events for ${read} s, so new commits and cash-outs wait`];
   if (seconds >= SLOW_S) return [false, `${waiting.toLocaleString("en")} commits waiting, and none has landed for ${seconds} s`];
+  if (longest >= SLOW_S) return [null, `On its way: ${waiting.toLocaleString("en")}. One app has waited ${longest} s, while others go on${own}`];
   return [true, waiting ? `On its way: ${waiting.toLocaleString("en")}${own}` : `All saved${own}`];
 }
 

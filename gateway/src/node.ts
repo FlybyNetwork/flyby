@@ -297,7 +297,8 @@ async function theEngine() {
 
 /** Only a newer build of ours can begin at a recent state. */
 export async function checkForRecent() {
-  if (buildOf(await theEngine()) < FORGETS) throw new Error(BEGINS);
+  const engine = await findEngine();
+  if (!engine || buildOf(engine) < FORGETS) throw new Error(BEGINS);
 }
 
 /** Which build of ours the engine in this folder needs, if `asks` for one that lets blocks go or begins at a state, or if it has done that before. */
@@ -307,8 +308,9 @@ export const neededIn = (dir: string, asks = false) => (asks || [KEEP_FROM, BEGI
 export const neededBy = (network: string) => (network === "local" ? 0 : REPEATS);
 export async function checkForCouncil(network: string) {
   const least = neededBy(network);
-  const engine = least ? await theEngine() : undefined;
-  if (engine && buildOf(engine) < least) throw new Error(`A session with a council, and each of its members, needs Flyby's build of the engine, flyby.${least} or newer, and this is ${engine.version}. ${NEWEST}: https://flyby.network/docs/operator/#our-engine`);
+  if (!least) return;
+  const engine = await findEngine();
+  if (!engine || buildOf(engine) < least) throw new Error(`A session with a council, and each of its members, needs Flyby's build of the engine, flyby.${least} or newer, and ${engine ? `this is ${engine.version}` : "there is none here"}. ${NEWEST}: https://flyby.network/docs/operator/#our-engine`);
 }
 /** Which engine runs here, for the records of what was measured with it. */
 export const engine = async () => `Engine: ${(await theEngine()).version}`;

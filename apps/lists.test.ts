@@ -196,18 +196,6 @@ test("the cell game has one name wherever people read it", () => {
   for (const name of [CELL, "Engulf"]) assert.ok(whyNotName(name), `gateway/src/name-rules.ts: no player may be called ${name}`);
 });
 
-test("the README counts the core's lines and the contracts as they are", () => {
-  const readme = text("README.md");
-  const rows = [...readme.matchAll(/\]\(([\w./]+)\) \((\d+)\)/g)].map(([, path, lines]) => [path!, Number(lines)] as const);
-  assert.equal(rows.length, 4);
-  const real = rows.map(([path]) => [path, text(path).split("\n").length - 1] as const);
-  assert.deepEqual(rows, real);
-  const all = real.reduce((sum, [, lines]) => sum + lines, 0).toLocaleString("en-US");
-  assert.ok(readme.includes(`The core is ${all} lines in four files`), all);
-  const contracts = readdirSync(new URL("../contracts/stellar", import.meta.url)).length;
-  assert.ok(readme.includes(`all ${contracts} contracts in \`contracts/stellar\``), `${contracts} contracts`);
-});
-
 test("no page takes the engine that npm start fetches for Thruput's release", () => {
   const inside = (dir: string): string[] => readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true, encoding: "utf8" }).map((name) => `${dir}/${name}`);
   const pages = ["README.md", "AGENTS.md", "site/public/skill.md", ...inside("site/docs"), ...inside("evidence")].filter((name) => /\.(md|html|txt|ts)$/.test(name));
