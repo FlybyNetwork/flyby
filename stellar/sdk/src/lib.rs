@@ -6,7 +6,7 @@
 //! 3. Optionally implement [`Action`] to run code right after a commit.
 #![no_std]
 
-use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env};
+use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env, Symbol};
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -64,4 +64,24 @@ pub trait Action {
     /// `app` is the contract whose session asked for this. Check the hub
     /// called (`hub.require_auth()`) and that you trust `app`.
     fn flyby_action(env: Env, app: Address, data: Bytes);
+}
+
+/// The part of the price guard in `stellar/guard` that a contract asks.
+#[contractclient(name = "GuardClient")]
+pub trait Guard {
+    fn median(env: Env, asset: Symbol) -> i128;
+}
+
+/// What the asset costs in dollars now, with 14 decimals, by oracles that
+/// the session's operator has no say in. None if too few of them answer or
+/// agree. Whoever sends the transaction can bring that about, so never take it
+/// for a price that fits.
+pub fn guard_price(env: &Env, guard: &Address, asset: &Symbol) -> Option<i128> {
+    GuardClient::new(env, guard).try_median(asset).ok()?.ok()
+}
+
+/// Whether a price of a session's feed, with 8 decimals, is off the guard's by
+/// no more than a `part`th of that.
+pub fn is_near(price: u64, guard: i128, part: i128) -> bool {
+    (i128::from(price) * 1_000_000 - guard).abs() <= guard / part
 }

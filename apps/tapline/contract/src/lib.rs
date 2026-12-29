@@ -148,11 +148,13 @@ struct Proof {
     until: u64,
     /// The SHA-256 of each second's lowest and highest price, eight bytes each, and zeros for a second without one.
     prices: [u8; 32],
+    /// The lowest and the highest of them, or zeros if there was none.
+    ends: [u64; 2],
 }
 
 /// The bytes that go to Stellar.
-fn encode(totals: &Totals, proof: &Proof) -> [u8; 136] {
-    let mut bytes = [0; 136];
+fn encode(totals: &Totals, proof: &Proof) -> [u8; 152] {
+    let mut bytes = [0; 152];
     let sums = [
         totals.taps,
         totals.staked,
@@ -167,7 +169,10 @@ fn encode(totals: &Totals, proof: &Proof) -> [u8; 136] {
     for (place, n) in bytes[80..].chunks_mut(8).zip(seconds) {
         place.copy_from_slice(&n.to_be_bytes());
     }
-    bytes[104..].copy_from_slice(&proof.prices);
+    bytes[104..136].copy_from_slice(&proof.prices);
+    for (place, n) in bytes[136..].chunks_mut(8).zip(proof.ends) {
+        place.copy_from_slice(&n.to_be_bytes());
+    }
     bytes
 }
 
@@ -277,8 +282,13 @@ impl Tapline {
         let until = *get_block_timepoint() / SECOND;
         let from = last.max(until.saturating_sub(PROVEN));
         let mut bytes = Vec::with_capacity((until - from) as usize * 16);
+        let mut ends: Option<[u64; 2]> = None;
         for second in from..until {
             let bar = feed.range(second, 1);
+            if let Some(bar) = &bar {
+                let [low, high] = ends.unwrap_or([bar.low, bar.high]);
+                ends = Some([low.min(bar.low), high.max(bar.high)]);
+            }
             let (low, high) = bar.map_or((0, 0), |bar| (bar.low, bar.high));
             bytes.extend_from_slice(&low.to_be_bytes());
             bytes.extend_from_slice(&high.to_be_bytes());
@@ -288,6 +298,7 @@ impl Tapline {
             from,
             until,
             prices: *sha256(&bytes),
+            ends: ends.unwrap_or_default(),
         }
     }
 

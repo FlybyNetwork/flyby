@@ -45,6 +45,8 @@ export declare class Client extends ContractClient {
         hub: string | Address;
         owner: string | Address;
         dollar: string | Address;
+        asset: string;
+        guard: string | Address | null;
     }, options: MethodOptions & Omit<ContractClientOptions, 'contractId'> & {
         salt?: Uint8Array;
         address?: string;

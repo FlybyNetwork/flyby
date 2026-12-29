@@ -85,7 +85,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
 
   const keeper = Keypair.random();
   await friendbot(net, keeper.publicKey());
-  const book = await onStellar.make(flyby, keeper);
+  const book = await onStellar.make(flyby, keeper, PAIRS.xlm);
   await run(owner, keep.invocation(app, gas(), { book: { port: session.port, home: toEngine(book) } }), keep);
   await onStellar.open(flyby, keeper, book, app);
 
@@ -154,7 +154,7 @@ test("totals that Stellar refuses are heard of, and the owner's smallest withdra
   const empty = await assetContract(net, keeper, new Asset("NONE", keeper.publicKey()));
   const status = { network: net, hub: session.hub.options.contractId, operator: session.operator, tokens: [{ symbol: "TESTUSD", stellar: empty, engine: toBase58(dollar) }] };
   const flyby = { client, status, record: async () => undefined } as unknown as Flyby;
-  const book = await onStellar.make(flyby, keeper);
+  const book = await onStellar.make(flyby, keeper, PAIRS.xlm);
   await run(owner, keep.invocation(app, gas(), { book: { port: session.port, home: toEngine(book) } }), keep);
   assert.deepEqual([(await verdictOf(status, book)).ok, await isRefused(flyby, app)], [undefined, false], "nothing was sent yet");
   await onStellar.open(flyby, keeper, book, app);
