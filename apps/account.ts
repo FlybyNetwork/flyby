@@ -245,12 +245,12 @@ export class Account {
     const { may, more } = await read();
     if (more && Date.now() > (this.renewAt.get(name) ?? 0)) {
       this.renewAt.set(name, Number.POSITIVE_INFINITY);
-      // Read again, as another tab may have done it: a call only adds or takes away.
+      // Read again, as another tab may have done it: a call only adds or takes away. The player's calls don't wait for that tab.
       const renew = async () => {
         const { more } = await read();
         if (more) await this.flyby.approve(this.wallet, token, this.app, more);
       };
-      void this.inTurn(() => inTurn(`${this.options.name}-allowance-${toBase58(this.address)}-${name}`, renew, false, RENEW_WAIT_MS)).then(() => this.renewAt.delete(name), (e) => {
+      void inTurn(`${this.options.name}-allowance-${toBase58(this.address)}-${name}`, () => this.inTurn(renew), false, RENEW_WAIT_MS).then(() => this.renewAt.delete(name), (e) => {
         console.warn("What the app may take stays as it is:", e);
         this.renewAt.set(name, Date.now() + RENEW_AGAIN_MS);
       });

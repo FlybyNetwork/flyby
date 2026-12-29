@@ -5,7 +5,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Account as Stellar, Asset, Keypair, nativeToScVal, Operation, rpc, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { Account, TooLittle } from "./account.ts";
+import { Account, inTurn, TooLittle } from "./account.ts";
 import { Told } from "./money.ts";
 import { address, localStorage, session, signer } from "./pretend.ts";
 import { isKnown } from "./who.ts";
@@ -255,6 +255,25 @@ test("two tabs take what an app may take down once, not twice", async () => {
   await Promise.all([new Player(flyby), new Player(flyby)].map((tab) => tab.allowed()));
   await new Promise((done) => setTimeout(done, 50));
   assert.deepEqual([more, may], [[-99_000n], 1000n * TOKEN]);
+});
+
+test("the player's calls don't wait for another tab that is at what the app may take", async () => {
+  const { flyby, balances } = session();
+  balances[toBase58(address(8))] = 100n * TOKEN;
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 100_000n * TOKEN }));
+  let [asked, free] = [0, () => {}];
+  flyby.approve = async () => (asked++, {}) as never;
+  const player = new Player(flyby);
+  const other = inTurn(`app-allowance-${toBase58(player.address)}-${toBase58(address(8))}`, () => new Promise<void>((done) => (free = done)));
+  await player.allowed();
+  await new Promise((done) => setTimeout(done, 5));
+  const call = player["inTurn"](async () => "sent");
+  assert.equal(await Promise.race([call, new Promise((done) => setTimeout(done, 200, "waits"))]), "sent");
+  assert.equal(asked, 0);
+  free();
+  await other;
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(asked, 1);
 });
 
 test("what an app may take is not asked for again at every read while the session refuses it", async () => {
