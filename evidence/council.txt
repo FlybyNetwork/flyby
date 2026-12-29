@@ -95,3 +95,12 @@ Memory after 3252 blocks:
   member 3  1272 MB, 1034 of it its engine's
   member 4  1278 MB, 1032 of it its engine's
   the session 1376 MB, 1077 of it its engine's
+
+
+An earlier run, on 28 December 2026 from 14:14 to 14:24 UTC, commit 738b618e, on 4 of the same PC's threads. With Thruput's release and a block
+every 100 ms, on the hub's file of commit 4f2a6e8c, from before an operator could replace its keys:
+
+$ node evidence/council.ts
+10 commits one after another. A member's answer took 525 ms at the median and 839 at most (40 answers).
+  The members ran 10 blocks a second, and were 8 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.2 s at the median

@@ -48,4 +48,4 @@ Cash out                       493  0.00108  0.00114  0.00114  0.01774  ad3b2942
 
 The dearest are rent. A lock keeps its contract, and the contract's code, on Stellar for 30 more days when they have less than half of
 that left. So the first lock after somebody puts new code there pays for the code: 2.75 XLM for our counter's, once. Every other lock
-cost 0.10 at most. The dearest commit was the first of Up or down's table, which had to be stored at its full length.
+cost about 0.10 at most. The dearest commit was the first of Up or down's table, which had to be stored at its full length.
