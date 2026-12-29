@@ -15,7 +15,7 @@ const after = (first: () => Promise<void>, signer: Signer): Signer => "payer" in
   ? { ...signer, approve: (tx) => first().then(() => signer.approve(tx)) }
   : { ...signer, signTransaction: (...tx) => first().then(() => signer.signTransaction(...tx)) };
 /** Signs nothing, for what goes on by itself. */
-export const silent = (signer: Signer, why: Error = new WalletError("Nobody was there to approve it")) => after(() => Promise.reject(why), signer);
+export const silent = (signer: Signer) => after(() => Promise.reject(new WalletError("Nobody was there to approve it")), signer);
 /** In place of the account while nothing is to be signed: opening a passkey's takes answers that may not come. */
 const absent = ({ address, how }: SignedIn): Signer => {
   const no = async () => { throw new WalletError("Nobody was there to approve it"); };
@@ -62,8 +62,12 @@ export async function bringMore(it: Bringing, { prepare, asks, waits, sent }: St
     await prepare?.();
     const sum = await it.sum(signer, !!prepare);
     // It is only signed anew once Stellar can't take the one that is kept any more.
-    const late = new Told(`The deposit you approved wasn't sent in time, so nothing was taken. ${it.again}`);
-    const hash = await flyby.deposit(prepare ? after(async () => asks?.(), signer) : silent(signer, late), token, me.address, sum, deposit);
+    const onlyThis = {
+      get: () => deposit.get(),
+      set: (xdr?: string) => deposit.set(xdr),
+      anew() { throw new Told(`The deposit you approved wasn't sent in time, so nothing was taken. ${it.again}`); },
+    };
+    const hash = await flyby.deposit(prepare ? after(async () => asks?.(), signer) : signer, token, me.address, sum, prepare ? deposit : onlyThis);
     sent?.(hash);
     await arrives(flyby, me, hash);
     await it.seen();

@@ -6,10 +6,11 @@ import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
-import { Account, Address, Asset, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
+import { Account, Address, Asset, Keypair, nativeToScVal, Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, openHub, run, until, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { bringMore } from "../../apps/deposit.ts";
 import { engineCode } from "../src/artifacts.ts";
 
 const contract = new Uint8Array(32).fill(1) as ContractAddress;
@@ -565,6 +566,31 @@ test("a deposit is not signed if the Stellar server asks for a large fee", async
   const { done, sent, kept } = await deposit(t, { fee: "199000001" });
   await assert.rejects(done, /a fee of over 20 XLM/);
   assert.deepEqual([kept(), sent], [undefined, []]);
+});
+
+test("a deposit that was approved and ran out is told as that, and nobody is asked for another", async (t) => {
+  const [hub, token, from] = [1, 2, 4].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string];
+  const { url } = await gateway(t, () => {}, { operator: 3, hub, cashOuts: {} });
+  const flyby = await openFlyby(url);
+  const args = openHub(NETWORKS.local, hub).spec.funcArgsToScVals("deposit", { from, operator: 3, token, player: contract, amount: 100n });
+  const payer = Keypair.random();
+  const old = new TransactionBuilder(new Account(payer.publicKey(), "1"), { fee: "100", networkPassphrase: NETWORKS.local.passphrase, timebounds: { minTime: 0, maxTime: 1000 } })
+    .addOperation(Operation.invokeContractFunction({ contract: hub, function: "deposit", args })).build();
+  old.sign(payer);
+  const { prototype } = stellar.Server;
+  t.mock.method(prototype, "getAccount", async (id: string) => {
+    if (id !== payer.publicKey()) throw new Error(`Account not found: ${id}`);
+    return new Account(id, "1");
+  });
+  t.mock.method(prototype, "getLatestLedger", async () => ({ closeTime: "2000" }));
+  t.mock.method(prototype, "getTransaction", async () => ({ status: "NOT_FOUND", latestLedgerCloseTime: 2000 }));
+  let kept: string | undefined = old.toXdr();
+  const who = { address: from, how: "passkey" as const, signer: () => assert.fail("nobody pressed anything") };
+  await assert.rejects(bringMore({
+    flyby, who, token, me: { address: contract, changed: () => {} }, again: "You can add it again.", sum: async () => 100n, seen: async () => {},
+    deposit: { place: "coming", get: () => kept, set: (now) => { kept = now; } },
+  }), { message: "The deposit you approved wasn't sent in time, so nothing was taken. You can add it again." });
+  assert.equal(kept, undefined);
 });
 
 test("a deposit that pays for months of storage is signed and sent once", async (t) => {

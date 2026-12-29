@@ -319,6 +319,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       // A person has to read and approve it.
       const seconds = "address" in from ? 300 : 60;
       const sign = async () => {
+        if (earlier) kept!.anew?.();
         // A session that was replaced can neither credit it nor give it back.
         const now = await statusOf(url);
         if (now.hub !== status.hub || now.operator !== operator) throw new NotTaken("Another session runs here now. Open it before you deposit");

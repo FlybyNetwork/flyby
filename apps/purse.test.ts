@@ -1175,6 +1175,7 @@ test("a deposit that was approved and can't be sent any more asks nobody anew", 
   // Another sum takes another press, and is what is signed then.
   const { seen: next, fill: pays } = bringing(it);
   await purse.bring(who, dollar!, TOKEN, {}, pays);
+    rest[3]!.anew!();
   assert.deepEqual(next.sent, [`signed-1-for-${TOKEN}`]);
 });
 
