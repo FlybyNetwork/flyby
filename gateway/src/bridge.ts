@@ -589,7 +589,7 @@ class Bridge {
     if (upTo < from) return;
     const { bundles, exits } = sentIn(events, tokens);
     // First, since it may fail, and then all of these are read again.
-    this.o.payments.owe(await withPayers(client, tokens, exits, from));
+    this.o.payments.owe(await withPayers(client, tokens, exits, from, upTo));
     const waiting = new Map([...this.queues].map(([app, q]) => [app, weight(q.bundles)]));
     for (const b of bundles) waiting.set(b.app, (waiting.get(b.app) ?? 0) + weight([b]));
     const busy = [...waiting.values()].filter((bytes) => bytes > FEW_BYTES).length;
