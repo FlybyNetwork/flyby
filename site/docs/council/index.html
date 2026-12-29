@@ -28,7 +28,7 @@
       <li>With under 2&nbsp;GB of disk free it stops, and says so. It goes on once there are 3.</li>
       <li>If it's asked to sign what its own engine didn't get, it refuses, says so on the status page, and keeps the question in <code>refused.jsonl</code>. The operator's signature is on it, so it's a proof.</li>
       <li>Without the script, to update it run <code>docker rm -f flyby-member</code> and then the same command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
-      <li>A session can also start with your member on its council. Then nobody has to add it later. Start it before the session does and send its key: it goes on trying until the session is there. For the key alone, it's the same Docker command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
+      <li>A session can also start with your member on its council. Then nobody has to add it later. Send its key before the session starts, and start it that day. <code>--key</code> in place of <code>--by "Your name"</code> makes the script print the key and start nothing. Without the script, it's the same Docker command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
       <li>One member watches one session. Our session in the US has no council.</li>
     </ul>
     <p>Without Docker, in a clone of the repository, with Node 22.18 or newer and Rust:</p>

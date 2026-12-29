@@ -1,7 +1,7 @@
 #!/bin/sh
 # Starts a member of a session's council on an Ubuntu server with an Intel or AMD processor, or updates the one that is there. As root:
 #   curl -fsSL https://raw.githubusercontent.com/FlybyNetwork/flyby/main/live/member.sh | sh -s -- --by "Your name"
-# What follows the -- goes to the member. In front of sh:
+# What follows the -- goes to the member. With only --key it makes the disk and the key, prints the key and starts nothing. In front of sh:
 #   GB=150         the size of its disk, which it never outgrows. Unless told, all that is free but 20 GB
 #   SESSION=…      another session than the public one in Europe
 #   NAME=…         another name for its container and its folder
@@ -47,6 +47,10 @@ if [ -f "$IMAGE" ]; then
 elif [ -z "$IMAGE" ]; then
   echo "Building the member. This takes a few minutes"
   IMAGE=$(docker build -q -f live/member.Dockerfile https://github.com/FlybyNetwork/flyby.git)
+fi
+if [ "$*" = --key ]; then
+  echo "This member's key: $(docker run --rm -v "$NAME:/data" "$IMAGE" --key)"
+  exit
 fi
 docker stop -t 60 "$NAME" > /dev/null 2>&1 || true
 docker rm "$NAME" > /dev/null 2>&1 || true
