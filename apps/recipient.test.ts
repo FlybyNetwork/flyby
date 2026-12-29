@@ -36,6 +36,11 @@ test("only an account's own address is taken, whatever is around it", () => {
     [`${to} ${to}`, /isn't a Stellar address/],
     ["alice*example.com", /isn't a Stellar address/],
   ] as const) assert.throws(() => addressIn(text, ours), says, text);
+  // A page that looks at contracts gets those too, but never the ones that keep what they get.
+  const contract = contractOf();
+  assert.equal(addressIn(` ${contract} `, ours, true), contract);
+  for (const lost of [ours.hub, XLM, DOLLARS]) assert.throws(() => addressIn(lost, ours, true), /own contract/);
+  assert.throws(() => addressIn("alice", ours, true), /starts with G or C/);
 });
 
 /** Stellar, with what it has of that account. */

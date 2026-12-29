@@ -4,12 +4,12 @@
 //
 // The file is the one that "Your money" saves in an app. Run it once to ask the operator for a sign of life, and again
 // about a day later, when it says so. The money goes to the account behind --to. Stellar's fees are paid by the account
-// in STELLAR_SECRET, or by a new one of the test network.
+// in STELLAR_SECRET, or by a new one of the test network. An address that starts with C has to be the account of a passkey.
 
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { friendbot, leave, type Left, NETWORKS } from "@flyby/sdk";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 
 const { positionals: [file], values } = parseArgs({ allowPositionals: true, options: { to: { type: "string" } } });
 if (!file || !values.to) {
@@ -26,6 +26,8 @@ if (!secret && !isTest) throw new Error("Set STELLAR_SECRET to an account that p
 const payer = secret ? Keypair.fromSecret(secret) : Keypair.random();
 if (!secret) await friendbot(session.network, payer.publicKey());
 
+// `leave` asks Stellar about it and refuses any other.
+if (StrKey.isValidContract(values.to)) console.log("Nothing is sent to this address unless Stellar says that it's the account of one passkey, which alone can spend from it. Only a browser can check that the passkey is yours, so do that at https://flyby.network/leave/ or name an account that starts with G.");
 const { waitFor, paid, failed } = await leave(session, { seed, to: values.to, payer });
 if (waitFor) {
   const hours = Math.ceil(waitFor.seconds / 3600);

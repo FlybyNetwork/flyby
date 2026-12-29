@@ -1,27 +1,19 @@
-import { Address, contract, FeeBumpTransaction, hash, Keypair, nativeToScVal, Operation, type rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { checkFee, type ContractSigner, friendbot, lateBy, openRpc, readOptions, refill, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
+import { Address, hash, Keypair, Operation, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { type AccountPasskey, checkFee, contractAddress, type ContractSigner, friendbot, lateBy, NotOnePasskeys, openRpc, PASSKEY_ACCOUNT, passkeyOf, refill, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import type { SmartAccountKit } from "smart-account-kit";
 import { Told } from "./money.ts";
 import { inTime } from "./trust.ts";
 import { WalletError } from "./wallet.ts";
 import { isRefused, refuse, site, type Who } from "./who.ts";
 
-/** Both are on the test network: an account's code, and the contract that checks a passkey's signature. */
-const ACCOUNT_CODE = "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
-const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
 /** What an account gets before it is ready to sign: more than any app asks of it. */
 const ENOUGH = 1100n * TOKEN;
-/** What the account's code keeps after one rule with one signer and no policy. The numbers of what was removed are not given out again,
- * so it also tells of a rule that is gone but may have let somebody approve a payment. */
-const UNTOUCHED = "Count,1,NextId,1,NextSignerId,1";
 /** About two minutes, so an approval is void once its deposit can no longer land. */
 const APPROVED_LEDGERS = 24;
-/** Bytes of a passkey's public key. In a signer the credential follows it. */
-const KEY = 65;
 /** So long nobody asks Stellar again whose account it is, before something is signed and for what goes there later. */
 const [FRESH_MS, LATELY_MS] = [60_000, 3_600_000];
 /** Stellar is asked several things in turn, which takes a while on a slow line. */
-const LONGEST_MS = 20_000;
+export const LONGEST_MS = 20_000;
 /** Pauses before the next try to make an account that nobody waits for. */
 const AGAIN_MS = [2000, 5000, 15_000, 45_000];
 
@@ -66,8 +58,8 @@ async function openKit(net: StellarNetwork, name: string) {
   const kit = new SmartAccountKit({
     rpcUrl: net.rpcUrl,
     networkPassphrase: net.passphrase,
-    accountWasmHash: ACCOUNT_CODE,
-    webauthnVerifierAddress: VERIFIER,
+    accountWasmHash: PASSKEY_ACCOUNT.code,
+    webauthnVerifierAddress: PASSKEY_ACCOUNT.verifier,
     storage,
     // It is not needed: what it knows is asked of Stellar itself.
     indexerUrl: false,
@@ -124,7 +116,7 @@ function addressFor(net: StellarNetwork, kit: SmartAccountKit, credential: strin
     address: Address.fromString(kit.deployerPublicKey).toScAddress(),
     salt: hash(bytesOf(credential)),
   });
-  return addressOf(net, xdr.ContractIdPreimage.contractIdPreimageFromAddress(from));
+  return contractAddress(net, xdr.ContractIdPreimage.contractIdPreimageFromAddress(from));
 }
 
 /** Keeps what a passkey has shown, for the account that is really its own, and gives that one's address. */
@@ -134,94 +126,17 @@ function keepProof(net: StellarNetwork, kit: SmartAccountKit, id: string, key: U
   return address;
 }
 
-function addressOf(net: StellarNetwork, contractIdPreimage: xdr.ContractIdPreimage) {
-  const preimage = new xdr.HashIdPreimageContractId({ networkId: hash(new TextEncoder().encode(net.passphrase)), contractIdPreimage });
-  return StrKey.encodeContract(hash(xdr.HashIdPreimage.envelopeTypeContractId(preimage).toXdr()));
-}
-
-/** Whether a transaction does nothing but make this account with the code that ours have. */
-function makes(net: StellarNetwork, address: string, envelope: string | xdr.TransactionEnvelope) {
-  const sent = TransactionBuilder.fromXdr(envelope, net.passphrase);
-  const [operation] = (sent instanceof FeeBumpTransaction ? sent.innerTransaction : sent).operations;
-  if (operation?.type !== "invokeHostFunction" || operation.func.type !== "hostFunctionTypeCreateContractV2") return false;
-  const { contractIdPreimage, executable } = operation.func.createContractV2;
-  return addressOf(net, contractIdPreimage) === address && executable.type === "contractExecutableWasm" && xdr.encodeBytes(executable.wasmHash.toBytes(), "hex") === ACCOUNT_CODE;
-}
-
-/** Rule and signer: what the making of an account tells of, and all that one of ours ever does. */
-const MADE = 2;
-
-/** The first events of an account, more than `MADE` only if there are more. The ledger of its last change mostly has them. Others can move
- * that on without a change, and Stellar does when it brings an old account back, so then all that Stellar remembers is looked through. */
-async function historyOf(server: rpc.Server, address: string, changed: number, oldest: number) {
-  const asked = { filters: [{ contractIds: [address] }], limit: MADE + 1 };
-  const { events: last } = await server.getEvents({ ...asked, startLedger: changed, endLedger: changed + 1 });
-  if (last.length) return last;
-  const events: typeof last = [];
-  let from: { startLedger: number } | { cursor: string } = { startLedger: oldest };
-  for (;;) {
-    const page = await server.getEvents({ ...asked, ...from });
-    events.push(...page.events);
-    // A cursor begins with the ledger that was looked at last.
-    if (events.length > MADE || Number(BigInt(page.cursor.split("-")[0]!) >> 32n) >= changed) return events;
-    if ("cursor" in from && from.cursor === page.cursor) throw new Error(`Stellar does not tell all about ${address}`);
-    from = { cursor: page.cursor };
-  }
-}
-
-/** Throws if anything but its making ever happened to the account. Another contract could have been there first, let somebody in where our
- * code does not show it, and then taken on our code. Stellar tells of the last seven days or so, and before that nobody knows. */
-async function checkOrigin(net: StellarNetwork, address: string, changed: number) {
-  const server = openRpc(net);
-  // It forgets a ledger every few seconds, also while this asks.
-  const oldest = (await server.getHealth()).oldestLedger + 20;
-  if (changed <= oldest) return;
-  const events = await historyOf(server, address, changed, oldest);
-  if (!events.length) return;
-  const { txHash } = events[0]!;
-  if (events.length !== MADE || events[1]!.txHash !== txHash) throw new NotTheirs("More happened to it than its making");
-  const made = await server.getTransaction(txHash);
-  if (made.status !== "SUCCESS") {
-    if (events[0]!.ledger <= made.oldestLedger) return;
-    throw new Error(`Stellar does not have the transaction that made ${address}`);
-  }
-  if (!makes(net, address, made.envelopeXdr)) throw new NotTheirs("It was not made as ours are");
-}
-
-interface Rule { context_type: unknown[]; policies: string[]; signer_ids: number[]; signers: [string, string, Uint8Array][]; valid_until: number | null }
-
-/** The public key of the passkey that alone may sign for its account, as Stellar has it. Nothing if there is no account. Anyone can make
- * the account of a passkey they have seen, with rules of their own, so whatever differs from what `ready` makes is refused. */
+/** The public key of the passkey that alone may sign for its account, as Stellar has it. Nothing if there is no account. */
 async function signerOn(net: StellarNetwork, address: string, credential: string) {
-  let code: string | undefined;
-  let state = "";
-  let changed = 0;
-  try {
-    const { val, lastModifiedLedgerSeq } = await openRpc(net).getContractData(address, xdr.ScVal.scvLedgerKeyContractInstance());
-    if (!lastModifiedLedgerSeq) throw new Error(`Stellar does not say when ${address} was changed`);
-    changed = lastModifiedLedgerSeq;
-    const held = val.type === "contractData" ? val.contractData.val : undefined;
-    const instance = held?.type === "scvContractInstance" ? held.instance : undefined;
-    if (instance?.executable.type === "contractExecutableWasm") code = xdr.encodeBytes(instance.executable.wasmHash.toBytes(), "hex");
-    state = String((instance?.storage ?? []).map(({ key, val }) => [scValToNative(key), scValToNative(val)]));
-  } catch (e) {
-    if ((e as { code?: number }).code === 404) return;
-    throw e;
-  }
-  if (code !== ACCOUNT_CODE) throw new NotTheirs("It runs other code");
-  if (state !== UNTOUCHED) throw new NotTheirs(`Its rules were changed: ${state}`);
-  await checkOrigin(net, address, changed);
-  const { result: { context_type, policies, signer_ids, signers, valid_until } } = await contract.AssembledTransaction.build<Rule>({
-    ...readOptions(net), contractId: address, method: "get_context_rule", args: [nativeToScVal(0, { type: "u32" })], parseResultXdr: scValToNative,
+  const passkey = await passkeyOf(net, address).catch((e) => {
+    throw e instanceof NotOnePasskeys ? new NotTheirs(e.message) : e;
   });
-  const [kind, verifier, signer] = signers[0] ?? [];
-  // The first signer that the account ever had, as this is read a moment after the state.
-  const isAlone = signers.length === 1 && String(signer_ids) === "0" && kind === "External" && verifier === VERIFIER;
-  if (!isAlone || String(context_type) !== "Default" || policies.length || valid_until !== null) throw new NotTheirs("Its rule is not that of one passkey alone");
-  const bytes = Uint8Array.from(signer!);
-  if (!same(bytes.slice(KEY), bytesOf(credential))) throw new NotTheirs("It belongs to another passkey");
-  return bytes.slice(0, KEY);
+  if (passkey && !same(passkey.credentialId, bytesOf(credential))) throw new NotTheirs("It belongs to another passkey");
+  return passkey?.publicKey;
 }
+
+/** The sign-in that an account on Stellar stands for, where only its address was given. Its passkey has not shown yet that it is there. */
+export const whoseIs = (address: string, { publicKey, credentialId }: AccountPasskey): Who => ({ address, how: "passkey", id: textOf(credentialId), key: textOf(publicKey) });
 
 /** The public keys that may have signed a passkey's answer. There are two or so, and only the passkey's own is among those of
  * every answer it gives. */

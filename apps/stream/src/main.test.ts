@@ -3,11 +3,12 @@ import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import { NoAnswer, NotTaken, TOKEN, toEngine } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { Keypair, rpc, StrKey, type xdr } from "@stellar/stellar-sdk";
+import { contract as contractApi, Keypair, rpc, scValToNative, StrKey, xdr } from "@stellar/stellar-sdk";
 import "../../errors.ts";
 import { Late } from "../../account.ts";
 import { stream as events } from "./stream.ts";
 import { Told } from "../../money.ts";
+import { REAL } from "../../pretend.passkey.ts";
 import { refuse } from "../../who.ts";
 
 /** As much of an element as the page asks of one. */
@@ -767,6 +768,32 @@ test("a new account is opened before its stream starts, as less than 1 XLM may b
   await start(worker);
   assert.deepEqual([did, part("notice").textContent], [[], "That account is locked: no key can move money out of it any more. Enter another address."]);
   part("to").value = "";
+});
+
+test("a stream to an address that starts with C needs an account of one passkey alone there, and Stellar's word for it", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const press = async (to: string) => {
+    [place, there, did.length] = [undefined, undefined, 0];
+    await look();
+    await start(to);
+    return [did.length > 0, part("notice").textContent];
+  };
+  const contract = StrKey.encodeContract(new Uint8Array(32).fill(9));
+  let found = (): unknown => { throw Object.assign(new Error("not found"), { code: 404 }); };
+  t.mock.method(rpc.Server.prototype, "getContractData", async () => found());
+  assert.deepEqual(await press(contract), [false, "There's no account at that address yet, so nothing was sent. Use another address."]);
+  found = () => { throw new Error("503"); };
+  assert.deepEqual(await press(contract), [false, "Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment."]);
+  const val = (state: xdr.ScVal) => ({ lastModifiedLedgerSeq: 5, val: { type: "contractData", contractData: { val: state } } });
+  found = () => val(xdr.ScVal.scvVoid());
+  assert.match((await press(contract))[1] as string, /isn't an account that one passkey alone can spend from/);
+  found = () => val(xdr.ScVal.fromXdr(REAL.state, "base64"));
+  t.mock.method(rpc.Server.prototype, "getHealth", async () => ({ oldestLedger: 100 }));
+  t.mock.method(contractApi.AssembledTransaction, "build", async () => ({ result: scValToNative(xdr.ScVal.fromXdr(REAL.rule, "base64")) }));
+  assert.equal((await press(REAL.address))[0], true);
+  assert(did.some((one) => String(one).startsWith("open for")));
+  part("to").value = "";
+  [place, there] = [undefined, undefined];
 });
 
 test("while a signed stream is on its way to the session no second one is started", async (t) => {

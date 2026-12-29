@@ -1,9 +1,10 @@
 // The way out of a session whose operator has gone silent. `stellar/hub` has the rules.
 
-import { Address, hash, Keypair, scvSortedMap, xdr } from "@stellar/stellar-sdk";
+import { Address, hash, Keypair, scvSortedMap, StrKey, xdr } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { engineAddress } from "./flyby.ts";
 import { playerOf } from "./keys.ts";
+import { passkeyOf } from "./passkey.ts";
 import { checkHub, isLocked, needsMemo, openHub, openRpc, type StellarNetwork, type StellarSigner } from "./stellar.ts";
 
 /** Which session, and the addresses of its tokens on Stellar. All of it is in the session's status, which is gone with the operator. */
@@ -56,7 +57,8 @@ export function leaveMessage({ network, hub, operator }: Omit<Left, "tokens">, t
 export interface LeaveOptions {
   /** The player's session key. Without it only what a contract of the session held for `to` itself is paid. */
   seed?: Uint8Array;
-  /** Where on Stellar the money goes. It needs a trustline for each token but XLM. */
+  /** Where on Stellar the money goes. It needs a trustline for each token but XLM. A contract has to be the account of one passkey alone, as Flyby's
+   * apps make them. Whose passkey that is can't be told here. */
   to: string;
   /** Pays Stellar's fees. */
   payer: Keypair | StellarSigner;
@@ -82,6 +84,7 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
   if (tokens.includes(to)) throw new Error("A token's own contract cannot give back what is sent to it");
   if (await needsMemo(network, to)) throw new Error("That address needs a memo, as an exchange's does, which this cannot carry. Use an account of your own");
   if (await isLocked(network, to)) throw new Error("This account is locked: no key can move money out of it any more. Use another one");
+  if (StrKey.isValidContract(to) && !(await passkeyOf(network, to))) throw new Error("There is no account at this address on Stellar yet. Use another one");
   const { result: standing } = await hub.standing({ operator });
   if (!standing.closed) {
     let ledger = standing.close_from ?? undefined;

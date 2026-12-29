@@ -1,26 +1,19 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { beforeEach, mock, test } from "node:test";
-import type { StellarNetwork } from "@flyby/sdk";
+import { leave, type StellarNetwork } from "@flyby/sdk";
 import { Account, Address, Asset, contract, Keypair, nativeToScVal, Operation, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
+import { device, REAL, text } from "./pretend.passkey.ts";
 import { isRefused, signedIn, type Who, whoIs } from "./who.ts";
 
 const net: StellarNetwork = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "http://127.0.0.1:1/friendbot" };
 const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
 const CODE = Uint8Array.from("c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1".match(/../g)!, (byte) => parseInt(byte, 16));
-const text = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 const deployer = Keypair.random().publicKey();
 Object.assign(globalThis, { location: { hostname: "localhost" } });
 
 interface Saved { credentialId: string; publicKey: Uint8Array; contractId: string; createdAt: number; nickname?: string }
-/** An account that this site made, as Stellar's test network had it on 28 December 2026: its state, its one rule, and the call that made it. */
-const REAL = {
-  state: "AAAAEwAAAADFFNNepn6uqb/B+zMnhUwMBhEbwd3r1P4hfFBMEAS54QAAAAEAAAADAAAAEAAAAAEAAAABAAAADwAAAAVDb3VudAAAAAAAAAMAAAABAAAAEAAAAAEAAAABAAAADwAAAAZOZXh0SWQAAAAAAAMAAAABAAAAEAAAAAEAAAABAAAADwAAAAxOZXh0U2lnbmVySWQAAAADAAAAAQ==",
-  made: "AAAAAwAAAAAAAAAAAAAAAAB+Onv0YiEAygRM9ujrPPTXBqU7uGocHhF/RUOMZXXLNBBHnghw2EGZ4G6AZgp4Zr2mRKp/gDr0/IEhx0W2dWUAAAAAxRTTXqZ+rqm/wfszJ4VMDAYRG8Hd69T+IXxQTBAEueEAAAACAAAAEAAAAAEAAAABAAAAEAAAAAEAAAADAAAADwAAAAhFeHRlcm5hbAAAABIAAAABvkUg8H7m3ggRgNo/CI7GqXXawtX6Y8x9asE/hN0z8ocAAAANAAAAYQTnQEz/iqyUw3aAKgm2Mid60OKw+9IfzLNWwq/1iprXfXSCjeB5rfJeOksTmW+HQ6FpTkJW0WsR3bSbLlYzeGuTkeW9FF7vHRcwtu3MPb9y+D6uq4HolAU2+Z864rklTuUAAAAAAAARAAAAAQAAAAA=",
-  address: "CBQ7K36D4NIFTSIYIPNK4HHX7N3ELJXQJNW2ZQRIK64RN6PIXEXREZ67",
-  rule: "AAAAEQAAAAEAAAAIAAAADwAAAAxjb250ZXh0X3R5cGUAAAAQAAAAAQAAAAEAAAAPAAAAB0RlZmF1bHQAAAAADwAAAAJpZAAAAAAAAwAAAAAAAAAPAAAABG5hbWUAAAAOAAAACG11bHRpc2lnAAAADwAAAAhwb2xpY2llcwAAABAAAAABAAAAAAAAAA8AAAAKcG9saWN5X2lkcwAAAAAAEAAAAAEAAAAAAAAADwAAAApzaWduZXJfaWRzAAAAAAAQAAAAAQAAAAEAAAADAAAAAAAAAA8AAAAHc2lnbmVycwAAAAAQAAAAAQAAAAEAAAAQAAAAAQAAAAMAAAAPAAAACEV4dGVybmFsAAAAEgAAAAG+RSDwfubeCBGA2j8IjsapddrC1fpjzH1qwT+E3TPyhwAAAA0AAABhBOdATP+KrJTDdoAqCbYyJ3rQ4rD70h/Ms1bCr/WKmtd9dIKN4Hmt8l46SxOZb4dDoWlOQlbRaxHdtJsuVjN4a5OR5b0UXu8dFzC27cw9v3L4Pq6rgeiUBTb5nzriuSVO5QAAAAAAAA8AAAALdmFsaWRfdW50aWwAAAAAAQ==",
-};
 type Rule = Record<"context_type" | "policies" | "signer_ids" | "signers" | "valid_until", unknown>;
 
 /** What this browser keeps of passkeys, and what the device answers. */
@@ -70,8 +63,9 @@ modules.module("smart-account-kit", {
     },
   },
 });
-const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, onlyTheirs, ready, readyBehind, seenLately, takesPayment } = await import("./passkey.ts");
+const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, onlyTheirs, ready, readyBehind, seenLately, takesPayment, whoseIs } = await import("./passkey.ts");
 const { WalletError } = await import("./wallet.ts");
+const { passkeyAt } = await import("./recipient.ts");
 
 /** Stellar as far as a passkey's account needs it. */
 function stellar() {
@@ -123,25 +117,6 @@ function stellar() {
   return seen;
 }
 
-/** A passkey as a device makes it. */
-async function device(id = crypto.getRandomValues(new Uint8Array(16))) {
-  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-  const publicKey = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
-  const der = (number: Uint8Array) => {
-    let digits = number.slice(number.findIndex(Boolean));
-    if (digits[0]! & 0x80) digits = Uint8Array.from([0, ...digits]);
-    return [2, digits.length, ...digits];
-  };
-  const answers = async () => {
-    const data = crypto.getRandomValues(new Uint8Array(37));
-    const about = new TextEncoder().encode('{"type":"webauthn.get"}');
-    const signed = Uint8Array.from([...data, ...new Uint8Array(await crypto.subtle.digest("SHA-256", about))]);
-    const plain = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, pair.privateKey, signed));
-    const both = [...der(plain.slice(0, 32)), ...der(plain.slice(32))];
-    return { credentialId: text(id), rawResponse: { response: { authenticatorData: text(data), clientDataJSON: text(about), signature: text(Uint8Array.from([48, both.length, ...both])) } } };
-  };
-  return { id, publicKey, signer: Uint8Array.from([...publicKey, ...id]), answers };
-}
 type Device = Awaited<ReturnType<typeof device>>;
 
 const someContract = () => Address.contract(crypto.getRandomValues(new Uint8Array(32))).toString();
@@ -347,6 +322,37 @@ test("an address, a key or a credential that isn't the passkey's own gets nothin
   }
   seen.made = mine.signer;
   assert.deepEqual([await pays(who), await pays(who)], [1, 0]);
+});
+
+test("an address that somebody typed and that starts with C is paid only if one passkey alone can spend from it", async () => {
+  const mine = await device(), who = await made(mine), other = await device();
+  forget(who);
+  const leaves = () => leave({ network: net, hub: someContract(), operator: 1, tokens: [] }, { to: who.address, payer: Keypair.random() });
+  const seen = stellar();
+  await assert.rejects(passkeyAt(net, who.address), /no account at that address yet, so nothing was sent/);
+  await assert.rejects(leaves(), /no account at this address/);
+  seen.made = mine.signer;
+  seen.code = new Uint8Array(32);
+  await assert.rejects(passkeyAt(net, who.address), /isn't an account that one passkey alone can spend from\. Nothing was sent/);
+  await assert.rejects(leaves(), /isn't an account that one passkey alone can sign for/);
+  seen.code = CODE;
+  seen.rule = { valid_until: 9 };
+  await assert.rejects(passkeyAt(net, who.address), /isn't an account that one passkey alone/);
+  seen.rule = {};
+  seen.isDown = true;
+  await assert.rejects(passkeyAt(net, who.address), /Stellar didn't answer/);
+  await assert.rejects(leaves(), /no connection/);
+  seen.isDown = false;
+  // The account names both the passkey and its key, so the passkey can be asked for a proof of that.
+  const theirs = whoseIs(who.address, await passkeyAt(net, who.address));
+  assert.deepEqual(theirs, who);
+  answer = await mine.answers();
+  assert.equal(await pays(theirs), 1);
+  forget(who);
+  // Made by somebody else with a key of theirs, it looks the same but for that key.
+  seen.made = signerOf(other, mine);
+  answer = await mine.answers();
+  await assert.rejects(pays(whoseIs(who.address, await passkeyAt(net, who.address))), OTHER);
 });
 
 test("a sign-in that lies about the key at first gives no proof for later, and one that lies later changes nothing", async () => {
