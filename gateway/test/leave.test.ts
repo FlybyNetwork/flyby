@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contract, hash, Keypair, rpc, StrKey, xdr } from "@stellar/stellar-sdk";
+import { Asset, contract, hash, Keypair, rpc, StrKey, xdr } from "@stellar/stellar-sdk";
 import { dueTo, leave, leaveMessage, NETWORKS, NotOnePasskeys, passkeyOf, standIn } from "@flyby/sdk";
 
 test("a player signs what the hub checks", () => {
@@ -120,4 +120,65 @@ test("what a key may send anywhere goes to no account that can't send it on, and
   held = 30n;
   await assert.rejects(leave(session, { seed, to: locked, payer }), /needs a memo.* waits there until its entry config\.memo_required is taken away/);
   assert.deepEqual(sent, []);
+});
+
+test("a missing trustline, or too little to open the account, is told with the first answer and keeps nobody from the wait or the rest", async (t) => {
+  const [hub, dollars] = [1, 2].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string], network = NETWORKS.testnet;
+  const xlm = Asset.native().contractId(network.passphrase), to = Keypair.random().publicKey(), payer = Keypair.random(), seed = new Uint8Array(32).fill(7);
+  const session = { network, hub, operator: 1, tokens: [dollars, xlm] }, sent: string[] = [];
+  let [due, isOpen, isTrusted, isDown, closed] = [50n, true, false, false, false];
+  /** What becomes of a press to close it: `lost` if somebody else was first. */
+  let close = "";
+  const refuses = (code: number) => ({ options: { contractId: hub }, simulation: { error: `HostError: Error(Contract, #${code})`, events: [{ event: {
+    contractId: Buffer.from(StrKey.decodeContract(dollars)).toString("hex"), body: { v0: { topics: [xdr.ScVal.scvSymbol("error")] } } } }] } });
+  let ledger = 10;
+  t.mock.method(rpc.Server.prototype, "getLatestLedger", async () => ({ sequence: ledger }));
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: { type: string }) => ({ entries: isOpen && key.type === "account"
+    ? [{ val: { type: "account", account: { thresholds: { toBytes: () => [1, 0, 0, 0] }, signers: [] } } }] : [] }));
+  t.mock.method(contract.AssembledTransaction, "build", async ({ method, contractId }: { method: string; contractId: string }) => {
+    if (method === "balance") {
+      if (isDown) throw new Error("503");
+      return isTrusted ? { simulation: {} } : refuses(13);
+    }
+    if (method === "standing") return { simulation: {}, result: { closed, close_from: closed ? null : sent.length ? 20 : null } };
+    if (method === "account") return { result: { deposited: due, result: 0n, paid: 0n } };
+    if (method === "close" && close) {
+      closed = close === "lost";
+      return { options: { contractId }, result: { unwrap: () => { throw new Error("TooEarly"); } } };
+    }
+    if (method === "leave" && !isTrusted) return refuses(10);
+    return { result: { unwrap: () => due }, signAndSend: async () => (sent.push(method), { result: { unwrap: () => (method === "request_closing" ? 20 : due) } }) };
+  });
+  // The second look at a trustline comes after five seconds.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const go = async () => {
+    let isDone = false;
+    const left = leave(session, { seed, to, payer }).finally(() => (isDone = true));
+    left.catch(() => {});
+    while (!isDone) {
+      await new Promise((done) => setImmediate(done));
+      t.mock.timers.tick(1000);
+    }
+    return left;
+  };
+  const none = "The account has no trustline for it yet, and can't be paid without one";
+  assert.deepEqual(await go(), { waitFor: { ledger: 20, seconds: 50 }, paid: [], failed: [{ token: dollars, why: none }] });
+  assert.deepEqual(sent, ["request_closing"]);
+  isOpen = false;
+  assert.deepEqual((await go()).failed, [{ token: dollars, why: none }, { token: xlm, why: "There is no account yet, and it takes 1 XLM or more to open it" }]);
+  due = 10_000_000n;
+  assert.deepEqual((await go()).failed, [{ token: dollars, why: none }], "that opens it");
+  isDown = true;
+  assert.deepEqual((await go()).failed, [], "Stellar doesn't say");
+  [isDown, isOpen, isTrusted] = [false, true, true];
+  assert.deepEqual((await go()).failed, []);
+
+  // Closed by somebody else at the same moment, it pays all the same. One that isn't closed doesn't.
+  [ledger, close] = [20, "early"];
+  await assert.rejects(go(), /TooEarly/);
+  close = "lost";
+  assert.deepEqual((await go()).failed, []);
+  // Stellar's token calls a trustline that is full a balance outside its limits.
+  isTrusted = false;
+  assert.equal((await go()).failed[0]!.why, "The token refused: the account's trustline has no room for it");
 });

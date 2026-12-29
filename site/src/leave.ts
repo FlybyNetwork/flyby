@@ -19,6 +19,7 @@ const KEPT = "What an app's contract kept for it waits in the hub until then.";
 const why = (e: unknown) => {
   if (/needs a memo/.test(String(e))) return `${MEMO} ${/waits there/.test(String(e)) ? "What an app's contract kept for it waits in the hub and can go nowhere else. Take the account's entry config.memo_required away, then come back. Your own money can go to another account of yours." : "Enter another account of yours."}`;
   if (/1 XLM or more.*waits there/.test(String(e))) return `${TOO_SMALL} ${KEPT}`;
+  if (/trustline has no room/.test(String(e))) return "Your account has a limit for it that is too low, so nothing was sent. Raise the limit in your wallet, then come back.";
   if (/trustline/.test(String(e))) return "Your account can't hold it yet, so nothing was sent. Add a trustline for it in your wallet, then come back.";
   return whyNot(e, {}, "That didn't work. Check your connection and try again: nobody is paid twice.");
 };
@@ -57,6 +58,7 @@ function read(text: string) {
 }
 
 const nameOf = (token: string) => (token === Asset.native().contractId(mine!.session.network.passphrase) ? "XLM" : `of ${token.slice(0, 4)}…${token.slice(-4)}`);
+const called = (token: string) => nameOf(token).replace(/^of /, "token ");
 const amount = (sum: bigint) => (Number(sum) / 1e7).toLocaleString("en", { maximumFractionDigits: 7 });
 
 /** Only the last look counts: another file or address may have come meanwhile. */
@@ -149,13 +151,15 @@ $("leave").onsubmit = async (event) => {
     await friendbot(session.network, payer.publicKey());
     if (sendsOwn) onlyTheirs(account);
     const { waitFor, paid, failed } = await leave(session, { seed: sendsOwn ? seed : undefined, to: account, payer });
-    if (waitFor && failed[0]) rest = whyRest(new Error(failed[0].why));
+    const isYet = ({ why }: { why: string }) => /trustline|1 XLM or more/.test(why), stays = waitFor && failed.find((f) => !isYet(f));
+    if (stays) rest = whyRest(new Error(stays.why));
     const at = new Date(Date.now() + (waitFor?.seconds ?? 0) * 1000).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
     says([
       waitFor ? `The operator has until about ${at} to answer. Come back then with the same file.`
       : [...paid.map((p) => `${amount(p.amount)} ${nameOf(p.token)} went to your account.`),
-        ...failed.map((f) => `${paid.some((p) => p.token === f.token) ? "The rest of your" : "Your"} ${nameOf(f.token)} hasn't arrived. ${whyRest(new Error(f.why))}`)].join(" ") || "Nothing is due any more.",
+        ...failed.map((f) => `${paid.some((p) => p.token === f.token) ? "The rest of your" : "Your"} ${called(f.token)} hasn't arrived. ${whyRest(new Error(f.why))}`)].join(" ") || "Nothing is due any more.",
       rest && `${waitFor ? "For now only a part of your money could go there." : "The rest is still in the hub."} ${rest}`,
+      ...(waitFor ? failed.filter(isYet).map((f) => `As your account is now, your ${called(f.token)} couldn't go there. ${whyRest(new Error(f.why))}`) : []),
       note,
     ].filter(Boolean).join(" "));
     // What it said stands, whether or not this gets an answer.
