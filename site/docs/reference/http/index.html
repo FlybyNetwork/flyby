@@ -109,6 +109,21 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
   -d '{ "engine": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG", "stellar": "G…", "xlm": 100 }'</code></pre><pre data-name="Answer"><code>{ "xlm": true }</code></pre>
 </section>
+<section id="council">
+<h2><code>GET /council</code></h2>
+<p>Who signs with the operator, in the order the hub knows them. <code>joining</code> are those whom a change that the operator has proposed would bring in. They watch, and sign nothing yet.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/council"</code></pre><pre data-name="Answer, shortened"><code>{ "threshold": 4, "members": [{
+  "key": "GDTW…",
+  "said": "{\"name\":\"Attic\",\"by\":\"Ada\",\"state\":\"watching\",\"block\":2350114,\"signs\":true,…}",
+  "by": "5d01…9c.kZ0r…Bg==",
+  "on": true,
+  "ago": 0
+}, …], "joining": [] }</code></pre>
+<p><code>said</code> is a <a href="/docs/reference/typescript/#CouncilReport"><code>CouncilReport</code></a> that the member wrote. <code>by</code> is the SHA-256 of it in hex, a dot, and the signature of <code>flyby question &lt;hash&gt;</code> by its key, in base64. Check that, or the operator could have made it up. Whether it's <code>on</code> is the operator's word.</p>
+</section>
+<section id="council-line">
+<h2><code>POST /council</code></h2>
+<p>For members only, whose calls <code>npm run member</code> makes. The answer brings what the operator asks them, so they need no open port. Anybody else gets a 403.</p>
+</section>
 <section id="names">
 <h2><code>GET /names</code></h2>
 <p>What users are called. Two may have the same name, so show the address too.</p>

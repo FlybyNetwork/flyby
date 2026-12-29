@@ -19,7 +19,7 @@
         <tr><td><code>--block-ms</code></td><td>Block time to aim for, 10 by default</td></tr>
         <tr><td><code>--feed ETH/USD=ethusdt</code></td><td>Post <a href="/docs/prices/#more">another price</a>: its name and its pair on Binance. Repeatable</td></tr>
         <tr><td><code>--url</code></td><td>The gateway's public address, for <a href="/docs/client/#find-session">anyone looking for a record</a></td></tr>
-        <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must. Only when a session is first opened</td></tr>
+        <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must: the keys of members elsewhere, <code>G…,G…</code>, or a number to run here. Only when a session is first opened</td></tr>
         <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from your proxy. Programs on this machine that skip the proxy then have no <a href="/docs/reference/limits/">limits</a>. Without this, they get ten times the usual</td></tr>
         <tr id="engine"><td><code>FLYBY_ENGINE</code>, in the environment</td><td>Folder of an engine you built, or of <a href="#our-engine">Thruput's with our patches</a>. Without it a session runs Thruput's release. You can switch a session back</td></tr>
         <tr id="cap"><td><code>--cap XLM=5000000</code></td><td>The most of a token the hub may hold for your session, in whole tokens. Repeatable. Kept until you give another</td></tr>
@@ -150,7 +150,7 @@ process.exit();</code></pre>
     </ul>
     <h3 id="new-keys">Replace a key</h3>
     <p>You can replace your signing key, and the council's, on the hub. It takes the owner's account and as many of the present keys as a payment does, yours always among them. So do it before a key is stolen, or if one of a council's is. If you sign alone and your key is stolen, it's too late: the thief can take every deposit at once. If you've lost your own key, nobody can replace it. Hubs from before this was added have no <code>change_signers</code>, and keep their keys for good.</p>
-    <p>There's no command for it, and the gateway doesn't notice a change by itself. By hand:</p>
+    <p>To put a member on the council or take one off, there are <a href="/docs/council/#change">commands</a>. For your own key there are none, and the gateway doesn't notice that change by itself. By hand:</p>
     <ol>
       <li>Make the new key, 32 random bytes as 64 hex digits, away from the old one. A council member makes its own and tells you only its address, <code>G…</code>. Someone new starts a member with an empty folder first, and tells you the <code>key</code> that its page shows, as it takes no key made elsewhere. A new member checks every deposit from the start, and asks the hub about those that Stellar's servers have forgotten. <b>If your hub is from before it kept them, nobody new can join after the session's first seven days.</b> They would get stuck and never sign, so list only members that keep their folder.</li>
       <li>Announce the whole new list on the hub, your own key first. As many of the present signers as a payment needs sign the same message, you among them. Send it from an account made for this. <b>Neither <code>owner</code> nor <code>payer</code> from <code>keys.json</code> may send it</b>, or the gateway takes it for <a href="#take-over">another copy of the session</a>. After a call from <code>payer</code> no cash-out goes out again. The owner only signs. <code>friendbot</code> fills the account on a test network:
@@ -179,6 +179,16 @@ const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessa
       <li>Start them again. After a key change, leave out <code>--council</code> and <code>--threshold</code> for good, and <code>COUNCIL</code> in front of <code>live/compose.yaml</code>: the session knows its council. The gateway doesn't start if its keys aren't the hub's. What the old keys signed and nobody sent is signed again, and nothing is paid twice.</li>
     </ol>
     <p>This replaces nothing else in <code>keys.json</code>. If the whole file was stolen, the thief also has the owner's account, the one that pays cash-outs and the engine's key.</p>
+    <h3 id="lost-member">If a council member is lost</h3>
+    <p>A member is lost if its machine or folder is gone. With four members three have to sign, so the session goes on without it. But changing the council takes as many signatures as a payment. If a second one is lost before you replace the first, nobody can commit, pay out or change the council again: records can be <a href="/security/#way-out">taken back</a>, and players can <a href="/security/#money">leave with what the last results say</a> after a day. So replace the first one the same day:</p>
+    <ol>
+      <li>Make sure that it's lost, and not only off. One that is off <a href="/docs/council/#when-a-member-is-away">catches up by itself</a>.</li>
+      <li>Start a <a href="/docs/council/#run">new member</a> with an empty folder, on a machine that has no other member of this session.</li>
+      <li><a href="/docs/council/#change">Change the council</a>: <code>propose --add &lt;the new key&gt; --drop &lt;the lost one's&gt;</code>. The other three and the new one agree. The lost one doesn't have to.</li>
+      <li>The new one runs every block since the session began, and asks the hub for deposits that Stellar's servers have forgotten. Nobody has tried that yet in a session older than 30 days. The hub makes you wait about a day. In that time all three others have to stay on, or payouts wait for them.</li>
+      <li>Then, or within six more days once the new one has caught up, stop the gateway, run <code>finish</code>, and start it again.</li>
+    </ol>
+    <p>Never have only three members, as all three have to sign and one lost for good ends it. And never two of one session on the same machine.</p>
     <h3 id="owner">What only the owner can do</h3>
     <p>Each command below is signed by the owner of the operator and can run beside the gateway. It takes the session from <code>--dir</code> or <code>--network</code>, or from <code>--hub</code> and <code>--operator</code>. The key is the one in the session's <code>keys.json</code>, or in the file you give with <code>--key</code>.</p>
     <pre><code>npm run operator -- show

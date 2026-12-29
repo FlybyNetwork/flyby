@@ -2,6 +2,7 @@
 
 import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { type Council, NOBODY, readCouncil, seatText, trustText, works } from "./council.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
 import { cashOutsNow, recordsRefused, SLOW_S } from "./refused.ts";
@@ -126,20 +127,65 @@ async function money() {
   }
 }
 
+interface Region { title: string; gateway: string }
+/** Every session of ours has its own council. Without a list of them there is only this one. */
+const regions: Region[] = JSON.parse(import.meta.env.VITE_HOLDFAST_REGIONS || "[]");
+const others = regions.filter(({ gateway }) => gateway !== GATEWAY);
+const councils = document.getElementById("councils")!;
+
 async function council() {
-  if (!status) return;
-  if (!status.council?.members.length) return show("council", null, "None. The operator signs alone, and nobody checks it");
-  const { members, threshold } = status.council;
-  const states = await Promise.all(members.map(async ({ url }) => {
-    const answer = await fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => undefined);
-    return await answer?.json().catch(() => undefined) as { state: string; why?: string; signs?: boolean } | undefined;
-  }));
-  if (!status) return;
-  const lost = states.find((s) => s?.state === "stopped" || s?.state === "stuck");
-  if (lost) return show("council", false, `A member can sign nothing new: ${lost.why}`);
-  const watching = states.filter((s) => s?.state === "watching" && s.signs !== false).length;
-  // The operator is one of those who sign.
-  show("council", watching >= threshold - 1, `${watching} of ${members.length} members watching, ${threshold - 1} needed`);
+  const here = status;
+  const own = regions.find(({ gateway }) => gateway === GATEWAY)?.title ?? "";
+  await Promise.all([
+    !here ? draw(own) : readCouncil(GATEWAY, here).then((its) => {
+      if (!its.members.length) show("council", null, NOBODY);
+      else {
+        const [on, need] = [its.members.filter((m) => works(m, here.block)).length, its.threshold - 1];
+        const lost = its.members.find((m) => m.report?.state === "stopped" || m.report?.state === "stuck");
+        show("council", on >= need && !lost, `${on} of ${its.members.length} members at work, ${need} needed${lost ? ". One signs nothing more, see below" : ""}`);
+      }
+      draw(own, here.block, its);
+    }).catch(() => {
+      draw(own);
+      if (status) show("council", false, "It can't be read");
+    }),
+    ...others.map(async ({ title, gateway }) => {
+      const answer = await fetch(`${gateway}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
+      const there: Status = await answer.json();
+      draw(title, there.block, await readCouncil(gateway, there));
+    }).map((asked, i) => asked.catch(() => draw(others[i]!.title))),
+  ]);
+}
+
+/** A table for each session, in the order of the list. Without `its` council it says that the session doesn't answer. */
+function draw(title: string, block = 0, its?: Council) {
+  const id = `council-${title}`;
+  const part = document.getElementById(id) ?? document.createElement("section");
+  part.id = id;
+  const add = <K extends keyof HTMLElementTagNameMap>(to: Element, name: K, text = "") => {
+    const made = document.createElement(name);
+    made.textContent = text;
+    to.append(made);
+    return made;
+  };
+  part.replaceChildren();
+  add(part, "h2", title ? `Council of the session in ${title === "Europe" ? title : `the ${title}`}` : "Council");
+  add(part, "p", its ? trustText(its) : "This session doesn't answer now, so nobody can see who is at work.");
+  const seats = its ? [...its.members, ...its.joining] : [];
+  if (its && seats.length) {
+    const table = add(add(part, "div"), "table");
+    table.parentElement!.className = "wide";
+    const head = add(add(table, "thead"), "tr");
+    for (const name of ["Member", "Run by", "Where", "Now", "Last signed"]) add(head, "th", name);
+    const body = add(table, "tbody");
+    for (const seat of seats) {
+      const row = add(body, "tr");
+      for (const text of seatText(seat, block)) add(row, "td", text);
+      if (its.joining.includes(seat)) row.lastElementChild!.textContent = "Joining, it doesn't sign yet";
+    }
+  }
+  part.dataset.at = String(regions.findIndex((r) => r.title === title));
+  if (!part.isConnected) councils.append(...[...councils.children, part].sort((a, b) => Number((a as HTMLElement).dataset.at) - Number((b as HTMLElement).dataset.at)));
 }
 
 async function app(name: string) {

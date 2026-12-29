@@ -6,11 +6,13 @@
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
+import { friendbot, fund, isAtWork, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
+import { joiningIn } from "./change.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
+import { openLine } from "./line.ts";
 import { startAlarm } from "./alarm.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
@@ -126,8 +128,19 @@ const checkRoom = async () => {
   if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
   if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
 };
+const line = openLine(join(dir, "members.json"));
+/** It only feeds a page, so a full disk must not end the session over it. */
+const keepSaid = () => {
+  try {
+    line.keep();
+  } catch (e) {
+    onError(e);
+  }
+};
+const keeping = setInterval(keepSaid, 60_000);
 const session = await startSession({
   dir,
+  line,
   isFull: () => short.full,
   onEngine: checkRoom,
   stellar,
@@ -150,12 +163,14 @@ const session = await startSession({
     void shutDown(1);
   },
 });
-parts.push(session.stop);
+parts.push(async () => { clearInterval(keeping); keepSaid(); }, session.stop);
 const { council: signers, client } = session;
+let newest = 0;
 const behind = signers && signers.threshold > 1
   ? async () => {
-      const at = await reachedBy(signers);
-      return at === undefined ? undefined : Number((await client.getChainTip()).blockHeight) - at;
+      newest = Number((await client.getChainTip()).blockHeight);
+      const at = await reachedBy(signers, line);
+      return at === undefined ? undefined : newest - at;
     }
   : undefined;
 const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand, () => session.journal.sent, session.owes);
@@ -191,6 +206,22 @@ going(() => {
   return failing >= SLOW ? "No results have reached Stellar for five minutes. If somebody asks for a sign of life, the operator is closed after a day of that" : undefined;
 }, "Results reach Stellar again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
+for (const { key } of signers?.members ?? []) {
+  const name = () => line.last(key)?.name ?? `${key.slice(0, 6)}…`;
+  let heard = performance.now();
+  going(() => {
+    const now = line.report(key);
+    if (now && isAtWork(now, newest)) heard = performance.now();
+    if (now?.state === "stopped" || now?.state === "stuck") return `Council member ${name()} signs nothing new: ${now.why}`;
+    return performance.now() > heard + SLOW * 1000 ? `Council member ${name()} is ${now ? "too far behind to sign" : "away"}, for five minutes now` : undefined;
+  }, `Council member ${key.slice(0, 6)}… is at work again`);
+}
+/** Whoever a change of the council brings in has to catch up first. */
+let joining: string[] = [];
+const lookForJoining = () => joiningIn(dir, signers?.members.map(({ key }) => key) ?? []).then((keys) => void (joining = keys)).catch(onError);
+await lookForJoining();
+const looking = setInterval(lookForJoining, 10_000);
+parts.push(() => clearInterval(looking));
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
@@ -264,6 +295,8 @@ const stopServer = await startServer({
   node: session.url,
   journal: session.journal,
   client: session.client,
+  line,
+  joining: () => joining,
   pace,
   behindProxy: values["behind-proxy"],
   room: () => room,

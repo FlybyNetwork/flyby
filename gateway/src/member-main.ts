@@ -1,12 +1,15 @@
 // Runs a member of a session's council, which signs only what it has checked itself.
-// Usage: npm run member -- --session http://127.0.0.1:8787 [--network local|testnet]
-//   [--rpc https://…] [--dir data/member] [--host 127.0.0.1] [--port 8790]
+// Usage: npm run member -- --session https://session.flyby.network --network testnet --by "Your name"
+//   [--name Attic] [--where "Lyon, France"] [--rpc https://…] [--dir data/member] [--host 127.0.0.1] [--port 8790] [--ours] [--json]
+// To have its key before the session starts: npm run member -- --dir data/member --key
+// To sign for a change of the council that the operator sent you: npm run member -- --dir data/member --approve <line> [--yes]
 
 import { parseArgs } from "node:util";
 import { endAfter } from "../../apps/ending.ts";
 import { importFailed, installUntil } from "./install.ts";
+import { plainly } from "./plainly.ts";
 
-const [{ NETWORKS }, { startMember }] = await Promise.all([import("@flyby/sdk"), import("./member.ts")]).catch((e) => {
+const [{ NETWORKS }, { keyIn, startMember }] = await Promise.all([import("@flyby/sdk"), import("./member.ts")]).catch((e) => {
   const why = importFailed(e);
   if (why === e) throw e;
   console.error((why as Error).message);
@@ -22,28 +25,56 @@ const { values } = parseArgs({
     dir: { type: "string", default: "data/member" },
     host: { type: "string", default: "127.0.0.1" },
     port: { type: "string", default: "8790" },
+    name: { type: "string" },
+    by: { type: "string" },
+    where: { type: "string" },
+    /** The session's operator runs it, and everybody is told so. */
+    ours: { type: "boolean", default: false },
+    json: { type: "boolean", default: false },
+    approve: { type: "string" },
+    yes: { type: "boolean", default: false },
+    key: { type: "boolean", default: false },
   },
 });
-const { network, session, rpc } = values;
+if (values.key) {
+  console.log(keyIn(values.dir));
+  process.exit();
+}
+if (values.approve) {
+  const { approve } = await import("./change.ts");
+  process.exit(await approve(values.dir, values.approve, values.yes, values.rpc));
+}
+const { network, session, rpc, name, by, where, ours } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
 if (!session) throw new Error("Name the session to watch over with --session");
+for (const text of [name, by, where]) if (text && text.length > 60) throw new Error("--name, --by and --where take up to 60 characters each");
 
-const report = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
+const say = plainly((text) => console.log(new Date().toISOString().slice(0, 19).replace("T", " "), text));
+const report = (event: { kind: string }) => (values.json ? console.log(new Date().toISOString(), JSON.stringify(event)) : say(event));
 const member = await startMember({
   session: session.replace(/\/*$/, "/"),
   dir: values.dir,
   host: values.host,
   port: Number(values.port),
   stellar: { ...NETWORKS[network], ...(rpc && { rpcUrl: rpc }) },
-  install: (signal) => installUntil(signal, (what) => report({ kind: "installing", what })),
-  report,
+  who: { name, by, where, ...(ours && { ours }) },
+  install: (signal) => installUntil(signal, (what) => report({ kind: "installing", what } as { kind: string })),
+  report: (event) => report(event as { kind: string }),
   onExit: (why) => {
-    report({ kind: "error", why });
+    report({ kind: "error", why } as { kind: string });
     process.exit(1);
   },
 });
-report({ kind: "ready", url: member.url, key: member.key });
+report({ kind: "ready", url: member.url, key: member.key, signs: member.report().signs } as { kind: string });
+const EVERY_MS = 60_000;
+let was = member.report().block;
+const progress = setInterval(() => {
+  const { state, block, signed, signs, why } = member.report();
+  report({ kind: "progress", state, block, more: block - was, signed, signs, why } as { kind: string });
+  was = block;
+}, EVERY_MS);
 endAfter(async () => {
+  clearInterval(progress);
   await member.stop();
   report({ kind: "stopped" });
 }, "its engine may still be running, and the next start ends that");

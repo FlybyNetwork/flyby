@@ -11,13 +11,18 @@
 <li>In <a data-app="tapline">Tapline</a>'s contracts, the record on Stellar has 152 bytes instead of 136: the lowest and the highest price come after the hash. The contract there also takes the asset and a <code>guard</code>, which may be none. Its <code>Totals</code> have <code>low</code>, <code>high</code> and <code>compared</code>.</li>
 <li>The <a href="/docs/reference/hub/">hub</a>'s <code>cash_out</code> returns what it paid, which <a href="/docs/operator/#owner">a daily limit</a> can make less than what is due. The same signatures bring the rest later. <code>amount</code> in the event <code>CashedOut</code> is what was paid now, and <code>total</code> still what the operator signed.</li>
 <li>On a new hub a deposit costs about 0.03 XLM instead of 0.0011, and locking a record more too: <a href="/docs/project/#costs">the hub keeps a note of each</a>.</li>
+<li>In <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a> a member's <code>url</code> can be missing. Its <code>key</code> is always there. <code>on</code> and <code>refusing</code> are new, and say how many members are there and how many refuse.</li>
 </ul>
 <h3>New</h3>
 <ul>
 <li><code>flyby_stellar::guard_price</code> asks a <a href="/docs/prices/#guard">price guard</a>, and <code>is_near</code> compares a session's price with it. Up or down and Tapline use both on Stellar.</li>
+<li><a href="/docs/council/#run">One command</a> runs a council member in Docker. It needs no address and no open port, as it calls the session itself.</li>
+<li><a href="/docs/reference/http/"><code>GET /council</code></a> and <a href="/status/#councils">the status page</a> show each member: its name, who runs it and where, whether it's on, and what it signed last. The <a href="/explorer/">explorer</a> tells who signed a commit.</li>
 </ul>
 <h3>For operators</h3>
 <ul>
+<li>A gateway from before this day can't start a session again whose members were named by their keys.</li>
+<li>An operator can <a href="/docs/council/#change">add a member or take one off</a> while the session runs, with a day's notice.</li>
 <li>The operator's owner can <a href="/docs/operator/#owner">pause payouts, limit them and hand over to another key</a>, so the key that owns the operator needn't be on the server.</li>
 <li><a href="/docs/operator/#app-limits">Limits</a> on what each app and each player can cost you.</li>
 <li><a href="/docs/operator/#copy">Copies of a session's folder</a> are made and brought back with a command, which refuses one that is too old.</li>
