@@ -1280,16 +1280,15 @@ test("a tab that takes another one's deposit over and then gets no answer never 
 
 test("a tab that fails before its turn says so of the one on its way, if there is one", async () => {
   const it = playing(), [one, other] = [it.open(), it.open()], [, dollar] = one.coins, { seen, fill } = bringing(it);
-  let approve = () => {}, fails = false;
+  let approve = () => {};
   seen.isSilent = true;
   const first = assert.rejects(one.bring(who, dollar!, FIFTY, { prepare: () => new Promise((done) => (approve = done)) }, fill), NoWord);
   await new Promise((done) => setTimeout(done, 20));
   const signs = async () => {
-    if (!fails) return signer(me);
     await first;
     throw new Error("Too many requests");
   };
-  const second = other.bring({ ...who, signer: signs }, dollar!, FIFTY, { waits: () => (fails = true) }, fill);
+  const second = other.bring({ ...who, signer: signs }, dollar!, FIFTY, {}, fill);
   const says = assert.rejects(second, /Your \$50\.00 from before is still on its way/);
   await new Promise((done) => setTimeout(done, 20));
   approve();
@@ -1391,6 +1390,21 @@ test("a deposit that Roulette or Tapline kept before they had this is seen throu
     const said: string[] = [];
     await new Purse(it.flyby, name, it.account).resume(who, (text) => said.push(text));
     assert.deepEqual([said, seen.sent.length, Object.keys(localStorage).filter((key) => /-(back|in)-/.test(key))], [["$50.00 from Stellar is here."], 1, []], name);
+  }
+});
+
+test("one that is kept is seen through without the account, which may take long to open or not open at all", async () => {
+  for (const how of ["wallet", "passkey"] as const) {
+    const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it);
+    seen.isSilent = true;
+    await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoWord);
+    seen.isSilent = false;
+    const { deposit } = it.flyby, from: object[] = [];
+    it.flyby.deposit = (...args) => (from.push(args[0]), deposit(...args));
+    const said: string[] = [];
+    await purse.resume({ address: me, how, signer: async () => { throw new Error("Stellar didn't answer"); } }, (text) => said.push(text));
+    assert.deepEqual([said, purse.coming(dollar!), seen.sent.length], [["$50.00 from Stellar is here."], 0n, 1]);
+    assert.deepEqual([sdk.addressOf(from[0] as never), "payer" in from[0]!], [me, how === "passkey"]);
   }
 });
 
