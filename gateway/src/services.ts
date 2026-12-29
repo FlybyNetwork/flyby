@@ -197,7 +197,7 @@ class Waiting {
       if (!yields) return this.#dropped(key, crowded, to);
       const newest = [...this.#apps.get(from)!].at(-1)!;
       const job = newest.from.get(newest.key)!;
-      // Nobody heard what came of a call that failed without a refusal, so it may still land.
+      // Nobody heard what came of a call that failed without a refusal, so it may still land. A gateway that starts again doesn't know.
       const isOut = job.sending || job.failures > job.refusals;
       this.delete(newest.from, newest.key);
       this.#dropped(newest.key, crowded, newest.from, isOut);

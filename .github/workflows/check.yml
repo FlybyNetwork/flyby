@@ -35,6 +35,8 @@ jobs:
           BUILT=1 cargo test --locked -p outgrow -- full_arena largest_way_home
           BUILT=1 cargo test --locked -p auction full_of_bids
           BUILT=1 cargo test --locked -p roulette gas_to_spare
+          BUILT=1 cargo test --locked -p predict far_from_the_gas
+          BUILT=1 cargo test --locked -p stream gas_that_it_gets
         working-directory: engine
   # The rules that Holdfast's page and its computer players run.
   rules:
