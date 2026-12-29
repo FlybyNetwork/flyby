@@ -97,9 +97,10 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
   localStorage.removeItem(place);
 }
 
-/** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. Their own money can always
- * leave the session, so a withdrawal goes on where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account
- * can't take yet waits at the hub. */
+/** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
+ * where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account can't take yet waits at the hub. It stops if
+ * an account that is known to be missing can't be made. A passkey's account has to be made ready first, which takes Stellar's answer, and
+ * Friendbot's if it is low on XLM. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false) {
   if (who.how === "passkey") {
     step("Getting your account on Stellar ready. The first time takes a few seconds");
