@@ -10,7 +10,10 @@ import { Told } from "./money.ts";
 export function keysFor(home: string) {
   const at = `test-keys ${home}`;
   try {
+    // As the offer's page kept them first.
+    const earlier: { seller: string; player: number[] } | null = JSON.parse(localStorage.getItem(`offer-${at}`) ?? "null");
     const kept: { owner: string; player: number[] } = JSON.parse(localStorage.getItem(at) ?? "null")
+      ?? (earlier && { owner: earlier.seller, player: earlier.player })
       ?? { owner: Keypair.random().secret(), player: [...crypto.getRandomValues(new Uint8Array(32))] };
     localStorage.setItem(at, JSON.stringify(kept));
     // Or a browser that runs out of room may drop the only ones.
@@ -21,7 +24,8 @@ export function keysFor(home: string) {
   }
 }
 
-/** What Stellar has of a contract itself: its code, and what it keeps for all of its records. Nothing if it isn't there any more. */
+/** What Stellar has of a contract itself: its code, and what it keeps for all of its records. Nothing if it isn't there any more.
+ * One that is archived still is: Stellar's servers send it all the same. */
 export async function instanceOf(network: StellarNetwork, home: string) {
   const found = await openRpc(network).getContractData(home, xdr.ScVal.scvLedgerKeyContractInstance()).catch((e) => {
     if ((e as { code?: number }).code !== 404) throw e;

@@ -34,7 +34,7 @@ let ahead = 0;
 const real = Date.now;
 Date.now = () => real() + ahead;
 mock.module("node:timers/promises", { namedExports: { setTimeout: async (ms: number) => void (ahead += ms) } });
-mock.module("@flyby/sdk", { namedExports: { ...sdk, uploadCode: async () => "hash", openRpc: () => ({ getLatestLedger: async () => ({ sequence: 0 }), getContractData: async () => toldOf(createHash("sha256").update(code("stellar/flyby_dice.wasm")).digest("hex")) }), openHub: () => ({ url: async () => ({ result: undefined }), record: async () => (looked(), { result: record }) }), openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, uploadCode: async () => "hash", openRpc: () => ({ getLatestLedger: async () => ({ sequence: 0 }), getContractData: async () => toldOf(createHash("sha256").update(code("stellar/flyby_dice.wasm")).digest("hex")) }), openHub: () => ({ held: async () => ({ result: { records: 0 } }), url: async () => ({ result: undefined }), record: async () => (looked(), { result: record }) }), openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
 /** What players still have in the old contract. */
 let left: string | undefined;
 let hasBets = false, holdsMoney = true;

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { beforeEach, mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
@@ -38,9 +38,12 @@ const lentTo = new Map<string, object | Error>();
 /** The hub that the contract on Stellar says its record is lent through. */
 let lentThrough: string | undefined;
 let stale = false;
+/** How many records of the contract the hub has for the session. */
+let areLent = 0;
 let canDeploy = false;
 mock.module("./stale.ts", { namedExports: { isStale: () => stale } });
-mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {}, uploadCode: async () => new Uint8Array(32), openHub: (_: unknown, hub: string) => ({ record: async () => { const held = lentTo.get(hub); if (held instanceof Error) throw held; return { result: held }; } }), openRpc: () => ({ getContractData: async () => there ? toldOf(there.wasm, there.app === undefined ? undefined : { operator: 1, engine_app: address(there.app) }) : Promise.reject(isDown ? new Error("fetch failed") : { code: 404 }) }) } });
+mock.module("./owed.ts", { namedExports: { leftIn: async () => undefined } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {}, uploadCode: async () => new Uint8Array(32), openHub: (_: unknown, hub: string) => ({ held: async () => ({ result: { records: areLent } }), record: async () => { const held = lentTo.get(hub); if (held instanceof Error) throw held; return { result: held }; } }), openRpc: () => ({ getContractData: async () => there ? toldOf(there.wasm, there.app === undefined ? undefined : { operator: 1, engine_app: address(there.app) }) : Promise.reject(isDown ? new Error("fetch failed") : { code: 404 }) }) } });
 const { launch } = await import("./launch.ts");
 
 /** Runs the setup of an app whose contracts are on Stellar and on the session already. */
@@ -211,7 +214,7 @@ test("npm run dev leaves a contract whose record is lent, through whatever hub, 
       // There is no file of the session before to keep it with.
       if (isNewSession) continue;
       await assert.rejects(set(saved, { deploy, lends, page: PAGE }, "--keep-stellar"), /^Error: exit$/);
-      assert.match(said.at(-1)!, /Bring the record home first, .* The page: npm run dev -w @flyby\/dice$/);
+      assert.match(said.at(-1)!, new RegExp(`Bring the record home first, .* The page: npm run dev -w @flyby/${basename(process.cwd())}$`));
       assert.deepEqual([saved.app, saved.kept], [had, true]);
     }
   }
@@ -303,4 +306,69 @@ test("a session without one of the app's tokens is told before anything is kept 
     assert.equal((saved as { hash?: string }).hash, hash);
   }
   assert.deepEqual(said, Array(3).fill("This session has no TESTUSD"));
+});
+
+test("npm run dev leaves a contract whose users lent something, and says how to go on", async (t) => {
+  canDeploy = true;
+  t.after(() => { areLent = 0; });
+  const said: string[] = [];
+  t.mock.method(console, "log", (text: string) => void said.push(text));
+  t.mock.method(console, "error", (text: string) => void said.push(text));
+  t.mock.method(process, "exit", () => { throw new Error("exit"); });
+  const join = async () => ({ signAndSend: async () => ({ result: null }) });
+  for (const [count, says] of [[1, "A record of"], [3, "3 records of"]] as const) {
+    areLent = count;
+    said.length = 0;
+    const saved = { hash: "before" };
+    // Its page stays as it is, and opens.
+    assert.deepEqual(await set(saved, { deploy, join, page: PAGE }, "--replace"), PAGE);
+    assert.equal(saved.hash, "before");
+    assert.match(said.join(), new RegExp(`^${says} ${HOME} .* still on a session, so that contract stays\\. Bring what you lent home first, .*: node deploy\\.ts --dir \\S+ --out \\S+ --replace --leave-open\\. This is its page\\.$`));
+  }
+  // Also if the file was another contract's.
+  assert.equal((await set({ hash: "before" }, { deploy, join, page: { ...PAGE, app: toBase58(address(9)) } }, "--replace")).app, toBase58(address(1)));
+  // One that holds money too, such as an auction whose lot has no bid yet.
+  await assert.rejects(set({ hash: "before" }, { deploy, join, owes: async () => ({ parts: [] }) }, "--replace"), /exit/);
+  assert.match(said.at(-1)!, /3 records of .* are still on a session\. Wait until nothing is left\. To leave it to them there, /);
+  assert.equal((await set({ hash: "before" }, { deploy, join }, "--replace", "--leave-open")).home, other);
+  assert.equal((await set({ hash: built }, { deploy, join }, "--replace")).home, HOME);
+  areLent = 0;
+  assert.equal((await set({ hash: "before" }, { deploy, join }, "--replace")).home, other);
+});
+
+test("a first setup that ended between its two contracts leaves none of the code before for the next one", async () => {
+  const join = async () => ({ signAndSend: async () => ({ result: null }) });
+  there = { wasm: "00".repeat(32) };
+  for (const isPair of [true, false]) {
+    canDeploy = false;
+    const saved: { home?: string; app?: string; hash?: string; code?: string } = { app: undefined, home: undefined };
+    await assert.rejects(set(saved, { deploy, join, isPair }), /no session/);
+    assert.equal(saved.home, other);
+    canDeploy = true;
+    const next = { ...saved, app: undefined, home: HOME, hash: "before", code: "before" };
+    assert.equal((await set(next, { deploy, join, isPair })).home, other);
+    assert.equal(next.hash, built);
+  }
+});
+
+test("a page hears that its contracts are old also if only the one on Stellar has changed, unless that one was kept", async () => {
+  canDeploy = true;
+  there = { wasm: "00".repeat(32), app: 1 };
+  const code = hashOf(session);
+  assert.equal((await again({ hash: "before", code })).old, true);
+  assert.equal((await again({ hash: code, code, kept: true })).old, undefined);
+});
+
+test("after a --keep-stellar that ended early, the next setup leaves an app that another session has by now", async (t) => {
+  canDeploy = true;
+  const said: string[] = [];
+  t.mock.method(console, "log", (text: string) => void said.push(text));
+  t.after(() => lentTo.clear());
+  lentTo.set(HOME, { operator: 2, engine_app: address(9) });
+  const lends = { key: "table", close: () => { throw new Error("closed"); }, rollback: () => { throw new Error("taken back"); } };
+  const deploy = () => { throw new Error("deployed"); }, join = () => { throw new Error("joined"); };
+  const saved: { app?: string } = Object.assign({ app: undefined }, { kept: true, hash: "before", code: "before" });
+  assert.deepEqual(await set(saved, { deploy, join, lends, page: PAGE }), PAGE);
+  assert.match(said.join(), /^Another session has dice now, and this one leaves it there\. .* --keep-stellar$/);
+  assert.equal(saved.app, undefined);
 });

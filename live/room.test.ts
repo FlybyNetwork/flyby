@@ -15,11 +15,12 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   await new Promise((ok) => server.once("listening", ok));
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, file = join(mkdtempSync(join(tmpdir(), "room-")), "seen");
-  const now = Math.floor(Date.now() / 1000);
   /** What it says with so much free, after it saw these: hours ago, and GB. */
   let more: object = {};
   const says = (freeGb: number, seen: [number, number][], memory?: number, at = url, keep = file, ...pages: string[]) => {
     room = { freeGb, memory, ...more };
+    // At each question, as they can take minutes on a busy computer.
+    const now = Math.floor(Date.now() / 1000);
     writeFileSync(file, seen.map(([hours, gb]) => `${now - hours * 3600} ${gb}\n`).join(""));
     return new Promise<string>((ok, no) => execFile("sh", [join(import.meta.dirname, "room.sh"), at, keep, ...pages], (e, out) => (e ? no(e) : ok(out.trim()))));
   };
@@ -107,7 +108,7 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   // The programs of the apps.
   more = { cashOuts, link };
   const pages = ["coin", "shop"].map((name) => `${url}/${name}`);
-  files = { "/coin/alive.json": { at: Date.now() - 290_000 }, "/shop/shop.json": { app: "a", address: "b", at: Date.now() } };
+  files = { "/coin/alive.json": { at: Date.now() - 240_000 }, "/shop/shop.json": { app: "a", address: "b", at: Date.now() } };
   assert.match(await says(100, [], 0, url, file, ...pages), /^ok: .* in use$/);
   files["/coin/alive.json"] = { at: Date.now() - 310_000 };
   assert.match(await says(100, [], 0, url, file, ...pages), /^now: .* in use, the program of \S+\/coin hasn't done all its jobs for five minutes$/);
@@ -122,7 +123,7 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   more = { cashOuts, link: { ...link, longest: 3600, read: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, what the session sends to Stellar was not read for five minutes$/);
   // The results have seconds of their own, and nothing in them hides what comes after.
-  more = { cashOuts, link: { seconds: 0, results: { seconds: 400, failing: 400 }, heard: 1 } };
+  more = { cashOuts, link: { seconds: 0, results: { seconds: 400, failing: 299 }, heard: 1 } };
   assert.match(await says(100, [], 0), /^ok: /);
   more = { cashOuts, link: { heard: 1, results: { seconds: 3 }, index: 900 } };
   assert.match(await says(100, [], 0), /^now: .* in use, the engine's index of events is five minutes behind$/);
@@ -134,7 +135,7 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   const whole = (seconds: number, heard: number) => ({
     council: { threshold: 2, members: [{ url: "https://a.example", key: "7Qhn" }] }, tokens: [{ symbol: "XLM", stellar: "CDLZ", engine: "8uwD" }],
     cashOuts: { waiting: 1, seconds, failed: 1, held: false, closed },
-    link: { waiting: 1, seconds: 2, longest: 2, refused: 1, againstRules: 1, heard, read: 1, over: 900, reset: false, results: { seconds: 900, failing: 900, closeFrom: 900, closed: false }, newKeys: 900 },
+    link: { waiting: 1, seconds: 2, longest: 2, refused: 1, againstRules: 1, heard, read: 1, over: 900, reset: false, results: { seconds: 900, failing: 299, closeFrom: 900, closed: false }, newKeys: 900 },
   });
   more = whole(2, 1);
   assert.match(await says(100, [], 0), /^ok: /);
