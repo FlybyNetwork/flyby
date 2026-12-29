@@ -8,7 +8,7 @@ import * as sdk from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, nativeToScVal, rpc, StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { address, type Exits, exiting, localStorage, replaced, session, signer, Store } from "./pretend.ts";
 import type { Call } from "./account.ts";
 import type { Out } from "./purse.ts";
@@ -374,6 +374,29 @@ test("nothing that fails ever ends one that may have gone out, however old it is
   flyby.client.getEvents = getEvents;
   await purse.withdraw(xlm!, friend, FIFTY);
   assert.equal(exits.length, 2);
+});
+
+test("one that is older than the session keeps is said to be, and never taken for one that never ran", async () => {
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 5000n } } } as never);
+  // The blocks can also go between the two questions.
+  for (const answers of [0, 1, 2, 3]) {
+    const { open, exits, flyby } = playing(), purse = open(), [xlm] = purse.coins;
+    const out: Out = { id: "a", symbol: "XLM", to: friend, amount: String(FIFTY), calls: called(), at: Date.now() };
+    keep(purse, out);
+    let asked = 0;
+    Object.assign(flyby.client, {
+      getEvents: async () => {
+        if (asked++ >= answers) throw gone;
+        return { events: [], latestIndexedBlockHeight: 6000n };
+      },
+      getTransactionReceipt: async () => null,
+    });
+    assert.equal(await purse["settle"](out, 0), undefined, String(answers));
+    assert.deepEqual([purse.outs[0]!.isGone, purse.outs[0]!.isBack, isOld(purse.outs[0]!)], [true, undefined, true]);
+    await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /older than this session keeps\. Look at the account it was for, and remove it/);
+    assert.equal(exits.length, 0);
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  }
 });
 
 test("with blocks so slow that no press lives to see the last one, it is settled all the same", async (t) => {

@@ -1,6 +1,6 @@
 // One player's game: their score lives on Stellar, and is lent to the session while they play.
 
-import { clientOptions, engineAddress, type Flyby, friendbot, gas, lateBy, openHub, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
+import { clientOptions, engineAddress, type Flyby, friendbot, gas, lateBy, oldestKept, openHub, openRpc, randomSeed, readOptions, run, TOKEN, until } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair, scValToNative } from "@stellar/stellar-sdk";
@@ -214,7 +214,10 @@ export class Game {
       return { ask, answer, landing: answer && seen.find(({ block, landed }) => landed && block === answer.block) };
     };
     let isCut = false;
-    const seen = await past(client, [RandomRequestEvent.filter(about), RandomEvent.filter(about), landings], tell, (seen) => !!find(seen).landing, undefined, () => { isCut = true; }, since + 1n);
+    const seen = await past(client, [RandomRequestEvent.filter(about), RandomEvent.filter(about), landings], tell, (seen) => !!find(seen).landing, undefined, () => { isCut = true; }, since + 1n).catch((e) => {
+      if (oldestKept(e) === undefined) throw e;
+      throw new Told("This roll is older than this session keeps, so it can't be checked any more.");
+    });
     const { ask, answer, landing } = find(seen);
     if (!landing) {
       if (isCut) throw new Told("The page couldn't find this roll among so many others, so it can't check it.");

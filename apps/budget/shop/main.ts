@@ -46,7 +46,9 @@ const shop = new Shop({
 }, files);
 // Without a note it is new, or lost it.
 const after = files.answered < 0n ? undefined : files.answered;
-const stop = open(flyby, app, shop, files, payments(flyby.client, engineAddress(app), address, 1000, { after, blocks: lifeOf(flyby.status) }), standing(flyby, engineAddress(app), address), {
+const stop = open(flyby, app, shop, files, payments(flyby.client, engineAddress(app), address, 1000, {
+  after, blocks: lifeOf(flyby.status), gone: (from, until) => log({ kind: "unseen", from: Number(from), until: Number(until) }),
+}), standing(flyby, engineAddress(app), address), {
   report: log,
   alive: (at) => tell(files.served, files.sign({ app, address: toBase58(address), at })),
 });

@@ -8,7 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { deploy, engineAddress, type Flyby, gas, lasting, run, toEngine, TOKEN } from "@flyby/sdk";
+import { deploy, engineAddress, type Flyby, gas, lasting, oldestKept, run, toEngine, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
@@ -177,7 +177,14 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
                 anchor: { kind: "atHeight", blockHeight: BigInt(saved.block ?? 0) },
               },
             },
-      );
+      ).catch((e) => {
+        const oldest = Number(oldestKept(e) ?? 0);
+        if (oldest > (saved.block ?? 0)) {
+          if (saved.block) report({ kind: "unseen", from: saved.block, until: oldest });
+          saved.block = oldest;
+        }
+        throw e;
+      });
       for (const { event, blockHeight } of page.events) {
         heard = Math.max(heard, Number(blockHeight));
         reached(blockHeight);

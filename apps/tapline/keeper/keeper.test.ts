@@ -6,7 +6,7 @@ import { test, type TestContext } from "node:test";
 import { type Flyby, gas, NETWORKS, NoAnswer } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { nativeToScVal, StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { sameCode } from "../../saved.ts";
 import { LEAD, PAIRS } from "../src/market.ts";
@@ -304,6 +304,39 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   await keeper.stop();
   assert(keeper.isDone());
   assert.equal(calls.length, 1, "the settlement alone");
+});
+
+test("a keeper that was away longer than the session keeps its events says so, and settles what it can still see", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app: toBase58(address(1)), funded: true, block: 3 }));
+  const ended = BigInt(Math.floor(Date.now() / 5000) - 100);
+  const [asked, calls, said]: [bigint[], number[], object[]] = [[], [], []];
+  let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected">;
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 6n } } } as never);
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async () => (calls.push(1), { receipt: { blockHeight: 9n } }),
+    }),
+    client: {
+      getEvents: async ({ start }: { start: { anchor: { blockHeight: bigint } } }) => {
+        asked.push(start.anchor.blockHeight);
+        if (start.anchor.blockHeight < 6n) throw gone;
+        return { events: [event("TapEvent", 1, ended)], nextCursor: null };
+      },
+    },
+    follow: (options: typeof stream) => ((stream = options), () => {}),
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: (e) => void said.push(e) });
+  stream.connected!();
+  for (let i = 0; !calls.length && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
+  await keeper.stop();
+  assert.deepEqual(asked, [3n, 6n]);
+  assert.deepEqual(said.filter((e) => (e as { kind: string }).kind === "unseen"), [{ kind: "unseen", from: 3, until: 6 }]);
+  assert.equal(calls.length, 1);
 });
 
 /** The hub's log on Stellar, with its answers to the reports of any market. It gives two events a page. */

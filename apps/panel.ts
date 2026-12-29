@@ -209,7 +209,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...purse.outs.map((out) => {
       const to = toOf(out);
       const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? `${sumOf(out)} is on its way to ${to}. `
-        : isOld(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
+        : isOld(out) ? `${sumOf(out)} to ${to}: ${out.isGone ? "it is older than this session keeps, so " : ""}we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
       const look: Node[] = !isTestnet || !(out.isPaid || isOld(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
       if (isOld(out)) look.push(el("button", { type: "button", className: "money-link", ariaLabel: `Remove ${sumOf(out)} to ${to} from this list`, onclick: () => { purse.dismiss(out.id); title.focus(); } }, "Remove"));
       const when = new Date(out.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });

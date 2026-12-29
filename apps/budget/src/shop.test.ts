@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import type { Flyby } from "@flyby/sdk";
+import { type Flyby, oldestKept } from "@flyby/sdk";
+import { ThruputError } from "@thruputchain/client";
 import { address } from "../../pretend.ts";
 import { budget } from "./budget.ts";
 import { payments, PRICE } from "./shop.ts";
@@ -108,4 +109,20 @@ test("if the session no longer knows the place in its history, the look starts o
   isDead = true;
   await assert.rejects(look(), /Invalid cursor/);
   assert.deepEqual(await look(), [1]);
+});
+
+test("a place in the history that the session let go is named, and the look goes on from the oldest there is", async () => {
+  let oldest = 0n;
+  const getEvents = async ({ limit, start }: { limit: number; start?: { anchor: { blockHeight?: bigint } } }) => {
+    if (limit === 1) return { events: [], nextCursor: null, latestIndexedBlockHeight: 900n };
+    const from = start?.anchor.blockHeight ?? 0n;
+    if (from < oldest) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: oldest } } } as never);
+    return { events: [{ event: Number(from) }], nextCursor: null, latestIndexedBlockHeight: 900n };
+  };
+  const missed: bigint[][] = [];
+  const look = since({ getEvents } as never, [], (event) => event as unknown as number, { after: 100n, gone: (...range) => void missed.push(range) });
+  oldest = 500n;
+  await assert.rejects(look(), (e) => oldestKept(e) === 500n);
+  assert.deepEqual(missed, [[100n, 500n]]);
+  assert.deepEqual(await look(), [500]);
 });
