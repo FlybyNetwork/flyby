@@ -73,7 +73,8 @@ export function startNames(file: string, onError: (error: unknown) => void) {
       if (!(await isSigned(nameMessage(given, time), signed, signer))) throw new NotNamed(403, "That name is not signed by its player.");
       const account = playerOf(signer);
       const before = names.get(account);
-      if (Math.abs(Date.now() - time) > OFF_MS || (before && time <= before.at)) throw new NotNamed(409, "That name is out of date. Try again.");
+      // One kept from the future was signed while the clock was wrong, and would hold for as long as that was off.
+      if (Math.abs(Date.now() - time) > OFF_MS || (before && time <= before.at && before.at <= Date.now() + OFF_MS)) throw new NotNamed(409, "That name is out of date. Try again.");
       const name = tidy(given);
       const why = name && whyNotName(name);
       if (why) throw new NotNamed(422, why);

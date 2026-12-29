@@ -132,6 +132,16 @@ test("whoever changes theirs too often waits, and the same name again costs noth
   assert.equal(names.of([ash.account])[ash.account], "Ash");
 });
 
+test("a name signed while the clock ran ahead can be changed once that is set right", async (t) => {
+  const names = startNames(join(dir, "ahead.json"), (e) => errors.push(e));
+  const ash = player(), now = Date.now.bind(Date), hour = 3_600_000;
+  const clock = t.mock.method(Date, "now", () => now() + hour);
+  await names.set(await ash.sign("Ash", now() + hour), fine);
+  clock.mock.restore();
+  assert.equal(await names.set(await ash.sign("Bo", now()), fine), "Bo");
+  await names.stop();
+});
+
 test("names are there after a restart, and a taken one stays away", async () => {
   const file = join(dir, "kept.json");
   const names = startNames(file, (e) => errors.push(e));
