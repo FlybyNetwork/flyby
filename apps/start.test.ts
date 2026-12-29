@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { ended } from "./bring.ts";
 import { THRUPUT } from "../gateway/src/version.ts";
 
 const undo: (() => void)[] = [];
@@ -22,6 +23,9 @@ const isThere = (pid: number) => {
     return false;
   }
 };
+const noPs = spawnSync("ps", ["-Awwo", "pid=,ppid=,pgid=,args="], { stdio: "ignore" }).status !== 0 && "ps does not work here";
+/** A stop has waited for the engine. Without `ps` it can't, and the engine ends soon after. */
+const isOver = async (engine: number) => !(await ended([engine], noPs ? 10_000 : 0)).length;
 const FAILS = 'throw new Error("no friendbot");';
 const READY = 'console.log(\'{"kind":"ready"}\'); setTimeout(() => {}, 60_000);';
 const ENGINE = `process.on("SIGINT", () => setTimeout(() => process.exit(), 300)); setTimeout(() => {}, 60_000);`;
@@ -132,7 +136,7 @@ test("an oracle and an app that cannot be set up are left out in one line each, 
   child.kill("SIGTERM");
   assert.equal(await over, 0);
   assert.match(said(), /Stopped/);
-  assert.ok(!isThere(engine));
+  assert.ok(await isOver(engine));
 });
 
 test("without the site's own setup everything stops", { timeout: 60_000 }, async () => {
@@ -140,7 +144,7 @@ test("without the site's own setup everything stops", { timeout: 60_000 }, async
   const { over, said } = run(dir, "--apps", "site,budget");
   assert.equal(await over, 1);
   assert.match(said(), /site setup failed \(1\)\n/);
-  assert.ok(!isThere(pidIn(dir, "engine.pid")));
+  assert.ok(await isOver(pidIn(dir, "engine.pid")));
 });
 
 test("a port is taken whichever address another project holds it at", { timeout: 60_000 }, async () => {
@@ -322,7 +326,7 @@ test("an app whose port is taken, one that never gets ready and one without a pa
   assert.equal(await over, 0);
 });
 
-test("a gateway that was killed has its engine ended by the stop", { timeout: 60_000 }, async () => {
+test("a gateway that was killed has its engine ended by the stop", { timeout: 60_000, skip: noPs }, async () => {
   const dir = await folder();
   const { over, until, said } = run(dir, "--apps", "budget");
   await until("Ctrl-C stops everything");
@@ -332,7 +336,7 @@ test("a gateway that was killed has its engine ended by the stop", { timeout: 60
   assert.ok(!isThere(pidIn(dir, "engine.pid")));
 });
 
-test("an engine whose runner was killed is ended by the stop too", { timeout: 60_000 }, async () => {
+test("an engine whose runner was killed is ended by the stop too", { timeout: 60_000, skip: noPs }, async () => {
   const dir = await folder({ "gateway/src/main.ts": GATEWAY.replace("process.on(", 'runner.on("exit", () => process.exit(1));\nprocess.on(') });
   const { over, until, said } = run(dir, "--apps", "budget");
   await until("Ctrl-C stops everything");

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,8 @@ import { test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { isStale } from "./stale.ts";
 
-test("a contract is stale once its source is another than the one that was built", (t) => {
+const noGit = spawnSync("git", ["--version"], { stdio: "ignore" }).status !== 0 && "git is not here";
+test("a contract is stale once its source is another than the one that was built", { skip: noGit }, (t) => {
   const dir = mkdtempSync(join(tmpdir(), "stale-"));
   t.after(() => rmSync(dir, { recursive: true }));
   const root = pathToFileURL(`${dir}/`);

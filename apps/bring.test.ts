@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -208,14 +208,16 @@ test("one that takes too long is ended and left out, with what it said last", { 
   assert.equal(children.at(-1)!.signalCode, null);
 });
 
-test("a stop knows the engines that it ran, waits for them, and names one that does not end", { timeout: 20_000 }, async () => {
+const noPs = spawnSync("ps", ["-Awwo", "pid=,ppid=,pgid=,args="], { stdio: "ignore" }).status !== 0 && "ps does not work here";
+test("a stop knows the engines that it ran, waits for them, and names one that does not end", { timeout: 20_000, skip: noPs }, async () => {
   // As the engine has it: a program in the group of its gateway runs it in a group of its own.
   const run = (code: string, detached: boolean) => `require("child_process").spawn(process.execPath, ["-e", ${JSON.stringify(code)}], { detached: ${detached}, stdio: "ignore" }); setTimeout(() => {}, 60_000);`;
   const gateway = spawn(process.execPath, ["-e", run(run("setTimeout(() => {}, 60_000)", true), false)], { detached: true, stdio: "ignore" });
   children.push(gateway);
   let its: number[] = [];
-  while (its.length < 2) its = ranBy(gateway.pid!);
+  for (const end = Date.now() + 15_000; its.length < 2 && Date.now() < end; await new Promise((next) => setTimeout(next, 20))) its = ranBy(gateway.pid!);
   try {
+    assert.ok(its.length >= 2, `only ${its.length} of the two were found`);
     assert.ok(!its.includes(gateway.pid!) && !its.includes(process.pid));
     const gone = new Promise((done) => gateway.once("exit", done));
     gateway.kill("SIGKILL");

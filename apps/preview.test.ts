@@ -28,7 +28,8 @@ test("no page's server hands out keys, and each is built with the licences of wh
 const OPEN = `package tsconfig .package-lock package-lock index schema release match settings session accounts numbers names banned-names ways-out
   app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
 
-test("a file with keys stays out of git, the image and the dev server, wherever its folder is moved outside public/", async (t) => {
+const noGit = spawnSync("git", ["--version"], { stdio: "ignore" }).status !== 0 && "git is not here";
+test("a file with keys stays out of git, the image and the dev server, wherever its folder is moved outside public/", { skip: noGit }, async (t) => {
   const names = new Set<string>();
   for (const file of globSync(["*.ts", "{apps,evidence,gateway,sdk,site}/**/*.ts"], { cwd: root, exclude: (path) => ["node_modules", "dist", "page", "public", "test"].includes(basename(path)) })) {
     let text = readFileSync(join(root, file), "utf8");
