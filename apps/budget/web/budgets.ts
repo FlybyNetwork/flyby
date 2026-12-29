@@ -5,7 +5,7 @@ import { sendAs } from "../../agree.ts";
 import { heldThere } from "../../trust.ts";
 
 /** What contracts/stellar/flyby_allowance.wasm is called on Stellar. */
-export const CODE = "12d0260293b73b861bc2550480ff051e1ad13bcaa3c6f12dcf2a40f474d12127";
+export const CODE = "d875187a158d7b8a4f32792f67087d13bd28d2273aa804b15896e319c47c5e19";
 const DAY_LEDGERS = 17_280;
 /** So many of an owner's budgets are asked for at once. */
 const PAGE = 50;
