@@ -7,7 +7,7 @@ import * as sdk from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Asset, Keypair, rpc } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { address, localStorage, session } from "./pretend.ts";
+import { address, localStorage, replaced, session } from "./pretend.ts";
 import { body, dialog, document, type Element, leave, press, says, tell, turns } from "./pretend.page.ts";
 import { Told } from "./money.ts";
 import { WalletError } from "./wallet.ts";
@@ -1399,16 +1399,16 @@ test("the list has what an earlier session left, to be removed by hand, and an a
   const rows = () => panel.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent), to = `${friend.slice(0, 4)}…${friend.slice(-4)}`;
   assert.equal(rows().length, 3);
   assert.match(rows()[0]!, new RegExp(`5 XLM to ${to}: we can't tell whether it went out\\. Look at the account, and remove this once you know\\.`));
-  assert.match(rows()[1]!, /7 XLM is on its way to your account\./);
+  assert.match(rows()[1]!, /7 XLM left for your account\. We haven't seen it arrive yet\./);
   assert.match(rows()[2]!, /^You approved 20 XLM from Stellar in an earlier session, and we can't tell whether it was taken\. Look at your account, and remove this once you know\./);
   const amount = panel.all.find(({ id }) => id === "money-amount")!;
   amount.value = "5";
   // A page of that session is still open, and finds it.
   const [old] = purse.before, noted = (id: string, more: Partial<Out>) => old!["note"](purse.all.find((out) => out.id === id)!, more);
   noted("a", { total: "1" });
-  assert.deepEqual([all().includes(`The 5 XLM from before is on its way to ${to}.`), amount.value], [true, ""]);
+  assert.deepEqual([all().includes(`The 5 XLM from before left for ${to}. We haven't seen it arrive yet.`), amount.value], [true, ""]);
   noted("b", { isPaid: true });
-  assert.ok(all().includes(`The 7 XLM from before has arrived at your account. The 5 XLM from before is on its way to ${to}.`));
+  assert.ok(all().includes(`The 7 XLM from before has arrived at your account. The 5 XLM from before left for ${to}. We haven't seen it arrive yet.`));
   assert.equal(rows().length, 2);
   for (let left = 2; left--; ) {
     panel.all.find(({ textContent }) => textContent === "Remove")!.press();
@@ -1515,4 +1515,24 @@ test("the look at their own address says nothing of one looked at before, and no
   assert.match(page.said.at(-1)!, /as you closed this before it was ready/);
   await page.money.open();
   assert.notEqual(page.go().textContent, "Send 5 XLM to my account");
+});
+
+test("while the hub pays nobody of a coin, the panel says why, until when, and how much has arrived, and the way out stays open", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open(), { purse } = page.money, { flyby } = purse as unknown as { flyby: sdk.Flyby };
+  const now = async (closed?: object) => { replaced(flyby, { operator: flyby.status.operator, cashOuts: { waiting: 1, seconds: 1, failed: 0, closed } as never }); dialog()!.close(); await page.money.open(); for (let i = 3; i--; ) await new Promise((done) => setTimeout(done, 5)); };
+  const terms = () => shown().find(({ textContent }) => textContent.startsWith("No fee."))?.textContent, row = () => shown().find(({ tag }) => tag === "li")?.textContent;
+  await now({ TESTUSD: { why: "paused", seconds: 60 } });
+  assert.match(terms()!, /about 5 seconds/, "another coin's");
+  await now({ [XLM]: { why: "paused", seconds: 5 * 3600 } });
+  assert.equal(terms(), "No fee. Payouts are paused right now. They go on by themselves in about 5 hours.");
+  page.type("money-amount", "20");
+  await go(page);
+  assert.deepEqual([page.went.length, page.status()], [1, "20 XLM is on its way to your account. Payouts are paused right now. They go on by themselves in about 5 hours."]);
+  purse.arrived.set(purse.outs[0]!.id, 8n * TOKEN);
+  await now({ [XLM]: { why: "limit", seconds: 600 } });
+  assert.match(row()!, /20 XLM is on its way to your account\. 8 XLM of it has arrived\. Today's limit for payouts is reached\. They go on by themselves within the hour, and yours may come in parts\./);
+  await now();
+  assert.match(terms()!, /about 5 seconds/);
+  assert.match(row()!, /8 XLM of it has arrived\. *$/);
 });

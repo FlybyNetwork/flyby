@@ -1526,3 +1526,23 @@ test("what an earlier session left open is shown and followed, stops nothing new
   localStorage.setItem(`app-outs-${status.hub}-7-${toBase58(address(3))}-x`, JSON.stringify({ ...one, id: "x", at: 1 }));
   assert.ok(!ids(it.open()).includes("x"));
 });
+
+test("of one that is paid in parts it is known how much of it has arrived, and it has arrived only once all has", async () => {
+  const { open } = playing(), purse = open(), one = { symbol: "XLM", to: me, calls: called(), at: Date.now() };
+  // All that ever went there: 50, then 20 and 30.
+  keep(purse, { ...one, id: "first", at: one.at - 1, amount: String(20n * TOKEN), total: String(70n * TOKEN) });
+  keep(purse, { ...one, id: "second", amount: String(30n * TOKEN), total: String(100n * TOKEN) });
+  const parts = () => ["first", "second"].map((id) => purse.arrived.get(id));
+  stellar.paid = 50n * TOKEN;
+  const look = async () => { for (const out of purse.outs) void purse["follow"](out); await rest(30); };
+  await look();
+  assert.deepEqual(parts(), [undefined, undefined]);
+  stellar.paid = 62n * TOKEN;
+  await settled(() => parts()[0] === 12n * TOKEN);
+  assert.deepEqual([parts()[1], purse.outs.some(({ isPaid }) => isPaid)], [undefined, false]);
+  stellar.paid = 75n * TOKEN;
+  await settled(() => parts()[1] === 5n * TOKEN);
+  assert.deepEqual(purse.outs.map(({ id, isPaid }) => [id, !!isPaid]), [["second", false], ["first", true]]);
+  stellar.paid = 100n * TOKEN;
+  await settled(() => purse.outs.every(({ isPaid }) => isPaid));
+});

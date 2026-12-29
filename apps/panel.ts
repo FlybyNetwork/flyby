@@ -78,6 +78,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   let isComing = false;
   /** The coins that are on their way to their account, which can't take them yet. */
   const waiting = new Set<string>();
+  /** The coins that the hub pays nobody for now, by their contracts. */
+  let closed: NonNullable<Flyby["status"]["cashOuts"]["closed"]> = {};
   /** The newest read of Stellar counts, whichever answer comes last. */
   let latest = 0;
 
@@ -199,7 +201,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     for (const one of [about, how, go, terms]) one.hidden = !!confirmed;
     elsewhere.textContent = isElsewhere ? "Send to my own account" : "Send to another address";
     // What is said takes its place.
-    terms.textContent = isEmpty ? `Nothing to withdraw right now.${inPlay() || !isGiven ? "" : " The app gives you new test money when you go on."}` : isOut ? "No fee. It usually takes about 5 seconds, and longer the first time or while many withdraw."
+    terms.textContent = isEmpty ? `Nothing to withdraw right now.${inPlay() || !isGiven ? "" : " The app gives you new test money when you go on."}` : isOut ? `No fee. ${stop(coin.symbol) || "It usually takes about 5 seconds, and longer the first time or while many withdraw."}`
       : `${who.how === "passkey" ? "No fee." : "Stellar's fee is about 0.001 XLM."} It usually takes about 5 seconds once you approve it.${coin.symbol === "XLM" && who.how === "wallet" ? " About 2 XLM stays there, for the account itself and the fee." : ""}`;
     go.textContent = `${isOut ? isElsewhere ? "Check the address" : "Withdraw" : "Add"}${isEmpty || (isOut && isElsewhere) ? "" : wanted()}`;
     for (const one of [go, last, back, all, elsewhere, ...ways.children, ...which.children]) able(one as HTMLButtonElement, !isBusy && !(one === go && isEmpty));
@@ -231,12 +233,12 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     /** What the panel says of one right now isn't said again beside it. */
     const all = purse.all.filter((out) => !purse.from(out) || !hasEnd(out)), said = all.find((out) => status.textContent === endOf(out));
     const lost = purse.before.flatMap((old) => old.coins.map((one) => ({ old, one, sum: old.coming(one) }))).filter(({ sum }) => sum);
-    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(all.map((out) => [out, purse.isLost(out), isWaiting(out)])), said?.id, ...lost.map(({ one, sum }) => `${sum} ${one.symbol} lost`)].join();
+    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(all.map((out) => [out, purse.isLost(out), isWaiting(out), onWay(out)])), said?.id, ...lost.map(({ one, sum }) => `${sum} ${one.symbol} lost`)].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
     moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...all.map((out) => {
       const to = toOf(out);
-      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? isWaiting(out) ? `${sumOf(out)} ${WAITS} ` : `${sumOf(out)} is on its way to ${to}. `
+      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? isWaiting(out) ? `${sumOf(out)} ${WAITS} ` : `${sumOf(out)} ${onWay(out)} `
         : purse.isLost(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
       const look: Node[] = !isTestnet || !(out.isPaid || purse.isLost(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
       if (isWaiting(out)) look.push(el("button", { type: "button", className: "money-link", onclick: () => void at(async () => {
@@ -258,6 +260,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   }
   async function readThere() {
     const mine = ++latest;
+    void purse.stillHere().then(({ cashOuts }) => {
+      closed = cashOuts?.closed ?? {};
+      draws();
+      draw();
+    }).catch((e) => console.warn("The session does not say whether payouts go on:", e));
     if (!signIn.who) return;
     const read = await Promise.all(purse.coins.map(async (one) => [one, await purse.there(one)] as const)).catch((e) => void console.warn("Could not read the account on Stellar:", e));
     if (mine !== latest || !read) return;
@@ -353,7 +360,18 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   function endOf(out: Out) {
     const which = !word.text && out.id === word.out?.id ? sumOf(out) : `The ${sumOf(out)} from before`;
     if (isWaiting(out)) return `${which} ${WAITS}`;
-    return out.isBack ? `${which} never went out.` : `${which} ${out.isPaid ? "has arrived at" : "is on its way to"} ${toOf(out)}.`;
+    return out.isBack ? `${which} never went out.` : out.isPaid ? `${which} has arrived at ${toOf(out)}.` : `${which} ${onWay(out)}`;
+  }
+  function onWay(out: Out) {
+    const old = purse.from(out), part = (old ?? purse).arrived.get(out.id);
+    return [old ? `left for ${toOf(out)}. We haven't seen it arrive yet.` : `is on its way to ${toOf(out)}.`, part && `${amountOf(part, out.symbol)} of it has arrived.`, old ? "" : stop(out.symbol)].filter(Boolean).join(" ");
+  }
+  /** Why payouts of a coin wait at the hub, if they do. */
+  function stop(symbol: string) {
+    const it = closed[purse.coins.find((one) => one.symbol === symbol)!.stellar];
+    if (!it) return "";
+    const hours = Math.round(it.seconds / 3600), when = hours < 1 ? "within the hour" : `in about ${hours} ${hours === 1 ? "hour" : "hours"}`;
+    return it.why === "paused" ? `Payouts are paused right now. They go on by themselves ${when}.` : `Today's limit for payouts is reached. They go on by themselves ${when}, and yours may come in parts.`;
   }
   /** Says what became of withdrawals that they haven't seen yet. Only here does one count as seen, as a notice on the page may pass unread.
    * What they filled in or confirmed before they knew it is gone then: it may have been meant to send that one again. */

@@ -128,6 +128,8 @@ export class Purse {
   /** Told once, in all tabs together, of each withdrawal that Stellar has paid, or that surely never left. As with `came`, `false` says that
    * nobody was there to hear it. */
   private over: (out: Out) => unknown;
+  /** How much has arrived of those that come in parts. */
+  readonly arrived = new Map<string, bigint>();
   /** The player's sessions before this one, as far as there is something of them. What is open there is shown and followed, and has no say in
    * anything new. */
   readonly before: Purse[];
@@ -367,12 +369,13 @@ export class Purse {
     });
   }
 
-  /** Throws if another session answers there now, as its blocks and receipts say nothing of this one's calls. */
-  private async stillHere() {
+  /** What the session says of itself now. Throws if another one answers there, as its blocks and receipts say nothing of this one's calls. */
+  async stillHere() {
     const { url, status: { hub, operator } } = this.flyby;
     const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(10_000) });
     const now = await answer.json() as Partial<Flyby["status"]>;
     if (now.hub !== hub || now.operator !== operator) throw new Error("Another session runs here now");
+    return now;
   }
 
   /** Only what the session has of its calls ends it: the receipt of one, or all blocks that they could run in without any. Whatever fails, or
@@ -433,6 +436,11 @@ export class Purse {
           const tx = await this.paidIn(out, token);
           if (tx) this.note(out, { tx });
           break;
+        }
+        const part = result - BigInt(out.total) + BigInt(out.amount);
+        if (part > (this.arrived.get(out.id) ?? 0n)) {
+          this.arrived.set(out.id, part);
+          this.changed();
         }
       } catch (e) {
         console.warn("Stellar does not say yet whether it has paid:", e);
