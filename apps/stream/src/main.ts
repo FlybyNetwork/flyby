@@ -146,7 +146,7 @@ const { on, say, draw } = buttons(() => [
   ...(isMine() && left() > 0 && all() > 0n ? ["pause"] : []),
   // Also once its time is up, as a session that is silent then pays nobody out.
   ...(!watched && now && !now.over ? ["end"] : []),
-  "copy", "example",
+  "copy",
   ...(late() ? ["close"] : []),
 ], () => {
   const isOpen = !!now && !now.over, isDry = left() > 0 && all() === 0n, isPaused = left() > 0 && !!now!.paused;
@@ -363,23 +363,16 @@ async function payouts({ id, paid, over }: NonNullable<typeof now>) {
 const { open } = startMoney({ flyby, me, signIn, name: "stream", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (!watched && now && !now.over ? "What your stream doesn't pay out goes back to your account on Stellar when it ends." : "") });
 $("out").onclick = () => void open();
 const isAddress = (text: string) => StrKey.isValidEd25519PublicKey(text) || StrKey.isValidContract(text);
-const EXAMPLE = "A new test account, to see the money reach somebody else. Nobody has its key, so what it earns stays there.";
-/** The address that the button filled in. */
-let example = "";
+const NOT_OURS = "We can't tell whose an address that starts with C is. Only pay one that its owner gave you.";
 const NO_ADDRESS = "That isn't a Stellar address. One has 56 letters and digits, and starts with G or C.";
 /** Says so as soon as it cannot become one, or once they are done with it. */
 function check(isDone: boolean) {
   const text = value("to").trim();
-  $("wrong").textContent = text && text === example ? EXAMPLE : !text || isAddress(text) || (!isDone && /^[GC][A-Z2-7]{0,54}$/.test(text)) ? "" : NO_ADDRESS;
+  $("wrong").textContent = StrKey.isValidContract(text) && text !== signIn.who?.address ? NOT_OURS : !text || isAddress(text) || (!isDone && /^[GC][A-Z2-7]{0,54}$/.test(text)) ? "" : NO_ADDRESS;
 }
 $("to").addEventListener("input", () => check(false));
 onlyCloses($("rate"), $("time"), $("to"));
 $("to").addEventListener("change", () => check(true));
-
-$("example").addEventListener("click", () => {
-  $<HTMLInputElement>("to").value = example = Keypair.random().publicKey();
-  check(true);
-});
 
 /** What is waited for between the press and the first coin, one after the other. */
 function reached(step: number) {

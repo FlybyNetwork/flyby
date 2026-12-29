@@ -25,8 +25,10 @@ class Part {
   classes = new Set<string>();
   classList = { toggle: (name: string, on: boolean) => void this.classes[on ? "add" : "delete"](name) };
   pressed: ((e: object) => unknown)[] = [];
+  left: ((e: object) => unknown)[] = [];
   addEventListener(kind: string, heard: (e: object) => unknown) {
     if (kind === "click") this.pressed.push(heard);
+    if (kind === "change") this.left.push(heard);
   }
   press() { for (const heard of this.pressed) void heard({ isTrusted: true, preventDefault() {} }); }
   checkVisibility = () => true;
@@ -37,7 +39,7 @@ const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const frames: (() => void)[] = [];
 const frame = () => { for (const draw of frames.splice(0)) draw(); };
-const BUTTONS = ["open", "example", "fund", "pause", "end", "close", "collect", "out", "copy"];
+const BUTTONS = ["open", "fund", "pause", "end", "close", "collect", "out", "copy"];
 const stored = new Map<string, string>();
 Object.assign(globalThis, {
   localStorage: { getItem: (place: string) => stored.get(place) ?? null, setItem: (place: string, text: string) => void stored.set(place, text) },
@@ -680,18 +682,18 @@ test("a comma in the rate is a decimal comma or refused, and never left out, and
   await fill("1", "10");
 });
 
-test("whoever names nobody is told that they pay themselves, and one press names a new account", async () => {
+test("whoever names nobody is told that they pay themselves, and of an address that starts with C that nobody can tell whose it is", async () => {
   Object.assign(part("to"), { value: "" });
   await look();
   assert.deepEqual([part("worker").textContent, part("theirs").textContent], ["You earn it too", "your Stellar account"]);
-  part("example").press();
+  Object.assign(part("to"), { value: StrKey.encodeContract(Buffer.alloc(32, 9)) });
+  for (const heard of part("to").left) heard({});
   await look();
-  const named = part("to").value;
-  assert(StrKey.isValidEd25519PublicKey(named));
   assert.deepEqual([part("worker").textContent, part("theirs").textContent], ["They earn", "their Stellar account"]);
-  assert.match(part("wrong").textContent, /^A new test account/);
-  part("example").press();
-  assert.notEqual(part("to").value, named);
+  assert.match(part("wrong").textContent, /^We can't tell whose an address that starts with C is\. Only pay one that its owner gave you\.$/);
+  Object.assign(part("to"), { value: worker });
+  for (const heard of part("to").left) heard({});
+  assert.equal(part("wrong").textContent, "");
   Object.assign(part("to"), { value: "" });
 });
 
