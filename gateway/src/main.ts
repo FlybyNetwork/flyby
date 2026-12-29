@@ -20,7 +20,7 @@ import { EACH_SECOND_MS, binance, postPrices, type PriceSource, stoppedIn, toget
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
-import { FEEDS, startSession } from "./session.ts";
+import { clockFault, clockOff, FEEDS, startSession } from "./session.ts";
 import { indexLag } from "./tail.ts";
 import { THRUPUT } from "./version.ts";
 import { listenFor } from "./within.ts";
@@ -190,6 +190,11 @@ const refused = () => {
 going(() => (refused() ? `Cash-outs that Stellar refuses, and not known to be the matter of the account they go to: ${refused()}` : undefined), "Stellar refuses no more cash-outs, but for the account they go to", refused);
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
+let clock = 0;
+// Whether Stellar can be reached is told of above.
+const checkingClock = setInterval(() => void clockOff(stellar.rpcUrl).then((now) => (clock = now), () => {}), 60_000);
+parts.push(() => clearInterval(checkingClock));
+going(() => clockFault(clock), "This computer's clock is right again");
 const lag = indexLag(client);
 const looking = setInterval(() => void lag.look().catch(onError), 10_000);
 parts.push(() => clearInterval(looking));

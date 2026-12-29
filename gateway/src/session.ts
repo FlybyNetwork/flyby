@@ -518,12 +518,18 @@ export async function comesTrue(ask: () => Promise<boolean>, ms: number, pauseMs
 /** Seconds that this clock may be off Stellar's newest ledger. A server that counts as healthy can be half a minute late. */
 const MOST_OFF = 60;
 
-/** The time by the clock of the Stellar server itself, which goes on while the network stands still. */
-async function serverTime(url: string) {
+/** For how many seconds this clock is ahead of the Stellar server's own, which goes on while the network stands still. */
+export async function clockOff(url: string) {
   const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"getHealth"}', signal: AbortSignal.timeout(10_000) });
   await answer.body?.cancel();
-  return Math.floor(Date.parse(answer.headers.get("date") ?? "") / 1000);
+  return Math.floor((Date.now() - Date.parse(answer.headers.get("date") ?? "")) / 1000);
 }
+
+/** What to tell of a clock that is so many seconds ahead, or behind with less than none. */
+export const clockFault = (off: number) =>
+  off > MOST_OFF ? `This computer's clock is ${off} seconds ahead of the Stellar server's. The engine writes that time into its blocks for good, so streams pay out and sales end too early`
+  : off < -MOST_OFF ? `This computer's clock is ${-off} seconds behind Stellar. Until it's right, no commit or cash-out reaches Stellar`
+  : undefined;
 
 /** The engine writes this computer's time into its blocks for good, and by that streams pay out and sales end. */
 export async function checkClock(server: Pick<rpc.Server, "getLatestLedger" | "serverURL">, onError: (error: unknown) => void, ms = BEHIND_MS) {
@@ -534,10 +540,11 @@ export async function checkClock(server: Pick<rpc.Server, "getLatestLedger" | "s
     return ahead <= MOST_OFF;
   };
   if (await comesTrue(isRight, ms)) {
-    if (ahead < -MOST_OFF) onError(new Error(`This computer's clock is ${-ahead} seconds behind Stellar. Until it's right, no commit or cash-out reaches Stellar`));
+    const why = clockFault(ahead);
+    if (why) onError(new Error(why));
     return;
   }
-  const off = Math.floor(Date.now() / 1000) - await serverTime(String(server.serverURL)).catch(() => NaN);
+  const off = await clockOff(String(server.serverURL)).catch(() => NaN);
   if (Math.abs(off) <= MOST_OFF) return onError(new Error(`Stellar's newest ledger is ${ahead} seconds old, though this computer's clock is right by its server. Commits and cash-outs wait until Stellar goes on`));
   throw new Error(`This computer's clock is ${ahead} seconds ahead of Stellar's newest ledger. The engine would write that time into its blocks for good, and pay out streams and end sales too early. Set the clock right. If it is, then this Stellar server is behind, so start again later`);
 }

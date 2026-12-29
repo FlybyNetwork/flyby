@@ -10,7 +10,7 @@ import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
 import { Numbers } from "../src/numbers.ts";
 import { Journal } from "../src/journal.ts";
 import { Payments } from "../src/payments.ts";
-import { checkChain, checkClock, checkRecords, startSession } from "../src/session.ts";
+import { checkChain, checkClock, clockFault, clockOff, checkRecords, startSession } from "../src/session.ts";
 import { fromText, save, toText } from "../src/text.ts";
 
 const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
@@ -268,6 +268,13 @@ test("a session doesn't start while its clock is far ahead, and does while Stell
   date = () => Date.now() - 20_000;
   await check(() => now() - 6 * 3600);
   assert.match(String(failed.pop()), /newest ledger is 2160\d seconds old, though/);
+  // While a session runs, only that clock is looked at.
+  const running = async () => clockFault(await clockOff("http://127.0.0.1:1"));
+  assert.equal(await running(), undefined);
+  date = () => Date.now() + 90_000;
+  assert.match((await running())!, /clock is (89|90) seconds behind Stellar/);
+  date = () => Date.now() - 90_000;
+  assert.match((await running())!, /clock is 9[01] seconds ahead of the Stellar server/);
   // Nobody can tell.
   isUp = false;
   await assert.rejects(check(() => now() - 6 * 3600), /start again later/);
