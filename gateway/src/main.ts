@@ -235,7 +235,11 @@ const refused = () => {
 };
 going(() => (refused() ? `Cash-outs that Stellar refuses, and not known to be the matter of the account they go to: ${refused()}` : undefined), "Stellar refuses no more cash-outs, but for the account they go to", refused);
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
-going(() => (session.link().longest >= SLOW ? "An app has waited five minutes for its commits to land on Stellar" : undefined), "No app waits five minutes for its commits any more");
+const late = () => session.late(SLOW);
+going(() => {
+  const apps = late();
+  if (apps.length) return `Apps that have waited five minutes for their commits to land on Stellar: ${apps.slice(0, 10).join(", ")}${apps.length > 10 ? ` and ${apps.length - 10} more` : ""}`;
+}, "No app waits five minutes for its commits any more", undefined, () => late().join());
 going(() => {
   const { failing = 0 } = session.link().results ?? {};
   return failing >= SLOW ? "No results have reached Stellar for five minutes. If somebody asks for a sign of life, the operator is closed after a day of that" : undefined;

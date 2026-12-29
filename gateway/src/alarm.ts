@@ -53,19 +53,22 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
       };
       timers.push(setInterval(() => void read().catch(onError), CHECK_MS));
     },
-    /** Says when something is `wrong`, once a day, and when it no longer is. With a count of how much is, also when that gets to 10, 100 and so on. */
-    going(wrong: () => string | undefined, back: string, count = () => 1) {
-      let [told, since] = [0, 0];
+    /** Says when something is `wrong`, once a day, and when it no longer is. With a count of how much is, also when that gets to 10, 100 and
+     * so on, and if it's wrong with somebody, another `who` is news. */
+    going(wrong: () => string | undefined, back: string, count = () => 1, who = () => "") {
+      let [told, since, was] = [0, 0, ""];
       const look = async () => {
         const why = wrong();
         const size = why ? String(count()).length : 0;
+        const now = why ? who() : "";
         if (!why) {
           if (told) log({ kind: "note", why: back });
           told = 0;
-        } else if (size > told || ++since >= AGAIN) {
+        } else if (size > told || now !== was || ++since >= AGAIN) {
           log({ kind: "warning", why });
           [told, since] = [size, 0];
         }
+        was = now;
       };
       timers.push(setInterval(() => void look().catch(onError), CHECK_MS));
     },

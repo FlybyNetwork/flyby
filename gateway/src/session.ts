@@ -43,7 +43,7 @@ import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { FIRST_KEY, holdFolder, KEEPS_ALL, newestState, startNode } from "./node.ts";
 import { startNewest } from "./newest.ts";
-import { AnotherCopy, Numbers, numbersIn, numbersOf } from "./numbers.ts";
+import { AnotherCopy, askNumbers, Numbers, numbersIn, numbersOf } from "./numbers.ts";
 import { Packs } from "./packs.ts";
 import { hasTable, Payments } from "./payments.ts";
 import { openBooks } from "./results.ts";
@@ -234,9 +234,9 @@ export async function startSession(options: SessionOptions) {
     const channelNumbers = () => numbersOf(stellar, keys.channels.map((key) => key.publicKey()));
     // They tell of another copy too, so what Stellar has of them must be known.
     const made = await patiently(channelNumbers, options.onError);
-    const closed = Number((await patiently(() => stellar.getLatestLedger(), options.onError)).closeTime);
-    const accounts = { getTransaction: (hash: string) => stellar.getTransaction(hash), channels: channelNumbers };
-    const numbers = Numbers.open(dir, new Map(used), made, accounts, { account: keys.owner.publicKey(), takeOver: options.takeOver }, closed ? closed * 1000 : Infinity);
+    const all = [keys.owner, keys.payer, ...keys.channels].map((key) => key.publicKey());
+    const accounts = { getTransaction: (hash: string) => stellar.getTransaction(hash), used: () => askNumbers(stellar, all) };
+    const numbers = Numbers.open(dir, new Map(used), made, accounts, { account: keys.owner.publicKey(), takeOver: options.takeOver }, clock);
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {
@@ -562,6 +562,7 @@ export async function startSession(options: SessionOptions) {
         return { ...payments.health(bridge.shut), ...(held && { held }), ...(Object.keys(closed).length && { closed }) };
       },
       link: () => ({ ...bridge.health(), ...(newKeys !== undefined && { newKeys }) }),
+      late: bridge.late,
       /** Pays nobody until told otherwise. What is owed is kept. */
       unpaid: () => payments.unpaid(),
       hold: (yes: boolean) => void (held = yes),

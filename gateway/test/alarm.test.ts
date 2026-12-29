@@ -106,9 +106,10 @@ test("what goes wrong is told of within a minute, once a day, and so is its end"
   t.mock.timers.enable({ apis: ["setInterval"] });
   const said: string[] = [];
   let wrong: string | undefined;
+  let who = "a";
   const { going, stop } = startAlarm(({ kind, why }) => said.push(`${kind}: ${why}`), assert.ifError);
   t.after(stop);
-  going(() => wrong, "paid again");
+  going(() => wrong, "paid again", undefined, () => who);
   const minutes = (n: number) => { for (let i = 0; i < n; i++) t.mock.timers.tick(60_000); };
   minutes(5);
   assert.deepEqual(said, []);
@@ -117,9 +118,16 @@ test("what goes wrong is told of within a minute, once a day, and so is its end"
   assert.deepEqual(said, ["warning: nobody is paid"]);
   minutes(1440);
   assert.deepEqual(said.splice(1), ["warning: nobody is paid"]);
+  // Another number in it is none, but somebody else is, though the first one was never over.
+  wrong = "nobody is paid 2";
+  minutes(5);
+  assert.deepEqual(said.splice(0), ["warning: nobody is paid"]);
+  who = "a,b";
+  minutes(5);
+  assert.deepEqual(said.splice(0), ["warning: nobody is paid 2"]);
   wrong = undefined;
   minutes(5);
-  assert.deepEqual(said, ["warning: nobody is paid", "note: paid again"]);
+  assert.deepEqual(said, ["note: paid again"]);
 });
 
 test("what grows tenfold is told of again, and what shrinks and comes back after a day at the latest", async (t) => {

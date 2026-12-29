@@ -446,7 +446,7 @@ export function hubCalls(o: {
   /** The last to be used is at the end, as a server can be behind on its number. */
   const used: Keypair[] = [];
   const busy = new Set<Keypair>();
-  /** The first commit since the start goes by itself. Two copies started together then take the same number, and one of them stops. */
+  /** The first commit since the start goes by itself. Two copies started together then take the same number, and the one that lost sends nothing more. */
   let hasLanded = false;
   return {
     hub,

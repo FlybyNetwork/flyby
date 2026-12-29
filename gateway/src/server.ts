@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { isIPv6 } from "node:net";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Client, engineAddress, friendbot, isAtWork, NoAnswer, NotTaken, type StellarNetwork, type Status } from "@flyby/sdk";
+import { type Client, engineAddress, friendbot, isAtWork, NotTaken, type StellarNetwork, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { allowance, HERE, isKnown, KNOWN, logged, OWN, PLACES, rangeOf, shelf, tally } from "./allowance.ts";
@@ -569,8 +569,8 @@ export async function startServer(options: ServerOptions) {
             settleGift(Math.min(size, GAVE_NOTHING));
             throw unsent(e.message === NO_ACCOUNT ? e : e.cause);
           }
-          // The XLM goes last, so it was not sent. The tokens may have come, and one who asked for no more has to look.
-          if (!(e instanceof NotTaken || (e instanceof NoAnswer && xlm !== undefined))) throw e;
+          // The tokens may have come, so whoever asked has to look.
+          if (!(e instanceof NotTaken)) throw e;
           throw unsent(e);
         });
         if (!came) giveBack();
@@ -699,7 +699,7 @@ export async function startServer(options: ServerOptions) {
       void countLogs(who, hash, settleLogs!);
       return true;
     };
-    let got = 0, isRunning = false, limit: AbortSignal | undefined;
+    let got = 0, isRunning: boolean | undefined, limit: AbortSignal | undefined;
     try {
       return await within(left.signal, ANSWER_MS, async (signal) => {
         limit = signal;
@@ -710,8 +710,8 @@ export async function startServer(options: ServerOptions) {
       });
     } finally {
       mine.add(who, -1);
-      // The engine may have taken it, and only been late to say so.
-      if (method === "sendTransaction" && limit?.aborted && !isKnown(who)) isRunning ||= counts(options.journal.exits(params, options.waysOut()).before);
+      // The engine may have taken it, and been late to say so or cut off.
+      if (method === "sendTransaction" && isRunning === undefined && !isKnown(who)) isRunning = counts(options.journal.exits(params, options.waysOut()).before);
       if (!isRunning) settleLogs?.(0);
       if (left.signal.aborted) calls(who, got / ANSWERED_A_CALL, true);
       else if (computes && limit?.aborted) calls(who, LEFT_READ, true);

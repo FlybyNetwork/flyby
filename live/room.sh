@@ -32,6 +32,7 @@ MANY=10 odd=$(($(number cashOuts.failed) - $(number cashOuts.noTrustline) - $(nu
 late cashOuts.seconds && stuck="$stuck, someone has waited five minutes for a payout"
 late link.seconds && stuck="$stuck, no commit has landed on Stellar for five minutes"
 late link.index && stuck="$stuck, the engine's index of events is five minutes behind"
+late link.read && stuck="$stuck, what the session sends to Stellar was not read for five minutes"
 late link.heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
 late link.results.failing && stuck="$stuck, no results have reached Stellar for five minutes, which closes the operator after a day"
 none=$(of 'noPrice.[0-9]*' | paste -sd, -)

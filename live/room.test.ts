@@ -98,7 +98,7 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   void bridge.stop().catch(() => {});
   const read = [...readFileSync(join(import.meta.dirname, "room.sh"), "utf8").matchAll(/late link\.(\w+) /g)].map(([, field]) => field!);
   // gateway/src/main.ts adds the index when it's behind.
-  assert.deepEqual(read, ["seconds", "index", "heard"]);
+  assert.deepEqual(read, ["seconds", "index", "read", "heard"]);
   assert.deepEqual(read.filter((field) => !(field in its)), ["index"]);
   more = { cashOuts, link: its };
   assert.match(await says(100, [], 0), /^ok: .* 0% of the memory in use$/);
@@ -119,6 +119,27 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   // Budget's page has no alive.json, and one that runs from its sources answers with itself.
   files = { "/shop/alive.json": "<!doctype html>" as never, "/shop/shop.json": { at: Date.now() } };
   assert.match(await says(100, [], 0, url, file, pages[1]!), /^ok: .* in use$/);
+  more = { cashOuts, link: { ...link, longest: 3600, read: 300 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, what the session sends to Stellar was not read for five minutes$/);
+  // The results have seconds of their own, and nothing in them hides what comes after.
+  more = { cashOuts, link: { seconds: 0, results: { seconds: 400, failing: 400 }, heard: 1 } };
+  assert.match(await says(100, [], 0), /^ok: /);
+  more = { cashOuts, link: { heard: 1, results: { seconds: 3 }, index: 900 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, the engine's index of events is five minutes behind$/);
+  more = { cashOuts, link: { seconds: 900, results: { seconds: 3 }, heard: 1 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, no commit has landed on Stellar for five minutes$/);
+  more = { cashOuts, link: { seconds: 0, results: { seconds: 0 }, heard: 300 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, nothing was heard from Stellar for five minutes$/);
+  // All that a session can tell, in its order.
+  const whole = (seconds: number, heard: number) => ({
+    council: { threshold: 2, members: [{ url: "https://a.example", key: "7Qhn" }] }, tokens: [{ symbol: "XLM", stellar: "CDLZ", engine: "8uwD" }],
+    cashOuts: { waiting: 1, seconds, failed: 1, held: false, closed },
+    link: { waiting: 1, seconds: 2, longest: 2, refused: 1, againstRules: 1, heard, read: 1, over: 900, reset: false, results: { seconds: 900, failing: 900, closeFrom: 900, closed: false }, newKeys: 900 },
+  });
+  more = whole(2, 1);
+  assert.match(await says(100, [], 0), /^ok: /);
+  more = whole(300, 300);
+  assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout, nothing was heard from Stellar for five minutes$/);
   more = {};
   // It still tells what it can when it can't write.
   mkdirSync(file.replace("seen", "folder"));
