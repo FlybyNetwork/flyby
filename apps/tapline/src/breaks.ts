@@ -1,6 +1,7 @@
 import { type Flyby, gas } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import type { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { isWild } from "./odds.ts";
 import { Tapline } from "./tapline.ts";
 import type { Verdict } from "./verdict.ts";
 
@@ -45,14 +46,17 @@ export class Breaks {
 
 export const NO_PRICE = "No live price right now";
 export const LATE = "Short break: the price is late. Your squares stay.";
-export const RACING = "Short break: the price moves too fast. Your squares stay.";
+export const TOO_WILD = "Too wild right now. Squares are back when it calms down. Yours play on.";
+export const APART = "The exchanges don't agree on the price right now. New squares open once they do. Yours play on.";
+/** While squares are sold, but pay less. */
+export const WILD = "Wild prices, lower odds for now";
 export const REFUSED = "Stellar refused this board's last totals, so no new squares open until it accepts some. Your squares play on.";
 
 type Quote = Awaited<ReturnType<typeof FlybyFeed.v0_1.quote.view>>["value"];
 
 /** Why nothing can be on sale at `now`, if the price or a refusal is the reason. `silent` is how long no price came, in
  * milliseconds. After a refusal nothing further down would bring squares back. */
-export function whyPaused({ silent, isRefused, quote, now, fastest }: { silent: number; isRefused: boolean; quote: Quote; now: number; fastest: bigint }) {
+export function whyPaused({ silent, isRefused, quote, now, wildest }: { silent: number; isRefused: boolean; quote: Quote; now: number; wildest: bigint }) {
   if (silent > 3000) return NO_PRICE;
   if (isRefused) return REFUSED;
   // The contract sells nothing until it has a minute of unbroken prices.
@@ -60,7 +64,7 @@ export function whyPaused({ silent, isRefused, quote, now, fastest }: { silent: 
   if (left > 0) return `Squares open in ${left} s`;
   // It takes no taps on a price older than half a second.
   if (now - Number(quote!.at / 1_000_000n) > 500) return LATE;
-  if ([quote!.fast, quote!.slow].some((level) => level > fastest)) return RACING;
+  if (isWild(quote!, wildest)) return TOO_WILD;
 }
 
 /** What a page knows of a refusal. Stellar may take long, so nothing waits for its answer. */

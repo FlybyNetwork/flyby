@@ -1,26 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Mark } from "./chart.ts";
-import { type decodeTap, undone } from "./taps.ts";
+import { DOLLAR } from "./market.ts";
+import { squaresOf } from "./taps.ts";
 
-const open = (column: number, opened: number, state: Mark["state"] = "open"): [string, Mark] => [
-  `${column}/1`,
-  { column, row: 1, stake: 5, payout: 9, state, opened },
-];
-const taps = (...columns: number[]) =>
-  columns.map((column) => ({ name: "TapEvent", fields: { column: BigInt(column), row: 1n } }) as ReturnType<typeof decodeTap>);
+type Event = Parameters<typeof squaresOf>[0][number];
+const at = (row: number) => ({ column: 100n, row: BigInt(row) });
+const tapped = (row: number, stake: bigint) => ({ name: "TapEvent", fields: { ...at(row), stake: stake * DOLLAR } }) as Event;
+const landed = (row: number, stake: bigint, payout: bigint) => ({ name: "LandEvent", fields: { ...at(row), stake: stake * DOLLAR, payout: payout * DOLLAR } }) as Event;
+const ended = (row: number, stake: bigint, counted: boolean) => ({ name: "SettleEvent", fields: { ...at(row), stake: stake * DOLLAR, counted } }) as Event;
 
-test("a tap the session lost is undone, and no other", () => {
-  const marks = new Map([
-    open(100, 1000), // known
-    open(101, 1000), // lost
-    open(102, 9500), // too new to be in the history
-    open(103, 1000, "won"),
-    open(60, 1000), // further back than the history goes
+test("a square has what counts and what waits of all its taps", () => {
+  const squares = squaresOf([
+    tapped(1, 1n), tapped(1, 5n), tapped(1, 2n), landed(1, 1n, 3n), landed(1, 6n, 20n),
+    tapped(2, 1n), tapped(2, 1n), ended(2, 1n, false),
+    tapped(3, 1n), landed(3, 1n, 3n), ended(3, 1n, true),
+    tapped(4, 1n), ended(4, 1n, false),
   ]);
-  assert.deepEqual(undone(marks, taps(100), 10_000), ["101/1"]);
-});
-
-test("an only tap that was lost is undone", () => {
-  assert.deepEqual(undone(new Map([open(100, 1000)]), [], 10_000), ["100/1"]);
+  assert.deepEqual(squares, [
+    { column: 100, row: 1, stake: 6, payout: 20, waiting: 2 },
+    { column: 100, row: 2, stake: 0, payout: 0, waiting: 1 },
+  ]);
 });

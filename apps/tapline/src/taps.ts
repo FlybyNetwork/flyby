@@ -1,19 +1,42 @@
-import type { Mark } from "./chart.ts";
+import { DOLLAR } from "./market.ts";
 import { tapline } from "./tapline.ts";
 
-/** A tap or its result; any other event is null. */
+/** A tap, that it counts, or its result; any other event is null. */
 export function decodeTap(event: { topics: Uint8Array[]; data: Uint8Array }) {
-  const { TapEvent, SettleEvent } = tapline.v0_1;
-  return TapEvent.decode(event) ?? SettleEvent.decode(event);
+  const { TapEvent, LandEvent, SettleEvent } = tapline.v0_1;
+  return TapEvent.decode(event) ?? LandEvent.decode(event) ?? SettleEvent.decode(event);
 }
 
-/** Open taps the session no longer knows: a restart can undo its newest block. */
-export function undone(marks: Map<string, Mark>, taps: ReturnType<typeof decodeTap>[], asked: number) {
-  const known = new Set(taps.map((e) => `${e!.fields.column}/${e!.fields.row}`));
-  const newest = Math.max(...taps.map((e) => Number(e!.fields.column)));
-  return [...marks].flatMap(([key, { state, opened, column }]) => {
-    // A tap just placed may not be in the history yet, and one long past is not asked for.
-    const covered = (state === "open" || state === "hit") && opened! < asked - 2000 && !(column < newest - 24);
-    return covered && !known.has(key) ? [key] : [];
+/** What a player has on a square that is not over, in dollars. */
+export interface Square {
+  column: number;
+  row: number;
+  stake: number;
+  payout: number;
+  /** Not decided yet. */
+  waiting: number;
+}
+
+type Event = NonNullable<ReturnType<typeof decodeTap>>;
+
+/** What a player's squares have, by all events of these columns, oldest first within each kind. */
+export function squaresOf(events: Event[]) {
+  const squares = new Map<string, Square & { isOver: boolean }>();
+  for (const event of events) {
+    const { column, row } = event.fields;
+    const key = `${column}/${row}`;
+    const square = squares.get(key) ?? { column: Number(column), row: Number(row), stake: 0, payout: 0, waiting: 0, isOver: false };
+    squares.set(key, square);
+    const stake = Number(event.fields.stake) / Number(DOLLAR);
+    if (event.name === "TapEvent") square.waiting += stake;
+    else if (event.name === "SettleEvent") event.fields.counted ? (square.isOver = true) : (square.waiting -= stake);
+    else if (stake > square.stake) {
+      square.waiting -= stake - square.stake;
+      Object.assign(square, { stake, payout: Number(event.fields.payout) / Number(DOLLAR) });
+    }
+  }
+  return [...squares.values()].flatMap(({ isOver, ...square }) => {
+    const waiting = Math.max(0, Math.round(square.waiting * 1000) / 1000);
+    return isOver || !(square.stake || waiting) ? [] : [{ ...square, waiting }];
   });
 }

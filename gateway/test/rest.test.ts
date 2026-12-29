@@ -19,7 +19,6 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { watchRest } from "../../apps/rest.ts";
 import { startKeeper } from "../../apps/tapline/keeper/keeper.ts";
 import { LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
-import { isSold } from "../../apps/tapline/src/odds.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { Journal } from "../src/journal.ts";
@@ -88,11 +87,11 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   });
   ends.push(stopServices);
 
-  const { row, more } = PAIRS.btc, lead = BigInt(LEAD);
+  const { row, more, thin, soon, jumpy, most, wild, cut, wildest } = PAIRS.btc, lead = BigInt(LEAD);
   const pool = 40_000n * TOKEN;
   const dollar = await put("flyby_token", (at) => ERC20.v0_1.initialize.invocation(at, gas(), { administrator: me }));
   await run(wallet, ERC20.v0_1.mint.invocation(dollar, gas(), { receiver: me, amount: pool + TOKEN }));
-  const market = await put("tapline", (at) => Tapline.v0_1.initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more, lead, leastStake: 1n }));
+  const market = await put("tapline", (at) => Tapline.v0_1.initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more, thin, soon, jumpy, most, wild, cut, wildest, lead, leastStake: 1n, mostPayout: 500n * TOKEN }));
   await run(wallet, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: market, difference: pool + TOKEN }));
   await run(wallet, Tapline.v0_1.fund.invocation(market, gas(), { amount: pool }));
 
@@ -160,14 +159,14 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
     const reader = await connect(`${url}/rpc`), player = openWallet(reader, signer);
     let age: number | undefined;
     for (;; await sleep(200)) {
-      const [column, row] = [BigInt(Math.floor(Date.now() / 1000 / COLUMN) + 1), (await quote()).price / PAIRS.btc.row - 5n];
+      const [column, middle] = [BigInt(Math.floor(Date.now() / 1000 / COLUMN) + 1), (await quote()).price];
       // The gateway asks again too, but a machine that takes longer to read a board than to make a block can be refused every time.
-      const { value: board } = await whole(() => Tapline.v0_1.board.view({ client: reader, address: market, args: { column, columns: COLUMNS, row, rows: ROWS } }));
+      const { value: board } = await whole(() => Tapline.v0_1.board.view({ client: reader, address: market, args: { column, columns: COLUMNS, middle, rows: ROWS } }));
       age ??= await ageOf();
-      const pays = board.map(Number), best = pays.indexOf(Math.min(...pays.filter((p) => p > 0)));
+      const pays = board.flatMap(({ pays }) => pays.map(Number)), best = pays.indexOf(Math.min(...pays.filter((p) => p > 0)));
       assert(Date.now() - from < WAKES_MS, `no square is on sale, and the price was ${age} ms old`);
       if (best < 0) continue;
-      const square = { column: column + BigInt(best) / ROWS, row: row + (BigInt(best) % ROWS), stake: TOKEN / 10n, least: 0n };
+      const square = { column: column + BigInt(best) / ROWS, row: board[Math.floor(best / Number(ROWS))]!.row + (BigInt(best) % ROWS), stake: TOKEN / 10n, least: 0n };
       await run(player, Tapline.v0_1.tap.invocation(market, gas(), square), Tapline.v0_1.tap).catch(async (e) => {
         throw new Error(`${e.message} at a tap. The price was ${age} ms old at the first look, and is ${await ageOf()} just after`, { cause: e });
       });
@@ -176,9 +175,6 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   };
   const visits: { took: number; age: number }[] = [];
   for (let i = 0; i < 10; i++) {
-    // Around some times of day Tapline sells nothing, by its own rules.
-    const now = () => Math.floor(Date.now() / 1000 / COLUMN);
-    while (Array.from({ length: Number(COLUMNS) }, (_, ahead) => now() + ahead).some((column) => !isSold(column))) await sleep(1000);
     // Two come at once, and one of them leaves again.
     const [one] = await Promise.all([visit(), fetch(`${url}/rpc`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getChainTip", params: {} }) })]);
     visits.push(one);

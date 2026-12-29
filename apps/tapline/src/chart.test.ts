@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { type Board, Chart, eased, firstOnSale, follow, ROWS, squaresOn } from "./chart.ts";
-import { COLUMN, COLUMNS, leastOf, PAIRS } from "./market.ts";
+import { COLUMN, COLUMNS, Heights, PAIRS } from "./market.ts";
 import { countdown } from "./panel.ts";
+
+const PAIR = { ...PAIRS.btc, row: 1_000_000_000n };
+const ROW = Number(PAIR.row);
 
 test("a square keeps its size to the pixel while somebody plays", () => {
   for (const [all, tall, dots] of [[1440, 730, 1], [1280, 550, 2], [390, 480, 3], [844, 390, 2], [821, 640, 1.5]] as const) {
@@ -81,30 +84,32 @@ test("a square that is not on sale beside others that are shows a dash, the pric
     set: () => true,
   });
   const canvas = { clientWidth: 1200, clientHeight: 600, style: {}, getContext: () => pen, addEventListener() {} };
-  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIRS.btc, () => {});
+  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIR, new Heights(PAIR.row), () => {});
   const column = 340_000_002, now = (column * COLUMN - 3) * 1000;
+  /** The first column pays these, and nothing is sold in the others. */
+  const board = (column: number, pays: number[]): Board => ({ column, lines: Array.from({ length: COLUMNS }, (_, i) => ({ height: ROW, row: 5992, pays: i ? none : pays })) });
+  const none = Array<number>(ROWS).fill(0);
   const shows = (pays: number[], price = 60_005) => {
     words.length = 0;
     // The second time all has faded in.
     for (let i = 0; i < 2; i++) {
       Object.assign(chart, { drawn: performance.now() - 200 });
-      chart.draw({ now, prices: [{ at: now, price }], board: { column, row: 5992, pays }, marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
+      chart.draw({ now, prices: [{ at: now, price }], board: board(column, pays), marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
     }
     return words;
   };
-  const none = Array<number>(COLUMNS * ROWS).fill(0);
-  assert(!shows(none).includes("–"), "nothing is said of squares before the first board");
+  assert(shows(none).includes("–"), "a square that isn't for sale says so");
   assert.equal(chart.shown, 60_005);
   const one = none.with(8, 200);
   assert(shows(one).includes("2.00") && words.includes("–") && !words.includes("0.00"));
   const far = (pays: number[], column: number) => {
     words.length = 0;
-    chart.draw({ now, prices: [{ at: now, price: 60_005 }], board: { column, row: 5992, pays }, marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
+    chart.draw({ now, prices: [{ at: now, price: 60_005 }], board: board(column, pays), marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
     return words.filter((word) => word === "–").length;
   };
   Object.assign(chart, { cells: new Map() });
   const [all, fewer] = [far(one, column), (Object.assign(chart, { cells: new Map() }), far(one, column - 4))];
-  assert(fewer < all, "nor of those that the board does not reach");
+  assert(all > 0 && fewer >= all, "and so do those that the board does not reach");
   shows(one, 60_006);
   assert(chart.shown > 60_005 && chart.shown < 60_006, "on its way");
   assert(words.includes(chart.shown.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })), "and so does the price beside the board");
@@ -120,15 +125,16 @@ test("a square that is not on sale beside others that are shows a dash, the pric
   assert.equal(lines(3.2), lines(2.8) - 1, "nor on to now, once none has come for as long");
 });
 
-test("a tap goes by the odds that were seen or read out, so they fall by a tenth at most in all", (t) => {
+test("a tap goes by the odds that were seen or read out, and nobody buys far from those", (t) => {
   browser(t);
   const hears: Record<string, (e: object) => void> = {};
   const canvas = { clientWidth: 1200, clientHeight: 600, style: {}, getContext: () => ({}), addEventListener: (name: string, hear: (e: object) => void) => (hears[name] = hear) };
   const taps: number[][] = [];
-  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIRS.btc, (...tap) => taps.push(tap));
-  const step = Number(PAIRS.btc.row) / 1e8;
+  const heights = new Heights(PAIR.row);
+  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIR, heights, (...tap) => taps.push(tap));
+  const step = ROW / 1e8;
   const column = 340_000_002;
-  const board = (pays: number) => ({ column, row: 5992, pays: Array(COLUMNS * ROWS).fill(pays) }) as unknown as Board;
+  const board = (pays: number) => ({ column, lines: Array.from({ length: COLUMNS }, () => ({ height: ROW, row: 5992, pays: Array<number>(ROWS).fill(pays) })) });
   /** What the canvas shows. */
   const draws = (pays: number) => Object.assign(chart, { board: board(pays) });
   Object.assign(chart, { now: (column * COLUMN - 3) * 1000, lead: 1000, view: { middle: 6000 * step, centre: 6000 * step, speed: 0 } });
@@ -142,15 +148,27 @@ test("a tap goes by the odds that were seen or read out, so they fall by a tenth
   taps.length = 0;
   press("ArrowUp");
   assert.match(chart.describe(board(200)), /pays 2.00 times/);
-  draws(180);
+  draws(161);
   press("Enter");
   assert.equal(chart.moved(), false);
   assert.equal(taps.length, 1);
-  assert.equal(leastOf(taps[0]![2]!), 180n, "with the keyboard");
-  draws(179);
+  assert.equal(taps[0]![2], 200, "with the keyboard, what was read out");
+  draws(159);
   press("Enter");
   assert.deepEqual([taps.length, chart.moved()], [1, true]);
-  chart.describe(board(179));
+  chart.describe(board(159));
   press("Enter");
-  assert.deepEqual([taps.length, taps[1]![2]], [2, 179], "it was read out anew");
+  assert.deepEqual([taps.length, taps[1]![2]], [2, 159], "it was read out anew");
+
+  // The next column has rows twice as high, so the square beside is the one that has the same price.
+  heights.set(column, ROW);
+  heights.set(column + 1, 2 * ROW);
+  press("ArrowRight");
+  assert.deepEqual(chart.aimed, { column: column + 1, row: 3000 });
+  const beside = chart.middleOf(column + 1, 3000);
+  assert(beside.y < chart.middleOf(column, 6000).y && beside.y > chart.middleOf(column, 6001).y);
+  taps.length = 0;
+  hears.click!({ offsetX: beside.x, offsetY: beside.y });
+  hears.click!({ offsetX: x, offsetY: beside.y - 1 });
+  assert.deepEqual(taps.map(([c, r]) => [c, r]), [[column + 1, 3000], [column, 6001]]);
 });

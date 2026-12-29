@@ -189,19 +189,20 @@ const kinds: Record<string, (address: ContractAddress) => Promise<Owes>> = {
   async tapline(address) {
     const [taps, settled, opened, closed] = await Promise.all(["TapEvent", "SettleEvent", "OpenEvent", "CloseEvent"].map((name) => all(address, name, tapline.v0_1[name as "TapEvent"])));
     const key = (e: any) => `${e.column} ${e.row} ${toBase58(e.player)}`;
-    // Nobody can tap a square twice, as it is not on sale any more once it can be settled.
-    const done = new Set(settled!.map(key));
+    // Only a stake came back where nothing counted, and its player may have tapped there again. A square that counted is over.
+    const done = new Set(settled!.filter((e) => e.counted).map(key));
+    const last = new Map(taps!.map((e) => [key(e), e]));
     const shut = new Set(closed!.map((e) => e.column));
     return {
       parts: [
         { ask: Tapline.v0_1.free.viewRequest({ address, args: undefined }), owes: dollars, stays: true },
-        ...opened!.filter((e) => !shut.has(e.column)).map(({ column }) => ({
-          ask: Tapline.v0_1.room.viewRequest({ address, args: { column } }),
+        ...opened!.filter((e) => !shut.has(e.column)).flatMap(({ column }) => [false, true].map((isAbove) => ({
+          ask: Tapline.v0_1.room.viewRequest({ address, args: { column, isAbove } }),
           owes: (room: bigint | null) => dollars(room ?? 0n),
-        })),
-        ...taps!.filter((e) => !done.has(key(e))).map(({ column, row, player }) => ({
+        }))),
+        ...[...last.values()].filter((e) => !done.has(key(e))).map(({ column, row, player }) => ({
           ask: Tapline.v0_1.tapOf.viewRequest({ address, args: { column, row, player } }),
-          owes: (tap: { payout: bigint } | null) => dollars(tap?.payout ?? 0n),
+          owes: (tap: { payout: bigint; waiting: bigint } | null) => dollars(tap ? tap.payout + tap.waiting : 0n),
         })),
       ],
     };

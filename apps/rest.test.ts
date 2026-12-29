@@ -29,8 +29,13 @@ test("a program sleeps only when the session says it rests, and says when someth
   answer = '{"resting":true}';
   await sleep(700);
   assert.equal(rest.rests(), true);
+  answer = '{"feeds":[{"name":"XLM/USD","unsettled":true},{"name":"BTC/USD"}]}';
+  await sleep(700);
+  assert.deepEqual([rest.isUnsettled("XLM/USD"), rest.isUnsettled("BTC/USD")], [true, false]);
+  answer = '{"resting":true}';
+  await sleep(700);
   // One that cannot be asked is not known to rest.
   answer = undefined;
   await sleep(700);
-  assert.equal(rest.rests(), false);
+  assert.deepEqual([rest.rests(), rest.isUnsettled("XLM/USD")], [false, false]);
 });

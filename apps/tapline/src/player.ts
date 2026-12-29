@@ -6,7 +6,7 @@ import { past } from "../../past.ts";
 import { STORAGE } from "../../storage.ts";
 import { COLUMNS, DOLLAR, dollarOf, inUnits, STAKES } from "./market.ts";
 import { Tapline, tapline } from "./tapline.ts";
-import { decodeTap } from "./taps.ts";
+import { decodeTap, squaresOf } from "./taps.ts";
 
 const LEAST = inUnits(Math.min(...STAKES));
 const MOST = inUnits(Math.max(...STAKES));
@@ -14,6 +14,8 @@ const MOST = inUnits(Math.max(...STAKES));
 const LEAVE = 100_000n * DOLLAR;
 /** After this long, what the faucet was asked for does not come any more. */
 const ASKED_MS = 5000;
+/** A tap that the session has not answered by then is given up: its call can't be run any later. */
+const ANSWER_MS = 3000;
 
 /** Plays in the session's test dollars, which the faucet gives. The XLM an `Account` has is from earlier visits, when
  * the game was played in that. */
@@ -124,14 +126,14 @@ export class Player extends Account {
     return super.payOut(...how);
   }
 
-  /** This player's latest taps, oldest first, and what became of them. `isWhole` says that no tap of theirs is
+  /** This player's latest open squares, and the taps and settlements they come from. `isWhole` says that no tap of theirs is
    * missing: others can have made so many since that the look back ends before. */
   async history() {
-    const { TapEvent, SettleEvent } = tapline.v0_1;
+    const { TapEvent, LandEvent, SettleEvent } = tapline.v0_1;
     const { client } = this.flyby;
     type Seen = { event: NonNullable<ReturnType<typeof decodeTap>>; block: bigint };
     let isWhole = true;
-    const read = (kind: typeof TapEvent | typeof SettleEvent, enough: (oldest: Seen, newest: Seen) => boolean) =>
+    const read = (kind: typeof TapEvent | typeof LandEvent | typeof SettleEvent, enough: (oldest: Seen, newest: Seen) => boolean) =>
       past<Seen>(
         client,
         [kind.filter({ addresses: [this.app], topics: { player: this.address } })],
@@ -148,16 +150,32 @@ export class Player extends Account {
     const taps = await read(TapEvent, ({ event }, newest) => event.fields.column < since(newest) - BigInt(COLUMNS));
     const recent = taps.filter(({ event }) => event.fields.column >= since(taps[0]!)).reverse();
     // Read after the taps, so one settled meanwhile counts as settled.
-    const settlements = recent.length ? await read(SettleEvent, ({ block }) => block < recent[0]!.block) : [];
-    const [taken, settled] = [recent, settlements].map((seen) => seen.map(({ event }) => event));
-    return { taps: taken!, settlements: settled!, isWhole };
+    const isBefore = ({ block }: Seen) => block < recent[0]!.block;
+    const settled = recent.length ? await read(SettleEvent, isBefore) : [];
+    const landed = recent.length ? await read(LandEvent, isBefore) : [];
+    const events = [recent, landed.reverse(), settled].map((seen) => seen.map(({ event }) => event));
+    return { squares: squaresOf(events.flat()), taps: events[0]!, settlements: events[2]!, isWhole };
+  }
+
+  /** Both are the keeper's to do, and anyone may. This has the contract decide a tap. */
+  land(column: number, row: number) {
+    const { land } = Tapline.v0_1;
+    const taps = [{ column: BigInt(column), row: BigInt(row), player: this.address }];
+    return this.inTurn(async () => void (await run(this.wallet, land.invocation(this.app, gas(), { taps }), land)));
+  }
+
+  /** And this has it pay one, or give its stake back. */
+  settle(column: number, row: number) {
+    const { settle } = Tapline.v0_1;
+    const args = { column: BigInt(column), row: BigInt(row), player: this.address };
+    return this.inTurn(async () => void (await run(this.wallet, settle.invocation(this.app, gas(), args), settle)));
   }
 
   tap(column: number, row: number, stake: bigint, least: bigint) {
     const args = { column: BigInt(column), row: BigInt(row), stake, least };
     const { tap } = Tapline.v0_1;
     return this.inTurn(async () => {
-      const { receipt } = await run(this.wallet, tap.invocation(this.app, gas(), args), tap);
+      const { receipt } = await run(this.wallet, tap.invocation(this.app, gas(), args), tap, ANSWER_MS);
       this.changed(receipt.blockHeight);
     });
   }

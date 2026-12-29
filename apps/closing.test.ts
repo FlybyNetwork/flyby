@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { restsNow, silent, whenClosing } from "./closing.ts";
+import { silent, stateNow, whenClosing } from "./closing.ts";
 
 test("a session that turns this network away, or never answers, is told apart from one that rests", { timeout: 10_000 }, async (t) => {
   let answer: [status: number, body: string] | undefined = [200, '{"resting":true}'];
@@ -10,7 +10,7 @@ test("a session that turns this network away, or never answers, is told apart fr
   await new Promise((ok) => server.once("listening", ok));
   t.after(() => (server.closeAllConnections(), server.close()));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const says = () => restsNow(url).catch((e) => silent(e, "Down"));
+  const says = () => stateNow(url).then(({ resting }) => resting === true).catch((e) => silent(e, "Down"));
   assert.equal(await says(), true);
   answer = [200, "{}"];
   assert.equal(await says(), false);

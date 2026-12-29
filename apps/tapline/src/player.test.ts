@@ -140,29 +140,35 @@ test("one who cashed out gets new dollars with the next tap", async () => {
   assert.equal(await player.ready(), true);
 });
 
-/** A session after some taps, 20 to a column: all but the last `open` are settled, latest first. */
+/** A session after some taps, 20 to a column: all but the last `open` are settled, latest first. The first of these was turned
+ * down before, and the last is not decided. */
 function played(taps: number, open: number) {
-  const made = (kind: "TapEvent" | "SettleEvent", rows: number[], from: number) =>
-    rows.map((i, n) => {
-      const { topics: wanted } = tapline.v0_1[kind].filter({ addresses: [address(1)], topics: { player: address(2) } });
-      const data = new CxsWriter();
-      data.writeUint64(BigInt(1000 + Math.floor(i / 20)));
-      data.writeUint64(BigInt(i));
-      data.writeInt128(10n);
-      data.writeInt128(30n);
-      const event = { topics: [wanted!.topic0![0]!, wanted!.topic1![0]!], data: data.finish() };
-      return { event, blockHeight: BigInt(from + n) };
-    }).reverse();
-  const rows = Array.from({ length: taps }, (_, i) => i);
-  const logs = { TapEvent: made("TapEvent", rows, 100), SettleEvent: made("SettleEvent", rows.slice(0, taps - open).reverse(), 230) };
-  const topic = (kind: keyof typeof logs) => tapline.v0_1[kind].filter({ addresses: [address(1)], topics: { player: address(2) } }).topics!.topic0![0]!;
-  const tapTopic = toBase58(topic("TapEvent") as ContractAddress);
+  const player = { addresses: [address(1)], topics: { player: address(2) } };
+  const KINDS = ["TapEvent", "LandEvent", "SettleEvent"] as const;
+  const made = (kind: (typeof KINDS)[number], row: number, block: number, counted = true) => {
+    const { topics: wanted } = tapline.v0_1[kind].filter(player);
+    const data = new CxsWriter();
+    data.writeUint64(BigInt(1000 + Math.floor(row / 20)));
+    data.writeUint64(BigInt(row));
+    data.writeInt128(DOLLAR / 10n);
+    if (kind !== "TapEvent") data.writeInt128(DOLLAR / 2n);
+    if (kind !== "LandEvent") data.writeUint64(5n);
+    if (kind === "SettleEvent") data.writeBool(counted);
+    return { kind, event: { topics: [wanted!.topic0![0]!, wanted!.topic1![0]!], data: data.finish() }, blockHeight: BigInt(block) };
+  };
+  const rows = Array.from({ length: taps }, (_, i) => i), first = taps - open;
+  const all = [
+    ...rows.map((i) => made("TapEvent", i, 100 + 5 * i)), ...rows.slice(0, -1).map((i) => made("LandEvent", i, 101 + 5 * i)),
+    made("TapEvent", first, 97 + 5 * first), made("SettleEvent", first, 99 + 5 * first, false),
+    ...rows.slice(0, first).map((i) => made("SettleEvent", i, 1000 - i)),
+  ].sort((a, b) => Number(b.blockHeight - a.blockHeight));
+  const topicOf = (kind: (typeof KINDS)[number]) => toBase58(tapline.v0_1[kind].filter(player).topics!.topic0![0]! as ContractAddress);
   return {
     status: { hub: "hub", tokens: TOKENS },
     wallet: () => ({ account: { address: address(2) } }),
     client: {
       getEvents: async ({ filters, cursor }: { filters: { topics: { topic0: ContractAddress[] } }[]; cursor?: string }) => {
-        const log = logs[toBase58(filters[0]!.topics.topic0[0]!) === tapTopic ? "TapEvent" : "SettleEvent"];
+        const log = all.filter(({ kind }) => topicOf(kind) === toBase58(filters[0]!.topics.topic0[0]!));
         const from = Number(cursor ?? 0);
         return { events: log.slice(from, from + 50), nextCursor: from + 50 < log.length ? String(from + 50) : null };
       },
@@ -171,12 +177,11 @@ function played(taps: number, open: number) {
 }
 
 for (const taps of [3, 50, 51, 120]) {
-  test(`of ${taps} taps, exactly those not settled come back as open`, async () => {
-    const { taps: seen, settlements, isWhole } = await new Player(played(taps, 3), address(1)).history();
+  test(`of ${taps} taps, exactly those not settled come back as open, and one that was turned down only as it was tapped again`, async () => {
+    const { squares, settlements, isWhole } = await new Player(played(taps, 3), address(1)).history();
     assert(isWhole);
-    const done = new Set(settlements.map((e) => e.fields.row));
-    const open = [taps - 3, taps - 2, taps - 1].map(BigInt);
-    assert.deepEqual(seen.map((e) => e.fields.row).filter((row) => !done.has(row)), open);
+    assert.deepEqual(squares.map(({ row, stake, waiting }) => [row, stake > 0, waiting > 0]), [[taps - 3, true, false], [taps - 2, true, false], [taps - 1, false, true]]);
+    assert.equal(settlements.filter((e) => e.name === "SettleEvent" && !e.fields.counted).length, 1);
   });
 }
 
@@ -187,7 +192,7 @@ test("a look back that ends before the player's own taps says so", async () => {
     wallet: () => ({ account: { address: address(2) } }),
     client: { getEvents: async () => ({ events: [], nextCursor: String(++pages) }) },
   } as unknown as Flyby;
-  assert.deepEqual(await new Player(flyby, address(1)).history(), { taps: [], settlements: [], isWhole: false });
+  assert.deepEqual(await new Player(flyby, address(1)).history(), { squares: [], taps: [], settlements: [], isWhole: false });
   assert.equal(pages, 20);
 });
 

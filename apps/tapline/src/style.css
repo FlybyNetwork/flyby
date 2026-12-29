@@ -129,6 +129,7 @@ body > footer { grid-area: foot; display: flex; align-items: center; gap: 1.75re
 body > footer a { color: var(--text); }
 #terms { min-width: 21rem; white-space: normal; line-height: 1.25; }
 #terms a { margin-left: 0.5rem; }
+#drops select { padding: 0.15rem 0.3rem; border: 1px solid var(--edge); border-radius: 0.25rem; background: var(--panel); color: var(--text); font: inherit; }
 #on { margin-left: auto; }
 @media (min-width: 900px) { #chain { margin-left: auto; } #on { margin-left: 0; } }
 #chain a, #on a { color: inherit; }
@@ -147,7 +148,7 @@ body > footer a { color: var(--text); }
   #players:not(:empty) { background: color-mix(in srgb, var(--paper) 88%, transparent); }
   #players li, #players .more { height: 2rem; padding: 0; background: none; }
   #players .player { line-height: 2rem; }
-  body { --side: 1rem; grid-template-rows: auto 6rem minmax(0, 1fr) 7.25rem calc(4.75rem + env(safe-area-inset-bottom)); }
+  body { --side: 1rem; grid-template-rows: auto 6rem minmax(0, 1fr) 7.25rem calc(7.25rem + env(safe-area-inset-bottom)); }
   body > header { flex-wrap: wrap; align-content: start; gap: 0 0.5rem; }
   /* Parts the two lines. */
   body > header::after { content: ""; order: 1; flex-basis: 100%; }
@@ -185,6 +186,8 @@ body > footer a { color: var(--text); }
   #on .flyby a { line-height: 1.75rem; }
   #terms { display: flex; align-items: center; min-width: 100%; }
   #chain { line-height: 1.75rem; }
+  #drops { min-width: 100%; }
+  #drops select { height: 2.5rem; }
   #terms a { flex: none; display: grid; align-content: center; height: 2.75rem; margin: 0; padding: 0 0.5rem; font-size: 0.75rem; }
   #terms a:last-child { padding-right: 0; }
   #trip { display: none; }
@@ -217,6 +220,7 @@ body > footer a { color: var(--text); }
   body > footer { background: var(--panel); border: 0; border-left: 1px solid var(--line); padding: 0.4rem var(--right) 0.5rem 0.75rem; white-space: normal; font-size: 0.75rem; line-height: 1.3; display: block; }
   #terms { min-width: 0; line-height: inherit; }
   #keeps { display: block; }
+  #drops select { min-height: 2.75rem; }
   #on .flyby { flex-wrap: wrap; justify-content: start; gap: 0 1rem; }
   #on .flyby a { line-height: 1.75rem; }
   #terms a { display: inline-grid; align-content: center; height: 2.75rem; margin: 0 0.75rem 0 0; font-size: 0.75rem; }

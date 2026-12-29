@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, leastOf, type OpenTap, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { Tapline } from "../src/tapline.ts";
 import { decodeTap } from "../src/taps.ts";
@@ -20,13 +20,12 @@ const app = engineAddress(market.app);
 const feed = engineAddress(status.feeds[0]!.engine);
 const coin = engineAddress(dollarOf(flyby).engine);
 const view = { client, address: app };
-const { row: height } = (await Tapline.v0_1.config.view({ ...view, args: undefined })).value;
 const quote = async () => (await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined })).value;
 
 const made = { taps: 0, hits: 0, misses: 0, refunds: 0, staked: 0n, paid: 0n };
 const mine = new Set<string>();
 /** Taps not settled yet, and when a price first touched each. */
-const open = new Map<string, OpenTap & { touched?: number }>();
+const open = new Map<string, OpenTap & { height: bigint; touched?: number }>();
 /** Milliseconds from the price that touched a square to its payment, both as this program hears of them. */
 const waits: number[] = [];
 let last = 0n;
@@ -41,14 +40,15 @@ const unfollow = flyby.follow({
       const quote = flyby_engine.v0_1.PriceEvent.decode(e);
       if (quote) {
         const { price, at } = quote.fields;
-        const [low, high] = [last || price, price].map((p) => p / height).sort((a, b) => Number(a - b)) as [bigint, bigint];
+        const [low, high] = [last || price, price].sort((a, b) => Number(a - b)) as [bigint, bigint];
         last = price;
         const column = at / BigInt(COLUMN * 1_000_000_000);
-        for (const tap of open.values()) if (tap.column === column && tap.row >= low && tap.row <= high) tap.touched ??= performance.now();
+        for (const tap of open.values()) if (tap.column === column && high >= tap.row * tap.height && low < (tap.row + 1n) * tap.height) tap.touched ??= performance.now();
         continue;
       }
       const event = decodeTap(e);
       if (!event || !mine.has(event.topics.player.join())) continue;
+      if (event.name === "LandEvent") continue;
       const tap = { ...event.fields, player: event.topics.player };
       if (event.name === "TapEvent") {
         open.set(tapKey(tap), tap);
@@ -77,21 +77,19 @@ async function play() {
   while (!(await flyby.balance(coin, me))) await sleep(100);
   await flyby.approve(wallet, coin, app, 1000n * DOLLAR);
   while (Date.now() < end) {
-    const price = (await quote())!.price / height;
+    const middle = (await quote())!.price;
     const column = BigInt(columnAt(Date.now()) + 2 + Math.floor(Math.random() * (COLUMNS - 2)));
-    const row = price - 6n;
-    const args = { column, columns: 1n, row, rows: 13n };
-    const board = (await Tapline.v0_1.board.view({ ...view, args })).value;
-    const boxes = board.flatMap((pays, i) => (pays ? [{ row: row + BigInt(i), pays }] : []));
+    const args = { column, columns: 1n, middle, rows: 13n };
+    const [line] = (await Tapline.v0_1.board.view({ ...view, args })).value;
+    const boxes = line!.pays.flatMap((pays, i) => (pays ? [{ row: line!.row + BigInt(i), pays }] : []));
     const box = boxes[Math.floor(Math.random() * boxes.length)];
     if (!box) {
       await sleep(250);
       continue;
     }
-    const least = leastOf(Number(box.pays));
     const from = performance.now();
     try {
-      await run(wallet, Tapline.v0_1.tap.invocation(app, gas(), { column, row: box.row, stake: DOLLAR, least }), Tapline.v0_1.tap);
+      await run(wallet, Tapline.v0_1.tap.invocation(app, gas(), { column, row: box.row, stake: DOLLAR, least: (box.pays * 8n) / 10n }), Tapline.v0_1.tap);
       times.push(performance.now() - from);
     } catch (e) {
       const why = (e instanceof Error ? e.message : String(e)).replace(/transaction \w+/, "a transaction");
@@ -113,7 +111,10 @@ unfollow();
 async function gap() {
   const now = columnAt(Date.now());
   const rooms = Array.from({ length: COLUMNS + 4 }, (_, i) => BigInt(now - 3 + i)).map(
-    async (column) => (await Tapline.v0_1.room.view({ ...view, args: { column } })).value ?? 0n,
+    async (column) => {
+      const rooms = [false, true].map((isAbove) => Tapline.v0_1.room.view({ ...view, args: { column, isAbove } }));
+      return (await Promise.all(rooms)).reduce((sum, { value }) => sum + (value ?? 0n), 0n);
+    },
   );
   const [held, free, ...set] = await Promise.all([
     flyby.balance(coin, app),

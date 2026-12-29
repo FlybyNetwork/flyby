@@ -39,7 +39,7 @@
         <div>
           <h2>Held by the contract</h2>
           <ul>
-            <li>Your payout is fixed and set aside in full when your tap lands. The pool's owner can withdraw only the rest.</li>
+            <li>The contract takes your stake at once and decides 50 ms later at which odds the tap counts: those of that moment. Neither you nor we can take it back in between. Then your payout is fixed and set aside in full. The pool's owner can withdraw only the rest.</li>
             <li>The price feed's own record of each second decides whether the line touched your square.</li>
             <li>Anyone can ask for a tap to be settled. Our own program does it as squares end.</li>
             <li>If more than two of a column's five seconds have no price, every untouched stake on it comes back. Squares touched before it are still paid, so on average such a gap costs the pool.</li>
@@ -136,11 +136,12 @@
         <div>
           <ul>
             <li><strong>Bitcoin</strong> is the middle of Binance's best bid and offer for BTC/USDT. It's shown in dollars, though it's priced in USDT.</li>
-            <li><strong>XLM</strong> is <a href="https://flyby.network/docs/prices/">the average of five exchanges</a>, posted up to ten times a second. Fewer people trade it, so one large trade can move it by a row or more. An offer that nobody takes can move it a little too, which is enough right beside a square.</li>
+            <li><strong>XLM</strong> is <a href="https://flyby.network/docs/prices/">the average of five exchanges</a>, posted up to ten times a second. One large trade can move it by a row or more. An offer that nobody takes can move it a little too, which is enough right beside a square.</li>
             <li>A square is touched if any price from a second's lowest to its highest is in it. A price right on the line between two squares counts for the upper one. The price when that second began counts too. Prices from anywhere else don't.</li>
             <li>Posting stops while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours, is over 1% away, or <a href="https://reflector.network">Reflector</a>, an oracle on Stellar a few minutes behind, is over 10% away. If Stellar Index is silent, only the 10% check is left.</li>
             <li>The feed is always a little behind Binance. <strong>Someone who reads Binance faster can tap on a move the odds don't know yet</strong>, and <a href="/odds/#tested">that pays</a>. Taps close only one second before a column starts, which suits play. With real money the nearest squares would have to pay less.</li>
-            <li id="brake"><strong>The brake:</strong> no new column opens while the pool has lost more than a tenth of its free money in this clock hour and the one before. Bets that are late to settle count as losses for the pool. Columns that are already open go on, so the loss can go past that limit, by about a third of the pool at most. Bets already made are paid in full.</li>
+            <li id="push"><strong>Pushing the price.</strong> Somebody could trade on the exchanges to move the price into squares they tapped. Fewer people trade XLM, so its price is much cheaper to push than Bitcoin's. All winners above the price, or below it, share what one column has set aside for that side, with however many accounts. That caps what a push can win. It doesn't make one pointless: on XLM a push can cost less than it wins. That's another reason to play with test money only.</li>
+            <li id="brake"><strong>The brake:</strong> no new column opens while the pool has lost more than a tenth of its free money in this clock hour and the one before. Bets that are late to settle count as losses for the pool. Columns that are already open go on, so the loss can go past that limit, by about two fifths of the pool at most. Bets already made are paid in full.</li>
           </ul>
         </div>
       </section>
@@ -156,18 +157,17 @@
               <li><b>Over</b>The rest settle</li>
             </ol>
           </div>
-          <p>A refused tap costs you nothing. It's refused when the odds fell by more than a tenth since you saw them, or the price is over half a second old.</p>
+          <p>The board sells squares all day and night. It's empty only while no price comes in, or while the price is wilder than all but a thousandth of the time.</p>
+          <p>A tap counts at the odds when it lands, at most 20% under what you saw. You can change that to 10% or to any drop at the bottom of the board. If the odds fell further, or the price is over half a second old, your stake comes back. So it does if nobody decides the tap within a second. A tap that counts can't be taken back.</p>
           <details>
             <summary>Every other reason</summary>
             <ul>
               <li>Prices began, or came back after more than three seconds, within the last minute.</li>
               <li>The price from a second or some ten seconds ago is missing.</li>
-              <li>The price moves more than eight rows every five seconds on average: $80 for Bitcoin, $0.0004 for XLM.</li>
-              <li>The square starts <a href="/odds/">at a time when Bitcoin often jumps</a>: the first minute of an hour or half hour, or as US shares start or stop trading.</li>
-              <li>It's more than 12 rows from the price, or would pay under 1.05× or over 25×.</li>
-              <li>The win would be more than an eighth of what the column still has set aside.</li>
+              <li>It's more than 12 rows from the price, or would pay under 1.05× or more than <a href="/odds/#most">the board's most</a>.</li>
+              <li>The win would be more than a quarter of what the column still has set aside for that side of the price. Each side gets a fortieth of the pool for all players together, and at most $2,500 on Bitcoin and $2,000 on XLM.</li>
               <li>The column didn't open, because of <a href="#brake">the brake</a>.</li>
-              <li>You already have a tap on that square.</li>
+              <li>All your taps on that square together would pay more than $500.</li>
             </ul>
           </details>
         </div>

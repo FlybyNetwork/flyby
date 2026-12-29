@@ -1,210 +1,244 @@
-// Plays the odds against recorded offers of two exchanges, as the contract would sell them, and says what players got back.
-// Usage: node backtest/replay.ts FILE [row height in feed units] [extra margin in thousandths] [feed: agreed, which is the session's own, btc, fut, or the average of kraken and coinbase, xlm] [seconds between bets] [closing time in seconds] [--write]
+// Plays the odds against recorded prices, as the contract sells and settles, and says what players got back.
+// Usage: node backtest/replay.ts btc|xlm FILE... [--write]
+// FILE has a line for each change of a price: time in ms, source, price. The source `board` is what the board had; any other
+// is what a player may watch, and an empty price ends it. Each file's first hour is only used to know the price's habits.
 // --write keeps some of the squares for the contract's tests and the page's.
-// FILE has a line for each change of the best offers: time in ms, source, bid, ask.
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
+import { gunzipSync } from "node:zlib";
 import { Book, UNIT } from "../src/feed.ts";
-import { COLUMN, COLUMNS, ENOUGH, LEAD, outcome, PAIRS } from "../src/market.ts";
-import { LOOKS, type Market, multiplier, ROWS } from "../src/odds.ts";
+import { COLUMN, COLUMNS, LEAD, outcome, PAIRS, WAIT } from "../src/market.ts";
+import { heightOf, isWild, LOOKS, type Market, multiplier, ROWS } from "../src/odds.ts";
 
-const [file, given = String(PAIRS.xlm.row), more = String(PAIRS.xlm.more), feed = "agreed", every = "3", closing = String(LEAD)] = process.argv.slice(2).filter((arg) => arg !== "--write");
-const height = BigInt(given);
-const pair = { row: height, more: BigInt(more) };
-/** Milliseconds before a column at which its sales end. */
-const shut = Number(closing) * 1000;
-const FROM = { xlm: ["kraken", "coinbase"], agreed: ["agreed"], btc: ["btc"], fut: ["fut"] }[feed]!;
-/** Who is ahead of the feed: a player may watch these. For Bitcoin `spot` is its own source, as it is before the feed has it. */
-const LEADER = feed === "btc" ? "spot,binfut" : "btc,binfut";
-const rows = readFileSync(file!, "utf8").trim().split("\n").map((line) => line.split(","));
+const [coin, ...files] = process.argv.slice(2).filter((arg) => arg !== "--write") as ["btc" | "xlm", ...string[]];
+const pair = PAIRS[coin];
+const LONG = COLUMN * 1000;
+/** Every so many ms all squares are looked at. The nearest are, more often. */
+const [EVERY, NEAREST] = [35_000, 3000];
+/** How long a tap takes: a program's, on what it sees elsewhere, and a person's. */
+const [QUICK, SLOW] = [WAIT + 20, WAIT + 120];
+/** The least that a player takes, as a part of the odds shown. */
+const LEASTS = [0.8, 1, 0];
+const percent = (least: number) => Math.round(100 * (1 - least));
 
-const book = new Book();
-const mids = new Map<string, number>();
-const leads = new Map<string, { at: number; price: number }[]>();
-let posted = { price: 0, at: 0 };
-/** `first` is what it got if prices end after one second of its column, `second` after two. */
-interface Got { got: number; void: boolean; first: number; second: number }
-interface Bet { column: number; row: number; pays: number; wait: number; way: number; hint: number; at: number; fast: number }
-let open: Bet[] = [];
-const done: (Bet & Got)[] = [];
-const sold: number[] = [];
-const kept: string[] = [];
-let next = 0;
+/** One square as it was shown, and how a tap on it went. */
+interface Square { at: number; column: number; row: number; height: number; shown: number; away: number; hint: number; gaps: number[]; isSample: boolean; pace: number; quick: number; slow: number; got: number }
+/** What a kind of tap got back. Taps of one minute share their luck, so minutes are what is counted. */
+interface Sum { taps: number; back: number; minutes: number; squares: number; crossed: number; counts: number }
+interface Result { sums: Record<string, Sum>; moments: number; full: number; isWild: number; isOver: number; longest: number; heights: Record<string, number>; hours: number; kept: string[] }
 
-function lead(at: number) {
-  // How far the quicker markets went in the last second and a half that the feed has not gone yet, in parts of its price.
-  let most = 0;
-  const back = (list: { at: number; price: number }[], ms: number) => list.findLast((p) => p.at <= at - ms) ?? list[0]!;
-  const own = leads.get("feed")!;
-  const went = own.at(-1)!.price / back(own, 1500).price - 1;
-  for (const name of LEADER.split(",")) {
-    const list = leads.get(name);
-    if (!list?.length) continue;
-    const gone = list.at(-1)!.price / back(list, 1500).price - 1 - went;
-    if (Math.abs(gone) > Math.abs(most)) most = gone;
-  }
-  return most * 1e4;
+function read(file: string) {
+  const bytes = readFileSync(file);
+  return (file.endsWith(".gz") ? gunzipSync(bytes) : bytes).toString().trim().split("\n");
 }
-const note = (name: string, at: number, price: number) => {
-  const list = leads.get(name) ?? leads.set(name, []).get(name)!;
-  list.push({ at, price });
-  if (list.length > 4000) list.splice(0, 2000);
-};
 
-function tick(at: number) {
-  const all = FROM.map((name) => mids.get(name));
-  if (all.some((mid) => mid === undefined)) return;
-  const price = Math.round((all.reduce((sum, mid) => sum! + mid!, 0)! / all.length) * UNIT);
-  if (price === posted.price ? at - posted.at < 400 : at - posted.at < 100) return;
-  posted = { price, at };
-  book.push(price, at);
-  note("feed", at, price);
-  if (at / 1000 < book.since + 300) return;
-  const second = Math.floor(at / 1000);
-  // Settled two seconds after the end, when all prices are in.
-  open = open.filter((bet) => {
-    if (second < (bet.column + 1) * COLUMN + 2) return true;
-    const until = (seconds: number) => {
-      const seen = (from: number, n: number) => (from < bet.column * COLUMN + seconds ? book.range(from, n) : { low: 0, high: 0, complete: false });
-      const end = outcome(seen, bet.column, bet.row * Number(height), Number(height));
-      return end === "won" ? bet.pays / 100 : end === "back" ? 1 : 0;
-    };
-    const seen = Array.from({ length: COLUMN }, (_, i) => book.range(bet.column * COLUMN + i, 1)).filter(({ complete }) => complete).length;
-    done.push({ ...bet, got: until(COLUMN), void: seen < ENOUGH, first: until(1), second: until(2) });
-    return false;
-  });
-  if (second < next) return;
-  next = second + Number(every);
-  const { low, high } = book.range(second - 4, 5);
-  const then = LOOKS.map((back) => book.middle(second - back, Math.min(5, Math.floor(back / 2))));
-  const market: Market = { price, fast: Math.round(book.fast), slow: Math.round(book.slow), low, high, then };
-  const middle = Math.floor(price / Number(height));
-  const hint = lead(at);
-  let count = 0;
-  for (let c = Math.ceil((at + 1000) / 1000 / COLUMN), end = Math.floor(second / COLUMN) + COLUMNS; c <= end; c++) {
-    const wait = c * COLUMN * 1000 - at;
-    if (wait < shut) continue;
-    for (let row = middle - ROWS; row <= middle + ROWS; row++) {
-      const pays = multiplier(market, c, wait, row, pair);
-      if (!pays) continue;
-      count++;
-      // Some at three margins, once an hour of prices is known.
-      if (!then.includes(undefined) && open.length % 97 === 0) for (const more of [0n, pair.more, 500n]) {
-        const asked = multiplier(market, c, wait, row, { row: height, more });
-        if (asked) kept.push([price, market.fast, market.slow, low, high, ...then, c * COLUMN, wait, row, height, more, asked].join(" "));
-      }
-      open.push({ column: c, row, pays, wait, way: Math.sign(row - middle), hint, at, fast: (market.fast / price) * 1e4 });
+/** How the board's price goes on in three seconds by what each source is ahead of it: least squares through zero. */
+function fit(moments: { gaps: number[]; later: number }[], sources: number) {
+  const rows = Array.from({ length: sources }, (_, i) =>
+    Array.from({ length: sources + 1 }, (_, j) => moments.reduce((sum, { gaps, later }) => sum + gaps[i]! * (j < sources ? gaps[j]! : later), i === j ? 1 : 0)));
+  for (const [i, row] of rows.entries()) {
+    for (const other of rows) {
+      if (other === row) continue;
+      const times = other[i]! / row[i]!;
+      row.forEach((value, j) => (other[j]! -= times * value));
     }
   }
-  sold.push(count);
+  return rows.map((row, i) => row[sources]! / row[i]!);
 }
 
-let clock = 0;
-for (const [ms, name, bid, ask] of rows) {
-  const at = Number(ms);
-  // Between two changes the last price is posted again, but not over a hole in the recording.
-  for (; clock && clock + 100 < at && at - clock < 30_000; ) tick((clock += 100));
-  clock = Math.max(clock, at);
-  if (bid === "open") {
-    mids.delete(name!);
-    continue;
-  }
-  const mid = (Number(bid) + Number(ask)) / 2;
-  mids.set(name!, mid);
-  note(name!, at, mid);
-  tick(at);
-}
+function play(file: string): Result {
+  const lines = read(file);
+  const names = [...new Set(lines.slice(0, 200_000).map((line) => line.split(",", 2)[1]!))].filter((name) => name !== "board");
+  const book = new Book();
+  const latest = new Map<string, number>();
+  const usual = new Map<string, number>();
+  /** Two seconds of each price, to see who went first. */
+  const history = new Map<string, number[]>();
+  const heights = new Map<number, number>();
+  const result: Result = { sums: {}, moments: 0, full: 0, isWild: 0, isOver: 0, longest: 0, heights: {}, hours: 0, kept: [] };
+  const done: Square[] = [];
+  const moments: { gaps: number[]; later: number; at: number; price: number }[] = [];
+  let open: Square[] = [];
+  let wildSince = 0;
+  let had: number | undefined;
 
-const show = (name: string, bets: typeof done) => {
-  if (!bets.length) return;
-  // Bets of one minute share their luck, so minutes are what is counted.
-  const minutes = new Map<number, { n: number; got: number }>();
-  for (const bet of bets) {
-    const key = Math.floor(bet.at / 60_000);
-    const sum = minutes.get(key) ?? minutes.set(key, { n: 0, got: 0 }).get(key)!;
-    sum.n++;
-    sum.got += bet.got;
-  }
-  const back = bets.reduce((sum, { got }) => sum + got, 0) / bets.length;
-  const off = Math.sqrt([...minutes.values()].reduce((sum, { n, got }) => sum + (got - back * n) ** 2, 0)) / bets.length;
-  console.log(`${name.padEnd(34)} ${(100 * back).toFixed(1).padStart(6)}% back ±${(100 * off).toFixed(1)}  (${bets.length} bets in ${minutes.size} minutes)`);
-};
-const hours = (rows.length ? Number(rows.at(-1)![0]) - Number(rows[0]![0]) : 0) / 3_600_000;
-const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
-console.log(`${feed}, rows of ${Number(height) / UNIT} dollars, ${more} thousandths more, ${hours.toFixed(1)} hours. Squares on sale: ${mean(sold).toFixed(0)} on average; none ${((100 * sold.filter((n) => !n).length) / sold.length).toFixed(0)}% of the time`);
-show("all", done);
-for (const [low, high] of [[105, 150], [150, 300], [300, 800], [800, 2501]] as const) show(`pays ${low / 100} to ${high / 100}`, done.filter(({ pays }) => pays >= low && pays < high));
-for (const [low, high] of [[1, 5], [5, 10], [10, 15], [15, 25], [25, 41]] as const) show(`starts in ${low} to ${high} s`, done.filter(({ wait }) => wait >= low * 1000 && wait < high * 1000));
-for (const most of [0.5, 1, 2]) {
-  show(`the leader went ${most}+ bp, with it`, done.filter(({ hint, way }) => Math.abs(hint) >= most && Math.sign(hint) === way));
-  show(`   and among the soonest on sale`, done.filter(({ hint, way, wait }) => wait < shut + 5000 && Math.abs(hint) >= most && Math.sign(hint) === way));
-}
-for (const [low, high] of [[0, 0.2], [0.2, 0.5], [0.5, 1], [1, 99]] as const) show(`5 s moves of ${low} to ${high} bp`, done.filter(({ fast }) => fast >= low && fast < high));
-// Touches are paid at once, and the rest of a column with too few prices comes back: what does that give away?
-show("if such columns were void", done.filter((bet) => !bet.void));
-show("in those columns", done.filter((bet) => bet.void));
-show("if prices ended after a second", done.map((bet) => ({ ...bet, got: bet.first })));
-show("   after two", done.map((bet) => ({ ...bet, got: bet.second })));
-/** The pool as the contract keeps it, played by `picks`, each a list of bets in order of time and the stakes put on them. */
-const POOL = 40_000;
-function play(picks: { bet: Bet & Got; stake: number }[]) {
-  let [free, least, refused, shut] = [POOL, POOL, 0, 0];
-  const rooms = new Map<number, { left: number; bets: { got: number; stake: number; payout: number }[] } | undefined>();
-  const lost = new Map<number, number>();
-  const settle = (before: number) => {
-    for (const [column, room] of rooms) {
-      if ((column + 1) * COLUMN * 1000 > before) continue;
-      rooms.delete(column);
-      if (!room) continue;
-      free += room.left;
-      const hour = Math.floor(((column + 1) * COLUMN) / 3600);
-      for (const { got, stake, payout } of room.bets) {
-        const paid = got === 1 ? stake : got ? payout : 0;
-        free += payout - paid;
-        lost.set(hour, (lost.get(hour) ?? 0) + paid - stake);
-      }
-      least = Math.min(least, free + [...rooms.values()].reduce((sum, r) => sum + (r ? r.left + r.bets.reduce((a, b) => a + b.payout, 0) : 0), 0));
-    }
+  const marketAt = (second: number): Market => {
+    const { low, high } = book.range(second - 4, 5);
+    const then = LOOKS.map((back) => book.middle(second - back, Math.min(5, Math.floor(back / 2))));
+    return { price: book.price, fast: Math.round(book.fast), slow: Math.round(book.slow), low, high, then };
   };
-  for (const { bet, stake } of picks) {
-    settle(bet.at);
-    if (!rooms.has(bet.column)) {
-      const hour = Math.floor(bet.at / 3_600_000);
-      const down = (lost.get(hour) ?? 0) + (lost.get(hour - 1) ?? 0);
-      if (down > free / 10) rooms.set(bet.column, undefined), shut++;
-      else rooms.set(bet.column, { left: free / 20, bets: [] }), (free -= free / 20);
+  const went = (name: string) => {
+    const list = history.get(name)!;
+    return 1e4 * (list.at(-1)! - list[0]!);
+  };
+
+  function step(at: number) {
+    const board = latest.get("board");
+    if (!board) return;
+    book.push(Math.round(board * UNIT), at);
+    const own = Math.log(board);
+    for (const [name, price] of latest) {
+      const list = history.get(name) ?? history.set(name, []).get(name)!;
+      list.push(Math.log(price));
+      if (list.length > 150) list.shift();
+      const off = Math.log(price) - own;
+      usual.set(name, (usual.get(name) ?? off) + (off - (usual.get(name) ?? off)) / 6000);
     }
-    const room = rooms.get(bet.column);
-    const payout = (stake * bet.pays) / 100;
-    if (!room || payout - stake > room.left / 8) refused++;
-    else (room.left -= payout - stake), room.bets.push({ got: bet.got, stake, payout });
+    const second = Math.floor(at / 1000);
+    const known = second - book.since - 3600;
+    if (known < 0) return;
+    for (const moment of moments.slice(-2)) if (at === moment.at + 3000) moment.later = 1e4 * (own - Math.log(moment.price));
+    open = open.filter((square) => {
+      // Settled a second after the end, when all prices are in.
+      if (at < (square.column + 1) * LONG + 1000) return true;
+      const end = outcome((from, seconds) => book.range(from, seconds), square.column, square.row * square.height, square.height);
+      square.got = end === "won" ? 2 : end === "back" ? 1 : 0;
+      return false;
+    });
+    const landing = open.filter((square) => at === square.at + QUICK || at === square.at + SLOW);
+    const isDue = at % NEAREST === 0;
+    if (!landing.length && !isDue && at % LONG) return;
+    const market = marketAt(second);
+    const isOver = isWild(market, pair.wildest);
+    const now = (column: number, row: number, height: number) => (isOver ? 0 : multiplier(market, column, column * LONG - at, row, { ...pair, row: BigInt(height) }));
+    for (const square of landing) square[at === square.at + QUICK ? "quick" : "slow"] = now(square.column, square.row, square.height);
+    const from = Math.floor(at / LONG) + 1;
+    if (at % LONG === 0) {
+      had = heightOf(market.slow, Number(pair.row), had);
+      for (let column = from; column < from + COLUMNS; column++) if (!heights.has(column)) heights.set(column, had);
+      const isWildNow = isWild(market, pair.wild);
+      result.isWild += Number(isWildNow);
+      result.isOver += Number(isOver);
+      result.hours += COLUMN / 3600;
+      if (!isWildNow) wildSince = at;
+      result.longest = Math.max(result.longest, (at - (wildSince ||= at)) / 60_000);
+    }
+    if (!isDue) return;
+    const gaps = names.map((name) => (latest.has(name) ? 1e4 * (Math.log(latest.get(name)!) - own - usual.get(name)!) : 0));
+    moments.push({ gaps, later: 0, at, price: board });
+    const hint = names.filter((name) => latest.has(name)).map((name) => went(name) - went("board")).reduce((most, by) => (Math.abs(by) > Math.abs(most) ? by : most), 0);
+    const isSample = at % EVERY < NEAREST;
+    for (let column = Math.ceil((at + LEAD * 1000) / LONG); column < from + COLUMNS; column++) {
+      const wait = column * LONG - at;
+      if (!isSample && wait >= LONG + LEAD * 1000) break;
+      const height = heights.get(column);
+      if (!height) continue;
+      const middle = Math.floor(book.price / height);
+      const sides = [0, 0, 0];
+      for (let row = middle - ROWS; row <= middle + ROWS; row++) {
+        const shown = now(column, row, height);
+        if (!shown) continue;
+        const away = Math.sign(row - middle);
+        sides[away + 1]!++;
+        open.push({ at, column, row, height, shown, away, hint, gaps, isSample, pace: (1e6 * market.slow) / market.price, quick: 0, slow: 0, got: 0 });
+        done.push(open.at(-1)!);
+        if (isSample && done.length % 997 === 0) for (const more of [0n, pair.more, 500n]) {
+          const pays = multiplier(market, column, wait, row, { ...pair, row: BigInt(height), more });
+          const { thin, soon, jumpy, most, wild, cut } = pair;
+          if (pays && !market.then.includes(undefined)) result.kept.push([market.price, market.fast, market.slow, market.low, market.high, ...market.then, column * COLUMN, wait, row, height, more, thin, soon, jumpy, most, wild, cut, pays].join(" "));
+        }
+      }
+      if (!isSample) continue;
+      result.heights[height / UNIT] = (result.heights[height / UNIT] ?? 0) + 1;
+      if (wait < LONG + LEAD * 1000) continue;
+      result.moments++;
+      result.full += Number(sides[0]! >= 4 && sides[2]! >= 4);
+    }
   }
-  settle(Infinity);
-  return `ends with ${free.toFixed(0)}, least ${least.toFixed(0)}; ${refused} of ${picks.length} taps refused, ${shut} columns not opened`;
+
+  let clock = 0;
+  for (const line of lines) {
+    const [ms, name, price] = line.split(",") as [string, string, string];
+    const at = Number(ms);
+    // Not over a hole in the recording.
+    if (!clock || at - clock > 30_000) clock = Math.ceil(at / 10) * 10;
+    for (; clock < at; clock += 10) step(clock);
+    if (price) latest.set(name, Number(price));
+    else latest.delete(name);
+  }
+
+  const weights = fit(moments, names.length);
+  const minutes = new Map<string, Map<number, [number, number]>>();
+  const add = (kind: string, { at }: Square, back: number) => {
+    const list = minutes.get(kind) ?? minutes.set(kind, new Map()).get(kind)!;
+    const sum = list.get(Math.floor(at / 60_000)) ?? list.set(Math.floor(at / 60_000), [0, 0]).get(Math.floor(at / 60_000))!;
+    sum[0]++;
+    sum[1] += back;
+  };
+  const isStillOpen = new Set(open);
+  for (const square of done) {
+    if (isStillOpen.has(square)) continue;
+    const { at, column, away, hint, gaps, shown, isSample, pace } = square;
+    const wait = column * LONG - at;
+    const isNear = wait < LONG + LEAD * 1000;
+    const guess = away * gaps.reduce((sum, gap, i) => sum + gap * weights[i]!, 0);
+    const starts = (column * COLUMN) % 3600;
+    const band = ([2, 6, 15, 25, 50, 101] as const).find((top) => shown < top * 100)!;
+    const kinds = ["all", `pays ${{ 2: "1.05x to 2x", 6: "2x to 6x", 15: "6x to 15x", 25: "15x to 25x", 50: "25x to 50x", 101: "50x to 100x" }[band]}`, starts < 60 ? "in an hour's first minute" : starts >= 1800 && starts < 1860 ? "in a half hour's first minute" : "", pace > Number(pair.wild) ? "while the price is wild" : ""].filter(Boolean);
+    for (const least of LEASTS) {
+      // A tap that lands below its least isn't taken, so it is no part of what players staked.
+      const back = (pays: number) => (!pays || pays < least * shown ? undefined : square.got === 2 ? pays / 100 : square.got);
+      const [quick, slow] = [back(square.quick), back(square.slow)];
+      for (const kind of least === LEASTS[0] ? kinds : [`at ${percent(least)}% down at most`]) {
+        if (quick !== undefined && isNear && away * hint >= 0.5) add(`${kind}|first`, square, quick);
+        if (quick !== undefined && isNear && guess >= 0.3) add(`${kind}|guesser`, square, quick);
+        if (slow !== undefined && isNear) add(`${kind}|nearest`, square, slow);
+        if (slow !== undefined && isSample) add(`${kind}|anywhere`, square, slow);
+      }
+    }
+  }
+  for (const [kind, list] of minutes) {
+    const sum: Sum = { taps: 0, back: 0, minutes: list.size, squares: 0, crossed: 0, counts: 0 };
+    for (const [taps, back] of list.values()) {
+      sum.taps += taps;
+      sum.back += back;
+      sum.squares += back * back;
+      sum.crossed += back * taps;
+      sum.counts += taps * taps;
+    }
+    result.sums[kind] = sum;
+  }
+  return result;
 }
-/** Always the same luck. */
-let seed = 1;
-const chance = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
-/** `each` taps of 1 to 5 in every half minute, on squares picked blindly. */
-function some(bets: typeof done, each: number) {
-  const halves = Map.groupBy(bets, ({ at }) => Math.floor(at / 30_000));
-  return [...halves.values()].flatMap((list) => Array.from({ length: each }, () => ({ bet: list[Math.floor(chance() * list.length)]!, stake: 1 + Math.floor(chance() * 5) }))).sort((a, b) => a.bet.at - b.bet.at);
-}
-for (const s of [1, 2, 3, 5].filter((s) => s * 1000 >= shut)) {
-  console.log(`\nSales that end ${s} s before a column`);
-  const sold = done.filter(({ wait }) => wait >= s * 1000);
-  const ahead = sold.filter(({ hint, way }) => Math.abs(hint) >= 0.5 && Math.sign(hint) === way);
-  show("everyone", sold);
-  show("on the nearest", sold.filter(({ wait }) => wait < s * 1000 + COLUMN * 1000));
-  show("who sees the leader first", ahead);
-  show("   on the nearest", ahead.filter(({ wait }) => wait < s * 1000 + COLUMN * 1000));
-  show("   and only at moves of 1 bp", ahead.filter(({ wait, hint }) => wait < s * 1000 + COLUMN * 1000 && Math.abs(hint) >= 1));
-  const plain = some(sold, 24);
-  console.log(`   a pool of ${POOL}, 24 taps each half minute: ${play(plain)}`);
-  const sharp = some(ahead.filter(({ wait }) => wait < s * 1000 + COLUMN * 1000), 2).map(({ bet }) => ({ bet, stake: 5 }));
-  console.log(`   and one more player ahead of it, 2 taps of 5: ${play([...plain, ...sharp].sort((a, b) => a.bet.at - b.bet.at))}`);
-}
-if (process.argv.includes("--write")) {
-  const each = Math.ceil(kept.length / 150);
-  writeFileSync(new URL(`../contract/tests/${feed === "xlm" ? "xlm" : "btc"}.txt`, import.meta.url), `${kept.filter((_, i) => i % each === 0).join("\n")}\n`);
+
+if (!isMainThread) parentPort!.postMessage(play(workerData as string));
+else {
+  const left = [...files];
+  const all: Result = { sums: {}, moments: 0, full: 0, isWild: 0, isOver: 0, longest: 0, heights: {}, hours: 0, kept: [] };
+  await Promise.all(Array.from({ length: Math.min(3, files.length) }, async () => {
+    for (let file = left.shift(); file; file = left.shift()) {
+      const got = await new Promise<Result>((resolve, reject) => new Worker(new URL(import.meta.url), { workerData: file, argv: process.argv.slice(2) }).once("message", resolve).once("error", reject));
+      for (const [kind, sum] of Object.entries(got.sums)) {
+        const to = (all.sums[kind] ??= { taps: 0, back: 0, minutes: 0, squares: 0, crossed: 0, counts: 0 });
+        for (const key of Object.keys(to) as (keyof Sum)[]) to[key] += sum[key];
+      }
+      for (const key of ["moments", "full", "isWild", "isOver", "hours"] as const) all[key] += got[key];
+      for (const [height, n] of Object.entries(got.heights)) all.heights[height] = (all.heights[height] ?? 0) + n;
+      all.longest = Math.max(all.longest, got.longest);
+      all.kept.push(...got.kept);
+    }
+  }));
+  const WHO = ["first", "guesser", "nearest", "anywhere"];
+  const show = (kind: string) => WHO.map((who) => {
+    const sum = all.sums[`${kind}|${who}`];
+    if (!sum || sum.minutes < 5) return "–".padStart(20);
+    const back = sum.back / sum.taps;
+    const off = Math.sqrt(sum.squares - 2 * back * sum.crossed + back * back * sum.counts) / sum.taps;
+    return `${(100 * back).toFixed(1)} ±${(100 * off).toFixed(1)} (${(sum.taps / 1000).toFixed(0)}k)`.padStart(20);
+  }).join("");
+  const steps = (all.hours * 3600) / COLUMN;
+  const share = (n: number, of: number) => `${((100 * n) / of).toFixed(1)}%`;
+  console.log(`${pair.name}, ${all.hours.toFixed(1)} hours. Back of every 100 staked, by minutes, for taps that count at ${percent(LEASTS[0]!)}% under the odds shown at most.\n`);
+  console.log("".padEnd(32) + ["saw it first", "best guesser", "nearest squares", "anywhere"].map((name) => name.padStart(20)).join(""));
+  const kinds = [...new Set(Object.keys(all.sums).map((kind) => kind.split("|")[0]!))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+  for (const kind of kinds) console.log(kind.padEnd(32) + show(kind));
+  console.log(`\nFour rows or more for sale on both sides of the price, from the second column on: ${share(all.full, all.moments)} of the time`);
+  const rows = Object.values(all.heights).reduce((a, b) => a + b, 0);
+  console.log(`Rows: ${Object.entries(all.heights).sort(([a], [b]) => Number(a) - Number(b)).map(([height, n]) => `$${Number(height).toFixed(pair.digits)} ${share(n, rows)}`).join(", ")}`);
+  console.log(`Odds are cut ${share(all.isWild, steps)} of the time, ${all.longest.toFixed(0)} minutes at the longest, and nothing is sold ${share(all.isOver, steps)}`);
+  if (process.argv.includes("--write")) {
+    const each = Math.ceil(all.kept.length / 400);
+    writeFileSync(new URL(`../contract/tests/${coin}.txt`, import.meta.url), `${all.kept.filter((_, i) => i % each === 0).join("\n")}\n`);
+  }
 }

@@ -17,6 +17,8 @@ const SETTLED = (() => {
   const data = new CxsWriter();
   for (const n of [1000n, 5n]) data.writeUint64(n);
   for (const n of [10n, 30n]) data.writeInt128(n);
+  data.writeUint64(5n);
+  data.writeBool(true);
   return { topics: [topics!.topic0![0]!, topics!.topic1![0]!], data: data.finish() };
 })();
 

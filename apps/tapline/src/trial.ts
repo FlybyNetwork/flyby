@@ -3,7 +3,7 @@
 
 import { Bets } from "./bets.ts";
 import type { Mark } from "./chart.ts";
-import { COLUMN, inUnits } from "./market.ts";
+import { COLUMN, type Heights, inUnits } from "./market.ts";
 
 /** What each square costs, in points. */
 export const COSTS = 5;
@@ -26,8 +26,8 @@ export class Trial {
   /** Seconds whose prices may be missing. No square ends until they are here. */
   private behind: number[] | undefined;
 
-  constructor(row: bigint, clock?: () => number) {
-    this.bets = new Bets(row, clock);
+  constructor(heights: Heights, clock?: () => number) {
+    this.bets = new Bets(heights, clock);
   }
 
   /** Goes on with the points that this tab had. If the other board changed them since, this one's open squares are off:
@@ -62,7 +62,10 @@ export class Trial {
     if (this.points < COSTS) return false;
     this.points -= COSTS;
     this.hasTapped = true;
-    this.bets.open({ fields: { column: BigInt(column), row: BigInt(row), stake: inUnits(COSTS), payout: (inUnits(COSTS) * BigInt(pays)) / 100n } } as Parameters<Bets["open"]>[0]);
+    const { mark } = this.bets.send(column, row, COSTS, (COSTS * pays) / 100);
+    const { stake, payout } = mark;
+    mark.waits = [];
+    this.bets.count(mark, { stake, payout });
     return true;
   }
 

@@ -10,6 +10,8 @@ const [NEAR, MOST] = [4, 100];
 export interface Result {
   column: number;
   row: number;
+  /** Of its row, in the feed's units. */
+  height: number;
   stake: number;
   /** What came back: nothing for a miss. */
   paid: number;
@@ -44,8 +46,8 @@ const put = (element: Element, text: string) => {
   if (element.textContent !== text) element.textContent = text;
 };
 
-/** `rowOf` names a row by its prices, and `checkOf` is where a result can be checked. */
-export function startPanel(rowOf: (row: number) => string, checkOf: (one: Result & { end: ReturnType<typeof kindOf> }) => string) {
+/** `rowOf` names a square by its prices, and `checkOf` is where a result can be checked. */
+export function startPanel(rowOf: (one: Result) => string, checkOf: (one: Result & { end: ReturnType<typeof kindOf> }) => string) {
   let results: Result[] = [];
   const list = $("history");
   const button = $("past");
@@ -62,7 +64,7 @@ export function startPanel(rowOf: (row: number) => string, checkOf: (one: Result
       const when = new Date(one.column * COLUMN * 1000).toLocaleTimeString("en-GB");
       const end = kindOf(one);
       const link = Object.assign(document.createElement("a"), { className: end, textContent: resultOf(one), href: checkOf({ ...one, end }), target: "_blank" });
-      item.append(part("when", when), part("where", rowOf(one.row)), part("stake", `$${one.stake.toFixed(2)}`), link);
+      item.append(part("when", when), part("where", rowOf(one)), part("stake", `$${one.stake.toFixed(2)}`), link);
       return item;
     }));
   }
@@ -85,7 +87,7 @@ export function startPanel(rowOf: (row: number) => string, checkOf: (one: Result
     const next = marks[0];
     if (next) {
       put(first!, `${marks.length} open, up to $${exactly(most)}`);
-      put(second!, next.state === "hit" ? "Touched, being paid" : `${results.length ? "" : "If the line touches it, you win. "}${next.column * COLUMN > now / 1000 ? "Next starts " : "Running, "}${countdown(next.column, now)}`);
+      put(second!, next.state === "hit" ? "Touched, being paid" : `${results.length ? "" : "If the line touches it, you win. "}${next.column * COLUMN > now / 1000 ? "Your next square starts " : "Running, "}${countdown(next.column, now)}`);
     } else if (late) {
       put(first!, "Your test dollars are late");
       put(second!, late);
