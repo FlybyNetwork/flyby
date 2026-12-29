@@ -335,6 +335,8 @@ test("the engine that a member's image and the operator page name is one that a 
   const [image, page] = [read("live/member.Dockerfile"), read("site/docs/operator/index.html")];
   const [, build] = /releases\/download\/engine-flyby\.(\d+)\//.exec(image)!;
   assert(Number(build) >= REPEATS, `the image has flyby.${build}, and a council needs flyby.${REPEATS}`);
+  const patches = readdirSync(new URL("../../engine-patches/thruput/", import.meta.url)).sort().map((name) => read(`engine-patches/thruput/${name}`)).join("");
+  assert.equal([...patches.matchAll(/^\+const BUILD_NAME: &str = "flyby\.(\d+)";$/gm)].at(-1)?.[1], build, "engine-patches build another version");
   assert.deepEqual([...new Set(page.match(/engine-flyby\.\d+/g))], [`engine-flyby.${build}`]);
   assert(page.includes(/^ARG ENGINE_SHA256=([0-9a-f]{64})$/m.exec(image)![1]!), "the page has another hash");
 });
