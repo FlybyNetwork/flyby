@@ -11,4 +11,6 @@ await launch({
   Home,
   deploy: (_, options) => Home.deploy(options),
   initialize: (at, { port, home }) => Offer.v0_1.initialize.invocation(at, gas(), { config: { port, home } }),
+  // The only record of its contract.
+  joined: async (flyby, home) => !!(await flyby.record(home, new TextEncoder().encode("prices"))),
 });

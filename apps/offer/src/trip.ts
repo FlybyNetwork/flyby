@@ -1,9 +1,9 @@
 // The trip of the offer's prices: their seller on Stellar, the seller's key on the session.
 
-import { addressOf, type Flyby, clientOptions, engineAddress, gas, openHub, openRpc, run, type StellarNetwork, TOKEN, until } from "@flyby/sdk";
+import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, run, type StellarNetwork, TOKEN, until } from "@flyby/sdk";
 import { Client as StellarOffer } from "@flyby/sdk/bindings/stellar/offer/index.js";
 import { Address, Asset, contract, type Keypair, nativeToScVal, Operation, scValToNative, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
-import { bringHome, standing, stillThere } from "../../lent.ts";
+import { bringHome, recordOf, standing, stillThere } from "../../lent.ts";
 import { Told } from "../../money.ts";
 import { send } from "../../send.ts";
 import { fund, STORAGE } from "../../storage.ts";
@@ -47,9 +47,9 @@ export class Loan {
   /** Whether this seller made it. */
   isMine = (offer: { seller: string }) => offer.seller === this.user;
 
-  /** What the hub keeps of the prices while they are lent. */
-  protected async record() {
-    return (await openHub(this.contracts.network, this.contracts.hub).record({ app: this.contracts.home, key: KEY })).result;
+  /** What the hub keeps of the prices while they are lent, by whichever session. */
+  protected record() {
+    return recordOf(this.contracts, this.contracts.home, KEY);
   }
 
   /** How it stands with their loan, and whether `takeBack` would work. */
@@ -82,18 +82,27 @@ export class Trip extends Loan {
     this.#app = engineAddress(contracts.app);
   }
 
-  /** Makes the offer, unless there is one. */
+  /** Makes the offer, unless there is one, and sees to it that it has something to sell. */
   async prepare() {
     const exists = await openRpc(this.flyby.status.network).getAccount(this.user).then(() => true, () => false);
     const { address } = this.#player.account;
     await (exists ? fund(this.flyby, address) : this.flyby.faucet(address, this.user, STORAGE));
-    if (await this.there().catch(() => undefined)) return;
+    const made = await this.#made();
+    if (made && !this.isMine(made)) return;
     const [xlm, dollar] = [this.#token("XLM").stellar, this.#token("TESTUSD").stellar];
     // Or nobody could pay the seller.
     await this.#dollars();
     const [from, to] = [this.user, this.contracts.home].map((address) => new Address(address).toScVal());
-    await send(await this.#call(xlm, "transfer", from!, to!, nativeToScVal(STOCK, { type: "i128" })));
-    await send(await this.home.create({ seller: this.user, sell_token: xlm, buy_token: dollar, ...FIRST }));
+    const held = (await this.#call<bigint>(xlm, "balance", to!)).result;
+    if (held < STOCK / 10n) await send(await this.#call(xlm, "transfer", from!, to!, nativeToScVal(STOCK - held, { type: "i128" })));
+    if (!made) await send(await this.home.create({ seller: this.user, sell_token: xlm, buy_token: dollar, ...FIRST }));
+  }
+
+  /** The offer, if there is one. No answer is not taken for none. */
+  async #made() {
+    const tx = await this.home.get_offer();
+    if (tx.simulation && "error" in tx.simulation) return;
+    return tx.result;
   }
 
   /** Buys XLM for `pays` at the price on Stellar, and gives how much came. Anybody can, not only the seller. */
@@ -179,10 +188,6 @@ export class Trip extends Loan {
   override async bringHome() {
     await bringHome(() => this.isAway(), this.delegation !== undefined, () => super.bringHome(), { loan: () => this.loan(), takeBack: () => this.takeBack() });
     this.delegation = undefined;
-  }
-
-  protected override record() {
-    return this.flyby.record(this.contracts.home, KEY);
   }
 
   get #which() {

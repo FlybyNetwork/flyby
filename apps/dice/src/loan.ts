@@ -1,10 +1,10 @@
 // A player's record on Stellar, and the ways to get it back, which need nothing of a session.
 
-import { clientOptions, openHub, type StellarNetwork } from "@flyby/sdk";
+import { clientOptions, type StellarNetwork } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import { inTurn } from "../../account.ts";
-import { standing } from "../../lent.ts";
+import { recordOf, standing } from "../../lent.ts";
 import { send } from "../../send.ts";
 
 export const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
@@ -38,7 +38,7 @@ export class Loan {
 
   /** What the hub keeps of the score while it is lent, by whichever session. */
   protected async record() {
-    return (await openHub(this.#on.network, this.#on.hub).record({ app: this.#home, key: xdrOf(this.user) })).result;
+    return recordOf(this.#on, this.#home, xdrOf(this.user));
   }
 
   /** Asks the session to give the score back. What was not banked is lost. */

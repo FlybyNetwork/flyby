@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mock, test } from "node:test";
+import * as sdk from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
-import { Game } from "./dice/src/game.ts";
-import { bringHome } from "./lent.ts";
-import { Trip as Offer } from "./offer/src/trip.ts";
 import "./pretend.ts";
-import { Trip } from "./starter/src/trip.ts";
 
-type Held = { delegation: bigint; rollback_from?: number } | undefined;
+type Held = { delegation: bigint; operator?: number; rollback_from?: number } | undefined;
+
+/** What the hub has of the record, one after the other. */
+let hub: () => Promise<Held>;
+mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ record: async () => ({ result: await hub() }) }) } });
+const { Game } = await import("./dice/src/game.ts");
+const { bringHome } = await import("./lent.ts");
+const { Trip: Offer } = await import("./offer/src/trip.ts");
+const { Trip } = await import("./starter/src/trip.ts");
 
 const network = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "" };
 const contracts = { home: "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI", app: "11111111111111111111111111111111" };
@@ -19,12 +24,19 @@ const lent = {
   offer: (records: Held[], onSession: boolean) => new Offer(flyby(records, onSession), { ...contracts, network, hub: contracts.home, operator: 1 }, Keypair.random(), keys.engine),
   game: (records: Held[], onSession: boolean) => new Game(flyby(records, onSession), contracts, keys),
 };
-const flyby = (records: Held[], onSession: boolean) => ({
-  status: { network, random: contracts.app },
-  wallet: () => ({ account: { address: keys.engine } }),
-  record: async () => (records.length > 1 ? records.shift() : records[0]),
-  arrived: async (_: bigint, left: () => Promise<boolean>) => onSession || !(await left()),
-}) as never;
+const flyby = (records: Held[], onSession: boolean) => {
+  const record = async () => {
+    const held = records.length > 1 ? records.shift() : records[0];
+    return held && { operator: 1, ...held };
+  };
+  hub = record;
+  return {
+    status: { network, hub: contracts.home, operator: 1, random: contracts.app },
+    wallet: () => ({ account: { address: keys.engine } }),
+    record,
+    arrived: async (_: bigint, left: () => Promise<boolean>) => onSession || !(await left()),
+  } as never;
+};
 
 for (const [name, open] of Object.entries(lent)) {
   test(`goes on with a ${name} that is still on the session`, async () => {
@@ -50,6 +62,15 @@ for (const [name, open] of Object.entries(lent)) {
     assert.equal(records.length, 1);
   });
 }
+
+test("a record that another session has can come home, and its number is no record here", async () => {
+  for (const name of ["counter", "offer"] as const) {
+    const it = lent[name]([{ delegation: 7n, operator: 2 }], true);
+    await assert.rejects(it.resume(), /Another session has it/);
+    assert.equal(it.delegation, undefined);
+    assert.deepEqual([await it.isAway(), (await it.loan()).away], [true, true]);
+  }
+});
 
 test("a counter that was up comes home only once Stellar has said three times that it is gone", { timeout: 20_000 }, async (t) => {
   const up = { delegation: 7n };

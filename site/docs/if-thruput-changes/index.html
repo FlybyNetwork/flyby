@@ -35,7 +35,7 @@
 <p>A project keeps the engine, SDK and crates it was made with. Contracts run only on the engine they were built for, so a session that moves to a new one starts empty, and you build and deploy your session contract again. The <a href="/docs/changelog/">changelog</a> says when our public session does that, and whether your code has to change.</p>
 <p>Your contract on Stellar can stay where it is if it lets you name another session contract. The counter's owner does that with <code>set_session</code>, and the offer's seller names it with each <code>lend</code>. Records that are still away have to come home first. Then, on another session of the same hub, or with a new build of your session contract:</p>
 <pre data-name="In apps/garden"><code>node deploy.ts --keep-stellar</code></pre>
-<p>It deploys only the contract on the session, and tells the one on Stellar about it with <code>join</code>, if your <code>deploy.ts</code> has that. It needs the files in <code>data/dev</code> from the first time, as they have the key of the contract's owner. <code>npm run dev</code> replaces both contracts when one has changed, so run this before it. For an app whose <code>deploy.ts</code> has <code>joined</code>, such as Roulette with its one table, it refuses while the record is away.</p>
+<p>It deploys only the contract on the session, and tells the one on Stellar about it with <code>join</code>, if your <code>deploy.ts</code> has that. It needs the files in <code>data/dev</code> from the first time, as they have the key of the contract's owner. <code>npm run dev</code> replaces both contracts when one has changed, so run this before it. After that, <code>npm run dev</code> leaves both alone until you build another one. For an app whose <code>deploy.ts</code> has <code>joined</code>, such as Roulette with its one table or the offer, <code>--keep-stellar</code> refuses while the record is away.</p>
 <p>If the record itself has changed, the contract on Stellar has to be new as well. Use <code>--replace</code> then, which deploys both.</p>
 </section>
 <section id="another-engine">
@@ -49,7 +49,7 @@
 <tr><td><b>Stays</b>: tests on Stellar</td><td>76</td><td>366</td></tr>
 <tr><td><b>Written again</b>: contract on the session</td><td>177</td><td>117</td></tr>
 <tr><td><b>Written again</b>: its tests</td><td>482</td><td>157</td></tr>
-<tr><td><b>To check</b>: lines of the page and <code>deploy.ts</code> that call that contract or name its types</td><td>19 of 218</td><td>14 of 331</td></tr>
+<tr><td><b>To check</b>: lines of the page and <code>deploy.ts</code> that call that contract or name its types</td><td>19 of 242</td><td>14 of 339</td></tr>
 </tbody>
 </table></div>
 <p>The rules in <a href="/docs/stellar/#record"><code>record.rs</code></a> are plain Rust that both contracts compile, so what you put there isn't written again.</p>

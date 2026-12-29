@@ -1,6 +1,6 @@
 import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
-import { Keypair } from "@stellar/stellar-sdk";
 import { able, toNotice, whyNot } from "../../buttons.ts";
+import { keysFor } from "../../lent.ts";
 import { FIRST, Loan, Trip } from "./trip.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -12,12 +12,8 @@ const contracts = await (await fetch("/app.json")).json();
 const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts }).catch((e) => void console.warn(e));
 
 /** The contract has one offer with one seller: a throwaway account of the browser that makes it. */
-const KEPT = `offer-test-keys ${contracts.home}`;
-const kept: { seller: string; player: number[] } = JSON.parse(localStorage.getItem(KEPT) ?? "null")
-  ?? { seller: Keypair.random().secret(), player: [...crypto.getRandomValues(new Uint8Array(32))] };
-localStorage.setItem(KEPT, JSON.stringify(kept));
-const seller = Keypair.fromSecret(kept.seller);
-const trip = flyby ? new Trip(flyby, contracts, seller, Uint8Array.from(kept.player)) : new Loan(contracts, seller);
+const { owner, player } = keysFor(contracts.home);
+const trip = flyby ? new Trip(flyby, contracts, owner, player) : new Loan(contracts, owner);
 
 /** One button at a time. `next` are the ones that make sense once this one is done, or else Stellar says that. */
 function on(id: string, doing: string, work: () => Promise<unknown>, next?: string[]) {
@@ -51,7 +47,8 @@ async function look(said = ""): Promise<void> {
   const [offer, now] = await Promise.all([trip.there(), trip.loan()]).catch((e) => void console.warn(e)) ?? [];
   if (!offer || !now) {
     say(said || (flyby ? "Stellar doesn't answer. Trying again." : NO_SESSION));
-    return void setTimeout(look, 5000, said);
+    // Not sooner, as the faucet counts who asks.
+    return void setTimeout(start, 30_000);
   }
   $("there").textContent = price(offer);
   if (!trip.isMine(offer)) {
@@ -71,7 +68,7 @@ async function look(said = ""): Promise<void> {
     return enable(isValid(offer) ? ["over", "buy"] : ["price"]);
   }
   if (now.late) {
-    say("The session didn't give the prices back in time. You can take them back as they last reached Stellar.");
+    say(said || "The session didn't give the prices back in time. You can take them back as they last reached Stellar.");
     return enable(["back"]);
   }
   if (now.asked) {
@@ -84,8 +81,12 @@ async function look(said = ""): Promise<void> {
     await showHere(trip).catch(console.warn);
     return enable(away);
   }
-  say(said || "The prices are lent to a session that doesn't answer. Bring them home, which takes about an hour then.");
+  say(said || `The prices are lent, and ${flyby ? "this session doesn't have them" : "the session doesn't answer"}. Bring them home, which takes about an hour if the session doesn't give them back.`);
   enable(flyby ? ["over", "home"] : ["home"]);
+}
+
+async function start() {
+  await look(trip instanceof Trip ? await trip.prepare().then(() => "", whyNot) : "");
 }
 
 on("home", "Coming home", () => trip.bringHome());
@@ -122,4 +123,4 @@ if (trip instanceof Trip) {
 }
 
 say("Getting the offer ready on Stellar, which takes about 20 seconds the first time");
-await look(trip instanceof Trip ? await trip.prepare().then(() => "", whyNot) : "");
+await start();

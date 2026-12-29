@@ -1,24 +1,42 @@
 // What pages do with a record that is lent to a session, whatever is in it.
 
-import { type Flyby, openRpc, type StellarNetwork, until } from "@flyby/sdk";
+import { type Flyby, openHub, openRpc, type StellarNetwork, until } from "@flyby/sdk";
+import { Keypair } from "@stellar/stellar-sdk";
 import { Told } from "./money.ts";
 
-type Held = Awaited<ReturnType<Flyby["record"]>>;
+/** The test keys that this browser has for the contract `home`: an account on Stellar and a key on the session. Made once and kept, as only
+ * they get back what was lent. */
+export function keysFor(home: string) {
+  const at = `test-keys ${home}`;
+  const kept: { owner: string; player: number[] } = JSON.parse(localStorage.getItem(at) ?? "null")
+    ?? { owner: Keypair.random().secret(), player: [...crypto.getRandomValues(new Uint8Array(32))] };
+  localStorage.setItem(at, JSON.stringify(kept));
+  return { owner: Keypair.fromSecret(kept.owner), player: Uint8Array.from(kept.player) };
+}
+
+/** What the hub keeps of a record of `home` while it is lent, by whichever session. Needs nothing of one. */
+export async function recordOf({ network, hub }: { network: StellarNetwork; hub: string }, home: string, key: Uint8Array) {
+  return (await openHub(network, hub).record({ app: home, key })).result;
+}
+type Held = Awaited<ReturnType<typeof recordOf>> | undefined;
+
 /** About how long a ledger takes. */
 const LEDGER_S = 5;
 
-/** Whether a record is lent, and by which loan, was asked to come home, whether its contract's `rollback` would work, and if not, in
- * how many seconds about. Needs nothing of a session. */
-export async function standing(network: StellarNetwork, record: { delegation: bigint; rollback_from?: number | null } | null | undefined) {
+/** Whether a record is lent, and as which loan, was asked to come home, whether its contract's `rollback` would work, and if not, in how
+ * many seconds about. */
+export async function standing(network: StellarNetwork, record: Held) {
   const from = record?.rollback_from;
   const ledgers = from ? from - (await openRpc(network).getLatestLedger()).sequence : 0;
   return { away: !!record, delegation: record?.delegation, asked: !!from, late: !!from && ledgers <= 0, wait: Math.max(0, ledgers) * LEDGER_S };
 }
 
 /** The number of a record that is still on the session, to go on with. Nothing once it is home. */
-export async function stillThere(flyby: Pick<Flyby, "arrived">, record: () => Promise<Held>) {
+export async function stillThere(flyby: Pick<Flyby, "arrived" | "status">, record: () => Promise<Held>) {
   const held = await record();
   if (!held) return;
+  // Its number means another record here.
+  if (held.operator !== flyby.status.operator) throw new Told("Another session has it. Bring it home first.");
   const isHome = async () => (await record())?.delegation !== held.delegation;
   if (held.rollback_from) {
     // It was asked to come home, so the session lets go of it any moment.
