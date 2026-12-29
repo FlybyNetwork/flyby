@@ -8,9 +8,13 @@
   "engines": { "node": ">=22.18" },
   "workspaces": ["sdk", "gateway", "apps/*", "site"],
   "scripts": {
+    "prestart": "node old-node.cjs",
     "start": "node start.ts",
+    "prenew": "node old-node.cjs",
     "new": "node new.ts",
+    "prewitness": "node old-node.cjs",
     "witness": "node gateway/src/witness-main.ts",
+    "preexample": "node old-node.cjs",
     "example": "node examples/counter.ts",
     "contracts": "contracts/build.sh",
     "check": "tsc && tsc -p apps/holdfast/page",

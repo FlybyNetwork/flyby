@@ -1,13 +1,14 @@
 // Two copies of one session must not both pay. Needs nothing running.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { rpc, type Transaction } from "@stellar/stellar-sdk";
+import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
 import { Numbers } from "../src/numbers.ts";
-import { startSession } from "../src/session.ts";
+import { Payments } from "../src/payments.ts";
+import { checkRecords, startSession } from "../src/session.ts";
 import { save } from "../src/text.ts";
 
 const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
@@ -133,4 +134,79 @@ test("a session whose keys are gone is not opened with new ones", async (t) => {
   save(join(dir, "session.json"), {});
   await assert.rejects(startSession({ dir } as Parameters<typeof startSession>[0]), /keys\.json is missing/);
   assert(!existsSync(join(dir, "keys.json")));
+});
+
+test("a session without its records of money does not start, and any other does", async (t) => {
+  const { file } = world(t);
+  const dir = dirname(file);
+  const seeds = Object.fromEntries(["owner", "payer", "signer", "engine"].map((name, i) => [name, Buffer.alloc(32, i + 1).toString("hex")]));
+  const [owner, payer] = [seeds.owner!, seeds.payer!].map((seed) => Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex")).publicKey()) as [string, string];
+  const [session, payments] = [join(dir, "session.json"), join(dir, "payments-P1.db")];
+  const start = () => startSession({ dir } as Parameters<typeof startSession>[0]);
+  const check = () => checkRecords(dir, [owner, payer]);
+  save(join(dir, "keys.json"), seeds);
+  const all = { [owner]: { number: 5n, hashes: [], at: 0 }, [payer]: { number: 7n, hashes: [], at: 0 } };
+
+  // Before its first start, with an old session's numbers or none.
+  check();
+  save(file, all);
+  check();
+  // Stopped while it was set up: nobody was let in, and not all of it is there yet.
+  save(session, { port: "P1", isNew: true, progress: { block: 0n } });
+  save(file, { [owner]: 5n });
+  check();
+  rmSync(file);
+  check();
+  // The same by an older version, which did not say that it is new.
+  save(session, { port: "P1", progress: { block: 0n } });
+  check();
+  // At work, also with numbers as an older version wrote them.
+  save(session, { port: "P1", progress: { block: 9n } });
+  new Payments(payments).close();
+  save(file, all);
+  check();
+  save(file, { [owner]: 5n, [payer]: 7n });
+  check();
+
+  rmSync(payments);
+  await assert.rejects(start(), /payments-P1\.db.* is missing.*doesn't start/);
+  // A copy that was cut short.
+  writeFileSync(payments, "");
+  await assert.rejects(start(), /payments-P1\.db.* not complete/);
+  rmSync(payments);
+  assert(!existsSync(payments) && !existsSync(join(dir, "chain")));
+  new Payments(payments).close();
+  save(file, { [owner]: 5n });
+  await assert.rejects(start(), /numbers\.json.* not complete/);
+  writeFileSync(file, '{"G');
+  await assert.rejects(start(), /numbers\.json.* not complete.*Delete nothing here/);
+  rmSync(file);
+  await assert.rejects(start(), /numbers\.json.* is missing/);
+  assert(!existsSync(file));
+  // The payments of another session are not this one's.
+  save(file, all);
+  save(session, { port: "P2", progress: { block: 9n } });
+  await assert.rejects(start(), /payments-P2\.db/);
+  writeFileSync(session, "");
+  await assert.rejects(start(), /session\.json is not complete.*Delete nothing here/);
+  // Without its name a session is no new one, and its numbers stay.
+  rmSync(session);
+  await assert.rejects(start(), /session\.json is missing, and payments-P1\.db says/);
+  assert(existsSync(file) && !existsSync(session));
+  // Nor does it get new keys, which would hide that the old ones are gone too.
+  rmSync(join(dir, "keys.json"));
+  await assert.rejects(start(), /keys\.json is missing/);
+  assert(!existsSync(join(dir, "keys.json")));
+  // With its payments gone as well, its chain and what it sent still say that it was here.
+  rmSync(payments);
+  mkdirSync(join(dir, "chain"));
+  await assert.rejects(start(), /keys\.json is missing/);
+  save(join(dir, "keys.json"), seeds);
+  await assert.rejects(start(), /session\.json is missing, and numbers\.json says/);
+  assert(existsSync(file));
+  // A set-up that was cut short goes on.
+  save(file, { [owner]: { number: 5n, hashes: [], at: 0 } });
+  check();
+  rmSync(file);
+  check();
 });

@@ -1,7 +1,7 @@
 // Runs start.ts itself, with small programs in place of the engine, the contracts and the pages.
 
 import assert from "node:assert/strict";
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -257,6 +257,47 @@ test("a new build of the site keeps every SDK file that was released", { timeout
   assert.equal(await over, 0);
 });
 
+test("an app that is left out is not kept up, and one that is up is", { timeout: 60_000 }, async () => {
+  const counts = 'import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"; mkdirSync("public", { recursive: true }); writeFileSync("public/app.json", "{}"); appendFileSync("runs", "1");';
+  const dir = await folder({ "apps/auction/deploy.ts": counts, "apps/auction/house/main.ts": FAILS, "apps/dice/deploy.ts": counts });
+  const start = join(dir, "start.ts");
+  writeFileSync(start, readFileSync(start, "utf8").replace("sleep(1_200_000);\n      if", "sleep(300);\n      if"));
+  const { child, over, until } = run(dir, "--apps", "site,dice,auction");
+  await until("Ctrl-C stops everything");
+  const runs = (app: string) => readFileSync(join(dir, "apps", app, "runs"), "utf8").length;
+  // One may be going on.
+  await sleep(1000);
+  const [dice, auction] = [runs("dice"), runs("auction")];
+  while (runs("dice") < dice + 3) await sleep(20);
+  assert.equal(runs("auction"), auction);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("while one app never gets ready, the others are kept up and a session that hangs is started again", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "gateway/src/main.ts": GATEWAY.replace(READY, `import { createServer } from "node:http";
+let block = 0;
+createServer((_, answer) => { if (!existsSync("hangs")) block++; answer.end(JSON.stringify({ block })); }).listen(8787, "127.0.0.1");
+${READY}`),
+    "apps/budget/shop/main.ts": "setTimeout(() => {}, 60_000);",
+    "apps/dice/deploy.ts": 'import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"; mkdirSync("public", { recursive: true }); writeFileSync("public/app.json", "{}"); appendFileSync("runs", "1");',
+    "node_modules/vite/bin/vite.js": 'import { mkdirSync } from "node:fs"; mkdirSync(`${process.argv[process.argv.indexOf("--outDir") + 1]}/assets`, { recursive: true });',
+  });
+  const start = join(dir, "start.ts"), main = join(dir, "gateway/src/main.ts");
+  const text = readFileSync(start, "utf8");
+  writeFileSync(main, readFileSync(main, "utf8").replace("8787", /127\.0\.0\.1:(\d+)\/status/.exec(text)![1]!));
+  writeFileSync(start, text.replace("sleep(1_200_000);\n      if", "sleep(300);\n      if").replace("sleep(30_000)", "sleep(200)"));
+  const { over, said } = run(dir, "--live", "--apps", "site,dice,budget");
+  const runs = join(dir, "apps/dice/runs");
+  while (!existsSync(runs) || readFileSync(runs, "utf8").length < 4) await sleep(20);
+  assert.doesNotMatch(said(), /has made no block/);
+  writeFileSync(join(dir, "gateway/hangs"), "");
+  assert.equal(await over, 1);
+  assert.match(said(), /The session has made no block for three minutes/);
+  assert.doesNotMatch(said(), /Live: the pages/);
+});
+
 test("an app whose port is taken, one that never gets ready and one without a page are left out, with their programs", { timeout: 60_000 }, async () => {
   const dir = await folder({
     "apps/auction/house/main.ts": 'console.error("Stellar does not answer"); setTimeout(() => {}, 60_000);',
@@ -303,6 +344,72 @@ test("an engine whose runner was killed is ended by the stop too", { timeout: 60
   assert.ok(!isThere(engine));
 });
 
+const MEMBER = `import { existsSync } from "node:fs";
+if (existsSync(process.argv[process.argv.indexOf("--dir") + 1] + "/bad")) throw new Error("seen.db is missing");
+if (existsSync(process.argv[process.argv.indexOf("--dir") + 1] + "/slow")) {
+  console.log("starting");
+  await new Promise((next) => setTimeout(next, 60_000));
+}
+${READY}`;
+/** A session whose council has two members here, the first of which refuses to start. */
+async function council(threshold: number) {
+  const ports = [await freePort(), await freePort()];
+  const dir = await folder({
+    "gateway/src/member-main.ts": MEMBER,
+    "gateway/data/testnet/session.json": JSON.stringify({ council: { threshold, members: ports.map((port) => ({ url: `http://127.0.0.1:${port}/` })) } }),
+    [`gateway/data/member-testnet-${ports[0]}/bad`]: "",
+  });
+  const start = join(dir, "start.ts");
+  writeFileSync(start, readFileSync(start, "utf8").replace("8790 + 2 * i", `[${ports}, 1, 2, 3][i]!`));
+  return { dir, bad: join(dir, `gateway/data/member-testnet-${ports[0]}/bad`), name: `member ${ports[0]}`, other: ports[1] };
+}
+
+test("a member that refuses to start holds up no session that has enough others", { timeout: 60_000 }, async () => {
+  const { dir, bad, name } = await council(2);
+  const { child, over, until, said } = run(dir, "--apps", "budget");
+  await until("Ctrl-C stops everything");
+  assert.match(said(), new RegExp(`seen\\.db is missing[^]*${name} did not start, for the reason above.*the others are enough[^]*Opening a session`));
+  assert.doesNotMatch(said(), new RegExp(`${name}: .*ready`));
+  rmSync(bad);
+  await until(`${name}: {"kind":"ready"}`);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("a session waits for a member that it can't do without", { timeout: 60_000 }, async () => {
+  const { dir, bad, name } = await council(3);
+  const { child, over, until, said } = run(dir, "--apps", "budget");
+  await until(`${name} did not start, for the reason above, and is tried again every few seconds. The session waits for it`);
+  await sleep(500);
+  assert.doesNotMatch(said(), /Opening a session/);
+  rmSync(bad);
+  await until("Ctrl-C stops everything");
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("fewer members than the session has are left to the session to refuse", { timeout: 60_000 }, async () => {
+  const { dir, bad, name } = await council(3);
+  const { child, over, until } = run(dir, "--council", "1", "--apps", "budget");
+  await until(`${name} did not start`);
+  rmSync(bad);
+  await until("Opening a session");
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("a stop while a member starts opens nothing any more", { timeout: 60_000 }, async () => {
+  const { dir, bad, name, other } = await council(2);
+  rmSync(bad);
+  mkdirSync(join(dir, `gateway/data/member-testnet-${other}/slow`), { recursive: true });
+  const { child, over, until, said } = run(dir, "--apps", "budget");
+  await until(`${name}: {"kind":"ready"}`);
+  await until(`member ${other}: starting`);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+  assert.doesNotMatch(said(), /did not start|Opening a session/);
+});
+
 test("a start beside a session that is still opening says so, and starts nothing", { timeout: 60_000 }, async () => {
   const dir = await folder();
   const lock = new DatabaseSync(join(dir, "gateway/data/testnet/lock.db"));
@@ -327,6 +434,34 @@ test("a start that is turned away says nothing about the engine of the session t
   assert.match(said(), /Another gateway is using/);
   assert.doesNotMatch(said(), /still ending/);
   assert.ok(isThere(other.pid!));
+});
+
+test("a Node that can't read the code, a Mac that can't run the engine and a full disk are named at once, before anything is installed", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "mac.cjs": 'Object.defineProperty(process, "platform", { value: "darwin" }); Object.defineProperty(process, "arch", { value: "x64" }); const cp = require("child_process"), real = cp.execFileSync; cp.execFileSync = (file, ...rest) => (file === "/usr/sbin/sysctl" ? "0" : real(file, ...rest)); require("module").syncBuiltinESMExports();',
+    "disk.cjs": 'const fs = require("fs"); fs.statfsSync = () => ({ bavail: Number(process.env.FREE_GB), bsize: 1e9 }); require("module").syncBuiltinESMExports();',
+  });
+  cpSync(new URL("../old-node.cjs", import.meta.url), join(dir, "old-node.cjs"));
+  rmSync(join(dir, "gateway/data"), { recursive: true });
+  const says = (args: string[], env = {}) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", env: { ...process.env, FLYBY_ENGINE: "", ...env } });
+    return [status, stdout + stderr] as const;
+  };
+  assert.deepEqual(says(["old-node.cjs"]), [0, ""]);
+  const [old, why] = says(["--no-experimental-strip-types", "old-node.cjs"]);
+  assert.deepEqual([old, /^Flyby needs Node 22\.18, 23\.6 or newer, and this is /.test(why)], [1, true]);
+  const [intel, chip] = says(["-r", "./mac.cjs", "start.ts"]);
+  assert.deepEqual([intel, /^The engine doesn't run on a Mac with an Intel chip.*docker compose up/.test(chip)], [1, true], chip);
+  const [full, disk] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "1" });
+  assert.deepEqual([full, /^Only 1 GB of disk are free.*Make room/.test(disk)], [1, true], disk);
+  // Without another engine on this computer.
+  rmSync(join(dir, ".tools"), { recursive: true });
+  const [bare, most] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });
+  assert.deepEqual([bare, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(most)], [1, true], most);
+  rmSync(join(dir, "node_modules"), { recursive: true });
+  const [first, more] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4" });
+  assert.deepEqual([first, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(more)], [1, true], more);
+  assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
 });
 
 test("a start beside a session names it before anything else", { timeout: 60_000 }, async () => {

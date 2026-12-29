@@ -17,18 +17,24 @@ export async function together(say: (text: string) => void, ...works: ((say: (te
   }
 }
 
+/** When the faucet has something for this network again, if it said that others here had it all. */
+export const shareIsBack = (e: unknown) => (e instanceof FaucetEmpty ? /^Too many .*from your network.*Try again in (.*)$/.exec(e.message)?.[1] : undefined);
+
 /** Does what needs something from the test faucet. While that has nothing for this network, it says so and tries again by itself. */
 export async function patient<T>(work: () => Promise<T>, say: (text: string) => void): Promise<T> {
   for (let i = 1; ; i++) {
+    let wait: string | undefined;
     try {
       return await work();
     } catch (e) {
       // Nothing was sent: the faucet refused, or an account it gave nothing to cannot send.
       if (!(e instanceof FaucetEmpty || needsTokens(e))) throw e;
+      wait = shareIsBack(e);
+      if (i === TRIES && wait) throw e;
       if (i === TRIES) throw new FaucetEmpty("The test faucet is still empty", { cause: e });
     }
     for (let left = WAIT_S; left > 0; left--) {
-      say(`The test faucet is empty right now. Trying again in ${left} s`);
+      say(`${wait ? `Your network has had its share of test money. There is more in ${wait}` : "The test faucet is empty right now"}. Trying again in ${left} s`);
       await new Promise((done) => setTimeout(done, 1000));
     }
     say("Asking the test faucet again");

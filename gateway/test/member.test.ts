@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -11,9 +13,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
+import { ASKED_BY, askCouncil, type Claim } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
+import { fromText, save } from "../src/text.ts";
 
 const COUNT = 250;
 const place = (n: number) => `${1n << 32n}-${n}`;
@@ -334,6 +338,42 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   // Its app sent it with no commit, and an honest operator drops such a one.
   const alone = { app, commits: [commit], actions: [{ ...action, number: 99n }] };
   await assert.rejects(checkRests(1, alone as never, seen, hub, hear), /rests on no commit/);
+
+  // A server that hasn't come to the ledger that brought the record doesn't know it yet, which isn't the same as gone.
+  record = undefined;
+  seen.arrived([{ name: "Delegated", data: { arrival: 20n } }] as never, String((12n << 32n) - 1n));
+  assert.equal(heardUpTo(seen.cursor), 11);
+  seen.add(6, { bundles: [{ app, commits: [{ ...commit, delegation: 20n }], actions: [{ ...action, delegation: 20n, number: 50n }] }], exits: [] });
+  await assert.rejects(checkRests(1, { app, commits: [], actions: [{ ...action, delegation: 20n, number: 50n }] } as never, seen, hub, hear), /server is behind/);
+});
+
+test("many actions of a few records are looked up once a record, and at once", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-many-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const seen = new Seen(join(root, "seen.db"));
+  const app = StrKey.encodeContract(Buffer.alloc(32, 3));
+  const RECORDS = 25;
+  const actions = Array.from({ length: 200 }, (_, i) => ({ delegation: BigInt(i % RECORDS), number: BigInt(i), contract: app, data: Buffer.alloc(1) }));
+  // Eight actions of each record, each with a commit of its own.
+  for (const [i, a] of actions.entries()) {
+    const commit = { key: Buffer.from([i % RECORDS]), delegation: a.delegation, number: BigInt(Math.floor(i / RECORDS) + 1), state: Buffer.alloc(8), release: false };
+    seen.add(i + 2, { bundles: [{ app, commits: [commit], actions: [a] }], exits: [] });
+  }
+  let [asked, now, most, commits] = [0, 0, 0, 8n];
+  const hub = { record: async ({ key }: { key: Buffer }) => {
+    asked++;
+    most = Math.max(most, ++now);
+    await sleep(5);
+    now--;
+    return { result: { delegation: BigInt(key[0]!), commits, operator: 1 }, simulation: { latestLedger: 9 } };
+  } } as never;
+  const check = () => checkRests(1, { app, commits: [], actions } as never, seen, hub, async () => {});
+  await check();
+  assert.equal(asked, RECORDS);
+  assert(most > 1 && most <= 10, `${most} at once`);
+  // The last commit counts, not the first.
+  commits = 7n;
+  await assert.rejects(check(), /Commit 8 of \d+ is not on Stellar/);
 });
 
 test("nothing that a session says instead of blocks gets past the door", async () => {
@@ -345,4 +385,174 @@ test("nothing that a session says instead of blocks gets past the door", async (
     null, {}, "x", [null], [{}], [{ ...block, height: "5" }], [{ ...block, height: 5.5 }], [{ ...block, time: "soon" }], [{ ...block, time: undefined }],
     [{ ...block, time: "9".repeat(9999) }], [{ ...block, calls: {} }], [{ ...block, calls: [7] }], [block, { ...block, storageHash: 1 }],
   ]) assert.throws(() => blocksIn(bad), /does not answer with blocks/);
+});
+
+/** A member whose session does not answer. */
+const waits = (dir: string) => startMember({
+  session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
+});
+
+test("a key signs only for the folder that remembers what it signed", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-key-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const [dir, other] = [join(root, "one"), join(root, "two")];
+  const key = async (dir: string) => {
+    const member = await waits(dir);
+    await member.stop();
+    return member.key;
+  };
+  const first = await key(dir);
+  // Stopped before there was a session, it goes on.
+  assert.equal(await key(dir), first);
+  cpSync(join(dir, "key.json"), join(other, "key.json"));
+  // More than once, as a start that is refused must leave nothing that lets the next one in.
+  for (let i = 0; i < 2; i++) await assert.rejects(key(other), /what it signed is not.*a new key/);
+  writeFileSync(join(other, "seen.db"), "");
+  await assert.rejects(key(other), /what it signed is not/);
+  rmSync(join(other, "key.json"));
+  assert.notEqual(await key(other), first);
+  // Nor in a folder that has begun with a key of its own.
+  const own = join(other, "key.json");
+  cpSync(own, join(root, "own.json"));
+  cpSync(join(dir, "key.json"), own);
+  for (let i = 0; i < 2; i++) await assert.rejects(key(other), /another key than this folder began with.*can't sign/);
+  // Also after a stop before its own was written.
+  rmSync(own);
+  cpSync(join(dir, "key.json"), own);
+  await assert.rejects(key(other), /another key than this folder began with/);
+  cpSync(join(root, "own.json"), own);
+  await key(other);
+  // Once the hub had its own, an operator may have replaced it, and either is known from then on.
+  const seen = new Seen(join(other, "seen.db"));
+  seen.signer = seen.keys[0]!;
+  seen.close();
+  const next = Keypair.random();
+  save(own, { signer: Buffer.from(next.rawSecretKey()).toString("hex") });
+  assert.equal(await key(other), next.publicKey());
+  // A memory of a session goes with no other, whatever its key.
+  const used = new Seen(join(other, "seen.db"));
+  assert.equal(used.keys.length, 2);
+  used.add(50, { bundles: [], exits: [] });
+  used.close();
+  for (const file of [undefined, own]) {
+    if (file) rmSync(file);
+    await assert.rejects(key(other), /remembers a session, and .*session\.json.* is missing/);
+  }
+  assert(!existsSync(own));
+  // Not even before its first block, once it has joined.
+  const [a, b] = [{ hub: "H", operator: 5, port: "P1" }, { hub: "H", operator: 5, port: "P2" }];
+  const last = join(root, "three");
+  const its = await key(last);
+  save(join(last, "session.json"), a);
+  assert.equal(await key(last), its);
+  assert.equal(await key(last), its);
+  for (const other of [b, { ...a, operator: 6 }, { ...a, hub: "I" }]) {
+    save(join(last, "session.json"), other);
+    await assert.rejects(key(last), /remembers operator 5 of hub H with port P1, and .* names /);
+  }
+  rmSync(join(last, "session.json"));
+  await assert.rejects(key(last), /session\.json.* is missing/);
+  // What can't be read isn't gone.
+  const [whole, aside] = [join(dir, "seen.db"), join(root, "seen.db")];
+  cpSync(whole, aside);
+  writeFileSync(whole, "x".repeat(5000));
+  await assert.rejects(key(dir), (e: Error) => /can't be read.*give nothing up/.test(e.message) && !/can't sign any more/.test(e.message));
+  cpSync(aside, whole);
+  assert.equal(await key(dir), first);
+  // The hub knows the old key, so another one would never count.
+  save(join(dir, "session.json"), {});
+  rmSync(join(dir, "key.json"));
+  await assert.rejects(key(dir), /key\.json is missing/);
+  assert(!existsSync(join(dir, "key.json")));
+});
+
+test("a new key signs once the hub has it and no longer has the one before", () => {
+  const seen: { signer: string } = { signer: "" };
+  assert.throws(() => takeKey(seen, "A", ["operator", "B"]), /does not have A/);
+  assert.equal(seen.signer, "");
+  takeKey(seen, "A", ["operator", "A", "B"]);
+  takeKey(seen, "A", ["operator", "A", "B"]);
+  assert.throws(() => takeKey(seen, "C", ["operator", "A", "B"]), /does not have C/);
+  assert.throws(() => takeKey(seen, "C", ["operator", "A", "C"]), /still has A/);
+  assert.equal(seen.signer, "A");
+  takeKey(seen, "C", ["operator", "C", "B"]);
+  assert.equal(seen.signer, "C");
+});
+
+/** A signature that some libraries take and Stellar does not: its point is off by one of order eight. */
+async function loose(seed: Uint8Array, message: Uint8Array) {
+  const { Point } = await import(createRequire(import.meta.resolve("@thruputchain/client")).resolve("@noble/ed25519"));
+  const L = 2n ** 252n + 27742317777372353535851937790883648493n;
+  const number = (bytes: Uint8Array) => BigInt(`0x${Buffer.from(bytes).reverse().toString("hex")}`);
+  const sha512 = (...parts: Uint8Array[]) => createHash("sha512").update(Buffer.concat(parts)).digest();
+  const half = sha512(seed).subarray(0, 32);
+  half[0]! &= 248;
+  half[31] = (half[31]! & 127) | 64;
+  const a = number(half) % L;
+  const r = number(randomBytes(32)) % L;
+  const eighth = Point.fromHex("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a");
+  const R = Buffer.from(Point.BASE.multiply(r).add(eighth).toBytes());
+  const s = (r + (number(sha512(R, Point.BASE.multiply(a).toBytes(), message)) % L) * a) % L;
+  return Buffer.concat([R, Buffer.from(s.toString(16).padStart(64, "0"), "hex").reverse()]);
+}
+
+test("one bad member can neither spoil the others' signatures nor pass on what it is asked", async (t) => {
+  const [operator, bad, ...good] = Array.from({ length: 5 }, () => Keypair.random()) as [Keypair, Keypair, ...Keypair[]];
+  const message = Buffer.from("a commit");
+  const forged = await loose(bad.rawSecretKey(), message);
+  assert(bad.verify(message, forged), "nobody would take it");
+  let planted: unknown = forged.toString("base64");
+  const asked: string[] = [];
+  const all = [bad, ...good];
+  const server = createServer(async (request, response) => {
+    const i = Number(request.url!.split("/")[1]);
+    asked[i] = String(request.headers[ASKED_BY]);
+    // The bad one is the first to answer.
+    if (i) await sleep(100);
+    response.end(JSON.stringify({ signature: i ? Buffer.from(all[i]!.sign(message)).toString("base64") : planted }));
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const members = all.map((key, i) => ({ url: `${at}${i}/`, key: key.publicKey() }));
+  const claim: Claim = { out: { token: "t", player: new Uint8Array(32) as never, to: "G", total: 1n, amount: 1n } };
+  assert.deepEqual((await askCouncil({ threshold: 4, members }, operator, claim, message)).map((s) => s.signer), [2, 3, 4]);
+  await assert.rejects(askCouncil({ threshold: 5, members }, operator, claim, message), /Only 4 of 5 signatures; .*\/0\/: signed something else/);
+  assert.equal(new Set(asked).size, 4, "each is asked by name");
+  // What isn't text of the right length is not even decoded.
+  for (const odd of [{ length: 50_000_000 }, { length: 88 }, 7, [1, 2], "x", "x".repeat(10_000)]) {
+    planted = odd;
+    const began = performance.now();
+    assert.deepEqual((await askCouncil({ threshold: 4, members }, operator, claim, message)).map((s) => s.signer), [2, 3, 4]);
+    await assert.rejects(askCouncil({ threshold: 5, members }, operator, claim, message), /\/0\/: gives no signature/);
+    assert(performance.now() - began < 3000, JSON.stringify(odd).slice(0, 50));
+  }
+});
+
+test("a member signs for nothing but what its engine said, in every part", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-parts-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const seen = new Seen(join(root, "seen.db"));
+  const bytes = (n: number) => Buffer.alloc(32, n);
+  const commit = { key: bytes(1), delegation: 7n, number: 2n, state: bytes(2), release: false };
+  const action = { number: 3n, delegation: 7n, contract: "C1", data: bytes(3) };
+  const out = { token: "T", player: bytes(4), to: "G", total: 5n, amount: 5n };
+  seen.add(2, { bundles: [{ app: "A", commits: [commit], actions: [action] }], exits: [out] } as never);
+  const takes = (claim: object) => {
+    try {
+      return seen.supports(claim as Claim);
+    } catch {
+      return false;
+    }
+  };
+  const began = performance.now();
+  for (const player of [{ length: 50_000_000 }, "4", 4, undefined]) assert(!takes({ out: { ...out, player } }));
+  assert.throws(() => fromText(`{"total":{"$n":"${"9".repeat(900_000)}"}}`), /Not a number of ours/);
+  assert(performance.now() - began < 2000);
+  const bundle = (more: object = {}, c: object = {}, a: object = {}) => ({ bundle: { app: "A", commits: [{ ...commit, ...c }], actions: [{ ...action, ...a }], ...more } });
+  assert(takes({ out }) && takes(bundle()));
+  for (const wrong of [{ token: "U" }, { player: bytes(9) }, { to: "H" }, { total: 6n }]) assert(!takes({ out: { ...out, ...wrong } }), Object.keys(wrong)[0]);
+  assert(!takes(bundle({ app: "B" })));
+  for (const wrong of [{ key: bytes(9) }, { delegation: 8n }, { number: 1n }, { state: bytes(9) }, { release: true }]) assert(!takes(bundle({}, wrong)), Object.keys(wrong)[0]);
+  for (const wrong of [{ number: 4n }, { contract: "C2" }, { data: bytes(9) }]) assert(!takes(bundle({}, {}, wrong)), Object.keys(wrong)[0]);
 });

@@ -15,6 +15,7 @@ import { Seen, startMember } from "../src/member.ts";
 import { type Compared, Differs, ENDS, verdict } from "../src/verdict.ts";
 import { THRUPUT } from "../src/version.ts";
 import { commitIn, OnStellar, witness } from "../src/witness.ts";
+import { joined } from "./joined.ts";
 import { freePorts } from "./ports.ts";
 import { registered } from "./registered.ts";
 
@@ -733,7 +734,7 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   const kept = join(dir, "engine/chain/kept");
   mkdirSync(join(dir, "engine/chain"), { recursive: true });
   writeFileSync(kept, "");
-  writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
+  joined(dir, status);
   const port = await freePorts(4);
   const child = spawn(process.execPath, [MAIN, "--session", url, "--to", "4000", "--dir", dir, "--port", String(port), "--rpc", stellar],
     { detached: true, stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, FLYBY_ENGINE: engine } });
@@ -779,7 +780,7 @@ test("a stop ends the install of the engine, which begins once the ports are fre
   const { url, status } = await session(t);
   const dir = join(root, "data");
   mkdirSync(dir);
-  writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
+  joined(dir, status);
   const events: string[] = [];
   let begins!: () => void;
   const begun = new Promise<void>((done) => (begins = done));

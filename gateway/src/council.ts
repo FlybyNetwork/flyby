@@ -2,7 +2,7 @@
 
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { type Bundle, type CashOut, Refused } from "./stellar.ts";
 import { isSigned } from "./signature.ts";
 import { toText } from "./text.ts";
@@ -23,23 +23,26 @@ export const MOST_BODY = 1_000_000;
 const ANSWER_MS = 15_000;
 
 /** What the operator signs so that a member listens, and a member so that the gateway does: anyone can
- * reach them, and an answer takes time. No message of the hub's begins like this. */
-const question = (hash: string) => Buffer.from(`flyby question ${hash}`);
+ * reach them, and an answer takes time. No message of the hub's begins like this. The operator names the
+ * member, or one of them could keep the others busy with what it was asked. */
+const question = (hash: string, to = "") => Buffer.from(`flyby question ${hash}${to && ` to ${to}`}`);
 export const hashOf = (body: string) => createHash("sha256").update(body).digest("hex");
 export const ASKED_BY = "x-flyby-operator";
 export const MEMBER = "x-flyby-member";
-export const askedBy = (who: Keypair, body: string) => {
+export const askedBy = (who: Keypair, body: string, to?: string) => {
   const hash = hashOf(body);
-  return `${hash}.${Buffer.from(who.sign(question(hash))).toString("base64")}`;
+  return `${hash}.${Buffer.from(who.sign(question(hash, to))).toString("base64")}`;
 };
 
 /** The hash of the question that this key put its name to in the header, so that nobody else's is even read. */
-export async function whatIsAsked(header: unknown, key: Uint8Array) {
+export async function whatIsAsked(header: unknown, key: Uint8Array, to?: string) {
   const [, hash, signature] = /^([0-9a-f]{64})\.([A-Za-z0-9+/=]{88})$/.exec(String(header)) ?? [];
-  if (hash && signature && await isSigned(question(hash), Buffer.from(signature, "base64"), key)) return hash;
+  if (hash && signature && await isSigned(question(hash, to), Buffer.from(signature, "base64"), key)) return hash;
 }
 
 const MOST_ANSWER = 16_384;
+/** 64 bytes in base64. */
+const SIGNATURE_CHARACTERS = 88;
 /** What another party says, which may be out to harm us: never more than is worth reading. */
 export async function said(answer: Response, most = MOST_ANSWER) {
   const parts: Uint8Array[] = [];
@@ -60,7 +63,6 @@ export async function askCouncil(
   const missing = threshold - 1;
   const body = toText(claim);
   if (missing > 0 && body.length > MOST_BODY) throw new Refused("It is too large for the council");
-  const headers = { [ASKED_BY]: askedBy(operator, body) };
   const signatures: { signer: number; signature: Buffer }[] = [];
   const refusals: string[] = [];
   const enough = new AbortController();
@@ -68,11 +70,15 @@ export async function askCouncil(
   await Promise.all(
     members.map(async ({ url, key }, i) => {
       try {
+        const headers = { [ASKED_BY]: askedBy(operator, body, key) };
         const answer = await fetch(new URL("sign", url), { method: "POST", headers, body, signal: until });
-        const { signature, error } = await said(answer) as { signature?: string; error?: string };
+        const { signature, error } = await said(answer) as { signature?: unknown; error?: unknown };
         if (!signature) throw new Error(String(error).slice(0, 500));
+        // `Buffer.from` would make as many bytes as any object says it has, and hold everything up meanwhile.
+        if (typeof signature !== "string" || signature.length !== SIGNATURE_CHARACTERS) throw new Error("gives no signature");
         const raw = Buffer.from(signature, "base64");
-        if (!Keypair.fromPublicKey(key).verify(message, raw)) throw new Error("signed something else");
+        // A looser check would pass one that Stellar refuses, and the others' with it.
+        if (!(await isSigned(message, raw, StrKey.decodeEd25519PublicKey(key)))) throw new Error("signed something else");
         signatures.push({ signer: i + 1, signature: raw });
         if (signatures.length >= missing) enough.abort();
       } catch (e) {
@@ -132,7 +138,7 @@ export async function meetCouncil(urls: string[], threshold: number): Promise<Co
   }));
   for (const { url, hub } of members) {
     // It would never sign for this one.
-    if (hub) throw new Error(`The council member at ${url} watches another session. Start it with an empty folder; it may keep its key.json`);
+    if (hub) throw new Error(`The council member at ${url} watches another session. Start it with an empty folder, without its old key.json, so that it makes a new key`);
   }
   return { threshold, members: members.map(({ url, key }) => ({ url, key })) };
 }

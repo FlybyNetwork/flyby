@@ -19,6 +19,20 @@ test("an empty faucet is asked again by itself, with a countdown and in plain wo
   assert.doesNotMatch(said.join(), /session tokens|flyby\.faucet/);
 });
 
+test("a network that had its share is told so, and when there is more", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const said: string[] = [];
+  const why = new FaucetEmpty("Too many faucet requests from your network, which has had its share for now. Try again in 12 minutes");
+  let failed: unknown;
+  void patient(async () => { throw why; }, (text) => said.push(text)).catch((e) => { failed = e; });
+  while (!failed) {
+    await new Promise(setImmediate);
+    t.mock.timers.tick(1000);
+  }
+  assert.equal(said[0], "Your network has had its share of test money. There is more in 12 minutes. Trying again in 20 s");
+  assert.equal(failed, why);
+});
+
 test("what fails for another reason is not tried again, as it may have been sent", async () => {
   let tries = 0;
   for (const why of [new Error("Stellar may have taken the call"), new NoAnswer("No answer from the faucet: Nobody knows whether the XLM came"), new NotTaken("The session did not take the faucet's calls, so no XLM was sent")]) {

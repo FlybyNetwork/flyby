@@ -326,9 +326,12 @@ test("a member looks into nothing that its operator did not ask", async () => {
   const { url } = members[0]!;
   assert.equal((await fetch(new URL("sign", url), { method: "POST", body: toText({ out }) })).status, 401);
   // The operator's word for one question is not good for another.
-  const headers = { [ASKED_BY]: askedBy(operator(), toText({ out })) };
+  const headers = { [ASKED_BY]: askedBy(operator(), toText({ out }), members[0]!.key) };
   const other = toText({ out: { ...out, total: 2n * TOKEN } });
   assert.equal((await fetch(new URL("sign", url), { method: "POST", headers, body: other })).status, 401);
+  // Nor is what one member was asked, for another.
+  const [own, others] = await Promise.all(members.slice(0, 2).map((m) => fetch(new URL("sign", m.url), { method: "POST", headers, body: toText({ out }) })));
+  assert.deepEqual([own!.status, others!.status], [200, 401]);
   // Nobody else's question is even read.
   const stranger = connectSocket(Number(new URL(url).port), "127.0.0.1");
   const forged = askedBy(Keypair.random(), other);
@@ -376,6 +379,15 @@ test("a member killed before it compared its blocks does so when it is back", as
   const lying = { session: `${shown}lies/` };
   const first = await watch("hasty", 9666, lying);
   const height = async () => (await (await fetch(first.url)).json()).block as number;
+  // Once it has seen the first cash-out it still signs nothing, as the hub doesn't have its key.
+  const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: TOKEN, amount: TOKEN };
+  const ask = () => askCouncil({ threshold: 2, members: [first] }, operator(), { out }, Buffer.alloc(1)).then(() => "it signed", (e: Error) => e.message);
+  const said = await until("its answer", async () => {
+    const why = await ask();
+    return /Not (seen|watching)/.test(why) ? "" : why;
+  });
+  assert.match(String(said), /The hub does not have/);
+  assert.equal((await (await fetch(first.url)).json()).signs, false);
   await until("some blocks", async () => (await height()) > 30);
   await first.stop();
   // As a kill leaves it: its engine has made blocks whose hashes were never looked at.

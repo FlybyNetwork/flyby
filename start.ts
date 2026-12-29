@@ -6,14 +6,14 @@
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
-import { installEngine } from "./gateway/src/install.ts";
+import { freeOf, installEngine, isInstalled, unfit } from "./gateway/src/install.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
 import { membersHere } from "./live/members.ts";
 
@@ -44,7 +44,8 @@ const ports = { site: "5172", tapline: "5173", outgrow: "5184", exchange: "5175"
 const wanted = values.apps?.split(",") ?? Object.keys(ports);
 for (const name of wanted) if (!(name in ports)) throw new Error(`There is no app ${name}. There are ${Object.keys(ports).join(", ")}`);
 const session = join(root, `gateway/data/${network}/session.json`);
-const saved: { url: string }[] = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council?.members ?? [] : [];
+const its: { members: { url: string }[]; threshold: number } | undefined = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council : undefined;
+const saved = its?.members ?? [];
 const portOf = (i: number) => 8790 + 2 * i;
 const folderOf = (i: number) => `data/member-${network}-${portOf(i)}`;
 const here = (i: number) => `http://127.0.0.1:${portOf(i)}/`;
@@ -60,6 +61,11 @@ if (moved !== undefined) {
   process.exit(1);
 }
 
+const why = process.env.FLYBY_ENGINE ? undefined : unfit();
+if (why) {
+  console.error(`${why}. Use Docker there: \`docker compose up\`.`);
+  process.exit(1);
+}
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
 const output = (command: string, ...args: string[]) => {
   try {
@@ -217,6 +223,16 @@ if (!live) {
   }
 }
 
+const freeIn = (dir: string) => Math.floor(freeOf(statfsSync(dir)) / 1e9);
+// The session goes by the same numbers, but says so only once everything is installed. Its folder can be on a disk of its own.
+const freeGb = freeIn(existsSync(join(root, "gateway/data")) ? join(root, "gateway/data") : root);
+// Packages and engine come to 1 GB, and building the engine takes more for a while.
+const [left, least] = freeIn(root) < 5 && !(existsSync(join(root, "node_modules")) && isInstalled()) ? [freeIn(root), 5] : [freeGb, 2];
+if (left < least && !existsSync(session)) {
+  console.error(`Only ${left} GB of disk are free, and a new session needs ${least} to start. Below 2 GB it takes only cash-outs. Make room, best over 10 GB, and start again.`);
+  process.exit(1);
+}
+if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only cash-outs.`);
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
 try {
@@ -253,9 +269,24 @@ if (elsewhere.length) {
 }
 const node = ["--disable-warning=ExperimentalWarning"];
 if (members.length) say(`Starting the members of the council that run here: ${members.length}`);
+/** A session that is set up goes on with as many as have to sign beside the operator. A new one needs all, as each gives it a key. */
+const enough = its ? its.threshold - 1 - elsewhere.length : members.length;
+const off = new Map<string, Promise<unknown>>();
 for (const i of members) {
+  const name = `member ${portOf(i)}`;
   const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", folderOf(i), "--host", host, "--port", String(portOf(i))];
-  await start(`member ${portOf(i)}`, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true, false, `${folderOf(i)}/engine`);
+  const ready = start(name, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true, false, `${folderOf(i)}/engine`).then(() => off.delete(name));
+  off.set(name, ready);
+  // It is started again by itself. The others don't wait for that.
+  await Promise.race([ready, new Promise((ends) => sessions.get(name)!.child.once("close", ends))]);
+  // It may have been the stop that ended it, which ends this too.
+  if (stopping) await new Promise(() => {});
+}
+if (off.size) {
+  const isEnough = () => members.length - off.size >= enough;
+  say(`${[...off.keys()].join(" and ")} did not start, for the reason above, and is tried again every few seconds. ${isEnough() ? "The session opens without it, as the others are enough" : "The session waits for it, as the others are not enough"}`);
+  // If fewer were asked for than the session has, it says so itself.
+  while (off.size && !isEnough()) await Promise.race(off.values());
 }
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
@@ -263,6 +294,21 @@ const gateway = [...node, "src/main.ts", "--network", network, "--host", host, .
 if (council) gateway.push("--council", urls.join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"', false, false, `data/${network}`);
+/** A session that hangs does not exit, so nothing would start it again. */
+async function watch() {
+  let [last, still] = [0, 0];
+  for (; still < 6; await sleep(30_000)) {
+    const block = await fetch("http://127.0.0.1:8787/status", { signal: AbortSignal.timeout(10_000) })
+      .then(async (answer) => (await answer.json() as { block: number }).block)
+      .catch(() => last);
+    still = block > last ? 0 : still + 1;
+    last = Math.max(last, block);
+  }
+  if (!stopping) console.error("The session has made no block for three minutes");
+  void stop(1);
+}
+// Not once all is up, as an app may never be.
+if (live) void watch();
 if (!live) {
   // The site would give out the oracle of an earlier session until this one's is set up, and an open page keeps it. A hub's address is of one network.
   const file = join(root, "site/public/oracle.json");
@@ -329,7 +375,7 @@ function leaveOut(name: string, { message }: Error, next: string) {
   else drop(name);
   console.error(`${titleOf(name)} is left out, and everything else goes on: ${message}. ${next}`);
 }
-const setUpSite = () => finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]);
+const setUpSite = (isAgain: boolean) => finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at], isAgain);
 const setUpOracle = (quick: boolean) =>
   finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...(live ? ["--served", "../dist/site"] : []), ...(quick ? ["--quick"] : []), ...at], !quick);
 /** Asks for the prices, which may take minutes, and gets them whatever becomes of the rest. One setup at a time, or two would undo each other's work. */
@@ -358,12 +404,23 @@ function letOut(file: string, old: boolean) {
     say(`${list} cannot be read, so ${file} is not added to it. Mend it: ${e}`);
   }
 }
-const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
+/** Run again, a setup pays for more storage. Each by itself from its own first one on, as another app may never be up. Only the first can fail for good. */
+const kept = async (name: string, step: (isAgain: boolean) => Promise<unknown>) => {
+  await step(false);
+  void (async () => {
+    for (;;) {
+      await sleep(1_200_000);
+      if (missing.has(name)) return;
+      await step(true);
+    }
+  })();
+};
+const setUp = (name: string, isAgain: boolean) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at], isAgain);
 let auctionRuns = () => {};
 const auctionUp = new Promise<void>((done) => { auctionRuns = done; });
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 const parts = {
-  site: () => Promise.all([setUpSite(), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
+  site: () => Promise.all([kept("site", setUpSite), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
   // A larger pool lasts longer, but takes minutes to fill on a small machine.
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
@@ -374,7 +431,7 @@ const parts = {
   holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("holdfast", "apps/holdfast", ports.holdfast, old)),
   ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, () => bringUp(name, {
-    setUp: () => setUp(name).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
+    setUp: () => kept(name, (isAgain) => setUp(name, isAgain)).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
     isOld: () => isOld(`apps/${name}/public/app.json`),
     program: ["auction", "predict", "roulette", "coinflip", "budget"].includes(name)
       ? (old) => start(name, `apps/${name}`, [name === "budget" ? "shop/main.ts" : "house/main.ts", ...at], '"kind":"ready"', live, old).finally(name === "auction" ? auctionRuns : undefined) : undefined,
@@ -398,25 +455,3 @@ ${wanted.filter((name) => !missing.has(name)).map((name) => `${titleOf(name).pad
   missing.size ? `\nLeft out, for the reasons above: ${[...missing].map(titleOf).join(", ")}` : ""}
 Ctrl-C stops everything.`);
 up = true;
-// Run again, a setup pays for more storage.
-const often = async (step: () => Promise<unknown>) => {
-  for (;;) {
-    await sleep(1_200_000);
-    await step();
-  }
-};
-// Each by itself, so that one that fails keeps no other waiting.
-for (const step of [...(wanted.includes("site") ? [setUpSite] : []), ...Object.keys(templates).filter((name) => wanted.includes(name) && !missing.has(name)).map((name) => () => setUp(name))]) void often(step);
-if (live) {
-  // A session that hangs does not exit, so nothing would start it again.
-  let [last, still] = [0, 0];
-  for (; still < 6; await sleep(30_000)) {
-    const block = await fetch("http://127.0.0.1:8787/status", { signal: AbortSignal.timeout(10_000) })
-      .then(async (answer) => (await answer.json() as { block: number }).block)
-      .catch(() => last);
-    still = block > last ? 0 : still + 1;
-    last = Math.max(last, block);
-  }
-  if (!stopping) console.error("The session has made no block for three minutes");
-  void stop(1);
-}

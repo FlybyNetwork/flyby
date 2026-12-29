@@ -100,8 +100,9 @@ else {
   if (!isAll) console.log("no", "comparison with the whole of the hub's books: it has over 100 operators, and only the first 100 were counted");
 }
 for (const { url } of council?.members ?? []) {
-  const { state, block: seen } = (await (await get(url)).json()) as { state: string; block: number };
+  const { state, block: seen, signs } = (await (await get(url)).json()) as { state: string; block: number; signs?: boolean };
   assert.equal(state, "watching", url);
+  assert(signs !== false, `The hub does not have the key of ${url}, or still has the one before it`);
   console.log("ok", url, block - seen, "blocks behind");
 }
 
