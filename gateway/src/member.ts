@@ -92,6 +92,7 @@ interface Session {
   code?: Record<OurName, string>;
 }
 const { RandomTakenEvent } = random_engine.v0_1;
+const { ReceiveEvent } = flyby_engine.v0_1;
 const OUR_NAMES = ["flyby_port", "flyby_token", "flyby_tasks", "flyby_random", "flyby_keys"] as const;
 type OurName = (typeof OUR_NAMES)[number];
 
@@ -238,7 +239,7 @@ export async function startMember(options: MemberOptions) {
     try {
       if (request.method === "GET") {
         const { hub, operator, port, tasks, random, keys } = session ?? {};
-        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why: why ?? following?.stellar.waits, block: seen.height, signs: seen.signer === signer.publicKey() });
+        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why: why ?? following?.stellar.waits ?? seen.refusals(), block: seen.height, signs: seen.signer === signer.publicKey() });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
       const by = session?.signer;
@@ -306,6 +307,8 @@ export async function startMember(options: MemberOptions) {
       if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, stellar, session: { operator } } = following;
+    const refused = "bundle" in claim && seen.refusal(claim.bundle);
+    if (refused) throw new Error(`Signs nothing more of ${claim.bundle.app}: ${refused}`);
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
     if ("bundle" in claim) await checkRests(operator, claim.bundle, seen, hub, (ledger) => stellar.hear(ledger, AbortSignal.any([signal, AbortSignal.timeout(HOLD_MS)])));
     return signer.sign(
@@ -363,10 +366,7 @@ export async function startMember(options: MemberOptions) {
 
     const random = engineAddress(session.random);
     const wanted = [...toStellar(port, tokens, thruput_erc20_if.v0_1.events.MintEvent), RandomTakenEvent.filter({ addresses: [random] })];
-    const memos = await patiently(async () => {
-      const { owner } = (await hub.operator({ operator: session.operator })).result.unwrap();
-      return new Memos(openRpc(options.stellar), options.stellar.passphrase, owner);
-    });
+    const memos = new Memos(openRpc(options.stellar), options.stellar.passphrase, async () => (await hub.operator({ operator: session.operator })).result.unwrap().owner);
     /** Takes over what our engine said up to `height`, after comparing it with Stellar. */
     const take = async () => {
       while (height > seen.height) {
@@ -388,8 +388,15 @@ export async function startMember(options: MemberOptions) {
         checked = true;
       }
       await checkArrivals(events, tokens, (arrival) => stellar.find(arrival, signal));
-      await checkTaken(events.filter((e) => hex(e.event.address) === hex(random)), { read: (since) => patiently(() => memos.read(since)), find: memos.find },
+      seen.held(events);
+      const taken = await checkTaken(events.filter((e) => hex(e.event.address) === hex(random)),
+        { read: (since) => patiently(() => memos.read(since, signal)), find: memos.find, get since() { return memos.since; } },
         async (block) => millis((await client.getBlockByHeight({ blockHeight: block }))!.blockTimepoint));
+      for (const { app, why } of taken.refused) {
+        seen.refuse(app, why);
+        options.report({ kind: "refused", why });
+      }
+      for (const why of taken.unchecked) options.report({ kind: "unchecked", why });
       // One by one, to know which block said what.
       for (const [height, some] of Map.groupBy(events, (e) => e.blockHeight)) seen.add(Number(height), sentIn(some, tokens));
       seen.add(upTo, { bundles: [], exits: [] });
@@ -643,7 +650,7 @@ export async function checkArrivals(
   tokens: { stellar: string; engine: ContractAddress }[],
   onStellar: (arrival: bigint) => Promise<Arrived>,
 ) {
-  const { ReceiveEvent, CreditEvent } = flyby_engine.v0_1;
+  const { CreditEvent } = flyby_engine.v0_1;
   const { MintEvent } = thruput_erc20_if.v0_1.events;
   /** Credits whose tokens have not been made yet. */
   const due = new Map<string, number>();
@@ -686,9 +693,10 @@ export async function checkArrivals(
   }
 }
 
-/** No bet may end as if its player had kept their secret, while that was on Stellar all along: then the session refused it. */
-export async function checkTaken(events: EngineEvent[], memos: Pick<Memos, "read" | "find">, timeOf: (block: bigint) => Promise<number>) {
-  const taken = [];
+/** No bet may end as if its player had kept their secret, while that was on Stellar all along: then the session refused it. Gives the
+ * apps in which one did, and why the others can't be checked any more. */
+export async function checkTaken(events: EngineEvent[], memos: Pick<Memos, "read" | "find" | "since">, timeOf: (block: bigint) => Promise<number>) {
+  const taken = [], refused = new Map<string, { app: ContractAddress; why: string }>(), unchecked: string[] = [];
   for (const { event, blockHeight } of events) {
     const one = RandomTakenEvent.decode(event);
     const { hashes, secrets, answer } = one?.fields.sealed ?? {};
@@ -697,15 +705,17 @@ export async function checkTaken(events: EngineEvent[], memos: Pick<Memos, "read
     const [from, to] = [Number(answer.at), (await timeOf(blockHeight)) - REFUSED_MS];
     if (to > from) taken.push({ missing, from, to, blockHeight, app: one!.topics.app });
   }
-  if (!taken.length) return;
+  if (!taken.length) return { refused: [], unchecked };
   await memos.read(Math.min(...taken.map(({ from }) => from)));
   for (const { missing, from, to, blockHeight, app } of taken) {
     for (const hash of missing) {
       const at = memos.find(hash)?.at.find((at) => at >= from && at <= to);
-      if (!at) continue;
-      throw new Disagreement(`Block ${blockHeight} ends a draw of ${toBase58(app)} without a player's secret, which was on Stellar since ${new Date(at).toISOString()}: the memo with the SHA-256 ${hex(hash)}. The session didn't take it. If it was off all that time, this looks the same`);
+      if (!at && from < memos.since) unchecked.push(`Block ${blockHeight} ends a draw of ${toBase58(app)} without a player's secret, and Stellar's server doesn't remember whether that was there. One that goes further back does`);
+      if (!at || refused.has(toBase58(app))) continue;
+      refused.set(toBase58(app), { app, why: `Block ${blockHeight} ends a draw of ${toBase58(app)} without a player's secret, which was on Stellar since ${new Date(at).toISOString()}: the memo with the SHA-256 ${hex(hash)}. The session didn't take it. If it was off all that time, this looks the same` });
     }
   }
+  return { refused: [...refused.values()], unchecked };
 }
 
 /** An action may only run if the commit its app made with it is on Stellar, or goes there
@@ -884,6 +894,8 @@ export class Seen {
       CREATE TABLE IF NOT EXISTS arrival (number TEXT PRIMARY KEY, event TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS taken (delegation TEXT PRIMARY KEY) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS came (delegation TEXT PRIMARY KEY) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS held (delegation TEXT PRIMARY KEY, app TEXT NOT NULL) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS refused (app TEXT PRIMARY KEY, why TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS past (height INTEGER PRIMARY KEY, digest TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     `);
@@ -1024,6 +1036,44 @@ export class Seen {
   rest(app: string, action: bigint): { delegation: bigint; number: bigint; key: Buffer } | undefined {
     const row = this.#db.prepare("SELECT value FROM said WHERE what = ?").get(restId(app, action));
     return row && fromText(row.value as string);
+  }
+
+  /** Which contract on the session each record went to. */
+  held(events: EngineEvent[]) {
+    const put = this.#db.prepare("INSERT OR REPLACE INTO held VALUES (?, ?)");
+    for (const { event } of events) {
+      const received = ReceiveEvent.decode(event);
+      if (received) put.run(String(received.topics.arrival), toBase58(received.fields.engine_app));
+    }
+  }
+
+  /** From now on this contract gets no more signatures. */
+  refuse(app: ContractAddress, why: string) {
+    this.#db.prepare("INSERT OR IGNORE INTO refused VALUES (?, ?)").run(toBase58(app), why);
+  }
+
+  /** What it signs nothing more of, for whoever asks how it is. */
+  refusals() {
+    const whys = this.#db.prepare("SELECT why FROM refused ORDER BY app").all().map(({ why }) => why);
+    return whys.length ? `Signs nothing more of ${whys.length} of the session's contracts. ${whys.join(". ")}`.slice(0, 1000) : undefined;
+  }
+
+  #wentTo(delegation: bigint) {
+    const its = this.arrival(delegation) as { data: { engine_app?: Uint8Array } } | undefined;
+    return its?.data.engine_app && toBase58(its.data.engine_app as ContractAddress);
+  }
+
+  /** Why a commit or an action of these records isn't signed, if one of them is at such a contract. */
+  refusal({ app, commits, actions }: Extract<Sent, { bundle: unknown }>["bundle"]) {
+    const all = this.#db.prepare("SELECT app, why FROM refused ORDER BY app").all() as { app: string; why: string }[];
+    if (!all.length) return;
+    const find = this.#db.prepare("SELECT app FROM held WHERE delegation = ?");
+    for (const { delegation } of [...commits, ...actions.flatMap(({ number }) => this.rest(app, number) ?? [])]) {
+      // An older version kept only what Stellar said of a record, and nothing if Stellar had forgotten it. Then it may be one of these.
+      const its = (find.get(String(delegation))?.app as string | undefined) ?? this.#wentTo(delegation);
+      const found = its === undefined ? all[0] : all.find(({ app }) => app === its);
+      if (found) return found.why;
+    }
   }
 
   isPast(number: bigint) {

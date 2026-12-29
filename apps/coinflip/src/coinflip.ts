@@ -1,6 +1,7 @@
 // Generated from coinflip.rv32a - Coinflip interface v0.1.0
 // Generated from coinflip.rv32a - FlybyApp interface v0.1.0
 // Generated from coinflip.rv32a - FlybyRandomApp interface v0.1.0
+// Generated from coinflip.rv32a - FlybyTick interface v0.1.0
 // DO NOT EDIT. Re-run codegen to update.
 
 import * as __gh_protocol from "@thruputchain/protocol";
@@ -15,6 +16,7 @@ const __gh_entrypoints = {
     v0_1: {
       bank: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("7ecdbc804410918c")),
       count: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("c8f96165ae120273")),
+      ends: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("60811fc971bd21a9")),
       flip: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("fee23085ea8e5658")),
       fund: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("a1eb00a6b48c443b")),
       giveBack: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("ec2062dedffe4af8")),
@@ -36,6 +38,11 @@ const __gh_entrypoints = {
       flybyRandom: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("9aaacdcf4a800fdf")),
     },
   },
+  FlybyTick: {
+    v0_1: {
+      flybyTick: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("ae15cfbfbd8e4d8b")),
+    },
+  },
 } as const;
 
 export namespace coinflip {
@@ -44,7 +51,7 @@ export namespace coinflip {
 
     export type CoinflipError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n;
 
-    export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "random": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
+    export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "random": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
 
     export interface Count { "flips": bigint; "heads": bigint; "staked": bigint; "hash": __gh_client_contract.FixedBytes<32>; "saved": bigint; "sent": bigint; }
 
@@ -115,6 +122,11 @@ export namespace Coinflip {
 
     export type CountArgs = void;
     export type CountResult = __gh_codegen.coinflip$v0_1$Count | null;
+
+    export interface EndsArgs {
+      player: __gh_protocol.ContractAddress;
+    }
+    export type EndsResult = bigint | null;
 
     export interface FlipArgs {
       heads: boolean;
@@ -208,6 +220,20 @@ export namespace FlybyRandomApp {
   }
 }
 
+export namespace FlybyTick {
+
+  export namespace v0_1 {
+
+    export interface FlybyTickArgs {
+      tag: bigint;
+    }
+    export type FlybyTickResult = boolean;
+
+    export type DeclaredException = never;
+    export type Exception = __gh_client_contract.ContractException<DeclaredException>;
+  }
+}
+
 export const spec: __gh_client_contract.ContractSpec = {
   interfaces: [
     {
@@ -229,6 +255,14 @@ export const spec: __gh_client_contract.ContractSpec = {
           args: [
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("coinflip"), major: __gh_s("0.1"), module_path: __gh_s("coinflip"), declared: __gh_s("Count") }, args: [] } } },
+          effect: null,
+        },
+        {
+          name: __gh_s("ends"),
+          args: [
+            { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           effect: null,
         },
         {
@@ -346,6 +380,22 @@ export const spec: __gh_client_contract.ContractSpec = {
         },
       ],
     },
+    {
+      name: __gh_s("FlybyTick"),
+      vers: __gh_s("0.1.0"),
+      throws: [
+      ],
+      methods: [
+        {
+          name: __gh_s("flyby_tick"),
+          args: [
+            { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Bool },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
+      ],
+    },
   ],
   type_defs: [
     {
@@ -374,6 +424,7 @@ export const spec: __gh_client_contract.ContractSpec = {
         fields: [
           { name: __gh_s("port"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("home"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
+          { name: __gh_s("tasks"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("random"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
         ],
@@ -565,6 +616,34 @@ export const Coinflip = {
       ],
       codecs: __gh_codecs,
     }),
+    ends: __gh_client_contract.defineContractMethod<
+      Coinflip.v0_1.EndsArgs,
+      Coinflip.v0_1.EndsResult,
+      Coinflip.v0_1.DeclaredException
+    >({
+      interfaceName: "Coinflip",
+      interfaceVersion: "0.1.0",
+      abiName: "ends",
+      publicName: "ends",
+      entrypoint: __gh_entrypoints.Coinflip.v0_1.ends,
+      effect: spec.interfaces[0]!.methods[2]!.effect,
+      args: [
+        {
+          abiName: "player",
+          publicName: "player",
+          type: spec.interfaces[0]!.methods[2]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[2]!.return_type,
+      throws: [
+        {
+          selector: 0x9f90bdf8c1b9eb8dn,
+          name: "CoinflipError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     flip: __gh_client_contract.defineContractMethod<
       Coinflip.v0_1.FlipArgs,
       Coinflip.v0_1.FlipResult,
@@ -575,30 +654,30 @@ export const Coinflip = {
       abiName: "flip",
       publicName: "flip",
       entrypoint: __gh_entrypoints.Coinflip.v0_1.flip,
-      effect: spec.interfaces[0]!.methods[2]!.effect,
+      effect: spec.interfaces[0]!.methods[3]!.effect,
       args: [
         {
           abiName: "heads",
           publicName: "heads",
-          type: spec.interfaces[0]!.methods[2]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
         },
         {
           abiName: "stake",
           publicName: "stake",
-          type: spec.interfaces[0]!.methods[2]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[3]!.args[1]!.ty,
         },
         {
           abiName: "hash",
           publicName: "hash",
-          type: spec.interfaces[0]!.methods[2]!.args[2]!.ty,
+          type: spec.interfaces[0]!.methods[3]!.args[2]!.ty,
         },
         {
           abiName: "waits",
           publicName: "waits",
-          type: spec.interfaces[0]!.methods[2]!.args[3]!.ty,
+          type: spec.interfaces[0]!.methods[3]!.args[3]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[2]!.return_type,
+      returnType: spec.interfaces[0]!.methods[3]!.return_type,
       throws: [
         {
           selector: 0x9f90bdf8c1b9eb8dn,
@@ -618,15 +697,15 @@ export const Coinflip = {
       abiName: "fund",
       publicName: "fund",
       entrypoint: __gh_entrypoints.Coinflip.v0_1.fund,
-      effect: spec.interfaces[0]!.methods[3]!.effect,
+      effect: spec.interfaces[0]!.methods[4]!.effect,
       args: [
         {
           abiName: "amount",
           publicName: "amount",
-          type: spec.interfaces[0]!.methods[3]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[3]!.return_type,
+      returnType: spec.interfaces[0]!.methods[4]!.return_type,
       throws: [
         {
           selector: 0x9f90bdf8c1b9eb8dn,
@@ -646,15 +725,15 @@ export const Coinflip = {
       abiName: "give_back",
       publicName: "giveBack",
       entrypoint: __gh_entrypoints.Coinflip.v0_1.giveBack,
-      effect: spec.interfaces[0]!.methods[4]!.effect,
+      effect: spec.interfaces[0]!.methods[5]!.effect,
       args: [
         {
           abiName: "player",
           publicName: "player",
-          type: spec.interfaces[0]!.methods[4]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[4]!.return_type,
+      returnType: spec.interfaces[0]!.methods[5]!.return_type,
       throws: [
         {
           selector: 0x9f90bdf8c1b9eb8dn,
@@ -674,15 +753,15 @@ export const Coinflip = {
       abiName: "initialize",
       publicName: "initialize",
       entrypoint: __gh_entrypoints.Coinflip.v0_1.initialize,
-      effect: spec.interfaces[0]!.methods[5]!.effect,
+      effect: spec.interfaces[0]!.methods[6]!.effect,
       args: [
         {
           abiName: "config",
           publicName: "config",
-          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[5]!.return_type,
+      returnType: spec.interfaces[0]!.methods[6]!.return_type,
       throws: [
         {
           selector: 0x9f90bdf8c1b9eb8dn,
@@ -702,20 +781,20 @@ export const Coinflip = {
       abiName: "leave",
       publicName: "leave",
       entrypoint: __gh_entrypoints.Coinflip.v0_1.leave,
-      effect: spec.interfaces[0]!.methods[6]!.effect,
+      effect: spec.interfaces[0]!.methods[7]!.effect,
       args: [
         {
           abiName: "heads",
           publicName: "heads",
-          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[7]!.args[0]!.ty,
         },
         {
           abiName: "stake",
           publicName: "stake",
-          type: spec.interfaces[0]!.methods[6]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[7]!.args[1]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[6]!.return_type,
+      returnType: spec.interfaces[0]!.methods[7]!.return_type,
       throws: [
         {
           selector: 0x9f90bdf8c1b9eb8dn,
@@ -735,20 +814,20 @@ export const Coinflip = {
       abiName: "look",
       publicName: "look",
       entrypoint: __gh_entrypoints.Coinflip.v0_1.look,
-      effect: spec.interfaces[0]!.methods[7]!.effect,
+      effect: spec.interfaces[0]!.methods[8]!.effect,
       args: [
         {
           abiName: "player",
           publicName: "player",
-          type: spec.interfaces[0]!.methods[7]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[8]!.args[0]!.ty,
         },
         {
           abiName: "stakes",
           publicName: "stakes",
-          type: spec.interfaces[0]!.methods[7]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[8]!.args[1]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[7]!.return_type,
+      returnType: spec.interfaces[0]!.methods[8]!.return_type,
       throws: [
         {
           selector: 0x9f90bdf8c1b9eb8dn,
@@ -768,15 +847,15 @@ export const Coinflip = {
       abiName: "meet",
       publicName: "meet",
       entrypoint: __gh_entrypoints.Coinflip.v0_1.meet,
-      effect: spec.interfaces[0]!.methods[8]!.effect,
+      effect: spec.interfaces[0]!.methods[9]!.effect,
       args: [
         {
           abiName: "stake",
           publicName: "stake",
-          type: spec.interfaces[0]!.methods[8]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[9]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[8]!.return_type,
+      returnType: spec.interfaces[0]!.methods[9]!.return_type,
       throws: [
         {
           selector: 0x9f90bdf8c1b9eb8dn,
@@ -796,10 +875,10 @@ export const Coinflip = {
       abiName: "save",
       publicName: "save",
       entrypoint: __gh_entrypoints.Coinflip.v0_1.save,
-      effect: spec.interfaces[0]!.methods[9]!.effect,
+      effect: spec.interfaces[0]!.methods[10]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[9]!.return_type,
+      returnType: spec.interfaces[0]!.methods[10]!.return_type,
       throws: [
         {
           selector: 0x9f90bdf8c1b9eb8dn,
@@ -912,6 +991,35 @@ export const FlybyRandomApp = {
         },
       ],
       returnType: spec.interfaces[2]!.methods[0]!.return_type,
+      throws: [
+      ],
+      codecs: __gh_codecs,
+    }),
+  },
+} as const;
+
+export const FlybyTick = {
+  v0_1: {
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    flybyTick: __gh_client_contract.defineContractMethod<
+      FlybyTick.v0_1.FlybyTickArgs,
+      FlybyTick.v0_1.FlybyTickResult,
+      FlybyTick.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyTick",
+      interfaceVersion: "0.1.0",
+      abiName: "flyby_tick",
+      publicName: "flybyTick",
+      entrypoint: __gh_entrypoints.FlybyTick.v0_1.flybyTick,
+      effect: spec.interfaces[3]!.methods[0]!.effect,
+      args: [
+        {
+          abiName: "tag",
+          publicName: "tag",
+          type: spec.interfaces[3]!.methods[0]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[3]!.methods[0]!.return_type,
       throws: [
       ],
       codecs: __gh_codecs,

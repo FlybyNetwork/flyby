@@ -22,6 +22,7 @@ import { fund } from "../../apps/storage.ts";
 import { Budgets, budget } from "../../apps/budget/src/budget.ts";
 import { Owner } from "../../apps/budget/src/owner.ts";
 import { PRICE, type Sold } from "../../apps/budget/src/shop.ts";
+import { counted } from "./counted.ts";
 
 const net = NETWORKS.local;
 const root = join(import.meta.dirname, "../..");
@@ -119,6 +120,7 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   assert.equal(await me.returned(id, over), true);
   const hub = openHub(net, flyby.status.hub);
   const app = engineAddress(contracts.app);
+  assert.deepEqual(await counted(flyby.client, { stellar: coin.stellar, engine: engineAddress(coin.engine) }, [standIn(owner.address), app]), [AMOUNT - over.spent, 0n]);
   assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(standIn(owner.address)), to: owner.address })).result, AMOUNT - over.spent);
   await until("the record", async () => (await home.budget({ owner: owner.address, id: 0n })).result.unwrap().spent === over.spent);
   assert.equal((await home.budget({ owner: owner.address, id: 0n })).result.unwrap().total, AMOUNT);

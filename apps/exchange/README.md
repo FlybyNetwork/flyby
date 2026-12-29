@@ -63,7 +63,7 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
   asking, with the file that "Your money" saves. The money in their offers counts too. The last few minutes' trades don't.
 - **The record** is the operator's word. Small trades between two accounts can set its prices and volume. Nothing on Stellar uses it yet, and each
   session starts a new one at a new address.
-- **The book** keeps 32 offers a side and 16 for each account. When a side is full, the offer that is smallest for its distance from the best price
+- **The book** keeps 32 offers a side and 16 for each account. When a side is full, the offer that is smallest for its distance from the feed's price
   goes, and its owner gets the money back. An account that has more than 8 offers on that side loses one of its own instead, but someone with a
   lot of test money and several accounts can still push others' offers out, and then cancel. One call in a block can change the book, so
   someone who sends very many can hold up everyone's.

@@ -4,8 +4,7 @@
 
 use flyby_stellar::HubClient;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, token::TokenClient, Address, Bytes,
-    BytesN, Env,
+    contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env,
 };
 
 #[cfg(test)]
@@ -20,8 +19,6 @@ pub enum Error {
     BadState = 1,
     /// Its open offers could take back more than it holds.
     OwesTooMuch = 2,
-    /// It says that it holds more of a token than the hub has for all sessions.
-    NotBacked = 3,
     /// It has fewer trades than before, or is from an earlier time.
     GoesBack = 4,
     /// It is from a time that has not come yet.
@@ -63,8 +60,6 @@ pub struct Market {
 enum Key {
     Hub,
     Owner,
-    /// The token that is traded, and the one it is paid with.
-    Tokens,
     Last,
 }
 
@@ -73,10 +68,9 @@ pub struct Exchange;
 
 #[contractimpl]
 impl Exchange {
-    pub fn __constructor(env: Env, hub: Address, owner: Address, base: Address, quote: Address) {
+    pub fn __constructor(env: Env, hub: Address, owner: Address) {
         env.storage().instance().set(&Key::Hub, &hub);
         env.storage().instance().set(&Key::Owner, &owner);
-        env.storage().instance().set(&Key::Tokens, &(base, quote));
     }
 
     /// Hands the record to a market on a session. The hub refuses one that is away already.
@@ -114,19 +108,13 @@ impl Exchange {
         decode(&lent.map_or_else(|| stored(&env), |r| r.state))
     }
 
-    /// The rules that Stellar holds a session to.
+    /// The rules that Stellar holds a session to, as an honest one never breaks them. What the hub has of the tokens is not among
+    /// them: somebody who took theirs out can be paid before the market says so, and then the record could not come home.
     pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        // Keeps this contract for 30 more days.
+        let _ = hub(&env);
         let new = decode(&new)?.ok_or(Error::BadState)?;
-        let hub = hub(&env).address;
-        let tokens: (Address, Address) = env.storage().instance().get(&Key::Tokens).unwrap();
-        let backing = |token| TokenClient::new(&env, token).balance(&hub);
-        let backed = (backing(&tokens.0), backing(&tokens.1));
-        check(
-            &new,
-            decode(&old)?.as_ref(),
-            backed,
-            env.ledger().timestamp(),
-        )
+        check(&new, decode(&old)?.as_ref(), env.ledger().timestamp())
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
@@ -164,19 +152,9 @@ fn stored(env: &Env) -> Bytes {
     last.unwrap_or_else(|| Bytes::new(env))
 }
 
-/// `backing` is what the hub really has of the two tokens, for every session. What it has for this one alone only the hub
-/// knows, and Stellar lets no contract call one that is calling it.
-fn check(
-    new: &Market,
-    old: Option<&Market>,
-    (base, quote): (i128, i128),
-    now: u64,
-) -> Result<(), Error> {
+fn check(new: &Market, old: Option<&Market>, now: u64) -> Result<(), Error> {
     if new.base_owed > new.base_held || new.quote_owed > new.quote_held {
         return Err(Error::OwesTooMuch);
-    }
-    if new.base_held > base || new.quote_held > quote {
-        return Err(Error::NotBacked);
     }
     if old.is_some_and(|old| new.trades < old.trades || new.at < old.at) {
         return Err(Error::GoesBack);

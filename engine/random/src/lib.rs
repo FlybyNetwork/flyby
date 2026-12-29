@@ -23,6 +23,9 @@ const BASE: [u8; 32] = [
 
 /// A ledger has to close this long after the operator's part was out, as Stellar's clock may be a little ahead of ours.
 pub const AFTER_MS: u64 = 1000;
+/// And no later than this after that. Stellar closes no two ledgers less than five seconds apart, so only the first one can count, and
+/// nobody can wait for one they like better.
+pub const WITHIN_MS: u64 = 5000;
 /// `ENVELOPE_TYPE_SCPVALUE`, which Stellar's validators put before what they sign.
 const SIGNED_AS: u32 = 4;
 
@@ -327,7 +330,9 @@ impl FlybyRandom for Random {
         ensure(sealed.hashes.is_empty(), RandomError::WrongSecret);
         let Answer { value, at } = sealed.answer.or_throw(RandomError::NotAnswered);
         let Validators { network, keys } = self.stellar.get();
-        let is_signed = ledger.closed_ms > at + AFTER_MS
+        let from = at + AFTER_MS;
+        let is_signed = ledger.closed_ms > from
+            && ledger.closed_ms <= from + WITHIN_MS
             && keys.contains(&ledger.validator)
             && verify_signature_ed25519(
                 &ledger.validator.into(),

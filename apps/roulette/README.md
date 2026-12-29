@@ -40,11 +40,13 @@ A ledger can take until the next round's bets are open. The ball then runs on, a
 
 ## What you have to trust
 
-- The operator can't know a number while bets are open. It could keep the first ledger out and use a later one that suits its
-  bank, which the check shows. It could run the session's clock late and bet after it saw the ledger. And it could work together
-  with one of Stellar's validators, which chooses what goes into its ledgers.
-- It could hold the ball back. Without its part after two minutes, or a ledger after an hour, all bets come back.
+- The operator can't know a number while bets are open. It could run the session's clock late and bet after it saw the ledger. And it
+  could work together with one of Stellar's validators, which chooses what goes into its ledgers.
+- It could hold the ball back, also once it knows the number. Without its part after two minutes, or a ledger after an hour, all bets
+  come back. It can't use another ledger: the contract takes only one that closed from one to six seconds after the operator's part,
+  and Stellar's are at least five seconds apart.
 - It could also write a wrong result to Stellar or pay dollars out wrongly. Stellar checks only its signature.
+- Nobody can hold a spot for nothing: in the last three seconds before bets close no chip can be taken back.
 - What is put in the bank stays there. Nobody can take it out, not even whoever put it in, and not when the session ends.
 - The key to a player's dollars is kept by their browser. If its data is cleared before they withdraw, they are lost.
 - If no ball of a table ever landed and it goes back to Stellar, `last()` there gives nothing: neither the bank nor the stakes that

@@ -3,8 +3,12 @@
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 use flyby_engine::*;
-use thruput_sdk::storage::{Balance, Deletable, Map, Value};
+use thruput_sdk::storage::{Deletable, Map, Node, Value};
 use thruput_sdk::*;
+
+#[path = "../../../stellar/counter/src/record.rs"]
+pub mod record;
+use record::Count;
 
 thruput_sdk::declare_mock_contract!();
 
@@ -33,7 +37,7 @@ pub struct Config {
 pub struct Counter {
     config: Value<Config>,
     players: Map<u64, Value<ContractAddress>>,
-    counts: Map<u64, Balance>,
+    counts: Map<u64, Node<Sums<Count>>>,
 }
 
 impl Counter {
@@ -45,23 +49,20 @@ impl Counter {
         );
     }
 
-    /// False once the record has gone home.
-    fn add(&mut self, delegation: u64, amount: i128) -> bool {
+    fn get(&self, delegation: u64) -> Option<Count> {
         let player = self.players.at(&delegation).try_get().none_if_missing();
-        if player.is_some() {
-            self.counts.at_mut(&delegation).increase(amount);
-        }
-        player.is_some()
+        player.map(|_| self.counts.at(&delegation).get())
     }
 
-    fn state(&self, delegation: u64) -> State {
-        let count = self.counts.at(&delegation).get() as u64;
-        count
-            .to_be_bytes()
-            .as_slice()
-            .try_into()
-            .ok()
-            .or_throw(CounterError::BadState)
+    /// False once the record has gone home.
+    fn add(&mut self, delegation: u64, amount: u64) -> bool {
+        let player = self.players.at(&delegation).try_get().none_if_missing();
+        if player.is_some() {
+            self.counts
+                .at_mut(&delegation)
+                .add(|count| count.add(amount));
+        }
+        player.is_some()
     }
 }
 
@@ -75,14 +76,18 @@ impl Counter {
         self.config.set_exclusive(config);
     }
 
-    pub fn count(&self, delegation: u64) -> i128 {
-        self.counts.at(&delegation).get()
+    /// None before it arrives, and once it has gone home.
+    pub fn record(&self, delegation: u64) -> Option<Count> {
+        self.get(delegation)
     }
 
-    /// Any number of these fit in one block: a `Balance` adds them up.
+    pub fn count(&self, delegation: u64) -> i128 {
+        self.get(delegation).map_or(0, |count| count.total as i128)
+    }
+
     pub fn increment(&mut self, delegation: u64) {
         self.only_player(delegation);
-        self.counts.at_mut(&delegation).increase(1);
+        self.add(delegation, 1);
     }
 
     /// Counts by itself, `times` times.
@@ -102,7 +107,7 @@ impl Counter {
     pub fn commit(&mut self, delegation: u64) {
         self.only_player(delegation);
         let Config { port, home, .. } = self.config.get();
-        let state = self.state(delegation);
+        let state = self.counts.at(&delegation).get().to_state();
         let score = state.as_slice().try_into().ok();
         port.client().commit(delegation, state);
         port.client()
@@ -123,11 +128,7 @@ impl FlybyApp for Counter {
         let config = self.config.get();
         ensure(config.port == get_caller(), CounterError::NotAllowed);
         ensure(*app == config.home, CounterError::Stranger);
-        let count: [u8; 8] = state
-            .as_slice()
-            .try_into()
-            .ok()
-            .or_throw(CounterError::BadState);
+        let count = Count::from_state(&state).or_throw(CounterError::BadState);
         let player: [u8; 32] = data
             .as_slice()
             .try_into()
@@ -136,9 +137,7 @@ impl FlybyApp for Counter {
         self.players
             .at_mut(&delegation)
             .set(&ContractAddress::new(player));
-        self.counts
-            .at_mut(&delegation)
-            .increase(u64::from_be_bytes(count) as i128);
+        self.counts.at_mut(&delegation).add(|sums| *sums = count);
     }
 
     fn flyby_release(&mut self, delegation: u64) {
@@ -146,7 +145,7 @@ impl FlybyApp for Counter {
         if get_caller() != port.client().operator() {
             self.only_player(delegation);
         }
-        let state = self.state(delegation);
+        let state = self.counts.at(&delegation).get().to_state();
         // Exclusive, so an increment in this block is refused rather than lost.
         self.counts.at_mut(&delegation).delete_exclusive();
         self.players.at_mut(&delegation).delete_exclusive();
@@ -173,6 +172,6 @@ impl FlybyRandomApp for Counter {
             CounterError::NotAllowed,
         );
         let [a, b, c, d, ..] = value;
-        self.add(delegation, 1 + u32::from_be_bytes([a, b, c, d]) as i128 % 6);
+        self.add(delegation, 1 + u32::from_be_bytes([a, b, c, d]) as u64 % 6);
     }
 }

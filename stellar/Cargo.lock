@@ -837,6 +837,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "flyby-offer"
+version = "0.1.0"
+dependencies = [
+ "flyby-hub",
+ "flyby-stellar",
+ "soroban-sdk",
+]
+
+[[package]]
 name = "flyby-oracle"
 version = "0.1.0"
 dependencies = [

@@ -11,7 +11,9 @@ export function closer(late: () => bigint | undefined, close: (id: bigint) => Pr
     if (id === undefined || isBusy || performance.now() < next) return;
     isBusy = true;
     void close(id).catch(console.warn).finally(() => {
-      [isBusy, next, wait] = [false, performance.now() + wait, Math.min(2 * wait, MOST_MS)];
+      isBusy = false;
+      // The page may show another one by now, which waits for nothing.
+      if (of === id) [next, wait] = [performance.now() + wait, Math.min(2 * wait, MOST_MS)];
     });
   };
 }

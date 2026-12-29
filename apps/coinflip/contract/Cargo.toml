@@ -34,5 +34,6 @@ thruput-sdk = { workspace = true, features = ["std"] }
 [dev-dependencies]
 coinflip = { path = ".", features = ["dev"] }
 flyby-port = { workspace = true, features = ["dev"] }
+flyby-tasks = { workspace = true, features = ["dev"] }
 flyby-token = { workspace = true, features = ["dev"] }
 flyby-random = { workspace = true, features = ["dev"] }

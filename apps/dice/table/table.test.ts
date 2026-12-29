@@ -50,12 +50,12 @@ const { startTable } = await import("./table.ts");
 
 const [one, two] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 /** A program with a file of its own, and what has it look again. */
-async function start(t: TestContext, dir = mkdtempSync(join(tmpdir(), "table-"))) {
+async function start(t: TestContext, dir = mkdtempSync(join(tmpdir(), "table-")), warned: object[] = []) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const looks: (() => unknown)[] = [];
   t.mock.method(globalThis, "setTimeout", (look: () => unknown) => looks.push(look));
   const file = join(dir, "table.json");
-  const stop = await startTable({ status: { network: {}, hub: "HUB", operator: 1 } } as never, "HOME", file, () => {});
+  const stop = await startTable({ status: { network: {}, hub: "HUB", operator: 1 } } as never, "HOME", file, (event) => "why" in event && warned.push(event));
   const settled = async () => { while (!looks.length) await new Promise((done) => setImmediate(done)); };
   await settled();
   return { stop, dir, file, look: async () => { newest++; await looks.pop()!(); await settled(); } };
@@ -101,9 +101,9 @@ test("a record that a server shows too late is read once more", async (t) => {
   assert.deepEqual(offers, [one]);
 });
 
-test("one offer that fails is tried again, but not for ever, and holds up no other", async (t) => {
+test("one offer that fails is tried again, later only now and then, and holds up no other", async (t) => {
   begin();
-  const { look } = await start(t);
+  const { look, stop, dir, file } = await start(t);
   fails = one;
   banks(one, 20);
   banks(two, 10);
@@ -118,6 +118,37 @@ test("one offer that fails is tried again, but not for ever, and holds up no oth
   fails = undefined;
   await look();
   assert.deepEqual(offers, [two, one]);
+  // After a minute it's offered all the same, also by a program that was started again.
+  stop();
+  const again = await start(t, dir), now = Date.now();
+  t.mock.method(Date, "now", () => now + 61_000);
+  await again.look();
+  assert.deepEqual(offers, [two, one, one]);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).later, []);
+});
+
+test("an offer's tries are spread over as many looks, and an idle program keeps its place", async (t) => {
+  begin();
+  const warned: object[] = [], { look, file } = await start(t, undefined, warned);
+  fails = one;
+  banks(one, 20);
+  await look();
+  assert.equal(warned.length, 1);
+  await look();
+  await look();
+  assert.equal(warned.length, 3);
+  fails = undefined;
+  await look();
+  assert.deepEqual(offers, [one]);
+  await look();
+  const now = Date.now(), place = () => JSON.parse(readFileSync(file, "utf8")).cursor, before = place();
+  newest += 50_000;
+  await look();
+  await look();
+  assert.equal(place(), before);
+  t.mock.method(Date, "now", () => now + 61_000);
+  await look();
+  assert(Number(place()) > Number(before) + 49_000);
 });
 
 test("a commit that came while the program was off is found, and many at once as well", async (t) => {

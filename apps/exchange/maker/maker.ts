@@ -112,7 +112,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
         store();
       }
       const link = { port: engineAddress(status.port), home: toEngine(saved.home) };
-      const setUp = { base, quote, lot: BigInt(LOT), least: BigInt(LEAST), link };
+      const setUp = { base, quote, lot: BigInt(LOT), least: BigInt(LEAST), feed, link };
       const app = await deploy(wallet, readFileSync(CODE), 150n * TOKEN, (at) =>
         Exchange.v0_1.initialize.invocation(at, gas(), setUp),
       );

@@ -19,7 +19,7 @@ import type { Missed } from "./absence.ts";
 import type { Payments } from "./payments.ts";
 import { Posting } from "./posting.ts";
 import { type OpenBooks, stateAfter } from "./results.ts";
-import { sentIn, type Token, toStellar } from "./sent.ts";
+import { sentIn, type Token, toStellar, withPayers } from "./sent.ts";
 import { isWithin, use } from "./share.ts";
 import { AGAINST_RULES, type Bundle, type CashOut, type HubCalls, isThere, NOT_COUNTED, OVER_LIMIT, PAUSED, type Queued, Refused, refusedWith, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
@@ -134,6 +134,10 @@ export interface BridgeOptions {
   payments: Payments;
   /** What players won and lost, which goes to a hub that takes results. */
   books?: OpenBooks;
+  /** The operator was closed on the hub. Nothing is sent from here on. */
+  onClosed?: () => void;
+  /** The session's newest block when it started. */
+  tip?: bigint;
   save: (progress: Progress) => void;
   report: (event: BridgeEvent) => void;
 }
@@ -585,7 +589,7 @@ class Bridge {
     if (upTo < from) return;
     const { bundles, exits } = sentIn(events, tokens);
     // First, since it may fail, and then all of these are read again.
-    this.o.payments.owe(exits);
+    this.o.payments.owe(await withPayers(client, tokens, exits, from, upTo));
     const waiting = new Map([...this.queues].map(([app, q]) => [app, weight(q.bundles)]));
     for (const b of bundles) waiting.set(b.app, (waiting.get(b.app) ?? 0) + weight([b]));
     const busy = [...waiting.values()].filter((bytes) => bytes > FEW_BYTES).length;
@@ -918,11 +922,11 @@ class Bridge {
           await this.close(out.token, code === PAUSED);
           continue;
         }
-        payments.failed(out, e instanceof Refused, refusedWith(e));
+        payments.failed(out, e instanceof Refused, refusedWith(e), e instanceof Refused && e.fee > 0n);
         this.o.report({ kind: "stuck", what: `cash-out to ${out.to}`, why: message(e) });
         continue;
       }
-      payments.paid({ ...out, total: paid });
+      payments.paid({ ...out, total: paid }, out.total);
     }
   }
 
@@ -967,6 +971,8 @@ class Bridge {
   }
 
   private async postResults() {
+    // The next results come only minutes after the first, so those have in them all that was done before the start.
+    if (this.read.block <= (this.o.tip ?? 0n)) return;
     try {
       return await this.posting?.step(this.stop.signal);
     } catch (e) {
@@ -980,6 +986,10 @@ class Bridge {
 
   async answerWhoAsked() {
     await this.posting?.answer(this.stop.signal);
+    if (!this.posting?.health().closed || this.stop.signal.aborted) return;
+    // Whoever left has the same money here still. A commit could give them something for it.
+    this.stop.abort();
+    this.o.onClosed?.();
   }
 
   /** Asks the hub about all who wait, and takes off what it has paid, whoever sent that: anyone may send a payout that was signed, and

@@ -31,13 +31,19 @@ interface Kept {
   key?: string;
   /** The operator's part, as it was before this browser opened its secret. */
   part?: string;
-  /** Whether it is on Stellar. */
+  /** Whether the session has it. */
+  isIn?: boolean;
+  /** The payment that takes it to Stellar, signed, and whether Stellar has it. */
+  sending?: string;
   isPut?: boolean;
 }
 
 /** What a number came from. Only `same` leaves no other one: `unread` if this browser had not noted the operator's part before it
  * opened its secret, or did not get the operator's key from Stellar. */
 export type Draw = "same" | "unread" | "wrong";
+
+/** Secrets on their way to Stellar from this page. */
+const putting = new Map<string, Promise<void>>();
 
 export class Secrets {
   #flyby;
@@ -46,6 +52,8 @@ export class Secrets {
   #place;
   #key?: Uint8Array;
   #opening = new Map<bigint, { now: Promise<void>; next?: Promise<void> }>();
+  /** By hash. Only that the session has the secret stops one. */
+  #late = new Map<string, ReturnType<typeof setTimeout>>();
 
   /** `name` is the app's, for what is kept in the browser. */
   constructor(flyby: Flyby, app: ContractAddress, name: string) {
@@ -54,7 +62,11 @@ export class Secrets {
     this.#random = engineAddress(flyby.status.random);
     this.#place = `${name}-secret-`;
     for (const place of Object.keys(localStorage)) {
-      if (place.startsWith(this.#place) && !(Date.now() - (JSON.parse(localStorage.getItem(place)!) as Kept).since < KEPT_MS)) localStorage.removeItem(place);
+      if (!place.startsWith(this.#place)) continue;
+      const { since, part } = JSON.parse(localStorage.getItem(place)!) as Kept;
+      if (!(Date.now() - since < KEPT_MS)) localStorage.removeItem(place);
+      // The page was closed while one was on its way.
+      else if (part) this.#putLater(place.slice(this.#place.length));
     }
   }
 
@@ -63,6 +75,11 @@ export class Secrets {
     return kept ? JSON.parse(kept) : undefined;
   }
   #keep = (hash: string, one: Kept) => localStorage.setItem(this.#place + hash, JSON.stringify(one));
+  /** Adds to what is kept now, as another tab may have done meanwhile. */
+  #note(hash: string, more: Partial<Kept>) {
+    const kept = this.#kept(hash);
+    if (kept) this.#keep(hash, { ...kept, ...more });
+  }
 
   /** Reads the key that the operator has on Stellar, to call before anything is asked for. One that is read later proves less. */
   async readKey() {
@@ -95,10 +112,24 @@ export class Secrets {
 
   async #open(tag: bigint, call: Call) {
     const began = Date.now();
-    for (let tries = 0; ; ) {
-      const { value } = await sealed.view({ client: this.#flyby.client, address: this.#random, args: { app: this.#app, tag } });
+    /** This browser's secret, once the session may have seen it. */
+    let mine: string | undefined, tries = 0;
+    const failed = async (e: unknown) => {
+      if (!mine) throw e;
+      if (++tries >= OPEN_TRIES) {
+        await this.#put(mine);
+        if (this.#kept(mine)?.isPut) throw new Told("The session hasn't taken your browser's secret so far. It's on Stellar now, where everybody can see that it was in time.", { cause: e });
+        throw e;
+      }
+      await new Promise((done) => setTimeout(done, SLOW_LOOK_MS));
+    };
+    for (;;) {
+      const look = await sealed.view({ client: this.#flyby.client, address: this.#random, args: { app: this.#app, tag } }).catch(failed);
+      if (!look) continue;
+      const { value } = look;
       if (!value) return;
       const hashes = value.hashes.map(hex);
+      hashes.forEach((hash, i) => value.secrets[i] && this.#isIn(hash));
       // With all of them in and no number, somebody put them down and left the app out.
       const isDown = value.secrets.every(Boolean);
       const place = hashes.findIndex((hash, i) => (isDown || !value.secrets[i]) && this.#kept(hash));
@@ -111,38 +142,52 @@ export class Secrets {
         await new Promise((done) => setTimeout(done, Date.now() - began > SLOW_MS ? SLOW_LOOK_MS : LOOK_MS));
         continue;
       }
-      const kept = this.#kept(hashes[place]!)!;
-      // Noted before the secret goes out, for the check.
-      if (!isDown) this.#keep(hashes[place]!, { ...kept, part: hex(value.answer.value) });
-      const late = setTimeout(() => void this.#put(hashes[place]!), PUT_MS);
+      const hash = hashes[place]!, kept = this.#kept(hash)!;
+      if (!isDown) {
+        // Noted before the secret goes out, for the check.
+        this.#note(hash, { part: hex(value.answer.value), isIn: undefined });
+        this.#putLater(hash);
+        mine = hash;
+      }
       try {
         await call(open.invocation(this.#random, gas(), { app: this.#app, tag, place: BigInt(place), secret: unhex(kept.secret) }), open);
+        this.#isIn(hash);
         return;
       } catch (e) {
         // It may have run without an answer, which the next look shows.
-        if (++tries >= OPEN_TRIES) {
-          await this.#put(hashes[place]!);
-          if (this.#kept(hashes[place]!)?.isPut) throw new Told("The session hasn't taken your browser's secret so far. It's on Stellar now, where everybody can see that it was in time.", { cause: e });
-          throw e;
-        }
-        await new Promise((done) => setTimeout(done, SLOW_LOOK_MS));
-      } finally {
-        clearTimeout(late);
+        mine = hash;
+        await failed(e);
       }
     }
   }
 
-  async #put(hash: string) {
+  #isIn(hash: string) {
+    clearTimeout(this.#late.get(hash));
+    this.#late.delete(hash);
+    if (!this.#kept(hash)?.isIn) this.#note(hash, { isIn: true });
+  }
+
+  #putLater(hash: string) {
     const kept = this.#kept(hash);
-    if (!kept || kept.isPut) return;
-    // Another tab may be here too, and once is enough.
-    this.#keep(hash, { ...kept, isPut: true });
-    try {
-      await putSecret(this.#flyby.status, unhex(kept.secret));
-    } catch (e) {
-      console.warn("Could not put it on Stellar:", e);
-      this.#keep(hash, kept);
-    }
+    if (!kept || kept.isIn || kept.isPut || this.#late.has(hash)) return;
+    this.#late.set(hash, setTimeout(async () => {
+      await this.#put(hash);
+      this.#late.delete(hash);
+      this.#putLater(hash);
+    }, PUT_MS));
+  }
+
+  /** Puts a secret on Stellar that the session has not taken. One that was on its way when the page was closed is asked for there. */
+  #put(hash: string) {
+    const place = this.#place + hash, kept = this.#kept(hash);
+    if (!kept || kept.isIn || kept.isPut) return;
+    const now = putting.get(place) ?? putSecret(this.#flyby.status, unhex(kept.secret), {
+      get: () => this.#kept(hash)?.sending, set: (sending) => this.#note(hash, { sending }),
+    }).then(() => this.#note(hash, { isPut: true, sending: undefined }))
+      .catch((e) => console.warn("Could not put it on Stellar:", e))
+      .finally(() => putting.delete(place));
+    putting.set(place, now);
+    return now;
   }
 
   /** What the session's events say of the request that this hash was in, and whether its number `is` the only one it could have.
