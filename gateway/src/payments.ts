@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { type ContractAddress } from "@thruputchain/client";
 import { BALANCE, type CashOut, DEAUTHORIZED, FULL_OR_FROZEN, NO_TRUSTLINE, TOO_LITTLE, UNSURE } from "./stellar.ts";
 
-type Row = { token: string; player: Uint8Array; recipient: string; total: string; amount: string; refusals: number; tries: number };
+type Row = { token: string; player: Uint8Array; recipient: string; total: string; amount: string; refusals: number; tries: number; why: number };
 
 const WHICH = "WHERE token = ? AND player = ? AND recipient = ?";
 const which = ({ token, player, to }: CashOut) => [token, player, to] as const;
@@ -14,6 +14,9 @@ const read = (r: Row): CashOut => ({
   total: BigInt(r.total),
   amount: BigInt(r.amount),
 });
+
+/** What an unsure refusal may be for. */
+const UNSURES = new Set([BALANCE, DEAUTHORIZED, FULL_OR_FROZEN]);
 
 /** Whether a database has this table. One that is missing or empty would be made anew without a word. */
 export function hasTable(file: string, table: string) {
@@ -152,7 +155,7 @@ export class Payments {
     const amount = BigInt(now.total) - out.total;
     // The rest waits its turn behind those who are here already.
     this.#db
-      .prepare(`UPDATE payment SET amount = ?, size = ?, since = ?, due = 0, refusals = 0, tries = 0 ${WHICH}`)
+      .prepare(`UPDATE payment SET amount = ?, size = ?, since = ?, due = 0, refusals = 0, tries = 0, why = 0 ${WHICH}`)
       .run(`${amount}`, Number(amount), Date.now(), ...which(out));
   }
 
@@ -180,16 +183,17 @@ export class Payments {
 
   /** Waits longer after each failure in a row: up to ten minutes if Stellar refused it, and
    * half a minute if Stellar or the council could not be reached. That says nothing about
-   * this payment, so it keeps its place. `why` is the number of the error it was refused with, if there was one. The last one stays if this one's is unsure. */
+   * this payment, so it keeps its place. `why` is the number of the error it was refused with, if there was one. If this one's is unsure, the last one stays, unless it was something else altogether. */
   failed(out: CashOut, refused: boolean, why = 0) {
     const row = this.#find(out);
     const before = refused ? row?.refusals : row && row.tries - 1;
     // What came during a refused try may be enough, as in `owe`.
     const hasMore = refused && !!row && BigInt(row.total) > out.total;
+    const last = row?.why ?? 0;
     const wait = hasMore ? 0 : Math.min(2000 * 2 ** Math.max(0, before ?? 0), refused ? 600_000 : 30_000);
     this.#db
-      .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, why = CASE WHEN ? THEN ? ELSE why END, due = ? ${WHICH}`)
-      .run(Number(refused), Number(refused), Number(refused && why !== UNSURE), why, Date.now() + wait, ...which(out));
+      .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, why = ?, due = ? ${WHICH}`)
+      .run(Number(refused), Number(refused), !refused ? last : why !== UNSURE ? why : UNSURES.has(last) ? last : 0, Date.now() + wait, ...which(out));
   }
 
   close() {

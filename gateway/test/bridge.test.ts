@@ -1057,6 +1057,19 @@ test("the last reason Stellar gave for a refused cash-out is kept until it is pa
   payments.close();
 });
 
+test("a reason that no longer holds is forgotten", () => {
+  const payments = new Payments(owing(["line", "more"].map((to) => cashOut(to, 5n))));
+  for (const to of ["line", "more"]) payments.failed(cashOut(to, 5n), true, NO_TRUSTLINE);
+  // It has a trustline by now, as the token refuses it for something else.
+  payments.failed(cashOut("line", 5n), true, UNSURE);
+  assert.equal(payments.health().noTrustline, 1);
+  payments.owe([cashOut("more", 9n)]);
+  payments.paid(cashOut("more", 5n));
+  payments.failed(cashOut("more", 9n), true, UNSURE);
+  assert.deepEqual([payments.health().failed, payments.health().noTrustline], [2, undefined]);
+  payments.close();
+});
+
 test("refusals kept from before the account's side was told from the hub's count as the account's until the next try", () => {
   const file = owing(["old", "older"].map((to) => cashOut(to, 5n)));
   const db = new DatabaseSync(file);
