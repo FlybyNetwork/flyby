@@ -19,9 +19,18 @@ export interface Client {
      */
     totals(options?: MethodOptions): Promise<AssembledTransaction<Totals | null>>;
     /**
-     * Takes the record back from a session that did not answer `close`. If it breaks a rule, the totals from before stay.
+     * Takes the record back from a session that did not answer `close`. If a price is too far off, the totals from before stay.
      */
     rollback(options?: MethodOptions): Promise<AssembledTransaction<void>>;
+    /**
+     * The rules that Stellar holds a session to, as an honest one never breaks them. The price is not among them: the market
+     * moves, and the other oracles may fail, so asking for it here could keep the record from coming home.
+     */
+    flyby_check(args: {
+        key: Uint8Array;
+        old: Uint8Array;
+        new: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
      * The market's totals, right after they were committed. An error here is a refusal: the hub's `ActionRan` event
      * says so, and `totals` stays as it was.
@@ -31,7 +40,7 @@ export interface Client {
         data: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
-     * The record comes home whatever it says. If it breaks a rule, the totals from before stay.
+     * The hub asked `flyby_check` before. If a price is too far off, the record comes home and the totals from before stay.
      */
     flyby_undelegate(args: {
         key: Uint8Array;
@@ -64,6 +73,7 @@ export declare class Client extends ContractClient {
         close: (json: string) => AssembledTransaction<number>;
         totals: (json: string) => AssembledTransaction<Totals | null>;
         rollback: (json: string) => AssembledTransaction<void>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_action: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
@@ -73,6 +83,7 @@ export declare class Client extends ContractClient {
         close: (json: string) => AssembledTransaction<number>;
         totals: (json: string) => AssembledTransaction<Totals | null>;
         rollback: (json: string) => AssembledTransaction<void>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_action: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };

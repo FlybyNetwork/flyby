@@ -15,5 +15,9 @@ export const Error = {
     /**
      * A new bet started or ended at a price too far from the guard's.
      */
-    5: { message: "TooFar" }
+    5: { message: "TooFar" },
+    /**
+     * A bet ended at a time that has not come yet.
+     */
+    6: { message: "TooNew" }
 };
