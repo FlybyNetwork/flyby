@@ -6,19 +6,21 @@ import { leftIn, lumens, type Owes } from "./owed.ts";
 import { address, session } from "./pretend.ts";
 
 /** A contract that holds so much XLM, of which the bank has 100, and an open bet of 5 that brings 10. */
-function contract(t: TestContext, holds: bigint, bet: bigint, says?: bigint) {
+function contract(t: TestContext, holds: bigint, bet: bigint, says?: bigint, { isPart = false, behind = [] as bigint[] } = {}) {
   const { flyby } = session();
   const values = { bank: 100n * TOKEN, bet, says };
   Object.assign(flyby.status, { account: toBase58(address(3)) });
   Object.assign(flyby.client, {
     getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
+    getChainTip: async () => ({ blockHeight: 50n }),
+    getEvents: async () => ({ events: [], nextCursor: null, latestIndexedBlockHeight: 50n - (behind.length > 1 ? behind.shift()! : behind[0] ?? 0n) }),
     readViews: async ({ calls }: { calls: { value?: keyof typeof values; request: { address: ContractAddress } }[] }) =>
       ({ results: calls.map(({ value, request }) => ({ kind: "return", value: value ? values[value] : toBase58(request.address) === flyby.status.tokens[0]!.engine ? holds : 0n })) }),
   });
   const ask = (value: keyof typeof values) => ({ value }) as never;
   const owes = async (): Promise<Owes> => ({
     parts: [{ ask: ask("bank"), owes: lumens, stays: true }, { ask: ask("bet"), owes: lumens, isDue: true }],
-    says: says === undefined ? undefined : ask("says"),
+    says: says === undefined ? undefined : ask("says"), isPart,
   });
   return leftIn(flyby, owes, toBase58(address(1)));
 }
@@ -35,7 +37,17 @@ test("nobody can tell while the contract says that it owes more than is found", 
 test("more than is known to be in it is somebody's gift only if the contract counts what it owes", async (t) => {
   assert.equal(await contract(t, 103n * TOKEN, 0n, 0n), undefined);
   assert.match((await contract(t, 103n * TOKEN, 0n))!, /^Nobody can tell.*3\.0000000 XLM more than/);
+  assert.match((await contract(t, 103n * TOKEN, 0n, 0n, { isPart: true }))!, /^Nobody can tell.*3\.0000000 XLM more than/, "an open bet isn't in what it says");
   assert.match((await contract(t, 90n * TOKEN, 0n, 0n))!, /^Nobody can tell.*10\.0000000 XLM less than/);
+});
+
+test("nothing is counted before the session has listed all its events, and nobody can tell if it doesn't", async (t) => {
+  assert.equal(await contract(t, 100n * TOKEN, 0n, 0n, { behind: [9n, 3n, 0n] }), undefined);
+  t.mock.timers.enable({ apis: ["Date"], now: 1 });
+  const said = contract(t, 100n * TOKEN, 0n, 0n, { behind: [1n] });
+  await new Promise((done) => setTimeout(done, 50));
+  t.mock.timers.tick(11_000);
+  assert.match((await said)!, /^Nobody can tell.*list of events is behind/);
 });
 
 test("nobody can tell of a contract that can't be read", async () => {

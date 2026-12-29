@@ -1,5 +1,6 @@
 // Compares what a contract holds with what it owes. Each app that holds players' money says in its owes.ts what that is.
 
+import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, type Flyby } from "@flyby/sdk";
 import { ERC20, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, type ContractViewRequest, derivePubkeyAccountAddress, pubkeyAccountPreimage, toBase58 } from "@thruputchain/client";
@@ -10,7 +11,7 @@ import { past } from "./past.ts";
 type Part = { ask: ContractViewRequest; owes: (answer: any) => Record<string, bigint>; stays?: boolean; /** Whether `says` counts it. */ isDue?: boolean };
 type Kind = { decode: (event: any) => { topics: any; fields: any } | null; filter: (options: any) => any };
 /** `loose` says whether more than it owes is no more than rounding, or what a game sets aside. */
-export type Owes = { parts: Part[]; loose?: (more: bigint) => string | undefined; /** What the contract itself says that the parts with `isDue` come to. */ says?: ContractViewRequest };
+export type Owes = { parts: Part[]; loose?: (more: bigint) => string | undefined; /** What the contract itself says that the parts with `isDue` come to. */ says?: ContractViewRequest; /** Open bets aren't in that. */ isPart?: boolean };
 /** What there is to ask: every event of a kind that the contract sent, and the answers to any number of questions. */
 interface Look {
   client: Flyby["client"];
@@ -19,6 +20,8 @@ interface Look {
 }
 export type Owing = (address: ContractAddress, look: Look) => Promise<Owes>;
 
+/** So long the session's list of events may take to come up to its newest block. */
+const LIST_MS = 10_000;
 /** So many requests are on their way at once. */
 const ABREAST = 8;
 
@@ -50,6 +53,17 @@ export async function books({ client, status }: Pick<Flyby, "client" | "status">
     return read.get(key)!.events;
   }
 
+  /** Waits until the list has all events up to now. A bet that isn't in it yet would look like money that is nobody's. */
+  async function listed() {
+    const { blockHeight } = await client.getChainTip();
+    const filters = [thruput_erc20_if.v0_1.events.TransferEvent.filter({ addresses: [engineAddress(status.tokens[0]!.engine)] })];
+    for (const end = Date.now() + LIST_MS; ; await sleep(200)) {
+      const { latestIndexedBlockHeight } = await client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
+      if (latestIndexedBlockHeight >= blockHeight) return;
+      if (Date.now() > end) throw new Error("the session's list of events is behind, so open bets may be missing");
+    }
+  }
+
   /** The answers to any number of questions. Those that fit in one request are of the same block. */
   async function each(calls: ContractViewRequest[]) {
     const groups = Array.from({ length: Math.ceil(calls.length / maxInvocations) }, (_, i) => calls.slice(i * maxInvocations, (i + 1) * maxInvocations));
@@ -70,7 +84,8 @@ export async function books({ client, status }: Pick<Flyby, "client" | "status">
     const tokens = status.tokens.map(({ symbol, engine }) => ({ symbol, engine: engineAddress(engine) }));
     const holds = tokens.map(({ engine }) => ERC20.v0_1.getBalanceOf.viewRequest({ address: engine, args: { addr: address } }));
     for (let tries = 1; ; tries++) {
-      const { parts, loose, says } = await owes(address, { client, all, each });
+      await listed();
+      const { parts, loose, says, isPart } = await owes(address, { client, all, each });
       // A contract gets its storage from the faucet, which gives dollars with it. They are nobody's.
       const gifts = await Promise.all(tokens.map(async ({ engine }) => total((await all(engine, "gifts", thruput_erc20_if.v0_1.events.TransferEvent, { from: faucet })).filter((e) => toBase58(e.to) === toBase58(address)).map((e) => e.amount))));
       const first = await each(parts.map(({ ask }) => ask));
@@ -87,7 +102,7 @@ export async function books({ client, status }: Pick<Flyby, "client" | "status">
       const off = says && now.at(-1) !== due ? `says that it owes ${money(now.at(-1))}, and what is open comes to ${money(due)}` : undefined;
       if (tries < 20 && (off || rows.some(({ why }) => why === undefined))) continue;
       const mine = live.flatMap(({ stays }, i) => (stays ? [] : [owed[i]!]));
-      return { rows, off, counts: !!says, looked: parts.length, live: live.length, open: mine.length, left: tokens.map(({ symbol }) => ({ symbol, amount: total(mine.map((one) => one[symbol] ?? 0n)) })).filter(({ amount }) => amount) };
+      return { rows, off, counts: !!says && !isPart, looked: parts.length, live: live.length, open: mine.length, left: tokens.map(({ symbol }) => ({ symbol, amount: total(mine.map((one) => one[symbol] ?? 0n)) })).filter(({ amount }) => amount) };
     }
   }
   return check;
@@ -101,7 +116,7 @@ export async function leftIn(flyby: Pick<Flyby, "client" | "status">, owes: Owin
     // The bank's part of an open bet is in it too.
     if (left.length) return `Players still have up to ${left.map(({ symbol, amount }) => `${money(amount)} ${symbol}`).join(" and ")} there, in ${open} ${open === 1 ? "place" : "places"}`;
     if (off) return unknown(`it ${off}`);
-    // By its own count that is somebody's gift. Without one it may be a player's.
+    // If it counts all that it owes that is somebody's gift. Else it may be a player's.
     const other = rows.filter(({ more, why }) => why === undefined && (more < 0n || !counts));
     if (other.length) return unknown(`it holds ${other.map(({ symbol, more }) => `${money(more < 0n ? -more : more)} ${symbol} ${more < 0n ? "less" : "more"}`).join(" and ")} than what is known to be in it`);
   } catch (e) {

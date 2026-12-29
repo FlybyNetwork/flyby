@@ -18,5 +18,5 @@ await launch({
     Predict.v0_1.initialize.invocation(at, gas(), { config: { port, home, tasks, token: xlm, feed } }),
   waysOut: [Predict.v0_1.settle],
   join: (home, session) => home.open(session),
-  lends: { key: "market", close: (home) => home.close() },
+  lends: { key: "market", close: (home) => home.close(), rollback: (home) => home.rollback() },
 });

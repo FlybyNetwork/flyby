@@ -15,6 +15,7 @@ import { Client as Worth } from "@flyby/sdk/bindings/stellar/worth/index.js";
 import { Contract, Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { OTHERS } from "../guarded.ts";
+import { answersFor, bringHome, minutes } from "../recall.ts";
 import { reasonOf } from "../reason.ts";
 import { load, save, topUp } from "../saved.ts";
 
@@ -73,11 +74,8 @@ const RELEASE_MS = { runs: 300_000, isOff: 60_000 };
 const LATELY_S = 600;
 /** How far a session's clock can be ahead of this one. */
 const LEEWAY_S = 60;
-const LEDGER_S = 5;
 /** How long to wait for the first price. A new oracle has it after a few ledgers, or minutes with a council, and another may be stale for longer. */
 const PRICE_MS = 180_000;
-/** How long requests may go on failing once the wait is over. */
-const FAILING_MS = 10_000;
 
 const seed = () => randomBytes(32).toString("hex");
 const hashOf = (contract: Uint8Array) => createHash("sha256").update(contract).digest("hex");
@@ -157,10 +155,7 @@ async function onSession() {
 /** Whether the session of this operator still runs. */
 async function runs(other: number) {
   if (other === operator) return true;
-  const { result: url } = await onHub.url({ operator: other });
-  const found = url && (await fetch(`${url}/status`, { signal: AbortSignal.timeout(10_000) })
-    .then(async (r) => ((await r.json()) as { operator?: number }).operator)
-    .catch(() => undefined));
+  const found = await answersFor(onHub, other);
   if (found) return found === other;
   // It gave no address, or only its gateway is off.
   const saves = await Promise.all(saved.assets!.map(async (name) => (await oracle.last_save({ asset: { tag: "Other", values: [name] } })).result));
@@ -171,23 +166,11 @@ async function runs(other: number) {
 
 /** Has the prices released by the session that has them, or takes them back. Returns how many ledgers are left
  * until it can, or none if they are home. */
-async function bringHome(from: { rollback_from?: number | null }, wait: number) {
-  const ready = from.rollback_from ?? (await (await oracle.close()).signAndSend()).result;
-  for (const end = Date.now() + wait; ; await sleep(1000)) {
-    try {
-      if (!(await record())) return 0;
-      const { sequence } = await openRpc(network).getLatestLedger();
-      if (sequence >= ready) {
-        void (await (await oracle.rollback()).signAndSend()).result;
-        return 0;
-      }
-      if (Date.now() >= end) return ready - sequence;
-    } catch (e) {
-      // One of hundreds of requests, or the session released the prices just before they were taken back.
-      if (Date.now() >= end + FAILING_MS) throw e;
-    }
-  }
-}
+const release = (wait: number) => bringHome(network, {
+  record,
+  close: async () => void (await (await oracle.close()).signAndSend()).result,
+  rollback: async () => void (await (await oracle.rollback()).signAndSend()).result,
+}, wait);
 
 /** Pays for more storage, and has the prices saved again if they stopped, for want of it, say. */
 async function wakeUp(app: ReturnType<typeof engineAddress>, delegation: bigint) {
@@ -221,13 +204,13 @@ async function takeOver() {
     }
     const wait = values.quick ? 0 : itRuns ? RELEASE_MS.runs : RELEASE_MS.isOff;
     if (wait) console.log(`Oracle: waiting up to ${wait / 60_000} min for the session of operator ${now.operator} to release the prices`);
-    const left = await bringHome(now, wait);
+    const left = await release(wait);
     if (left && values.quick) {
       console.log(`Oracle: asked the session of operator ${now.operator} to release the prices`);
       return false;
     }
     if (left) {
-      console.log(`Oracle: the session of operator ${now.operator} has not released the prices, and they stand still. Run this again in about ${Math.ceil((left * LEDGER_S) / 60)} minutes, which takes them back. \`npm start\` does so by itself.`);
+      console.log(`Oracle: the session of operator ${now.operator} has not released the prices, and they stand still. Run this again in about ${minutes(left)} minutes, which takes them back. \`npm start\` does so by itself.`);
       return false;
     }
   }

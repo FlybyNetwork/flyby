@@ -29,8 +29,12 @@ mock.module("./stale.ts", { namedExports: { isStale: () => stale } });
 /** The app's record, while the hub has it as lent. One that was asked back goes home after so many looks. */
 let record: { operator: number; engine_app: Uint8Array; rollback_from?: number } | undefined, looks = 2;
 const looked = () => { if (record?.rollback_from && !looks--) record = undefined; };
-mock.module("node:timers/promises", { namedExports: { setTimeout: async () => {} } });
-mock.module("@flyby/sdk", { namedExports: { ...sdk, uploadCode: async () => "hash", openHub: () => ({ record: async () => (looked(), { result: record }) }), openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
+/** How far the pauses took the clock. */
+let ahead = 0;
+const real = Date.now;
+Date.now = () => real() + ahead;
+mock.module("node:timers/promises", { namedExports: { setTimeout: async (ms: number) => void (ahead += ms) } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, uploadCode: async () => "hash", openRpc: () => ({ getLatestLedger: async () => ({ sequence: 0 }) }), openHub: () => ({ url: async () => ({ result: undefined }), record: async () => (looked(), { result: record }) }), openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
 /** What players still have in the old contract. */
 let left: string | undefined;
 let hasBets = false, holdsMoney = true;
@@ -55,7 +59,7 @@ async function again(saved: object, result: () => unknown = () => null, ...flags
       deploy: async () => ({ signAndSend: async () => ({ result: { options: { contractId: HOME } } }) }),
       join: async (_: Home, { engine_app }: { engine_app: Uint8Array }) => ({ signAndSend: async () => { sent.push("join"); result(); if (hasBets) { assert(!record); record = { operator: 1, engine_app }; } return { result: null }; } }),
       owes: holdsMoney ? async () => ({ parts: [] }) : undefined,
-      lends: hasBets ? { key: "table", close: (home: Home) => home.close() } : undefined,
+      lends: hasBets ? { key: "table", close: (home: Home) => home.close(), rollback: () => assert.fail("it isn't gone") } : undefined,
     } as unknown as App<Home>);
     return JSON.parse(readFileSync(out, "utf8"));
   } finally {
@@ -169,8 +173,11 @@ test("a contract is replaced only once players have nothing in it, or when told 
   await again(saved, undefined, "--keep-stellar", "--leave-open");
   assert.equal(saved.app, toBase58(address(3)));
   assert.deepEqual(saved.before, [OLD]);
-  assert.deepEqual(sent, ["join"]);
+  // It still says what it leaves there.
+  assert.deepEqual(sent, ["look old", "join", "look old"]);
+  assert(said.some((line) => line.startsWith("2 bets are open")));
   left = undefined;
+  said.length = 0;
   Object.assign(saved, { hash: "of newer code" });
   await again(saved, undefined, "--keep-stellar");
   assert.equal(saved.before?.length, 2);
@@ -227,8 +234,8 @@ test("one that can't be closed is left alone, unless told otherwise", async (t) 
   assert.deepEqual([...sent], ["close", "close", "look old", "join"]);
   [sent, record] = [[], undefined];
   await assert.rejects(again(saved, refuses, "--replace"), /^Error: exit$/);
-  assert.match(wrong.pop()!, /may still take bets, as its record didn.t come home\. Run this again in a minute\. To leave/);
-  assert.deepEqual([sent, saved.app], [["close", "close", "close"], OLD.app]);
+  assert.match(wrong.pop()!, /may still take bets\. The session that has its record hasn't let go of it yet\. Run this again in a minute\. To leave/);
+  assert.deepEqual([[...new Set(sent)], saved.app], [["close"], OLD.app]);
 });
 
 test("a new contract on the session gets the record of the one before it, once that let go", async (t) => {
@@ -246,12 +253,8 @@ test("an app that takes no new bets stays that way at the next setups, until it'
   const saved: Kept = { hash: built, joined: true };
   assert.equal((await again(saved, undefined, "--stop")).stopped, true);
   saved.joined = undefined;
-  looks = 6;
-  await again(saved);
-  await again(saved);
-  assert.deepEqual(sent, ["close"]);
-  // Its record is still on its way home, so it can't be lent at once.
-  assert(record?.rollback_from);
+  for (let i = 0; i < 2; i++) assert.equal((await again(saved)).stopped, true);
+  assert.deepEqual([sent, record], [["close"], undefined]);
   assert.equal((await again(saved, undefined, "--go-on")).stopped, undefined);
   await again(saved);
   assert.deepEqual([sent, record?.rollback_from], [["close", "join"], undefined]);
@@ -269,18 +272,19 @@ test("a session that is about to end gets no record back, and a record that stay
   Object.assign(flyby.status, { closing: undefined });
   await again({ hash: built }, undefined, "--go-on");
   assert.deepEqual(sent, []);
-  assert(said.some((line) => /takes no bets yet.*in a minute/.test(line)));
+  assert(said.some((line) => /can't go on here: .*in a minute/.test(line)));
 });
 
-test("a stop that Stellar didn't take is asked for again at the next setup, and an app without bets has none", async (t) => {
+test("a stop that Stellar doesn't take isn't told as one, and is asked for again at the next setup, and an app without bets has none", async (t) => {
   const { wrong } = heard(t);
   hasBets = true;
   const saved: Kept = { hash: built, joined: true };
-  await assert.rejects(again(saved, () => { throw new Error("Transaction failed!"); }, "--stop"), /Transaction failed/);
-  await again(saved);
-  saved.joined = undefined;
-  await again(saved);
-  assert.deepEqual(sent, ["close", "close", "close", "close"]);
+  await assert.rejects(again(saved, () => { throw new Error("Transaction failed!"); }, "--stop"), /^Error: exit$/);
+  assert.match(wrong.pop()!, /^dice was asked to stop, but bets may still be taken\./);
+  [sent, saved.joined] = [[], undefined];
+  record = { operator: 1, engine_app: address(1) };
+  assert.equal((await again(saved)).stopped, true);
+  assert.deepEqual([sent, record], [["close"], undefined]);
   hasBets = false;
   await assert.rejects(again({ hash: built, joined: true }, undefined, "--stop"), /^Error: exit$/);
   assert.match(wrong.pop()!, /^dice has no --stop/);

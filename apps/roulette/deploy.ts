@@ -19,5 +19,5 @@ await launch({
   // Nothing can be collected from a round whose ball is stuck until one of the last two is called.
   waysOut: [collect, takeBack, spin, giveBack],
   join: (home, session) => home.open(session),
-  lends: { key: "table", close: (home) => home.close() },
+  lends: { key: "table", close: (home) => home.close(), rollback: (home) => home.rollback() },
 });

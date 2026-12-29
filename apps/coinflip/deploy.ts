@@ -17,5 +17,5 @@ await launch({
   initialize: (at, { port, home, tasks, random, xlm }) => initialize.invocation(at, gas(), { config: { port, home, tasks, random, token: xlm } }),
   waysOut: [leave, giveBack],
   join: (home, session) => home.open(session),
-  lends: { key: "coin", close: (home) => home.close() },
+  lends: { key: "coin", close: (home) => home.close(), rollback: (home) => home.rollback() },
 });

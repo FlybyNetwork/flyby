@@ -26,6 +26,7 @@ export const owes: Owing = async (address, { all, each, client }) => {
     ],
     // A table from before it counted that itself has no such call.
     says: counts.kind === "abort" && counts.exception.kind === "unknown" ? undefined : says,
+    isPart: true,
     // The bank sets whole seats aside for a round, 20 at the most, and no call says how many.
     loose: (more) => (open && more % SEAT === 0n && more <= 20n * SEAT * BigInt(open) ? `set aside for ${open} open round${open > 1 ? "s" : ""}` : undefined),
   };
