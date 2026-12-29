@@ -76,6 +76,8 @@ Define the record once, in `apps/garden/stellar/src/record.rs`. Both contracts c
 `from_state` with the same bytes on both sides. Fields: whole numbers from `u32` to `i128`, `bool`, `Address`, `BytesN<32>` or another record.
 Put rules that need no storage there too. To add a field, change this file only, then build the contracts.
 
+If the user has a Soroban contract, follow https://flyby.network/docs/from-soroban/ and `apps/offer`.
+
 Exact signatures are in `stellar/hub/src/lib.rs`, `stellar/sdk/src/lib.rs`,
 `engine/sdk/src/lib.rs`, `sdk/src/flyby.ts`, `sdk/src/engine.ts`, `sdk/src/stellar.ts`.
 

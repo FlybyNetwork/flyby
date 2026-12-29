@@ -1,0 +1,154 @@
+<title>From your Soroban contract to a session</title>
+<meta name="description" content="Move one record of a Soroban contract you already have to a session, in five steps, with the lines and seconds an example took." />
+<article>
+<h1>From your Soroban contract to a session</h1>
+<p class="lede">You lend one record, and the rest of your contract stays as it is. The example is <a href="https://github.com/stellar/soroban-examples/tree/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer">single_offer</a> from Stellar's examples: one seller offers a token at a price, and anyone can trade.</p>
+<p>In <code>apps/offer</code> the seller changes that price on a session. The tokens never leave Stellar, and trades there go by the last committed price.</p>
+<section id="figures">
+<h2>What it took</h2>
+<div class="wide" tabindex="0" role="region" aria-label="Lines for each part"><table class="plain">
+<thead><tr><th>Part</th><th>Lines</th><th>Written for this</th></tr></thead>
+<tbody>
+<tr><td>Contract on Stellar</td><td>166 before, 264 after</td><td>101 added, 3 taken out</td></tr>
+<tr><td>The record, for both contracts</td><td>12</td><td>All</td></tr>
+<tr><td>Contract on the session</td><td>117</td><td>37, and the rest is from the counter that <code>npm run new</code> makes</td></tr>
+<tr><td>Page and <code>deploy.ts</code></td><td>228</td><td>97, the rest is the counter's too</td></tr>
+<tr><td>New tests</td><td>129 on Stellar, 145 on the session</td><td>191</td></tr>
+</tbody>
+</table></div>
+<p>The example's own test passes unchanged. Building both contracts took 44 seconds on a busy laptop, and deploying them to testnet 33. On our testnet session, lending took 8 seconds, 50 price changes one after the other 26, a commit 7 and bringing the prices home 8 (<a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/single-offer.txt">each step</a>).</p>
+</section>
+<section id="choose">
+<h2>1. Choose the record</h2>
+<p>Lend what changes often, and nothing else. The operator can commit any state, so lend only what your users trust it with. The offer's record on Stellar also has the seller and both token addresses. Only the two prices go to the session.</p>
+<pre data-name="In your project"><code>npm run new -- offer</code></pre>
+<p>In a copy of our repository, pick another name, as <code>apps/offer</code> is there already. Put your contract in <code>apps/offer/stellar/src</code> in place of the counter's, and leave <code>Cargo.toml</code> there. Add your own dependencies to it. It has to build with <code>soroban-sdk</code> 30.0.0. Run its tests before you change it:</p>
+<pre data-name="In the folder stellar"><code>cargo test -p flyby-offer</code></pre>
+<p>Then <a href="/docs/stellar/#record">define the record</a>, with the rules that both contracts need:</p>
+<pre data-src="apps/offer/stellar/src/record.rs"><code>super::record! {
+    pub struct Prices {
+        pub sell_price: u32,
+        pub buy_price: u32,
+    }
+}
+
+pub fn allowed(sell_price: u32, buy_price: u32) -> bool {
+    sell_price != 0 &amp;&amp; buy_price != 0
+}</code></pre>
+</section>
+<section id="lend">
+<h2>2. Lend it</h2>
+<p>Your contract needs four functions. This one locks the record in the hub:</p>
+<pre data-src="apps/offer/stellar/src/lib.rs"><code>pub fn lend(
+    e: Env,
+    to: Address,
+    operator: u32,
+    engine_app: BytesN&lt;32>,
+    player: BytesN&lt;32>,
+) -> u64 {
+    let offer = load_offer(&amp;e);
+    offer.seller.require_auth();
+    if hub(&amp;e).is_some() {
+        panic!("prices are on a session");
+    }
+    e.storage().instance().set(&amp;DataKey::Hub, &amp;to);
+    let prices = Prices {
+        sell_price: offer.sell_price,
+        buy_price: offer.buy_price,
+    };
+    HubClient::new(&amp;e, &amp;to).delegate(
+        &amp;e.current_contract_address(),
+        &amp;key(&amp;e),
+        &amp;prices.to_state(&amp;e),
+        &amp;operator,
+        &amp;engine_app,
+        &amp;player.into(),
+    )
+}</code></pre>
+<ul>
+<li>Say who may lend, here the seller. They choose the operator too, so check <code>operator</code> and <code>engine_app</code> yourself if others would lose by a bad choice. The <a href="/docs/stellar/#take-it-back">counter</a> has them set by its owner.</li>
+<li><code>key</code> names the record. A contract with many has one for each, such as the owner's address.</li>
+<li>While it's lent, refuse whatever changes it on Stellar. That's one check in <code>updt_price</code>.</li>
+</ul>
+<p>The other three get it back:</p>
+<pre data-src="apps/offer/stellar/src/lib.rs"><code>pub fn request_undelegation(e: Env) -> u32 {
+    load_offer(&amp;e).seller.require_auth();
+    hub(&amp;e)
+        .unwrap()
+        .request_undelegation(&amp;e.current_contract_address(), &amp;key(&amp;e))
+}
+
+pub fn rollback(e: Env) {
+    load_offer(&amp;e).seller.require_auth();
+    let state = hub(&amp;e)
+        .unwrap()
+        .rollback(&amp;e.current_contract_address(), &amp;key(&amp;e));
+    take_back(&amp;e, &amp;state);
+}</code></pre>
+<pre data-src="apps/offer/stellar/src/lib.rs"><code>// The hub calls this when the session releases the prices.
+pub fn flyby_undelegate(e: Env, _key: Bytes, state: Bytes) {
+    hub(&amp;e).unwrap().address.require_auth();
+    take_back(&amp;e, &amp;state);
+}</code></pre>
+</section>
+<section id="read">
+<h2>3. Read it while it's away</h2>
+<p>The rest of your contract can go on with the last committed state. The offer had one function that reads it, so trades needed no change:</p>
+<pre data-src="apps/offer/stellar/src/lib.rs"><code>fn load_offer(e: &amp;Env) -> Offer {
+    let offer = stored_offer(e);
+    let record = hub(e).and_then(|hub| hub.record(&amp;e.current_contract_address(), &amp;key(e)));
+    match record {
+        Some(record) => priced(offer, &amp;record.state),
+        None => offer,
+    }
+}</code></pre>
+<p>Check what comes back, as a session can commit anything. Here a state that is no price leaves the offer as it was:</p>
+<pre data-src="apps/offer/stellar/src/lib.rs"><code>fn priced(mut offer: Offer, state: &amp;Bytes) -> Offer {
+    if let Some(prices) = Prices::from_state(state).filter(|p| allowed(p.sell_price, p.buy_price)) {
+        offer.sell_price = prices.sell_price;
+        offer.buy_price = prices.buy_price;
+    }
+    offer
+}</code></pre>
+</section>
+<section id="session">
+<h2>4. Change it on the session</h2>
+<p>In <code>apps/offer/contract/src/lib.rs</code>, put your record in place of <code>Count</code>, and your functions in place of <code>increment</code>. <code>flyby_receive</code> and <code>flyby_release</code> stay, as every record comes and goes the same way.</p>
+<pre data-src="apps/offer/contract/src/lib.rs"><code>pub fn updt_price(&amp;mut self, delegation: u64, prices: &amp;Prices) {
+    self.only_player(delegation);
+    ensure(
+        allowed(prices.sell_price, prices.buy_price),
+        OfferError::ZeroPrice,
+    );
+    // Exclusive, so a change in the block of a release is refused rather than lost.
+    self.prices.at_mut(&amp;delegation).set_exclusive(prices);
+}</code></pre>
+<ul>
+<li><a href="/docs/session/#from-soroban">What Soroban's functions are called there</a>.</li>
+<li><a href="/docs/session/#one-block">Which write to use</a>. If you read a value and then change it, that's <code>set_exclusive</code>.</li>
+<li>Take out what the counter had and you don't need, such as its timer, its die and its high score.</li>
+</ul>
+</section>
+<section id="run">
+<h2>5. Deploy and run it</h2>
+<p>In <code>deploy.ts</code>, <code>deploy</code> says how your contract on Stellar is made. This one has no constructor:</p>
+<pre data-src="apps/offer/deploy.ts"><code>await launch({
+  stellar: "flyby_offer",
+  engine: "offer.rv32a",
+  Home,
+  deploy: (_, options) => Home.deploy(options),
+  initialize: (at, { port, home }) => Offer.v0_1.initialize.invocation(at, gas(), { config: { port, home } }),
+});</code></pre>
+<p>If yours has one, put its arguments first: <code>Home.deploy({ admin }, options)</code>. Then change <code>src/trip.ts</code>, which has every call of the page, and run it:</p>
+<pre data-name="With npm start running"><code>npm run contracts -- offer
+npm run dev -w @flyby/offer</code></pre>
+<p>Test at least these, as <code>stellar/tests/lent.rs</code> and <code>contract/tests/session.rs</code> do:</p>
+<ul>
+<li>The record makes the trip and comes back with its last state.</li>
+<li>A state that breaks your rules changes nothing.</li>
+<li><code>rollback</code> brings it back if the operator is silent.</li>
+<li>Only the hub can call <code>flyby_undelegate</code>, and only the player can change the record.</li>
+</ul>
+<p>Next: <a href="/docs/online/">put it online</a>, or see <a href="/docs/if-thruput-changes/">what depends on Thruput</a>.</p>
+</section>
+</article>
