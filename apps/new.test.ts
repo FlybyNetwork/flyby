@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { after, test } from "node:test";
+
+const root = join(import.meta.dirname, "..");
+const at = mkdtempSync(join(tmpdir(), "flyby-new-"));
+after(() => rmSync(at, { recursive: true }));
+
+const make = (folder: string, ...args: string[]) => {
+  const { status, stderr } = spawnSync(process.execPath, ["new.ts", "trial", ...args], { cwd: folder, encoding: "utf8", env: { ...process.env, PATH: `${join(at, "bin")}${delimiter}${process.env.PATH}` } });
+  assert.equal(status, 0, stderr);
+};
+const has = (folder: string) => {
+  for (const file of ["package.json", "deploy.ts", "src/main.ts", "stellar/Cargo.toml", "contract/Cargo.toml"]) assert(existsSync(join(folder, "apps/trial", file)), file);
+};
+
+// new.ts replaces text in copies of files that change for reasons of their own, and stops at one that it doesn't find.
+test("a new project gets all of its files", () => {
+  const out = join(at, "project");
+  make(root, "--out", out, "--rev", "0".repeat(40));
+  has(out);
+});
+
+test("npm run new makes an app from the starter and from every template", () => {
+  const copy = join(at, "copy"), templates = ["dice", "auction", "predict", "budget", "stream"];
+  const parts = ["new.ts", "package.json", "apps/renamed.ts", "gateway/src/version.ts", "sdk/src", "stellar/counter", "engine/counter", "engine/Cargo.*", "stellar/Cargo.*", ...["starter", ...templates].map((app) => `apps/${app}`)];
+  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...parts], { cwd: root, encoding: "utf8" });
+  for (const file of files.split("\0").filter(Boolean)) cpSync(join(root, file), join(copy, file));
+  // An install takes a minute, and none of this needs it.
+  mkdirSync(join(at, "bin"));
+  writeFileSync(join(at, "bin/npm"), "#!/bin/sh\n", { mode: 0o755 });
+  for (const from of [undefined, ...templates]) {
+    make(copy, ...(from ? ["--from", from] : []));
+    has(copy);
+    rmSync(join(copy, "apps/trial"), { recursive: true });
+  }
+});

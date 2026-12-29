@@ -9,6 +9,17 @@ export interface Held {
     records: number;
 }
 /**
+ * Struct: Note
+ */
+export interface Note {
+    /**
+     * The arrival before this one, whoever brought it. Its number is 0 if there was none.
+     */
+    before: Place;
+    brought: Arrival;
+    number: bigint;
+}
+/**
  * One operator's holding of one token.
  */
 export interface Pool {
@@ -133,6 +144,16 @@ export interface Limit {
 export interface Pause {
     from: number;
     until: number;
+}
+/**
+ * Where the hub keeps what an arrival brought.
+ */
+export interface Place {
+    /**
+     * The hash of who brought it.
+     */
+    by: Uint8Array;
+    number: bigint;
 }
 /**
  * Struct: Commit
@@ -425,7 +446,7 @@ export interface ResultsPostedEvent {
         operator: number;
         number?: bigint;
         block?: bigint;
-        state?: Uint8Array;
+        state?: Uint8Array | null;
     };
 }
 /**

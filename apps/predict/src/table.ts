@@ -2,11 +2,13 @@
 
 import { type Bet, type Price, RUNS_MS } from "./bets.ts";
 
-/** A bet as the session tells of it, with prices of 8 decimals and stakes of 7. */
+/** A bet as the session tells of it, with prices of 8 decimals and stakes of 7. `start` is zero until it has one. */
 export interface Told { id: bigint; up: boolean; stake: bigint; start: bigint; since: bigint; ends: bigint }
 export interface Settled { bet: Told; end: bigint; paid: bigint }
 
-const factsOf = ({ id, up, stake, start, since, ends }: Told) => ({ id, up, stake: Number(stake) / 1e7, start: Number(start) / 1e8, at: Number(since), ends: Number(ends) });
+const factsOf = ({ id, up, stake, start, since, ends }: Told) => ({ id, up, stake: Number(stake) / 1e7, start: Number(start) / 1e8, waits: !start, at: Number(since), ends: Number(ends) });
+/** The one of two that has a price to beat. */
+const newer = (one: Told, other?: Told) => (other?.start ? other : one);
 
 export class Table {
   bets: Bet[] = [];
@@ -35,12 +37,14 @@ export class Table {
     return bet;
   }
 
-  /** The session's answer to that press. Its start price is the one that counts. Returns the bets that have ended by then. */
+  /** The session's answer to that press. Returns the bets that have ended by then. */
   taken(bet: Bet, told: Told) {
-    // The page may have read or heard of it before.
-    this.bets = this.bets.filter((one) => one === bet || one.id !== told.id);
+    // The page may have read or heard of it before, and of its price to beat.
+    const shown = this.bets.find((one) => one !== bet && one.id === told.id);
+    this.bets = this.bets.filter((one) => one !== shown);
+    const { start, ...facts } = factsOf(newer(told, this.#heard.get(told.id)));
     this.#heard.delete(told.id);
-    Object.assign(bet, factsOf(told), { state: "open" });
+    Object.assign(bet, facts, !facts.waits && { start }, shown && !shown.waits && { start: shown.start, waits: false }, { state: "open" });
     return this.#rest(told.id);
   }
 
@@ -67,8 +71,10 @@ export class Table {
 
   /** The session has it: after a press here or in another tab, or before this page began. */
   open(told: Told) {
-    if (this.isOver(told.id) || this.#find(told.id)) return;
-    if (this.#sending) this.#heard.set(told.id, told);
+    const there = this.#find(told.id);
+    if (there?.waits && told.start) Object.assign(there, { start: Number(told.start) / 1e8, waits: false });
+    if (this.isOver(told.id) || there) return;
+    if (this.#sending) this.#heard.set(told.id, newer(told, this.#heard.get(told.id)));
     else this.bets.push({ ...factsOf(told), state: "open", seen: this.#clock() });
   }
 

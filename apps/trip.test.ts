@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Keypair } from "@stellar/stellar-sdk";
 import { Game } from "./dice/src/game.ts";
+import { Trip as Offer } from "./offer/src/trip.ts";
 import "./pretend.ts";
 import { Trip } from "./starter/src/trip.ts";
 
@@ -12,6 +14,7 @@ const keys = { stellar: new Uint8Array(32).fill(7), engine: new Uint8Array(32).f
 /** What was lent, with a record on Stellar that is each of these in turn, the last one for good. */
 const lent = {
   counter: (records: Held[], onSession: boolean) => new Trip(flyby(records, onSession), contracts),
+  offer: (records: Held[], onSession: boolean) => new Offer(flyby(records, onSession), { ...contracts, hub: contracts.home, operator: 1 }, Keypair.random(), keys.engine),
   game: (records: Held[], onSession: boolean) => new Game(flyby(records, onSession), contracts, keys),
 };
 const flyby = (records: Held[], onSession: boolean) => ({

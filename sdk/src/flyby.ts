@@ -47,12 +47,15 @@ export interface Status {
   full?: boolean;
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a
-   * trustline, and `tooLittle` would open one with less than 1 XLM. */
-  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; held?: boolean };
+   * trustline, and `tooLittle` would open one with less than 1 XLM. Those `spaced` are of holders who have had their share of today.
+   * `closed` says of which tokens the hub pays nobody for now: its owner paused it, or the limit of the day is reached,
+   * and about how long it stays so. That time isn't in `seconds`. */
+  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; spaced?: number; held?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
   /** The link to Stellar: for how many seconds commits wait without any landing, how many records
-   * Stellar refuses, `againstRules` of them as they break a rule of their app, and how long ago its events were read. With `reset`, Stellar's network has begun again and the
-   * session's hub is gone. Older gateways do not say. */
-  link?: { waiting: number; seconds: number; refused: number; againstRules?: number; heard: number; reset?: boolean; results?: { seconds?: number; failing?: number; closeFrom?: number; closed?: boolean } };
+   * Stellar refuses, `againstRules` of them as they break a rule of their app, and how long ago its events were read. `over` counts the apps whose
+   * commits wait as they have cost their share of today's fees. With `reset`, Stellar's network has begun again and the session's hub is gone. Older
+   * gateways do not say. */
+  link?: { waiting: number; seconds: number; refused: number; againstRules?: number; heard: number; over?: number; reset?: boolean; results?: { seconds?: number; failing?: number; closeFrom?: number; closed?: boolean } };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */

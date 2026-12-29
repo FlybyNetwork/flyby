@@ -8,7 +8,7 @@ import { landing } from "./coin.ts";
 import { Coinflip, coinflip } from "./coinflip.ts";
 import { type Flip, Flipper, hex, isHeads, LandEvent, link } from "./flipper.ts";
 import { notes } from "./sounds.ts";
-import { fromLink, linkTo, LOST_MS, OPEN_MS } from "./stakes.ts";
+import { fromLink, linkTo, LOST_MS } from "./stakes.ts";
 
 import { localStorage } from "../../pretend.ts";
 const bytes = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -81,7 +81,7 @@ test("a stake is noted with the hash of a secret that this browser keeps, before
   assert.deepEqual(calls, [{ hash: sent.hash, heads: false, stake: 5n * TOKEN, waits: true }]);
 });
 
-test("a coin is given back only once the contract would do it", async (t) => {
+test("the end of a coin is asked for only once the contract would see to it", async (t) => {
   const { me, flip } = await flipped(t);
   const calls: number[] = [];
   Object.assign(me, { wallet: { executeAndWait: async () => { calls.push(now); return { receipt: { blockHeight: 1n } }; } }, changed() {} });
@@ -92,9 +92,13 @@ test("a coin is given back only once the contract would do it", async (t) => {
   const at = BigInt(now) * 1_000_000n, began = now;
   const tries = async (after: number) => { now = began + after; await me.giveBack({ ...flip, at }); return calls.length; };
   assert.deepEqual([await tries(LOST_MS), await tries(LOST_MS + 1500)], [0, 1]);
-  // Once the operator has given its part the player has an hour to open the secret.
-  answer = { value: bytes(1), at: BigInt(began + 500) };
-  assert.deepEqual([await tries(LOST_MS + 1500), await tries(OPEN_MS), await tries(OPEN_MS + 2000)], [1, 1, 2]);
+  // Once the operator has given its part the player gets an hour to open the secret, and the contract sees to the rest.
+  let ends: bigint | null = null;
+  t.mock.method(Coinflip.v0_1.ends, "view", (async () => ({ value: ends })) as never);
+  answer = { value: bytes(1), at: BigInt(began + 5000) };
+  assert.deepEqual([await tries(LOST_MS + 5000), await tries(LOST_MS + 6500)], [1, 2]);
+  ends = 5n;
+  assert.equal(await tries(10 * LOST_MS), 2);
 });
 
 test("the hash of a flip is the one that the contract makes", () => {

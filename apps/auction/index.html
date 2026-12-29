@@ -45,8 +45,9 @@
       <section class="act" aria-label="Your part">
         <form id="yours">
           <div id="terms" hidden>
-            <label>Your bid, up to <b id="top"></b> XLM <input id="amount" type="text" inputmode="decimal" autocomplete="off" /></label>
+            <label>Your bid, from <b id="lowest"></b> to <b id="top"></b> XLM <input id="amount" type="text" inputmode="decimal" autocomplete="off" /></label>
             <p>Everyone sets <b id="aside"></b> XLM aside, so that amount doesn't show how much they bid. What you don't pay comes back.</p>
+            <p id="false">An empty bid costs <b id="forfeit"></b> XLM, so that nobody fills the sale with them. A bid sealed on this page never is one.</p>
           </div>
           <p id="mine"></p>
           <p><a id="record" target="_blank" rel="noopener" hidden></a></p>
@@ -59,6 +60,7 @@
         <form id="offer" hidden>
           <h2>Sell something</h2>
           <label>What it is <input id="what" maxlength="40" value="A postcard" /></label>
+          <label>Lowest price, in XLM <input id="lowest-price" type="text" inputmode="decimal" autocomplete="off" value="1" /></label>
           <label>Top price, in XLM <input id="price" type="text" inputmode="decimal" autocomplete="off" value="10" /></label>
           <label>Time to bid
             <select id="time">
@@ -67,7 +69,7 @@
               <option value="600000">10 minutes</option>
             </select>
           </label>
-          <p>Every bidder sets the top price aside, and nobody can bid more. Make it well above what you expect. If only one person bids, they buy at their bid, however low.</p>
+          <p>Every bidder sets the top price aside, and nobody can bid more. Make it well above what you expect. If only one person bids, they buy at their bid, so set the lowest price to what you'd still take.</p>
           <button id="sell" type="button" class="main" disabled>Put it up for sale</button>
           <button type="button" class="back">Back</button>
         </form>
@@ -96,10 +98,10 @@
       <ol>
         <li><strong>Seal.</strong> You send a hash, a fingerprint made from your bid and a secret number. You also set the lot's top price aside, as everyone does. Neither shows how much you bid.</li>
         <li><strong>Open.</strong> You also send a copy that only our own program can read. It opens every bid when bidding ends, and the contract checks each against its hash. If the program is down, your page opens your bid. If you've left by then, or the session is so busy that your page comes too late, your bid stays sealed and you get everything back.</li>
-        <li><strong>Pay.</strong> The highest bid buys. If two are equal, the first one does. The seller is paid on Stellar. Everything else comes back at once, even for a bid that was never opened.</li>
+        <li><strong>Pay.</strong> The highest bid buys. If two are equal, the first one does. The seller is paid on Stellar. Everything else comes back at once, also for a bid that was never opened. Only a bid that our program finds to be empty or too low loses a tenth of the lowest price, which goes to the seller.</li>
       </ol>
       <p>Our own program puts things up, so there's always something for sale. Two bots of ours bid on those and on nothing else. They're labelled. They bid with the seller's money, so what they win stays with us.</p>
-      <p>If the session is down for more than 3 seconds, bidding is extended by the time it lost. If the end passed meanwhile, the bids get their 15 seconds to open once it's back. That happens three times at most.</p>
+      <p>If the session is down for more than 3 seconds, bidding is extended by the time it lost. If the end passed meanwhile, the bids get their 30 seconds to open once it's back. That happens three times at most.</p>
       <h3>Why a session</h3>
       <p>Bids stay hidden from other bidders and bidding closes to the second, without a second step for each bidder.</p>
       <h3>What is kept where</h3>
@@ -110,9 +112,9 @@
       </dl>
       <h3>What you have to trust</h3>
       <ul>
-        <li><strong>The operator.</strong> It holds the money, and has the key to every bid, so it can read yours early. It could also leave a bid out or call off a sale. The program with that key also sells our own things and runs the two bots. What a bot bids follows from its own key and the lot's number, not from your bid. If the operator goes silent, no money leaves without it.</li>
+        <li><strong>The operator.</strong> Stellar holds the tokens, but each payout needs its signature. It has the key to every bid, so it can read yours early. It could also leave a bid out, say that one was empty, or call off a sale. The program with that key also sells our own things and runs the two bots. What a bot bids follows from its own key and the lot's number, not from your bid. If the operator goes silent, you can <a href="http://localhost:5172/security/#money">get your money from Stellar yourself</a>, about a day after asking, with the file that “Your money” saves. What is set aside for your bids counts too.</li>
         <li><strong>The seller.</strong> They can call it off until it's sold, and everyone gets everything back. They can bid too, also from another account, and nothing here can tell. That works like a hidden lowest price: to win you have to beat their bid too, and you still pay only your own. What's for sale here is only a name: the contract doesn't hold it or deliver it.</li>
-        <li><strong>Other bidders.</strong> One person can seal several bids. If our program can't read a bid, that bid goes back as the others open. Otherwise its owner could wait to see yours before opening it. While the program is down or can't reach the session, they can do that. A lot takes 150 bids, so one person could also fill it.</li>
+        <li><strong>Other bidders.</strong> One person can seal several bids. If our program can't read a bid, that bid goes back before the others open. Otherwise its owner could wait to see yours before opening it. While the program is down or can't reach the session, they can do that. A lot takes 150 bids, so one person could also fill it. Each bid then has to be a real one, so the lot sells for its lowest price at least, or it costs them a tenth of that for each.</li>
         <li><strong>The code.</strong> This is an unaudited prototype on a test network. Use test money only.</li>
       </ul>
       <h3>Build your own</h3>

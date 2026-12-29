@@ -1,4 +1,4 @@
-import { Held, Pool, Limit, Commit, ActionCall, Signature, Pause, Record, Account, Arrival, Operator, Standing, TokenResults, SignerChange, ContractEvent } from './types.js';
+import { Held, Pool, Limit, Commit, ActionCall, Signature, Place, Pause, Record, Account, Note, Operator, Standing, TokenResults, SignerChange, ContractEvent } from './types.js';
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address, xdr } from '@stellar/stellar-sdk';
 export interface Client {
@@ -62,6 +62,9 @@ export interface Client {
      * refuses stops the others and the actions. A failed action is reported in
      * an event, does not undo them, and has had its turn.
      *
+     * None once the operator is closed, as whoever left can have paid for it with money that
+     * they took along. The app takes its records back then.
+     *
      * Actions may come without commits, but only from an operator that holds
      * a record of `app`: that is what lets it speak for the app.
      *
@@ -75,6 +78,12 @@ export interface Client {
         actions: Array<ActionCall>;
         signatures: Array<Signature>;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
+     * The operator's last arrival, from which `arrivals` goes back.
+     */
+    newest(args: {
+        operator: number;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Place | null>>;
     /**
      * The last pause, also when it is over.
      */
@@ -99,13 +108,6 @@ export interface Client {
         token: string | Address;
         player: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Account>>;
-    /**
-     * What the operator's arrival with this number brought.
-     */
-    arrival(args: {
-        operator: number;
-        number: bigint;
-    }, options?: MethodOptions): Promise<AssembledTransaction<Arrival | null>>;
     /**
      * Whether the app has to allow each commit of this record.
      */
@@ -137,11 +139,21 @@ export interface Client {
         url: string;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
+     * What this arrival and up to `most` in all brought, the newest first. `before` of the
+     * last one says where to go on.
+     */
+    arrivals(args: {
+        operator: number;
+        from: Place;
+        most: number;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Array<Note>>>;
+    /**
      * Pays `to` whatever part of `total` it has not had yet, or as much of that as the
      * operator's limit leaves for today, if the hub counts as much for `player`. The same
      * signatures then bring the rest later. If the player won it, the results have to be
      * posted first. It also works once the operator is closed, for what a session contract
-     * sent: that has no key to leave with.
+     * holds: that has no key to leave with, and the hub can't tell it from a player. So by
+     * then an operator has to go by the last results, and not by its session.
      * Anyone may send it: the signatures fix who is paid and how much.
      */
     cash_out(args: {
@@ -234,7 +246,7 @@ export interface Client {
         operator: number;
         number: bigint;
         block: bigint;
-        state: Uint8Array;
+        state: Uint8Array | null;
         tokens: Array<TokenResults>;
         signatures: Array<Signature>;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
@@ -331,15 +343,16 @@ export declare class Client extends ContractClient {
         limit: (json: string) => AssembledTransaction<Limit | null>;
         pause: (json: string) => AssembledTransaction<Result<number, Error>>;
         commit: (json: string) => AssembledTransaction<Result<null, Error>>;
+        newest: (json: string) => AssembledTransaction<Place | null>;
         paused: (json: string) => AssembledTransaction<Pause | null>;
         record: (json: string) => AssembledTransaction<Record | null>;
         sender: (json: string) => AssembledTransaction<Result<string, Error>>;
         account: (json: string) => AssembledTransaction<Account>;
-        arrival: (json: string) => AssembledTransaction<Arrival | null>;
         checked: (json: string) => AssembledTransaction<boolean>;
         deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
+        arrivals: (json: string) => AssembledTransaction<Note[]>;
         cash_out: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         leave_to: (json: string) => AssembledTransaction<Result<bigint, Error>>;
@@ -374,15 +387,16 @@ export declare class Client extends ContractClient {
         limit: (json: string) => AssembledTransaction<Limit | null>;
         pause: (json: string) => AssembledTransaction<Result<number, Error>>;
         commit: (json: string) => AssembledTransaction<Result<null, Error>>;
+        newest: (json: string) => AssembledTransaction<Place | null>;
         paused: (json: string) => AssembledTransaction<Pause | null>;
         record: (json: string) => AssembledTransaction<Record | null>;
         sender: (json: string) => AssembledTransaction<Result<string, Error>>;
         account: (json: string) => AssembledTransaction<Account>;
-        arrival: (json: string) => AssembledTransaction<Arrival | null>;
         checked: (json: string) => AssembledTransaction<boolean>;
         deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
+        arrivals: (json: string) => AssembledTransaction<Note[]>;
         cash_out: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         leave_to: (json: string) => AssembledTransaction<Result<bigint, Error>>;

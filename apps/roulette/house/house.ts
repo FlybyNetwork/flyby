@@ -9,11 +9,13 @@ import { CryptographicScheme, ed25519PublicKey } from "@thruputchain/protocol";
 import { whole } from "../../../gateway/src/whole.ts";
 import { load, save } from "../../saved.ts";
 import { fund as supply, STORAGE } from "../../storage.ts";
+import { past } from "../../past.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
-import { Roulette } from "../src/roulette.ts";
-import { BETS_MS, closes, DOLLAR, endsAt, inUnits, LOST_MS, ROUND_MS, roundAt, SPOTS } from "../src/table.ts";
+import { Roulette, roulette } from "../src/roulette.ts";
+import { BETS_MS, CLEAR_MS, closes, DOLLAR, endsAt, inUnits, LOST_MS, ROUND_MS, roundAt, SPOTS } from "../src/table.ts";
 
-const { table, ball, bank, betsOf, fund, bet, spin, collect, void: giveBack } = Roulette.v0_1;
+const { table, ball, bank, betsOf, fund, bet, spin, collect, clear, void: giveBack } = Roulette.v0_1;
+const { BetEvent } = roulette.v0_1;
 /** As in contract/src/lib.rs. */
 const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
 /** A bank of 98,000 has room for 20 players with the most on the same spot, as contract/src/lib.rs counts it. Between these
@@ -33,6 +35,9 @@ const STOCK_MS = 60_000;
 const LATE_MS = 1500;
 /** After a stop it looks for stuck balls in this many rounds: a bit more than the hour that one may wait for a ledger. */
 const LOOK_BACK = 220;
+/** Bets that it clears in one call, and pages of a round's bets that it reads. */
+const PER_CALL = 50;
+const MOST_PAGES = 1000;
 /** No bet is sent when less than this is left. */
 const SPARE_MS = 500;
 
@@ -43,6 +48,8 @@ interface Saved {
   app?: string;
   /** All rounds before this one are over. */
   next?: number;
+  /** And what players left on those before this one is cleared. */
+  clear?: number;
   /** What may still have to be collected, also at a table that this one replaced. */
   bets: { app: string; round: number; player: number }[];
 }
@@ -157,6 +164,40 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     isQuiet = stuck === undefined && round === last && !isOpen;
   }
 
+  /** Rounds that are cleared though one before them is not. */
+  const cleared = new Set<number>();
+  /** Pays and deletes what players left on rounds that are over, as the table pays for its storage until then. */
+  async function tidy() {
+    const last = Math.floor((Date.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), from = Math.max(saved.clear ?? 0, last - LOOK_BACK);
+    let stuck: number | undefined;
+    for (let round = from; round <= last && !stopped; round++) {
+      if (cleared.has(round)) continue;
+      const done = await isOver(app, round).then((over) => over && clearUp(round).then(() => true)).catch((e) => failed(`clear ${round}`, e));
+      if (done) cleared.add(round);
+      else stuck ??= round;
+    }
+    const next = stuck ?? Math.max(from, last + 1);
+    if (next === saved.clear) return;
+    for (const round of cleared) if (round < next) cleared.delete(round);
+    saved.clear = next;
+    store();
+  }
+
+  async function clearUp(round: number) {
+    const ours = new Set(players.map(({ account }) => toBase58(account.address)));
+    const bets = await past(client, [BetEvent.filter({ addresses: [at.address], topics: { round: BigInt(round) } })], (e) => BetEvent.decode(e)?.fields, () => false, MOST_PAGES);
+    const places = new Map(bets.map(({ player, spot }) => [`${toBase58(player)}/${spot}`, { player, spot }]));
+    const all = [...places.values()].filter(({ player }) => !ours.has(toBase58(player)));
+    for (let i = 0; i < all.length; i += PER_CALL) {
+      const left = [...Map.groupBy(all.slice(i, i + PER_CALL), ({ player }) => toBase58(player)).values()].map((some) => ({ player: some[0]!.player, spots: some.map(({ spot }) => spot) }));
+      await run(owner, clear.invocation(at.address, gas(), { round: BigInt(round), left }), clear).catch((e) => {
+        // Their own pages were first.
+        if (!(e instanceof Error) || e.message !== "NothingToCollect") throw e;
+      });
+    }
+    if (all.length) await lasting(flyby);
+  }
+
   async function gather() {
     for (const one of [...saved.bets]) {
       // The page tells the computers' chips from other people's by their bets, for as long as it shows the round.
@@ -219,6 +260,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const before = failures;
     await watch();
     await gather();
+    await tidy();
     if (isQuiet) void stock();
     if (failures > before) await sleep(2000);
     busy = false;

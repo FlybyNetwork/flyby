@@ -94,8 +94,8 @@ fn no_pause_can_lock_money_for_good() {
     w.hub.pause(&op, &100);
     w.wait(50);
     // Longer, though never past three days from its first ledger.
-    assert_eq!(w.hub.try_pause(&op, &MOST_PAUSE), Err(Ok(Error::BadPause)));
-    assert_eq!(w.hub.pause(&op, &(MOST_PAUSE - 50)), start + MOST_PAUSE);
+    assert_eq!(w.hub.pause(&op, &60), start + 110);
+    assert_eq!(w.hub.pause(&op, &MOST_PAUSE), start + MOST_PAUSE);
     // Nobody ends it early, not even who has the owner's key.
     assert_eq!(w.hub.pause(&op, &1), start + MOST_PAUSE);
     w.env.ledger().set_sequence_number(start + MOST_PAUSE);
@@ -306,15 +306,52 @@ fn an_app_brings_no_more_records_in_a_day_than_it_may() {
 
 // Arrivals
 
+impl World {
+    /// What arrived after `last`, read back from the newest in steps of `most`, oldest first.
+    fn came_since(&self, op: u32, last: u64, most: u32) -> std::vec::Vec<(u64, Arrival)> {
+        let mut all = std::vec::Vec::new();
+        let mut next = self.hub.newest(&op);
+        while let Some(place) = next.filter(|p| p.number > last) {
+            let some = self.hub.arrivals(&op, &place, &most);
+            assert_eq!(some.get(0).unwrap().number, place.number);
+            assert!(some.len() <= most);
+            next = Some(some.last().unwrap().before);
+            all.extend(some.iter().map(|n| (n.number, n.brought)));
+        }
+        all.retain(|(number, _)| *number > last);
+        all.reverse();
+        all
+    }
+
+    fn bob(&self) -> Address {
+        let bob = Address::generate(&self.env);
+        StellarAssetClient::new(&self.env, &self.token).mint(&bob, &1000);
+        bob
+    }
+
+    fn give(&self, op: u32, from: &Address, player: u8, amount: i128) -> u64 {
+        let player = self.id(player);
+        self.hub.deposit(from, &op, &self.token, &player, &amount)
+    }
+}
+
+fn amounts(all: &[(u64, Arrival)]) -> std::vec::Vec<(u64, i128)> {
+    let amount = |a: &Arrival| match a {
+        Arrival::Deposit(_, _, amount) => *amount,
+        Arrival::Record(..) => 0,
+    };
+    all.iter().map(|(n, a)| (*n, amount(a))).collect()
+}
+
 #[test]
 fn the_hub_keeps_what_arrived() {
     let w = world();
     let op = w.operator(1, 1);
+    assert_eq!(w.hub.newest(&op), None);
     w.counter.increment(&w.alice);
     assert_eq!(w.deposit(op, 7, 10), Ok(1));
     let d = w.delegate(op);
     let deposit = Arrival::Deposit(w.token.clone(), w.id(7), 10);
-    assert_eq!(w.hub.arrival(&op, &1), Some(deposit.clone()));
     let state = w.env.crypto().sha256(&w.count_bytes(1)).to_bytes();
     let key = w.alice.clone().to_xdr(&w.env);
     let record = Arrival::Record(
@@ -324,13 +361,53 @@ fn the_hub_keeps_what_arrived() {
         state,
         w.id(5).into(),
     );
-    assert_eq!(w.hub.arrival(&op, &d), Some(record.clone()));
-    assert_eq!(w.hub.arrival(&op, &3), None);
+    let all = std::vec![(1, deposit), (d, record)];
+    assert_eq!(w.came_since(op, 0, 10), all);
     // Long after Stellar's servers forgot the events, and after the record went home.
     assert_eq!(w.send_one(op, w.commit(d, 1, 5, true)), Ok(()));
     w.env.ledger().with_mut(|l| l.sequence_number += 3 * TTL);
-    assert_eq!(w.hub.arrival(&op, &1), Some(deposit));
-    assert_eq!(w.hub.arrival(&op, &d), Some(record));
+    assert_eq!(w.came_since(op, 0, 1), all);
+    let place = Place {
+        number: 3,
+        ..w.hub.newest(&op).unwrap()
+    };
+    assert!(w.hub.arrivals(&op, &place, &10).is_empty());
+}
+
+#[test]
+fn whoever_comes_again_hides_nothing_that_came_before() {
+    let w = world();
+    let (op, other) = (w.operator(1, 1), w.operator(1, 1));
+    let (a, b) = (w.alice.clone(), w.bob());
+    for (i, from) in [&a, &b, &a, &b].into_iter().enumerate() {
+        assert_eq!(w.give(op, from, 7, 10 + i as i128), 1 + i as u64);
+        w.give(other, from, 7, 1);
+    }
+    let all = w.came_since(op, 0, 3);
+    assert_eq!(amounts(&all), [(1, 10), (2, 11), (3, 12), (4, 13)]);
+    // Away since the second.
+    assert_eq!(amounts(&w.came_since(op, 2, 3)), [(3, 12), (4, 13)]);
+    assert_eq!(amounts(&w.came_since(op, 4, 3)), []);
+}
+
+#[test]
+fn every_arrival_is_found_whoever_brought_it() {
+    let w = world();
+    let op = w.operator(1, 1);
+    let (a, b) = (w.alice.clone(), w.bob());
+    let mut expected = std::vec::Vec::new();
+    for n in 1..=60 {
+        let from = if n % 4 == 0 { &b } else { &a };
+        assert_eq!(w.give(op, from, 7, 1 + n as i128 % 5), n);
+        expected.push((n, 1 + n as i128 % 5));
+    }
+    assert_eq!(amounts(&w.came_since(op, 0, 5)), expected);
+    assert_eq!(amounts(&w.came_since(op, 0, 1000)), expected);
+    let sum = |all: &[(u64, i128)]| all.iter().map(|x| x.1).sum::<i128>();
+    assert_eq!(
+        sum(&amounts(&w.came_since(op, 21, 7))),
+        sum(&expected[21..])
+    );
 }
 
 #[test]

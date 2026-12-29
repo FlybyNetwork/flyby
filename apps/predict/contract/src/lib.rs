@@ -1,5 +1,8 @@
-//! Predict: will the price be higher in ten seconds? A bet starts at once, at the feed's newest price, and the bank takes
-//! the other side in the same call: whoever is right gets the stake twice. Its Stellar half is `apps/predict/stellar`.
+//! Predict: will the price be higher in ten seconds? The bank takes the other side of a bet in the same call, and whoever
+//! is right gets `PAYS` hundredths of the stake. Its Stellar half is `apps/predict/stellar`.
+//!
+//! A bet starts at a price that comes after it: a timer reads it `START_MS` later. The feed is a moment behind the exchange,
+//! so whoever watches that would else bet on a price that they know to be old.
 //!
 //! A bet ends as it began, at the newest price: the timer reads it a moment after the end. If nobody does so in time, the
 //! feed's history decides, and then the result is the same whoever settles the bet, and however late.
@@ -21,10 +24,20 @@ const MS: u64 = 1_000_000;
 const SECOND_MS: u64 = 1_000;
 /// How long a bet runs.
 pub const RUN_MS: u64 = 10_000;
+/// A bet gets its start price this long after it came, which is about as long as the feed is behind the exchange.
+pub const START_MS: u64 = 200;
+/// One that has none by then never counts, and its stake goes back.
+pub const START_BY_MS: u64 = 1_000;
+/// Ticks to start a bet, the last after `START_BY_MS`.
+const START_TICKS: u32 = 6;
+/// Added to a bet's id for the timer that starts it.
+const STARTS: u64 = 1 << 63;
+/// Hundredths of the stake that a win pays. The page says so before a bet. Twice would let anyone hold both sides for nothing.
+pub const PAYS: i128 = 195;
 /// A bet ends at the newest price only for so long after its end. Anyone can settle it then, so in a longer time somebody
 /// could choose the moment.
 pub const PROMPT_MS: u64 = 100;
-/// No bet starts or ends at a price that is older than this.
+/// No bet is taken without a price that is newer than this, and none ends at an older one.
 pub const STALE_MS: u64 = 700;
 /// So many seconds from the end of a bet on are looked through for a price if its timer was late. If none has one, the stake goes back.
 pub const WAIT: u64 = 5;
@@ -34,7 +47,8 @@ pub const FORGOTTEN: u64 = 604_800 - 2 * WAIT;
 /// The smallest stake, 1 XLM: the contract pays for the storage of each one while it is open, and the session runs only so
 /// many timers for it, which should cost something to use up.
 pub const LEAST: i128 = 10_000_000;
-/// The bank puts no more than this part of what is free on one bet,
+/// The bank puts no more than this part of what is free on one bet, and no more than this part of all that it has on the
+/// open bets of one player,
 pub const SHARE: i128 = 10;
 /// and no more than this part of all that it has on the open bets of one side, which mostly win or lose together.
 pub const SIDE: i128 = 4;
@@ -69,7 +83,7 @@ pub enum PredictError {
     /// The feed's newest price is too old for a bet to start at.
     NoPrice = 5,
     TooSmall = 6,
-    /// It is more than the bank puts on one bet.
+    /// It is more than the bank puts on one bet, or on one player.
     TooLarge = 7,
     /// It is more than the bank puts on all open bets of this side.
     SideFull = 8,
@@ -100,7 +114,7 @@ pub struct Bet {
     pub player: ContractAddress,
     pub up: bool,
     pub stake: i128,
-    /// The price that it started at.
+    /// The price that it started at, and zero until it has one.
     pub start: u64,
     /// When it started and when it ends, in Unix milliseconds.
     pub since: u64,
@@ -110,10 +124,10 @@ pub struct Bet {
 impl Bet {
     /// What the player gets for this price at the end, which is zero if there was none.
     pub fn pays(&self, end: u64) -> i128 {
-        if end == 0 || end == self.start {
+        if self.start == 0 || end == 0 || end == self.start {
             self.stake
         } else if (end > self.start) == self.up {
-            2 * self.stake
+            self.stake * PAYS / 100
         } else {
             0
         }
@@ -125,7 +139,7 @@ impl Bet {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Look {
     pub is_open: bool,
-    /// The most that the bank takes on each side now.
+    /// The most that the bank takes from this player on each side now.
     pub most_up: i128,
     pub most_down: i128,
     /// This player's oldest open bets, oldest first: `LISTED` at most.
@@ -143,6 +157,7 @@ pub struct Sent {
     pub next: u64,
 }
 
+/// A bet came, and once more when it has its start price.
 #[derive(Event, Clone, Debug)]
 pub struct BetEvent {
     #[topic]
@@ -157,7 +172,7 @@ pub struct SettleEvent {
     pub bet: Bet,
     /// The price at the end, and zero if there was none.
     pub end: u64,
-    /// Twice the stake for a win, nothing for a loss, and the stake if it came back.
+    /// `PAYS` hundredths of the stake for a win, nothing for a loss, and the stake if it came back.
     pub paid: i128,
 }
 
@@ -231,11 +246,14 @@ impl Predict {
         self.staked.at(&true).get() + self.staked.at(&false).get()
     }
 
-    /// The most that the bank puts on one bet, and what is left of what it puts on this side.
-    fn most(&self, up: bool) -> (i128, i128) {
+    /// The most that the bank puts on one bet of this player, and what is left of what it puts on this side.
+    fn most(&self, player: &ContractAddress, up: bool) -> (i128, i128) {
         let bank = self.bank.get();
-        let side = (bank + self.staked_in_all()) / SIDE - self.staked.at(&up).get();
-        (bank / SHARE, side.max(0))
+        let all = bank + self.staked_in_all();
+        let open = self.open_of(player).into_iter();
+        let theirs: i128 = open.map(|id| self.bets.at(&id).get().stake).sum();
+        let one = (bank / SHARE).min(all / SHARE - theirs);
+        (one.max(0), (all / SIDE - self.staked.at(&up).get()).max(0))
     }
 
     /// The feed's newest price, unless it is too old.
@@ -334,6 +352,34 @@ impl Predict {
         false
     }
 
+    /// Gives a bet its start price, the newest one if that came after the bet. Says whether to come again for it.
+    fn begin(&mut self, id: u64) -> bool {
+        let Some(bet) = self.bets.at(&id).try_get().none_if_missing() else {
+            return false;
+        };
+        if bet.start > 0 {
+            return false;
+        }
+        if now_ms() > bet.since + START_BY_MS {
+            self.end(bet, 0);
+            return false;
+        }
+        let quote = self.config.get().feed.client().quote();
+        let Some(quote) = quote.filter(|quote| *quote.at / MS > bet.since) else {
+            return true;
+        };
+        let bet = Bet {
+            start: quote.price,
+            ..bet
+        };
+        self.bets.at_mut(&id).set_exclusive(&bet);
+        log_event(&BetEvent {
+            player: bet.player,
+            bet,
+        });
+        false
+    }
+
     /// Sets a bet's timer, for ten seconds from now.
     fn come_again(&self, id: u64) {
         let tasks = self.config.get().tasks;
@@ -397,7 +443,8 @@ impl Predict {
             end,
             paid,
         });
-        if self.here().is_some() {
+        // One that never started was no bet.
+        if self.here().is_some() && bet.start > 0 {
             self.note(&bet, end, paid);
         }
     }
@@ -416,7 +463,7 @@ impl Predict {
     /// What there is for `player`, with open bets whose ids are above `after`. To read on, give it the last id it told.
     pub fn look(&self, player: &ContractAddress, after: u64) -> Look {
         let [most_up, most_down] = [true, false].map(|up| {
-            let (one, side) = self.most(up);
+            let (one, side) = self.most(player, up);
             one.min(side)
         });
         let open = self.open_of(player).into_iter();
@@ -447,14 +494,14 @@ impl Predict {
             .transfer_from(&get_caller(), &get_current_address(), amount);
     }
 
-    /// Bets that the price will be higher in ten seconds, or lower.
+    /// Bets that the price will be higher in ten seconds, or lower. The price to beat is one that comes after this call.
     pub fn bet(&mut self, up: bool, amount: i128) -> Bet {
         ensure(self.here().is_some(), PredictError::NotHere);
         ensure(amount >= LEAST, PredictError::TooSmall);
-        let start = self.newest_price().or_throw(PredictError::NoPrice);
+        ensure(self.newest_price().is_some(), PredictError::NoPrice);
         let player = get_caller();
         self.end_due(&player);
-        let (one, side) = self.most(up);
+        let (one, side) = self.most(&player, up);
         ensure(amount <= one, PredictError::TooLarge);
         ensure(amount <= side, PredictError::SideFull);
         let mut open = self.open_of(&player);
@@ -469,7 +516,7 @@ impl Predict {
             player,
             up,
             stake: amount,
-            start,
+            start: 0,
             since: now,
             ends: now + RUN_MS,
         };
@@ -480,6 +527,10 @@ impl Predict {
         self.bank.decrease(amount);
         self.staked.at_mut(&up).increase(amount);
         self.come_again(id);
+        let tasks = self.config.get().tasks;
+        tasks
+            .client()
+            .schedule(id | STARTS, START_MS as u32, START_TICKS);
         self.token()
             .transfer_from(&player, &get_current_address(), amount);
         self.hold(id, &player, amount);
@@ -545,10 +596,13 @@ impl FlybyApp for Predict {
 
 #[contract]
 impl FlybyTick for Predict {
-    /// Settles a bet when it is over. Should this never come, anyone can.
+    /// Starts a bet, and settles it when it is over. Should this never come, anyone can settle it.
     fn flyby_tick(&mut self, id: u64) -> bool {
         let tasks = self.config.get().tasks;
         ensure(tasks == get_caller(), PredictError::NotAllowed);
+        if id & STARTS != 0 {
+            return self.begin(id & !STARTS);
+        }
         // Of one without a result yet this fails, and comes again.
         if let Some(bet) = self.bets.at(&id).try_get().none_if_missing() {
             self.finish(bet);

@@ -19,6 +19,7 @@ const __gh_entrypoints = {
       countEvery: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("f7e33186d817776c")),
       increment: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("009cca8514f955ce")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2bfe21a62e5119c4")),
+      record: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("9917fb34cbc1349a")),
       roll: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("3dcf79a4e7c235be")),
     },
   },
@@ -47,6 +48,11 @@ export namespace flyby_counter {
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "random": __gh_protocol.ContractAddress; }
 
     export type CounterError = 1n | 2n | 3n | 4n | 5n;
+
+    export namespace record {
+
+      export interface Count { "total": bigint; }
+    }
   }
 }
 
@@ -90,6 +96,11 @@ export namespace Counter {
       config: __gh_codegen.flyby_counter$v0_1$Config;
     }
     export type InitializeResult = void;
+
+    export interface RecordArgs {
+      delegation: bigint;
+    }
+    export type RecordResult = __gh_codegen.flyby_counter$v0_1$record$Count | null;
 
     export interface RollArgs {
       delegation: bigint;
@@ -212,6 +223,14 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
+          name: __gh_s("record"),
+          args: [
+            { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-counter"), major: __gh_s("0.1"), module_path: __gh_s("flyby_counter::record"), declared: __gh_s("Count") }, args: [] } } },
+          effect: null,
+        },
+        {
           name: __gh_s("roll"),
           args: [
             { name: __gh_s("delegation"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
@@ -308,6 +327,16 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("NotAllowed"), value: 3n },
           { name: __gh_s("NotHere"), value: 4n },
           { name: __gh_s("BadState"), value: 5n },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("flyby-counter"), major: __gh_s("0.1"), module_path: __gh_s("flyby_counter::record"), declared: __gh_s("Count") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("total"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -489,6 +518,34 @@ export const Counter = {
       ],
       codecs: __gh_codecs,
     }),
+    record: __gh_client_contract.defineContractMethod<
+      Counter.v0_1.RecordArgs,
+      Counter.v0_1.RecordResult,
+      Counter.v0_1.DeclaredException
+    >({
+      interfaceName: "Counter",
+      interfaceVersion: "0.1.0",
+      abiName: "record",
+      publicName: "record",
+      entrypoint: __gh_entrypoints.Counter.v0_1.record,
+      effect: spec.interfaces[0]!.methods[5]!.effect,
+      args: [
+        {
+          abiName: "delegation",
+          publicName: "delegation",
+          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[5]!.return_type,
+      throws: [
+        {
+          selector: 0x3a6185fa12f73da9n,
+          name: "CounterError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
     roll: __gh_client_contract.defineContractMethod<
       Counter.v0_1.RollArgs,
       Counter.v0_1.RollResult,
@@ -499,20 +556,20 @@ export const Counter = {
       abiName: "roll",
       publicName: "roll",
       entrypoint: __gh_entrypoints.Counter.v0_1.roll,
-      effect: spec.interfaces[0]!.methods[5]!.effect,
+      effect: spec.interfaces[0]!.methods[6]!.effect,
       args: [
         {
           abiName: "delegation",
           publicName: "delegation",
-          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
         },
         {
           abiName: "seed",
           publicName: "seed",
-          type: spec.interfaces[0]!.methods[5]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[6]!.args[1]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[5]!.return_type,
+      returnType: spec.interfaces[0]!.methods[6]!.return_type,
       throws: [
         {
           selector: 0x3a6185fa12f73da9n,
@@ -677,5 +734,6 @@ export const flyby_counter = {
 export namespace __gh_codegen {
   export type flyby_counter$v0_1$Config = flyby_counter.v0_1.Config;
   export type flyby_counter$v0_1$CounterError = flyby_counter.v0_1.CounterError;
+  export type flyby_counter$v0_1$record$Count = flyby_counter.v0_1.record.Count;
   export type flyby_engine$v0_1$StellarAddress = flyby_engine.v0_1.StellarAddress;
 }

@@ -1,6 +1,6 @@
 // Takes your money out of a session whose operator has gone silent.
 //
-//   npm run leave -- <file> --to G…
+//   npm run leave -- <file> --to G… (or C…)
 //
 // The file is the one that "Your money" saves in an app. Run it once to ask the operator for a sign of life, and again
 // about a day later, when it says so. The money goes to the account behind --to. Stellar's fees are paid by the account
@@ -13,7 +13,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 
 const { positionals: [file], values } = parseArgs({ allowPositionals: true, options: { to: { type: "string" } } });
 if (!file || !values.to) {
-  console.error("Call it like this: npm run leave -- <file> --to G…");
+  console.error("Call it like this: npm run leave -- <file> --to G… (or C…)");
   process.exit(1);
 }
 const { key, ...session } = JSON.parse(await readFile(file, "utf8")) as Left & { key?: string };

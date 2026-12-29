@@ -63,6 +63,11 @@ struct House {
 impl House {
     /// Auction 1 opened at 0 ms, and everyone has 1,000.
     fn new() -> Self {
+        Self::with(1, 1_000)
+    }
+
+    /// One whose lowest price is so many stroops, this long after the opener got its key.
+    fn with(least: i128, after_ms: u64) -> Self {
         let env = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
@@ -115,9 +120,10 @@ impl House {
         let now = h
             .run("operator", get_block_timepoint)
             .assert_return_as::<TimePoint>();
-        h.start = *now + 1_000_000_000;
+        h.start = *now + after_ms * 1_000_000;
         h.at(0);
-        h.receive(4, HOME, TIME as u32, TOP * ONE).assert_success();
+        h.receive_from(4, HOME, TIME as u32, least, TOP * ONE)
+            .assert_success();
         h.at(1);
         h
     }
@@ -162,9 +168,20 @@ impl House {
     }
 
     fn receive(&self, arrival: u64, app: StellarAddress, time: u32, top: i128) -> TransactResult {
+        self.receive_from(arrival, app, time, 1, top)
+    }
+
+    fn receive_from(
+        &self,
+        arrival: u64,
+        app: StellarAddress,
+        time: u32,
+        least: i128,
+        top: i128,
+    ) -> TransactResult {
         self.run("operator", move || {
-            let (time, top) = (time.to_be_bytes(), top.to_be_bytes());
-            let data = [&time[..], &top, SELLER.to_stellar().as_slice()].concat();
+            let (time, least, top) = (time.to_be_bytes(), least.to_be_bytes(), top.to_be_bytes());
+            let data = [&time[..], &least, &top, SELLER.to_stellar().as_slice()].concat();
             let (key, state) = (bytes(&[0; 8]), bytes(&[]));
             port().receive(arrival, &who("auction"), &app, key, state, bytes(&data))
         })
@@ -255,6 +272,10 @@ fn result(ended: &TransactResult) -> Vec<u8> {
 fn seller_got(result: &TransactResult) -> i128 {
     result.assert_success();
     let exits = result.filter_events::<ExitEvent>(&who("token"));
+    // Theirs even while Stellar has not paid it, and not the contract's, which has no key.
+    for exit in &exits {
+        assert_ne!(exit.topic(1).unwrap().as_ref(), who("auction").as_slice());
+    }
     assert!(exits.iter().all(|e| e.payload().to == SELLER));
     exits.iter().map(|e| e.payload().amount).sum::<i128>() / ONE
 }
@@ -282,7 +303,8 @@ fn the_highest_bid_buys_and_the_rest_comes_back_by_itself() {
     let ended = h.open("carol", 200);
     ended.assert_success();
     let expected = [
-        &(400 * ONE).to_be_bytes()[..],
+        &[0; 16][..],
+        &(400 * ONE).to_be_bytes(),
         account("bob").to_stellar().as_slice(),
     ]
     .concat();
@@ -389,6 +411,101 @@ fn the_opener_opens_all_at_once_and_what_it_could_not_read_goes_back() {
     assert_eq!((h.balance("auction"), h.kept()), (0, [0; 3]));
 }
 
+/// What each lost with a bid that was none, in whole XLM.
+fn lost(result: &TransactResult) -> Vec<(ContractAddress, i128)> {
+    let back = result.filter_events::<RefuseEvent>(&who("auction"));
+    let back = back.iter().map(|e| (e.payload().bidder, e.payload().kept));
+    back.map(|(bidder, kept)| (bidder, kept / ONE)).collect()
+}
+
+/// As long after the key as it takes for a bid that cannot be read to be the bidder's doing.
+const SETTLED: u64 = NEW_KEY_MS + 1_000;
+
+#[test]
+fn a_bid_that_cannot_be_read_or_is_too_low_loses_a_tenth_of_the_lowest_price_to_the_seller() {
+    let h = House::with(100 * ONE, SETTLED);
+    for (name, amount) in [("alice", 100), ("bob", 99), ("carol", 300)] {
+        h.bid(name, amount).assert_success();
+    }
+    h.at(TIME);
+    // Nobody can open one that is too low.
+    fails(h.open("bob", 99), AuctionError::BadAmount);
+    let ended = h.open_all("operator", vec![("carol", 0), ("bob", 99), ("alice", 100)]);
+    assert_eq!(lost(&ended), [(who("carol"), 10), (who("bob"), 10)]);
+    assert_eq!(seller_got(&ended), 120);
+    assert_eq!(result(&ended)[..16], (20 * ONE).to_be_bytes());
+    assert_eq!(result(&ended)[16..32], (100 * ONE).to_be_bytes());
+    h.at(TIME + 1);
+    assert_eq!(h.balances(), [FUND - 100, FUND - 10, FUND - 10]);
+    assert_eq!((h.balance("auction"), h.kept()), (0, [0; 3]));
+}
+
+#[test]
+fn what_was_kept_is_the_sellers_also_if_nobody_buys() {
+    for is_off in [false, true] {
+        let h = House::with(100 * ONE, SETTLED);
+        h.bid("alice", 99).assert_success();
+        h.bid("bob", 200).assert_success();
+        h.at(TIME);
+        h.open_all("operator", vec![("alice", 0)]).assert_success();
+        h.at(TIME + 1);
+        // Held for nobody until the end.
+        assert_eq!((h.balance("auction"), h.kept()), (TOP + 10, [0, TOP, 0]));
+        let ended = if is_off {
+            h.call_off()
+        } else {
+            h.at(CLOSED);
+            h.tick()
+        };
+        assert_eq!(seller_got(&ended), 10);
+        assert_eq!(result(&ended), (10 * ONE).to_be_bytes());
+        h.leap(CLOSED + 1);
+        assert_eq!(h.balances(), [FUND - 10, FUND, FUND]);
+        assert_eq!((h.balance("auction"), h.sale().best), (0, None));
+    }
+}
+
+/// It is not their doing if nobody was there to open it, or the key was lost.
+#[test]
+fn a_bidder_loses_nothing_with_a_bid_that_nobody_could_read() {
+    let h = House::with(100 * ONE, SETTLED);
+    h.bid("alice", 300).assert_success();
+    h.at(CLOSED);
+    assert!(lost(&h.tick()).iter().all(|&(_, kept)| kept == 0));
+    h.at(CLOSED + 1);
+    assert_eq!(h.balances(), [FUND; 3]);
+
+    let h = House::with(100 * ONE, SETTLED);
+    h.bid("alice", 300).assert_success();
+    // Its next start, with another key.
+    h.run("operator", || house().read_with([6; 32], true))
+        .assert_success();
+    h.at(2);
+    // Her page had asked for the key before.
+    h.bid("bob", 300).assert_success();
+    h.at(TIME);
+    let ended = h.open_all("operator", vec![("alice", 0), ("bob", 0)]);
+    assert_eq!(lost(&ended), [(who("alice"), 0), (who("bob"), 0)]);
+    assert_eq!(seller_got(&ended), 0);
+    h.at(TIME + 1);
+    assert_eq!(h.balances(), [FUND; 3]);
+}
+
+#[test]
+fn filling_a_lot_with_bids_that_are_none_costs_a_tenth_of_the_lowest_price_each() {
+    let crowd = &crowd()[..FULL];
+    let h = House::full_with(crowd, House::with(10 * ONE, SETTLED));
+    h.at(TIME);
+    let all = crowd.iter().map(|&(name, _)| (name, 0)).collect();
+    let ended = h.open_all("operator", all);
+    assert_eq!(seller_got(&ended), FULL as i128);
+    h.at(TIME + 1);
+    assert_eq!(h.balance("auction"), 0);
+    for (name, _) in crowd {
+        assert_eq!(h.balance(name), TOP - 1);
+    }
+}
+
 #[test]
 fn the_opener_is_no_trouble_to_a_bidder_who_was_first() {
     let h = House::new();
@@ -440,7 +557,10 @@ fn crowd() -> Vec<(&'static str, i128)> {
 impl House {
     /// A lot with as many bids as it takes.
     fn full(crowd: &[(&'static str, i128)]) -> House {
-        let h = House::new();
+        Self::full_with(crowd, House::new())
+    }
+
+    fn full_with(crowd: &[(&'static str, i128)], h: House) -> House {
         for (n, &(name, amount)) in crowd.iter().enumerate() {
             let credit = move || port().credit(n as u64 + 5, &XLM, &who(name), TOP * ONE);
             h.run("operator", credit).assert_success();
@@ -943,18 +1063,19 @@ impl House {
     }
 }
 
-/// Whatever is called, in whatever order: what is held is one top price for each bid still sealed and one for the
-/// best, and what leaves goes to its bidder or to the seller.
+/// Whatever is called, in whatever order: what is held is one top price for each bid still sealed, one for the
+/// best and what was kept, and what leaves goes to its bidder or to the seller.
 #[test]
 fn the_money_always_adds_up() {
     // More of them, to look longer: MONEY_SEEDS=500 cargo test -p auction money
     let seeds = std::env::var("MONEY_SEEDS").map_or(3, |seeds| seeds.parse().unwrap());
-    let mut sold = 0;
+    let (mut sold, mut some_lost) = (0, false);
     for seed in 1..=seeds as u64 {
-        let h = House::new();
+        let h = House::with(100 * ONE, SETTLED);
         let mut draw = Draw(0x9E37_79B9_7F4A_7C15 ^ seed);
         let amounts = BIDDERS.map(|_| draw.below(4) as i128 * 100 + 100);
         let (mut now, mut paid, mut had) = (1, 0, [FUND; 3]);
+        let mut gone = Vec::new();
         for turn in 0..25 {
             let i = draw.below(3) as usize;
             let (name, amount) = (BIDDERS[i], amounts[i]);
@@ -977,6 +1098,7 @@ fn the_money_always_adds_up() {
             };
             if call.is_success() {
                 paid += seller_got(&call);
+                gone.extend(lost(&call));
             }
             now += 1;
             h.at(now);
@@ -1004,7 +1126,8 @@ fn the_money_always_adds_up() {
                 sale,
             } = h.books();
             let is_open = sale.best.is_some() && !sale.over;
-            assert_eq!(held, TOP * (sealed + is_open as i128));
+            let kept = if sale.over { 0 } else { sale.kept / ONE };
+            assert_eq!(held, TOP * (sealed + is_open as i128) + kept);
             assert_eq!(held + alice + bob + carol + paid, 3 * FUND);
             let has = [alice, bob, carol];
             // Nobody has less than before, but whoever bid just now.
@@ -1013,9 +1136,13 @@ fn the_money_always_adds_up() {
             had = has;
         }
         // In the end nothing is left here, with nobody but the buyer having paid.
-        if seed % 2 == 0 {
-            let all = BIDDERS.into_iter().zip(amounts).collect();
-            h.open_all("operator", all);
+        if seed % 4 < 3 {
+            let mut all: Vec<_> = BIDDERS.into_iter().zip(amounts).collect();
+            all[0].1 += (seed % 2) as i128;
+            let opened = h.open_all("operator", all);
+            if opened.is_success() {
+                gone.extend(lost(&opened));
+            }
         }
         now += CLOSED + BEAT;
         h.at(now);
@@ -1025,11 +1152,16 @@ fn the_money_always_adds_up() {
         let has = [books.alice, books.bob, books.carol];
         for (name, has) in BIDDERS.into_iter().zip(has) {
             let price = best.filter(|best| best.bidder == who(name));
-            assert_eq!(has, FUND - price.map_or(0, |best| best.amount / ONE));
+            let lost = gone.iter().filter(|(bidder, _)| *bidder == who(name));
+            let lost: i128 = lost.map(|(_, kept)| kept).sum();
+            assert!(lost == 0 || price.is_none());
+            assert_eq!(has, FUND - lost - price.map_or(0, |best| best.amount / ONE));
         }
         sold += best.is_some() as u32;
+        some_lost |= gone.iter().any(|&(_, kept)| kept > 0);
     }
     println!("{sold} of {seeds} sold");
+    assert!(some_lost, "no bid was lost");
     assert!(sold > seeds / 5, "{sold} sold");
 }
 
@@ -1144,6 +1276,12 @@ fn only_the_opener_says_who_reads_the_bids() {
     h.at(2_002);
     let gone = kept();
     assert_eq!((gone.key, *gone.at), ([5; 32], 0));
+    // The key is as old as ever, and only another one is new.
+    assert_eq!(gone.since, first.since);
+    h.run("operator", || house().read_with([6; 32], true))
+        .assert_success();
+    h.at(2_003);
+    assert_eq!(*kept().since, h.start + 2_002_000_000);
 }
 
 #[test]
@@ -1155,6 +1293,12 @@ fn records_from_elsewhere_are_refused() {
         h.receive(5, HOME, 10_000, LEAST - 1),
         AuctionError::BadState,
     );
+    for least in [0, -1, LEAST + 1] {
+        fails(
+            h.receive_from(5, HOME, 10_000, least, LEAST),
+            AuctionError::BadState,
+        );
+    }
     h.receive(5, HOME, 10_000, LEAST).assert_success();
     let tick = || FlybyTickClient::new(&who("auction")).flyby_tick(ID);
     fails(h.run("alice", tick), AuctionError::NotAllowed);
