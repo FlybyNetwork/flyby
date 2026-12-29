@@ -319,12 +319,15 @@ export class Purse {
       const ends = await Promise.all(out.calls.map(async ({ hash, until }) => {
         const receipt = await client.getTransactionReceipt({ transactionHash: fromBase58(hash, 32) });
         // A call can run some blocks after the one it was made for, and its receipt be there when that one is gone.
-        if (!receipt && gone) throw gone;
+        if (!receipt && gone) return "gone";
         if (!receipt) return seen > BigInt(until) ? "never ran" : undefined;
         const { execution } = receipt;
         if (execution instanceof UnsupportedRpcValue || execution.result === "other") return undefined;
         return execution.result === "return" ? { total: totalOf(receipt, coin) } : "refused";
       }));
+      // One that went out is all there is to know.
+      if (ends.some((one) => typeof one === "object")) return ends;
+      if (ends.includes("gone")) throw gone;
       // The session can let old blocks go at any moment, and a receipt that went with them is no sign that it never ran.
       if (ends.includes("never ran")) await kept();
       return ends;
