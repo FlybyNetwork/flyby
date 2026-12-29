@@ -32,6 +32,7 @@ mock.module("./trust.ts", { namedExports: {
     await (stellar.ready ? stellar.ready() : real.payable(...how));
     return how[1].how === "wallet" && !real.isXlm(how[0], how[2]) ? answer(() => stellar.room)().catch(() => undefined) : undefined;
   },
+  isTrusting: (_net: unknown, _to: string, token: string, sum: bigint) => answer(() => (token === XLM ? stellar.has : stellar.room !== undefined && stellar.room >= sum))(),
   entryOf: answer(() => (stellar.has ? { numSubEntries: 0, ext: { type: "v0" } } : undefined)),
 } });
 const { notRefused } = await import("./passkey.ts");
@@ -727,6 +728,47 @@ test("one's own account is asked for room too, and without an answer the money c
   page.type("money-amount", "30");
   await go(page);
   assert.deepEqual(page.went.map(({ amount }) => amount), [10n * TOKEN, 20n * TOKEN, 30n * TOKEN]);
+});
+
+test("what an account can't take yet is said to wait, with a way to let it in", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  /** Until the account on Stellar is read again. */
+  const later = async () => {
+    await turns();
+    t.mock.timers.tick(5000);
+    await turns();
+  };
+  const page = await open({ coins: ["TESTUSD"] });
+  page.held.TESTUSD = 100n * TOKEN;
+  dialog()!.close();
+  await page.money.open();
+  await later();
+  // Stellar didn't say it before the money left.
+  let asked = 0;
+  stellar.ready = async () => {};
+  stellar.room = undefined;
+  page.type("money-amount", "50");
+  await go(page);
+  await later();
+  const WAITS = "is waiting, as your account on Stellar can't take it yet.";
+  assert.equal(page.status(), `$50.00 ${WAITS}`);
+  assert.ok(!says(/on its way/));
+  stellar.ready = async () => { asked++; throw new WalletError("no"); };
+  await press("Let my account take it");
+  await turns();
+  assert.deepEqual([asked, page.status()], [1, "You didn't approve it, so nothing was sent."]);
+  assert.ok(says(/^.*\$50\.00 is waiting, as your account on Stellar can't take it yet\. .*$/));
+  stellar.ready = async () => { stellar.room = 1000n * TOKEN; };
+  await press("Let my account take it");
+  await turns();
+  assert.equal(page.status(), "Your account can take it now. What waits arrives within ten minutes.");
+  assert.ok(says(/\$50\.00 is on its way to your account/));
+  assert.ok(!says(/is waiting/));
+  assert.equal(page.went.length, 1);
+  // Without an answer it says what it knows.
+  stellar.isDown = true;
+  await later();
+  assert.ok(says(/\$50\.00 is on its way to your account/));
 });
 
 test("what the panel says of a withdrawal is not said again in the list, and is once something else is typed", async () => {

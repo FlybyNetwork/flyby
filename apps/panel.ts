@@ -8,7 +8,7 @@ import { plain, Told, typed, xlm } from "./money.ts";
 import { amountOf, Before, type Coin, Elsewhere, isOld, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
-import { isXlm, payable } from "./trust.ts";
+import { isTrusting, payable } from "./trust.ts";
 import { brief, isRefused } from "./who.ts";
 
 /** How often both sides are read while the panel is open. */
@@ -40,6 +40,7 @@ export interface MoneyOptions {
 }
 
 type Way = keyof typeof WAYS;
+const WAITS = "is waiting, as your account on Stellar can't take it yet.";
 /** What the player was shown in full, and nothing else is sent. */
 interface Confirmed { coin: Coin; amount: bigint; to: string }
 
@@ -71,6 +72,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   let own: { id?: string; isSent?: boolean; text?: string } = {};
   /** What arrived while something else was at work, to be said before what that came to. */
   let late = "";
+  /** The coins that are on their way to their account, which can't take them yet. */
+  const waiting = new Set<string>();
   /** The newest read of Stellar counts, whichever answer comes last. */
   let latest = 0;
 
@@ -203,14 +206,18 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const coming = [...purse.coins.map((one) => [one, isBusy && way === "Add money" && one === coin ? 0n : purse.coming(one)] as const), [first, comes()] as const].filter(([, sum]) => sum);
     /** What the panel says of one right now isn't said again beside it. */
     const said = purse.outs.find((out) => status.textContent === endOf(out));
-    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(purse.outs.map((out) => [out, isOld(out)])), said?.id].join();
+    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(purse.outs.map((out) => [out, isOld(out), isWaiting(out)])), said?.id].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
     moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...purse.outs.map((out) => {
       const to = toOf(out);
-      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? `${sumOf(out)} is on its way to ${to}. `
+      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? isWaiting(out) ? `${sumOf(out)} ${WAITS} ` : `${sumOf(out)} is on its way to ${to}. `
         : isOld(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
       const look: Node[] = !isTestnet || !(out.isPaid || isOld(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
+      if (isWaiting(out)) look.push(el("button", { type: "button", className: "money-link", onclick: () => void at(async () => {
+        await payable(network, await signIn.need(), purse.coins.find(({ symbol }) => symbol === out.symbol)!.stellar, tell);
+        return "Your account can take it now. What waits arrives within ten minutes.";
+      }) }, "Let my account take it"));
       if (isOld(out)) look.push(el("button", { type: "button", className: "money-link", ariaLabel: `Remove ${sumOf(out)} to ${to} from this list`, onclick: () => { purse.dismiss(out.id); title.focus(); } }, "Remove"));
       const when = new Date(out.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       return el("li", {}, `${when} `, says, ...look.flatMap((one) => [one, " "]));
@@ -229,7 +236,25 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const read = await Promise.all(purse.coins.map(async (one) => [one, await purse.there(one)] as const)).catch((e) => void console.warn("Could not read the account on Stellar:", e));
     if (mine !== latest || !read) return;
     for (const [one, now] of read) there.set(one, now);
+    await readWaiting();
     draw();
+  }
+  const isWaiting = (out: Out) => !!out.total && !out.isPaid && out.to === me.account && waiting.has(out.symbol);
+  /** The hub pays everything of a coin at once, so all of it has to have room. */
+  async function readWaiting() {
+    const said = purse.outs.filter((out) => status.textContent.endsWith(endOf(out))).map((out) => [out, endOf(out)] as const);
+    await Promise.all(purse.coins.map(async ({ symbol, stellar }) => {
+      const sum = purse.outs.filter((out) => out.symbol === symbol && out.total && !out.isPaid && out.to === me.account).reduce((sum, out) => sum + BigInt(out.amount), 0n);
+      if (!sum || await isTrusting(network, me.account, stellar, sum)) waiting.delete(symbol);
+      else waiting.add(symbol);
+    })).catch((e) => console.warn("Stellar does not say whether the account can take it:", e));
+    for (const [out, was] of said) if (endOf(out) !== was && status.textContent.endsWith(was)) {
+      const text = status.textContent.slice(0, -was.length) + endOf(out);
+      if (own.text === was) own.text = endOf(out);
+      if (going === status.textContent) going = text;
+      tell(text);
+    }
+    drawMoves();
   }
   async function keep(read: () => Promise<void>, ms: number, opening: number) {
     while (dialog.open && opening === openings) {
@@ -310,6 +335,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   /** Beside what a press has just sent, an earlier one of the same sum must not be taken for it. */
   function endOf(out: Out) {
     const which = own.isSent && out.id === own.id ? sumOf(out) : `The ${sumOf(out)} from before`;
+    if (isWaiting(out)) return `${which} ${WAITS}`;
     return out.isBack ? `${which} never went out.` : `${which} ${out.isPaid ? "has arrived at" : "is on its way to"} ${toOf(out)}.`;
   }
   const stands = () => own.text !== undefined && status.textContent.endsWith(own.text);

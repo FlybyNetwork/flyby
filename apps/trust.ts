@@ -29,9 +29,12 @@ async function assetOf(net: StellarNetwork, token: string) {
 
 export const isXlm = (net: StellarNetwork, token: string) => token === Asset.native().contractId(net.passphrase);
 
-/** Whether an account on Stellar can be paid a token. A contract's account always can. */
-export async function isTrusting(net: StellarNetwork, address: string, token: string) {
-  return address.startsWith("C") || !!(await lineOf(net, address, await assetOf(net, token)));
+/** Whether an account on Stellar can be paid this much of a token. A contract's account always can, and any that is there can take XLM. */
+export async function isTrusting(net: StellarNetwork, address: string, token: string, amount = 0n) {
+  if (address.startsWith("C")) return true;
+  if (isXlm(net, token)) return !!(await entryOf(net, address));
+  const room = await roomFor(net, address, token);
+  return room !== undefined && room >= amount;
 }
 
 /** What an account on Stellar can send of a token. Without a trustline for it that is nothing. */
@@ -116,6 +119,8 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
 
 /** How long a person waits for what Stellar only might tell. */
 const ANSWER_MS = 5000;
+/** Friendbot needs a ledger to make an account, and may be busy. */
+const FRIENDBOT_MS = 15_000;
 /** The answer to a question, or an error if it takes too long. What comes after that is dropped. */
 export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
@@ -124,8 +129,7 @@ export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
 }
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
- * where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account can't take yet waits at the hub. It stops if
- * an account that is known to be missing can't be made. A passkey's account has to be made ready first, which takes Stellar's answer, and
+ * where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account can't take yet waits at the hub. A passkey's account has to be made ready first, which takes Stellar's answer, and
  * Friendbot's if it is low on XLM. A wallet's withdrawal asks everything at once, and waits `ANSWER_MS` at most. It returns how much more of the
  * token the account can take, if Stellar says so. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false): Promise<bigint | undefined> {
@@ -148,7 +152,9 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
   ]);
   if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
   if (!isCoin) {
-    if (isMissing) await friendbot(net, who.address);
+    const made = isMissing ? friendbot(net, who.address) : undefined;
+    // What is sent to it waits until it is there.
+    await (isWithdrawal && made ? inTime(made, FRIENDBOT_MS).catch(unsaid("that the account was made")) : made);
     return;
   }
   if (isWithdrawal && (!line || line.room !== undefined)) return line?.room;

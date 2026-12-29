@@ -135,6 +135,12 @@ test("an account that dropped its trustline is not one that can be paid, and a c
   assert.equal(await isTrusting(net, token, token), true);
   stellar({ trusts: true });
   assert.equal(await isTrusting(net, owner, token), true);
+  stellar({ trusts: true, limit: 1000n });
+  assert.deepEqual([await isTrusting(net, owner, token, 10n), await isTrusting(net, owner, token, 11n)], [true, false]);
+  const XLM = Asset.native().contractId(net.passphrase);
+  assert.equal(await isTrusting(net, owner, XLM), true);
+  stellar({ exists: false });
+  assert.equal(await isTrusting(net, owner, XLM), false);
 });
 
 test("no trustline is nothing, and no answer from Stellar is not", async () => {
@@ -175,6 +181,16 @@ test("a wallet is asked for nothing to be paid XLM, and its account is made if i
   const owner = wallet(seen);
   await payable(net, { address: owner.address, how: "wallet", signer: async () => owner }, Asset.native().contractId(net.passphrase), () => {});
   assert.deepEqual([seen.made, seen.asked, seen.sent], [1, 0, 0]);
+});
+
+test("XLM leaves for an account that is missing also if Friendbot can't make it, and nothing comes in from it", async () => {
+  const seen = stellar({ exists: false }), owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner }, XLM = Asset.native().contractId(net.passphrase);
+  mock.method(globalThis, "fetch", async () => { throw new TypeError("fetch failed"); });
+  const wait = globalThis.setTimeout;
+  const fast = mock.method(globalThis, "setTimeout", (work: () => void) => wait(work, 0));
+  await payable(net, who, XLM, () => {}, true);
+  await assert.rejects(payable(net, who, XLM, () => {}));
+  fast.mock.restore();
 });
 
 test("an account that asks for a memo by now is paid nothing, and without an answer to that it gets only its own money from the session", async () => {
