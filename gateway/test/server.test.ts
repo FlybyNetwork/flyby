@@ -1326,7 +1326,8 @@ test("a call that is sent again pays once for what it logs", async (t) => {
 });
 
 test("whoever leaves before the engine has computed the answer pays for it all the same", async (t) => {
-  const engine = await loud(t, 9798, { limits: { callsPerSecond: 400, faucet: 1 } });
+  const late: unknown[] = [];
+  const engine = await loud(t, 9798, { limits: { callsPerSecond: 400, faucet: 1 }, onError: (e) => late.push(e) });
   const long = { gas: 160_000_000, ms: 60 };
   for (let i = 0; i < 60; i++) {
     await engine.ask("8.9.7.1", "simulateInvocations", long, AbortSignal.timeout(30)).catch(() => {});
@@ -1336,6 +1337,7 @@ test("whoever leaves before the engine has computed the answer pays for it all t
   // So does one whose answer takes too long.
   await Promise.all(Array.from({ length: 60 }, () => engine.ask("8.9.7.2", "simulateInvocations", { ...long, ms: 20_000 })));
   assert.equal(await engine.ask("8.9.7.2", "simulateInvocation", { gas: 1 }), 429);
+  assert.equal(late.length, 60);
 });
 
 test("a question that the engine computes for long counts as many calls", async (t) => {
