@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { engineAddress, type Flyby, openFlyby, readOptions } from "@flyby/sdk";
+import { engineAddress, type Flyby, NETWORKS, openFlyby, readOptions } from "@flyby/sdk";
 import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
 import { startHost as startOutgrow } from "../../apps/outgrow/host/host.ts";
 import { Outgrow } from "../../apps/outgrow/src/outgrow.ts";
@@ -37,10 +37,15 @@ async function close() {
   gateway.kill("SIGINT");
   await gone;
 }
-before(() => open());
+// By another name than the one that others are told.
+before(() => open("--rpc", NETWORKS.local.rpcUrl.replace("localhost", "127.0.0.1")));
 after(async () => {
   await close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("nobody is told of the operator's own Stellar server", () => {
+  assert.equal(flyby.status.network.rpcUrl, NETWORKS.local.rpcUrl);
 });
 
 for (const [name, start] of [["Outgrow", startOutgrow], ["Holdfast", startHoldfast]] as const) {

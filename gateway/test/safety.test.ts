@@ -13,7 +13,7 @@ import { Ed25519Signer } from "@thruputchain/client";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { clientOptions, friendbot, fund, gas, NETWORKS, openRpc, openWallet, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
-import { restoreCopy, saveCopy } from "../src/backup.ts";
+import { ledgerOf, restoreCopy, saveCopy } from "../src/backup.ts";
 import { asOwner } from "../src/operator.ts";
 import { startSession } from "../src/session.ts";
 import { toText } from "../src/text.ts";
@@ -91,8 +91,9 @@ test("an owner limits, pauses and hands over, and the session outlives a long ab
   await assert.rejects(owner.send(owner.hub.pause({ operator, ledgers: 1 })));
 
   await session!.stop();
-  const copy = join(root, "copy");
-  await saveCopy(dir, copy);
+  session = undefined;
+  const [copy, ledger] = [join(root, "copy"), ledgerOf(openRpc(net))];
+  await saveCopy(dir, copy, ledger);
   // A deposit that comes while it is off, and Stellar's server forgets all that was.
   await deposit(40n);
   const newest = await now();
@@ -110,14 +111,14 @@ test("an owner limits, pauses and hands over, and the session outlives a long ab
   await until("a cash-out after it", async () => (await paid()) === 2640n);
   await until("an empty list", () => !session!.cashOuts().waiting);
   await session!.stop();
+  session = undefined;
   mock.restoreAll();
 
-  const lastUsed = async (account: string) => BigInt((await openRpc(net).getAccount(account)).sequenceNumber());
-  await assert.rejects(restoreCopy(copy, join(root, "old"), lastUsed), /too old/);
+  await assert.rejects(restoreCopy(copy, join(root, "old"), ledger), /too old/);
   const newer = join(root, "newer");
-  await saveCopy(dir, newer);
+  await saveCopy(dir, newer, ledger);
   rmSync(dir, { recursive: true });
-  await restoreCopy(newer, dir, lastUsed);
+  await restoreCopy(newer, dir, ledger);
   await open();
   assert.equal(await has(), 6400n);
   await exit(400n);

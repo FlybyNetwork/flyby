@@ -19,7 +19,7 @@ import type { Missed } from "./absence.ts";
 import type { Payments } from "./payments.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
 import { isWithin, use } from "./share.ts";
-import { type Bundle, type CashOut, type HubCalls, isThere, OVER_LIMIT, PAUSED, type Queued, Refused, refusedWith } from "./stellar.ts";
+import { type Bundle, type CashOut, type HubCalls, isThere, OVER_LIMIT, PAUSED, type Queued, Refused, refusedWith, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { Turns } from "./turns.ts";
 import { answered } from "./within.ts";
@@ -94,10 +94,8 @@ export interface Progress {
   releases: (bigint | [delegation: bigint, record: string])[];
   /** Delegations their apps took back without us, until the engine lets go of them. */
   takenBack: bigint[];
-  /** The last delegation Stellar told us of. */
+  /** The last arrival Stellar told us of. */
   delegated: bigint;
-  /** The first arrival of a long absence, until all of that is taken in. */
-  missedFrom?: bigint;
   /** Until when what an app has cost counts against its share, as long as it does. */
   costs?: [app: string, until: number][];
 }
@@ -119,7 +117,7 @@ export interface BridgeOptions {
   /** The most stroops that Stellar may take for one app's commits in a day. Past it they wait, but for records that go home. */
   appFees?: bigint;
   /** What came while the session was off, if Stellar's servers no longer have those events, and where to read on. */
-  missed?: { events: Missed[]; ledger: number; from: bigint };
+  missed?: { events: Missed[]; ledger: number };
   stellar: rpc.Server;
   calls: HubCalls;
   client: Client;
@@ -210,13 +208,13 @@ export function startBridge(options: BridgeOptions) {
     await Promise.all(loops);
     bridge.saveChanges(true);
   };
-  return { stop, health: () => bridge.health(), closed: () => bridge.closedFor(), clearPaid: () => bridge.clearPaid() };
+  return { stop, health: () => bridge.health(), closed: () => bridge.closedFor(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
 }
 
 class Bridge {
   readonly stop = new AbortController();
   private readonly o: BridgeOptions;
-  private read: Pick<Progress, "ledger" | "cursor" | "block" | "delegated" | "missedFrom">;
+  private read: Pick<Progress, "ledger" | "cursor" | "block" | "delegated">;
   private readonly queues = new Map<string, Queue>();
   private readonly releases = new Map<bigint, Release>();
   private readonly takenBack: Set<bigint>;
@@ -235,6 +233,11 @@ class Bridge {
   private readonly costs: Map<string, number>;
   /** The tokens that the hub pays nobody for now, and until when it isn't asked again. */
   private readonly closed = new Map<string, { retry: number; opens: number; why: "paused" | "limit" }>();
+  /** When the hub was last seen to pay nobody of a token. */
+  readonly shut = new Map<string, number>();
+  /** The tokens of which the hub pays only so much a day, and when it is asked again which. */
+  private readonly limited = new Set<string>();
+  private limitsAt = 0;
   /** When Stellar's events were last read, and when a commit last landed or none was waiting. */
   private heardAt = performance.now();
   private landedAt = performance.now();
@@ -298,13 +301,8 @@ class Bridge {
     if (this.isReset) return;
     const { missed } = this.o;
     if (missed) {
-      // The engine counts an arrival before its record is offered, and a stop in between must not forget it.
-      if (this.read.missedFrom === undefined) {
-        this.read.missedFrom = missed.from;
-        this.save();
-      }
       for (const event of missed.events) await this.take(event);
-      this.read = { ...this.read, ledger: missed.ledger, cursor: undefined, missedFrom: undefined };
+      this.read = { ...this.read, ledger: missed.ledger, cursor: undefined };
       this.o.missed = undefined;
       this.changed = true;
     }
@@ -365,6 +363,7 @@ class Bridge {
     } else if (name === "Deposited") {
       const arrival = data.arrival!;
       const { token, player, amount } = data;
+      this.read.delegated = arrival;
       const credit = FlybyPort.v0_1.credit.invocation(port, gas(), {
         arrival,
         stellar: toEngine(token),
@@ -606,19 +605,22 @@ class Bridge {
     let next: [string, Queue] | undefined;
     let leaving = false;
     for (const [app, q] of this.queues) {
-      if (this.isOver(app, q)) continue;
-      const leaves = home && q.bundles.some((b) => b.commits.some((c) => c.release));
+      const open = this.open(app, q);
+      const leaves = home && open.some((b) => b.commits.some((c) => c.release));
       const before = !next || (leaves !== leaving ? leaves : q.tried < next[1].tried);
-      if (!before || q.patience.waiting || !q.bundles.some((b) => maySend(q, b))) continue;
+      if (!before || q.patience.waiting || !open.some((b) => maySend(q, b))) continue;
       next = [app, q];
       leaving = leaves;
     }
     return next;
   }
 
-  /** Whether an app has cost its share for now. A record that goes home still does, with all that was made before it. */
-  private isOver(app: string, q: Queue) {
-    return !!this.o.appFees && !isWithin(this.costs.get(app) ?? 0, Date.now()) && !q.bundles.some((b) => b.commits.some((c) => c.release));
+  /** What an app's share lets go. Past it a record still goes home, with all that was made before it. One that Stellar
+   * keeps refusing takes nothing along, or a single one like that would open the way for all others. */
+  private open(app: string, q: Queue) {
+    if (!this.o.appFees || isWithin(this.costs.get(app) ?? 0, Date.now())) return q.bundles;
+    const last = q.bundles.findLastIndex((b) => b.commits.some((c) => c.release && !q.held.has(c.delegation)));
+    return q.bundles.filter((b, i) => i <= last || b.commits.some((c) => c.release));
   }
 
   private cost(app: string, fee: bigint) {
@@ -637,14 +639,14 @@ class Bridge {
 
   /** Bundles that wait for no more than their turn. */
   private due() {
-    return [...this.queues].reduce((sum, [app, q]) => sum + (this.isOver(app, q) ? 0 : 1) * q.bundles.filter((b) => !about(b).some((d) => q.held.has(d))).length, 0);
+    return [...this.queues].reduce((sum, [app, q]) => sum + this.open(app, q).filter((b) => !about(b).some((d) => q.held.has(d))).length, 0);
   }
 
   health() {
     const waiting = this.due();
     const ago = (at: number) => Math.round((performance.now() - at) / 1000);
     const refused = [...this.queues.values()].reduce((sum, q) => sum + q.held.size, 0);
-    const over = [...this.queues].filter(([app, q]) => q.bundles.length && this.isOver(app, q)).length;
+    const over = [...this.queues].filter(([app, q]) => this.open(app, q).length < q.bundles.length).length;
     return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused, heard: ago(this.heardAt), ...(over && { over }), ...(this.isReset && { reset: true }) };
   }
 
@@ -671,7 +673,7 @@ class Bridge {
   private async sendOne(app: string, q: Queue) {
     const { report } = this.o;
     const pick = () =>
-      q.bundles
+      this.open(app, q)
         .filter((b) => maySend(q, b))
         .slice(0, q.size);
     const unknown = (b: Queued) => b.commits.some((c) => !q.landed.has(c.delegation));
@@ -804,6 +806,11 @@ class Bridge {
     const acting = new Set(q.bundles.flatMap((b) => b.actions.map((a) => a.delegation)));
     const left = commits.some((c) => acting.has(c.delegation) && q.landed.get(c.delegation) === GONE);
     if (left && heardUpTo(this.read.cursor) < asOf) throw new Error("Not told yet why a record left");
+    // After a long absence nobody tells of it any more, but the hub still knows.
+    const gone = commits.filter((c) => acting.has(c.delegation) && q.landed.get(c.delegation) === GONE);
+    for (const some of groups(gone, 10)) await Promise.all(some.map(async ({ delegation }) => {
+      if (await wasTakenBack(hub, operator, delegation, asOf)) this.takenBack.add(delegation);
+    }));
     this.settle(q);
   }
 
@@ -841,7 +848,8 @@ class Bridge {
   async sendCashOuts() {
     const { payments } = this.o;
     while (!this.stop.signal.aborted && !this.o.held?.()) {
-      const out = payments.next(this.largest, this.resting());
+      if (payments.owes()) await this.askLimits();
+      const out = payments.next(this.largest, this.resting(), this.limited);
       if (!out) return;
       this.largest = !this.largest;
       let paid: bigint;
@@ -862,6 +870,17 @@ class Bridge {
       }
       payments.paid({ ...out, total: paid });
     }
+  }
+
+  private async askLimits() {
+    if (Date.now() < this.limitsAt) return;
+    this.limitsAt = Date.now() + CLOSED_MS;
+    const { hub, operator } = this.o.calls;
+    await Promise.all(this.o.tokens.map(async ({ stellar: token }) => {
+      const asked = await answered(hub.limit({ operator, token }), PAID_MS).catch(() => undefined);
+      if (asked?.result) this.limited.add(token);
+      else if (asked) this.limited.delete(token);
+    }));
   }
 
   private resting() {
@@ -889,6 +908,7 @@ class Bridge {
         this.o.report({ kind: "note", why: isPaused ? `The hub pays no ${one}, as the operator's owner paused payouts. They go on by themselves` : `The hub pays no more ${one} today, as the operator's limit is reached. The rest waits` });
       }
       this.closed.set(one, { retry, opens, why });
+      this.shut.set(one, Date.now());
     }
   }
 

@@ -218,7 +218,9 @@ export async function startSession(options: SessionOptions) {
     if (!(await comesTrue(isOurs, BEHIND_MS))) {
       throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
     }
-    const missed = wasOff ? await patiently(() => whatCame({ hub, operator, client, port: engineAddress(saved.port), progress: saved.progress }), options.onError, (e) => e instanceof Unknown).catch((e) => {
+    const missed = wasOff ? await whatCame({
+      hub, operator, client, port: engineAddress(saved.port), progress: saved.progress, patiently: (ask) => patiently(ask, options.onError, lacksCall),
+    }).catch((e) => {
       if (!(e instanceof Unknown)) throw e;
       const from = saved.progress.cursor ? heardUpTo(saved.progress.cursor) + 1 : saved.progress.ledger;
       throw new Error(`This session was off for longer than ${net.rpcUrl} keeps events. ${e.message}. Start it once with --rpc and the address of a Stellar server that has the events from ledger ${from} on. Until then keep ${dir}: only its keys can pay out what the hub holds`, { cause: e });
@@ -444,7 +446,7 @@ export async function startSession(options: SessionOptions) {
       owes: () => payments.owes(),
       cashOuts: () => {
         const closed = bridge.closed();
-        return { ...payments.health(), ...(held && { held }), ...(Object.keys(closed).length && { closed }) };
+        return { ...payments.health(bridge.shut), ...(held && { held }), ...(Object.keys(closed).length && { closed }) };
       },
       link: bridge.health,
       /** Pays nobody until told otherwise. What is owed is kept. */

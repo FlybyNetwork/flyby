@@ -271,6 +271,8 @@ const stopServer = await startServer({
   onError,
   status: {
     ...where,
+    // Not the one of --rpc, which may have a key in it or be out of others' reach.
+    network: NETWORKS[network],
     engine: THRUPUT,
     account: session.account,
     council: session.council,

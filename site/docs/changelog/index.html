@@ -3,6 +3,21 @@
 <article>
 <h1>Changelog</h1>
 <p class="lede">Newest first. There are <a href="/docs/project/#versions">no version numbers yet</a>. After an update, rebuild your contracts and deploy them again.</p>
+<section id="29-december-2026">
+<h2>29 December 2026</h2>
+<h3>Affects your code</h3>
+<ul>
+<li>The <a href="/docs/reference/hub/">hub</a>'s <code>cash_out</code> returns what it paid, which <a href="/docs/operator/#owner">a daily limit</a> can make less than what is due. The same signatures bring the rest later. <code>amount</code> in the event <code>CashedOut</code> is what was paid now, and <code>total</code> still what the operator signed.</li>
+<li>On a new hub a deposit costs about 0.03 XLM instead of 0.0011, and locking a record more too: <a href="/docs/project/#costs">the hub keeps a note of each</a>.</li>
+</ul>
+<h3>For operators</h3>
+<ul>
+<li>The operator's owner can <a href="/docs/operator/#owner">pause payouts, limit them and hand over to another key</a>, so the key that owns the operator needn't be on the server.</li>
+<li><a href="/docs/operator/#app-limits">Limits</a> on what each app and each player can cost you.</li>
+<li><a href="/docs/operator/#copy">Copies of a session's folder</a> are made and brought back with a command, which refuses one that is too old.</li>
+<li>A session or council member that was <a href="/docs/operator/#long-off">off for more than seven days</a> starts again.</li>
+</ul>
+</section>
 <section id="28-december-2026">
 <h2>28 December 2026</h2>
 <h3>Affects your code</h3>

@@ -42,7 +42,7 @@ export class Payments {
   readonly #most?: number;
   #turn = 0;
 
-  /** `most` is how many payouts a day each holder can have, which may be an app's contract. */
+  /** `most` is how many payouts a day each holder can have to one account. */
   constructor(file: string, most?: number) {
     this.#most = most;
     this.#db = new DatabaseSync(file);
@@ -74,19 +74,29 @@ export class Payments {
       CREATE INDEX IF NOT EXISTS new_by_size ON payment (token, size) WHERE refusals = 0;
       CREATE INDEX IF NOT EXISTS failed_by_due ON payment (due) WHERE refusals > 0;
       UPDATE payment SET due = 0 WHERE why <> ${SPACED};
-      CREATE TABLE IF NOT EXISTS holder (player BLOB PRIMARY KEY, until REAL NOT NULL) WITHOUT ROWID;
-      DELETE FROM holder WHERE until < ${Date.now()};
-      ${this.#most ? "" : `UPDATE payment SET refusals = 0, tries = 0, why = 0, due = 0 WHERE why = ${SPACED}`}
+      CREATE TABLE IF NOT EXISTS share (player BLOB, recipient TEXT, until REAL NOT NULL, PRIMARY KEY (player, recipient)) WITHOUT ROWID;
+      DELETE FROM share WHERE until < ${Date.now()};
+    `);
+    const before = Number(this.#db.prepare("PRAGMA user_version").get()!.user_version);
+    if (before === (most ?? 0)) return;
+    // Whatever waits for its turn has it by the new number, as if that had held all along.
+    const now = Date.now();
+    this.#db.exec(`
+      BEGIN;
+      ${most ? `UPDATE share SET until = ${now} + (until - ${now}) * ${before / most}` : "DELETE FROM share"};
+      UPDATE payment SET due = COALESCE((SELECT until - ${DAY_MS} FROM share WHERE share.player = payment.player AND share.recipient = payment.recipient), 0) WHERE why = ${SPACED};
+      PRAGMA user_version = ${most ?? 0};
+      COMMIT;
     `);
   }
 
-  /** Counts one more payout of a holder, and says when it may go. Zero is at once. */
-  #place(player: Uint8Array) {
+  /** Counts one more payout, and says when it may go: at once, or within a day. */
+  #place({ player, to }: CashOut) {
     if (!this.#most) return 0;
     const now = Date.now();
-    const before = Number(this.#db.prepare("SELECT until FROM holder WHERE player = ?").get(player)?.until ?? 0);
-    const until = use(before, now, 1, this.#most);
-    this.#db.prepare("INSERT OR REPLACE INTO holder VALUES (?, ?)").run(player, until);
+    const before = Number(this.#db.prepare("SELECT until FROM share WHERE player = ? AND recipient = ?").get(player, to)?.until ?? 0);
+    const until = Math.min(use(before, now, 1, this.#most), now + 2 * DAY_MS);
+    this.#db.prepare("INSERT OR REPLACE INTO share VALUES (?, ?, ?)").run(player, to, until);
     return isWithin(until, now) ? 0 : Math.ceil(until - DAY_MS);
   }
 
@@ -104,7 +114,7 @@ export class Payments {
         // account takes 1 XLM to open, so it is due now. It still counts as refused, and goes after those who were due before, or it could keep them waiting.
         if (old && BigInt(old.total) >= out.total) continue;
         const amount = BigInt(old?.amount ?? 0) + out.amount;
-        const due = old ? 0 : this.#place(out.player);
+        const due = old ? 0 : this.#place(out);
         put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), Date.now(), due, Number(due > 0), Number(due > 0), due ? SPACED : 0);
       }
       this.#db.exec("COMMIT");
@@ -116,8 +126,9 @@ export class Payments {
 
   /** The one that has waited longest, or the largest of each token in turn. Those that
    * Stellar refused get one turn in ten while others wait: some can never be paid.
-   * Its try is counted first, so that one cut short is known to have maybe been paid. None of a token that is `resting`. */
-  next(largest: boolean, resting: string[] = []) {
+   * Its try is counted first, so that one cut short is known to have maybe been paid. None of a token that is `resting`,
+   * and of one that is `limited` always the first, as the largest could take each whole day for itself. */
+  next(largest: boolean, resting: string[] = [], limited: ReadonlySet<string> = new Set()) {
     const turn = this.#turn++;
     const first = (where: string, ...args: string[]) =>
       this.#db.prepare(`SELECT * FROM payment WHERE due <= ? AND ${where} LIMIT 1`).get(Date.now(), ...args);
@@ -127,7 +138,7 @@ export class Payments {
       const all = this.#db.prepare("SELECT DISTINCT token FROM payment WHERE refusals = 0 ORDER BY token").all();
       const tokens = all.map((row) => String(row.token)).filter((token) => !resting.includes(token));
       const token = tokens[(turn >> 1) % tokens.length];
-      return token === undefined ? undefined : first(`refusals = 0 AND token = ? ORDER BY ${largest ? "size DESC" : "since, rowid"}`, token);
+      return token === undefined ? undefined : first(`refusals = 0 AND token = ? ORDER BY ${largest && !limited.has(token) ? "size DESC" : "since, rowid"}`, token);
     };
     const row = turn % 10 === 9 ? (refused() ?? fresh()) : (fresh() ?? refused());
     if (!row) return;
@@ -154,13 +165,15 @@ export class Payments {
   }
 
   /** How many wait and for how long the first of them, and how many Stellar has refused, with the two reasons that are the account's.
-   * Those of a holder who has had its share of today are `spaced`. */
-  health() {
-    const { fresh, first, failed, noTrustline, tooLittle, spaced } = this.#db
-      .prepare(`SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(since) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0 AND why <> ${SPACED}) AS failed, COUNT(*) FILTER (WHERE why = ${SPACED}) AS spaced,
+   * Those of a holder who has had its share of today are `spaced`. Nobody waits for longer than since the hub was last seen shut for a token. */
+  health(shut: ReadonlyMap<string, number> = new Map()) {
+    const firsts = this.#db.prepare("SELECT token, MIN(since) AS since FROM payment WHERE refusals = 0 GROUP BY token").all();
+    const first = Math.min(...firsts.map(({ token, since }) => Math.max(Number(since), shut.get(String(token)) ?? 0)));
+    const { fresh, failed, noTrustline, tooLittle, spaced } = this.#db
+      .prepare(`SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, COUNT(*) FILTER (WHERE refusals > 0 AND why <> ${SPACED}) AS failed, COUNT(*) FILTER (WHERE why = ${SPACED}) AS spaced,
         COUNT(*) FILTER (WHERE refusals > 0 AND why = ${NO_TRUSTLINE}) AS noTrustline, COUNT(*) FILTER (WHERE refusals > 0 AND why = ${TOO_LITTLE}) AS tooLittle FROM payment`)
-      .get() as { fresh: number; first: number | null; failed: number; noTrustline: number; tooLittle: number; spaced: number };
-    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }), ...(spaced && { spaced }) };
+      .get() as { fresh: number; failed: number; noTrustline: number; tooLittle: number; spaced: number };
+    return { waiting: fresh, seconds: first === Infinity ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }), ...(spaced && { spaced }) };
   }
 
   paid(out: CashOut) {
@@ -173,7 +186,7 @@ export class Payments {
     // Not from `amount`, which `settle` may have changed since this was sent.
     const amount = BigInt(now.total) - out.total;
     // The rest waits its turn behind those who are here already.
-    const due = this.#place(out.player);
+    const due = this.#place(out);
     this.#db
       .prepare(`UPDATE payment SET amount = ?, size = ?, since = ?, due = ?, refusals = ?, tries = ?, why = ? ${WHICH}`)
       .run(`${amount}`, Number(amount), Date.now(), due, Number(due > 0), Number(due > 0), due ? SPACED : 0, ...which(out));

@@ -38,7 +38,7 @@
     <ul>
       <li>A member watches one session for good, and so does its key. For a new session, start it with an empty folder, and it makes a new key. It doesn't start without <code>seen.db</code>, which holds what the key signed, or with one from another session. A key from elsewhere is only taken in place of one that the hub had and that the operator has <a href="/docs/operator/#new-keys">replaced</a>. Otherwise it could sign for the same deposit twice. For the same reason, never announce a key that signed in another folder, such as an old one that was found again.</li>
       <li>If a member emptied its folder and kept its <code>key.json</code> before 29 December 2026, nobody knows any more what that key signed. Have the operator replace it.</li>
-      <li>Someone new can only join in a session's first seven days, as a member checks every deposit from the start and Stellar forgets them after that. Before the new keys are accepted, its address has to answer <code>"state": "watching"</code> with a <code>block</code> close to the session's.</li>
+      <li>Someone new can join at any time, as the hub keeps what came in. On <a href="/docs/operator/#new-keys">an older hub</a> that's only possible in a session's first seven days. Before the new keys are accepted, its address has to answer <code>"state": "watching"</code> with a <code>block</code> close to the session's.</li>
       <li>Keep its folder safe. Without it, a member can't sign again. Never start it from an older copy: it has forgotten what it signed since, could sign another history, and can't notice that by itself.</li>
       <li>Give the gateway and its members <code>https</code> addresses. What they ask each other is signed, but it names no time, so whoever reads it on the way could send it again.</li>
       <li>When you update Flyby, update the gateway and all its members together. If their versions differ, a member may answer <code>Only the operator may ask</code>.</li>
@@ -82,7 +82,7 @@ chmod +x .engine/quick/thruput</code></pre>
   </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>
-    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again. A new one in its place would lack the same. If enough others are left, the operator can <a href="/docs/operator/#new-keys">go on without it</a>. The same goes for one that loses <code>seen.db</code>.</p>
+    <p><b>A member can be off for more than seven days.</b> Stellar's servers have then forgotten what it missed, and it asks the hub. On an older hub it can't sign again, and neither can a new one in its place. One that loses <code>seen.db</code> starts again with an empty folder and a new key, which the operator <a href="/docs/operator/#new-keys">puts in place of the old</a>. If enough others are left, the operator can also go on without it.</p>
     <ul>
       <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up. One that refuses, or sends a wrong signature, counts as off too, and the others are enough.</li>
