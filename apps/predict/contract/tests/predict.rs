@@ -65,11 +65,27 @@ impl Game {
     }
 
     fn without_bank(env: TestEnvironmentHandle, tokens: i64) -> Self {
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
-        flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
-        ::predict::register_mock_contract(&env).deploy_contract_to(&who("predict"));
+        if std::env::var("BUILT").is_ok() {
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_tasks", "tasks"),
+                ("flyby_feed", "feed"),
+                ("predict", "predict"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
+        } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+            flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
+            flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
+            ::predict::register_mock_contract(&env).deploy_contract_to(&who("predict"));
+        }
         for name in ["operator", "port", "token", "tasks", "feed"]
             .into_iter()
             .chain(PEOPLE)
@@ -1159,6 +1175,25 @@ fn of_fifteen_players_whose_bets_end_together_the_last_go_by_the_history() {
     assert_eq!((prompt, late, open.len()), (11, 4, 0));
 }
 
+/// `BUILT=1 cargo test -p predict a_call_that -- --nocapture` measures what was built last.
+#[test]
+fn a_call_that_starts_a_bet_is_far_from_the_gas_there_is() {
+    let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
+    let bet = g.place("alice", true, 1);
+    g.price(bet.since - g.start / 1_000_000 + START_MS, 501);
+    let tag = bet.id | 1 << 63;
+    let result = g.run("carol", move || {
+        let before = gas_remaining();
+        FlybyTasksClient::new(&who("tasks")).run(&who("predict"), tag);
+        before - gas_remaining()
+    });
+    let begun = result.filter_events::<BetEvent>(&who("predict"));
+    assert_eq!(begun[0].payload().bet.start, 501);
+    let gas = result.assert_return_as::<u64>();
+    println!("{gas} gas for a start");
+    assert!(gas < 5_000_000, "{gas}");
+}
+
 #[test]
 fn a_call_that_ends_all_it_can_is_far_from_the_gas_there_is() {
     let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
@@ -1173,7 +1208,7 @@ fn a_call_that_ends_all_it_can_is_far_from_the_gas_there_is() {
     });
     assert_eq!(settled(&result).len(), 1 + AT_ONCE);
     let gas = result.assert_return_as::<u64>();
-    println!("{gas} for {} ends", 1 + AT_ONCE);
+    println!("{gas} gas for {} ends", 1 + AT_ONCE);
     // A call has 25 million.
     assert!(gas < 5_000_000, "{gas}");
 }

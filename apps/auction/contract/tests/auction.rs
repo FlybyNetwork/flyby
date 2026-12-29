@@ -69,19 +69,23 @@ impl House {
     /// One whose lowest price is so many stroops, this long after the opener got its key.
     fn with(least: i128, after_ms: u64) -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         if std::env::var("BUILT").is_ok() {
-            // What is shipped, with the memory that it gets.
-            let built = concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../contracts/engine/auction.rv32a"
-            );
-            let contract = load_rv32_contract(built);
-            env.setup_create_contract(&contract);
-            env.setup_create_deployment(&who("auction"), &contract);
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_tasks", "tasks"),
+                ("auction", "auction"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
         } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+            flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
             ::auction::register_mock_contract(&env).deploy_contract_to(&who("auction"));
         }
         let mut h = House {
