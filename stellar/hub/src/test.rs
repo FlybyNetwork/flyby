@@ -1413,8 +1413,9 @@ fn a_closed_operator_takes_in_nothing_and_changes_no_results() {
     assert_eq!(w.post(op, 9, &[]), Err(Some(closed)));
     assert_eq!(w.hub.try_request_closing(&op), Err(Ok(closed)));
     assert_eq!(w.hub.try_close(&op), Err(Ok(closed)));
-    // A record can still come home by the operator, or without it.
-    assert_eq!(w.send_one(op, w.commit(d, 1, 5, true)), Ok(()));
+    // Nor does it change a record any more, or bring one home.
+    assert_eq!(w.send_one(op, w.commit(d, 1, 5, true)), Err(Some(closed)));
+    assert_eq!(w.send_one(op, w.commit(d, 1, 5, false)), Err(Some(closed)));
     assert!(w
         .hub
         .try_delegate(

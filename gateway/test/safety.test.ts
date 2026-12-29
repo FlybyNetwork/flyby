@@ -155,6 +155,9 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   assert.deepEqual(await go(), { paid: [{ token, amount: 4700n * TOKEN }], failed: [] });
   assert.deepEqual(await dueTo(left, { seed }), [{ token, amount: 0n }]);
   assert.deepEqual((await leave(left, { seed: friend, to: user.publicKey(), payer: user })).paid, [{ token, amount: 1000n * TOKEN }]);
+  // They have the same money on the session still, so it doesn't go on, and the seller's payout that waited there isn't sent.
+  await assert.rejects(open(), /operator was closed on Stellar/);
   assert.deepEqual((await leave(left, { to: seller.publicKey(), payer: user })).paid, [{ token, amount: 300n * TOKEN }]);
+  await assert.rejects(open(), /operator was closed on Stellar/);
   await assert.rejects(deposit(1n));
 });
