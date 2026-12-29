@@ -107,6 +107,7 @@ dependencies = [
  "flyby-engine",
  "flyby-port",
  "flyby-random",
+ "flyby-tasks",
  "flyby-token",
  "thruput-erc20-if",
  "thruput-sdk",
