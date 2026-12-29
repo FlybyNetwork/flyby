@@ -70,9 +70,9 @@ export class Payments {
     if (!this.#db.prepare("SELECT 1 FROM pragma_table_info('payment') WHERE name = 'why'").get()) {
       this.#db.exec("ALTER TABLE payment ADD COLUMN why INTEGER NOT NULL DEFAULT 0");
     }
-    // Before version 1 these two stood for a full or frozen account as well, which most of them are. The next try finds out.
-    if (!this.#db.prepare("PRAGMA user_version").get()!.user_version) {
-      this.#db.exec(`UPDATE payment SET why = ${FULL_OR_FROZEN} WHERE why IN (${BALANCE}, ${DEAUTHORIZED}); PRAGMA user_version = 1`);
+    // Until this mark was set, these two stood for a full or frozen account as well, which most of them are. The next try finds out.
+    if (!this.#db.prepare("PRAGMA application_id").get()!.application_id) {
+      this.#db.exec(`UPDATE payment SET why = ${FULL_OR_FROZEN} WHERE why IN (${BALANCE}, ${DEAUTHORIZED}); PRAGMA application_id = 1`);
     }
     this.#db.exec(`
       CREATE INDEX IF NOT EXISTS new_by_age ON payment (since) WHERE refusals = 0;

@@ -1080,7 +1080,7 @@ test("a reason that no longer holds is forgotten", () => {
 test("refusals kept from before the account's side was told from the hub's count as the account's until the next try", () => {
   const file = owing(["old", "older"].map((to) => cashOut(to, 5n)));
   const db = new DatabaseSync(file);
-  db.exec("UPDATE payment SET refusals = 3, tries = 3, why = CASE recipient WHEN 'old' THEN 10 ELSE 11 END; PRAGMA user_version = 0");
+  db.exec("UPDATE payment SET refusals = 3, tries = 3, why = CASE recipient WHEN 'old' THEN 10 ELSE 11 END; PRAGMA application_id = 0; PRAGMA user_version = 10");
   db.close();
   let payments = new Payments(file);
   assert.equal(payments.health().fullOrFrozen, 2);
@@ -1089,6 +1089,9 @@ test("refusals kept from before the account's side was told from the hub's count
   payments = new Payments(file);
   assert.equal(payments.health().fullOrFrozen, 1, "one from now on is not taken for an old one");
   payments.close();
+  const after = new DatabaseSync(file);
+  assert.equal(after.prepare("PRAGMA user_version").get()!.user_version, 10, "that number is another version's");
+  after.close();
 });
 
 test("of two that Stellar refused, one that is owed more before each turn does not keep the other from being paid", (t) => {
