@@ -1401,3 +1401,32 @@ test("a tab that nobody looks at says an arrival once they are back, and what on
   await page.money.open();
   assert.equal(page.status(), "");
 });
+
+test("what is typed stays if a deposit was refused, or if one ends while they withdraw, and a press takes down what was said before it", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open(), { purse } = page.money, [xlm] = purse.coins, pending = purse["deposit"](xlm!);
+  await press("← Add to this app");
+  page.type("money-amount", "20");
+  t.mock.method(Purse.prototype, "bring", async () => {
+    localStorage.setItem(pending.place, `${20n * TOKEN} signed`);
+    purse["changed"]();
+    localStorage.removeItem(pending.place);
+    purse["changed"]();
+    throw new Told("You didn't approve it, so nothing was sent.");
+  });
+  await go(page);
+  assert.deepEqual([page.field("money-amount").value, page.status()], ["20", "You didn't approve it, so nothing was sent."]);
+  await press("Withdraw to Stellar →");
+  keep(purse, { id: "before", symbol: "XLM", to: me, amount: String(5n * TOKEN), at: Date.now(), calls: [], total: "1" });
+  localStorage.setItem(pending.place, `${20n * TOKEN} signed`);
+  purse["changed"]();
+  page.type("money-amount", "500");
+  localStorage.removeItem(pending.place);
+  purse["changed"]();
+  assert.equal(page.field("money-amount").value, "500");
+  purse["note"](purse.outs[0]!, { isPaid: true });
+  assert.equal(page.status(), "The 5 XLM from before has arrived at your account.");
+  page.field("money-amount").value = "500";
+  await go(page);
+  assert.equal(page.status(), "To withdraw, you have 100 XLM.");
+});
