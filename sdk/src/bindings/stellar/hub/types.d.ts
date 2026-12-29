@@ -418,6 +418,8 @@ export interface ResultsPostedEvent {
     data: {
         operator: number;
         number?: bigint;
+        block?: bigint;
+        state?: Uint8Array;
     };
 }
 /**

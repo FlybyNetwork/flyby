@@ -49,6 +49,8 @@ export interface Results {
   number: bigint;
   tokens: TokenResults[];
   block: bigint;
+  /** The hash of all that the session's contracts stored after it. */
+  state: Uint8Array;
 }
 
 /** Puts our build of a contract on Stellar and returns its hash. */
@@ -285,8 +287,8 @@ export function hubCalls(o: {
     standing: async () => (await hub.standing({ operator }, { publicKey: undefined })).result,
     post: async (results, signal) => {
       const signatures = await sign({ results }, resultsMessage(hub, operator, results), signal);
-      const { number, tokens } = results;
-      return send(o.payer, call("post_results", { operator, number, tokens, signatures }), false, signal, MAX_RESULTS_FEE);
+      const { number, block, state, tokens } = results;
+      return send(o.payer, call("post_results", { operator, number, block, state, tokens, signatures }), false, signal, MAX_RESULTS_FEE);
     },
     accounts: async (of) => {
       const keys = of.map(({ token, player }) => xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
@@ -329,8 +331,8 @@ export function cashOutMessage(hub: Hub, operator: number, { token, player, to, 
 }
 
 /** What `FlybyHub::post_results` wants signed. */
-export function resultsMessage(hub: Hub, operator: number, { number, tokens }: Omit<Results, "block">) {
-  return message(hub, "flyby_results_v1", "post_results", { operator, number, tokens, signatures: [] });
+export function resultsMessage(hub: Hub, operator: number, { number, block, state, tokens }: Results) {
+  return message(hub, "flyby_results_v1", "post_results", { operator, number, block, state, tokens, signatures: [] });
 }
 
 /** What `FlybyHub::change_signers` wants signed, or `accept_signers`. */

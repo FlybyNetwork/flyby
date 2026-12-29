@@ -6,7 +6,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parentPort, Worker, workerData } from "node:worker_threads";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, fromBase58, toBase58 } from "@thruputchain/client";
 import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type Client, connect, engineAddress } from "@flyby/sdk";
 import { shares } from "./held.ts";
@@ -76,6 +76,13 @@ export function pick(changes: Change[], waiting = new Set<string>(), mostNew = M
   }
   for (const c of losses) if (picked.length < most) take(c);
   return picked;
+}
+
+/** The hash of all that the session's contracts stored after a block. */
+export async function stateAfter(client: Pick<Client, "getBlockByHeight">, block: bigint) {
+  const head = await client.getBlockByHeight({ blockHeight: block });
+  if (!head) throw new Error(`The engine does not have block ${block}`);
+  return Buffer.from(typeof head.storageHash === "string" ? fromBase58(head.storageHash, 32) : head.storageHash);
 }
 
 export const idOf = ({ token, player }: { token: string; player: string }) => `${token} ${player}`;

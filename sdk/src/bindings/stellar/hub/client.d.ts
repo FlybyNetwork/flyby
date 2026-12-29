@@ -225,6 +225,8 @@ export interface Client {
     post_results(args: {
         operator: number;
         number: bigint;
+        block: bigint;
+        state: Uint8Array;
         tokens: Array<TokenResults>;
         signatures: Array<Signature>;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;

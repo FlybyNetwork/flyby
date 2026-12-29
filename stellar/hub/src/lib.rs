@@ -168,6 +168,10 @@ pub struct Results {
     pub hub: Address,
     pub operator: u32,
     pub number: u64,
+    /// The session's block that they were counted up to, and the hash of all that the
+    /// session's contracts stored after it. Only the event keeps them.
+    pub block: u64,
+    pub state: BytesN<32>,
     pub tokens: Vec<TokenResults>,
 }
 
@@ -495,6 +499,8 @@ pub struct ResultsPosted {
     #[topic]
     pub operator: u32,
     pub number: u64,
+    pub block: u64,
+    pub state: BytesN<32>,
 }
 
 #[contractevent]
@@ -1148,6 +1154,8 @@ impl FlybyHub {
         env: Env,
         operator: u32,
         number: u64,
+        block: u64,
+        state: BytesN<32>,
         tokens: Vec<TokenResults>,
         signatures: Vec<Signature>,
     ) -> Result<(), Error> {
@@ -1158,6 +1166,8 @@ impl FlybyHub {
             hub: env.current_contract_address(),
             operator,
             number,
+            block,
+            state: state.clone(),
             tokens: tokens.clone(),
         };
         check_signatures(&env, &op, message.to_xdr(&env), &signatures)?;
@@ -1188,7 +1198,13 @@ impl FlybyHub {
             closed: false,
         };
         save(&env, &Key::Standing(operator), &standing);
-        ResultsPosted { operator, number }.publish(&env);
+        ResultsPosted {
+            operator,
+            number,
+            block,
+            state,
+        }
+        .publish(&env);
         Ok(())
     }
 

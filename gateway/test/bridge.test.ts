@@ -178,6 +178,7 @@ const XLM = { stellar: "xlm", engine: new Uint8Array(32).fill(3) as ContractAddr
 /** What the engine tells: one transaction with a commit of each record. */
 class PretendEngine {
   getChainTip = async () => ({});
+  getBlockByHeight = async () => ({ storageHash: new Uint8Array(32) });
   tip = 1n;
   /** No block has followed the last one yet. */
   newest = false;

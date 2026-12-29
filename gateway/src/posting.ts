@@ -20,6 +20,7 @@ export class Posting {
   readonly #everyMs: number;
   /** The last block whose events have been read. All that is paid out was asked for by then. */
   readonly #block: () => bigint;
+  readonly #stateAfter: (block: bigint) => Promise<Uint8Array>;
   #nextAt = 0;
   #round?: { mostNew: number; hasPosted: boolean; isAsked: boolean };
   #isKnown = false;
@@ -27,10 +28,11 @@ export class Posting {
   #isOff = false;
   #state: { posted?: number; closeFrom?: number; closed?: boolean; failing?: number } = {};
 
-  constructor(books: OpenBooks, calls: ResultCalls, block: () => bigint, everyMs = EVERY_MS) {
+  constructor(books: OpenBooks, calls: ResultCalls, block: () => bigint, stateAfter: (block: bigint) => Promise<Uint8Array>, everyMs = EVERY_MS) {
     this.#books = books;
     this.#calls = calls;
     this.#block = block;
+    this.#stateAfter = stateAfter;
     this.#everyMs = everyMs;
   }
 
@@ -121,8 +123,9 @@ export class Posting {
       token,
       players: some.map(({ player, result }) => ({ player: Buffer.from(engineAddress(player)), result })),
     }));
+    const state = await this.#stateAfter(block);
     try {
-      await this.#calls.post({ number, tokens, block }, signal);
+      await this.#calls.post({ number, tokens, block, state }, signal);
     } catch (e) {
       // It may have landed unseen.
       this.#isKnown = false;

@@ -27,6 +27,7 @@ import { ASKED_BY, askedBy, type Claim, askCouncil, isCouncil, meetCouncil, reac
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
+import { stateAfter } from "../src/results.ts";
 import { bundleMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
 import { THRUPUT } from "../src/version.ts";
@@ -302,12 +303,14 @@ test("what a player won from another is on the hub, with the council's signature
   const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   const { number } = (await session.hub.standing({ operator: session.operator })).result;
   const block = (await session.client.getChainTip()).blockHeight - 1n;
-  const post = (result: bigint) => {
+  const real = await stateAfter(session.client, block);
+  const post = (result: bigint, state = real) => {
     const players = [{ player: Buffer.from(winner.account.address), result }];
-    const results = { number: number + 1n, tokens: [{ token: xlm().stellar, players }], block };
+    const results = { number: number + 1n, tokens: [{ token: xlm().stellar, players }], block, state };
     return askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results));
   };
   await assert.rejects(post(3n * TOKEN + 1n), /says something else of what .* won/);
+  await assert.rejects(post(3n * TOKEN, Buffer.alloc(32, 1)), /another state after block/);
   assert.equal((await post(3n * TOKEN)).length, 2);
 });
 

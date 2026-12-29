@@ -26,7 +26,7 @@ import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { clearPort, died, holdFolder, startNode } from "./node.ts";
 import { hasTable } from "./payments.ts";
 import { sentIn, toStellar } from "./sent.ts";
-import { openBooks, type OpenBooks } from "./results.ts";
+import { openBooks, type OpenBooks, stateAfter } from "./results.ts";
 import { bundleMessage, cashOutMessage, type Results, resultsMessage, runsOurs } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
@@ -217,7 +217,7 @@ export async function startMember(options: MemberOptions) {
   const sessionFile = join(dir, "session.json");
   const resultsFile = join(dir, "results.db");
   let { session } = own;
-  let following: { hub: ReturnType<typeof openHub>; stellar: Arrivals; session: Session; books: OpenBooks } | undefined;
+  let following: { client: Client; hub: ReturnType<typeof openHub>; stellar: Arrivals; session: Session; books: OpenBooks } | undefined;
   let node: Awaited<ReturnType<typeof startNode>> | undefined;
   /** A block that came out differently, until the session has given it again. */
   let doubted: string | undefined;
@@ -264,7 +264,7 @@ export async function startMember(options: MemberOptions) {
       if (Date.now() > end) throw new Error(`Not counted up to block ${results.block} yet`);
     };
     for (; !following || seen.height < results.block; await sleep(20, undefined, { signal })) late();
-    const { hub, books, session: { operator } } = following;
+    const { client, hub, books, session: { operator } } = following;
     for (let at; (at = await books.count(results.block)) !== results.block; late()) {
       if (at > results.block) throw new Error(`Results are counted up to block ${at} already`);
     }
@@ -275,6 +275,7 @@ export async function startMember(options: MemberOptions) {
       }));
     const wrong = await books.wrong(said);
     if (wrong) throw new Contradiction(`Our engine says something else of what ${wrong.player} won`);
+    if (hex(await stateAfter(client, results.block)) !== hex(results.state)) throw new Contradiction(`Our engine has another state after block ${results.block}`);
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
     return signer.sign(resultsMessage(hub, operator, results));
   }
@@ -339,7 +340,7 @@ export async function startMember(options: MemberOptions) {
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined);
     isStarting = true;
     const { client, tip } = await startEngine(session).finally(() => (isStarting = false));
-    following = { hub, stellar, session, books: openBooks(node!.url, resultsFile, tokens) };
+    following = { client, hub, stellar, session, books: openBooks(node!.url, resultsFile, tokens) };
     state = "watching";
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
     // A kill can leave blocks that our engine made and nobody compared yet.

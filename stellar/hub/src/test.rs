@@ -1164,6 +1164,8 @@ impl World {
             hub: self.hub.address.clone(),
             operator,
             number,
+            block: 7,
+            state: BytesN::from_array(&self.env, &[9; 32]),
             tokens: vec![
                 &self.env,
                 TokenResults {
@@ -1176,7 +1178,7 @@ impl World {
 
     fn post_with(&self, m: &Results, s: &Vec<Signature>) -> Result<(), Option<Error>> {
         self.hub
-            .try_post_results(&m.operator, &m.number, &m.tokens, s)
+            .try_post_results(&m.operator, &m.number, &m.block, &m.state, &m.tokens, s)
             .map(|v| v.unwrap())
             .map_err(|e| e.ok())
     }
@@ -1317,6 +1319,17 @@ fn old_results_are_refused_after_newer_ones_and_after_a_payment() {
     assert_eq!(w.post(op, 4, &[]), Err(Some(Error::WrongNumber)));
     assert_eq!(w.post(op, u64::MAX, &[]), Err(Some(Error::WrongNumber)));
     assert_eq!((w.due(op, 0), w.due(op, 1)), (50, 150));
+    // Nor name another block or state under the same signature.
+    let next = w.results(op, 3, &[]);
+    let signed = w.sign(&[0], next.clone().to_xdr(&w.env));
+    let (block, state) = (next.block + 1, w.id(8));
+    let other_block = Results {
+        block,
+        ..next.clone()
+    };
+    let other_state = Results { state, ..next };
+    assert!(w.post_with(&other_block, &signed).is_err());
+    assert!(w.post_with(&other_state, &signed).is_err());
     // Nobody can be said to have lost what was paid to them already.
     assert_eq!(w.pay_player(op, 1, &to, 150), Ok(150));
     let overdrawn = Err(Some(Error::Overdrawn));

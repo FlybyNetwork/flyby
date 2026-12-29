@@ -17,7 +17,7 @@ import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type Client, fromEngine, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
 import type { Payments } from "./payments.ts";
 import { Posting } from "./posting.ts";
-import type { OpenBooks } from "./results.ts";
+import { type OpenBooks, stateAfter } from "./results.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
 import { type Bundle, type CashOut, type HubCalls, isThere, NOT_COUNTED, type Queued, Refused, refusedWith } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
@@ -233,7 +233,7 @@ class Bridge {
   constructor(options: BridgeOptions) {
     this.o = options;
     if (options.books && options.calls.results) {
-      this.posting = new Posting(options.books, options.calls.results, () => this.read.block - 1n);
+      this.posting = new Posting(options.books, options.calls.results, () => this.read.block - 1n, (block) => stateAfter(options.client, block));
     }
     const { bundles, offers, releases, takenBack, ...read } = options.progress;
     this.read = read;

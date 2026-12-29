@@ -144,7 +144,7 @@ test("new accounts that nobody waits for have a limit of their own", () => {
 test("a round posts all that changed, and nothing if nothing did", async (t) => {
   const { books, add } = open(t);
   const hub = new PretendResults();
-  const posting = new Posting(asOpen(books, () => 7n), hub, () => 7n, 0);
+  const posting = new Posting(asOpen(books, () => 7n), hub, () => 7n, async () => new Uint8Array(32), 0);
   const { signal } = new AbortController();
   const round = async () => {
     let posts = 0;
@@ -178,7 +178,7 @@ test("someone who was paid too much holds up only as much as that", async (t) =>
   hub.number = 1n;
   hub.said.set(id(thief), usd(10)).set(id(ANN), usd(-10));
   hub.taken.set(id(thief), { deposited: usd(1), paid: usd(11) });
-  const posting = new Posting(asOpen(books, () => 1n), hub, () => 1n, 0);
+  const posting = new Posting(asOpen(books, () => 1n), hub, () => 1n, async () => new Uint8Array(32), 0);
   while (await posting.step(signal).catch(() => true));
   assert.deepEqual([ANN, BEN, HOUSE, thief].map((p) => hub.said.get(id(p)) ?? 0n), [usd(-29), 0n, usd(9), usd(10)]);
 });
@@ -189,7 +189,7 @@ test("an answer that got lost or a lost file neither repeats nor skips results",
   const { signal } = new AbortController();
   const events = [mint(ANN, usd(50)), send(ANN, BEN, usd(20))];
   add(...events);
-  const start = (of: Books) => new Posting(asOpen(of, () => 1n), hub, () => 1n, 0);
+  const start = (of: Books) => new Posting(asOpen(of, () => 1n), hub, () => 1n, async () => new Uint8Array(32), 0);
   const wants = { token: "USD", player: BEN };
   let posting = start(books);
   hub.fails = "unsent";
