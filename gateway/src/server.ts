@@ -124,7 +124,9 @@ const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
 /** What the node says of a call that lost to another in its block. It soon forgets
  * such a call, so the gateway sends it again; one signed call never runs twice. */
 const CLASHED = /"status":"(retry|unknown)"/;
-/** And of one that it refused, never saw, or gave up. */
+/** What it says of events that it has let go. It doesn't say which are left. */
+const GONE = /"kind":"historyUnavailable"/;
+/** What it says of a call that it refused, never saw, or gave up. */
 const NOT_TAKEN = new Set(["unknown", "dropped", "recentFailure"]);
 const RESEND_MS = 20;
 /** How long a call that clashes is tried again, and more bytes than such calls have. */
@@ -630,6 +632,11 @@ export async function startServer(options: ServerOptions) {
       const again = isStatus
         ? UNFINISHED.test(text) && waited < holdMs
         : method.startsWith("simulate") && TORN.test(text) && tries < VIEW_TRIES;
+      if (!again && options.oldest() > 1 && GONE.test(text)) {
+        const said = JSON.parse(text);
+        if (said.error?.data) said.error.data.oldestIndexedBlockHeight = String(options.oldest());
+        return JSON.stringify(said);
+      }
       if (!again) return text;
       // One whose block was told of already is about to show it.
       const waits = isStatus && news.isOn() && !(await news.receipt(String((params as { transactionHash?: string }).transactionHash), RESEND_MS));

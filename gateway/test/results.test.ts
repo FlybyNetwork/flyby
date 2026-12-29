@@ -67,8 +67,16 @@ test("a damaged count is put aside, as a session that let blocks go can't make i
 
 test("a count that lacks blocks that are gone says what to do", async (t) => {
   const { books } = open(t);
-  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 5000n } } } as never);
-  await assert.rejects(countTo(books, { getEvents: async () => { throw gone; } } as never, TOKENS, 6000n, 50), /put that file back from the newest backup/);
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable" } } } as never);
+  let oldest = 5000n;
+  const getEvents = async ({ start }: { start: { order: string } }) => {
+    if (start.order === "ascending") throw gone;
+    return { events: [], oldestIndexedBlockHeight: oldest };
+  };
+  await assert.rejects(countTo(books, { getEvents } as never, TOKENS, 6000n, 50), /put that file back from the newest backup/);
+  // The engine says the same of a place that it has not come to yet.
+  oldest = 1n;
+  await assert.rejects(countTo(books, { getEvents } as never, TOKENS, 6000n, 50), gone);
   assert.equal(books.height, 0n);
 });
 

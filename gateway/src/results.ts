@@ -7,9 +7,9 @@ import { existsSync, renameSync, rmSync } from "node:fs";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parentPort, Worker, workerData } from "node:worker_threads";
-import { type ContractAddress, fromBase58, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, fromBase58, isThruputError, toBase58 } from "@thruputchain/client";
 import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
-import { type Client, connect, engineAddress, oldestKept } from "@flyby/sdk";
+import { type Client, connect, engineAddress } from "@flyby/sdk";
 import { shares } from "./held.ts";
 import type { Token } from "./sent.ts";
 import { allOf, type EngineEvent, readEvents } from "./tail.ts";
@@ -395,8 +395,11 @@ export async function countTo(books: Books, client: Client, tokens: Token[], hei
   const topic0 = [MintEvent, TransferEvent, ExitEvent, HoldEvent, HoldTimesEvent].map((e) => e.signature);
   const wanted = allOf(tokens.map((t) => t.engine)).map((f) => ({ ...f, topics: { topic0 } }));
   for (const end = Date.now() + ms; books.height < height && Date.now() < end; ) {
-    const read = await readEvents(client, wanted, books.height + 1n).catch((e) => {
-      throw oldestKept(e) === undefined ? e : new Error(COUNT_LOST);
+    const read = await readEvents(client, wanted, books.height + 1n).catch(async (e) => {
+      if (!isThruputError(e, "nativeRpcError") || e.context.data?.kind !== "historyUnavailable") throw e;
+      // The engine doesn't say it in the error.
+      const { oldestIndexedBlockHeight } = await client.getEvents({ filters: wanted.slice(0, 1), limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
+      throw oldestIndexedBlockHeight > books.height + 1n ? new Error(COUNT_LOST) : e;
     });
     const upTo = read.upTo < height ? read.upTo : height;
     if (upTo > books.height) books.add(read.events.filter((e) => e.blockHeight <= upTo), upTo);
