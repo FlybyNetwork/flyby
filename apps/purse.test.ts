@@ -9,7 +9,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, nativeToScVal, rpc, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { address, type Exits, exiting, localStorage, session, signer, Store } from "./pretend.ts";
+import { address, type Exits, exiting, localStorage, replaced, session, signer, Store } from "./pretend.ts";
 import type { Call } from "./account.ts";
 import type { Out } from "./purse.ts";
 import { Told } from "./money.ts";
@@ -806,6 +806,50 @@ test("a withdrawal that a crash undid is not on its way, and never said to have 
   await settled(() => paid.length > 0);
   await rest(30);
   assert.deepEqual([exits.length, paid], [1, [purse.outs[0]!.id]]);
+});
+
+test("what a new session at the same place has ends no withdrawal of the old one, also if it comes in the middle of a look", async (t) => {
+  for (const by of [undefined, { hub: "another hub" }]) for (const isLate of [false, true]) {
+    const { flyby, world, exits, open } = playing(), purse = open(), [xlm] = purse.coins, { getEvents } = flyby.client;
+    const now = Date.now();
+    let ahead = 0;
+    const clock = t.mock.method(Date, "now", () => now + (ahead += 1000));
+    Object.assign(world, { isSilent: true, fails: new NoAnswer("no answer") });
+    await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /No answer yet for your 50 XLM/);
+    const until = BigInt(purse.outs[0]!.calls[0]!.until);
+    // The new one starts low, knows nothing of the call, and grows past its last block.
+    exits.splice(0);
+    Object.assign(world, { tip: 1n, indexes: 100n });
+    let reads = 0;
+    const start = () => replaced(flyby, by);
+    if (!isLate) start();
+    flyby.client.getEvents = (async (ask: never) => {
+      const seen = await getEvents(ask);
+      // What was read first still came from the old one.
+      if (seen.latestIndexedBlockHeight > until && ++reads === 2) start();
+      return seen;
+    }) as never;
+    world.isSilent = false;
+    await assert.rejects(open().withdraw(xlm!, friend, FIFTY), /don't know yet what became of the 50 XLM/);
+    assert.ok(reads >= 2, "it was read past that block");
+    assert.deepEqual([exits.length, purse.outs[0]!.isBack, purse.outs[0]!.total], [0, undefined, undefined]);
+    clock.mock.restore();
+    purse.dismiss(purse.outs[0]!.id);
+  }
+});
+
+test("what had left before its session was replaced is still said to have arrived once the hub has paid it", async () => {
+  const { flyby, world, account } = playing(), paid: string[] = [];
+  const page = () => new Purse(flyby, "app", account, () => {}, ({ id }) => paid.push(id));
+  const [xlm] = page().coins, out = await page().withdraw(xlm!, friend, FIFTY);
+  replaced(flyby);
+  world.isSilent = true;
+  const next = page();
+  void next.resume(who);
+  await rest(30);
+  assert.deepEqual([paid, next.outs[0]!.isPaid], [[], undefined]);
+  stellar.paid = FIFTY;
+  await settled(() => !!next.outs[0]!.isPaid && paid.includes(out.id));
 });
 
 test("each tab hears the end of an old one, however many came after it", async () => {

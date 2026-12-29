@@ -27,6 +27,16 @@ export const signer = (account: string) => ({
   signTransaction: async () => ({ signedTxXdr: "" }),
 });
 
+/** What each session's gateway says of itself, by where it is asked. */
+const gateways = new Map<string, Flyby["status"]>();
+const { fetch: real } = globalThis;
+globalThis.fetch = async (at, init) => {
+  const status = gateways.get(String(at));
+  return status ? Response.json(status) : real(at, init);
+};
+/** From now on another session answers there, as after a new start, and the page still has the old one. */
+export const replaced = ({ url, status }: Flyby, by: Partial<Flyby["status"]> = { operator: status.operator + 1000 }) => void gateways.set(`${url}/status`, { ...status, ...by });
+
 /** A session where a deposit arrives at once, and what was asked of it. */
 export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) {
   const asked = { deposits: [] as string[], exits: [] as string[], funded: [] as (string | undefined)[] };
@@ -37,6 +47,7 @@ export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) 
   mock.method(rpc.Server.prototype, "getAccountEntry", async () => entry);
   mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 10n ** 20n }));
   const flyby = {
+    url: `http://session-${gateways.size}`,
     client: { getBalance: async () => ({ rawBalance: 0n }), getEvents: async () => ({ events: [], nextCursor: null, latestIndexedBlockHeight: blockHeight }), getChainTip: async () => ({ blockHeight: blockHeight++ }) },
     status: {
       hub: "hub", operator: 1, blockMs: 10, port: toBase58(address(6)), network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" },
@@ -62,6 +73,7 @@ export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) 
       return { receipt: { blockHeight: 1n } };
     },
   } as unknown as Flyby;
+  gateways.set(`${flyby.url}/status`, flyby.status);
   exiting(flyby, async ({ token, to, amount }) => (await flyby.withdraw(undefined as never, token, to, amount)).receipt);
   return { flyby, asked, balances, failing: (e?: Error) => (fail = e) };
 }

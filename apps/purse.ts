@@ -292,6 +292,14 @@ export class Purse {
     });
   }
 
+  /** Throws if another session answers there now, as its blocks and receipts say nothing of this one's calls. */
+  private async stillHere() {
+    const { url, status: { hub, operator } } = this.flyby;
+    const answer = await fetch(`${url}/status`, { signal: AbortSignal.timeout(10_000) });
+    const now = await answer.json() as Partial<Flyby["status"]>;
+    if (now.hub !== hub || now.operator !== operator) throw new Error("Another session runs here now");
+  }
+
   /** Only what the session has of its calls ends it: the receipt of one, or all blocks that they could run in without any. Whatever fails, or
    * is not there to be read any more, leaves it as it is: undefined. */
   private async look(out: Out, ms: number) {
@@ -315,6 +323,8 @@ export class Purse {
         if (ends.some(Boolean)) {
           await lasting(this.flyby);
           ends = await read();
+          // After all that was read, as it can be replaced at any moment.
+          await this.stillHere();
         }
         const went = ends.find((one) => typeof one === "object");
         if (went) {
