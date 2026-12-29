@@ -13,10 +13,10 @@ registerHooks({ load(url, context, next) {
   return url.endsWith("/apps/join.ts") ? { ...file, source: Buffer.from(file.source as Uint8Array).toString().replace("import.meta.env", "({})") } : file;
 } });
 
-/** Time runs a hundred times as fast here. */
+/** Time runs a hundred times as fast here. The page looks for a new session for ever, which must not keep the test from ending. */
 const { setTimeout: wait } = globalThis;
 const now = performance.now.bind(performance);
-Object.assign(globalThis, { setTimeout: (then: () => void, ms = 0) => wait(then, ms / 100) });
+Object.assign(globalThis, { setTimeout: (then: () => void, ms = 0) => wait(then, ms / 100).unref() });
 performance.now = () => now() * 100;
 
 const parts = new Map<string, Element>();
