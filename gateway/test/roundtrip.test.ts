@@ -401,6 +401,14 @@ test("those dollars come back to Roulette, all but what the account offers for s
   assert.deepEqual([BigInt(out!.until) - BigInt(out!.from), BigInt(out!.total!) - before], [blocksIn(300n, flyby.status.blockMs), 20n * TOKEN]);
   await until("Stellar to pay it", async () => !!purse.outs[0]!.isPaid && !!purse.outs[0]!.tx);
   assert.deepEqual([(await me.funds()).held, (await purse.there(coin)).all], [280n * TOKEN, 20n * TOKEN]);
+  // Without its answer it is found among the coin's events, and one that could only run before it is not taken for it.
+  const lost = { id: "lost", symbol: out!.symbol, to: user, amount: out!.amount, from: out!.from, until: out!.until, at: out!.at };
+  purse["write"]([lost]);
+  assert.equal(await purse["settle"](lost), true);
+  assert.equal(purse.outs[0]!.total, out!.total);
+  const early = { ...lost, id: "early", until: out!.from };
+  purse["write"]([early]);
+  assert.deepEqual([await purse["settle"](early), purse.outs[0]!.isBack], [false, true]);
 });
 
 test("what an approval or a cash-out changed can be read at once", async (t) => {

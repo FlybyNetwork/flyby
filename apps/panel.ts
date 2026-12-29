@@ -5,7 +5,7 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
-import { type Coin, isOld, type Out, Purse, sumOf } from "./purse.ts";
+import { type Coin, isOld, NoWord, type Out, Purse, sumOf } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { payable } from "./trust.ts";
@@ -51,7 +51,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   let [way, coin]: [Way, Coin] = ["Withdraw", purse.coins.find(({ symbol }) => symbol === coins[0])!];
   let [isBusy, isElsewhere] = [false, false];
   let confirmed: Confirmed | undefined;
-  /** What was said last of one on its way. */
+  /** What was said last of one that has no end yet. */
   let going = "";
   /** The newest read of Stellar counts, whichever answer comes last. */
   let latest = 0;
@@ -166,10 +166,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   }
 
   function drawMoves() {
-    const text = JSON.stringify(purse.outs.map((out) => [out, isOld(out)]));
+    const coming = purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum);
+    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(purse.outs.map((out) => [out, isOld(out)]))].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
-    moves.replaceChildren(...purse.outs.map((out) => {
+    moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${plain(sum)} ${symbol} from Stellar. It isn't here yet.`)), ...purse.outs.map((out) => {
       const to = out.to === me.account ? "your account" : brief(out.to);
       const says = out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? `${sumOf(out)} is on its way to ${to}. `
         : isOld(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
@@ -238,7 +239,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     // Asked again, as the account may have changed since it was shown.
     if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum });
     stillOpen();
-    const id = await purse.withdraw(coin, to, sum, tell);
+    const id = await purse.withdraw(coin, to, sum, tell, stillOpen).catch((e) => {
+      if (e instanceof NoWord) going = whyNot(e);
+      throw e;
+    });
     amount.value = "";
     sent();
     const out = purse.outs.find((one) => one.id === id)!;

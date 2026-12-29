@@ -10,13 +10,13 @@ export const isSure = (e: unknown) => e instanceof NotTaken || refusal(e);
 const ALONE = "You didn't approve it, so nothing was sent.";
 /** What the session, Stellar or a wallet may say, and what that means for whoever pressed. */
 const MEANS: [said: RegExp, means: string][] = [
-  [/Too many cash-outs/, "Many people are cashing out, so nothing was sent. Try again in half a minute."],
+  [/Too many cash-outs/, "Many people are withdrawing, so nothing was sent. Try again in half a minute."],
   [/run out of room/, "The session is nearly full and only lets money out for now. Nothing was sent."],
-  [/no more deposits/, "The session is about to end and takes no more deposits. Cash out what you have."],
+  [/no more deposits/, "The session is about to end and takes no more deposits. Withdraw what you have here, under \"Your money\"."],
   [/Another session/, "A new session has started. Reload the page to join it."],
-  [/pays nobody out/, "The session has paused cash-outs, so it takes no deposits either. Try again later."],
+  [/pays nobody out/, "The session has paused withdrawals, so it takes no deposits either. Try again later."],
   [/OverCap/, "The session holds as much of this token as it may, so it can't take more. Try again later."],
-  [/needs a memo/, "Your address needs a memo, which a cash-out can't carry. Log in with an account of your own, not an exchange's."],
+  [/needs a memo/, "Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's."],
   [/did not sign this transaction/, "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you logged in with."],
   [/did not (confirm|approve) it/, ALONE],
   [/has not arrived/, "Your test XLM hasn't arrived yet. Try again in a moment."],

@@ -98,7 +98,7 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
 }
 
 /** Sees to it that whoever signed in can be paid a token, just before they cash out. `step` is told what they wait for. That the account
- * needs no memo was looked up as they signed in. */
+ * needs no memo was looked up as they picked it to sign in, and not again: one that asks for a memo only since then is paid without. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void) {
   if (who.how === "passkey") {
     step("Getting your account on Stellar ready. The first time takes a few seconds");
