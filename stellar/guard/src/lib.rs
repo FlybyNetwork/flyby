@@ -169,11 +169,14 @@ pub struct Guard;
 #[contractimpl]
 impl Guard {
     /// Ours and up to three others. With more of those, one could be left out after it had a part in
-    /// the price.
+    /// the price. None can be there twice, as it would agree with itself.
     pub fn __constructor(env: Env, sources: Vec<Source>) {
         let is_ours = |s: &Source| s.kind == Kind::Flyby;
         let ours = sources.iter().filter(is_ours).count();
         assert!(ours <= 1 && sources.len() as usize - ours <= 3);
+        for (i, one) in sources.iter().enumerate() {
+            assert!(sources.iter().skip(i + 1).all(|s| s.address != one.address));
+        }
         env.storage().instance().set(&Key::Sources, &sources);
     }
 
