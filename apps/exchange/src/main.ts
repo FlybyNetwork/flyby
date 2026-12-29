@@ -656,6 +656,7 @@ function sayEarly(what: keyof typeof early) {
 
 function why(e: unknown): [head: string, text: string] {
   if (e instanceof NotTaken) return ["Not sent", whyNot(e)];
+  if (!refusal(e) && /Another session/.test(String(e))) return ["New session", whyNot(e)];
   if (!refusal(e)) return ["No answer", "It may still have gone through. If so, it shows here."];
   const text = e instanceof Error ? e.message : "";
   if (text.includes("TooManyOrders")) return ["Refused", "You have 16 offers open. Cancel one first."];
@@ -717,7 +718,10 @@ async function look() {
   showCards();
 }
 
-const showMine = keeping(look);
+const showMine = keeping(async () => {
+  if (signIn.who) await trader?.turn();
+  await look();
+});
 /** The block the last price came in, and how many of them there were in a second. */
 function showChain() {
   const last = prices.at(-1);
@@ -1069,6 +1073,7 @@ async function open() {
   };
 
   const readBook = keeping(async () => {
+    await flyby.turn();
     const [{ value }, makers] = await Promise.all([
       Exchange.v0_1.depth.view({ client, address: app, args: undefined }),
       Exchange.v0_1.orders.view({ client, address: app, args: { owner: engineAddress(market.maker) } }),

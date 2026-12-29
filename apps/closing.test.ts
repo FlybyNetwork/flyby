@@ -46,7 +46,7 @@ test("a session that stops answering is said on top of the page until it is back
     return bar?.textContent;
   };
   const heard: boolean[] = [];
-  let crowded = (_: boolean) => {};
+  let crowded = (_: boolean, _full?: "network" | "session") => {};
   whenClosing({ url: "", onCrowded: (told) => (crowded = told, () => {}) }, (isOpen) => heard.push(isOpen));
   assert.equal(await after(0), undefined);
   status = undefined;
@@ -76,6 +76,9 @@ test("a session that stops answering is said on top of the page until it is back
   assert.equal(bar?.textContent, "Too many calls from your network. Trying again.");
   await after(60_000);
   assert.equal(bar?.textContent, "Too many calls from your network. Trying again.");
+  crowded(true, "session");
+  assert.match(bar!.textContent!, /^Too many pages are open on this session/);
+  crowded(true, "network");
   // It says why the page stands still also beside another word, and only once.
   status = { full: true };
   assert.match((await after(60_000))!, /nearly full.*Too many calls from your network\. Trying again\.$/);
@@ -92,4 +95,16 @@ test("a session that stops answering is said on top of the page until it is back
   assert.equal(await after(5000), "Too many calls from your network. Trying again.", "it answers, if only to turn this network away");
   isTurnedAway = false;
   assert.equal(await after(5000), undefined);
+});
+
+test("a session that takes the question and never answers is said too", async (t) => {
+  t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort(new DOMException("too late", "TimeoutError")));
+  t.mock.method(globalThis, "fetch", (_: string, { signal }: RequestInit = {}) => new Promise((_, no) => signal?.aborted && no(signal.reason)));
+  let bar: { textContent: string } | undefined;
+  Object.assign(document, { body: { prepend: (made: typeof bar) => (bar = made) } });
+  whenClosing({ url: "", onCrowded: () => () => {} });
+  await new Promise(setImmediate);
+  mock.timers.tick(5000);
+  await new Promise(setImmediate);
+  assert.match(bar!.textContent, /isn't answering/);
 });

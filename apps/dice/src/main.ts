@@ -1,11 +1,11 @@
-import { FaucetEmpty, needsTokens } from "@flyby/sdk";
+import { needsTokens } from "@flyby/sdk";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { join } from "../../join.ts";
 import { sayDraw } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
-import { shareIsBack } from "../../patient.ts";
+import { whyNoGift } from "../../patient.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
@@ -184,8 +184,8 @@ let funding: Promise<void> | undefined;
 function funded() {
   return funding ??= game.fund().catch((e) => {
     console.warn(e);
-    const wait = shareIsBack(e);
-    throw new Told(wait ? `Your network has had its share of test money. There is more in ${wait}.` : e instanceof FaucetEmpty ? "The faucet is empty for now. Try again in a minute." : "The session isn't answering. Try again in a moment.");
+    const [why, again] = whyNoGift(e);
+    throw new Told(`${why}. Try again ${again}.`);
   }).finally(() => { funding = undefined; });
 }
 

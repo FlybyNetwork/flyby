@@ -906,6 +906,10 @@
             "type": "string",
             "description": "The account the operator acts with on the session"
           },
+          "networkHash": {
+            "type": "string",
+            "description": "What this session's calls are signed for, 32 bytes in base58, so that none of them runs on another session. Older gateways leave it out"
+          },
           "council": {
             "type": "object",
             "required": [

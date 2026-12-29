@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { FaucetEmpty, NoAnswer, NoTokens } from "@flyby/sdk";
+import { FaucetEmpty, NoAnswer, NoTokens, NotTaken } from "@flyby/sdk";
 import { askingAgain, isDry, NoGift, waiting } from "./gift.ts";
 
 const turns = () => new Promise((done) => setTimeout(done, 0));
@@ -50,5 +50,9 @@ test("what a player reads while waiting is plain, whatever the error says", () =
   }
   assert.match(waiting({ why: none, seconds: 0 }, false)[1], /Trying again now/);
   const share = new NoGift("None", { cause: new FaucetEmpty("Too many faucet requests from your network, which has had its share for now. Try again in 12 minutes") });
-  for (const hasDollars of [false, true]) assert.equal(waiting({ why: share, seconds: 12 }, hasDollars)[1], "Your network has had its share. There is more in 12 minutes. Trying again in 12 s.");
+  for (const hasDollars of [false, true]) assert.equal(waiting({ why: share, seconds: 12 }, hasDollars)[1], "Your network has had its share of test money. There is more in 12 minutes. Trying again in 12 s.");
+  const said = (cause: Error) => waiting({ why: new NoGift("None", { cause }), seconds: 12 }, false)[1];
+  assert.equal(said(new FaucetEmpty("Too many calls")), "Too many calls come from your network. Trying again in 12 s.");
+  assert.match(said(new NotTaken("This session has nearly run out of room, so until its operator makes room it gives nothing away")), /^The session is nearly full/);
+  assert.match(said(new NotTaken("The session gave nothing. Ask again")), /gave nothing/);
 });

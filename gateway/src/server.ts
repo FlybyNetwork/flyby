@@ -3,7 +3,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIPv6 } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Client, engineAddress, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
+import { type Client, engineAddress, friendbot, NoAnswer, NotTaken, type StellarNetwork, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import type { Callers } from "./callers.ts";
@@ -161,6 +161,11 @@ export interface ServerOptions {
   here?: number;
   onError: (error: unknown) => void;
 }
+
+/** What the faucet says to a new player while Stellar's own has nothing for them. That one is asked first, so nothing was given. */
+const NO_ACCOUNT = "Stellar's Friendbot gave no account";
+export const newAccount = (stellar: StellarNetwork, address: string) =>
+  friendbot(stellar, address).catch((e) => { throw new NotTaken(NO_ACCOUNT, { cause: e }); });
 
 class Refusal extends Error {
   code: number;
@@ -449,7 +454,7 @@ export async function startServer(options: ServerOptions) {
         if (options.isFull() && !isOurs(who)) throw new Refusal(507, `${FULL} gives nothing away`);
         const unsent = (e: unknown) => {
           options.onError(e);
-          return new Refusal(424, xlm === undefined ? "The session gave nothing. Ask again" : "The session gave no XLM. Ask again");
+          return new Refusal(424, e instanceof NotTaken && e.message === NO_ACCOUNT ? `${NO_ACCOUNT}, so the session gave nothing. Ask again` : xlm === undefined ? "The session gave nothing. Ask again" : "The session gave no XLM. Ask again");
         };
         const share = xlm === undefined || who === HERE ? 1 : Math.min(1, (await options.xlmLeft().catch((e) => { throw unsent(e); })) / 3 / XLM_EACH);
         // The limit is there for what can be stored, and for Stellar's own faucet.

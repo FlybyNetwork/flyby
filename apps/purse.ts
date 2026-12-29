@@ -10,7 +10,7 @@ import { plain, Told } from "./money.ts";
 import type { SignedIn } from "./signin.ts";
 import { ENOUGH, STORAGE } from "./storage.ts";
 import { entryOf, heldThere, isXlm } from "./trust.ts";
-import { isSure, whyNot } from "./why.ts";
+import { isSure, unanswered, whyNot } from "./why.ts";
 
 const { ExitEvent } = flyby_engine.v0_1;
 /** So long a press waits to hear what became of it or of the one before, and a look that nobody waits for. */
@@ -239,6 +239,7 @@ export class Purse {
     });
     this.sending = id;
     step("Sending it");
+    let lost: unknown;
     try {
       await send().catch(async (e) => {
         // Only one that surely wasn't taken goes once more.
@@ -253,12 +254,13 @@ export class Purse {
           throw refusal(e) ? new Told("The session refused it, so nothing was sent. Your money is still here.", { cause: e }) : e;
         }
         console.warn("No answer to the cash-out:", e);
+        lost = e;
         step("No answer yet. Looking up whether it went out");
       });
       const went = await this.look(out!, SETTLES_MS);
       // Its record may be gone, and it is asked about all the same.
       this.note(out!, { isUntold: went !== false });
-      if (went === undefined) throw new NoWord(`No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking while this session runs. Look at your balance before you send it again.`);
+      if (went === undefined) throw new NoWord(unanswered(lost, `No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking while this session runs. Look at your balance before you send it again.`));
       if (!went) throw new Told("It didn't go through, so nothing was sent. Your money is still here. Try again.");
     } finally {
       this.sending = undefined;
@@ -318,6 +320,7 @@ export class Purse {
     };
     for (const end = Date.now() + ms; ; await pause(300)) {
       try {
+        await this.flyby.turn();
         let ends = await read();
         // A crash can undo a session's newest block, so what is found counts once it is still there after that.
         if (ends.some(Boolean)) {

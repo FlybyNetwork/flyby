@@ -60,7 +60,7 @@ const server = createServer(async (request, response) => {
       network: net,
       hub: session.hub.options.contractId,
       operator: session.operator,
-      account: session.account,
+      account: session.account, networkHash: session.networkHash,
       port: toBase58(session.port),
       tasks: toBase58(session.tasks),
       random: toBase58(url.pathname.startsWith("/swapped/") ? session.tasks : session.random),
@@ -231,7 +231,7 @@ test("a witness never finds a session right that alters an answer", async (t) =>
   const [token] = session.tokens;
   const other = toBase58(session.wallet.account.address);
   for (const lie of [
-    { hub: token!.stellar }, { operator: session.operator + 1 }, { account: other }, { port: other }, { tasks: other }, { random: other }, { keys: other },
+    { hub: token!.stellar }, { operator: session.operator + 1 }, { account: other }, { port: other }, { tasks: other }, { random: other }, { keys: other }, { networkHash: other },
     { tokens: [{ ...token, engine: other }] }, { tokens: [{ ...token, stellar: session.hub.options.contractId }] },
     { network: NETWORKS.testnet }, { block: rightTo }, { engine: "0.1.0" },
   ]) {

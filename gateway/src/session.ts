@@ -154,7 +154,7 @@ export async function startSession(options: SessionOptions) {
     checkRecords(dir, [keys.owner, keys.payer].map((key) => key.publicKey()));
     // Those of a session that is gone, and that the new one owes nothing. Before there is a chain, or they would seem to be of this one.
     if (!existsSync(join(dir, "session.json"))) rmSync(join(dir, "numbers.json"), { force: true });
-    node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
+    node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519), networkHash: toBase58(randomBytes(32)) });
   } catch (e) {
     letGo();
     throw e;
@@ -407,6 +407,7 @@ export async function startSession(options: SessionOptions) {
       hub,
       operator: saved.operator,
       account: toBase58(keys.engine.publicKey.ed25519),
+      networkHash: toBase58(client.network.networkHash),
       council: saved.council,
       port,
       feeds,
