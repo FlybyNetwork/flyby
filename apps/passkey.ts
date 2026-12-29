@@ -18,10 +18,8 @@ const UNTOUCHED = "Count,1,NextId,1,NextSignerId,1";
 const APPROVED_LEDGERS = 24;
 /** Bytes of a passkey's public key. In a signer the credential follows it. */
 const KEY = 65;
-/** So long nobody asks Stellar again whose account it is. */
-const FRESH_MS = 60_000;
-/** So long a withdrawal waits for an account that seems to be gone to be made again. */
-const MAKING_MS = 15_000;
+/** So long nobody asks Stellar again whose account it is, before something is signed and for what goes there later. */
+const [FRESH_MS, LATELY_MS] = [60_000, 3_600_000];
 /** Pauses before the next try to make an account that nobody waits for. */
 const AGAIN_MS = [2000, 5000, 15_000, 45_000];
 
@@ -74,6 +72,27 @@ const unmade = (address: string) => `passkey-unmade-${address}`;
 const checked = (address: string) => `passkey-checked-${address}`;
 const bytesOf = (base64url: string) => Uint8Array.from(atob(base64url.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
 const textOf = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+/** What was noted when Stellar last said that an account is theirs, and its passkey's public key. */
+function noteOf(address: string) {
+  const [at, key] = (localStorage.getItem(checked(address)) ?? "").split(".");
+  return key ? { at: Number(at), key } : undefined;
+}
+/** Whether that was less than `ms` ago. */
+function wasSeen(address: string, ms: number) {
+  const age = Date.now() - (noteOf(address)?.at ?? 0);
+  return age >= 0 && age < ms;
+}
+function found(address: string, key: string) {
+  try {
+    localStorage.setItem(checked(address), `${Date.now()}.${key}`);
+  } catch (e) {
+    console.warn("Nothing is kept here:", e);
+  }
+}
+function refused(address: string) {
+  refuse(address);
+  localStorage.removeItem(checked(address));
+}
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
 /** An account's address follows from the passkey's credential alone, so it is known before the account is made. */
@@ -225,17 +244,26 @@ export async function findPasskey(net: StellarNetwork, name: string, until?: Abo
   const address = addressFor(net, kit, id);
   const known = (key: Uint8Array): Who => ({ address, how: "passkey", id, key: textOf(key) });
   const notTheirs = (why: NotTheirs) => {
-    refuse(address);
+    refused(address);
     // Without the note, this passkey would seem to have no account yet.
     if (!isRefused(address)) throw why;
   };
-  const theirs = signerOn(net, address, id).catch((e) => {
+  const note = noteOf(address);
+  let isSaid = true;
+  const asked = signerOn(net, address, id).catch((e) => {
     if (!(e instanceof NotTheirs)) throw e;
     notTheirs(e);
   });
+  // Without an answer it is as it was, and looked at behind it. Their money may be here, and this is the way to it.
+  const theirs = note ? inTime(asked).catch((e) => {
+    if (e instanceof NotTheirs) throw e;
+    console.warn("Stellar does not say whose account it is, and it was theirs before:", e);
+    isSaid = false;
+    return bytesOf(note.key);
+  }) : asked;
   const [key, saved, signers] = await Promise.all([theirs, storage.get(id), signersOf(rawResponse.response)]);
   if (key && signers.some((one) => same(one, key))) {
-    found(address);
+    if (isSaid) found(address, textOf(key));
     return known(key);
   }
   if (key) notTheirs(new NotTheirs("It belongs to another passkey"));
@@ -252,13 +280,6 @@ export async function findPasskey(net: StellarNetwork, name: string, until?: Abo
 }
 
 const opened = new Map<string, Promise<ContractSigner>>();
-/** When Stellar last said that an account is theirs. */
-const looked = new Map<string, number>();
-
-function found(address: string) {
-  looked.set(address, Date.now());
-  localStorage.setItem(checked(address), "yes");
-}
 
 /** Whether Stellar has the passkey's account. Rejects with `NotTheirs`, and from then on in all apps, if it isn't theirs alone. */
 async function isMade(net: StellarNetwork, { address, id, key }: Who) {
@@ -267,10 +288,10 @@ async function isMade(net: StellarNetwork, { address, id, key }: Who) {
     if (!signer) return false;
     if (!same(signer, bytesOf(key!))) throw new NotTheirs("It belongs to another passkey");
   } catch (e) {
-    if (e instanceof NotTheirs) refuse(address);
+    if (e instanceof NotTheirs) refused(address);
     throw e;
   }
-  found(address);
+  found(address, key!);
   return true;
 }
 
@@ -280,8 +301,7 @@ export async function ready(net: StellarNetwork, name: string, who: Who) {
   const { address } = who;
   notRefused(address);
   const before = opened.get(address);
-  const isFresh = () => Date.now() - (looked.get(address) ?? 0) < FRESH_MS;
-  if (before && (await before.then(() => true, () => false)) && !isFresh() && !(await isMade(net, who)) && opened.get(address) === before) opened.delete(address);
+  if (before && (await before.then(() => true, () => false)) && !wasSeen(address, FRESH_MS) && !(await isMade(net, who)) && opened.get(address) === before) opened.delete(address);
   let one = opened.get(address);
   if (!one) {
     one = navigator.locks.request(`passkey-${address}`, () => open(net, name, who));
@@ -294,40 +314,42 @@ export async function ready(net: StellarNetwork, name: string, who: Who) {
 }
 
 /** Sees to it that a passkey's account can be paid what its player takes out. An account that this app has found to be theirs before is
- * paid also where Stellar doesn't answer, and XLM for fees is not needed for it. */
+ * paid also where Stellar doesn't answer, and XLM for fees is not needed for it. One that Stellar says isn't there has to be made first, or
+ * somebody else could. */
 export async function takesPayment(net: StellarNetwork, name: string, who: Who) {
   notRefused(who.address);
-  const wasTheirs = localStorage.getItem(checked(who.address)) !== null;
-  try {
-    const answer = isMade(net, who);
-    if (await (wasTheirs ? inTime(answer) : answer)) return;
-    // Stellar's test network may have begun again, or this server is behind and it can't be made a second time.
-    const making = navigator.locks.request(`passkey-${who.address}`, async () => {
-      if (!(await isMade(net, who))) await make(net, name, who, payerOn(net));
-    });
-    await (wasTheirs ? inTime(making, MAKING_MS) : making);
-  } catch (e) {
+  const wasTheirs = !!noteOf(who.address);
+  const isThere = await (wasTheirs ? inTime(isMade(net, who)) : isMade(net, who)).catch((e) => {
     if (e instanceof NotTheirs || !wasTheirs) throw e;
     console.warn("Stellar does not say whose account it is, and it was theirs before:", e);
-  }
+    return true;
+  });
+  if (isThere) return;
+  await navigator.locks.request(`passkey-${who.address}`, async () => {
+    if (!(await isMade(net, who))) await make(net, name, who, payerOn(net));
+  }).catch((e) => {
+    if (e instanceof NotTheirs) throw e;
+    throw new Told("Your passkey's account isn't on Stellar right now, and we couldn't make it. Nothing was sent. Try again in a moment.", { cause: e });
+  });
 }
 
-/** For what goes to an account later on, without asking Stellar each time: only where this app never has. */
-export async function seenOnce(net: StellarNetwork, who: Who) {
+/** For what goes to an account later on: like `takesPayment`, but Stellar isn't asked if it was lately. */
+export async function seenLately(net: StellarNetwork, name: string, who: Who) {
   notRefused(who.address);
-  if (localStorage.getItem(checked(who.address)) === null) await isMade(net, who);
+  if (!wasSeen(who.address, LATELY_MS)) await takesPayment(net, name, who);
 }
 
-/** Makes the account of a passkey that has none yet, while nobody waits for it. Another one is looked at if this app never did. */
+/** Makes the account of a passkey that has none yet, while nobody waits for it, and looks at another one if this app hasn't lately. */
 export async function readyBehind(net: StellarNetwork, name: string, who: Who) {
-  if (!localStorage.getItem(unmade(who.address)) && !isRefused(who.address)) return seenOnce(net, who).catch((e) => console.warn("The passkey's account wasn't looked up:", e));
   for (const wait of [0, ...AGAIN_MS]) {
-    if (!localStorage.getItem(unmade(who.address))) return;
+    const isUnmade = !!localStorage.getItem(unmade(who.address));
+    if (!isUnmade && (isRefused(who.address) || wasSeen(who.address, LATELY_MS))) return;
     await new Promise((done) => setTimeout(done, wait));
     try {
-      await ready(net, name, who);
+      if (isUnmade) await ready(net, name, who);
+      else if (!(await isMade(net, who))) return;
     } catch (e) {
-      console.warn("The passkey's account is not made yet:", e);
+      console.warn("The passkey's account is not ready yet:", e);
     }
   }
 }
@@ -368,7 +390,7 @@ async function make(net: StellarNetwork, name: string, { address, id, key }: Who
   });
   localStorage.removeItem(place);
   localStorage.removeItem(unmade(address));
-  found(address);
+  found(address, key!);
   async function deployment({ func, auth }: { func: string; auth: string[] }): Promise<Transaction> {
     const operation = Operation.invokeHostFunction({
       func: xdr.HostFunction.fromXdr(func, "base64"),

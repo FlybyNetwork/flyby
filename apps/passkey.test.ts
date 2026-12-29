@@ -70,7 +70,7 @@ modules.module("smart-account-kit", {
     },
   },
 });
-const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, ready, readyBehind, seenOnce, takesPayment } = await import("./passkey.ts");
+const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, ready, readyBehind, seenLately, takesPayment } = await import("./passkey.ts");
 const { WalletError } = await import("./wallet.ts");
 
 /** Stellar as far as a passkey's account needs it. */
@@ -331,15 +331,77 @@ test("whoever was signed in before is looked at once in each app, and no money i
   await readyBehind(net, "App", who);
   seen.isDown = true;
   await takesPayment(net, "App", who);
-  await seenOnce(net, who);
+  await seenLately(net, "App", who);
   localStorage.removeItem(`passkey-checked-${who.address}`);
-  await assert.rejects(seenOnce(net, who), /no connection/);
+  await assert.rejects(seenLately(net, "App", who), /no connection/);
   Object.assign(seen, { isDown: false, rule: { policies: [VERIFIER] } });
-  await assert.rejects(seenOnce(net, who), NotTheirs);
+  await assert.rejects(seenLately(net, "App", who), NotTheirs);
   assert.deepEqual([seen.sent, seen.gifts], [0, []]);
 });
 
-test("a server that doesn't know an account which was theirs before holds no withdrawal up, and a missing one is made", async () => {
+test("what goes to an account later on has Stellar asked again once an hour, and a refused one has no note of being theirs", async () => {
+  const seen = stellar();
+  const mine = await device();
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App");
+  seen.rule = { policies: [VERIFIER] };
+  await seenLately(net, "App", who);
+  const now = Date.now();
+  mock.method(Date, "now", () => now + 3_600_000);
+  await assert.rejects(seenLately(net, "App", who), NotTheirs);
+  assert.equal(localStorage.getItem(`passkey-checked-${who.address}`), null);
+});
+
+test("an account that nobody could look at when its player came is looked at again soon", async () => {
+  const seen = stellar();
+  const mine = await device();
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App");
+  localStorage.removeItem(`passkey-checked-${who.address}`);
+  seen.isDown = true;
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const turns = async () => { for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done)); };
+  const behind = readyBehind(net, "App", who);
+  mock.timers.tick(0);
+  await turns();
+  seen.isDown = false;
+  mock.timers.tick(2000);
+  await behind;
+  mock.timers.reset();
+  seen.isDown = true;
+  await seenLately(net, "App", who);
+});
+
+test("whoever this app knows logs in while Stellar says nothing, and nobody else does", async () => {
+  const seen = stellar();
+  const mine = await device();
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App"), place = `passkey-checked-${who.address}`, note = localStorage.getItem(place);
+  seen.isDown = true;
+  assert.deepEqual(await findPasskey(net, "App"), who);
+  mock.method(rpc.Server.prototype, "getContractData", () => new Promise(() => {}));
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const silent = findPasskey(net, "App");
+  for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+  mock.timers.tick(5000);
+  assert.deepEqual(await silent, who);
+  mock.timers.reset();
+  assert.equal(localStorage.getItem(place), note, "it doesn't count as looked at");
+  // Another passkey that says it is this one gets nowhere.
+  answer = { ...(await (await device()).answers()), credentialId: text(mine.id) };
+  mock.method(rpc.Server.prototype, "getContractData", async () => { throw new Error("no connection"); });
+  await findPasskey(net, "App");
+  assert(isRefused(who.address));
+  localStorage.removeItem("flyby-refused");
+  localStorage.removeItem(place);
+  answer = await mine.answers();
+  await assert.rejects(findPasskey(net, "App"), /no connection/);
+});
+
+test("a server that doesn't know an account which was theirs before is asked to make it, and nothing goes there until it is there", async () => {
   const seen = stellar();
   const mine = await device();
   seen.made = mine.signer;
@@ -347,7 +409,7 @@ test("a server that doesn't know an account which was theirs before holds no wit
   const who = await findPasskey(net, "App");
   seen.made = undefined;
   const send = mock.method(rpc.Server.prototype, "sendTransaction", async () => { throw new Error("it exists"); });
-  await takesPayment(net, "App", who);
+  await assert.rejects(takesPayment(net, "App", who), /isn't on Stellar right now, and we couldn't make it. Nothing was sent/);
   assert.equal(send.mock.callCount() > 0, true, "it was tried");
   mock.method(rpc.Server.prototype, "sendTransaction", async () => (seen.sent++, seen.made = mine.signer, { status: "PENDING" }));
   await takesPayment(net, "App", who);

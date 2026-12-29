@@ -129,7 +129,7 @@ export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
 }
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
- * where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account can't take yet waits at the hub. It asks
+ * where Stellar doesn't answer: the memo was looked up when they first signed in too, and what an account can't take yet waits at the hub. It asks
  * everything at once and waits `ANSWER_MS` at most. A passkey's account has to be theirs alone. Once this app has seen that, a withdrawal goes on
  * without Stellar's answer too, and none needs the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
  * take, if Stellar says so. */
