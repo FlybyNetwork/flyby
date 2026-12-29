@@ -2,7 +2,7 @@
 //! port when a deposit arrives and destroyed when its holder exits.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
-use flyby_engine::{ExitEvent, FlybyToken, StellarAddress};
+use flyby_engine::{ExitEvent, FlybyToken, HoldEvent, HoldTimesEvent, StellarAddress};
 use thruput_erc20_if::*;
 use thruput_sdk::storage::{Balance, Deletable, Map, Value};
 use thruput_sdk::*;
@@ -37,6 +37,31 @@ impl Token {
             .try_lazy_increase(amount)
             .or_throw(ERC20Error::TooLarge);
         TransferEvent::new(from, to, amount).log();
+    }
+
+    /// `player` sends out what was taken off a balance.
+    fn send_out(&mut self, player: ContractAddress, to: &StellarAddress, amount: i128) {
+        self.supply
+            .try_decrease(amount)
+            .or_throw(ERC20Error::TooLarge);
+        // Exclusive: two exits in one block would both report the same total,
+        // and one of them would never be paid.
+        let mut mine = self.exited.at_mut(&player);
+        let mut exited = mine.at_mut(to);
+        let total = exited
+            .try_get()
+            .none_if_missing()
+            .unwrap_or(0)
+            .checked_add(amount)
+            .or_throw(ERC20Error::TooLarge);
+        exited.set_exclusive(&total);
+        BurnEvent::new(&player, amount).log();
+        log_event(&ExitEvent {
+            player,
+            to: *to,
+            amount,
+            total,
+        });
     }
 }
 
@@ -137,26 +162,33 @@ impl FlybyToken for Token {
         ensure(amount > 0, ERC20Error::TooLarge);
         let player = get_caller();
         self.debit(&player, amount);
-        self.supply
-            .try_decrease(amount)
-            .or_throw(ERC20Error::TooLarge);
-        // Exclusive: two exits in one block would both report the same total,
-        // and one of them would never be paid.
-        let mut mine = self.exited.at_mut(&player);
-        let mut exited = mine.at_mut(to);
-        let total = exited
-            .try_get()
-            .none_if_missing()
-            .unwrap_or(0)
-            .checked_add(amount)
-            .or_throw(ERC20Error::TooLarge);
-        exited.set_exclusive(&total);
-        BurnEvent::new(&player, amount).log();
-        log_event(&ExitEvent {
-            player,
-            to: *to,
+        self.send_out(player, to, amount);
+    }
+
+    fn pay_out(&mut self, to: &StellarAddress, amount: i128) {
+        ensure(amount > 0, ERC20Error::TooLarge);
+        let payer = get_caller();
+        let stand_in = to.stand_in();
+        self.debit(&payer, amount);
+        TransferEvent::new(&payer, &stand_in, amount).log();
+        self.send_out(stand_in, to, amount);
+    }
+
+    fn hold_for(&mut self, id: u64, player: &ContractAddress, amount: i128) {
+        ensure(amount >= 0, ERC20Error::TooLarge);
+        log_event(&HoldEvent {
+            holder: get_caller(),
+            player: *player,
+            id,
             amount,
-            total,
+        });
+    }
+
+    fn hold_times(&mut self, id: u64, times: u32) {
+        log_event(&HoldTimesEvent {
+            holder: get_caller(),
+            id,
+            times,
         });
     }
 }

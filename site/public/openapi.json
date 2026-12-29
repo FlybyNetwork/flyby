@@ -865,6 +865,10 @@
                 "type": "integer",
                 "description": "Records whose own contract refuses their commits. They hold up no others"
               },
+              "againstRules": {
+                "type": "integer",
+                "description": "How many of those break a rule that their app has on Stellar. Such a commit is tried for about 17 minutes, and then only a newer one. Older gateways leave it out"
+              },
               "heard": {
                 "type": "integer",
                 "description": "Seconds since the hub's events were last read"
@@ -872,6 +876,28 @@
               "reset": {
                 "type": "boolean",
                 "description": "True once Stellar's network has begun again, and the session's hub is gone. Otherwise left out"
+              },
+              "results": {
+                "type": "object",
+                "description": "What players won and lost, as posted on Stellar. Left out if the session's hub takes none",
+                "properties": {
+                  "seconds": {
+                    "type": "integer",
+                    "description": "Since the last were posted, if any were since the gateway started"
+                  },
+                  "failing": {
+                    "type": "integer",
+                    "description": "For how many seconds none get to Stellar. Otherwise left out"
+                  },
+                  "closeFrom": {
+                    "type": "integer",
+                    "description": "The ledger from which anyone can close the operator, once somebody has asked for a sign of life"
+                  },
+                  "closed": {
+                    "type": "boolean",
+                    "description": "True once the operator is closed for good. Otherwise left out"
+                  }
+                }
               }
             }
           }

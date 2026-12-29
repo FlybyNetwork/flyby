@@ -10,6 +10,7 @@ import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { isTrusting, payable } from "./trust.ts";
+import { saveWayOut } from "./wayout.ts";
 import { brief, isKnown, isRefused, know } from "./who.ts";
 
 /** How often both sides are read while the panel is open. */
@@ -106,8 +107,16 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   const moves = el("ul", { className: "money-moves", ariaLabel: "What you sent" });
   const close = el("button", { type: "button", className: "money-close", ariaLabel: "Close" }, "×");
   const about = el("p", { className: "money-quiet" }, "Money in this app is ready to use. Withdraw it to have it in your own Stellar account.");
+  const link = (href: string, text: string, label = text) => el("a", { href, target: "_blank", rel: "noopener", ariaLabel: label }, text);
   const how = el("details", {}, el("summary", {}, "How it works"),
     el("p", { className: "money-quiet" }, "Until you withdraw it, your money is held by Flyby's contract on Stellar, and Flyby keeps count of what's yours. So nothing you do in the app needs a transaction on Stellar. When you withdraw, Flyby signs the payout and the contract pays it. Adding money is a payment from your account to that contract."));
+  // Only for a hub that lets players leave by themselves.
+  if (flyby.status.link?.results) {
+    how.append(
+      el("p", { className: "money-quiet" }, "If Flyby ever went silent for a day, you could get your money from the contract yourself, as it stood when Flyby last posted the results on Stellar. For that you need a file with this app's key. Keep it to yourself: whoever has it can use your money here. ",
+        link("https://flyby.network/leave/", "How to use it")),
+      el("button", { type: "button", className: "money-link", onclick: () => saveWayOut(flyby, name) }, "Save the file"));
+  }
   const dialog = el("dialog", { id: "your-money" }, el("div", { className: "money-box" }, el("div", { className: "money-head" }, title, close),
     about, how, sides, form, confirm, el("div", { className: "money-foot" }, el("div", { className: "money-says" }, terms, status), go), moves));
   dialog.setAttribute("aria-labelledby", title.id);
@@ -139,7 +148,6 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     if (word.isShort) word = {};
     draws();
   }
-  const link = (href: string, text: string, label = text) => el("a", { href, target: "_blank", rel: "noopener", ariaLabel: label }, text);
   /** Who is logged in is in a cookie that all our apps share, so the app shows the whole address until it has paid to that account, or has had
    * something from it. */
   const isTheirs = (to: string) => isKnown(name, to) || purse.all.some((out) => out.to === to && out.total);

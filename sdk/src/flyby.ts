@@ -52,9 +52,9 @@ export interface Status {
    * and about how long it stays so. That time isn't in `seconds`. */
   cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; spaced?: number; held?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
   /** The link to Stellar: for how many seconds commits wait without any landing, how many records
-   * Stellar refuses, and how long ago its events were read. With `reset`, Stellar's network has begun again and the
+   * Stellar refuses, `againstRules` of them as they break a rule of their app, and how long ago its events were read. `over` counts the apps whose commits wait as they have cost their share of today's fees. With `reset`, Stellar's network has begun again and the
    * session's hub is gone. Older gateways do not say. */
-  link?: { waiting: number; seconds: number; refused: number; heard: number; reset?: boolean };
+  link?: { waiting: number; seconds: number; refused: number; againstRules?: number; heard: number; over?: number; reset?: boolean; results?: { seconds?: number; failing?: number; closeFrom?: number; closed?: boolean } };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */

@@ -5,7 +5,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { serverOf } from "./hub.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
-import { cashOutsNow, SLOW_S } from "./refused.ts";
+import { cashOutsNow, recordsRefused, SLOW_S } from "./refused.ts";
 import { APPS } from "./shell.ts";
 import { watchChange } from "./signers.ts";
 
@@ -60,9 +60,9 @@ onSession((s, crowded) => {
   else show("cashouts", ...cashOutsNow(cashOuts));
   if (!link) show("link", null, "It doesn't say");
   else {
-    const { waiting, seconds, refused, heard, reset } = link;
+    const { waiting, seconds, heard, reset } = link;
     // One app's fault, which holds up nobody else.
-    const own = refused ? `. ${refused === 1 ? "1 record is" : `${refused.toLocaleString("en")} records are`} refused by their own app` : "";
+    const own = recordsRefused(link);
     show("link", !reset && seconds < SLOW_S && heard < SLOW_S,
       reset ? "Stellar's network has begun again, and this session's hub is gone with all in it"
       : heard >= SLOW_S ? `Nothing heard from Stellar for ${heard} s`

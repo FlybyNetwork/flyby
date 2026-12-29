@@ -270,12 +270,17 @@ impl Auction {
         Some(bid)
     }
 
-    fn pay(&self, bidder: &ContractAddress, amount: i128) {
-        self.config.get().token.client().transfer(bidder, amount);
+    /// Gives a bidder this much of what they put down, and has nothing more for them.
+    fn pay(&self, auction: u64, bidder: &ContractAddress, amount: i128) {
+        let token = self.config.get().token;
+        if amount > 0 {
+            token.client().transfer(bidder, amount);
+        }
+        FlybyTokenClient::new(&token).hold_for(auction, bidder, 0);
     }
 
     fn give_back(&self, auction: u64, bidder: &ContractAddress, sale: &Sale) {
-        self.pay(bidder, sale.top);
+        self.pay(auction, bidder, sale.top);
         log_event(&RefuseEvent {
             auction,
             bidder: *bidder,
@@ -312,7 +317,7 @@ impl Auction {
             Some(new)
         };
         if let Some(outbid) = outbid {
-            self.pay(&outbid.bidder, sale.top);
+            self.pay(auction, &outbid.bidder, sale.top);
         }
     }
 
@@ -370,9 +375,7 @@ impl Auction {
         let Config { port, token, .. } = self.config.get();
         if let Some(Best { bidder, amount, .. }) = sale.best {
             let price = if is_sold { amount } else { 0 };
-            if price < sale.top {
-                self.pay(&bidder, sale.top - price);
-            }
+            self.pay(auction, &bidder, sale.top - price);
             if is_sold {
                 FlybyTokenClient::new(&token).exit(&sale.seller, price);
             }
@@ -461,8 +464,11 @@ impl Auction {
             at,
             copy: copy.clone(),
         });
-        let token = self.config.get().token.client();
-        token.transfer_from(&bidder, &get_current_address(), sale.top);
+        let token = self.config.get().token;
+        token
+            .client()
+            .transfer_from(&bidder, &get_current_address(), sale.top);
+        FlybyTokenClient::new(&token).hold_for(auction, &bidder, sale.top);
         log_event(&BidEvent {
             auction,
             bidder,

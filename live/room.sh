@@ -14,7 +14,7 @@ gb=$(number freeGb) memory=$(number memory)
 # In seconds. Cash-outs go one a ledger, so a minute or two is only a queue.
 SLOW=300
 part() { printf '%s' "$status" | sed -n "s/.*\"$1\":{\([^}]*\)}.*/\1/p"; }
-late() { [ "$(part "$1" | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0)" -ge "$SLOW" ]; }
+late() { [ "$(part "$1" | sed 's/"closed".*//' | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0)" -ge "$SLOW" ]; }
 stuck=
 case $(part cashOuts) in *'"held":true'*) stuck="$stuck, payouts are held as the hub's books have less than the session owes" ;; esac
 late cashOuts seconds && stuck="$stuck, someone has waited five minutes for a payout"

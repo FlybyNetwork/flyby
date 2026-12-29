@@ -24,7 +24,7 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32&gt;) -&gt; Result&
         .get(&amp;Key::Session)
         .ok_or(Error::NoSession)?;
     let state = Bytes::from_array(&amp;env, &amp;stored(&amp;env, &amp;user).to_be_bytes());
-    Ok(hub(&amp;env).delegate(
+    Ok(hub(&amp;env).delegate_checked(
         &amp;env.current_contract_address(),
         &amp;user.to_xdr(&amp;env),
         &amp;state,

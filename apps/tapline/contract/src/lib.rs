@@ -148,11 +148,13 @@ struct Proof {
     until: u64,
     /// The SHA-256 of each second's lowest and highest price, eight bytes each, and zeros for a second without one.
     prices: [u8; 32],
+    /// The lowest and the highest of them, or zeros if there was none.
+    ends: [u64; 2],
 }
 
 /// The bytes that go to Stellar.
-fn encode(totals: &Totals, proof: &Proof) -> [u8; 136] {
-    let mut bytes = [0; 136];
+fn encode(totals: &Totals, proof: &Proof) -> [u8; 152] {
+    let mut bytes = [0; 152];
     let sums = [
         totals.taps,
         totals.staked,
@@ -167,7 +169,10 @@ fn encode(totals: &Totals, proof: &Proof) -> [u8; 136] {
     for (place, n) in bytes[80..].chunks_mut(8).zip(seconds) {
         place.copy_from_slice(&n.to_be_bytes());
     }
-    bytes[104..].copy_from_slice(&proof.prices);
+    bytes[104..136].copy_from_slice(&proof.prices);
+    for (place, n) in bytes[136..].chunks_mut(8).zip(proof.ends) {
+        place.copy_from_slice(&n.to_be_bytes());
+    }
     bytes
 }
 
@@ -237,6 +242,12 @@ fn on_sale(config: &Config, column: u64, now: u64) -> bool {
     starts(column) >= now + config.lead * SECOND
 }
 
+/// What an open tap is known by to the token, with its player. A column has one tap of a player in a row.
+fn tag(column: u64, row: u64) -> u64 {
+    ensure(row <= u32::MAX as u64, TaplineError::NotOnSale);
+    column << 32 | row
+}
+
 impl Tapline {
     fn owned(&self) -> Config {
         let config = self.config.get();
@@ -277,8 +288,13 @@ impl Tapline {
         let until = *get_block_timepoint() / SECOND;
         let from = last.max(until.saturating_sub(PROVEN));
         let mut bytes = Vec::with_capacity((until - from) as usize * 16);
+        let mut ends: Option<[u64; 2]> = None;
         for second in from..until {
             let bar = feed.range(second, 1);
+            if let Some(bar) = &bar {
+                let [low, high] = ends.unwrap_or([bar.low, bar.high]);
+                ends = Some([low.min(bar.low), high.max(bar.high)]);
+            }
             let (low, high) = bar.map_or((0, 0), |bar| (bar.low, bar.high));
             bytes.extend_from_slice(&low.to_be_bytes());
             bytes.extend_from_slice(&high.to_be_bytes());
@@ -288,6 +304,7 @@ impl Tapline {
             from,
             until,
             prices: *sha256(&bytes),
+            ends: ends.unwrap_or_default(),
         }
     }
 
@@ -537,6 +554,8 @@ impl Tapline {
             .token
             .client()
             .transfer_from(&player, &get_current_address(), stake);
+        // Its stake and not what it may win, which is still nobody's word.
+        FlybyTokenClient::new(&config.token).hold_for(tag(column, row), &player, stake);
         log_event(&TapEvent {
             player,
             column,
@@ -604,6 +623,7 @@ impl Tapline {
             self.paid.lazy_increase(paid);
             config.token.client().transfer(player, paid);
         }
+        FlybyTokenClient::new(&config.token).hold_for(tag(column, row), player, 0);
         log_event(&SettleEvent {
             player: *player,
             column,

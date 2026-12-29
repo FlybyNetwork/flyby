@@ -1,12 +1,15 @@
 import { Address, Asset, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { FaucetEmpty, NoAnswer, TOKEN } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
+import type { Ledger } from "./random.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
 export interface StellarNetwork {
   rpcUrl: string;
   passphrase: string;
   friendbot: string;
+  /** Whose word counts for a ledger. If not given, that of whoever signed the latest ones. */
+  validators?: string[];
 }
 
 export const NETWORKS = {
@@ -20,6 +23,12 @@ export const NETWORKS = {
     rpcUrl: "https://soroban-testnet.stellar.org",
     passphrase: "Test SDF Network ; September 2015",
     friendbot: "https://friendbot.stellar.org",
+    /** The three of the Stellar Development Foundation, https://www.stellar.org/.well-known/stellar.toml */
+    validators: [
+      "GDKXE2OZMJIPOSLNA6N6F2BVCI3O777I2OOC4BV7VOYUEHYX7RTRYA7Y",
+      "GCUCJTIYXSOXKBSNFGNFWW5MUQ54HKRPGJUTQFJ5RQXZXNOLNXYDHRAP",
+      "GC2V2EFSXN6SQTWVYA5EPJPBWWIMSD2XQNKUOHGEKB535AQE2I6IXV2Z",
+    ],
   },
 } satisfies Record<string, StellarNetwork>;
 
@@ -108,6 +117,24 @@ export async function needsMemo(net: StellarNetwork, account: string) {
   const accountId = Keypair.fromPublicKey(account).xdrAccountId();
   const key = xdr.LedgerKey.data(new xdr.LedgerKeyData({ accountId, dataName: "config.memo_required" }));
   return (await openRpc(net).getLedgerEntries(key)).entries.length > 0;
+}
+
+/** Under what name an operator's account has the key of its random values, for the session with this port. */
+export const randomKeyName = (port: string) => `flyby_random/${port}`;
+
+/** The key that this account names there, and the ledger that it is there since. */
+export async function randomKeyAt(net: StellarNetwork, owner: string, port: string) {
+  const accountId = Keypair.fromPublicKey(owner).xdrAccountId();
+  const name = xdr.LedgerKey.data(new xdr.LedgerKeyData({ accountId, dataName: randomKeyName(port) }));
+  const [found] = (await openRpc(net).getLedgerEntries(name)).entries;
+  if (found?.val.type !== "data") return;
+  return { key: bytes32(found.val.data.dataValue.value), since: found.lastModifiedLedgerSeq ?? Infinity };
+}
+
+/** The key that a session's operator put on Stellar before it let anyone in. All its random values follow from that one. */
+export async function randomKeyOf({ network, hub, operator, port }: { network: StellarNetwork; hub: string; operator: number; port: string }) {
+  const { owner } = (await openHub(network, hub).operator({ operator })).result.unwrap();
+  return randomKeyAt(network, owner, port);
 }
 
 /** Without a key it can only read. */
@@ -223,6 +250,74 @@ export interface Kept {
 export async function lateBy(server: Pick<rpc.Server, "getLatestLedger">) {
   const { closeTime } = await server.getLatestLedger();
   return Math.min(86_400, Math.max(0, (Number(closeTime) || 0) - Math.floor(Date.now() / 1000)));
+}
+
+/** What a ledger's validator signed, as the random contract takes it, and the ledger's number. */
+export type SignedLedger = Ledger & { sequence: number };
+
+/** Nothing on a network that signs no milliseconds yet. */
+function signedLedger({ ledgerSeq, scpValue }: xdr.LedgerHeader): SignedLedger | undefined {
+  const { ext } = scpValue;
+  if (ext.type !== "stellarValueSignedMs") return;
+  const { closeTimeMs, lcValueSignature: by } = ext.signedMsValue;
+  return {
+    sequence: ledgerSeq,
+    transactions: bytes32(scpValue.txSetHash.value),
+    closed: BigInt(scpValue.closeTime),
+    closed_ms: BigInt(closeTimeMs),
+    validator: bytes32(by.nodeId.ed25519.value),
+    signature: by.signature.value as Ledger["signature"],
+  };
+}
+
+/** A new ledger is looked for this often. */
+const LEDGER_LOOK_MS = 250;
+/** Ledgers read at once. Stellar's server sends all that was in them, so more take seconds. */
+const LEDGERS = 10;
+/** About how long there is between two. */
+const LEDGER_MS = 5000;
+
+export const latestLedger = async (server: Pick<rpc.Server, "getLatestLedger">) => signedLedger((await server.getLatestLedger()).headerXdr);
+
+/** The first ledger that closed after this time, in milliseconds, and that one of these validators signed. Waits for it if there
+ * is none yet, and throws if Stellar's server no longer has the ones around that time. */
+export async function ledgerAfter(server: Pick<rpc.Server, "getLatestLedger" | "getLedgers">, ms: number, validators: readonly Uint8Array[], signal?: AbortSignal) {
+  const isAfter = (one: SignedLedger) => Number(one.closed_ms) > ms;
+  const counts = (one?: SignedLedger): one is SignedLedger => !!one && isAfter(one) && validators.some((key) => key.every((byte, i) => byte === one.validator[i]));
+  let first = await latestLedger(server);
+  let last = first;
+  for (; !counts(first); first = await latestLedger(server)) {
+    last = first;
+    await new Promise((done) => setTimeout(done, LEDGER_LOOK_MS));
+    signal?.throwIfAborted();
+  }
+  if (last && !isAfter(last) && last.sequence + 1 === first.sequence) return first;
+  const read = async (from: number) => {
+    const { ledgers } = await server.getLedgers({ startLedger: from, pagination: { limit: LEDGERS } });
+    signal?.throwIfAborted();
+    const some = ledgers.flatMap(({ headerXdr }) => signedLedger(headerXdr.header) ?? []);
+    if (!some.length) throw new Error("Stellar's server has no ledgers of that time that say when they closed");
+    return some;
+  };
+  const back = (one: SignedLedger) => Math.max(1, one.sequence - Math.max(LEDGERS / 2, Math.ceil((Number(one.closed_ms) - ms) / LEDGER_MS) + 2));
+  // Only after one from before can the first be told.
+  let from = back(first), some = await read(from);
+  while (isAfter(some[0]!) && from > 1) some = await read(from = back(some[0]!));
+  for (;;) {
+    const found = some.find(counts);
+    if (found) return found;
+    some = await read(some.at(-1)!.sequence + 1);
+  }
+}
+
+/** The keys of the validators whose word a session on this network takes for a ledger. */
+export async function validatorsOf(net: StellarNetwork) {
+  if (net.validators) return net.validators.map((key) => bytes32(StrKey.decodeEd25519PublicKey(key)));
+  const server = openRpc(net);
+  const { sequence } = await server.getLatestLedger();
+  const { ledgers } = await server.getLedgers({ startLedger: Math.max(1, sequence - LEDGERS), pagination: { limit: LEDGERS } });
+  const signers = ledgers.flatMap(({ headerXdr }) => signedLedger(headerXdr.header)?.validator ?? []);
+  return signers.filter((key, i) => signers.findIndex((other) => other.every((byte, n) => byte === key[n])) === i);
 }
 
 /** Ledgers close every five seconds or so. */

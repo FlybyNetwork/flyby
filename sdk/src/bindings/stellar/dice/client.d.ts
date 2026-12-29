@@ -13,9 +13,9 @@ export interface Client {
         signature: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
-     * Puts a player or an account back into the table with the best round that this contract has of
-     * them. Somebody can push others out with many keys and then make one place of their own. So
-     * anyone may ask for this, for anyone.
+     * Puts a player or an account into the table, or back into it, with the best round that their own
+     * record has. Somebody can push others out with many keys and then make one place of their own.
+     * So anyone may ask for this, for anyone.
      */
     offer(args: {
         who: string | Address;
@@ -59,13 +59,6 @@ export interface Client {
         operator: number;
         engine_app: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<void>>;
-    /**
-     * A player beat their own best round: `data` is its sum, then their address.
-     */
-    flyby_action(args: {
-        app: string | Address;
-        data: Uint8Array;
-    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     flyby_undelegate(args: {
         key: Uint8Array;
         state: Uint8Array;
@@ -104,7 +97,6 @@ export declare class Client extends ContractClient {
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
-        flyby_action: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<number>;
     };
@@ -118,7 +110,6 @@ export declare class Client extends ContractClient {
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
-        flyby_action: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<number>;
     };
