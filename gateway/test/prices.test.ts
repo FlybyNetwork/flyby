@@ -4,7 +4,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { gas, type Wallet } from "@flyby/sdk";
 import { FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { startAlarm } from "../src/alarm.ts";
-import { calm, EACH_SECOND_MS, postPrices, stoppedIn, together, unless } from "../src/prices.ts";
+import { calm, canMark, postPrices, shown, stoppedIn, together, unless } from "../src/prices.ts";
 import { bothClocks } from "./clocks.ts";
 
 test("a stopped price is not posted, and is again once it's no longer stopped", async (t) => {
@@ -60,31 +60,64 @@ test("a clock that is set right by an hour doesn't hold up the next post", async
   assert(posts >= 2 * usual - 1, `${usual} posts, then ${posts - usual}`);
 });
 
-
-test("a price says until when it is worth taking", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
-  bothClocks(t);
-  const feed = new Uint8Array(32) as ContractAddress;
+/** Those posted, as the feed gets them. */
+function posts() {
   const sent: Uint8Array[] = [];
   const wallet = { execute: async ({ invocation }: { invocation: { calldata: Uint8Array } }) => sent.push(invocation.calldata) } as unknown as Wallet;
-  const push = (price: number, seen: number, until: number) =>
-    FlybyFeed.v0_1.push.invocation(feed, gas(), { price: BigInt(price * 1e8), seen: BigInt(seen * 1e6), until: BigInt(until * 1e6) }).calldata;
+  const feed = new Uint8Array(32) as ContractAddress;
+  const push = (price: number, seen: number, until: number, more = 0n) =>
+    FlybyFeed.v0_1.push.invocation(feed, gas(), { price: BigInt(price * 1e8), seen: BigInt(seen * 1e6) + more, until: BigInt(until * 1e6) }).calldata;
+  return { sent, wallet, feed, push };
+}
+
+test("a price is refused half a second after it was heard, but waits for two blocks if they are slow, and for its own at rest", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  bothClocks(t);
+  const { sent, wallet, feed, push } = posts();
   let blockMs = 10;
   const source = { latest: () => ({ price: Date.now(), at: Date.now() - 400 }), stop: () => {} };
   const stop = postPrices(wallet, feed, source, { blockMs: () => blockMs }, assert.ifError);
-  // It has as long to land as others, though it was said a while ago.
-  assert.deepEqual(sent.pop(), push(1_000_000, 999_600, 1_000_350));
-  // The next block of a session at rest is half a second away.
+  assert.deepEqual(sent.pop(), push(1_000_000, 999_600, 1_000_100));
   t.mock.timers.tick(90);
   blockMs = 500;
   t.mock.timers.tick(10);
   assert.deepEqual(sent.pop(), push(1_000_100, 999_700, 1_001_100));
   stop();
-  // A source that speaks every few seconds: good until it is posted again.
-  blockMs = 10;
-  const slow = { latest: () => ({ price: Date.now(), at: Date.now() - 4000 }), stop: () => {} };
-  postPrices(wallet, feed, slow, { blockMs: () => blockMs }, assert.ifError, EACH_SECOND_MS)();
-  assert.deepEqual(sent.pop(), push(1_000_100, 996_100, 1_000_450));
+  postPrices(wallet, feed, source, { blockMs: () => 1000, resting: () => true }, assert.ifError)();
+  assert.deepEqual(sent.pop(), push(1_000_100, 999_700, 1_000_450));
+});
+
+test("of two prices from the same moment the later one is newer to the feed, so one that is overtaken can't replace it", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  bothClocks(t);
+  const { sent, wallet, feed, push } = posts();
+  let now = { price: 1, at: 999_900 };
+  t.after(postPrices(wallet, feed, { latest: () => now, stop: () => {} }, { blockMs: () => 100 }, assert.ifError));
+  for (now of [{ price: 2, at: 999_900 }, { price: 3, at: 999_900 }, { price: 4, at: 999_950 }]) t.mock.timers.tick(100);
+  assert.deepEqual(sent, [push(1, 999_900, 1_000_400), push(2, 999_900, 1_000_400, 1n), push(3, 999_900, 1_000_400, 2n), push(4, 999_950, 1_000_450)]);
+});
+
+test("the status says of each feed whether its price is unsettled now", () => {
+  let now: { price: number; at: number; isUnsettled?: boolean } | undefined = { price: 1, at: 0, isUnsettled: true };
+  // The server copies it so, and writes it anew for each who asks.
+  const status = { feeds: [shown("XLM/USD", "a", { latest: () => now, stop: () => {} }), shown("OLD/USD", "b", undefined)] };
+  const said = () => JSON.parse(JSON.stringify({ ...status })).feeds;
+  const old = { name: "OLD/USD", engine: "b", unsettled: true };
+  assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a", unsettled: true }, old]);
+  now = { price: 1, at: 0, isUnsettled: false };
+  assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a" }, old]);
+  now = undefined;
+  assert.deepEqual(said()[0], { name: "XLM/USD", engine: "a", unsettled: true });
+});
+
+test("a clock that is set back holds up no price", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  const set = bothClocks(t);
+  const { sent, wallet, feed, push } = posts();
+  t.after(postPrices(wallet, feed, { latest: () => ({ price: 1, at: Date.now() }), stop: () => {} }, { blockMs: () => 100 }, assert.ifError));
+  set(-30_100);
+  t.mock.timers.tick(100);
+  assert.deepEqual(sent.at(-1), push(1, 970_000, 970_500));
 });
 
 test("a price is unsettled at a start and for five seconds after it was or there was none, also if its source calls it settled", (t) => {
@@ -139,7 +172,7 @@ test("a feed whose price stands still has a post in every second", (t) => {
     const seconds = new Set<number>();
     const wallet = { execute: async () => seconds.add(Math.floor(Date.now() / 1000)) } as unknown as Wallet;
     const source = { latest: () => ({ price: 0.4, at: Date.now() }), stop: () => {} };
-    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => blockMs }, assert.ifError, EACH_SECOND_MS);
+    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => blockMs }, assert.ifError);
     for (let ms = 0; ms < 180_000; ms++) t.mock.timers.tick(1);
     stop();
     const missed = Array.from({ length: 170 }, (_, i) => start + i).filter((s) => !seconds.has(s));
@@ -154,30 +187,22 @@ test("a price that stands still is posted within half a second, also if each loo
     const at: number[] = [];
     const wallet = { execute: async () => at.push(Date.now()) } as unknown as Wallet;
     const source = { latest: () => ({ price: 0.4, at: Date.now() }), stop: () => {} };
-    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => look }, assert.ifError, EACH_SECOND_MS);
+    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => look }, assert.ifError);
     for (let ms = 0; ms < 3000; ms++) t.mock.timers.tick(1);
     stop();
     assert.ok(at.length > 5 && at.slice(1).every((ms, i) => ms - at[i]! < 500), `with ${look} ms between looks`);
   }
 });
 
-test("a new price is posted at once after a quiet moment, and else as soon as the last is a tenth of a second old", (t) => {
+test("a price is posted ten times a second, whether it moves or not", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
   bothClocks(t);
   let price = 100;
   const at: number[] = [];
   const wallet = { execute: async () => at.push(Date.now() - 1_000_000) } as unknown as Wallet;
-  // Said again after 350 ms if it stands still.
-  t.after(postPrices(wallet, new Uint8Array(32) as ContractAddress, { latest: () => ({ price, at: Date.now() }), stop: () => {} }, { blockMs: () => 10 }, assert.ifError, EACH_SECOND_MS));
-  const until = (ms: number, isMoving = false) => { while (Date.now() < 1_000_000 + ms) { if (isMoving) price++; t.mock.timers.tick(10); } };
-  until(200);
-  price++;
-  until(220);
-  price++;
-  until(330);
-  assert.deepEqual(at, [0, 210, 310]);
-  until(1330, true);
-  assert.equal(at.length, 13, "ten a second while it moves");
+  t.after(postPrices(wallet, new Uint8Array(32) as ContractAddress, { latest: () => ({ price, at: Date.now() }), stop: () => {} }, { blockMs: () => 10 }, assert.ifError));
+  for (let ms = 0; ms < 1000; ms += 10) { if (ms >= 500) price++; t.mock.timers.tick(10); }
+  assert.deepEqual(at, Array.from({ length: 11 }, (_, i) => 100 * i));
 });
 
 test("at rest each second has a price, soon after it began, and all feeds share one call", async (t) => {
@@ -189,7 +214,7 @@ test("at rest each second has a price, soon after it began, and all feeds share 
   const join = async ({ invocation: { calldata } }: { invocation: { calldata: Uint8Array } }) => (calls.push([Math.floor(Date.now() / 1000), Date.now() % 1000]), void sent.push(calldata));
   const wallet = { execute: () => assert.fail("not one by one"), join };
   const source = { latest: () => ({ price: 100, at: Date.now() }), stop: () => {} };
-  const stops = [100, EACH_SECOND_MS].map((repeat) => postPrices(wallet as never, new Uint8Array(32) as ContractAddress, source, pace, assert.ifError, repeat));
+  const stops = [1, 2].map(() => postPrices(wallet as never, new Uint8Array(32) as ContractAddress, source, pace, assert.ifError));
   calls.length = 0;
   for (let ms = 0; ms < 60_000; ms++) t.mock.timers.tick(1);
   stops.forEach((stop) => stop());
@@ -230,23 +255,22 @@ test("whoever wakes the session has the price of now posted at once, though it d
 
 const toHex = (bytes: Uint8Array) => Buffer.from(bytes).toString("hex");
 
-test("a price says that it is unsettled, and a change of that alone is posted at once", (t) => {
+test("a price says that it is unsettled if the feed can tell", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
   bothClocks(t);
   const feed = new Uint8Array(32) as ContractAddress;
-  const sent: [number, string][] = [];
+  const sent: string[] = [];
   const entrypointOf = (method: typeof FlybyFeed.v0_1.push | typeof FlybyMoments.v0_1.pushApart) =>
     toHex(method.invocation(feed, gas(), { price: 0n, seen: 0n, until: 0n }).entrypoint);
   const names = { [entrypointOf(FlybyFeed.v0_1.push)]: "settled", [entrypointOf(FlybyMoments.v0_1.pushApart)]: "apart" };
-  const wallet = { execute: async ({ invocation }: { invocation: { entrypoint: Uint8Array } }) => void sent.push([Date.now() - 1_000_000, names[toHex(invocation.entrypoint)]!]) } as unknown as Wallet;
-  let isUnsettled: boolean | undefined;
-  t.after(postPrices(wallet, feed, { latest: () => ({ price: 1, at: 1_000_000, isUnsettled }), stop: () => {} }, { blockMs: () => 10 }, assert.ifError, EACH_SECOND_MS));
-  for (let i = 0; i < 12; i++) t.mock.timers.tick(10);
-  isUnsettled = true;
-  for (let i = 0; i < 12; i++) t.mock.timers.tick(10);
-  isUnsettled = false;
-  t.mock.timers.tick(10);
-  assert.deepEqual(sent, [[0, "settled"], [130, "apart"], [250, "settled"]]);
+  const wallet = { execute: async ({ invocation }: { invocation: { entrypoint: Uint8Array } }) => void sent.push(names[toHex(invocation.entrypoint)]!) } as unknown as Wallet;
+  for (const marks of [true, false]) {
+    let isUnsettled = false;
+    const stop = postPrices(wallet, feed, { latest: () => ({ price: 1, at: Date.now(), isUnsettled }), stop: () => {} }, { blockMs: () => 100 }, assert.ifError, marks);
+    for (isUnsettled of [true, false]) t.mock.timers.tick(100);
+    stop();
+    assert.deepEqual(sent.splice(0), ["settled", marks ? "apart" : "settled", "settled"]);
+  }
 });
 
 test("prices asked for together are one call, and one that is refused does not cost the others theirs", async () => {
@@ -268,4 +292,13 @@ test("prices asked for together are one call, and one that is refused does not c
   assert.equal(singles.at(-1), "c");
   wallet.execute = async () => Promise.reject(new Error("the engine is away"));
   await assert.rejects(join(push("d")), /away/);
+});
+
+test("a feed is asked three times whether it can mark a price, and in doubt goes without", async (t) => {
+  let answers = [false, false, true];
+  t.mock.method(FlybyMoments.v0_1.first, "view", (async () => { if (!answers.shift()) throw new Error("no such call"); return { value: undefined }; }) as never);
+  const feed = new Uint8Array(32) as ContractAddress;
+  assert.equal(await canMark({} as never, feed), true);
+  answers = [];
+  assert.equal(await canMark({} as never, feed), false);
 });

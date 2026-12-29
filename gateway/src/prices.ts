@@ -6,15 +6,12 @@ import type { Pace } from "./pace.ts";
 
 /** Prices are posted with 8 decimals. */
 export const PRICE = 100_000_000;
-/** An unchanged price is posted again this often, so readers can tell it is live. */
-const REPEAT_MS = 100;
-/** Every price is history kept on disk, so a new one waits until the last is this old. */
-const LEAST_MS = 100;
-/** For a slower feed. An unchanged price has to be posted again within half a second. Every price may take this long to land, so that a
- * short pause of the engine costs none. */
-export const EACH_SECOND_MS = 350;
-/** After this long without a word the last price is not posted again. A contract sees only when a price landed, not that it can be older by
- * this and `EACH_SECOND_MS`. Both fit in the second before a column, in which Tapline sells nothing. */
+/** A price is posted this often, changed or not: every one is history kept on disk, and readers can tell by it that the price is live. */
+const POST_MS = 100;
+/** At rest a price may take this long to land, as nothing is sold on it. */
+const REST_LAND_MS = 350;
+/** What was said longer ago is not posted, and a price that lands later than this is refused. A contract sees only when it landed. Tapline
+ * sells on it for another half second, so both fit in the second before a column, in which it sells nothing. */
 export const SILENT_MS = 500;
 
 /** At rest a price comes this long after each second began, so that no second goes without one. */
@@ -81,11 +78,32 @@ export function calm(source: PriceSource): CalmSource {
   };
 }
 
+/** A feed as /status has it, each time as its price is then. */
+export const shown = (name: string, engine: string, source: PriceSource | undefined) => ({
+  name,
+  engine,
+  get unsettled() { return (source?.latest()?.isUnsettled ?? true) || undefined; },
+});
+
 type Push = ReturnType<typeof pushOf>;
 /** The call that posts a price, and says that it is unsettled if so: apps can pay less then. */
 function pushOf(feed: ContractAddress, isUnsettled: boolean, args: { price: bigint; seen: bigint; until: bigint }) {
   const method = isUnsettled ? FlybyMoments.v0_1.pushApart : FlybyFeed.v0_1.push;
   return { invocation: method.invocation(feed, gas(), args), method };
+}
+
+/** Whether a feed can say that its price is unsettled. In a session from before that, it can't. */
+export async function canMark(client: Parameters<typeof FlybyMoments.v0_1.first.view>[0]["client"], feed: ContractAddress) {
+  for (let tries = 1; ; tries++) {
+    try {
+      await FlybyMoments.v0_1.first.view({ client, address: feed, args: { at: 0n } });
+      return true;
+    } catch {
+      // A price without the mark is taken by every feed, so in doubt it goes without.
+      if (tries === 3) return false;
+      await sleep(200);
+    }
+  }
 }
 
 /** Sends what is asked for at the same moment as one call, which makes one block, and says when it is in. */
@@ -117,10 +135,10 @@ export function postPrices(
   source: PriceSource,
   pace: Pick<Pace, "blockMs"> & Partial<Pick<Pace, "resting" | "onWake">>,
   onError: (error: unknown) => void,
-  repeatMs = REPEAT_MS,
+  marks = true,
 ) {
   const { latest } = careful(source, onError);
-  let posted = 0n, wasUnsettled = false;
+  let told = 0n;
   let at = 0;
   let timer: NodeJS.Timeout;
   const post = async (wakes = false) => {
@@ -130,14 +148,16 @@ export function postPrices(
     const next = !rests ? pace.blockMs() : now ? 1000 - (Date.now() % 1000) + INTO_SECOND_MS : INTO_SECOND_MS;
     timer = setTimeout(post, next);
     if (!now) return;
-    // A price that a busy engine held up is worth nothing. But slow blocks are far apart, except at rest, where the
-    // price makes its own, and a slow source stands by its last price: that one is good until it is posted again.
-    const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(EACH_SECOND_MS, rests ? 0 : 2 * pace.blockMs()));
-    const price = BigInt(Math.round(now.price * PRICE)), isUnsettled = !!now.isUnsettled;
-    if (!wakes && performance.now() - at < (price === posted && isUnsettled === wasUnsettled ? repeatMs : LEAST_MS)) return;
-    [posted, wasUnsettled] = [price, isUnsettled];
+    if (!wakes && performance.now() - at < POST_MS) return;
     at = performance.now();
-    const push = pushOf(feed, isUnsettled, { price, seen: nanoseconds(now.at), until: nanoseconds(until) });
+    // A price that a busy engine held up is worth nothing. But if blocks are as far apart as that, it waits for the next one. At rest it makes its own.
+    const blockMs = pace.blockMs(), waits = rests ? REST_LAND_MS : blockMs >= SILENT_MS ? 2 * blockMs : 0;
+    const until = Math.max(now.at + SILENT_MS, waits && Date.now() + waits);
+    // Each is newer than the last, or one that was overtaken could replace it: offers can change while the oldest one stands.
+    const seen = nanoseconds(now.at);
+    told = seen <= told && told < nanoseconds(Date.now()) ? told + 1n : seen;
+    const price = BigInt(Math.round(now.price * PRICE));
+    const push = pushOf(feed, marks && !!now.isUnsettled, { price, seen: told, until: nanoseconds(until) });
     // Only who wakes the session waits for it: the next block's price must not wait for this one's receipt.
     await (wallet.join && (rests || wakes) ? wallet.join(push) : wallet.execute({ invocation: push.invocation, gasLimit: gas(PUSH_GAS), expiryBlocks: 100n })).catch(onError);
   };
