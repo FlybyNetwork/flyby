@@ -72,10 +72,18 @@ index eaff98e09..9c94197bc 100644
  ProposalModeData::log_nondeterministic_bit(Nondeterministic<bool> bit)
  {
 diff --git a/hogd/hog_exec/components/execution_mode.h b/hogd/hog_exec/components/execution_mode.h
-index 6281b1b8c..a6d4ab250 100644
+index 6281b1b8c..43351b905 100644
 --- a/hogd/hog_exec/components/execution_mode.h
 +++ b/hogd/hog_exec/components/execution_mode.h
-@@ -45,6 +45,13 @@ struct ViewingModeCtor {
+@@ -7,6 +7,7 @@
+ #include <variant>
+ #include <vector>
+ 
++#include "db_conflict.hh"
+ #include "hogd/base/log.h"
+ #include "hogd/base/types.h"
+ #include "retrocausal_queue.hh"
+@@ -45,6 +46,13 @@ struct ViewingModeCtor {
    NondeterministicProposalData proposal_data_segment_;
  };
  
@@ -89,27 +97,35 @@ index 6281b1b8c..a6d4ab250 100644
  // Data structure for proposal mode execution that collects nondeterministic
  // choices made during transaction execution
  class ProposalModeData {
-@@ -96,6 +103,10 @@ public:
+@@ -96,6 +104,18 @@ public:
      return empty;
    }
  
-+  // Whether a try_invoke did not get its locks.
-+  void note_failed_try() { has_failed_try_ = true; }
-+  bool has_failed_try() const { return has_failed_try_; }
++  // Why the first try_invoke without its locks did not get them.
++  void note_failed_try(DbConflictResult const &conflict)
++  {
++    if (!failed_try_) {
++      failed_try_ = conflict;
++    }
++  }
++  std::optional<DbConflictResult> const &failed_try() const
++  {
++    return failed_try_;
++  }
 +
    // Set once a concurrent observation would exceed kMaxConcurrentRcqReadsPerTx.
    // The RCQ read syscall then returns InvalidSyscallInput instead of
    // overflowing the bounded observed_queue_entry_sequence (#2894).
-@@ -106,6 +117,7 @@ private:
+@@ -106,6 +126,7 @@ private:
    NondeterministicProposalData proposal_data_{};
    std::map<AddressAndKey, std::vector<QueueEntry>> queue_entry_observations_;
    bool observation_cap_exceeded_ = false;
-+  bool has_failed_try_ = false;
++  std::optional<DbConflictResult> failed_try_;
  };
  
  // Data structure for validation mode execution that validates nondeterministic
 diff --git a/hogd/hog_exec/runtime/invocation_frame.cc b/hogd/hog_exec/runtime/invocation_frame.cc
-index 10eba15dd..8becad852 100644
+index 10eba15dd..b2a6fa349 100644
 --- a/hogd/hog_exec/runtime/invocation_frame.cc
 +++ b/hogd/hog_exec/runtime/invocation_frame.cc
 @@ -367,8 +367,11 @@ InvocationFrameStack::finish_frame(InvokeStatus<void> result,
@@ -121,7 +137,7 @@ index 10eba15dd..8becad852 100644
 +        auto &proposal = std::get<ProposalModeData>(execution_mode_data);
 +        proposal.log_nondeterministic_bit(acq_success);
 +        if (!acq_success) {
-+          proposal.note_failed_try();
++          proposal.note_failed_try(db_proxy_.last_push_conflict());
 +        }
        }
        else if (std::holds_alternative<ViewingModeData>(execution_mode_data)) {
@@ -142,7 +158,7 @@ index 4b3b77c00..13cf95255 100644
    auto out = co_await base_item_->get_concurrent_rcq_entry(index);
    if (!out.has_value()) {
 diff --git a/hogd/hog_exec/runtime/propose_validate_agreement_test.cc b/hogd/hog_exec/runtime/propose_validate_agreement_test.cc
-index c6a7d3590..72668e946 100644
+index c6a7d3590..fa345da91 100644
 --- a/hogd/hog_exec/runtime/propose_validate_agreement_test.cc
 +++ b/hogd/hog_exec/runtime/propose_validate_agreement_test.cc
 @@ -11,10 +11,12 @@
@@ -181,7 +197,7 @@ index c6a7d3590..72668e946 100644
  };
  
  //
-@@ -449,6 +454,30 @@ TEST_F(ProposeValidateAgreementTest,
+@@ -449,6 +454,35 @@ TEST_F(ProposeValidateAgreementTest,
                             make_script_tx({{kTryMayFail, kConsume}})});
  }
  
@@ -199,6 +215,11 @@ index c6a7d3590..72668e946 100644
 +  EXPECT_EQ(proposed_,
 +            (std::vector{ExecResult::ExecResultOK,
 +                         ExecResult::ExecResultTxNonDeterministicError}));
++  // Whoever sent it is told why.
++  wait_for_failure_reports(1)();
++  const auto reports = get_failure_reports()();
++  ASSERT_EQ(reports.size(), 1);
++  EXPECT_EQ(reports[0].second.cause.kind(), TxFailureKind::TxFailureDbConflict);
 +
 +  // An entry of this block is not seen, whoever came first.
 +  const auto insert = make_script_tx({{kPlain, kInsert}});
@@ -213,10 +234,19 @@ index c6a7d3590..72668e946 100644
  TEST_F(ProposeValidateAgreementTest, PeekAtEntryInsertedWithoutExclusiveLock)
  {
 diff --git a/hogd/hog_exec/runtime/syscall_handler.cc b/hogd/hog_exec/runtime/syscall_handler.cc
-index 52b70aa53..d7bf48ebb 100644
+index 52b70aa53..053cb497e 100644
 --- a/hogd/hog_exec/runtime/syscall_handler.cc
 +++ b/hogd/hog_exec/runtime/syscall_handler.cc
-@@ -590,6 +590,20 @@ SystemCallHandler::try_commit_transaction()
+@@ -573,7 +573,7 @@ SystemCallHandler::abort_after_commit_failure(ExecResult failure_result,
+ {
+   two_phase_commit_failed_ = true;
+   if (report_diagnostic) {
+-    report_db_conflict_diagnostic();
++    report_db_conflict_diagnostic(db_proxy_.last_push_conflict());
+   }
+   // abort_transaction() marks tx_failed and sets
+   // transaction_committed_or_aborted_. A failed abort (e.g. an unreadable db)
+@@ -590,6 +590,21 @@ SystemCallHandler::try_commit_transaction()
  {
    assert(!transaction_committed_or_aborted_);
  
@@ -227,8 +257,9 @@ index 52b70aa53..d7bf48ebb 100644
 +      root_invoke_result_.result_.error().code() == InvokeErrorCode::OutOfGas;
 +  if (auto const *proposal =
 +          std::get_if<ProposalModeData>(&execution_mode_data_);
-+      proposal && proposal->has_failed_try() && is_included &&
++      proposal && proposal->failed_try() && is_included &&
 +      repeatable_blocks()) {
++    report_db_conflict_diagnostic(*proposal->failed_try());
 +    co_return co_await abort_after_commit_failure(
 +        ExecResult::ExecResultTxNonDeterministicError,
 +        /*report_diagnostic=*/false);
@@ -237,3 +268,38 @@ index 52b70aa53..d7bf48ebb 100644
    if (!root_invoke_result_.is_root_success()) {
      auto error_code = root_invoke_result_.result_.error().code();
      if (error_code == InvokeErrorCode::Unrecoverable) {
+@@ -1286,9 +1301,9 @@ SystemCallHandler::record_rv32_stack_usage(Rv32StackUsageRecord record)
+ #endif
+ 
+ void
+-SystemCallHandler::report_db_conflict_diagnostic() const
++SystemCallHandler::report_db_conflict_diagnostic(
++    DbConflictResult const &conflict) const
+ {
+-  auto const &conflict = db_proxy_.last_push_conflict();
+   if (conflict.level() == DbDiagnosticLevel::kDbDiagnosticNone) {
+     return;
+   }
+diff --git a/hogd/hog_exec/runtime/syscall_handler.h b/hogd/hog_exec/runtime/syscall_handler.h
+index b79905316..92cc95be8 100644
+--- a/hogd/hog_exec/runtime/syscall_handler.h
++++ b/hogd/hog_exec/runtime/syscall_handler.h
+@@ -661,7 +661,8 @@ private:
+   x23::Async<ExecResult> abort_after_commit_failure(ExecResult failure_result,
+                                                     bool report_diagnostic);
+ 
+-  // On a failed 2pc push: trace-logs db_proxy_'s last_push_conflict() and
++  // On a failed 2pc push, or a failed try that keeps its transaction out of a
++  // repeatable block: trace-logs why and
+   // fire-and-forgets a best-effort TxFailureDiagnostic (first conflict +
+   // executing block height) to the event server, which relays it to the
+   // indexers so clients can learn why the tx was excluded.
+@@ -671,7 +672,7 @@ private:
+   // after each 2pc push failure site sets two_phase_commit_failed_. Never
+   // fails and never suspends: the attempt height is a plain read off the
+   // pinned tip, and the send runs in its own detached coroutine.
+-  void report_db_conflict_diagnostic() const;
++  void report_db_conflict_diagnostic(DbConflictResult const &conflict) const;
+ 
+   // Proposal mode only: fire-and-forgets `rejection` as this transaction's
+   // TxFailureDiagnostic. In validation nobody is waiting on the hash.
