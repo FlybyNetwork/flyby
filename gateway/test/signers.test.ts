@@ -93,6 +93,8 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
   });
   session = await open(council);
   const { operator, tokens: [xlm] } = session;
+  // Before anything is asked of it, or its key could not be replaced.
+  for (const { url } of members) await until("the member to see its key on the hub", async () => (await (await fetch(url)).json()).signs === true);
   const seed = randomBytes(32);
   const wallet = openWallet(session.client, Ed25519Signer.fromSeed(seed));
   const player = Buffer.from(wallet.account.address);

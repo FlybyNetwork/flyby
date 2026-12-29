@@ -15,7 +15,7 @@ import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
 import { ASKED_BY, askCouncil, type Claim } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
 
@@ -422,7 +422,7 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   await assert.rejects(key(other), /another key than this folder began with/);
   cpSync(join(root, "own.json"), own);
   await key(other);
-  // Once its own has signed, an operator may have replaced it, and either is known from then on.
+  // Once the hub had its own, an operator may have replaced it, and either is known from then on.
   const seen = new Seen(join(other, "seen.db"));
   seen.signer = seen.keys[0]!;
   seen.close();
@@ -464,6 +464,19 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   rmSync(join(dir, "key.json"));
   await assert.rejects(key(dir), /key\.json is missing/);
   assert(!existsSync(join(dir, "key.json")));
+});
+
+test("a new key signs once the hub has it and no longer has the one before", () => {
+  const seen: { signer: string } = { signer: "" };
+  assert.throws(() => takeKey(seen, "A", ["operator", "B"]), /does not have A/);
+  assert.equal(seen.signer, "");
+  takeKey(seen, "A", ["operator", "A", "B"]);
+  takeKey(seen, "A", ["operator", "A", "B"]);
+  assert.throws(() => takeKey(seen, "C", ["operator", "A", "B"]), /does not have C/);
+  assert.throws(() => takeKey(seen, "C", ["operator", "A", "C"]), /still has A/);
+  assert.equal(seen.signer, "A");
+  takeKey(seen, "C", ["operator", "C", "B"]);
+  assert.equal(seen.signer, "C");
 });
 
 /** A signature that some libraries take and Stellar does not: its point is off by one of order eight. */

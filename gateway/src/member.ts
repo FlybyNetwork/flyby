@@ -167,9 +167,9 @@ function remember(dir: string) {
     if (session && !seen.session) seen.session = nameOf(session);
     const signer = hasKey ? Keypair.fromRawEd25519Seed(Buffer.from(load(keyFile).signer, "hex")) : Keypair.random();
     const [key, keys] = [signer.publicKey(), hasKey ? seen.keys : []];
-    // An operator replaces a key that signed here. Any other may have signed elsewhere, which nobody here remembers.
+    // An operator replaces a key that the hub has. Any other may have signed elsewhere, which nobody here remembers.
     if (keys.length && !keys.includes(key) && !seen.signer) {
-      throw new Error(`${keyFile} has another key than this folder began with, which never signed here. What the other one signed elsewhere isn't known here, so it can't sign. Put the folder's own key back, or start with an empty folder. The operator can then announce the key that it gets`);
+      throw new Error(`${keyFile} has another key than this folder began with, and the hub never had that one. What the other one signed elsewhere isn't known here, so it can't sign. Put the folder's own key back, or start with an empty folder. The operator can then announce the key that it gets`);
     }
     if (!keys.includes(key)) seen.keys = [...keys, key];
     // After the memory, so that a stop between the two leaves no key without it, and room for no other.
@@ -179,6 +179,13 @@ function remember(dir: string) {
     seen.close();
     throw e;
   }
+}
+
+/** Only a key that the hub has signs, and a new one only once the hub no longer has the one before. */
+export function takeKey(seen: Pick<Seen, "signer">, key: string, onHub: string[]) {
+  if (!onHub.includes(key)) throw new Error(`The hub does not have ${key} among the operator's keys`);
+  if (seen.signer && seen.signer !== key && onHub.includes(seen.signer)) throw new Error(`The hub still has ${seen.signer}, which signed here before ${key}`);
+  seen.signer = key;
 }
 
 export async function startMember(options: MemberOptions) {
@@ -221,7 +228,7 @@ export async function startMember(options: MemberOptions) {
     try {
       if (request.method === "GET") {
         const { hub, operator, port, tasks, random, keys } = session ?? {};
-        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why: why ?? following?.stellar.waits, block: seen.height });
+        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why: why ?? following?.stellar.waits, block: seen.height, signs: seen.signer === signer.publicKey() });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
       const by = session?.signer;
@@ -265,13 +272,14 @@ export async function startMember(options: MemberOptions) {
     );
   }
 
-  /** Only a key that the hub has signs, and a new one only in place of the one that signed here before. */
   async function checkKey(hub: ReturnType<typeof openHub>, operator: number) {
-    const known = (await hub.operator({ operator })).result.unwrap().signers.map((key) => StrKey.encodeEd25519PublicKey(Buffer.from(key)));
-    const key = signer.publicKey();
-    if (!known.includes(key)) throw new Error(`The hub does not have ${key} among the operator's keys`);
-    if (seen.signer && known.includes(seen.signer)) throw new Error(`The hub still has ${seen.signer}, which signed here before ${key}`);
-    seen.signer = key;
+    const { signers } = (await hub.operator({ operator })).result.unwrap();
+    takeKey(seen, signer.publicKey(), signers.map((key) => StrKey.encodeEd25519PublicKey(Buffer.from(key))));
+  }
+
+  /** Also if nothing is asked: an operator may replace only a key that this memory knows to be on the hub. */
+  async function noteKey(hub: ReturnType<typeof openHub>, operator: number) {
+    for (; seen.signer !== signer.publicKey(); await sleep(KEEP_UP_MS, undefined, { signal })) await checkKey(hub, operator).catch(() => {});
   }
 
   async function follow() {
@@ -297,6 +305,8 @@ export async function startMember(options: MemberOptions) {
       session.code = Object.fromEntries(OUR_NAMES.map((name) => [name, hash(name)])) as Record<OurName, string>;
       save(sessionFile, session);
     }
+    // Now, as the engine can take hours to start. It ends by itself, or by being stopped.
+    if (!options.isWitness) noteKey(hub, session.operator).catch(() => {});
     const tokens = session.tokens.map((t) => ({ ...t, engine: engineAddress(t.engine) }));
     const port = engineAddress(session.port);
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined);
@@ -826,7 +836,7 @@ export class Seen {
     this.#write("keys", JSON.stringify(keys));
   }
 
-  /** The last of them that the hub had when it signed. */
+  /** The last of them that the hub was seen to have. */
   get signer(): string | undefined {
     return this.#note("signer");
   }

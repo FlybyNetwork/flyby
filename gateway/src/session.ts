@@ -150,6 +150,8 @@ export async function startSession(options: SessionOptions) {
   try {
     keys = loadKeys(dir);
     checkRecords(dir, [keys.owner, keys.payer].map((key) => key.publicKey()));
+    // Those of a session that is gone, and that the new one owes nothing. Before there is a chain, or they would seem to be of this one.
+    if (!existsSync(join(dir, "session.json"))) rmSync(join(dir, "numbers.json"), { force: true });
     node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
   } catch (e) {
     letGo();
@@ -162,11 +164,7 @@ export async function startSession(options: SessionOptions) {
     const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
     const file = join(dir, "session.json");
     const numbersFile = join(dir, "numbers.json");
-    if (!existsSync(file)) {
-      // Those of a session that is gone, and that the new one owes nothing.
-      rmSync(numbersFile, { force: true });
-      save(file, await setUp(options, keys, wallet, numbersFile));
-    }
+    if (!existsSync(file)) save(file, await setUp(options, keys, wallet, numbersFile));
     const saved: Saved = load(file);
     // Operators write them by hand too.
     for (const member of saved.council?.members ?? []) member.url = place(member.url);
@@ -607,6 +605,15 @@ function kept(file: string) {
   }
 }
 
+/** What says that a session was at work here, whatever else is gone. */
+function traceOf(dir: string) {
+  const payments = readdirSync(dir).find((name) => /^payments-.+\.db$/.test(name));
+  if (payments) return payments;
+  // A set-up that was cut short has only the owner's number beside its chain. An old session's numbers without a chain are taken over.
+  const numbers = kept(join(dir, "numbers.json"));
+  return existsSync(join(dir, "chain")) && numbers && Object.keys(numbers).length > 1 ? "numbers.json" : undefined;
+}
+
 /** Made anew, they would say that nobody waits for a cash-out, and that no other copy of this folder has paid any.
  * They are complete once a session has let anyone in. */
 export function checkRecords(dir: string, accounts: string[]) {
@@ -614,8 +621,7 @@ export function checkRecords(dir: string, accounts: string[]) {
   const saved: Saved | undefined = kept(file);
   if (!saved) {
     if (existsSync(file)) throw new Error(`${file} is not complete, so nobody knows which session this is. Bring back the whole folder as it was when the session last stopped. Delete nothing here`);
-    // Made only once there is a session.
-    const left = readdirSync(dir).find((name) => /^payments-.+\.db$/.test(name));
+    const left = traceOf(dir);
     if (left) throw new Error(`${file} is missing, and ${left} says that there was a session here. A new one would forget who waits for a cash-out, so put the file back as it was last. For a new session name another folder, and keep this one`);
     return;
   }
@@ -635,7 +641,7 @@ export function checkRecords(dir: string, accounts: string[]) {
 function loadKeys(dir: string) {
   const file = join(dir, "keys.json");
   if (!existsSync(file)) {
-    if (existsSync(join(dir, "session.json"))) throw new Error(`${file} is missing. Only its keys can pay out what this session holds, so put it back from a copy`);
+    if (existsSync(join(dir, "session.json")) || traceOf(dir)) throw new Error(`${file} is missing. Only its keys can pay out what this session holds, so put it back from a copy`);
     const fresh = () => randomBytes(32).toString("hex");
     save(file, { owner: fresh(), payer: fresh(), signer: fresh(), engine: fresh() });
   }

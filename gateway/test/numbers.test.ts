@@ -193,4 +193,20 @@ test("a session without its records of money does not start, and any other does"
   rmSync(session);
   await assert.rejects(start(), /session\.json is missing, and payments-P1\.db says/);
   assert(existsSync(file) && !existsSync(session));
+  // Nor does it get new keys, which would hide that the old ones are gone too.
+  rmSync(join(dir, "keys.json"));
+  await assert.rejects(start(), /keys\.json is missing/);
+  assert(!existsSync(join(dir, "keys.json")));
+  // With its payments gone as well, its chain and what it sent still say that it was here.
+  rmSync(payments);
+  mkdirSync(join(dir, "chain"));
+  await assert.rejects(start(), /keys\.json is missing/);
+  save(join(dir, "keys.json"), seeds);
+  await assert.rejects(start(), /session\.json is missing, and numbers\.json says/);
+  assert(existsSync(file));
+  // A set-up that was cut short goes on.
+  save(file, { [owner]: { number: 5n, hashes: [], at: 0 } });
+  check();
+  rmSync(file);
+  check();
 });
