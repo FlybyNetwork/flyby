@@ -759,9 +759,13 @@ const isKnown = (who: string) => who === OWN || who.startsWith(KNOWN);
 /** Whether it may be one of the operator's own programs: with no proxy, all on this computer may. */
 const isOurs = (who: string) => isKnown(who) || who === HERE;
 
+const isLocal = (url: string | undefined) => /^(localhost|.+\.localhost|127\.[\d.]+|\[::1\])$/.test((url && URL.parse(url)?.hostname) || "");
+/** Whether a page of some other site asks through a browser on this computer. It says where it is from, or it has a name of its own lead here. */
+const isPage = ({ headers: { origin, host } }: IncomingMessage) => (origin !== undefined && !isLocal(origin)) || !isLocal(`http://${host}`);
+
 function caller(request: IncomingMessage, behindProxy: boolean) {
   // One that a proxy we were not told of passed on comes from anywhere.
-  if (!request.headers["x-forwarded-for"] && /^(::1$|(::ffff:)?127\.)/.test(request.socket.remoteAddress ?? "")) return behindProxy ? OWN : HERE;
+  if (!request.headers["x-forwarded-for"] && !isPage(request) && /^(::1$|(::ffff:)?127\.)/.test(request.socket.remoteAddress ?? "")) return behindProxy ? OWN : HERE;
   // The last entry is the one our own proxy added; earlier ones can be made up.
   const forwarded = behindProxy && String(request.headers["x-forwarded-for"] ?? "").split(",");
   const address = (forwarded && forwarded.at(-1)?.trim()) || request.socket.remoteAddress || "";
