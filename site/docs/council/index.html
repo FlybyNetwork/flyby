@@ -129,6 +129,9 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>What reached Stellar and can be from before that block is counted, and not compared. If it landed more than five minutes after the block, it's named, and the check ends with 21.</li>
       <li>A member that began so signs commits and cash-outs that its own engine has said since. It signs none from before: a cash-out that still waits for its signature then waits until its player cashes out again, and a record until it commits again. So let what waits go through first. It signs no results either, as it can't know what was won before. So have enough members that began with the first block, or what players win can't be paid out.</li>
       <li>The engine writes down such a state now and then, and a young session has none yet. Then the command says so.</li>
+      <li>If the engine can't start from the state it got, because the file was damaged on the disk, each new start tries that file again. Stop the program, and take it away together with the engine's folder. The next start gets the newest state:
+        <pre data-name="In the repository"><code>rm -r gateway/data/member/state gateway/data/member/engine</code></pre>
+        A witness has them in <code>data/witness</code>, and with <code>--dir</code> they're in the folder you named. If it had already run blocks from that state, begin with an empty folder instead. A member then makes a new key, which the operator has to put on the council.</li>
     </ul>
     <p><b>A witness doesn't stop a wrong commit.</b> It shows it afterwards, to whoever runs one. Only a council stops it. Tokens that were
       paid out wrongly don't come back.</p>
