@@ -114,32 +114,44 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
   if (isLeft) await trust(net, owner, token, asks);
 }
 
+/** How long a person waits for what Stellar only might tell. */
+const ANSWER_MS = 5000;
+/** The answer to a question, or an error if it takes too long. What comes after that is dropped. */
+export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const over = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error(`No answer in ${ms} ms`)), ms)));
+  return Promise.race([question, over]).finally(() => clearTimeout(timer));
+}
+
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
  * where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account can't take yet waits at the hub. It stops if
  * an account that is known to be missing can't be made. A passkey's account has to be made ready first, which takes Stellar's answer, and
- * Friendbot's if it is low on XLM. */
-export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false) {
+ * Friendbot's if it is low on XLM. A wallet's withdrawal asks everything at once, and waits `ANSWER_MS` at most. It returns how much more of the
+ * token the account can take, if Stellar says so. */
+export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false): Promise<bigint | undefined> {
   if (who.how === "passkey") {
     step("Getting your account on Stellar ready. The first time takes a few seconds");
     await who.signer();
     return;
   }
   step(`Looking up ${brief(who.address)}`);
-  const hasMemo = await needsMemo(net, who.address).catch((e) => {
-    if (!isWithdrawal) throw e;
-    console.warn("Stellar does not say whether the account needs a memo:", e);
-  });
-  if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
-  if (isXlm(net, token)) {
+  const isCoin = !isXlm(net, token), ask = <T>(question: Promise<T>) => (isWithdrawal ? inTime(question) : question);
+  const unsaid = (what: string) => (e: unknown) => void console.warn(`Stellar does not say ${what}:`, e);
+  const [hasMemo, isMissing, line] = await Promise.all([
+    ask(needsMemo(net, who.address)).catch((e) => {
+      if (!isWithdrawal) throw e;
+      unsaid("whether the account needs a memo")(e);
+    }),
     // Without an answer it goes on: what is sent to an account that isn't there yet waits for it.
-    const isMissing = await entryOf(net, who.address).then((entry) => !entry, (e) => void console.warn("Stellar does not say whether the account is there:", e));
+    isCoin ? undefined : ask(entryOf(net, who.address)).then((entry) => !entry, unsaid("whether the account is there")),
+    isCoin && isWithdrawal ? ask(roomFor(net, who.address, token)).then((room) => ({ room }), unsaid("how much the account can take")) : undefined,
+  ]);
+  if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
+  if (!isCoin) {
     if (isMissing) await friendbot(net, who.address);
     return;
   }
-  if (isWithdrawal && await isTrusting(net, who.address, token).catch((e) => {
-    console.warn("Stellar does not say whether the trustline is there:", e);
-    return true;
-  })) return;
+  if (isWithdrawal && (!line || line.room !== undefined)) return line?.room;
   const owner = (await who.signer()) as StellarSigner;
   await trust(net, owner, token, () => step("Approve one thing in your wallet: that your account may hold this token"));
 }

@@ -230,3 +230,39 @@ test("a withdrawal asks for the trustline only if Stellar says that it isn't the
   await payable(net, by(async () => assert.fail("it is there")), token, () => {}, true);
   assert.equal(seen.sent, 1);
 });
+
+test("while Stellar hangs, a withdrawal waits five seconds for all it asks, and what is answered still counts", async (t) => {
+  const seen = stellar({ trusts: true, hasMemo: true }), owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
+  const XLM = Asset.native().contractId(net.passphrase), { getLedgerEntries } = rpc.Server.prototype;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  /** Whether it is through by then. */
+  const after = async (ms: number, going: Promise<unknown>) => {
+    let isThrough = false;
+    void going.then(() => (isThrough = true), () => (isThrough = true));
+    const settled = async () => { for (let i = 0; i < 50; i++) await Promise.resolve(); };
+    await settled();
+    t.mock.timers.tick(ms);
+    await settled();
+    return isThrough;
+  };
+  const only = (type?: string) => mock.method(rpc.Server.prototype, "getLedgerEntries", async function (this: rpc.Server, key: xdr.LedgerKey) {
+    return key.type === type ? getLedgerEntries.call(this, key) : new Promise(() => {});
+  });
+  only();
+  for (const coin of [XLM, token]) {
+    const going = payable(net, who, coin, () => {}, true);
+    assert.deepEqual([await after(4999, going), await after(1, going)], [false, true]);
+    assert.equal(await going, undefined);
+    const comes = payable(net, who, coin, () => {});
+    assert.equal(await after(20_000, comes), false, "what comes in is not sent on a guess");
+  }
+  only("data");
+  const refused = assert.rejects(payable(net, who, token, () => {}, true), /needs a memo/);
+  await after(5000, refused);
+  await refused;
+  only("trustline");
+  const going = payable(net, who, token, () => {}, true);
+  await after(5000, going);
+  assert.equal(await going, 2n ** 63n - 1n - 990n);
+  assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
+});

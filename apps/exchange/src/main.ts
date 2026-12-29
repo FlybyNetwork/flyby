@@ -834,7 +834,7 @@ async function bring() {
   let line: Node | undefined;
   try {
     const isMine = await player.bring(who, {
-      prepare: isNew ? () => payable(network, who, tokens[0]!.stellar, (text) => go(DEPOSITING, `${text}.`)) : undefined,
+      prepare: isNew ? async () => void (await payable(network, who, tokens[0]!.stellar, (text) => go(DEPOSITING, `${text}.`))) : undefined,
       asks: () => go(DEPOSITING, `Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`),
       waits: () => go(DEPOSITING, "Your other tab is at it. If it asks you to approve, do that there."),
       sent: (hash) => {
