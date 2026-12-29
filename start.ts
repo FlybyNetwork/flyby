@@ -1,8 +1,9 @@
 // Starts everything: Stellar if it is local, a Flyby session, its page, and the apps.
-// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--closing] [--cap XLM=5000000] [--take-over <number>] [--apps holdfast,tapline]
+// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--release] [--closing] [--cap XLM=5000000] [--take-over <number>] [--apps holdfast,tapline]
 // --council runs that many members beside it, who check every block and sign too. A session keeps its own.
 // --closing takes no more deposits, before a session is ended. That stays until --cap sets a limit again, for each token its own.
 // --apps starts only those, for a session in another region. `site` is one of them.
+// --release runs Thruput's release of the engine, and not the build with our patches that this would fetch.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -13,15 +14,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
-import { freeOf, installEngine, isInstalled, unfit } from "./gateway/src/install.ts";
+import { hasBuild, ourBuild } from "./gateway/src/build.ts";
+import { about, findEngine, freeOf, getEngine, tools, unfit } from "./gateway/src/install.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
 import { membersHere } from "./live/members.ts";
 
 const root = import.meta.dirname;
-const tools = join(root, ".tools");
 // What this starts runs in other folders.
 if (process.env.FLYBY_ENGINE) process.env.FLYBY_ENGINE = resolve(process.env.FLYBY_ENGINE);
-process.env.PATH = [process.env.FLYBY_ENGINE, join(tools, "bin"), process.env.PATH].filter(Boolean).join(delimiter);
+process.env.PATH = [join(tools, "bin"), process.env.PATH].filter(Boolean).join(delimiter);
 
 const { values } = parseArgs({
   options: {
@@ -30,6 +31,7 @@ const { values } = parseArgs({
     hub: { type: "string" },
     council: { type: "string", default: "" },
     live: { type: "boolean", default: false },
+    release: { type: "boolean", default: false },
     closing: { type: "boolean", default: false },
     cap: { type: "string", multiple: true, default: [] },
     "take-over": { type: "string" },
@@ -40,6 +42,10 @@ const { values } = parseArgs({
   },
 });
 const { network, host, hub, live } = values;
+if (values.release && process.env.FLYBY_ENGINE) {
+  console.error(`--release takes Thruput's release, and FLYBY_ENGINE names the engine in ${process.env.FLYBY_ENGINE}. Leave one of them out.`);
+  process.exit(1);
+}
 /** The apps that a deploy.ts sets up. Their contracts run by themselves, so once they are deployed only their pages are left, and a computer to play with in some of them. */
 const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171", roulette: "5182", coinflip: "5183" };
 /** Where each page is while it is not `live`. */
@@ -47,7 +53,15 @@ const ports = { site: "5172", tapline: "5173", outgrow: "5184", exchange: "5175"
 const wanted = values.apps?.split(",") ?? Object.keys(ports);
 for (const name of wanted) if (!(name in ports)) throw new Error(`There is no app ${name}. There are ${Object.keys(ports).join(", ")}`);
 const session = join(root, `gateway/data/${network}/session.json`);
-const its: { members: { url: string }[]; threshold: number } | undefined = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council : undefined;
+const its = ((): { members: { url: string }[]; threshold: number } | undefined => {
+  try {
+    return existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council : undefined;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+    console.error(`${session} is not complete, so nobody knows which session this is. Bring back its whole folder as it was when the session last stopped. Delete nothing there.`);
+    process.exit(1);
+  }
+})();
 const saved = its?.members ?? [];
 const portOf = (i: number) => 8790 + 2 * i;
 const folderOf = (i: number) => `data/member-${network}-${portOf(i)}`;
@@ -229,20 +243,32 @@ if (!live) {
   }
 }
 
+// Whoever runs a public session picks its engine, so that it doesn't change with what can be fetched that day.
+const takesOurs = !values.release && !live && !process.env.FLYBY_ENGINE;
 const freeIn = (dir: string) => Math.floor(freeOf(statfsSync(dir)) / 1e9);
 // The session goes by the same numbers, but says so only once everything is installed. Its folder can be on a disk of its own.
 const freeGb = freeIn(existsSync(join(root, "gateway/data")) ? join(root, "gateway/data") : root);
-// Packages and engine come to 1 GB, and building the engine takes more for a while.
-const [left, least] = freeIn(root) < 5 && !(existsSync(join(root, "node_modules")) && isInstalled()) ? [freeIn(root), 5] : [freeGb, 2];
-if (left < least && !existsSync(session)) {
-  console.error(`Only ${left} GB of disk are free, and a new session needs ${least} to start. Below 2 GB it takes only cash-outs. Make room, best over 10 GB, and start again.`);
+const needs = (least: number, left: number) => {
+  if (left >= least || existsSync(session)) return;
+  console.error(`Only ${left} GB of disk are free, and a new session needs ${least} to start. Below 2 GB it takes only withdrawals. Make room, best over 10 GB, and start again.`);
   process.exit(1);
-}
-if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only cash-outs.`);
+};
+/** Packages and engine come to 1 GB, and building the engine takes more for a while. */
+const BUILDING = 5;
+const isThere = async () => !!(await findEngine(values.release).catch(() => undefined));
+if (!(takesOurs && hasBuild(tools)) && !(await isThere())) needs(BUILDING, freeIn(root));
+needs(2, existsSync(join(root, "node_modules")) ? freeGb : Math.min(freeGb, freeIn(root)));
+if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only withdrawals.`);
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
+if (takesOurs) await ourBuild(tools, say);
+if (!(await isThere())) needs(BUILDING, freeIn(root));
 try {
-  installEngine(say, ", or use `docker compose up`");
+  const engine = await getEngine(say, { instead: ", or use `docker compose up`", release: values.release });
+  say(about(engine, { release: values.release, named: !!process.env.FLYBY_ENGINE }));
+  // All that this starts runs the same one, and doesn't say so again.
+  process.env.FLYBY_ENGINE = engine.folder;
+  process.env.FLYBY_ENGINE_SAID = "1";
 } catch (e) {
   console.error((e as Error).message);
   process.exit(1);

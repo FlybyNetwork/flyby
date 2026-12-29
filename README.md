@@ -33,11 +33,13 @@ npm start        # then open http://localhost:5172/fly/ and send the counter up
 
 This starts a session on Stellar testnet, the site and eleven apps. The terminal prints the address of every page, and `Ctrl-C` stops them.
 
-- **Set-up:** Node 22.18 or newer and [Rust](https://rustup.rs). With only Docker, use `docker compose up`. Its first start
-  [takes longer](https://flyby.network/docs/local/) on a small machine.
+- **Set-up:** Node 22.18 or newer. `npm start` fetches the engine for Linux on x86-64 and for Macs with an Apple chip. On an
+  [older or other system](https://flyby.network/docs/operator/#our-engine) it builds Thruput's release, and needs [Rust](https://rustup.rs).
+  With only Docker, use `docker compose up`. Its first start [takes longer](https://flyby.network/docs/local/) on a small machine.
 - **Environment variables and keys:** none needed. Testnet's faucet pays for the test accounts.
 - **Machine:** 8 GB of memory and well over 10 GB of free disk.
-- **Time:** 3 minutes and 38 seconds on a clean Linux PC, until every page was up ([each step](evidence/first-start.txt)).
+- **Time:** 3 minutes and 38 seconds on a clean Linux PC, until every page was up ([each step](evidence/first-start.txt)). 86 seconds of
+  that went into building Thruput's release, which isn't needed where there's an engine to fetch.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 - `npm start -- --apps site,tapline` starts only those two. [More on running it](https://flyby.network/docs/local/)
 - **Holdfast:** open http://localhost:5181 in a browser with WebGPU. Without one, its start page still plays a recorded match, and
@@ -129,7 +131,8 @@ it will relate to Stellar's network [isn't decided](https://www.thruput.network/
 
 - **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank them for it.
 - **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](engine-patches) for how a session uses the engine.
-  The public session runs [with them](https://flyby.network/docs/operator/#our-engine), `npm start` with Thruput's release.
+  The public session runs [with them](https://flyby.network/docs/operator/#our-engine). `npm start` fetches the same build and checks its
+  hash, on Linux x86-64 and on a Mac with an Apple chip. Elsewhere, or if it can't be had, it uses Thruput's release.
 
 ## What's real, what's a stand-in
 
@@ -182,8 +185,8 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 ### Speed
 
 - While people use it, a session makes a new block about every 10 ms on our server ([measured](https://flyby.network/docs/concepts/#pace)).
-- A tap on Tapline from a home took 67 ms at the median ([28 December](evidence/taps.txt)).
-- [All measurements](evidence/README.md#speed), also with 200 users and with `npm start`'s engine.
+- A tap on Tapline from a home took 67 ms at the median, with our patches to the engine ([28 December](evidence/taps.txt)).
+- [All measurements](evidence/README.md#speed), also with 200 users and with Thruput's release.
 
 ## Related work
 
@@ -219,7 +222,7 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran all four. It only helps if different people do.
 - **Check it yourself.** [One command](https://flyby.network/docs/council/#witness) runs the session's blocks again on your machine, and
-  compares every commit and cash-out on Stellar. It shows a wrong one afterwards. Start it in the session's first seven days, as Stellar's
+  compares every commit and withdrawal on Stellar. It shows a wrong one afterwards. Start it in the session's first seven days, as Stellar's
   servers keep events for about that long.
 - **Random values** have a proof, but the operator learns the quick ones first. Nobody knows a
   [sealed one](https://flyby.network/docs/random/sealed/) early, as in Roulette, Coin flip and Dice. What an operator could still do

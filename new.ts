@@ -114,6 +114,7 @@ function own(out: string) {
   }
   change("../../contracts/build.sh",
     [`$(sed -n 's/^export const THRUPUT = "\\(.*\\)";/\\1/p' gateway/src/version.ts)`, THRUPUT],
+    ["cargo install thruput --version $version --locked --root .tools", "npm run setup"],
     ['engine="port token counter feed tasks random keys"', 'engine=""'],
     ['stellar="hub counter guard worth standings"', 'stellar=""'],
     ['if [ $# -eq 0 ]; then cp "$on_stellar/wasm32v1-none/release/flyby_probe.wasm" contracts/stellar/; fi\n', ""],
@@ -132,11 +133,11 @@ function own(out: string) {
   // An install can leave the app's own client out: without scripts, or before the app's folder is there.
   change("package.json", ["node deploy.ts", "flyby link && node deploy.ts"], ['"build": "', '"build": "flyby link && ']);
   // Also in a build, which would look for a session on each visitor's computer.
-  change("src/main.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
+  change("../gateway.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const scripts = {
     // The same as `unfit` of gateway/src/install.ts says, as none of our code is there yet.
-    setup: `if [ "$(uname)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then echo "The compiler doesn't run on a Mac with an Intel chip. Work on Linux there, for example in Docker." >&2; exit 1; fi; cargo install thruput --version ${THRUPUT} --locked --root .tools && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
+    setup: `if [ "$(uname)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then echo "The compiler doesn't run on a Mac with an Intel chip. Work on Linux there, for example in Docker." >&2; exit 1; fi; command -v cargo >/dev/null || { echo "This needs Rust, from https://rustup.rs. Then open a new terminal and run it again." >&2; exit 1; }; cargo install thruput --version ${THRUPUT} --locked --root .tools && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
     contracts: "sh contracts/build.sh",
     new: "flyby new",
     dev: `npm run dev -w @flyby/${name}`,

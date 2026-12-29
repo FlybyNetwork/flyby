@@ -55,7 +55,7 @@ ours4 80 s: block 5221, 62/s, 355 MB, load 2.59
 ours4 90 s: block 5801, 58/s, 359 MB, load 2.50
 ours4 100 s: block 6361, 56/s, 367 MB, load 2.42
 
-The engine that npm start installs, its folder on the disk
+Thruput's release, its folder on the disk
 released 10 s: block 141, 14/s, 324 MB, load 2.53
 released 20 s: block 461, 32/s, 327 MB, load 2.53
 released 30 s: block 801, 34/s, 330 MB, load 2.76
@@ -76,7 +76,7 @@ ours-memory 50 s: block 22701, 508/s, 448 MB, load 1.95
 ours-memory 60 s: block 28001, 530/s, 487 MB, load 2.10
 ours-memory 70 s: block 30001, 200/s, 527 MB, load 1.85
 
-The engine that npm start installs, its folder in memory
+Thruput's release, its folder in memory
 released-memory 10 s: block 401, 40/s, 326 MB, load 2.62
 released-memory 20 s: block 1001, 60/s, 333 MB, load 2.37
 released-memory 30 s: block 1601, 60/s, 342 MB, load 2.16

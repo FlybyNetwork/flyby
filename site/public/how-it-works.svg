@@ -88,7 +88,7 @@
   <text x="532" y="534">state</text>
 
   <path class="way" d="M178 479V588a6 6 0 0 0 6 6H419" />
-  <text class="mid" x="330" y="583">cash-outs</text>
+  <text class="mid" x="330" y="583">withdrawals</text>
   <path class="way" d="M420 620H136a6 6 0 0 1-6-6V480" />
   <text class="mid" x="330" y="643">deposits</text>
 </svg>

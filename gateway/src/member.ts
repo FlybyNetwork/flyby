@@ -32,7 +32,7 @@ import { sentIn, toStellar } from "./sent.ts";
 import { openBooks, type OpenBooks, stateAfter } from "./results.ts";
 import { bundleMessage, cashOutMessage, lacksCall, type Results, resultsMessage, runsOurs, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
-import { fromText, load, save, toText } from "./text.ts";
+import { fromText, kept, load, save, toText } from "./text.ts";
 import { answered, within } from "./within.ts";
 
 /** A secret that is on Stellar for this long, once it could be opened, has to be on the session. */
@@ -178,7 +178,10 @@ function remember(dir: string) {
       throw new Error(`${seenFile} remembers ${seen.session}, and ${sessionFile} names ${nameOf(session)}. Put back the one that belongs here. For a new session start with an empty folder`);
     }
     if (session && !seen.session) seen.session = nameOf(session);
-    const signer = hasKey ? Keypair.fromRawEd25519Seed(Buffer.from(load(keyFile).signer, "hex")) : Keypair.random();
+    const seed: string | undefined = kept(keyFile)?.signer;
+    // Without what JSON.parse says of it, as that can show a piece of the key.
+    if (hasKey && !/^[0-9a-f]{64}$/i.test(seed ?? "")) throw new Error(`${keyFile} is not complete. The session knows this member by it, so put it back from a copy`);
+    const signer = seed ? Keypair.fromRawEd25519Seed(Buffer.from(seed, "hex")) : Keypair.random();
     const [key, keys] = [signer.publicKey(), hasKey ? seen.keys : []];
     // An operator replaces a key that the hub has. Any other may have signed elsewhere, which nobody here remembers.
     if (keys.length && !keys.includes(key) && !seen.signer) {

@@ -3,9 +3,7 @@
 <article>
 <h1>Your first app</h1>
 <p class="lede">Take a working counter, add a button that doubles it up to a thousand, and show the best score from Stellar.</p>
-<p>You need Node 22.18 or newer, Rust with <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. On Linux, run this in the folder of the repository or of your own project:</p>
-<pre><code>curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"</code></pre>
-<p>You can ignore its hint about <code>PATH</code>, as the build adds the folder itself.</p>
+<p>You need Node 22.18 or newer, Rust with <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. On Linux you add it below, once there's a folder for it. See <a href="/docs/quickstart/#what-you-need">which computers it works on</a>.</p>
 
 <section id="make">
 <h2>Create the app</h2>
@@ -15,12 +13,15 @@ cd garden
 npm run setup
 npm run contracts -- garden
 npm run dev -w @flyby/garden</code></pre>
-<p>The repository's folder is then <code>garden</code>. Or in a copy of the repository, on a session of your own: start it and leave it running.</p>
+<p>Where this page says “in the repository”, it's then the new folder, <code>garden</code>. Or in a copy of the repository, on a session of your own: start it and leave it running.</p>
 <pre data-name="In the repository"><code>npm start</code></pre>
 <p>Make an app called garden.</p>
 <pre data-name="In a second terminal"><code>npm run new -- garden
 npm run contracts -- garden
 npm run dev -w @flyby/garden</code></pre>
+<p>On Linux, run this in either folder before you build the contracts. You can ignore its hint about <code>PATH</code>.</p>
+<pre data-name="On Linux"><code>curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"</code></pre>
+<p>The first build also gets a nightly Rust, which the session's contract needs. <code>npm run dev</code> puts both contracts on Stellar testnet and on the session. A faucet pays for that, so you need no account or wallet.</p>
 <p>Open <a href="http://127.0.0.1:5180">127.0.0.1:5180</a> and press the buttons from left to right. They lock the counter, change it, commit it and release it. The code is in <code>apps/garden</code>:</p>
 <ul>
 <li><code>stellar</code>: the contract that owns the counters</li>
@@ -142,6 +143,7 @@ fn a_record_knows_how_often_it_was_changed() {
     assert_eq!((record.total, record.changes), (6, 2));
 }</code></pre>
 <p>Contracts that are out go by the old fields, so <code>npm run dev -w @flyby/garden</code> deploys both contracts anew.</p>
+<p>For a record of another kind, begin in <code>stellar/src/record.rs</code> too. Then change the calls in <code>contract/src/lib.rs</code> and <code>stellar/src/lib.rs</code>, their tests, <code>src/trip.ts</code>, and last <code>src/main.ts</code> and <code>index.html</code>.</p>
 </section>
 
 <section id="yours">

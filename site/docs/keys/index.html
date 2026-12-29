@@ -52,9 +52,9 @@ pub fn increment(&amp;mut self, delegation: u64) {
 </section>
 <section id="limit-it">
 <h2>Limit the key</h2>
-<p>On the session the key is a full account. A thief can call any contract with it, and spend or cash out all it holds.</p>
+<p>On the session the key is a full account. A thief can call any contract with it, and spend or withdraw all it holds.</p>
 <ul>
-<li>Deposit what one sitting needs, and cash out after it.</li>
+<li>Deposit what one sitting needs, and withdraw after it.</li>
 <li>Have your contract take only what the user allowed with <code>flyby.approve</code>.</li>
 <li>To replace a key, release the record. The next lock names a new one.</li>
 <li>For a time limit, send an end time in <code>data</code> and refuse later moves. The <a href="/docs/templates/budget/">budget template</a> does this, and limits how fast the key spends.</li>

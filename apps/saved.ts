@@ -8,8 +8,20 @@ import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type Flyby, friendbot, lateBy, openRpc, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 
+/** What a file of an app's program says. */
+export function read(file: string, whatToDo: string) {
+  const text = readFileSync(file, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    // What the parser says can have a piece of a key in it.
+    throw new Error(`${file} is not complete. ${whatToDo}`);
+  }
+}
+
+/** The keys and the progress in a file, or fresh ones if there's none. */
 export function load<T>(file: string, fresh: () => T): T {
-  if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+  if (existsSync(file)) return read(file, "It holds keys, so put it back from a copy");
   const value = fresh();
   save(file, value);
   return value;

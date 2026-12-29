@@ -63,7 +63,7 @@
   <path class="way" d="M52 276V206a6 6 0 0 1 6-6H240a6 6 0 0 0 6-6V149" />
   <text class="mid" x="145" y="191">deposits</text>
   <path class="way" d="M262 148V222a6 6 0 0 1-6 6H86a6 6 0 0 0-6 6V275" />
-  <text class="mid" x="145" y="219">cash-outs</text>
+  <text class="mid" x="145" y="219">withdrawals</text>
 
   <path class="way" d="M286 148V275" />
   <text class="end" x="278" y="256">records, deposits</text>

@@ -492,6 +492,15 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   await assert.rejects(key(dir), (e: Error) => /can't be read.*give nothing up/.test(e.message) && !/can't sign any more/.test(e.message));
   cpSync(aside, whole);
   assert.equal(await key(dir), first);
+  // Nothing says what a damaged key file has in it.
+  const text = readFileSync(join(dir, "key.json"), "utf8");
+  for (const damaged of [text.replace(/[0-9a-f]{64}/, (seed) => `${seed}"${seed}`), text.slice(0, 30), "", "{}", text.replace(/[0-9a-f]{4}"/, '"')]) {
+    writeFileSync(join(dir, "key.json"), damaged);
+    await assert.rejects(key(dir), (e: Error) => /key\.json is not complete.*put it back from a copy$/.test(e.message) && !e.cause);
+    assert.equal(readFileSync(join(dir, "key.json"), "utf8"), damaged);
+  }
+  writeFileSync(join(dir, "key.json"), text);
+  assert.equal(await key(dir), first);
   // The hub knows the old key, so another one would never count.
   save(join(dir, "session.json"), {});
   rmSync(join(dir, "key.json"));

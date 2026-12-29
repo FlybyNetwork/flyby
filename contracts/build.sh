@@ -6,8 +6,11 @@
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
+# FLYBY_ENGINE is a folder with the engine to take before any other. Only its thruput: a stellar beside it may be an old one.
+thruput=thruput
+if [ -n "${FLYBY_ENGINE:-}" ]; then thruput=$(cd "$FLYBY_ENGINE" && pwd)/thruput; fi
 version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
-thruput --version 2>/dev/null | grep -qF " $version " || {
+"$thruput" --version 2>/dev/null | grep -qF " $version " || {
   echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --root .tools" >&2
   exit 1
 }
@@ -47,7 +50,7 @@ elif [ -n "$stellar" ]; then
   (cd stellar && stellar contract build)
 fi
 for name in $engine; do
-  (cd engine && thruput build --package "flyby-$name" --bindings ts)
+  (cd engine && "$thruput" build --package "flyby-$name" --bindings ts)
   cp "$on_engine/thruput/flyby_$name.rv32a" contracts/engine/
   cp "$on_engine/thruput/flyby_$name.ts" sdk/src/bindings/
 done
@@ -56,7 +59,7 @@ for app in $apps; do
   # Others say so in their Cargo.toml, which `npm run new` copies.
   stack=$(sed -n 's/^stack = "\(.*\)"$/--stack-size \1/p' "apps/$app/contract/Cargo.toml")
   case $app in holdfast | outgrow) stack="--stack-size 12K" ;; esac
-  (cd engine && thruput build --package "$app" --bindings ts $stack)
+  (cd engine && "$thruput" build --package "$app" --bindings ts $stack)
   cp "$on_engine/thruput/$app.rv32a" contracts/engine/
   cp "$on_engine/thruput/$app.ts" "apps/$app/src/"
 done
