@@ -259,8 +259,9 @@ if (!(await isThere())) needs(BUILDING, freeIn(root));
 try {
   const engine = await getEngine(say, { instead: ", or use `docker compose up`", release: values.release });
   say(about(engine, { release: values.release, named: !!process.env.FLYBY_ENGINE }));
-  // All that this starts runs the same one.
+  // All that this starts runs the same one, and doesn't say so again.
   process.env.FLYBY_ENGINE = engine.folder;
+  process.env.FLYBY_ENGINE_SAID = "1";
 } catch (e) {
   console.error((e as Error).message);
   process.exit(1);

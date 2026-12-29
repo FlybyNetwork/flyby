@@ -18,7 +18,7 @@
     "example": "node examples/counter.ts",
     "prematch": "node old-node.cjs",
     "match": "node --disable-warning=ExperimentalWarning apps/holdfast/host/match.ts",
-    "contracts": "contracts/build.sh",
+    "contracts": "engine=$(node -e 'import(\"./gateway/src/install.ts\").then(async (m) => console.log((await m.findEngine())?.folder ?? \"\"))') && FLYBY_ENGINE=$engine contracts/build.sh",
     "check": "tsc && tsc -p apps/holdfast/page",
     "check:tutorial": "node site/first-app.check.ts",
     "check:templates": "node templates.check.ts",

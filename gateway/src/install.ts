@@ -117,10 +117,10 @@ export async function getEngine(say: (text: string) => void, { release = false, 
   }
 }
 
-/** The same for a program that isn't started by `npm start`, which names its engine to those it starts. */
+/** The same for a program that also runs without `npm start`, which has said already which engine it is. */
 export async function installUntil(signal: AbortSignal, say: (text: string) => void) {
   const engine = await getEngine(say, { fetches: true, signal });
-  if (!process.env.FLYBY_ENGINE) say(about(engine));
+  if (!process.env.FLYBY_ENGINE_SAID) say(about(engine, { named: !!process.env.FLYBY_ENGINE }));
 }
 
 /** What to say of an import that failed, as it does in a clone without its packages. */

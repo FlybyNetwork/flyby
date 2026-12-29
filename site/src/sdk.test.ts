@@ -255,6 +255,8 @@ test("setting up says what comes next, and an old stellar how to get a new one t
   cpSync(template, project, { recursive: true });
   assert.match(JSON.parse(readFileSync(join(project, "package.json"), "utf8")).scripts.setup, / && echo Done, and your PATH can stay as it is\. Next: npm run contracts$/);
   const own = join(project, ".tools/bin");
+  const early = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+  assert.deepEqual([early.status, early.stderr], [1, `This needs version ${THRUPUT} of the session engine: npm run setup\n`]);
   mkdirSync(own, { recursive: true });
   writeFileSync(join(own, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`, { mode: 0o755 });
   tool("stellar", "echo stellar 28.1.0");

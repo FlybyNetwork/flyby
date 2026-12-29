@@ -368,6 +368,40 @@ test("a tab that sees an older trip home late doesn't put it in the place of a n
   assert.deepEqual(mine(), newer);
 });
 
+test("of two trips at the same time the one that ended last is kept, and one that nobody saw end has no time", async (t) => {
+  const store = new Map<string, string>();
+  const mine = () => JSON.parse(store.get("counter-last")!);
+  const page = await open(t, store);
+  page.take([LOCKED]);
+  await page.press("go");
+  await page.press("home");
+  const session = mine().session;
+  store.clear();
+  // Another tab's began and ended while this one was away.
+  const slow = await open(t, store, { number: 7n });
+  slow.take([LOCKED]);
+  await slow.press("go");
+  await sleep(5);
+  const other = { session, count: "9", at: +RELEASED.at - 1000, keptAt: Date.now(), lines: [] };
+  store.set("counter-last", JSON.stringify(other));
+  await sleep(5);
+  await slow.press("home");
+  assert.equal(mine().count, "5", "before its release is told");
+  // Both landed within a moment, and this device saw the other one later.
+  store.set("counter-last", JSON.stringify({ ...other, keptAt: Date.now() + 1000 }));
+  slow.take([RELEASED]);
+  assert.deepEqual([mine().count, mine().at], ["5", +RELEASED.at], "by Stellar's clock");
+
+  store.clear();
+  keep({ hub: "HUB", operator: 1, home: "HOME", app: "APP" }, { owner: Keypair.random(), key: new Uint8Array(32), delegation: 9n }, true);
+  const found = await open(t, store);
+  for (let i = 0; !/Back on Stellar/.test(found.at("log").textContent) && i < 100; i++) await sleep(100);
+  const again = await open(t, store);
+  assert.equal(again.at("ended").textContent, "Ended with 0");
+  again.take([event("d", "Released", 26, { delegation: 9n, released: true })]);
+  assert.match(again.at("ended").textContent, /^Ended with 0, /);
+});
+
 test("a trip is kept after one that was released a moment before, also on a device whose clock is behind", async (t) => {
   const store = new Map<string, string>();
   const page = await open(t, store);

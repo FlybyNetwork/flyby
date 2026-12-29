@@ -99,12 +99,12 @@ test("a build that doesn't run here, or is of another version, isn't used, and i
 test("a damaged build is fetched again", async (t) => {
   const { tools, get, asked, serve } = await release(t);
   const { at } = await get();
-  for (const damage of [() => writeFileSync(join(at!, "hog-devnode"), ""), () => writeFileSync(join(at!, "contracts/first.rv32a"), "edoc"), () => rmSync(join(at!, "thruput")), () => rmSync(join(at!, "contracts/first.rv32a")), () => rmSync(join(at!, "files.txt"))]) {
+  for (const damage of [() => writeFileSync(join(at!, "hog-devnode"), ""), () => writeFileSync(join(at!, "contracts/first.rv32a"), "edoc"), () => (writeFileSync(join(at!, "files.txt"), ""), writeFileSync(join(at!, "contracts/first.rv32a"), "")), () => rmSync(join(at!, "thruput")), () => rmSync(join(at!, "contracts/first.rv32a")), () => rmSync(join(at!, "files.txt"))]) {
     damage();
     assert.equal((await get()).at, at);
     assert.ok(existsSync(join(at!, "contracts/first.rv32a")));
   }
-  assert.equal(asked(), 6);
+  assert.equal(asked(), 7);
   assert.equal(readdirSync(tools).length, 1);
   // What is there stays until there is something better.
   rmSync(join(at!, "hog-devnode"));

@@ -61,22 +61,24 @@ function showLast() {
   const last = trip || lastFlight !== undefined ? undefined : lastTrip(session);
   $("last").hidden = !last;
   if (!last) return;
-  $("ended").textContent = `Ended with ${last.count}, ${new Date(last.at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+  const at = last.at === undefined ? "" : `, ${new Date(last.at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
+  $("ended").textContent = `Ended with ${last.count}${at}`;
   $("steps").replaceChildren();
   for (const { what, value, tx } of last.lines.toReversed()) log(what, tx ? txLink(tx) : value, undefined, $("steps"));
 }
 
-/** Once it's home, also if Stellar hasn't told of its release yet: `tellLast` adds that. One that finished after this one began was in another
- * tab, and is the later one. */
+/** Once it's home, and again when Stellar tells of its release. A page that wasn't there then adds that with `tellLast`. Another tab's trip that
+ * ended after this one stays. */
 function keepTrip() {
   const before = lastTrip(session);
-  // Stellar's times go with Stellar's, and this device's with its own.
-  if (before && (releasedAt && !before.waits ? before.at > +releasedAt : (before.keptAt ?? 0) > beganAt)) return;
+  const isSame = before?.waits ? before.waits.delegation === String(lastFlight) : before?.at !== undefined && before.at === releasedAt?.getTime();
+  // Stellar's times go with Stellar's, and this device's with its own. If nobody saw this one land, it was at any time since it began.
+  if (before && !isSame && (releasedAt && !before.waits && before.at !== undefined ? before.at > +releasedAt : (before.keptAt ?? 0) > (landedAt ?? beganAt))) return;
   const lines = [...$("log").children].map(({ children: [what, value] }) => (
     { what: what!.textContent!, value: value!.textContent!, tx: (value!.children[0] as HTMLAnchorElement | undefined)?.href.slice(-64) }));
   // The tab that made the trip knows more of it than one that only saw it land.
-  if (before && releasedAt && before.at === +releasedAt && before.lines.length > lines.length) return;
-  keepLast({ session, count: String(onStellar), at: releasedAt ? +releasedAt : Date.now(), keptAt: Date.now(), lines, ...(!releasedAt && lastFlight! >= 0n && { waits: { delegation: String(lastFlight), lockedIn } }) });
+  if (isSame && before!.lines.length > lines.length) return;
+  keepLast({ session, count: String(onStellar), at: releasedAt?.getTime() ?? landedAt, keptAt: landedAt ?? Date.now(), lines, ...(!releasedAt && lastFlight! >= 0n && { waits: { delegation: String(lastFlight), lockedIn } }) });
 }
 
 /** Writes the event into the last trip that was kept, if it's about that one and came after it. */
@@ -282,7 +284,7 @@ async function goOn(flying: Trip, contracts: Contracts) {
     const count = await flying.there();
     // None is known of one that an older page kept.
     follow(found.delegation ?? -1n);
-    landed(count);
+    landed(count, undefined, false);
   }
   if (where !== "up") return where;
   keep(contracts, flying, true);
@@ -388,8 +390,9 @@ function bringHome(flying: Trip) {
   );
 }
 
-/** `start` is when its release was asked for, if this page did. */
-function landed(count: bigint, start?: number) {
+/** `start` is when its release was asked for, if this page did. Without `isSeen` it was home already when the page opened. */
+function landed(count: bigint, start?: number, isSeen = true) {
+  landedAt = isSeen ? Date.now() : undefined;
   onStellar = count;
   forget(trip!);
   notice.forget();
@@ -437,6 +440,8 @@ let lockedIn: number | undefined;
 let releasedAt: Date | undefined;
 /** By this device's clock, when the lock of the trip under way was about to be sent. */
 let beganAt = 0;
+/** By this device's clock, when this page saw it land. */
+let landedAt: number | undefined;
 let session = "";
 
 const MEANWHILE = "Stellar ledgers closed while it was away";
@@ -463,6 +468,8 @@ function takeEntries(entries: Entry[]) {
   for (const e of entries) {
     logFlight(e);
     tellLast(e);
+    // Another tab's may have ended after this one was asked for, and before it was home.
+    if (!trip && isEnd(e) && flightOf(e) === lastFlight) keepTrip();
   }
   recent.push(...entries);
   recent.splice(0, recent.findIndex((e) => e.ledger > recent.at(-1)!.ledger - BACK));

@@ -257,8 +257,8 @@ test("without an engine and without Rust a gateway, a member and a witness fetch
 const stop = new AbortController();
 process.on("SIGTERM", () => stop.abort());
 await installUntil(stop.signal, console.log).then(() => console.log("there"), (e) => console.log(e.name));`);
-  const run = async (stopped = false) => {
-    const child = spawn(process.execPath, ["run.ts"], { cwd: dir, stdio: ["ignore", "pipe", "inherit"], env: { PATH: `${bin}:/usr/bin:/bin` } });
+  const run = async (stopped = false, FLYBY_ENGINE = "") => {
+    const child = spawn(process.execPath, ["run.ts"], { cwd: dir, stdio: ["ignore", "pipe", "inherit"], env: { PATH: `${bin}:/usr/bin:/bin`, FLYBY_ENGINE } });
     if (stopped) setTimeout(() => child.kill("SIGTERM"), 1500);
     return text(child.stdout);
   };
@@ -277,5 +277,6 @@ await installUntil(stop.signal, console.log).then(() => console.log("there"), (e
   rmSync(join(bin, "tar"));
   assert.match(await run(), /^Fetching .*\nThe engine is thruput .* flyby\.1 with hog-devnode .*, from .*engine-.*\nthere\n$/);
   assert.match(await run(), /^The engine is .*\nthere\n$/);
+  assert.match(await run(false, packed), /^The engine is thruput .*, from .*packed\. FLYBY_ENGINE names it\. .*\nthere\n$/);
   assert.ok(!existsSync(join(dir, ".tools/bin")));
 });

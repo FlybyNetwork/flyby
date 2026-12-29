@@ -62,7 +62,7 @@ export async function ask(command: string, args: string[], { cwd, input, signal 
 /** Whether all files of the build in this folder are there, and it runs here. */
 export async function works(dir: string) {
   try {
-    const has = new Set(listOf(dir).split("\n"));
+    const has = new Set(listOf(dir).trimEnd().split("\n"));
     if (!readFileSync(join(dir, LIST), "utf8").trimEnd().split("\n").every((one) => has.has(one))) return false;
     await ask(join(dir, "hog-devnode"), ["--version"]);
     return (await ask(join(dir, "thruput"), ["--version"])).includes(` ${THRUPUT} `);
@@ -88,6 +88,7 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(new Error("no answer")), quietMs);
   let part: string | undefined;
+  let runs = false;
   const clear = () => part && rmSync(part, { recursive: true, force: true });
   process.once("exit", clear);
   try {
@@ -106,13 +107,15 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
     part = mkdtempSync(`${dir}.`);
     await ask("tar", ["-xzf", "-"], { cwd: part, input: archive, signal });
     writeFileSync(join(part, LIST), listOf(part));
-    // Another start may have put it there meanwhile.
-    if (!(await works(dir))) {
+    // Asked of these files, as another start may put its own there at any moment.
+    runs = await works(part);
+    if (runs && !(await works(dir))) {
       drop();
       renameSync(part, dir);
     }
   } catch (e) {
     signal?.throwIfAborted();
+    if (await works(dir)) return dir;
     say(`It can't be fetched (${stop.signal.aborted ? "no answer" : (e as Error).message}). Going on without it.`);
     return;
   } finally {
@@ -120,8 +123,8 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
     process.off("exit", clear);
     clear();
   }
-  if (await works(dir)) return dir;
   signal?.throwIfAborted();
+  if (runs) return dir;
   drop();
   writeFileSync(mark, release());
   return fails();
