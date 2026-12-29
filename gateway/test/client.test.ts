@@ -647,6 +647,8 @@ test("calls and deployments have as long to arrive however fast a session makes 
   const until: Record<string, number[]> = {};
   const real = globalThis.fetch;
   let blockMs = 10;
+  // The client counts the blocks made since it last heard of one, which on a slow machine are any number.
+  for (const clock of [Date, performance]) t.mock.method(clock, "now", ((at) => () => at)(clock.now()));
   t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
     if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs });
     if (!String(at).includes("/rpc")) return real(at, request);
@@ -671,9 +673,8 @@ test("calls and deployments have as long to arrive however fast a session makes 
     const calls = [FlybyFeed.v0_1.push.call({ address: contract, gasLimit: gas(), args: { price: 1n, seen: 0n, until: 1n } })];
     await wallet.executeCallsAndWait({ calls, gasLimit: gas() }).catch(() => {});
   }
-  // Three seconds, eight for who waits that long, and one twice, as blocks of 10 ms and of 2, and the few made while the call was put together.
-  const hundreds = Object.fromEntries(Object.entries(until).map(([ms, blocks]) => [ms, blocks.map((n) => Math.floor(n / 100) * 100)]));
-  assert.deepEqual(hundreds, { 10: [300, 800, 100, 100], 2: [1500, 4000, 500, 500] });
+  // Three seconds, eight for who waits that long, and one twice, as blocks of 10 ms and of 2.
+  assert.deepEqual(until, { 10: [300, 800, 100, 100], 2: [1500, 4000, 500, 500] });
 });
 
 test("a call after a rest takes no trip to ask for the newest block, if the page has just heard of one", async (t) => {

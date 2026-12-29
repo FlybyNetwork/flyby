@@ -18,7 +18,7 @@ const plain = globalThis.fetch;
 globalThis.fetch = (...call) => (asked++, plain(...call));
 const dir = mkdtempSync(join(tmpdir(), "flyby-turns-"));
 const key = Ed25519Signer.fromSeed(randomBytes(32));
-const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9614, blockMs: 10 });
+const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9618, blockMs: 10 });
 try {
   const client = await connect(node.url);
   const [owner, other] = [openWallet(client, key), openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)))];
