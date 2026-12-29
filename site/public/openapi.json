@@ -872,6 +872,24 @@
               "reset": {
                 "type": "boolean",
                 "description": "True once Stellar's network has begun again, and the session's hub is gone. Otherwise left out"
+              },
+              "results": {
+                "type": "object",
+                "description": "What players won and lost, as posted on Stellar. Left out if the session's hub takes none",
+                "properties": {
+                  "seconds": {
+                    "type": "integer",
+                    "description": "Since the last were posted, if any were since the gateway started"
+                  },
+                  "closeFrom": {
+                    "type": "integer",
+                    "description": "The ledger from which anyone can close the operator, once somebody has asked for a sign of life"
+                  },
+                  "closed": {
+                    "type": "boolean",
+                    "description": "True once the operator is closed for good. Otherwise left out"
+                  }
+                }
               }
             }
           }

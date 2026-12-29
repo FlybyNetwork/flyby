@@ -16,6 +16,8 @@
     "witness": "node gateway/src/witness-main.ts",
     "preexample": "node old-node.cjs",
     "example": "node examples/counter.ts",
+    "preleave": "node old-node.cjs",
+    "leave": "node examples/leave.ts",
     "contracts": "contracts/build.sh",
     "check": "tsc && tsc -p apps/holdfast/page",
     "check:tutorial": "node site/first-app.check.ts",

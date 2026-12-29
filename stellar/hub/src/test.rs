@@ -1424,6 +1424,29 @@ fn pay_that_a_stellar_address_earned_goes_to_it_and_nowhere_else() {
 }
 
 #[test]
+fn a_player_signs_what_the_sdk_writes() {
+    // The same as in the test of `leaveMessage`.
+    let env = Env::default();
+    let address = |text| Address::from_str(&env, text);
+    let passphrase = Bytes::from_slice(&env, b"Test SDF Network ; September 2015");
+    let message = Leave {
+        domain: Symbol::new(&env, "flyby_leave_v1"),
+        network: env.crypto().sha256(&passphrase).to_bytes(),
+        hub: address("CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526"),
+        operator: 5,
+        token: address("CABAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAFNSZ"),
+        player: BytesN::from_array(&env, &[3; 32]),
+        to: address("GADQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOBYHA4DQOZPI"),
+    };
+    let made = env.crypto().sha256(&message.to_xdr(&env)).to_array();
+    let made: std::string::String = made.iter().map(|b| std::format!("{b:02x}")).collect();
+    assert_eq!(
+        made,
+        "869050e72a54f2c6ad077fbe64160c7a99b456a9292250e30421c1b0c00fc1a7"
+    );
+}
+
+#[test]
 fn a_session_names_a_stellar_address_the_same_way() {
     // The same two as in the test of `StellarAddress::stand_in`: all bytes of both are 7.
     let env = Env::default();
