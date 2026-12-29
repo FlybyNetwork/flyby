@@ -8,9 +8,9 @@
 // together with how far the engine was read. Each app has its own queue there.
 // Cash-outs wait in `Payments`.
 
-import { setTimeout as sleep } from "node:timers/promises";
 import type { rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
+import { type Clock, realClock } from "./clock.ts";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
@@ -116,23 +116,26 @@ export interface BridgeOptions {
   payments: Payments;
   save: (progress: Progress) => void;
   report: (event: BridgeEvent) => void;
+  clock?: Clock;
 }
 
 /** Waits longer after each failure in a row. */
 class Patience {
   #failures = 0;
   #until = 0;
+  #clock: Clock;
   #first: number;
   #most: number;
-  constructor(first: number, most: number) {
+  constructor(clock: Clock, first: number, most: number) {
+    this.#clock = clock;
     this.#first = first;
     this.#most = most;
   }
   get waiting() {
-    return Date.now() < this.#until;
+    return this.#clock.now() < this.#until;
   }
   failed() {
-    this.#until = Date.now() + Math.min(this.#first * 2 ** this.#failures++, this.#most);
+    this.#until = this.#clock.now() + Math.min(this.#first * 2 ** this.#failures++, this.#most);
   }
 }
 
@@ -166,8 +169,8 @@ interface Release {
   missing?: number;
 }
 
-const patience = () => new Patience(1000, 60_000);
-const longPatience = () => new Patience(2000, 600_000);
+const patience = (clock: Clock) => new Patience(clock, 1000, 60_000);
+const longPatience = (clock: Clock) => new Patience(clock, 2000, 600_000);
 const recordId = (app: string, key: Uint8Array) => `${app}/${Buffer.from(key).toString("hex")}`;
 
 /** Whether Stellar still has every event that is to be read. It forgets them after about a week. */
@@ -223,11 +226,14 @@ class Bridge {
   private isReset = false;
   private tries = 0;
   /** When Stellar's events were last read, and when a commit last landed or none was waiting. */
-  private heardAt = performance.now();
-  private landedAt = performance.now();
+  private heardAt: number;
+  private landedAt: number;
+  private readonly clock: Clock;
 
   constructor(options: BridgeOptions) {
     this.o = options;
+    this.clock = options.clock ?? realClock;
+    this.heardAt = this.landedAt = this.clock.now();
     const { bundles, offers, releases, takenBack, ...read } = options.progress;
     this.read = read;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
@@ -250,7 +256,7 @@ class Bridge {
         this.o.report({ kind: "retrying", what, why: message(e) });
         wait = 1000;
       }
-      await sleep(wait, undefined, { signal }).catch(() => {});
+      await this.clock.sleep(wait, signal).catch(() => {});
     }
   }
 
@@ -269,10 +275,10 @@ class Bridge {
 
   /** With very much waiting a save takes long, so it is then made less often. */
   saveChanges(now = false) {
-    if (!this.changed || (!now && performance.now() < this.saveAfter)) return;
-    const begun = performance.now();
+    if (!this.changed || (!now && this.clock.now() < this.saveAfter)) return;
+    const begun = this.clock.now();
     this.save();
-    this.saveAfter = performance.now() + 20 * (performance.now() - begun);
+    this.saveAfter = this.clock.now() + 20 * (this.clock.now() - begun);
   }
 
   // Stellar to engine
@@ -295,7 +301,7 @@ class Bridge {
       const { latestLedger } = await stellar.getHealth();
       if (!beganAgain(this.read, latestLedger)) throw e;
       for (let asked = 0; asked < 2; asked++) {
-        if (asked) await sleep(1000);
+        if (asked) await this.clock.sleep(1000);
         if (await isThere(stellar, hub.options.contractId)) throw e;
       }
       report({ kind: "stuck", what: "the link to Stellar", why: `Stellar's network was reset: it is at ledger ${latestLedger}, this session was further, and its hub is gone with all in it` });
@@ -307,7 +313,7 @@ class Bridge {
       this.read.ledger = Math.max(this.read.ledger, ledger);
       if (event) await this.take(event);
     }
-    this.heardAt = performance.now();
+    this.heardAt = this.clock.now();
     if (page.cursor === cursor) return;
     this.read.cursor = page.cursor;
     this.changed = true;
@@ -368,7 +374,7 @@ class Bridge {
     let next = await due();
     // A view can be a block behind the arrival just taken.
     for (let i = 0; arrival > next.value && i < 100; i++) {
-      await sleep(10);
+      await this.clock.sleep(10);
       next = await due();
     }
     if (arrival < next.value) return;
@@ -406,7 +412,7 @@ class Bridge {
         if (signal.aborted) return;
         const what = `record ${waiting[0]!.arrival}`;
         this.o.report({ kind: "retrying", what, why: message(e) });
-        await sleep(1000, undefined, { signal }).catch(() => {});
+        await this.clock.sleep(1000, signal).catch(() => {});
       }
       if (signal.aborted) return;
     }
@@ -449,8 +455,8 @@ class Bridge {
   private async letGo(delegation: bigint) {
     const { client, port } = this.o;
     const held = () => FlybyPort.v0_1.delegation.view({ client, address: port, args: { delegation } });
-    for (const end = Date.now() + LET_GO_MS; Date.now() < end && (await held()).value; ) {
-      await sleep(100, undefined, { signal: this.stop.signal });
+    for (const end = this.clock.now() + LET_GO_MS; this.clock.now() < end && (await held()).value; ) {
+      await this.clock.sleep(100, this.stop.signal);
     }
   }
 
@@ -461,7 +467,7 @@ class Bridge {
   private wantBack(delegation: bigint, record?: string) {
     const known = this.releases.get(delegation);
     if (known) known.record ??= record;
-    else this.releases.set(delegation, { record, patience: longPatience(), tries: 0, asking: false });
+    else this.releases.set(delegation, { record, patience: longPatience(this.clock), tries: 0, asking: false });
   }
 
   async askReleases() {
@@ -499,8 +505,8 @@ class Bridge {
       return;
     }
     // A view can be behind an arrival, so once is not enough.
-    r.missing ??= Date.now();
-    if (Date.now() - r.missing < 2000) return;
+    r.missing ??= this.clock.now();
+    if (this.clock.now() - r.missing < 2000) return;
     this.releases.delete(delegation);
     this.changed = true;
   }
@@ -510,7 +516,7 @@ class Bridge {
   private queue(app: string) {
     let q = this.queues.get(app);
     if (!q) {
-      q = { bundles: [], landed: new Map(), ledger: 0, size: 16, patience: patience(), held: new Map(), tried: this.tries, sending: false };
+      q = { bundles: [], landed: new Map(), ledger: 0, size: 16, patience: patience(this.clock), held: new Map(), tried: this.tries, sending: false };
       this.queues.set(app, q);
     }
     return q;
@@ -593,20 +599,20 @@ class Bridge {
 
   health() {
     const waiting = this.due();
-    const ago = (at: number) => Math.round((performance.now() - at) / 1000);
+    const ago = (at: number) => Math.round((this.clock.now() - at) / 1000);
     const refused = [...this.queues.values()].reduce((sum, q) => sum + q.held.size, 0);
     return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused, heard: ago(this.heardAt), ...(this.isReset && { reset: true }) };
   }
 
   async sendCommits() {
-    if (!this.due()) this.landedAt = performance.now();
+    if (!this.due()) this.landedAt = this.clock.now();
     for (let next; !this.stop.signal.aborted && (next = this.nextToSend(this.tries % 2 === 1)); ) {
       const [app, q] = next;
       q.tried = ++this.tries;
       q.sending = true;
       try {
         if (await this.sendOne(app, q)) q.patience.failed();
-        else q.patience = patience();
+        else q.patience = patience(this.clock);
       } catch (e) {
         if (this.stop.signal.aborted) return;
         q.landed.clear();
@@ -641,7 +647,7 @@ class Bridge {
     const times = q.refused?.times ?? 0;
     const whole = merge(ready);
     const why = await this.tryCommit(app, q, ready, whole);
-    if (!why) return void (this.landedAt = performance.now());
+    if (!why) return void (this.landedAt = this.clock.now());
     // A record may have been taken back meanwhile, or an earlier try have landed
     // after all; look before blaming the bundle.
     const sent = whole.commits.map((c) => q.landed.get(c.delegation));
@@ -674,7 +680,7 @@ class Bridge {
       return;
     }
     const { delegation, number } = commit;
-    const hold = q.held.get(delegation) ?? longPatience();
+    const hold = q.held.get(delegation) ?? longPatience(this.clock);
     hold.failed();
     q.held.set(delegation, hold);
     this.setAside(q);
@@ -816,13 +822,13 @@ class Bridge {
     let rest = 0;
     let isTold = false;
     for (const outs of payments.all(ASKED_AT_ONCE)) {
-      await sleep(rest, undefined, { signal }).catch(() => {});
+      await this.clock.sleep(rest, signal).catch(() => {});
       if (signal.aborted) return;
       let why: unknown;
       await Promise.all(outs.map(async (out) => {
         try {
           // Without an account it is one question to the server, not two.
-          const { result } = await answered(hub.paid({ operator, token: out.token, player: out.player, to: out.to }, { publicKey: undefined }), PAID_MS);
+          const { result } = await answered(hub.paid({ operator, token: out.token, player: out.player, to: out.to }, { publicKey: undefined }), PAID_MS, this.clock.sleep);
           if (!signal.aborted) payments.settle(out, result);
         } catch (e) {
           why = e;

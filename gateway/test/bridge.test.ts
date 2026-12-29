@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, mock, test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, ThruputError } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
@@ -16,6 +15,7 @@ import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, restAfter, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
+import { PretendClock } from "./clock.ts";
 import {
   type Bundle,
   type CashOut,
@@ -25,6 +25,8 @@ import {
   Refused,
   TOO_LITTLE,
 } from "../src/stellar.ts";
+
+const clock = new PretendClock();
 
 /** Holds to the hub's rules: each commit follows the last, all of a bundle or nothing,
  * an app's actions run in order and once, only while it has a record here, and totals
@@ -134,7 +136,7 @@ class PretendHub {
   };
 
   private async land(change: () => void) {
-    await sleep(this.delay);
+    await clock.sleep(this.delay);
     const trouble = this.trouble();
     if (trouble === "late") {
       this.late.push(change);
@@ -266,7 +268,7 @@ function open(
   isFull = () => false,
   tokens: (typeof XLM)[] = [],
 ) {
-  const payments = new Payments(file);
+  const payments = new Payments(file, clock.now);
   const events: BridgeEvent[] = [];
   const saved = { current: undefined as Progress | undefined, times: 0, fails: false };
   const progress: Progress = {
@@ -280,6 +282,7 @@ function open(
     ...work,
   };
   const bridge = startBridge({
+    clock,
     held,
     isFull,
     stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) },
@@ -305,8 +308,8 @@ function open(
 }
 
 async function until(what: string, met: () => boolean, seconds = 10) {
-  for (const end = Date.now() + seconds * 1000; !met(); await sleep(10)) {
-    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}`);
+  for (const end = clock.now() + seconds * 1000; !met(); await clock.sleep(10)) {
+    if (clock.now() > end) throw new Error(`Timed out waiting for ${what}`);
   }
 }
 
@@ -376,7 +379,7 @@ test("nothing is sent from a block that a kill could still undo", async () => {
   engine.newest = true;
   const b = open(hub, {}, engine);
   await until("the first", () => hub.ran.length === 1);
-  await sleep(500);
+  await clock.sleep(500);
   assert.deepEqual(hub.ran, ["first"]);
   engine.newest = false;
   await until("the second", () => hub.ran.length === 2);
@@ -454,7 +457,7 @@ for (const atOnce of [1, 4]) test(`lost replies and restarts repeat nothing and 
   for (let left = 1, runs = 0; left > 0; runs++) {
     assert(runs < 60, "it does not get done");
     const b = open(hub, progress, undefined, {}, file);
-    await sleep(400);
+    await clock.sleep(400);
     await b.stop();
     progress = b.saved.current ?? progress;
     left = progress.bundles!.length + waiting(file).length;
@@ -626,7 +629,7 @@ test("an app that commits faster than Stellar takes it stays bounded and current
       for (let i = 0; i < all.length; i += Number(at)) {
         engine.commit(all.slice(i, i + Number(at)), n, i === 0 && n % 5n === 0n ? [`${n}`] : []);
       }
-      if (n % 50n === 0n || at === 1n) await sleep(120);
+      if (n % 50n === 0n || at === 1n) await clock.sleep(120);
       most = Math.max(most, b.saved.current?.bundles.length ?? 0);
     }
     hub.delay = 1;
@@ -722,11 +725,11 @@ test("a network that begins again under a running session is told of once, and i
   hub.lacks = Number.POSITIVE_INFINITY;
   await until("the reset", () => b.health().reset === true);
   const before = b.events.length;
-  await sleep(1200);
+  await clock.sleep(1200);
   assert.deepEqual([resets(), b.events.length], [1, before]);
   // The hub is still gone once the new network has come as far.
   hub.ledger = 1001;
-  await sleep(1200);
+  await clock.sleep(1200);
   assert.equal(b.health().reset, true);
   await b.stop();
 });
@@ -736,7 +739,7 @@ test("while cash-outs are held none is paid, and none is lost", async () => {
   let held = true;
   const file = owing([cashOut("one", 5n), cashOut("two", 3n)]);
   const b = open(hub, {}, undefined, {}, file, () => held);
-  await sleep(500);
+  await clock.sleep(500);
   assert.equal(hub.paid.size, 0);
   assert.deepEqual(waiting(file), ["one", "two"]);
   held = false;
@@ -861,7 +864,7 @@ test("a hub that does not say who was paid is left alone for a while, and then a
   const file = owing(all.map((to) => cashOut(to, 5n)));
   const b = open(hub, {}, undefined, {}, file, () => true);
   await until("the first questions", () => waiting(file).length === 16);
-  await sleep(1000);
+  await clock.sleep(1000);
   assert.equal(asked, 10);
   assert.deepEqual(b.events.map((e) => e.kind), ["retrying"]);
   await until("the others", () => waiting(file).length === 1);
@@ -919,7 +922,7 @@ test("all who wait are asked about, a few at a time, and only those who were pai
   const { paid } = hub.calls.hub;
   hub.calls.hub.paid = (async (of: never) => {
     most = Math.max(most, ++now);
-    await sleep(5);
+    await clock.sleep(5);
     now--;
     return paid(of);
   }) as never;
@@ -954,7 +957,7 @@ test("whatever happens, a payout is made once, and payouts are held only while S
         barred.add(to);
         engine.exit(to, coins(1));
         // One whose last try got lost can wait long for its next.
-        for (let i = 0; i < 50 && hub.signed.get(to) !== engine.exits.get(to); i++) await sleep(10);
+        for (let i = 0; i < 50 && hub.signed.get(to) !== engine.exits.get(to); i++) await clock.sleep(10);
         // Someone else sends what was signed, once the account can take it.
         const signed = hub.signed.get(to) ?? 0n;
         if (signed > (hub.paid.get(to) ?? 0n)) hub.paid.set(to, signed);
@@ -963,7 +966,7 @@ test("whatever happens, a payout is made once, and payouts are held only while S
         // All it saved was lost, so all is read again.
         s = counted(hub, engine, file);
       }
-      await sleep(dice(3) * 60);
+      await clock.sleep(dice(3) * 60);
       await s.clearPaid();
       for (let i = 0; i < 2; i++) s.count();
       assert(s.state.held === false, `${round}/${step}`);
@@ -984,19 +987,18 @@ test("whatever happens, a payout is made once, and payouts are held only while S
   }
 });
 
-test("payments nobody can take do not keep a small one from its turn", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+test("payments nobody can take do not keep a small one from its turn", async () => {
   const hub = new PretendHub();
   const tried: string[] = [];
   // So slow that the first refused one is due again before the next is tried.
   hub.refusesPayment = ({ to }) => {
     tried.push(to);
-    t.mock.timers.tick(700_000);
+    clock.pass(700_000);
     return to !== "real";
   };
   const cashOuts = Array.from({ length: 5 }, (_, i) => cashOut(`closed${i}`, 9n));
   const b = open(hub, {}, undefined, {}, owing([...cashOuts, cashOut("real", 1n)]));
-  while (tried.length < 20 && !tried.includes("real")) await sleep(10);
+  while (tried.length < 20 && !tried.includes("real")) await clock.sleep(10);
   await b.stop();
   assert.equal(hub.paid.get("real"), 1n);
 });
@@ -1058,9 +1060,9 @@ test("ten thousands of tiny payments are all kept, and hold up neither a real on
   const tiny = Array.from({ length: 50_000 }, (_, i) => cashOut(`tiny${i}`, 2n));
   const file = owing([cashOut("small", 1n), ...tiny, cashOut("real", 900n)]);
   const first = open(hub, {}, undefined, {}, file);
-  const begun = performance.now();
+  const begun = [performance.now(), clock.now()] as const;
   await until("fifty of them", () => paid.length > 50);
-  assert(performance.now() - begun < 5000);
+  assert(performance.now() - begun[0] < 5000 && clock.now() - begun[1] < 5000);
   await first.stop();
   assert(paid.indexOf("real") < 3);
   assert.equal(waiting(file).length, 50_002 - 50);
@@ -1318,14 +1320,14 @@ test("large states with actions are bounded by size, and written once a second",
   hub.behind = true;
   const engine = new PretendEngine();
   const b = open(hub, {}, engine);
-  const start = Date.now();
+  const start = clock.now();
   for (let n = 1n; n <= 400n; n++) {
     engine.commit([1n], n, [`${n}`], Buffer.alloc(4096));
-    if (n % 40n === 0n) await sleep(200);
+    if (n % 40n === 0n) await clock.sleep(200);
   }
   await until("the reports", () => b.events.some((e) => e.kind === "stuck"));
   await until("a save", () => Boolean(b.saved.current?.bundles.length));
-  assert.ok(b.saved.times <= (Date.now() - start) / 1000 + 1, `${b.saved.times} saves`);
+  assert.ok(b.saved.times <= (clock.now() - start) / 1000 + 1, `${b.saved.times} saves`);
   const bytes = b.saved.current!.bundles.flatMap((x) => x.commits).reduce((n, c) => n + c.state.length, 0);
   assert.ok(bytes < 1_100_000, `${bytes} bytes wait`);
   hub.behind = false;
@@ -1357,8 +1359,8 @@ test("what waits for many busy apps together is bounded too", async () => {
 test("a refusal that passes does not cost an action", async () => {
   const hub = new PretendHub();
   hub.give("a", 1n);
-  const start = Date.now();
-  hub.refuses = () => Date.now() - start < 1500 && "not now";
+  const start = clock.now();
+  hub.refuses = () => clock.now() - start < 1500 && "not now";
   const b = open(hub, { bundles: [bundle("a", 1n, 1n, "win")] });
   await until("the commit", () => hub.records.get("a/1")!.commits === 1n);
   await b.stop();
@@ -1374,7 +1376,7 @@ test("an app that never answers holds up only itself", async () => {
       const offered = Buffer.from(receive).equals(Buffer.from(invocation.entrypoint));
       if (!offered) back.push(arrival);
       else if (arrival < 10) {
-        await sleep(timeoutMs);
+        await clock.sleep(timeoutMs);
         throw new Error("no answer");
       }
     },
@@ -1657,7 +1659,7 @@ function oneRoom(holds: bigint, lets = true) {
   const is = (call: { entrypoint: Uint8Array }, { entrypoint }: any) => Buffer.from(entrypoint).equals(Buffer.from(call.entrypoint));
   const wallet = {
     executeAndWait: async ({ invocation }: any) => {
-      await sleep(30);
+      await clock.sleep(30);
       if (is(invocation, defer)) next++;
       else if (is(invocation, receive)) {
         if (held) throw no(2);
@@ -1768,7 +1770,7 @@ test("a stranger's records for an app do not hold up those of its own contract",
   const wallet = {
     executeAndWait: async ({ invocation }: any) => {
       const arrival = invocation.calldata[0];
-      if (arrival < 50) await sleep(100);
+      if (arrival < 50) await clock.sleep(100);
       if (arrival < 50 && Buffer.from(FlybyPort.v0_1.receive.entrypoint).equals(Buffer.from(invocation.entrypoint))) throw no(1);
     },
   };
@@ -1846,7 +1848,7 @@ test("an app that never gives its records back does not keep others from being a
       if (invocation.calldata.at(-1) === 99) asked = true;
       else {
         most = Math.max(most, ++out);
-        await sleep(20_000, undefined, { ref: false });
+        await clock.sleep(20_000);
       }
     },
   };
@@ -1872,7 +1874,7 @@ test("a contract that lends to any number of silent apps holds only its own plac
       const needs = record === 80 ? 4000 : record < 90 ? 20 : Infinity;
       if (record === 80) waited.push(timeoutMs);
       if (needs === Infinity) most = Math.max(most, ++out);
-      await sleep(Math.min(needs, timeoutMs), undefined, { ref: false });
+      await clock.sleep(Math.min(needs, timeoutMs));
       if (needs === Infinity) out--;
       if (needs > timeoutMs) throw new Error("no answer");
       released.add(record);
@@ -1924,7 +1926,7 @@ test("a stranger with hundreds of silent apps does not flood the engine or hold 
     executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
       if (invocation.calldata[0] === 7) return;
       most = Math.max(most, ++out);
-      await sleep(timeoutMs, undefined, { ref: false });
+      await clock.sleep(timeoutMs);
       out--;
       throw new Error("no answer");
     },
@@ -1952,7 +1954,7 @@ test("an app that took a record late is still offered the next one", async () =>
         throw no(3);
       }
       if (arrival === 1) {
-        await sleep(timeoutMs);
+        await clock.sleep(timeoutMs);
         throw new Error("no answer");
       }
       taken.push(arrival);

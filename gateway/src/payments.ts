@@ -36,9 +36,11 @@ export function hasTable(file: string, table: string) {
  * comes back after it was paid is found to be paid. */
 export class Payments {
   readonly #db: DatabaseSync;
+  readonly #now: () => number;
   #turn = 0;
 
-  constructor(file: string) {
+  constructor(file: string, now = () => Date.now()) {
+    this.#now = now;
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
@@ -85,7 +87,7 @@ export class Payments {
         // account takes 1 XLM to open, so it is due now. It still counts as refused, and goes after those who were due before, or it could keep them waiting.
         if (old && BigInt(old.total) >= out.total) continue;
         const amount = BigInt(old?.amount ?? 0) + out.amount;
-        put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), Date.now());
+        put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), this.#now());
       }
       this.#db.exec("COMMIT");
     } catch (e) {
@@ -100,7 +102,7 @@ export class Payments {
   next(largest: boolean) {
     const turn = this.#turn++;
     const first = (where: string, ...args: string[]) =>
-      this.#db.prepare(`SELECT * FROM payment WHERE due <= ? AND ${where} LIMIT 1`).get(Date.now(), ...args);
+      this.#db.prepare(`SELECT * FROM payment WHERE due <= ? AND ${where} LIMIT 1`).get(this.#now(), ...args);
     const refused = () => first("refusals > 0 ORDER BY due, rowid");
     const fresh = () => {
       if (!largest) return first("refusals = 0 ORDER BY since, rowid");
@@ -133,7 +135,7 @@ export class Payments {
       .prepare(`SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(since) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed,
         COUNT(*) FILTER (WHERE refusals > 0 AND why = ${NO_TRUSTLINE}) AS noTrustline, COUNT(*) FILTER (WHERE refusals > 0 AND why = ${TOO_LITTLE}) AS tooLittle FROM payment`)
       .get() as { fresh: number; first: number | null; failed: number; noTrustline: number; tooLittle: number };
-    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }) };
+    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((this.#now() - first) / 1000)), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }) };
   }
 
   paid(out: CashOut) {
@@ -148,7 +150,7 @@ export class Payments {
     // The rest waits its turn behind those who are here already.
     this.#db
       .prepare(`UPDATE payment SET amount = ?, size = ?, since = ?, due = 0, refusals = 0, tries = 0 ${WHICH}`)
-      .run(`${amount}`, Number(amount), Date.now(), ...which(out));
+      .run(`${amount}`, Number(amount), this.#now(), ...which(out));
   }
 
   /** All who wait, a few at a time, in the order they are kept. Those who come meanwhile are not among them, or it might never end. */
@@ -184,7 +186,7 @@ export class Payments {
     const wait = hasMore ? 0 : Math.min(2000 * 2 ** Math.max(0, before ?? 0), refused ? 600_000 : 30_000);
     this.#db
       .prepare(`UPDATE payment SET refusals = refusals + ?, tries = CASE WHEN ? THEN refusals + 1 ELSE tries END, why = CASE WHEN ? THEN ? ELSE why END, due = ? ${WHICH}`)
-      .run(Number(refused), Number(refused), Number(refused), why, Date.now() + wait, ...which(out));
+      .run(Number(refused), Number(refused), Number(refused), why, this.#now() + wait, ...which(out));
   }
 
   close() {
