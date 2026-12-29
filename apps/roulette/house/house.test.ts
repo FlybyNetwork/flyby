@@ -210,6 +210,21 @@ test("it collects all its bets, also at a table that was replaced", async (t) =>
   assert.deepEqual(it.saved().bets.filter(({ round }: { round: number }) => round <= ROUND), []);
 });
 
+test("it reads its bets again when blocks land while it reads them, and says nothing of it", async (t) => {
+  const it = await house(t, late, { bets: [{ app: APP, round: ROUND - 2, player: 0 }], next: ROUND + 1 }, { balls: { [ROUND - 2]: LANDED } });
+  it.bets.set(`${ROUND - 2}/2`, Array.from({ length: SPOTS }, (_, spot) => (spot === 5 ? DOLLAR : 0n)));
+  const read = Roulette.v0_1.betsOf.view;
+  let torn = 0;
+  t.mock.method(Roulette.v0_1.betsOf, "view", async (call: Parameters<typeof read>[0]) => {
+    if (torn++ < 12) throw new Error("simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput");
+    return read(call);
+  });
+  await it.house.act();
+  assert.deepEqual(it.calls, [`collect ${ROUND - 2} of 7 by 2: 5`]);
+  assert.deepEqual(it.saved().bets, []);
+  assert.deepEqual(it.said.filter(({ kind }) => kind === "retrying"), []);
+});
+
 test("it throws a ball that nobody threw, and gives a round back whose ball never lands", async (t) => {
   const it = await house(t, closes(ROUND) + 1000, {}, { balls: { [ROUND]: WAITING } });
   await it.house.act();
