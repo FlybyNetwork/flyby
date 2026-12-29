@@ -44,12 +44,14 @@ test("what a budget and a stream owe is counted in XLM, and a contract that can'
 
 test("a contract whose first events are gone isn't said to hold all that it owes", async (t) => {
   const app = toBase58(address(2));
+  const { TOKEN } = sdk;
+  let xlm = 5n * TOKEN;
   const { flyby } = session();
   Object.assign(flyby.status, { account: toBase58(address(3)) });
   Object.assign(flyby.client, {
     getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
     getEvents: async () => ({ events: [], nextCursor: null, latestIndexedBlockHeight: 10n ** 12n, oldestIndexedBlockHeight: 900n }),
-    readViews: async ({ calls }: { calls: object[] }) => ({ results: calls.map(() => ({ kind: "return", value: 50_000_000n })) }),
+    readViews: async ({ calls }: { calls: { request: { address: ContractAddress } }[] }) => ({ results: calls.map(({ request }) => ({ kind: "return", value: toBase58(request.address) === flyby.status.tokens[0]!.engine ? xlm : 2000n * TOKEN })) }),
   });
   t.mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
   const said: string[] = [];
@@ -61,6 +63,11 @@ test("a contract whose first events are gone isn't said to hold all that it owes
   t.after(() => { process.argv = argv; });
   await assert.rejects(import(`./owed.ts?${"old"}`), { message: "1 may owe more than the session can still tell" });
   assert.match(said.find((line) => line.startsWith("OLD"))!, /^OLD budget .* from before block 900,/);
+  // One that holds only what the faucet gave it with its storage.
+  xlm = 0n;
+  said.length = 0;
+  await import(`./owed.ts?${"empty"}`);
+  assert.match(said.join("\n"), /\+ 2,000\.0000000 from the faucet\n.*before block 900 are gone, .*\nEvery contract holds what it owes$/s);
 });
 
 test("what Roulette says that it owes players has to be what its rounds that are over come to", async (t) => {
@@ -113,7 +120,7 @@ test("what Roulette says that it owes players has to be what its rounds that are
   says = 50n * 10_000_000n;
   await assert.rejects(import(`./owed.ts?${says}`), { message: "1 may owe more than the session can still tell" });
   says = 3n * 10_000_000n;
-  await assert.rejects(import(`./owed.ts?${says}`), { message: "1 count wrongly what they owe, 1 may owe more than the session can still tell" });
+  await assert.rejects(import(`./owed.ts?${says}`), { message: "1 count wrongly what they owe" });
 });
 
 test("what Up or down owes is twice every open bet, and what the contract before it owes are its stakes", async (t) => {

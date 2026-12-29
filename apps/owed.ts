@@ -11,7 +11,7 @@ import { past } from "./past.ts";
 type Part = { ask: ContractViewRequest; owes: (answer: any) => Record<string, bigint>; stays?: boolean; /** Whether `says` counts it. */ isDue?: boolean };
 type Kind = { decode: (event: any) => { topics: any; fields: any } | null; filter: (options: any) => any };
 /** `loose` says whether more than it owes is no more than rounding, or what a game sets aside. */
-export type Owes = { parts: Part[]; loose?: (more: bigint) => string | undefined; /** What the contract itself says that the parts with `isDue` come to. */ says?: ContractViewRequest; /** Open bets aren't in that. */ isPart?: boolean };
+export type Owes = { parts: Part[]; loose?: (more: bigint) => string | undefined; /** What the contract itself says that the parts with `isDue` come to. */ says?: ContractViewRequest; /** Open bets aren't in that. */ isPart?: boolean; /** Whether no player can have dollars in it. */ isXlmOnly?: boolean };
 /** What there is to ask: every event of a kind that the contract sent, and the answers to any number of questions. */
 interface Look {
   client: Flyby["client"];
@@ -22,6 +22,8 @@ export type Owing = (address: ContractAddress, look: Look) => Promise<Owes>;
 
 /** So long the session's list of events may take to come up to its newest block. */
 const LIST_MS = 10_000;
+/** What the faucet gives of its dollars each time: GIFT in gateway/src/session.ts. */
+const GIFT = 1000n * 10n ** 7n;
 /** So many requests are on their way at once. */
 const ABREAST = 8;
 
@@ -90,26 +92,32 @@ export async function books({ client, status }: Pick<Flyby, "client" | "status">
     const holds = tokens.map(({ engine }) => ERC20.v0_1.getBalanceOf.viewRequest({ address: engine, args: { addr: address } }));
     for (let tries = 1; ; tries++) {
       await listed();
-      const { parts, loose, says, isPart } = await owes(address, { client, all, each });
+      const { parts, loose, says, isPart, isXlmOnly } = await owes(address, { client, all, each });
       // A contract gets its storage from the faucet, which gives dollars with it. They are nobody's.
       const gifts = await Promise.all(tokens.map(async ({ engine }) => total((await all(engine, "gifts", thruput_erc20_if.v0_1.events.TransferEvent, { from: faucet })).filter((e) => toBase58(e.to) === toBase58(address)).map((e) => e.amount))));
       const first = await each(parts.map(({ ask }) => ask));
       const live = parts.filter(({ owes, stays }, i) => stays || Object.values(owes(first[i])).some((amount) => amount > 0n));
       const now = await each([...holds, ...live.map(({ ask }) => ask), ...(says ? [says] : [])]);
       const owed = live.map(({ owes }, i) => owes(now[tokens.length + i]));
+      const oldest = cut.get(toBase58(address)), counted = says && (now.at(-1) as bigint);
       const rows = tokens.map(({ symbol }, i) => {
-        const [held, gift] = [now[i] as bigint, gifts[i]!];
+        const held = now[i] as bigint;
         const owes = total(owed.map((one) => one[symbol] ?? 0n));
-        const more = held - owes - gift;
-        return { symbol, held, owes, gift, more, why: more ? loose?.(more) : "" };
+        const rest = held - owes - gifts[i]!;
+        // Of gifts whose events are gone only the size is known, so whole ones are taken for that. The rest has to be explained.
+        const lost = isXlmOnly && oldest !== undefined && symbol === "TESTUSD" && rest > 0n ? rest - (rest % GIFT) : 0n;
+        const more = rest - lost;
+        return { symbol, held, owes, gift: gifts[i]! + lost, more, why: more ? loose?.(more) : "" };
       });
       const due = total(owed.flatMap((one, i) => (live[i]!.isDue ? Object.values(one) : [])));
-      const oldest = cut.get(toBase58(address)), counted = says && (now.at(-1) as bigint);
       // It also counts what began in blocks that are gone.
       const off = counted !== undefined && (oldest === undefined ? counted !== due : counted < due) ? `says that it owes ${money(counted)}, and what is open comes to ${money(due)}` : undefined;
       if (tries < 20 && (off || rows.some(({ why }) => why === undefined))) continue;
       const mine = live.flatMap(({ stays }, i) => (stays ? [] : [owed[i]!]));
-      return { rows, off, oldest, isMissed: counted !== undefined && counted > due, counts: !!says && !isPart, looked: parts.length, live: live.length, open: mine.length, left: tokens.map(({ symbol }) => ({ symbol, amount: total(mine.map((one) => one[symbol] ?? 0n)) })).filter(({ amount }) => amount) };
+      const isMissed = counted !== undefined && counted > due;
+      // If it counts all that it owes that is somebody's gift. Else it may be a player's.
+      const other = rows.filter(({ more, why }) => why === undefined && (more < 0n || !says || isPart));
+      return { rows, off, oldest, other, /** Whether it may owe what began in blocks that are gone. */ mayOwe: oldest !== undefined && (isMissed || other.length > 0), looked: parts.length, live: live.length, open: mine.length, left: tokens.map(({ symbol }) => ({ symbol, amount: total(mine.map((one) => one[symbol] ?? 0n)) })).filter(({ amount }) => amount) };
     }
   }
   return check;
@@ -119,13 +127,11 @@ export async function books({ client, status }: Pick<Flyby, "client" | "status">
 export async function leftIn(flyby: Pick<Flyby, "client" | "status">, owes: Owing, app: string) {
   const unknown = (why: string) => `Nobody can tell what players still have there: ${why}`;
   try {
-    const { left, open, off, oldest, isMissed, counts, rows } = await (await books(flyby))(owes, engineAddress(app));
+    const { left, open, off, oldest, other, mayOwe } = await (await books(flyby))(owes, engineAddress(app));
     // The bank's part of an open bet is in it too.
     if (left.length) return `Players still have up to ${left.map(({ symbol, amount }) => `${money(amount)} ${symbol}`).join(" and ")} there, in ${open} ${open === 1 ? "place" : "places"}`;
     if (off) return unknown(`it ${off}`);
-    // If it counts all that it owes that is somebody's gift. Else it may be a player's.
-    const other = rows.filter(({ more, why }) => why === undefined && (more < 0n || !counts));
-    if (oldest !== undefined && (isMissed || other.length)) return unknown(`the session has let go of the events from before block ${oldest}, and it may hold what began before`);
+    if (mayOwe) return unknown(`the session has let go of the events from before block ${oldest}, and it may hold what began before`);
     if (other.length) return unknown(`it holds ${other.map(({ symbol, more }) => `${money(more < 0n ? -more : more)} ${symbol} ${more < 0n ? "less" : "more"}`).join(" and ")} than what is known to be in it`);
   } catch (e) {
     return unknown(e instanceof Error ? e.message : String(e));

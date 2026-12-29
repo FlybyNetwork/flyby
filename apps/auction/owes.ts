@@ -9,6 +9,7 @@ export const owes: Owing = async (address, { all, each }) => {
   const sales = await each(ids.map((id) => Auction.v0_1.sale.viewRequest({ address, args: { auction: id } })));
   const tops = new Map(ids.map((id, i) => [id, sales[i].top as bigint]));
   return {
+    isXlmOnly: true,
     parts: [
       ...[...tops].map(([id, top]) => ({
         ask: Auction.v0_1.sale.viewRequest({ address, args: { auction: id } }),
