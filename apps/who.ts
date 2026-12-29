@@ -69,6 +69,19 @@ export function refuse(address?: string) {
   if (all.length) keep(REFUSED, all.slice(0, MOST_REFUSED).join("."));
 }
 
+const knownAt = (app: string, address: string) => `${app}-known-${address}`;
+/** Whether an app has had to do with an account in this browser before. Who is signed in is in a cookie that all our apps can write, so by
+ * itself it doesn't say where money may go. */
+export const isKnown = (app: string, address: string) => localStorage.getItem(knownAt(app, address)) !== null;
+/** Notes it, once they logged in here with it, paid in from it, or confirmed the full address. */
+export function know(app: string, address: string) {
+  try {
+    localStorage.setItem(knownAt(app, address), "yes");
+  } catch (e) {
+    console.warn("Nothing is kept here:", e);
+  }
+}
+
 export function whoIs(): Who | undefined {
   if (!isShared()) return read(localStorage.getItem(PLACE));
   for (const one of document.cookie.split("; ")) {

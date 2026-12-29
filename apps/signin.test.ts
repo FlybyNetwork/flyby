@@ -6,7 +6,7 @@ import { localStorage } from "./pretend.ts";
 import { body, buttonOf, dialog, document, Element, leave, page, press, says, tell, turns } from "./pretend.page.ts";
 import type { SignInOptions } from "./signin.ts";
 import { Told } from "./money.ts";
-import { isRefused, refuse, signedIn, type Who } from "./who.ts";
+import { isKnown, isRefused, refuse, signedIn, type Who } from "./who.ts";
 
 const [address, another] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 const PASSKEY = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", id: "abcd", key: `B${"A".repeat(86)}` } as const;
@@ -351,6 +351,18 @@ test("signing in in another tab signs in here, but does not go on with what was 
   assert.equal(localStorage.getItem(`app-keys-${address}`), keys);
   assert.equal(dialog(), undefined);
   assert.equal(page.reloads, 0);
+});
+
+test("an app knows an account that logged in with its own dialog, and none that only the shared sign-in names", async () => {
+  signedIn(wallet(another));
+  await open();
+  assert.equal(isKnown("app", another), false);
+  signedIn();
+  const { signIn } = await open();
+  void signIn.need();
+  await press("Connect Wallet");
+  await press("xBull");
+  assert.deepEqual([signIn.who!.address, isKnown("app", address), isKnown("other", address)], [address, true, false]);
 });
 
 test("signing out, or in as someone else, in another tab starts this one over", async () => {

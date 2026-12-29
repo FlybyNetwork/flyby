@@ -11,7 +11,7 @@ import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind } from "./passkey.ts";
 import { patient, shareIsBack } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
-import { brief, offered, refuse, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
+import { brief, know, offered, refuse, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
 
 export interface SignedIn {
   address: string;
@@ -487,6 +487,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   /** Somebody signed in with the dialog. Gives why that does not work here, if so. */
   function here(kept: Who) {
     isKept = signedIn(kept);
+    know(app, kept.address);
     const now = asking!;
     if (!enter(kept, answerOf(() => options.goesAlong?.()))) {
       // Started over, the page would know nothing of this, and ask again.
