@@ -3,59 +3,8 @@ import { test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
 import { gas, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { binance, EACH_SECOND_MS, postPrices, together } from "../src/prices.ts";
-
-test("a price is not passed on once its source has been quiet for half a second", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-  const sockets: Partial<WebSocket>[] = [];
-  t.mock.property(globalThis, "WebSocket", class { constructor() { sockets.push(this); } close() {} } as never);
-  const source = binance("btcusdt");
-  t.after(() => source.stop());
-  const say = (b: string, a: string) =>
-    sockets[0]!.onmessage!.call(null as never, { data: JSON.stringify({ s: "BTCUSDT", b, a }) } as MessageEvent);
-
-  assert.equal(source.latest(), undefined);
-  say("100", "102");
-  t.mock.timers.tick(499);
-  assert.equal(source.latest()?.price, 101);
-  t.mock.timers.tick(1);
-  assert.equal(source.latest(), undefined);
-  say("104", "106");
-  assert.equal(source.latest()?.price, 105);
-  // None of these is a price, and none may stop the session.
-  for (const data of ["<html>", "null", "{}", "7", new Blob(["x"]), JSON.stringify({ s: "BTCUSDT", b: "104", a: "0" }), JSON.stringify({ s: "BTCUSDT", b: "0", a: "106" }), JSON.stringify({ s: "BTCUSDT", b: "107", a: "106" })]) {
-    sockets[0]!.onmessage!.call(null as never, { data } as MessageEvent);
-  }
-  assert.equal(source.latest()?.price, 105);
-  t.mock.timers.tick(500);
-  assert.equal(source.latest(), undefined);
-});
-
-test("a pair whose offers stand still has a price for as long as the busiest one is heard", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-  const sockets: Partial<WebSocket>[] = [];
-  const urls: string[] = [];
-  t.mock.property(globalThis, "WebSocket", class { constructor(url: string) { sockets.push(this); urls.push(url); } close() {} } as never);
-  const source = binance("ethusdt");
-  t.after(() => source.stop());
-  const say = (s: string, b: string, a: string) =>
-    sockets.at(-1)!.onmessage!.call(null as never, { data: JSON.stringify({ s, b, a }) } as MessageEvent);
-  assert.match(urls[0]!, /\/ethusdt@bookTicker\/btcusdt@bookTicker$/);
-  say("BTCUSDT", "100", "102");
-  assert.equal(source.latest(), undefined);
-  say("ETHUSDT", "3", "5");
-  for (let i = 0; i < 10; i++) {
-    t.mock.timers.tick(400);
-    say("BTCUSDT", "100", "102");
-  }
-  assert.deepEqual(source.latest(), { price: 4, at: Date.now() });
-  // On a new connection the old offers may be gone.
-  sockets[0]!.onclose!.call(null as never, {} as CloseEvent);
-  t.mock.timers.tick(1000);
-  assert.equal(sockets.length, 2);
-  say("BTCUSDT", "100", "102");
-  assert.equal(source.latest(), undefined);
-});
+import { startAlarm } from "../src/alarm.ts";
+import { EACH_SECOND_MS, postPrices, together } from "../src/prices.ts";
 
 test("a price says until when it is worth taking", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
@@ -78,6 +27,26 @@ test("a price says until when it is worth taking", (t) => {
   const slow = { latest: () => ({ price: Date.now(), at: Date.now() - 4000 }), stop: () => {} };
   postPrices(wallet, feed, slow, { blockMs: () => blockMs }, assert.ifError, EACH_SECOND_MS)();
   assert.deepEqual(sent.pop(), push(1_000_010, 996_010, 1_000_360));
+});
+
+test("a source that throws costs its own posts only, and is told of once", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
+  let isBroken = false, sent = 0;
+  const source = { latest: () => { if (isBroken) throw new Error("broken"); return { price: Date.now(), at: Date.now() }; }, stop: () => {} };
+  const wallet = { execute: async () => void sent++ } as unknown as Wallet;
+  const errors: unknown[] = [], said: string[] = [];
+  const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => 10 }, (error) => errors.push(error));
+  const { noticed, stop: stopAlarm } = startAlarm(({ why }) => said.push(why), (error) => errors.push(error));
+  t.after(() => (stop(), stopAlarm()));
+  noticed("BTC/USD", source, "not posted", "posted again");
+  isBroken = true;
+  const before = sent;
+  for (let i = 0; i < 70; i++) t.mock.timers.tick(1000);
+  assert.deepEqual([sent - before, errors.map(String), said], [0, ["Error: broken", "Error: broken"], ["BTC/USD is not posted"]], "once for the posts and once for the watch");
+  isBroken = false;
+  t.mock.timers.tick(1000);
+  assert.ok(sent > before);
+  assert.equal(said.at(-1), "BTC/USD is posted again");
 });
 
 test("a feed whose price stands still has a post in every second", (t) => {
@@ -106,24 +75,6 @@ test("a price that stands still is posted within half a second, also if each loo
     stop();
     assert.ok(at.length > 5 && at.slice(1).every((ms, i) => ms - at[i]! < 500), `with ${look} ms between looks`);
   }
-});
-
-test("a pair that says nothing for a minute has no price, as its trade may have been halted", (t) => {
-  t.mock.timers.enable({ apis: ["Date"] });
-  let socket!: Partial<WebSocket>;
-  t.mock.property(globalThis, "WebSocket", class { constructor() { socket = this; } close() {} } as never);
-  const source = binance("ethusdt");
-  t.after(() => source.stop());
-  const say = (s: string) => socket.onmessage!.call(null as never, { data: JSON.stringify({ s, b: "3", a: "5" }) } as MessageEvent);
-  say("ETHUSDT");
-  const heard = (seconds: number) => {
-    for (let i = 0; i < seconds; i++) t.mock.timers.tick(1000), say("BTCUSDT");
-    return source.latest()?.price;
-  };
-  assert.equal(heard(59), 4);
-  assert.equal(heard(1), undefined);
-  say("ETHUSDT");
-  assert.equal(source.latest()?.price, 4);
 });
 
 test("at rest each second has a price, soon after it began, and all feeds share one call", async (t) => {

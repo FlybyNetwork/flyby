@@ -1,6 +1,6 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--rpc https://…] [--dir data/local] [--hub C...]
-//   [--feed ETH/USD=ethusdt[,alone]] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
+//   [--feed ETH/USD] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
 //   [--cap XLM=5000000] [--take-over <number>] [--app-fees <XLM a day>] [--cash-outs <number a day>]
 
 import { readFile, statfs } from "node:fs/promises";
@@ -12,11 +12,11 @@ import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { startAlarm } from "./alarm.ts";
-import { backed, checked, seconded, stellarIndex } from "./index-price.ts";
+import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
-import { exchanges } from "./exchanges.ts";
+import { exchanges, MARKETS } from "./exchanges.ts";
 import { startNames } from "./names.ts";
-import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together } from "./prices.ts";
+import { EACH_SECOND_MS, postPrices, type PriceSource, together } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
@@ -79,16 +79,12 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => vo
 if (await fetch(`http://127.0.0.1:${values.port}/status`, { signal: AbortSignal.timeout(3000) }).then(() => true, (e) => e.name === "TimeoutError")) {
   throw new Error(`Something already answers on port ${values.port}`);
 }
-/** More prices: what each is called, its pair on Binance, and whether that is believed alone. */
-const extra = values.feed.map((given) => {
-  const [, name, symbol, alone] = /^([A-Z0-9]+\/[A-Z]+)=([a-z0-9]+)(,alone)?$/.exec(given) ?? [];
-  if (!name || !symbol) throw new Error(`Write a feed as ETH/USD=ethusdt or ETH/USD=ethusdt,alone, not ${given}`);
-  // Two sources would post to one feed, and the second is checked less.
+/** More prices, each made like that of Bitcoin. */
+const extra = values.feed;
+for (const name of extra) {
+  if (!/^[A-Z0-9]+\/USD$/.test(name)) throw new Error(`Write a feed as ETH/USD, not ${name}. Its price is made from all exchanges that have it, in dollars`);
   if (FEEDS.includes(name)) throw new Error(`Every session has ${name} already`);
-  // Reflector has prices in dollars only.
-  if (!alone && !name.endsWith("/USD")) throw new Error(`Only prices in dollars can be compared with a second source. To post Binance's word alone, write ${given},alone`);
-  return { name, symbol, isAlone: !!alone };
-});
+}
 const caps = new Map(values.cap.map((given) => {
   const [, symbol, most] = /^([A-Z]+)=(\d{1,15})$/.exec(given) ?? [];
   if (!symbol || !most) throw new Error(`Write a limit as XLM=5000000, not ${given}`);
@@ -136,7 +132,7 @@ const session = await startSession({
   hub: values.hub,
   port: Number(values.port) + 1,
   blockMs,
-  feeds: extra.map((f) => f.name),
+  feeds: extra,
   url: values.url ?? (network === "local" ? `http://127.0.0.1:${values.port}` : undefined),
   council,
   closing: values.closing,
@@ -209,18 +205,24 @@ const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: nu
 // Reflector is minutes old, so an honest price can be some way from it.
 const FAR = 0.1;
 const CHECK_MS = 60_000;
-/** An exchange is quick, and Stellar Index, a slower average of many, has to agree. */
+const coins = ["BTC", "XLM", ...extra.map((name) => name.split("/")[0]!)];
+const markets = exchanges(coins);
+parts.push(markets.stop);
+going(() => {
+  const all = Object.keys(MARKETS).length, few = FEEDS.filter((name) => 2 * markets.heard(name.split("/")[0]!) < all);
+  return few.length ? `Fewer than half of the ${all} markets are heard for ${few.join(" and ")}, so the price is easier to push` : undefined;
+}, `More than half of the markets are heard again`);
+/** Ours is quick, and Stellar Index, a slower average of many, has to agree. */
 const agreed = (name: string, quick: PriceSource, asset: string, code: string) => {
   const [average, oracle] = [noticed(name, stellarIndex(asset)), noticed(name, reflector(code))];
   return backed(checked(checked(quick, average, 0.01), oracle, FAR), average, oracle);
 };
-post("BTC/USD", agreed("BTC/USD", binance("btcusdt"), "crypto:BTC", "BTC"));
+post("BTC/USD", agreed("BTC/USD", markets.of("BTC"), "crypto:BTC", "BTC"));
 // Every price is history kept on disk, so the others are only as quick as most apps need.
-post("XLM/USD", agreed("XLM/USD", exchanges("XLM"), "native", "XLM"), EACH_SECOND_MS, 100);
-for (const { name, symbol, isAlone } of extra) {
-  const [of, inside] = name.split("/") as [string, string];
-  const live = binance(symbol);
-  post(name, inside === "USD" ? seconded(live, noticed(name, reflector(of)), FAR, isAlone) : live, EACH_SECOND_MS, 100);
+post("XLM/USD", agreed("XLM/USD", markets.of("XLM"), "native", "XLM"), EACH_SECOND_MS, 100);
+for (const name of extra) {
+  const coin = name.split("/")[0]!;
+  post(name, checked(markets.of(coin), noticed(name, reflector(coin)), FAR), EACH_SECOND_MS, 100);
 }
 const where = {
   network: stellar,
@@ -286,7 +288,11 @@ const stopServer = await startServer({
     account: session.account,
     council: session.council,
     port: toBase58(session.port),
-    feeds: session.feeds.map((f) => ({ name: f.name, engine: toBase58(f.engine) })),
+    feeds: session.feeds.map((f) => ({
+      name: f.name,
+      engine: toBase58(f.engine),
+      get unsettled() { return markets.isUnsettled(f.name.split("/")[0]!) || undefined; },
+    })),
     tasks: toBase58(session.tasks),
     random: toBase58(session.random),
     keys: toBase58(session.keys),

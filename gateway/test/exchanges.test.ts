@@ -1,28 +1,98 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { average, EXCHANGES, exchanges } from "../src/exchanges.ts";
+import { blend, exchanges, MARKETS, middle } from "../src/exchanges.ts";
 
-test("an exchange that is far from the others does not count, and one alone is no price", () => {
-  /** Each heard a millisecond after the one before. */
-  const of = (...prices: number[]) => average(prices.map((price, at) => ({ price, at })));
-  const near = (now: ReturnType<typeof of>, wanted: number, at: number) => assert(Math.abs(now!.price - wanted) < 1e-12 && now!.at === at, JSON.stringify(now));
-  near(of(0.1, 0.1002, 0.1001), 0.1001, 1);
-  near(of(0.1, 0.1002, 0.2), 0.1001, 0);
-  near(of(0.1, 0.1002, 0.1001, 0), 0.1001, 1);
-  assert.equal(of(0.1, 0.11), undefined, "nobody can tell which is right");
-  assert.equal(of(0.1, 0.1005), undefined, "half a percent apart");
-  assert.equal(of(0.1, 0.1, 0.1005, 0.1005), undefined, "two against two");
-  assert.equal(of(0.1), undefined);
-  assert.equal(of(), undefined);
+const NAMES = Object.keys(MARKETS);
+const near = (now: number | undefined, wanted: number, by = 1e-9) => assert(now !== undefined && Math.abs(now / wanted - 1) < by, `${now}, not ${wanted}`);
+
+test("the two highest and two lowest don't count, and four are too few", () => {
+  near(middle([1, 100, 100.02, 100.04, 9000])?.price, 100.02);
+  near(middle([0, 0, 100, 100.02, 100.04, 9000, 9000])?.price, 100.02);
+  near(middle([100, 100.1, 100, 100.1, 100, 100.1])?.price, 100.05);
+  assert.equal(middle([100, 100, 100, 100]), undefined);
+});
+
+test("no exchange has more markets than are left out at one end", () => {
+  const each = Map.groupBy(NAMES, (name) => name.split(" ")[0]);
+  assert.equal(each.size, 11);
+  assert([...each.values()].every((markets) => markets.length <= 2));
+});
+
+/** Says each second what every market says, by its usual distance and by who is pushed how far. Returns the last price. */
+function market(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const inDollars = (name: string) => !!MARKETS[name]!.inDollars;
+  const price = blend(inDollars);
+  /** Those in dollars are at the true price, more or less, and the others up to 0.05% above it. */
+  const usually = (name: string) => 1 + (inDollars(name) ? (["kraken", "bitstamp", "coinbase"].indexOf(name) - 1) * 0.0001 : 0.0001 * (NAMES.indexOf(name) % 6));
+  return (seconds: number, { real = 100, pushed = {} as Record<string, number>, silent = [] as string[] } = {}) => {
+    let now: ReturnType<typeof price>;
+    for (let i = 0; i < seconds; i++) {
+      t.mock.timers.tick(1000);
+      now = price(new Map(NAMES.filter((name) => !silent.includes(name)).map((name) => [name, real * usually(name) * (1 + (pushed[name] ?? 0))])));
+    }
+    return now?.price;
+  };
+}
+
+test("the price is that of the markets in dollars, whoever is heard just now", (t) => {
+  const after = market(t);
+  near(after(120), 100, 1e-6);
+  for (let i = 0; i < NAMES.length; i++) near(after(1, { silent: NAMES.filter((_, j) => (j - i + NAMES.length) % NAMES.length < 11) }), 100, 1e-5);
+  near(after(1, { real: 103 }), 103, 1e-5);
+  // The first are heard before those in dollars.
+  assert.equal(after(1, { silent: NAMES.slice(0, 12) }), undefined, "four are too few");
+});
+
+test("one exchange that is pushed moves the price no further than the others are apart, however long, nor when it is let go", (t) => {
+  for (const [first, second] of [["bybit", "bybit futures"], ["kraken"], ["binance", "binance futures"]] as const) {
+    for (const by of [0.001, 0.05, -0.05]) {
+      const after = market(t), pushed = { [first]: by, ...(second && { [second]: by }) };
+      after(900);
+      near(after(1, { pushed }), 100, 0.00012);
+      // Ten minutes, over which its usual distance is learned.
+      near(after(600, { pushed }), 100, 0.00012);
+      near(after(1), 100, 0.00012);
+      t.mock.timers.reset();
+    }
+  }
+});
+
+test("a coin worth a dollar that no longer is moves or stops the price only until that is learned", (t) => {
+  const after = market(t);
+  after(900);
+  const pushed: Record<string, number> = Object.fromEntries(NAMES.filter((name) => !MARKETS[name]!.inDollars).map((name) => [name, 0.002]));
+  near(after(1, { pushed }), 100.2, 0.0005);
+  near(after(3600, { pushed }), 100, 0.00005);
+  for (const name in pushed) pushed[name] = -0.02;
+  assert.equal(after(1, { pushed }), undefined, "nobody can tell which is right");
+  near(after(3600, { pushed }), 100, 0.0001);
 });
 
 /** What each says when it is asked for its offers, as recorded. */
-const says: Record<string, (bid: string, bids: string, ask: string, asks: string) => object> = {
-  binance: (b, B, a, A) => ({ u: 1, s: "XLMUSDT", b, B, a, A }),
-  okx: (b, B, a, A) => ({ arg: { channel: "bbo-tbt", instId: "XLM-USDT" }, data: [{ asks: [[a, A, "0", "1"]], bids: [[b, B, "0", "2"]], ts: "1", seqId: 1 }] }),
-  bybit: (b, B, a, A) => ({ topic: "orderbook.1.XLMUSDT", ts: 1, type: "snapshot", data: { s: "XLMUSDT", b: [[b, B]], a: [[a, A]], u: 1, seq: 1 } }),
-  kraken: (b, B, a, A) => ({ channel: "ticker", type: "update", data: [{ symbol: "XLM/USD", bid: Number(b), bid_qty: Number(B), ask: Number(a), ask_qty: Number(A) }] }),
-  bitstamp: (b, B, a, A) => ({ event: "data", channel: "order_book_xlmusd", data: { timestamp: "1", bids: [[b, B], ["0.01", "1"]], asks: [[a, A]] } }),
+const binance = (b: string, B: string, a: string, A: string, coin: string) => ({ u: 1, s: `${coin}USDT`, b, B, a, A });
+const futures = (b: string, B: string, a: string, A: string, coin: string) => ({ e: "depthUpdate", s: `${coin}USDT`, b: [[b, B], ["0.01", "1"]], a: [[a, A], ["9", "1"]] });
+const okx = (end: string) => (b: string, B: string, a: string, A: string, coin: string) => ({ arg: { channel: "bbo-tbt", instId: `${coin}-USDT${end}` }, data: [{ asks: [[a, A, "0", "1"]], bids: [[b, B, "0", "2"]], ts: "1", seqId: 1 }] });
+const bybit = (b: string, B: string, a: string, A: string, coin: string) => ({ topic: `orderbook.1.${coin}USDT`, ts: 1, type: "snapshot", data: { s: `${coin}USDT`, b: [[b, B]], a: [[a, A]], u: 1, seq: 1 } });
+const bitget = (instType: string) => (b: string, B: string, a: string, A: string, coin: string) => ({ action: "snapshot", arg: { instType, channel: "books1", instId: `${coin}USDT` }, data: [{ asks: [[a, A]], bids: [[b, B]], ts: "1", seq: 1 }], ts: 1 });
+const gate = (channel: string) => (b: string, B: string, a: string, A: string, coin: string) => ({ time: 1, channel, event: "update", result: { t: 1, u: 1, s: `${coin}_USDT`, b, B: Number(B), a, A: Number(A) } });
+const says: Record<string, (bid: string, bids: string, ask: string, asks: string, coin: string) => object> = {
+  binance,
+  "binance futures": futures,
+  okx: okx(""),
+  "okx futures": okx("-SWAP"),
+  bybit,
+  "bybit futures": bybit,
+  bitget: bitget("SPOT"),
+  "bitget futures": bitget("USDT-FUTURES"),
+  gate: gate("spot.book_ticker"),
+  "gate futures": gate("futures.book_ticker"),
+  kraken: (b, B, a, A, coin) => ({ channel: "ticker", type: "update", data: [{ symbol: `${coin}/USD`, bid: Number(b), bid_qty: Number(B), ask: Number(a), ask_qty: Number(A) }] }),
+  bitstamp: (b, B, a, A, coin) => ({ event: "data", channel: `order_book_${coin.toLowerCase()}usd`, data: { timestamp: "1", bids: [[b, B], ["0.01", "1"]], asks: [[a, A]] } }),
+  coinbase: (b, B, a, A, coin) => ({ channel: "ticker", sequence_num: 0, events: [{ type: "update", tickers: [{ type: "ticker", product_id: `${coin}-USD`, best_bid: b, best_bid_quantity: B, best_ask: a, best_ask_quantity: A }] }] }),
+  hyperliquid: (b, B, a, A, coin) => ({ channel: "bbo", data: { coin, time: 1, bbo: [{ px: b, sz: B, n: 1 }, { px: a, sz: A, n: 1 }] } }),
+  lighter: (b, B, a, A, s) => ({ channel: "ticker:119", ticker: { s, a: { price: a, size: A }, b: { price: b, size: B } }, type: "update/ticker" }),
+  aster: futures,
 };
 
 function lines(t: TestContext) {
@@ -39,55 +109,59 @@ function lines(t: TestContext) {
     send(text: string) { this.sent.push(text); }
     close() {}
   } as never);
-  const source = exchanges("XLM");
-  t.after(() => source.stop());
-  const names = Object.keys(EXCHANGES);
-  /** The newest line to that exchange. */
-  const to = (name: string) => sockets.findLast(({ url }) => url === EXCHANGES[name]!.url("XLM"))!;
+  const all = exchanges(["BTC", "XLM"]);
+  t.after(() => all.stop());
+  const source = all.of("XLM");
+  /** Two markets of one exchange can have the same address, and are opened in the order of the list. */
+  const to = (name: string) => {
+    const url = MARKETS[name]!.url, twins = NAMES.filter((one) => MARKETS[one]!.url === url);
+    const those = sockets.filter((one) => one.url === url);
+    return those.at(twins.indexOf(name) - twins.length)!;
+  };
   const hear = (name: string, message: unknown) => to(name).onmessage!.call(null as never, { data: typeof message === "string" ? message : JSON.stringify(message) } as MessageEvent);
-  const say = (name: string, bid: string, bids: string, ask: string, asks: string) => hear(name, says[name]!(bid, bids, ask, asks));
-  const price = () => source.latest() && Math.round(source.latest()!.price * 1e6) / 1e6;
-  return { sockets, names, to, hear, say, price };
+  const say = (name: string, bid: string, bids: string, ask: string, asks: string, coin = "XLM") => hear(name, says[name]!(bid, bids, ask, asks, coin));
+  const price = () => { const now = source.latest()?.price; return now && Math.round(now * 1e6) / 1e6; };
+  const five = ["binance", "kraken", "bybit futures", "lighter", "aster"];
+  return { sockets, to, hear, say, price, source, all, five };
 }
 
-test("each exchange is understood, and the price leans to the side with less on offer", (t) => {
-  const { names, to, say, price } = lines(t);
-  for (const name of names) {
+test("each market is asked for both coins and understood, and how much is on offer moves nothing", (t) => {
+  const { sockets, to, say, all } = lines(t);
+  assert.equal(sockets.length, NAMES.length);
+  for (const name of NAMES) {
+    to(name).onopen!.call(null as never, {} as Event);
+    assert.equal(to(name).sent.length, name === "coinbase" ? 4 : 2, name);
+    say(name, "48000", "300", "48002", "100", "BTC");
+    assert.deepEqual([all.heard("BTC"), all.heard("XLM")], [1, 0], name);
     say(name, "0.1000", "300", "0.1002", "100");
-    // It takes two.
-    say(name === "okx" ? "kraken" : "okx", "0.1000", "100", "0.1002", "300");
-    assert.equal(price(), 0.1001, name);
-    say(name, "0.1000", "0", "0.1002", "100");
-    assert.equal(price(), undefined, `${name} without a side`);
-    say(name === "okx" ? "kraken" : "okx", "0.1000", "0", "0.1002", "0");
+    assert.equal(all.heard("XLM"), 1, name);
+    for (const wrong of [["0.1000", "0", "0.1002", "100"], ["0.1000", "300", "0.1002", "0"], ["0.1003", "300", "0.1002", "100"]] as const) {
+      say(name, wrong[0], wrong[1], wrong[2], wrong[3]);
+      assert.equal(all.heard("XLM"), 0, `${name} without a side`);
+    }
+    say(name, "48000", "0", "48002", "0", "BTC");
   }
-  say("binance", "0.1000", "300", "0.1002", "100");
-  say("bybit", "0.1000", "300", "0.1002", "100");
-  assert.equal(price(), 0.10015);
-  to("bybit").onopen!.call(null as never, {} as Event);
-  assert.match(to("bybit").sent[0]!, /"orderbook.1.XLMUSDT","orderbook.1.BTCUSDT"/);
   t.mock.timers.tick(15_000);
-  assert.equal(to("bybit").sent.at(-1), '{"op":"ping"}');
+  assert.deepEqual(["okx", "bybit"].map((name) => to(name).sent.at(-1)), ["ping", '{"op":"ping"}']);
 });
 
 test("offers stand while the exchange is heard, a minute at most, and end with the line", (t) => {
-  const { sockets, hear, say, price, to } = lines(t);
-  const quiet = () => {
-    for (const name of ["binance", "kraken"]) hear(name, { s: "BTCUSDT", channel: "heartbeat" });
-  };
-  for (const name of ["binance", "kraken"]) say(name, "0.1000", "1", "0.1002", "1");
+  const { sockets, hear, say, price, to, five } = lines(t);
+  const all = (sizes: string) => { for (const name of five) say(name, "0.1000", sizes, "0.1002", sizes); };
+  const quiet = () => { for (const name of five) say(name, "48000", String(Date.now()), "48002", "1", "BTC"); };
+  all("1");
   for (const odd of ["<html>", "null", "7", "{}"]) hear("binance", odd);
   for (let i = 0; i < 59; i++) t.mock.timers.tick(1000), quiet();
   assert.equal(price(), 0.1001);
   // The same offers again are no news.
-  for (const name of ["binance", "kraken"]) say(name, "0.1000", "1", "0.1002", "1");
+  all("1");
   t.mock.timers.tick(1000);
   quiet();
   assert.equal(price(), undefined, "a minute without a change");
-  for (const name of ["binance", "kraken"]) say(name, "0.1000", "2", "0.1002", "2");
+  all("2");
   assert.equal(price(), 0.1001);
   t.mock.timers.tick(499);
-  hear("binance", { s: "BTCUSDT" });
+  hear("binance", { result: null, id: 1 });
   assert.equal(price(), 0.1001);
   t.mock.timers.tick(1);
   assert.equal(price(), undefined, "half a second with a word from only one");
@@ -95,7 +169,7 @@ test("offers stand while the exchange is heard, a minute at most, and end with t
   assert.equal(price(), 0.1001);
   const before = sockets.length;
   to("kraken").onclose!.call(null as never, {} as CloseEvent);
-  assert.equal(price(), undefined, "one line is gone");
+  assert.equal(price(), undefined, "one line is gone, and four are too few");
   t.mock.timers.tick(1000);
   assert.equal(sockets.length, before + 1);
   quiet();
@@ -104,50 +178,62 @@ test("offers stand while the exchange is heard, a minute at most, and end with t
   assert.equal(price(), 0.1001);
 });
 
-test("a line that stays open without a word is opened anew", (t) => {
-  const { sockets, names, hear } = lines(t);
+test("a line that stays open without a word is opened anew, and one that is silent for three seconds is left out", (t) => {
+  const { sockets, hear, say, price, five, all } = lines(t);
+  for (const name of [...five, "gate"]) say(name, "0.1000", "1", "0.1002", "1");
+  t.mock.timers.tick(2999);
+  assert.equal(all.heard("XLM"), 6);
+  for (const name of five) say(name, "0.1002", "1", "0.1004", "1");
+  assert.equal(price(), 0.1003);
+  t.mock.timers.tick(1);
+  assert.equal(all.heard("XLM"), 5);
   t.mock.timers.tick(5000);
   hear("kraken", { channel: "heartbeat" });
-  t.mock.timers.tick(5000);
-  assert.equal(sockets.length, 2 * names.length - 1, "all but the one that was heard");
-  t.mock.timers.tick(5000);
-  assert.equal(sockets.length, 2 * names.length);
+  t.mock.timers.tick(2000);
+  assert.equal(sockets.length, 2 * NAMES.length - 5, "all but the five that were heard since");
 });
 
-test("an exchange that is not heard for a second is left out, though its line is open", (t) => {
-  const { say, price } = lines(t);
-  say("kraken", "0.0999", "1", "0.1001", "1");
-  const others = () => ["okx", "binance"].forEach((name, i) => say(name, "0.1001", `${1 + i}`, "0.1003", `${1 + i}`));
-  t.mock.timers.tick(999);
-  others();
-  assert.equal(price(), 0.100133);
-  t.mock.timers.tick(1);
-  others();
-  assert.equal(price(), 0.1002);
-});
-
-test("a price is never older than the one told before", (t) => {
-  const { hear, say, price, to } = lines(t);
-  for (const name of ["okx", "kraken", "binance"]) {
-    say(name, "0.1000", "1", "0.1002", "1");
-    t.mock.timers.tick(100);
-  }
-  assert.equal(price(), 0.1001);
-  to("binance").onclose!.call(null as never, {} as CloseEvent);
+test("a price is never older than the one told before, and a clock that ran ahead for a moment does not silence what follows", (t) => {
+  const { say, price, to, five, source } = lines(t);
+  const all = (sizes: string) => { for (const name of [...five, "okx"]) say(name, "0.1000", sizes, "0.1002", sizes), t.mock.timers.tick(100); };
+  all("1");
+  const { at } = source.latest()!;
+  to("aster").onclose!.call(null as never, {} as CloseEvent);
   assert.equal(price(), undefined);
-  hear("okx", { arg: { instId: "BTC-USDT" }, data: [] });
+  say("kraken", "48000", "1", "48002", "1", "BTC");
   assert.equal(price(), 0.1001);
-});
-
-test("a clock that ran ahead for a moment does not silence what follows", (t) => {
-  const { say, price } = lines(t);
+  assert(source.latest()!.at >= at);
   const right = Date.now();
-  const all = (n: number) => ["okx", "kraken", "binance"].forEach((name) => say(name, "0.1000", `${n}`, "0.1002", `${n}`));
   t.mock.timers.setTime(right + 60_000);
-  all(1);
+  all("3");
   assert.equal(price(), 0.1001);
   t.mock.timers.setTime(right + 100);
   assert.equal(price(), undefined, "nor does what was heard then count");
-  all(2);
+  all("4");
   assert.equal(price(), 0.1001);
+});
+
+test("a price is unsettled while those that count are unusually far apart or too few, and five seconds more", (t) => {
+  const { say, price, all, five } = lines(t);
+  const eight = [...five, "okx", "gate", "bitget"];
+  let n = 0;
+  const each = (up: number, wait: number) => {
+    n++;
+    eight.forEach((name, i) => say(name, i < up ? "0.10010" : "0.10000", `${n}`, i < up ? "0.10030" : "0.10020", `${n}`));
+    price();
+    t.mock.timers.tick(wait);
+  };
+  assert(!all.isUnsettled("XLM"));
+  for (let i = 0; i < 6; i++) each(0, 1000);
+  assert(!all.isUnsettled("XLM"));
+  each(2, 0);
+  assert(!all.isUnsettled("XLM"), "two that run away count for nothing");
+  each(4, 0);
+  assert(all.isUnsettled("XLM"));
+  assert(price(), "bets that are open still need a price");
+  assert(!all.isUnsettled("BTC"));
+  for (let i = 0; i < 4; i++) each(0, 1000);
+  assert(all.isUnsettled("XLM"));
+  each(0, 1000);
+  assert(!all.isUnsettled("XLM"));
 });

@@ -13,8 +13,6 @@ export const EACH_SECOND_MS = 350;
 /** After this long without a word the last price is not posted again. A contract sees only when
  * it was posted, so this adds to the age it allows: Tapline's `STALE` and this fit in the second before a column that it sells nothing in. */
 export const SILENT_MS = 500;
-/** After this long without a word, the connection itself is taken for dead. */
-const DEAD_MS = 10_000;
 
 /** At rest a price comes this long after each second began, so that no second goes without one. */
 const INTO_SECOND_MS = 100;
@@ -30,60 +28,20 @@ export interface PriceSource {
   stop(): void;
 }
 
-function offers(data: unknown) {
-  try {
-    const { s, b, a } = JSON.parse(String(data));
-    return { pair: String(s).toLowerCase(), bid: Number(b), ask: Number(a) };
-  } catch {
-    return;
-  }
-}
-
-/** Binance speaks only when an offer changes. This pair is never quiet, so while it is heard, a quieter one's last offers stand. */
-const BUSIEST = "btcusdt";
-/** But not for longer than this: trade in it may have been halted. */
-const STANDS_MS = 60_000;
-
-/** Follows the middle of the best bid and offer on Binance's public market data. */
-export function binance(symbol: string): PriceSource {
-  let last: { price: number; at: number } | undefined;
-  let socket: WebSocket | undefined;
-  let retry: NodeJS.Timeout;
-  const open = () => {
-    socket?.close();
-    const pairs = [...new Set([symbol, BUSIEST])].map((pair) => `${pair}@bookTicker`);
-    const mine = new WebSocket(`wss://data-stream.binance.vision/ws/${pairs.join("/")}`);
-    // What it said before may have changed since.
-    let said: number | undefined;
-    let saidAt = 0;
-    socket = mine;
-    retry = setTimeout(open, DEAD_MS);
-    mine.onmessage = ({ data }) => {
-      if (mine !== socket) return;
-      retry.refresh();
-      // What cannot be read, or has no offers on one side, is no price.
-      const now = offers(data);
-      if (!now) return;
-      if (now.pair === symbol) {
-        said = now.bid > 0 && now.ask >= now.bid ? (now.bid + now.ask) / 2 : undefined;
-        saidAt = Date.now();
-      }
-      if (said !== undefined && Date.now() - saidAt < STANDS_MS) last = { price: said, at: Date.now() };
-    };
-    mine.onclose = () => {
-      if (mine !== socket) return;
-      clearTimeout(retry);
-      retry = setTimeout(open, 1000);
-    };
-  };
-  open();
+/** A source that breaks says so once, and has no price until it works again: a throw in a timer would end the gateway. */
+export function careful(source: PriceSource, onError: (error: unknown) => void): PriceSource {
+  let isBroken = false;
   return {
-    latest: () => (last && Date.now() - last.at < SILENT_MS ? last : undefined),
-    stop: () => {
-      clearTimeout(retry);
-      const last = socket;
-      socket = undefined;
-      last?.close();
+    ...source,
+    latest: () => {
+      try {
+        const now = source.latest();
+        isBroken = false;
+        return now;
+      } catch (error) {
+        if (!isBroken) onError(error);
+        isBroken = true;
+      }
     },
   };
 }
@@ -120,13 +78,14 @@ export function postPrices(
   repeatMs = REPEAT_MS,
   leastMs = 0,
 ) {
+  const { latest } = careful(source, onError);
   let posted = 0n;
   let at = 0;
   let timer: NodeJS.Timeout;
   const post = async (wakes = false) => {
     clearTimeout(timer);
     const rests = !!pace.resting?.();
-    const now = source.latest();
+    const now = latest();
     const next = !rests ? Math.max(leastMs, pace.blockMs()) : now ? 1000 - (Date.now() % 1000) + INTO_SECOND_MS : INTO_SECOND_MS;
     timer = setTimeout(post, next);
     if (!now) return;

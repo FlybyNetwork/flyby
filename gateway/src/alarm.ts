@@ -1,5 +1,5 @@
 import { vouches } from "./index-price.ts";
-import type { PriceSource } from "./prices.ts";
+import { careful, type PriceSource } from "./prices.ts";
 
 const CHECK_MS = 60_000;
 /** A quiet market leaves gaps of up to a second. Those are nothing to tell. */
@@ -11,10 +11,11 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
   return {
     /** Says when a source goes silent or doubts itself, and when it is sound again. */
     noticed(name: string, source: PriceSource, gone = "without one of its second sources, as that is silent or warns of its own price", back = "checked against a sound second source again") {
+      const watched = careful(source, onError);
       let there = true;
       let heard = Date.now();
       timers.push(setInterval(() => {
-        if (vouches(source)) heard = Date.now();
+        if (vouches(watched)) heard = Date.now();
         const now = Date.now() - heard < AWAY_MS;
         if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
         there = now;
