@@ -17,17 +17,18 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { type Block, Journal } from "../src/journal.ts";
 import { runAgain, whole } from "../src/member.ts";
-import type * as Node from "../src/node.ts";
+import { findEngine } from "../src/install.ts";
+import { type NodeOptions, startNode } from "../src/node.ts";
 
 const OURS = process.env.FLYBY_ENGINE;
 type Engine = "stock" | "ours";
-/** It looks for its engine once, when it is loaded. */
-async function load(engine: Engine): Promise<typeof Node> {
-  if (engine === "ours") process.env.FLYBY_ENGINE = OURS;
-  else delete process.env.FLYBY_ENGINE;
-  const node: typeof Node = await import(`../src/node.ts?${engine}`);
-  if (engine === "stock") assert(!node.checkEngine(), "`npm start -- --release` first: it puts Thruput's release into .tools/bin");
-  return node;
+/** Starts a node on this engine, as it looks for one at each start. */
+async function start(engine: Engine, options: NodeOptions) {
+  delete process.env.FLYBY_ENGINE;
+  const folder = engine === "ours" ? OURS : (await findEngine(true))?.folder;
+  assert(folder, "`npm start -- --release` first: it gets Thruput's release");
+  process.env.FLYBY_ENGINE = folder;
+  return startNode(options);
 }
 /** More than our engine looks at when it starts. */
 const RECORDS = 1100;
@@ -35,7 +36,7 @@ const RECORDS = 1100;
 test("the stock engine and ours take turns on one folder, and each reads all that the other wrote", { skip: !OURS && "FLYBY_ENGINE is not set", timeout: 280_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-engines-"));
   const signer = Ed25519Signer.fromSeed(randomBytes(32));
-  let node: Awaited<ReturnType<typeof Node.startNode>> | undefined;
+  let node: Awaited<ReturnType<typeof startNode>> | undefined;
   t.after(async () => {
     await node?.stop();
     process.env.FLYBY_ENGINE = OURS;
@@ -45,8 +46,7 @@ test("the stock engine and ours take turns on one folder, and each reads all tha
   let tip = 0n;
 
   const turn = async (engine: Engine, { until = 0, calls = 0, killed = false } = {}) => {
-    const { startNode } = await load(engine);
-    node = await startNode({ dir, operator: toBase58(signer.publicKey.ed25519), port: 9695, blockMs: 10 });
+    node = await start(engine, { dir, operator: toBase58(signer.publicKey.ed25519), port: 9695, blockMs: 10 });
     assert.equal(node.onDemand, engine === "ours", "that is the other engine");
     const client = await connect(node.url), wallet = openWallet(client, signer);
     const ask = async (method: string, params: object) => {
@@ -104,14 +104,14 @@ for (const [made, again] of [["ours", "stock"], ["stock", "ours"]] as const)
       rmSync(root, { recursive: true, force: true });
     });
     const signer = Ed25519Signer.fromSeed(Buffer.alloc(32, 7)), operator = toBase58(signer.publicKey.ed25519);
-    const start = async (engine: Engine, port: number, blockMs?: number) => {
+    const begin = async (engine: Engine, port: number, blockMs?: number) => {
       const dir = join(root, engine);
       mkdirSync(dir);
-      const node = await (await load(engine)).startNode({ dir, operator, port, blockMs });
+      const node = await start(engine, { dir, operator, port, blockMs });
       ends.push(node.stop);
       return node;
     };
-    const first = await start(made, 9752, 10), second = await start(again, 9754);
+    const first = await begin(made, 9752, 10), second = await begin(again, 9754);
     const journal = new Journal(join(root, "journal.db"), first.url);
     ends.push(() => journal.close());
 

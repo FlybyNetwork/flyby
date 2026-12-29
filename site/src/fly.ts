@@ -74,6 +74,8 @@ function keepTrip() {
   if (before && (releasedAt && !before.waits ? before.at > +releasedAt : (before.keptAt ?? 0) > beganAt)) return;
   const lines = [...$("log").children].map(({ children: [what, value] }) => (
     { what: what!.textContent!, value: value!.textContent!, tx: (value!.children[0] as HTMLAnchorElement | undefined)?.href.slice(-64) }));
+  // The tab that made the trip knows more of it than one that only saw it land.
+  if (before && releasedAt && before.at === +releasedAt && before.lines.length > lines.length) return;
   keepLast({ session, count: String(onStellar), at: releasedAt ? +releasedAt : Date.now(), keptAt: Date.now(), lines, ...(!releasedAt && lastFlight! >= 0n && { waits: { delegation: String(lastFlight), lockedIn } }) });
 }
 

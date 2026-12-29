@@ -70,6 +70,10 @@ test("what agents read names the versions we use", () => {
   }
 });
 
+test("the core that Thruput's release is asked to run is the one that our patches are for", () => {
+  assert.deepEqual(found("gateway/src/version.ts", /CORE = "([^"]+)"/g), found("engine-patches/Dockerfile", /HOGD_DISTRIBUTION_VERSION=(\S+)/g));
+});
+
 test("every test of the gateway runs in both lists", () => {
   // Needs our own build of the engine, and runs where there is one.
   const all = readdirSync(new URL("../gateway/test", import.meta.url)).filter((name) => name.endsWith(".test.ts") && name !== "engines.test.ts");

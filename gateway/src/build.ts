@@ -1,8 +1,10 @@
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { THRUPUT } from "./version.ts";
 
 const FROM = "https://github.com/FlybyNetwork/flyby/releases/download/engine-flyby.1/";
@@ -27,14 +29,10 @@ function system() {
 export const folderIn = (tools: string, build = BUILDS[system()]) => (build ? join(tools, `engine-${build.sha256.slice(0, 12)}`) : undefined);
 
 const LIST = "files.txt";
-/** Each file of a build with its size, to see that none is lost. */
+/** Each file of a build with its hash, to see that none is lost or changed. */
 export const listOf = (dir: string) =>
-  readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name !== LIST && statSync(join(dir, name)).isFile()).sort().map((name) => `${statSync(join(dir, name)).size} ${name}\n`).join("");
-/** Whether a file of the build in this folder is lost. */
-export function isDamaged(dir: string) {
-  const [list, has] = [read(join(dir, LIST)), existsSync(dir) ? new Set(listOf(dir).split("\n")) : undefined];
-  return !!list && !!has && !list.trimEnd().split("\n").every((one) => has.has(one));
-}
+  readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name !== LIST && statSync(join(dir, name)).isFile()).sort()
+    .map((name) => `${createHash("sha256").update(readFileSync(join(dir, name))).digest("hex")}  ${name}\n`).join("");
 /** Has the kernel's version once a whole build didn't run here, or it would be fetched again at every start. */
 const markOf = (dir: string) => `${dir}.fails`;
 const read = (file: string) => {
@@ -45,6 +43,34 @@ const read = (file: string) => {
   }
 };
 
+/** What a command says. It's in a group of its own, as a Ctrl-C is for this program to hear, and it ends with this program. */
+export async function ask(command: string, args: string[], { cwd, input, signal }: { cwd?: string; input?: Uint8Array; signal?: AbortSignal } = {}) {
+  const child = spawn(command, args, { cwd, signal, detached: true, stdio: ["pipe", "pipe", "ignore"] });
+  const end = () => void child.kill("SIGKILL");
+  process.once("exit", end);
+  // It may end before it has read all.
+  child.stdin.on("error", () => {}).end(input);
+  try {
+    const [said, [code]] = await Promise.all([text(child.stdout), once(child, "close")]);
+    if (code !== 0) throw new Error(`${command} ended with ${code}`);
+    return said;
+  } finally {
+    process.off("exit", end);
+  }
+}
+
+/** Whether all files of the build in this folder are there, and it runs here. */
+export async function works(dir: string) {
+  try {
+    const has = new Set(listOf(dir).split("\n"));
+    if (!readFileSync(join(dir, LIST), "utf8").trimEnd().split("\n").every((one) => has.has(one))) return false;
+    await ask(join(dir, "hog-devnode"), ["--version"]);
+    return (await ask(join(dir, "thruput"), ["--version"])).includes(` ${THRUPUT} `);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether `ourBuild` has something to give, or to try. */
 export const hasBuild = (tools: string, dir = folderIn(tools)) => !!dir && read(markOf(dir)) !== release();
 
@@ -53,17 +79,7 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
   if (!build) return void say("There's no build of the engine with our patches for this system. Going on with Thruput's release.");
   const { file, sha256, mb } = build;
   const dir = folderIn(tools, build)!;
-  const works = () => {
-    try {
-      if (!read(join(dir, LIST)) || isDamaged(dir)) return false;
-      const version = (name: string) => execFileSync(join(dir, name), ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-      version("hog-devnode");
-      return version("thruput").includes(` ${THRUPUT} `);
-    } catch {
-      return false;
-    }
-  };
-  if (works()) return dir;
+  if (await works(dir)) return dir;
   const mark = markOf(dir);
   const fails = () => void say(`Our build of the engine doesn't run on this computer. Going on without it. To try it once more, delete ${mark}`);
   if (read(mark) === release()) return fails();
@@ -72,6 +88,8 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(new Error("no answer")), quietMs);
   let part: string | undefined;
+  const clear = () => part && rmSync(part, { recursive: true, force: true });
+  process.once("exit", clear);
   try {
     const answer = await fetch(from + file, { signal: signal ? AbortSignal.any([stop.signal, signal]) : stop.signal });
     if (!answer.ok) throw new Error(`${answer.status}`);
@@ -86,10 +104,10 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
     if (got !== sha256) throw new Error(`it isn't the file that this repository names: its SHA-256 is ${got}`);
     mkdirSync(tools, { recursive: true });
     part = mkdtempSync(`${dir}.`);
-    execFileSync("tar", ["-xzf", "-"], { cwd: part, input: archive });
+    await ask("tar", ["-xzf", "-"], { cwd: part, input: archive, signal });
     writeFileSync(join(part, LIST), listOf(part));
     // Another start may have put it there meanwhile.
-    if (!works()) {
+    if (!(await works(dir))) {
       drop();
       renameSync(part, dir);
     }
@@ -99,9 +117,11 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
     return;
   } finally {
     clearTimeout(timer);
-    if (part) rmSync(part, { recursive: true, force: true });
+    process.off("exit", clear);
+    clear();
   }
-  if (works()) return dir;
+  if (await works(dir)) return dir;
+  signal?.throwIfAborted();
   drop();
   writeFileSync(mark, release());
   return fails();

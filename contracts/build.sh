@@ -7,8 +7,10 @@ set -eu
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
 version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
-thruput --version 2>/dev/null | grep -qF " $version " || {
-  echo "This needs version $version of the session engine. \`npm start\` puts it into .tools, and so does: cargo install thruput --version $version --locked --force --root .tools" >&2
+# The one that a gateway here would run.
+folder=$(node -e 'import("./gateway/src/install.ts").then(async (m) => console.log((await m.findEngine())?.folder ?? ""))')
+[ -n "$folder" ] || {
+  echo "This needs version $version of the session engine. \`npm start\` gets it, and so does: cargo install thruput --version $version --locked --root .tools" >&2
   exit 1
 }
 
@@ -47,7 +49,7 @@ elif [ -n "$stellar" ]; then
   (cd stellar && stellar contract build)
 fi
 for name in $engine; do
-  (cd engine && thruput build --package "flyby-$name" --bindings ts)
+  (cd engine && "$folder/thruput" build --package "flyby-$name" --bindings ts)
   cp "$on_engine/thruput/flyby_$name.rv32a" contracts/engine/
   cp "$on_engine/thruput/flyby_$name.ts" sdk/src/bindings/
 done
@@ -56,7 +58,7 @@ for app in $apps; do
   # Others say so in their Cargo.toml, which `npm run new` copies.
   stack=$(sed -n 's/^stack = "\(.*\)"$/--stack-size \1/p' "apps/$app/contract/Cargo.toml")
   case $app in holdfast | outgrow) stack="--stack-size 12K" ;; esac
-  (cd engine && thruput build --package "$app" --bindings ts $stack)
+  (cd engine && "$folder/thruput" build --package "$app" --bindings ts $stack)
   cp "$on_engine/thruput/$app.rv32a" contracts/engine/
   cp "$on_engine/thruput/$app.ts" "apps/$app/src/"
 done

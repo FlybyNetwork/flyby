@@ -180,7 +180,7 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 ### Speed
 
 - While people use it, a session makes a new block about every 10 ms on our server ([measured](https://flyby.network/docs/concepts/#pace)).
-- A tap on Tapline from a home took 67 ms at the median ([28 December](evidence/taps.txt)).
+- A tap on Tapline from a home took 67 ms at the median, with our patches to the engine ([28 December](evidence/taps.txt)).
 - [All measurements](evidence/README.md#speed), also with 200 users and with Thruput's release.
 
 ## Related work

@@ -13,7 +13,8 @@ import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
-import { checkEngine, holdFolder, keepIndex, lastRecord, startNode } from "../src/node.ts";
+import { holdFolder, keepIndex, lastRecord, startNode } from "../src/node.ts";
+import { THRUPUT } from "../src/version.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -282,10 +283,16 @@ test("an engine that hangs is over too, and another version is not started", asy
   const old = join(dir, "old");
   mkdirSync(old);
   writeFileSync(join(old, "thruput"), "#!/bin/sh\necho 'thruput 0.48.0 (x)'\n", { mode: 0o755 });
-  assert.throws(() => checkEngine(old, true), /no hog-devnode in it/);
-  writeFileSync(join(old, "hog-devnode"), "");
-  assert.throws(() => checkEngine(old), /0\.48\.0/);
-  assert.throws(() => checkEngine(join(dir, "nowhere"), true), /no thruput in it/);
+  const named = process.env.FLYBY_ENGINE;
+  t.after(() => (named === undefined ? delete process.env.FLYBY_ENGINE : (process.env.FLYBY_ENGINE = named)));
+  process.env.FLYBY_ENGINE = old;
+  await assert.rejects(startNode({ dir, operator, port: 9651 }), /which has no thruput 0\.49.* Build it again/);
+  writeFileSync(join(old, "thruput"), `#!/bin/sh\necho 'thruput ${THRUPUT} (x) flyby.1'\n`);
+  await assert.rejects(startNode({ dir, operator, port: 9651 }), /or not the hog-devnode that belongs to it/);
+  writeFileSync(join(old, "hog-devnode"), "#!/bin/sh\necho 'hog-devnode 0.1.30'\n", { mode: 0o755 });
+  await assert.rejects(startNode({ dir, operator, port: 9651 }), /or not the hog-devnode that belongs to it/);
+  if (named === undefined) delete process.env.FLYBY_ENGINE;
+  else process.env.FLYBY_ENGINE = named;
 
   let over = () => {};
   const ended = new Promise<string>((done) => (over = () => done("over")));

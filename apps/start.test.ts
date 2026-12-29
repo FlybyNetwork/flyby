@@ -11,7 +11,7 @@ import { DatabaseSync } from "node:sqlite";
 import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ended } from "./bring.ts";
-import { THRUPUT } from "../gateway/src/version.ts";
+import { CORE, THRUPUT } from "../gateway/src/version.ts";
 import { folderIn, listOf } from "../gateway/src/build.ts";
 
 const undo: (() => void)[] = [];
@@ -37,6 +37,7 @@ process.on("SIGINT", () => { engine.kill("SIGINT"); process.exit(); });
 setTimeout(() => {}, 60_000);`;
 const GATEWAY = `import { spawn } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
+writeFileSync("engine.txt", process.env.FLYBY_ENGINE);
 writeFileSync("gateway.pid", String(process.pid));
 const runner = spawn(process.execPath, ["runner.cjs"], { stdio: "ignore" });
 process.on("SIGTERM", () => { runner.kill("SIGINT"); process.exit(); });
@@ -480,21 +481,20 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
 });
 
 test("our build of the engine runs once it's there, unless Thruput's release is asked for", { timeout: 60_000, skip: !ours && "There is none for this system" }, async () => {
-  // Whoever runs a public session picks its engine, so nothing is fetched there either.
-  for (const [runs, ...args] of [["(ours) flyby.0"], ["(test)", "--release"], ["(test)", "--live"]] as const) {
+  // A public session fetches none, and runs one that is there.
+  for (const [runs, ...args] of [["(ours) flyby.0"], ["(test)", "--release"], ["(ours) flyby.0", "--live"]] as const) {
     const dir = await folder({
       [`${ours}/thruput`]: `#!/bin/sh\necho "thruput ${THRUPUT} (ours) flyby.0"\n`,
-      [`${ours}/hog-devnode`]: "#!/bin/sh\n",
+      [`${ours}/hog-devnode`]: `#!/bin/sh\necho hog-devnode ${CORE}\n`,
     });
     for (const name of ["thruput", "hog-devnode"]) chmodSync(join(dir, ours!, name), 0o755);
     writeFileSync(join(dir, ours!, "files.txt"), listOf(join(dir, ours!)));
     const { child, over, said } = runAny(dir, "--apps", "site", ...args);
     // The gateway starts once the engine is there. A public session gets no further without its pages.
     while (!existsSync(join(dir, "gateway/gateway.pid"))) await sleep(20);
-    // Where the contracts' build, the tests and a gateway by itself look, too.
-    assert.equal(spawnSync(join(dir, ".tools/bin/thruput"), { encoding: "utf8" }).stdout, `thruput ${THRUPUT} ${runs}\n`);
+    assert.match(said(), new RegExp(`The engine is thruput \\S+ ${runs.replace(/[().]/g, "\\$&")} with hog-devnode \\S+, from \\S+\\. .*(npm start|FLYBY_ENGINE)`));
+    assert.equal(readFileSync(join(dir, "gateway/engine.txt"), "utf8"), join(dir, runs === "(test)" ? ".tools/bin" : ours!));
     assert.doesNotMatch(said(), /Fetching|without it/);
-    assert.equal(said().includes(`The engine of this session: thruput ${THRUPUT} (test)`), args[0] === "--live");
     child.kill("SIGINT");
     await over;
   }

@@ -15,15 +15,14 @@ import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
 import { hasBuild, ourBuild } from "./gateway/src/build.ts";
-import { freeOf, installEngine, isInstalled, unfit, use } from "./gateway/src/install.ts";
+import { about, findEngine, freeOf, getEngine, tools, unfit } from "./gateway/src/install.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
 import { membersHere } from "./live/members.ts";
 
 const root = import.meta.dirname;
-const tools = join(root, ".tools");
 // What this starts runs in other folders.
 if (process.env.FLYBY_ENGINE) process.env.FLYBY_ENGINE = resolve(process.env.FLYBY_ENGINE);
-process.env.PATH = [process.env.FLYBY_ENGINE, join(tools, "bin"), process.env.PATH].filter(Boolean).join(delimiter);
+process.env.PATH = [join(tools, "bin"), process.env.PATH].filter(Boolean).join(delimiter);
 
 const { values } = parseArgs({
   options: {
@@ -249,25 +248,23 @@ const needs = (least: number, left: number) => {
 };
 /** Packages and engine come to 1 GB, and building the engine takes more for a while. */
 const BUILDING = 5;
-const isBuilt = isInstalled(values.release) || (takesOurs && hasBuild(tools));
-if (!isBuilt) needs(BUILDING, freeIn(root));
+const isThere = async () => !!(await findEngine(values.release).catch(() => undefined));
+if (!(takesOurs && hasBuild(tools)) && !(await isThere())) needs(BUILDING, freeIn(root));
 needs(2, existsSync(join(root, "node_modules")) ? freeGb : Math.min(freeGb, freeIn(root)));
 if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only withdrawals.`);
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
-if (takesOurs) {
-  const ours = await ourBuild(tools, say);
-  if (ours) use(ours);
-}
-if (!isInstalled(values.release)) needs(BUILDING, freeIn(root));
+if (takesOurs) await ourBuild(tools, say);
+if (!(await isThere())) needs(BUILDING, freeIn(root));
 try {
-  installEngine(say, { instead: ", or use `docker compose up`", release: values.release });
+  const engine = await getEngine(say, { instead: ", or use `docker compose up`", release: values.release });
+  say(about(engine, { release: values.release, named: !!process.env.FLYBY_ENGINE }));
+  // All that this starts runs the same one.
+  process.env.FLYBY_ENGINE = engine.folder;
 } catch (e) {
   console.error((e as Error).message);
   process.exit(1);
 }
-// It may be one that an earlier start left.
-if (live) say(`The engine of this session: ${output("thruput", "--version")?.trim()}`);
 if (network === "local" && !works("docker", "start", "flyby-stellar")) {
   if (!works("docker", "info")) {
     console.error("Start Docker first, or leave out `--network local` to use Stellar's testnet.");

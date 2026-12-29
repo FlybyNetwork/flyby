@@ -1,19 +1,15 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, opendirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
 import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
+import { type Engine, findEngine, isPatched } from "./install.ts";
 import { isAnswered } from "./ports.ts";
 import { THRUPUT } from "./version.ts";
-
-/** Where `npm start` puts the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names the folder of another build. */
-const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : join(import.meta.dirname, "../../.tools/bin");
-/** How our own build names itself. It makes blocks on demand. */
-const OURS = /\bflyby\.\d/;
 
 /** What contracts store at the moment has to fit in it. */
 export const ENGINE_MEMORY = process.env.ENGINE_MEMORY || "2G";
@@ -50,7 +46,8 @@ export function holdFolder(dir: string, who = "gateway") {
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
 export async function startNode(given: NodeOptions) {
-  const options = { ...given, onDemand: checkEngine() && !!given.blockMs };
+  const found = await theEngine();
+  const options = { ...given, engine: found, onDemand: isPatched(found) && !!given.blockMs };
   const { dir } = options;
   const index = join(dir, INDEX);
   const before = join(dir, INDEX_BEFORE);
@@ -193,20 +190,14 @@ async function copyIndex(index: string, to: string) {
   throw new Error(`${index} never stayed the same for long enough to be copied`);
 }
 
-const versionIn = (tools: string) => execFileSync("thruput", ["--version"], { env: { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` }, encoding: "utf8" }).trim();
-/** Which engine runs here, for the records of what was measured with it. */
-export const engine = () => `Engine: ${versionIn(TOOLS)}`;
-
-/** Another version would only fail at the first contract, once the hub is made and paid for.
- * Tells whether it is our own build. */
-export function checkEngine(tools = TOOLS, named = !!process.env.FLYBY_ENGINE) {
-  // Without this another one on the PATH would run, and nobody would know.
-  const lacks = named && ["thruput", "hog-devnode"].find((name) => !existsSync(join(tools, name)));
-  if (lacks) throw new Error(`FLYBY_ENGINE names ${tools}, which has no ${lacks} in it`);
-  const found = versionIn(tools);
-  if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);
-  return OURS.test(found);
+/** Another version would only fail at the first contract, once the hub is made and paid for. */
+async function theEngine() {
+  const found = await findEngine();
+  if (!found) throw new Error(`Flyby needs thruput ${THRUPUT}, and there is none here. \`npm start\` in the root folder installs it`);
+  return found;
 }
+/** Which engine runs here, for the records of what was measured with it. */
+export const engine = async () => `Engine: ${(await theEngine()).version}`;
 
 /** Calls `stuck` once the engine has made no block for that long. It counts its own tries,
  * so that a computer that slept does not look like an engine that hangs. */
@@ -242,7 +233,7 @@ export async function clearPort(dir: string, port: number, signal?: AbortSignal)
   if (isTaken) throw new Error(`Port ${port} is taken`);
 }
 
-async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
+async function launch({ engine, dir, operator, port, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { engine: Engine; onDemand: boolean }) {
   signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
   await clearPort(dir, port, signal);
@@ -262,9 +253,10 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
     ]),
   );
   const child = spawn(
-    "thruput",
+    join(engine.folder, "thruput"),
     [
       ...["--no-ui", "--non-interactive", "node"],
+      ...engine.core,
       // Only this machine's programs may call it, not the pages open in its browser.
       ...["--host", "127.0.0.1", "--port", String(port), "--no-cors"],
       ...["--bootstrap-accounts", accounts],
@@ -285,7 +277,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       // The node refuses to share its cache folder with another one.
       env: {
         ...process.env,
-        PATH: `${TOOLS}${delimiter}${process.env.PATH}`,
+        PATH: `${engine.folder}${delimiter}${process.env.PATH}`,
         XDG_CACHE_HOME: join(dir, "cache"),
       },
     },

@@ -3,6 +3,8 @@
 The raw output behind the numbers in the [README](../README.md), and how to get it again: [transactions](#transactions),
 [the way out](#the-way-out), [speed](#speed), [the council](#the-council).
 
+Our public session runs Thruput's engine [with our patches](https://flyby.network/docs/operator/#our-engine), so every time that was measured on it is with them.
+
 | Claim | File | Run it again | Machine and date |
 |---|---|---|---|
 | Anyone can take a record and tokens through our public session in about two minutes | [example.txt](example.txt) | `npm install`, then `npm run example -- https://session.flyby.network` | A new clone on an Apple M1 Max, 28 December 2026: 22 s to install, 65 s to run. Two earlier runs took 92 and 100 s |
@@ -41,8 +43,8 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Thruput's engine with our patches, built from an empty cache, gives the same three files again, in 50 minutes | [engine-build.txt](engine-build.txt), with the hashes | `docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches`. The file has the folder's older name | 4 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | All 36 contract files, built on a Mac in a fresh clone, came out with the same bytes | [build.txt](build.txt) | `npm run contracts`, then `git status` | Apple M1 Max, 29 December 2026 |
 
-To time a session of your own, stop `npm start` and run these in two terminals. They use the engine that it took last. For
-Thruput's release, start it once with `npm start -- --release` before.
+To time a session of your own, stop `npm start` and run these in two terminals. They use the build with our patches, if
+it's there. For Thruput's release, start `npm start -- --release` once: it says the release's folder. Then put `FLYBY_ENGINE=<that folder>` before both.
 
 ```sh
 npm start --workspace gateway -- --network testnet --behind-proxy

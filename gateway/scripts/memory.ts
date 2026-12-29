@@ -18,7 +18,7 @@ const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const key = Ed25519Signer.fromSeed(randomBytes(32));
 let gone = "";
 const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9613, blockMs: 50, onExit: (log) => (gone = log) });
-console.log(engine());
+console.log(await engine());
 const client = await connect(node.url);
 const me = openWallet(client, key);
 const code = engineCode("tapline");

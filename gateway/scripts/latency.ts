@@ -53,7 +53,7 @@ const home = { case: "Contract", value: [fixedBytes(new Uint8Array(32).fill(7), 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const operatorKey = Ed25519Signer.fromSeed(randomBytes(32));
 const node = await startNode({ dir, operator: toBase58(operatorKey.publicKey.ed25519), port: 9612, blockMs });
-console.log(engine());
+console.log(await engine());
 try {
   const client = await connect(node.url);
   const operator = openWallet(client, operatorKey);

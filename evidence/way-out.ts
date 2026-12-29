@@ -54,7 +54,7 @@ const flyby = await openFlyby(url);
 const { hub: hubId, operator, tokens } = flyby.status;
 const token = tokens[0]!;
 check(await runsOurs(server, hubId, "flyby_hub"), "the hub runs contracts/stellar/flyby_hub.wasm");
-say(engine());
+say(await engine());
 say(`${new Date().toISOString()}  Stellar testnet`);
 say(`Hub ${hubId}, new, and byte for byte contracts/stellar/flyby_hub.wasm`);
 

@@ -13,7 +13,7 @@ import { NETWORKS, openHub } from "@flyby/sdk";
 import { type Claim, MOST_BODY } from "../src/council.ts";
 import { Seen, startMember } from "../src/member.ts";
 import { type Compared, Differs, ENDS, verdict } from "../src/verdict.ts";
-import { THRUPUT } from "../src/version.ts";
+import { CORE, THRUPUT } from "../src/version.ts";
 import { commitIn, OnStellar, witness } from "../src/witness.ts";
 import { joined } from "./joined.ts";
 import { freePorts } from "./ports.ts";
@@ -728,7 +728,7 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   const [engine, dir, launches] = [join(root, "engine-bin"), join(root, "data"), join(root, "launches")];
   mkdirSync(engine);
   for (const name of ["thruput", "hog-devnode"]) {
-    writeFileSync(join(engine, name), `#!/bin/sh\n[ "$1" = --version ] && { echo "thruput ${THRUPUT} (none)"; exit; }\necho x >> "${launches}"\nexec sleep 60\n`);
+    writeFileSync(join(engine, name), `#!/bin/sh\n[ "$1" = --version ] && { echo "${name} ${name === "thruput" ? THRUPUT : CORE} (none)"; exit; }\necho x >> "${launches}"\nexec sleep 60\n`);
     chmodSync(join(engine, name), 0o755);
   }
   const kept = join(dir, "engine/chain/kept");

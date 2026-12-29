@@ -112,7 +112,7 @@ const token = tokens[0]!;
 check(await runsOurs(server, hubId, "flyby_hub"), "the hub runs contracts/stellar/flyby_hub.wasm");
 await until("the members", async () => (await Promise.all(members.map((m) => m.look()))).every((m) => m.state === "watching"), 300);
 
-say(`${engine()}, a block every ${blockMs} ms at most`);
+say(`${await engine()}, a block every ${blockMs} ms at most`);
 say(`${now()}  Stellar testnet. ${cpus()[0]?.model.trim()}, one machine for the session and all its members`);
 say(`Hub ${hubId}, new, and byte for byte contracts/stellar/flyby_hub.wasm`);
 const hub = openHub(net, hubId);

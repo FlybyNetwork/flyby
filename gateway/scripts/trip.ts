@@ -104,7 +104,7 @@ async function follow(url: string, feed: ContractAddress, told: (hash: string) =
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const key = Ed25519Signer.fromSeed(randomBytes(32));
 const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9614, blockMs: BLOCK_MS });
-console.log(engine());
+console.log(await engine());
 const gateways: ChildProcess[] = [];
 try {
   const client = await connect(node.url);

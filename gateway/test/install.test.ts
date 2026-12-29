@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomInt } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo, createServer as createSocketServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -12,8 +12,9 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { NETWORKS } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
+import { listOf } from "../src/build.ts";
 import { unfit } from "../src/install.ts";
-import { THRUPUT } from "../src/version.ts";
+import { CORE, THRUPUT } from "../src/version.ts";
 import { registered } from "./registered.ts";
 
 /** Its build.ts names no finished builds, or this one from this address, so that nothing here is really fetched. */
@@ -36,10 +37,18 @@ function folder(t: TestContext, ...names: string[]) {
   return { dir, bin };
 }
 
+/** Puts an engine there that says this version of itself, and one with patches has its core beside it. */
+function engine(folder: string, version = `${THRUPUT} (test)`) {
+  mkdirSync(folder, { recursive: true });
+  if (version.includes("flyby.")) writeFileSync(join(folder, "hog-devnode"), `#!/bin/sh\necho "hog-devnode ${CORE}"\n`, { mode: 0o755 });
+  writeFileSync(join(folder, "thruput"), `#!/bin/sh\necho "thruput ${version}"\n`, { mode: 0o755 });
+  return folder;
+}
+
 test("the engine is installed once, and without Rust it says what to do", (t) => {
   const { dir, bin } = folder(t);
-  writeFileSync(join(dir, "run.ts"), 'import { installEngine, use } from "./gateway/src/install.ts"; if (process.argv[2] === "use") use(process.argv[3]!); else try { installEngine(console.log, { instead: ", or not", release: process.argv[2] === "release" }); } catch (e) { console.log((e as Error).message); }');
-  const run = (FLYBY_ENGINE = "", ...args: string[]) => spawnSync(process.execPath, ["run.ts", ...args], { cwd: dir, encoding: "utf8", env: { PATH: bin, FLYBY_ENGINE } }).stdout;
+  writeFileSync(join(dir, "run.ts"), 'import { getEngine } from "./gateway/src/install.ts"; await getEngine(console.log, { instead: ", or not" }).then((it) => console.log(it.folder), (e) => console.log(e.message));');
+  const run = (FLYBY_ENGINE = "") => spawnSync(process.execPath, ["run.ts"], { cwd: dir, encoding: "utf8", env: { PATH: bin, FLYBY_ENGINE } }).stdout;
 
   assert.equal(run(), "Install Rust first (https://rustup.rs), or not.\n");
   // It is given its folder last, and puts the engine there.
@@ -52,79 +61,58 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
 /bin/chmod +x "$to/bin/thruput"
 `, { mode: 0o755 });
   assert.match(run("elsewhere"), /^FLYBY_ENGINE names .*elsewhere, which has no thruput/);
-  assert.equal(run(), `Installing Thruput ${THRUPUT}. This takes a few minutes, once.\ncargo install thruput ${THRUPUT}\n`);
-  assert.equal(run(), "");
-  const runs = (env = {}) => spawnSync("thruput", ["--version"], { encoding: "utf8", env: { PATH: `${join(dir, ".tools/bin")}:/usr/bin:/bin`, ...env } }).stdout;
-  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
+  const made = `${join(realpathSync(dir), ".tools/release/bin")}\n`;
+  assert.equal(run(), `Installing Thruput ${THRUPUT}. This takes a few minutes, once.\ncargo install thruput ${THRUPUT}\n${made}`);
+  assert.equal(run(), made);
+});
 
-  // Our build takes its place for everything that looks there, also from a clone that was moved, and the release takes it again without another install.
-  const engine = (folder: string, version: string) => {
-    mkdirSync(join(dir, folder), { recursive: true });
-    writeFileSync(join(dir, folder, "thruput"), `#!/bin/sh\necho "thruput ${version} $# $2"\n`, { mode: 0o755 });
-    return join(dir, folder);
-  };
-  const ours = engine(".tools/engine-1", `${THRUPUT} (test) flyby.1`);
-  run("", "use", ours);
-  assert.equal(run(), "");
-  assert.match(runs(), / flyby\.1 1 \n$/);
-  assert.match(spawnSync(join(dir, ".tools/bin/thruput"), ["a", "b  c"], { encoding: "utf8" }).stdout, / flyby\.1 2 b  c\n$/);
-  const moved = `${dir}-moved`;
-  t.after(() => rmSync(moved, { recursive: true, force: true }));
-  cpSync(dir, moved, { recursive: true });
-  rmSync(join(moved, ".tools/engine-1/thruput"));
-  assert.equal(spawnSync(join(moved, ".tools/bin/thruput"), { encoding: "utf8" }).stdout, "", "it runs the one of its own clone");
-  assert.equal(run("", "release"), "");
-  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
+test("our build runs before any other engine, `--release` takes another, and none that somebody else put there is touched", (t) => {
+  const { dir: at, bin } = folder(t), dir = realpathSync(at);
+  noBuilds(dir, "http://127.0.0.1:9/", "0".repeat(64));
+  writeFileSync(join(dir, "run.ts"), 'import { about, getEngine } from "./gateway/src/install.ts"; const release = process.argv[2] === "release"; await getEngine(console.log, { release }).then((it) => console.log(about(it, { release, named: !!process.env.FLYBY_ENGINE })), (e) => console.log(e.message));');
+  const run = (how = "", FLYBY_ENGINE = "") => spawnSync(process.execPath, ["run.ts", how], { cwd: dir, encoding: "utf8", env: { PATH: `${join(dir, "bin")}:/usr/bin:/bin`, FLYBY_ENGINE } }).stdout;
+  const [theirs, onPath, release, ours] = [".tools/bin", "bin", ".tools/release/bin", `.tools/engine-${"0".repeat(12)}`].map((name) => join(dir, name)) as [string, string, string, string];
+  const from = (folder: string) => new RegExp(`^The engine is thruput ${THRUPUT.replaceAll(".", "\\.")} .* with hog-devnode ${CORE.replaceAll(".", "\\.")}, from ${folder.replaceAll(".", "\\.")}\\. `);
+  const plain = "`npm start` without --release takes the build with our patches", other = "`npm start -- --release` takes Thruput's own release.";
 
-  // Somebody without Rust keeps the engine that works, also if it was only a question.
-  const [cargo, release] = [join(bin, "cargo"), join(dir, ".tools/release")];
-  renameSync(cargo, `${cargo}.away`);
-  renameSync(release, `${release}.away`);
-  run("", "use", ours);
-  assert.equal(run("", "release"), "Install Rust first (https://rustup.rs), or not.\n");
-  assert.match(runs(), / flyby\.1 /);
-  renameSync(`${cargo}.away`, cargo);
-  // Whatever we didn't put into .tools/bin is kept, with what it came with, also beside an older release.
-  rmSync(`${release}.away`, { recursive: true });
-  engine(".tools/release/bin", "0.48.0");
-  const inBin = join(dir, ".tools/bin");
-  rmSync(join(inBin, "thruput"));
-  engine(".tools/bin", `${THRUPUT} (cargo's)`);
-  run("", "use", ours);
-  assert.match(runs(), / flyby\.1 /);
-  assert.equal(run("", "release"), "");
-  assert.match(runs(), /\(cargo's\)/);
-  rmSync(join(inBin, "thruput"));
-  engine(".tools/bin", `${THRUPUT} (their own) flyby.9`);
-  writeFileSync(join(inBin, "hog-devnode"), "theirs");
-  assert.equal(run("", "release"), "");
-  assert.match(runs(), /\(cargo's\)/);
-  engine("bin", `${THRUPUT} (on the PATH)`);
-  engine(".tools/bin", `${THRUPUT} (another) flyby.8`);
-  assert.equal(run("", "release"), "");
-  assert.ok(!existsSync(join(inBin, "thruput")), "so that the one on the PATH runs");
-  rmSync(join(bin, "thruput"));
-  const kept = readdirSync(join(dir, ".tools")).filter((name) => name.startsWith("kept-"));
-  assert.equal(kept.length, 3);
-  assert.ok(kept.every((name) => new RegExp(`^kept-${THRUPUT}-[0-9a-f]{12}$`).test(name)), String(kept));
-  assert.deepEqual(kept.filter((name) => existsSync(join(dir, ".tools", name, "hog-devnode"))).length, 1);
-  for (const name of [...kept, "release"]) rmSync(join(dir, ".tools", name), { recursive: true });
+  engine(release);
+  assert.match(run(), from(release));
+  engine(onPath);
+  assert.match(run(), from(onPath));
+  // Also one with patches.
+  engine(theirs, `${THRUPUT} (theirs) flyby.9`);
+  const kept = () => readdirSync(theirs).map((name) => [name, readFileSync(join(theirs, name), "utf8")]);
+  const before = kept();
+  assert.match(run(), from(theirs));
+  assert.match(run("release"), from(onPath));
 
-  // A build that lacks a file is told of, as it can still say its version.
-  engine(".tools/engine-1", `${THRUPUT} (test) flyby.1`);
-  run("", "use", ours);
-  writeFileSync(join(ours, "files.txt"), "5 contracts/first\n");
-  assert.match(run(), /^The engine in .*engine-1 lacks some of its files\. `npm start` alone fetches it again\.\nInstalling Thruput/);
-  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
+  engine(ours, `${THRUPUT} (test) flyby.1`);
+  writeFileSync(join(ours, "files.txt"), listOf(ours));
+  assert.match(run(), from(ours));
+  assert.ok(run().endsWith(`${other}\n`));
+  assert.match(run("release"), from(onPath));
+  assert.ok(run("release").includes(plain));
+  assert.match(run("", release), from(release));
+  assert.match(run("", release), /FLYBY_ENGINE names it\. Without that/);
 
-  // One that is gone, or of another version, isn't in the way.
-  run("", "use", ours);
+  // It can still say its version then.
+  rmSync(join(ours, "hog-devnode"));
+  const [says, then] = run().split("\n");
+  assert.equal(says, `The engine in ${ours} lacks some of its files, or they were changed, so it isn't used. \`npm start\` alone fetches it again.`);
+  assert.match(then!, from(theirs));
+  // One of another version isn't in the way.
   rmSync(ours, { recursive: true });
-  assert.equal(run(), "");
-  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
-  run("", "use", engine(".tools/engine-0", "0.1.0"));
-  assert.equal(run(), "");
-  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
+  // The release never runs with a core that may have patches: neither one beside it nor one on the PATH.
+  engine(theirs);
+  assert.match(run("release"), from(onPath));
+  const args = 'import { findEngine } from "./gateway/src/install.ts"; console.log((await findEngine(process.argv[1] === "release"))!.core.join(" "));';
+  const core = (...how: string[]) => spawnSync(process.execPath, ["--input-type=module-typescript", "-e", args, ...how], { cwd: dir, encoding: "utf8", env: { PATH: `${join(dir, "bin")}:${theirs}` } }).stdout.trim();
+  assert.equal(core("release"), `--hog-devnode-version ${CORE}`);
+  assert.equal(core(), `--hog-devnode-binary ${join(theirs, "hog-devnode")}`);
+  engine(theirs, `${THRUPUT} (theirs) flyby.9`);
+  engine(onPath, "0.1.0");
+  assert.match(run("release"), from(release));
+  assert.deepEqual(kept(), before);
 });
 
 test("a Mac with an Intel chip is told so before anything is built, and no other computer is", () => {
@@ -200,9 +188,10 @@ await installUntil(process.argv[2] ? AbortSignal.abort() : stop.signal, console.
   const none = "There's no build of the engine with our patches for this system. Going on with Thruput's release.";
   const begins = `Installing Thruput ${THRUPUT}. This takes a few minutes, once.`;
   const stopped = `The install of Thruput ${THRUPUT} was stopped. The same command begins it again`;
-  for (const [how, end] of [["exit 101", `Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`], ["kill -INT $$", stopped], ["kill -HUP $$", stopped], ["exit 0", "installed"]] as const) {
-    writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || { /bin/mkdir -p .tools/release/bin; ${how}; }\n`, { mode: 0o755 });
-    assert.deepEqual(run(), [none, begins, end]);
+  const made = "/bin/mkdir -p .tools/release/bin; printf '#!/bin/sh\\necho \"thruput " + THRUPUT + " x\"\\n' > .tools/release/bin/thruput; /bin/chmod +x .tools/release/bin/thruput";
+  for (const [how, end] of [["exit 101", `Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`], ["kill -INT $$", stopped], ["kill -HUP $$", stopped], ["exit 0", `Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`], [made, "installed"]] as const) {
+    writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || { ${how}; }\n`, { mode: 0o755 });
+    assert.deepEqual(run().filter((line) => !line.startsWith("The engine is ")), [none, begins, end]);
   }
 });
 
@@ -257,8 +246,7 @@ test("without the packages a witness and a member say what to do", (t) => {
 test("without an engine and without Rust a gateway, a member and a witness fetch our build, and a stop ends that", async (t) => {
   const { dir, bin } = folder(t);
   const packed = join(dir, "packed");
-  mkdirSync(packed);
-  for (const name of ["thruput", "hog-devnode"]) writeFileSync(join(packed, name), `#!/bin/sh\necho "${name} ${THRUPUT} (test) flyby.1"\n`, { mode: 0o755 });
+  engine(packed, `${THRUPUT} (test) flyby.1`);
   const archive = spawnSync("tar", ["-czf", "-", "-C", packed, "."]).stdout;
   let isSlow = true;
   const server = createServer((_, response) => void (isSlow ? response.write(archive.subarray(0, 9)) : response.end(archive)));
@@ -276,7 +264,18 @@ await installUntil(stop.signal, console.log).then(() => console.log("there"), (e
   };
   assert.match(await run(true), /^Fetching .*\nAbortError\n$/);
   isSlow = false;
-  assert.match(await run(), /^Fetching .*\nthere\n$/);
-  assert.equal(await run(), "there\n");
-  assert.match(spawnSync(join(dir, ".tools/bin/thruput"), { encoding: "utf8" }).stdout, / flyby\.1\n$/);
+  // A terminal's Ctrl-C reaches all that belongs to this program, also while the archive is unpacked.
+  writeFileSync(join(bin, "tar"), "#!/bin/sh\necho > unpacking\nexec /bin/sleep 30\n", { mode: 0o755 });
+  writeFileSync(join(dir, "stop.ts"), 'process.on("SIGINT", () => process.exit(3)); await import("./run.ts");');
+  const child = spawn(process.execPath, ["stop.ts"], { cwd: dir, detached: true, stdio: ["ignore", "pipe", "inherit"], env: { PATH: `${bin}:/usr/bin:/bin` } });
+  const said = text(child.stdout), tools = join(dir, ".tools");
+  while (!(existsSync(tools) && readdirSync(tools).some((name) => existsSync(join(tools, name, "unpacking"))))) await sleep(20);
+  process.kill(-child.pid!, "SIGINT");
+  assert.deepEqual(await once(child, "exit"), [3, null]);
+  assert.match(await said, /^Fetching .*\n$/);
+  assert.deepEqual(readdirSync(tools), []);
+  rmSync(join(bin, "tar"));
+  assert.match(await run(), /^Fetching .*\nThe engine is thruput .* flyby\.1 with hog-devnode .*, from .*engine-.*\nthere\n$/);
+  assert.match(await run(), /^The engine is .*\nthere\n$/);
+  assert.ok(!existsSync(join(dir, ".tools/bin")));
 });

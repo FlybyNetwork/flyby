@@ -64,7 +64,7 @@ await until("the session", async () => {
 const flyby = await openFlyby(session);
 const { hub: hubId, operator, tokens } = flyby.status;
 const hub = openHub(net, hubId);
-say(engine());
+say(await engine());
 say(`${now()}  Stellar testnet. ${cpus()[0]?.model.trim()}, one machine for the session and the witness`);
 say(`Hub ${hubId}, new. Operator ${operator} signs alone, and there is no council`);
 
