@@ -8,18 +8,19 @@ import { Trip } from "./starter/src/trip.ts";
 
 type Held = { delegation: bigint; rollback_from?: number } | undefined;
 
+const network = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "" };
 const contracts = { home: "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI", app: "11111111111111111111111111111111" };
 const keys = { stellar: new Uint8Array(32).fill(7), engine: new Uint8Array(32).fill(8) };
 
 /** What was lent, with a record on Stellar that is each of these in turn, the last one for good. */
 const lent = {
   counter: (records: Held[], onSession: boolean) => new Trip(flyby(records, onSession), contracts),
-  offer: (records: Held[], onSession: boolean) => new Offer(flyby(records, onSession), { ...contracts, hub: contracts.home, operator: 1 }, Keypair.random(), keys.engine),
+  offer: (records: Held[], onSession: boolean) => new Offer(flyby(records, onSession), { ...contracts, network, hub: contracts.home, operator: 1 }, Keypair.random(), keys.engine),
   game: (records: Held[], onSession: boolean) => new Game(flyby(records, onSession), contracts, keys),
 };
 const flyby = (records: Held[], onSession: boolean) => ({
-  status: { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015" }, random: contracts.app },
-  wallet: () => ({}),
+  status: { network, random: contracts.app },
+  wallet: () => ({ account: { address: keys.engine } }),
   record: async () => (records.length > 1 ? records.shift() : records[0]),
   arrived: async (_: bigint, left: () => Promise<boolean>) => onSession || !(await left()),
 }) as never;
@@ -64,4 +65,14 @@ test("a counter that was up comes home only once Stellar has said three times th
   await gone.resume();
   t.mock.method(gone, "there", async () => 5n);
   assert.equal(await gone.bringHome(), 5n);
+});
+
+test("a refused loan of prices is told once they are home, and not before Stellar has shown it", async () => {
+  const it = lent.offer([undefined, undefined, { delegation: 7n }, undefined], false);
+  Object.assign(it.flyby, { hasRoom: async () => {}, arrived: async (_: bigint, left: () => Promise<boolean>) => {
+    assert.deepEqual([await left(), await left(), await left()], [false, false, true]);
+    return false;
+  } });
+  Object.assign(it, { home: { lend: async () => ({ sign: async () => {}, send: async () => ({ result: 7n }) }) } });
+  await assert.rejects(it.lend(), /straight home/);
 });

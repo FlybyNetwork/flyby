@@ -1,8 +1,18 @@
 // What pages do with a record that is lent to a session, whatever is in it.
 
-import { type Flyby, until } from "@flyby/sdk";
+import { type Flyby, openRpc, type StellarNetwork, until } from "@flyby/sdk";
 
 type Held = Awaited<ReturnType<Flyby["record"]>>;
+/** About how long a ledger takes. */
+const LEDGER_S = 5;
+
+/** Whether a record is lent, and by which loan, was asked to come home, whether its contract's `rollback` would work, and if not, in
+ * how many seconds about. Needs nothing of a session. */
+export async function standing(network: StellarNetwork, record: { delegation: bigint; rollback_from?: number | null } | null | undefined) {
+  const from = record?.rollback_from;
+  const ledgers = from ? from - (await openRpc(network).getLatestLedger()).sequence : 0;
+  return { away: !!record, delegation: record?.delegation, asked: !!from, late: !!from && ledgers <= 0, wait: Math.max(0, ledgers) * LEDGER_S };
+}
 
 /** The number of a record that is still on the session, to go on with. Nothing once it is home. */
 export async function stillThere(flyby: Pick<Flyby, "arrived">, record: () => Promise<Held>) {
