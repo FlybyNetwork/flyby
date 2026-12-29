@@ -31,8 +31,8 @@ function world(t: TestContext) {
     ({ source, sequence: String(sequence), hash: () => Buffer.from(name) }) as unknown as Transaction;
   const land = (...all: Transaction[]) => all.forEach((one) => landed.add(Buffer.from(one.hash()).toString("hex")));
   /** G1 is the owner's. */
-  const open = (used: [string, bigint][], file = join(dir, "numbers.json"), takeOver?: bigint) =>
-    Numbers.open(file, new Map(used), server, { account: "G1", takeOver });
+  const open = (used: [string, bigint][], file = join(dir, "numbers.json"), takeOver?: bigint, now = Date.now()) =>
+    Numbers.open(file, new Map(used), server, { account: "G1", takeOver }, now);
   return { file: join(dir, "numbers.json"), stellar, tx, land, open };
 }
 
@@ -113,6 +113,22 @@ test("nor does one that was sent while the clock ran ahead, after a restart with
   const back = open([["G1", 10n]]);
   stellar.since = Date.now() / 1000 + 60;
   await back.sending(tx("G1", 12));
+});
+
+test("a start with a clock that is days behind forgets no payment of another copy", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const set = bothClocks(t);
+  const { tx, open, file, stellar } = world(t);
+  const now = Date.now();
+  stellar.since = now / 1000 - 86_400;
+  await open([["G1", 10n]]).sending(tx("G1", 11, "lost"));
+  set(-3 * 86_400_000);
+  const back = open([["G1", 11n]], file, undefined, now);
+  set(3 * 86_400_000);
+  const refused = assert.rejects(back.sending(tx("G1", 12)), /another copy/);
+  while (stellar.asked < 1) await new Promise((done) => setImmediate(done));
+  t.mock.timers.tick(20_000);
+  await refused;
 });
 
 test("two of our own that take the same number are both ours", async (t) => {

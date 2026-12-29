@@ -204,7 +204,8 @@ export async function startSession(options: SessionOptions) {
       const account = await stellar.getAccount(key.publicKey());
       return [account.accountId(), BigInt(account.sequenceNumber())] as const;
     })), options.onError);
-    const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
+    const closed = Number((await patiently(() => stellar.getLatestLedger(), options.onError)).closeTime);
+    const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver }, closed ? closed * 1000 : Infinity);
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {

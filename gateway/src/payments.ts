@@ -40,8 +40,11 @@ export function hasTable(file: string, table: string) {
 export class Payments {
   readonly #db: DatabaseSync;
   #turn = 0;
+  /** Who waits longest, and since when that is known by the clock that nobody sets. */
+  #first?: { id: string; at: number };
 
-  /** `since` is by the computer's clock, as it stays over a restart. `due` starts anew with each and is by one that nobody sets. */
+  /** `since` is by the computer's clock, as it stays over a restart, but never before that of one who waits already. `due` starts anew with
+   * each and is by one that nobody sets. */
   constructor(file: string) {
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
@@ -87,26 +90,28 @@ export class Payments {
         due = CASE WHEN refusals > 0 THEN MIN(due, ?) ELSE due END`);
     this.#db.exec("BEGIN");
     try {
+      const since = this.#now();
       for (const out of outs) {
         const old = this.#find(out);
         // Totals only grow, so the last one covers every exit before it. What Stellar refused may be enough now, as a new
         // account takes 1 XLM to open, so it is due now. It still counts as refused, and goes after those who were due before, or it could keep them waiting.
         if (old && BigInt(old.total) >= out.total) continue;
         const amount = BigInt(old?.amount ?? 0) + out.amount;
-        put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), Date.now(), performance.now());
+        put.run(...which(out), `${out.total}`, `${amount}`, Number(amount), since, performance.now());
       }
       this.#db.exec("COMMIT");
     } catch (e) {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
       throw e;
     }
+    this.#waited();
   }
 
   /** The one that has waited longest, or the largest of each token in turn. Those that
    * Stellar refused get one turn in ten while others wait: some can never be paid.
    * Its try is counted first, so that one cut short is known to have maybe been paid. */
   next(largest: boolean) {
-    this.#setBack();
+    this.#waited();
     const turn = this.#turn++;
     const first = (where: string, ...args: string[]) =>
       this.#db.prepare(`SELECT * FROM payment WHERE due <= ? AND ${where} LIMIT 1`).get(performance.now(), ...args);
@@ -138,13 +143,12 @@ export class Payments {
 
   /** How many wait and for how long the first of them, and how many Stellar has refused, with the reasons that are the account's. */
   health() {
-    this.#setBack();
-    const { fresh, first, failed, noTrustline, tooLittle, fullOrFrozen } = this.#db
-      .prepare(`SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(since) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed,
+    const { fresh, failed, noTrustline, tooLittle, fullOrFrozen } = this.#db
+      .prepare(`SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, COUNT(*) FILTER (WHERE refusals > 0) AS failed,
         COUNT(*) FILTER (WHERE refusals > 0 AND why = ${NO_TRUSTLINE}) AS noTrustline, COUNT(*) FILTER (WHERE refusals > 0 AND why = ${TOO_LITTLE}) AS tooLittle,
         COUNT(*) FILTER (WHERE refusals > 0 AND why = ${FULL_OR_FROZEN}) AS fullOrFrozen FROM payment`)
-      .get() as { fresh: number; first: number | null; failed: number; noTrustline: number; tooLittle: number; fullOrFrozen: number };
-    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }), ...(fullOrFrozen && { fullOrFrozen }) };
+      .get() as { fresh: number; failed: number; noTrustline: number; tooLittle: number; fullOrFrozen: number };
+    return { waiting: fresh, seconds: Math.round(this.#waited() / 1000), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }), ...(fullOrFrozen && { fullOrFrozen }) };
   }
 
   paid(out: CashOut) {
@@ -159,7 +163,7 @@ export class Payments {
     // The rest waits its turn behind those who are here already.
     this.#db
       .prepare(`UPDATE payment SET amount = ?, size = ?, since = ?, due = 0, refusals = 0, tries = 0, why = 0 ${WHICH}`)
-      .run(`${amount}`, Number(amount), Date.now(), ...which(out));
+      .run(`${amount}`, Number(amount), this.#now(), ...which(out));
   }
 
   /** All who wait, a few at a time, in the order they are kept. Those who come meanwhile are not among them, or it might never end. */
@@ -203,10 +207,18 @@ export class Payments {
     this.#db.close();
   }
 
-  /** Once a clock that ran ahead was set right, those who waited then would come after everyone new, and seem to wait for no time. */
-  #setBack() {
-    const now = Date.now();
-    this.#db.prepare("UPDATE payment SET since = ? WHERE refusals = 0 AND since > ?").run(now, now);
+  /** For who comes now. Once a clock that ran ahead is set right, they would go before those who came until then. */
+  #now() {
+    return Math.max(Date.now(), Number(this.#db.prepare("SELECT MAX(since) AS last FROM payment WHERE refusals = 0").get()!.last ?? 0));
+  }
+
+  /** For how long the first has waited, by the clock that says more, as the computer's can be set back. */
+  #waited() {
+    const first = this.#db.prepare("SELECT rowid AS id, since FROM payment WHERE refusals = 0 ORDER BY since, rowid LIMIT 1").get();
+    if (!first) return (this.#first = undefined, 0);
+    const id = `${first.id} ${first.since}`;
+    if (this.#first?.id !== id) this.#first = { id, at: performance.now() };
+    return Math.max(Date.now() - Number(first.since), performance.now() - this.#first!.at);
   }
 
   #find(out: CashOut) {

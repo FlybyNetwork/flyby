@@ -1214,6 +1214,23 @@ test("cash-outs that Stellar refused before the reason was kept stay as they are
   db.close();
 });
 
+test("a clock that is behind for a moment changes nothing about how long somebody has waited", (t) => {
+  const set = stopTime(t);
+  const payments = new Payments(owing([]));
+  t.after(() => payments.close());
+  payments.owe([cashOut("first", 1n)]);
+  t.mock.timers.tick(10_000);
+  set(-7_200_000);
+  assert.equal(payments.health().seconds, 10);
+  payments.next(false);
+  payments.owe([cashOut("second", 1n)]);
+  set(7_200_000);
+  assert.equal(payments.health().seconds, 10);
+  payments.paid(cashOut("first", 1n));
+  assert.equal(payments.health().seconds, 10);
+  assert.equal(payments.next(false)!.to, "second");
+});
+
 test("a clock that ran an hour ahead and is set right holds up no cash-out, and nobody who waited is forgotten", (t) => {
   const set = stopTime(t);
   const file = owing([]);

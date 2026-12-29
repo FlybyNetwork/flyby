@@ -41,14 +41,15 @@ export class Numbers {
   }
 
   /** `accounts` and the last number that Stellar has seen from each. Only the owner's can be taken over: the other
-   * one sends only cash-outs and the hub's rent, for which nobody else needs its key, so another copy may have paid. */
-  static open(file: string, accounts: Map<string, bigint>, server: Server, owner: Owner) {
+   * one sends only cash-outs and the hub's rent, for which nobody else needs its key, so another copy may have paid.
+   * `now` is Stellar's time, in milliseconds, as this clock can be off either way. */
+  static open(file: string, accounts: Map<string, bigint>, server: Server, owner: Owner, now: number) {
     const saved: Record<string, Last | bigint> = existsSync(file) ? load(file) : {};
     const last: Record<string, Last> = {};
     for (const [account, used] of accounts) {
       const old = saved[account] ?? used;
       // Sent while this clock ran ahead. It would seem to be known to Stellar for longer than it is.
-      last[account] = typeof old === "bigint" ? { number: old, hashes: [], at: 0 } : { ...old, at: Math.min(old.at, Date.now()) };
+      last[account] = typeof old === "bigint" ? { number: old, hashes: [], at: 0 } : { ...old, at: Math.min(old.at, now) };
       if (account === owner.account && used === owner.takeOver && used >= last[account].number) last[account] = { number: used, hashes: [], at: 0 };
     }
     const ahead = [...accounts].filter(([account, used]) => used > last[account]!.number);
