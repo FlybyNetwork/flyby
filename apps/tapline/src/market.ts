@@ -7,15 +7,42 @@ export const COLUMNS = 8;
 /** Seconds before a column starts at which its sales end, on every board. More than a price can take from the exchange into
  * the feed's record, or somebody could tap on what is known already. */
 export const LEAD = 1;
+/** What a player can choose instead of the usual: how many hundredths under the odds shown a tap may still count. */
+export const SLIPS = [10, 20, 100];
+/** The least odds that a tap still counts at, by those shown. They count at the odds when they land. Usually that is 30% less
+ * up to 5 times, and half above, but never less than at 5 times: a longer shot must not end up below a shorter one. */
+export const leastFor = (pays: number, slip?: number) =>
+  slip !== undefined ? Math.floor((pays * (100 - slip)) / 100) : pays <= 500 ? Math.floor(pays * 0.7) : Math.max(350, Math.floor(pays / 2));
+/** A tap lands on the first price that comes so many milliseconds after it, and goes back if none does in the second, see `contract/src/lib.rs`. */
+export const WAIT = 50;
+export const PATIENCE = 1000;
 /** What a board is played on. */
 export interface Pair {
   /** The session's feed. */
   feed: string;
   name: string;
-  /** Height of a row in a new market, in the feed's units: a hundred millionth of a dollar. A market that is there has its own. */
+  /** The least height of a row in a new market, in the feed's units: a hundred millionth of a dollar. Several of the
+   * exchanges' smallest steps, or who guesses the next one best would win. */
   row: bigint;
-  /** Asked on top of what the odds ask, in thousandths of a square's chance. */
+  /** Asked on top of what the odds ask, in thousandths, see `margin` in `odds.ts`. */
   more: bigint;
+  /** Asked for every square, in ten thousandths of a sure thing. It weighs most on long shots, whose chance is known least. */
+  thin: bigint;
+  /** Asked on top of `thin` for a column that starts now, less for later ones, and nothing ten seconds ahead. */
+  soon: bigint;
+  /** Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then. */
+  jumpy: bigint;
+  /** The most hundredths that a square pays. */
+  most: bigint;
+  /** While the average five-second move is more than this, in millionths of the price, squares pay `cut` hundredths less. */
+  wild: bigint;
+  cut: bigint;
+  /** Above this nothing is sold at all. */
+  wildest: bigint;
+  /** So many hundredths less while the markets that the price is made from are far apart. */
+  apart: bigint;
+  /** The most dollars that a column may lose on each side of the price, even if its part of the pool is more. */
+  mostLost: number;
   /** Decimals its price is shown with. */
   digits: number;
   /** Where the page finds the contract of the market. */
@@ -23,12 +50,14 @@ export interface Pair {
 }
 export const PAIRS = {
   /** The odds were fitted on this one, in rows of $5, and tested on these. */
-  btc: { feed: "BTC/USD", name: "Bitcoin", row: 10n * 100_000_000n, more: 0n, digits: 2, file: "market.json" },
+  btc: { feed: "BTC/USD", name: "Bitcoin", row: 2n * 100_000_000n, more: 140n, thin: 1n, soon: 0n, jumpy: 0n, most: 10_000n, wild: 1021n, cut: 5n, wildest: 1540n, apart: 10n, mostLost: 2_500, digits: 2, file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 5000n, more: 200n, digits: 5, file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 30n, thin: 60n, soon: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
+/** What all taps of a player on one square pay together at most, in dollars. The market has it from here. */
+export const MOST_PAYOUT = 500;
 /** What a tap can cost, in dollars. */
 export const STAKES = [0.1, 1, 5];
 /** Rounded down: nobody is shown more than they have. */
@@ -82,6 +111,52 @@ export function remember(prices: { at: number; price: number }[], at: number, pr
   while (prices[0]!.at < at - 30_000) prices.shift();
 }
 
+/** A line through what the contract kept of some seconds, oldest first and in its units: each one's lowest and highest price,
+ * the one nearer to the line so far first, as nobody knows which came first. */
+export function lineOf(bars: { second: number; low: number; high: number }[]) {
+  const line: { at: number; price: number }[] = [];
+  for (const { second, low, high } of bars) {
+    const last = line.at(-1)?.price ?? low / 1e8;
+    const ends = [low / 1e8, high / 1e8].sort((a, b) => Math.abs(a - last) - Math.abs(b - last));
+    line.push({ at: second * 1000 + 250, price: ends[0]! }, { at: second * 1000 + 750, price: ends[1]! });
+  }
+  return line;
+}
+
+/** Adds what the contract kept to the prices that this page heard, for the seconds in which it heard none. */
+export function fillIn(prices: { at: number; price: number }[], bars: Parameters<typeof lineOf>[0]) {
+  const missed = lineOf(bars).filter((kept) => !prices.some(({ at }) => Math.abs(at - kept.at) < 1000));
+  prices.push(...missed);
+  prices.sort((a, b) => a.at - b.at);
+}
+
+/** How high the rows of each column are, in the feed's units. They are set as a column opens, by how much the price moves. */
+export class Heights {
+  private of = new Map<number, number>();
+  private last = -1;
+  /** Of the latest column known, which those after it most likely get too. */
+  latest: number;
+
+  constructor(least: bigint) {
+    this.latest = Number(least);
+  }
+
+  has(column: number) {
+    return this.of.has(column);
+  }
+
+  at(column: number) {
+    return this.of.get(column) ?? this.latest;
+  }
+
+  set(column: number, height: number) {
+    this.of.set(column, height);
+    if (column < this.last) return;
+    [this.last, this.latest] = [column, height];
+    for (const one of this.of.keys()) if (one < column - 100) this.of.delete(one);
+  }
+}
+
 export function columnAt(ms: number) {
   return Math.floor(ms / 1000 / COLUMN);
 }
@@ -99,19 +174,16 @@ export async function marketIn(file: string) {
   }
 }
 
-/** The least that a tap takes, in hundredths, if these are the odds its player saw: a tenth less, and no hundredth more. */
-export const leastOf = (pays: number) => (BigInt(pays) * 9n + 9n) / 10n;
+/** The bet that a result on the board leads to, with the market it was made in: a later one has other prices. `height` is its row's, in the feed's units. */
+export interface Asked { market: string; column: number; row: number; height: number; end?: string }
 
-/** The bet that a result on the board leads to, with the market it was made in: a later one may have other rows. */
-export interface Asked { market: string; column: number; row: number; end?: string }
-
-export const linkTo = ({ market, column, row, end }: Required<Asked>, isXlm: boolean) =>
-  `/fair-play/?${new URLSearchParams({ ...(isXlm && { board: "xlm" }), market, column: String(column), row: String(row), end })}#check`;
+export const linkTo = ({ market, column, row, height, end }: Required<Asked>, isXlm: boolean) =>
+  `/fair-play/?${new URLSearchParams({ ...(isXlm && { board: "xlm" }), market, column: String(column), row: String(row), height: String(height), end })}#check`;
 
 /** Undefined if an address names no bet. */
 export function askedIn(search: string): Asked | undefined {
   const asked = new URLSearchParams(search);
-  const [column, row] = [Number(asked.get("column")), Number(asked.get("row") || NaN)];
-  if (!column || !Number.isSafeInteger(column) || !Number.isSafeInteger(row)) return;
-  return { market: asked.get("market") ?? "", column, row, end: asked.get("end") ?? undefined };
+  const [column, row, height] = [Number(asked.get("column")), Number(asked.get("row") || NaN), Number(asked.get("height"))];
+  if (!column || !height || ![column, row, height].every(Number.isSafeInteger)) return;
+  return { market: asked.get("market") ?? "", column, row, height, end: asked.get("end") ?? undefined };
 }

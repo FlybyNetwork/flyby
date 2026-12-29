@@ -46,7 +46,7 @@ totals().catch(() => {
 async function bet() {
   const asked = askedIn(location.search);
   if (!asked) return;
-  const { column, row, end: told } = asked;
+  const { column, row, height, end: told } = asked;
   $("c-how").hidden = true;
   $("c-bet").hidden = false;
   const says = $("c-says");
@@ -64,9 +64,9 @@ async function bet() {
     if (!market) return none("This page doesn't know where that board is.");
     if (asked.market !== market.app) return none("That bet was made in an earlier market than the one that is open now. Its prices went with it, so there is nothing to compare.");
     const app = engineAddress(market.app);
-    const [home, { value: { row: height, feed } }] = await Promise.all([homeOf(flyby, app), Tapline.v0_1.config.view({ client: flyby.client, address: app, args: undefined })]);
+    const [home, { value: { feed } }] = await Promise.all([homeOf(flyby, app), Tapline.v0_1.config.view({ client: flyby.client, address: app, args: undefined })]);
     if (!home) return none("That market has no contract on Stellar, so there is nothing to compare with.");
-    const checked = await check(flyby, { feed, home, height }, { column, row });
+    const checked = await check(flyby, { feed, home }, { column, row, height });
     const { bars, end, commits } = checked;
     const price = (units: bigint) => `$${(Number(units) / 1e8).toLocaleString("en-US", { minimumFractionDigits: pair.digits, maximumFractionDigits: pair.digits })}`;
     $("c-bars").replaceChildren(...bars.map(({ second, low, high }) => {
@@ -75,7 +75,7 @@ async function bet() {
       line.append(...[new Date(second * 1000).toLocaleTimeString("en-GB"), ...cells].map((textContent) => Object.assign(document.createElement("td"), { className: "n", textContent })));
       return line;
     }));
-    const square = `${price(BigInt(row) * height)} to ${price(BigInt(row + 1) * height)}`;
+    const square = `${price(BigInt(row) * BigInt(height))} to ${price(BigInt(row + 1) * BigInt(height))}`;
     const result = { won: "touched", lost: "missed", back: "returned" };
     const isAgreed = told === end;
     const facts = end ? [`By these prices, ${square} was ${result[end]}${told && told in result ? (isAgreed ? ", as the board said" : `, but the board said ${result[told as typeof end]}`) : ""}.`] : [];

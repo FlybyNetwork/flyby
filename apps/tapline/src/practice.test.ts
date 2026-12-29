@@ -14,10 +14,11 @@ mock.module("./feed.ts", {
 mock.module("./chart.ts", {
   namedExports: {
     ROWS: 8, firstOnSale: () => 0, payAt: () => 340,
-    Chart: class { constructor(_canvas: unknown, _pair: unknown, onTap: typeof tap) { tap = onTap; } draw() {} moved() {} describe() {} },
+    Chart: class { constructor(_canvas: unknown, _pair: unknown, _heights: unknown, onTap: typeof tap) { tap = onTap; } draw() {} moved() {} describe() {} },
   },
 });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
+const { Heights } = await import("./market.ts");
 const { startPractice } = await import("./practice.ts");
 const { COSTS, START, Trial } = await import("./trial.ts");
 
@@ -58,7 +59,7 @@ test("a reload keeps the points and gives back what was on open squares, here an
   assert.equal(points(), START - COSTS, "a square of the page before pays nothing");
   end = undefined;
 
-  const board = new Trial(1n);
+  const board = new Trial(new Heights(1n));
   board.resume();
   assert.equal(board.points, START - COSTS);
   tap(4, 5);

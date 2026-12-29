@@ -62,7 +62,7 @@ const look = (pages: { txHash: string; ledger?: number }[][], after = 60, { seco
       return { events, cursor: `${(BigInt(page === pages.length ? NEWEST : NEWEST - 100 + page) << 32n).toString()}-1`, latestLedger: NEWEST };
     },
   } as unknown as NonNullable<Parameters<typeof check>[3]>;
-  return Object.assign(check(flyby, { feed, home: HOME, height: HEIGHT }, { column: COLUMN, row: ROW }, server), { asked, closes, start: () => start });
+  return Object.assign(check(flyby, { feed, home: HOME }, { column: COLUMN, row: ROW, height: Number(HEIGHT) }, server), { asked, closes, start: () => start });
 };
 
 test("the hash is of each second's lowest and highest price, eight bytes each", async () => {

@@ -72,6 +72,9 @@ One operator runs the session and posts the prices, and the odds can be beaten. 
 - **XLM's odds are for test money.** In 47 recorded hours, tapping every square gave back 87 of every 100 staked. That's the average.
   Tapping only the two squares beside the price just before sales end gave back 99, give or take 2, and one day can go either way
   ([output](../../evidence/odds-xlm-beside.txt)). At these odds the board isn't safe for real money.
+- **What waits is decided late only if the feed still knows its price.** The feed keeps its last 4,096, which is 40 seconds at the least. A tap that
+  nobody had decided by then gets its stake back. The keeper asks as soon as the price is there, and anyone else may ask too.
+- **The contract needs a price feed that has `first`.** A session opened before that was added needs to be opened anew.
 - **XLM's price** is an average of five exchanges. A large trade on one can move it by a row, and an offer that nobody takes can move it
   a little.
 - **A long gap in the prices costs the pool, on average.** If more than two of a column's five seconds have no price, untouched stakes come back, and
