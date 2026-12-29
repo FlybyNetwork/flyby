@@ -5,16 +5,18 @@ import { clientOptions, type Flyby, uploadCode } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/tapline/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { dollarOf } from "../src/market.ts";
+import { guardOf } from "../../guarded.ts";
+import { dollarOf, type Pair } from "../src/market.ts";
 import { type Verdict, verdictOf } from "../src/verdict.ts";
 
 const CODE = new URL("../../../contracts/stellar/flyby_tapline.wasm", import.meta.url);
 
 export const onStellar = {
-  async make(flyby: Flyby, owner: Keypair) {
+  async make(flyby: Flyby, owner: Keypair, pair: Pair) {
     const { network, hub } = flyby.status;
     const wasmHash = await uploadCode(network, owner, readFileSync(CODE));
-    const made = await Home.deploy({ hub, owner: owner.publicKey(), dollar: dollarOf(flyby).stellar }, { ...clientOptions(network, owner), wasmHash });
+    const asset = pair.feed.split("/")[0]!;
+    const made = await Home.deploy({ hub, owner: owner.publicKey(), dollar: dollarOf(flyby).stellar, asset, guard: await guardOf(network, owner) }, { ...clientOptions(network, owner), wasmHash });
     return (await made.signAndSend()).result.options.contractId;
   },
   /** Gives the number that its record goes by on the session. */

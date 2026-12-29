@@ -2,26 +2,60 @@ use super::*;
 use flyby_hub::testutils::TestHub;
 use soroban_sdk::testutils::{storage::Instance as _, Address as _, Events as _, Ledger as _};
 use soroban_sdk::token::StellarAssetClient;
-use soroban_sdk::Event as _;
+use soroban_sdk::{symbol_short, Event as _};
+
+/// Says what it was told, and without a price fails as the guard does.
+#[contract]
+struct Told;
+
+#[contractimpl]
+impl Told {
+    pub fn tell(env: Env, price: Option<i128>) {
+        env.storage().instance().set(&0, &price);
+    }
+
+    pub fn median(env: Env, asset: Symbol) -> Result<i128, Error> {
+        assert_eq!(asset, symbol_short!("XLM"));
+        let price: Option<i128> = env.storage().instance().get(&0).unwrap();
+        price.ok_or(Error::BadState)
+    }
+}
+
+/// The prices of `after` are from 99 to 101, and this is 100 with the guard's decimals.
+const PRICE: i128 = 100_000_000;
 
 struct World {
     chain: Env,
     hub: TestHub,
     book: TaplineClient<'static>,
+    guard: ToldClient<'static>,
 }
 
 fn world() -> World {
+    world_with(true)
+}
+
+fn world_with(is_guarded: bool) -> World {
     let chain = Env::default();
     chain.mock_all_auths();
     let hub = TestHub::new(&chain);
     let owner = Address::generate(&chain);
     let dollar = chain.register_stellar_asset_contract_v2(owner.clone());
     StellarAssetClient::new(&chain, &dollar.address()).mint(&hub.hub.address, &6000);
-    let args = (hub.hub.address.clone(), owner, dollar.address());
+    let guard = ToldClient::new(&chain, &chain.register(Told, ()));
+    guard.tell(&Some(PRICE));
+    let args = (
+        hub.hub.address.clone(),
+        owner,
+        dollar.address(),
+        symbol_short!("XLM"),
+        is_guarded.then(|| guard.address.clone()),
+    );
     let book = chain.register(Tapline, args);
     World {
         book: TaplineClient::new(&chain, &book),
         hub,
+        guard,
         chain,
     }
 }
@@ -44,6 +78,9 @@ impl World {
             from: taps as u64 * 10,
             until: taps as u64 * 10 + 10,
             prices: BytesN::from_array(&self.chain, &[taps as u8; 32]),
+            low: 99,
+            high: 101,
+            compared: 0,
         }
     }
 
@@ -56,6 +93,9 @@ impl World {
             state.extend_from_array(&n.to_be_bytes());
         }
         state.append(&t.prices.clone().into());
+        for n in [t.low, t.high] {
+            state.extend_from_array(&n.to_be_bytes());
+        }
         state
     }
 
@@ -173,6 +213,34 @@ fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
                 ..next.clone()
             },
         ),
+        (
+            Error::BadState,
+            Totals {
+                low: 102,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::BadState,
+            Totals {
+                low: 0,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::TooFar,
+            Totals {
+                low: 89,
+                ..next.clone()
+            },
+        ),
+        (
+            Error::TooFar,
+            Totals {
+                high: 111,
+                ..next.clone()
+            },
+        ),
     ];
     let app = &w.book.address;
     for (number, (why, totals)) in (2..).zip(&bad) {
@@ -182,14 +250,50 @@ fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
         assert!(w.commit(id, number, totals));
         assert_eq!(w.book.totals(), Some(good.clone()));
     }
-    // To the last dollar is allowed.
+    // To the last dollar and to a tenth of the price is allowed.
     let full = Totals {
         held: 6000,
         owed: 6000,
+        low: 90,
+        high: 110,
         ..next
     };
     assert!(w.commit(id, 2 + bad.len() as u64, &full));
     assert_eq!(w.book.totals(), Some(full));
+}
+
+/// Totals go on being told while there is nothing to compare, and then nothing says that they were compared.
+#[test]
+fn without_a_price_of_the_guards_or_a_new_one_here_totals_are_taken_over() {
+    let w = world();
+    let put = |w: &World, totals: &Totals| {
+        let app = &w.book.address;
+        assert!(w.book.try_flyby_action(app, &w.bytes(totals)).is_ok());
+        w.book.totals().unwrap().compared
+    };
+    let far = |totals: Totals| Totals {
+        high: 9_999,
+        ..totals
+    };
+    // The guard has none.
+    w.guard.tell(&None);
+    assert_eq!(put(&w, &far(w.after(1))), 0);
+    w.guard.tell(&Some(PRICE));
+    // There was none on the session.
+    let none = Totals {
+        low: 0,
+        high: 0,
+        ..w.after(2)
+    };
+    assert_eq!(put(&w, &none), 0);
+    // The last of them is just new enough, and then too old.
+    w.chain.ledger().set_timestamp(40 + RECENT);
+    assert_eq!(put(&w, &w.after(3)), 40 + RECENT);
+    w.chain.ledger().set_timestamp(51 + RECENT);
+    assert_eq!(put(&w, &far(w.after(4))), 40 + RECENT);
+
+    let alone = world_with(false);
+    assert_eq!(put(&alone, &far(alone.after(3))), 0);
 }
 
 #[test]
@@ -223,9 +327,16 @@ fn a_record_that_breaks_a_rule_comes_home_without_its_totals() {
     };
     assert!(w.release(id, 2, &w.bytes(&owes)));
     assert_eq!(w.taps(), 6);
-    let id = w.open();
-    assert!(w.release(id, 1, &Bytes::from_slice(&w.chain, b"nonsense")));
-    assert_eq!(w.taps(), 6);
+    let far = Totals {
+        until: u64::MAX,
+        high: 9_999,
+        ..w.after(8)
+    };
+    for state in [Bytes::from_slice(&w.chain, b"nonsense"), w.bytes(&far)] {
+        let id = w.open();
+        assert!(w.release(id, 1, &state));
+        assert_eq!(w.taps(), 6);
+    }
     w.open();
 }
 

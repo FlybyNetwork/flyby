@@ -319,7 +319,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       // Its owner can call it home while nobody plays. Lent again only after the next bet, that one's prices may be too old to hash.
       if (kept !== undefined && !(await flyby.arrived(kept, async () => true))) kept = undefined;
       if (kept === undefined) {
-        kept = await keepOnStellar(flyby, wallet, app, saved, store);
+        kept = await keepOnStellar(flyby, wallet, app, saved, options.pair, store);
         report({ kind: "kept", home: saved.home });
       }
       const isEmpty = !!options.ending && caughtUp && !taps.size && !columns.size && !(await Tapline.v0_1.free.view({ ...view, args: undefined })).value;
@@ -460,7 +460,7 @@ async function setUp(
 
 /** Makes the market's contract on Stellar and lends its record to the market, unless that was done. Each step that is
  * done stays so, and the next try goes on from there. */
-async function keepOnStellar(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, app: ContractAddress, saved: Saved, store: () => void) {
+async function keepOnStellar(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, app: ContractAddress, saved: Saved, pair: Pair, store: () => void) {
   const owner = ownerOf(saved);
   if (!saved.home) {
     await flyby.hasRoom();
@@ -469,7 +469,7 @@ async function keepOnStellar(flyby: Flyby, wallet: ReturnType<Flyby["wallet"]>, 
       saved.paid = true;
       store();
     }
-    saved.home = await onStellar.make(flyby, owner);
+    saved.home = await onStellar.make(flyby, owner, pair);
     store();
   }
   const home = saved.home!;

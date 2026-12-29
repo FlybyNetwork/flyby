@@ -13,7 +13,7 @@ function program({ left = 10n * TOKEN, perMinute = TOKEN, ahead = 0 } = {}) {
   const at = { ms: 1_000_000, fullAt: 1_000_000, asked: 0, left };
   mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => { at.ms += ms; queueMicrotask(done); });
   mock.method(Budgets.v0_1.budget, "view", async ({ args }: { args: { id: bigint } }) => ({
-    value: args.id === 3n ? { over: true } : { over: false, left: at.left, per_minute: perMinute, full_at: BigInt(at.fullAt) * 1_000_000n },
+    value: args.id === 3n ? { over: true } : { over: false, left: at.left, per_minute: perMinute, full_at: BigInt(at.fullAt) * 1_000_000n, order: 0n },
   }));
   const it = new Program(flyby, address(1), address(3));
   const orders: number[] = [];
@@ -168,6 +168,24 @@ test("each payment is told of before it is sent, and then whether it was paid, w
   assert.ok(at.told.every(([order], i) => i % 2 === 0 || order === at.told[i - 1]![0]));
 });
 
+test("each order is higher than the last, whatever the clock says, and after another program's too", async () => {
+  const { it, flyby } = program();
+  /** As the contract keeps it, with what another program with the same key paid for far ahead of this clock. */
+  let last = BigInt(Date.now()) + 1_000_000n;
+  const told: unknown[] = [];
+  mock.method(Budgets.v0_1.budget, "view", async () => ({ value: { over: false, left: TOKEN, per_minute: TOKEN, full_at: 0n, order: last } }));
+  let calls = 0;
+  mock.method(it, "pay", async (_id: bigint, _amount: bigint, order: bigint) => {
+    // The other one pays between this one's look and its call.
+    if (++calls === 3) last += 500n;
+    if (order <= last) throw new Error("OrderPaid");
+    last = order;
+  });
+  assert.ok(flyby);
+  await it.spend(1n, TOKEN / 100n, { now: () => 0, isOn: () => calls < 5, told: { sent: (_id, _order, isPaid) => void told.push(isPaid) } });
+  assert.deepEqual(told, [true, true, false, true, true]);
+});
+
 test("a budget that waits holds up no other, and is told of once it is over", async () => {
   const budgets: Record<string, { left: bigint; over?: boolean }> = { 2: { left: TOKEN / 50n }, 3: { left: TOKEN } };
   const { at, said, work, paidOf } = elsewhere(budgets, [2n, 3n]);
@@ -193,7 +211,7 @@ function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; o
   const fullAt: Record<string, number> = {};
   mock.method(Budgets.v0_1.budget, "view", async ({ args: { id } }: { args: { id: bigint } }) => {
     const one = budgets[String(id)];
-    return { value: one && { over: !!one.over, left: one.left, per_minute: one.perMinute ?? TOKEN, full_at: BigInt(fullAt[String(id)] ?? 0) * 1_000_000n } };
+    return { value: one && { over: !!one.over, left: one.left, per_minute: one.perMinute ?? TOKEN, full_at: BigInt(fullAt[String(id)] ?? 0) * 1_000_000n, order: 0n } };
   });
   mock.method(it, "pay", async (id: bigint, amount: bigint) => {
     const key = String(id), one = budgets[key]!, { perMinute = TOKEN } = one;

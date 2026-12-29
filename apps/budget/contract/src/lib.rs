@@ -45,6 +45,8 @@ pub enum BudgetError {
     NotOver = 10,
     /// More than the total that its owner signed.
     TooMuch = 11,
+    /// That order was paid, or a higher one.
+    OrderPaid = 12,
 }
 
 #[contract_type]
@@ -74,7 +76,7 @@ pub struct Budget {
     pub time: u64,
     /// The most that can be put in.
     pub total: i128,
-    /// Who puts the first money in, or anyone could start its time.
+    /// The only one who adds money, or anyone could start its time, or take the one place that a block has for its payments.
     pub from: ContractAddress,
     pub left: i128,
     pub spent: i128,
@@ -84,6 +86,8 @@ pub struct Budget {
     /// Once it is over: what went back to the owner, and in which block.
     pub returned: i128,
     pub over_in: i64,
+    /// The highest that was paid for.
+    pub order: u64,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -96,8 +100,7 @@ pub struct FundEvent {
     pub amount: i128,
 }
 
-/// `order` is the payer's own number for what this pays for, so another budget may
-/// use the same one.
+/// `order` is the program's own number for what this pays for. Another budget may use the same one.
 #[derive(Event, Clone, Debug)]
 pub struct PayEvent {
     #[topic]
@@ -141,6 +144,12 @@ impl Budgets {
         TimePoint::new(*get_block_timepoint() + time)
     }
 
+    /// Says that what is left of a budget is its owner's.
+    fn hold(&self, id: u64, budget: &Budget) {
+        let token = self.config.get().token;
+        FlybyTokenClient::new(&token).hold_for(id, &budget.owner.stand_in(), budget.left);
+    }
+
     fn finish(&mut self, id: u64, mut budget: Budget) {
         let Budget { owner, spent, .. } = budget;
         let returned = core::mem::take(&mut budget.left);
@@ -150,6 +159,7 @@ impl Budgets {
         let Config { port, token, .. } = self.config.get();
         if returned > 0 {
             FlybyTokenClient::new(&token).exit(&owner, returned);
+            self.hold(id, &budget);
         }
         let state = spent.to_be_bytes()[..].try_into().ok();
         port.client()
@@ -176,14 +186,14 @@ impl Budgets {
         self.budgets.at(&id).try_get().none_if_missing()
     }
 
-    /// Adds to a budget, up to the total that its owner signed. Anyone may once `from` did, but what is left goes to its owner.
+    /// Adds to a budget, up to the total that its owner signed.
     pub fn fund(&mut self, id: u64, amount: i128) {
         let mut budget = self.running(id);
+        ensure(get_caller() == budget.from, BudgetError::NotAllowed);
         let now = get_block_timepoint();
         ensure(now < budget.ends, BudgetError::TooLate);
         ensure(amount > 0 && amount <= MOST, BudgetError::BadAmount);
         if budget.left + budget.spent == 0 {
-            ensure(get_caller() == budget.from, BudgetError::NotAllowed);
             budget.ends = self.timer(id, budget.time);
             budget.full_at = now;
         }
@@ -197,6 +207,7 @@ impl Budgets {
         token
             .client()
             .transfer_from(&get_caller(), &get_current_address(), amount);
+        self.hold(id, &budget);
         log_event(&FundEvent {
             budget: id,
             agent: budget.agent,
@@ -204,13 +215,15 @@ impl Budgets {
         });
     }
 
-    /// Pays the one it is for out of the budget, if its limits allow.
+    /// Pays the one it is for out of the budget, if its limits allow. Each `order` has to be higher than the last, so that a call
+    /// which is sent again pays once.
     pub fn pay(&mut self, id: u64, amount: i128, order: u64) {
         let mut budget = self.running(id);
         ensure(get_caller() == budget.agent, BudgetError::NotAllowed);
         let now = get_block_timepoint();
         ensure(now < budget.ends, BudgetError::TooLate);
         ensure(amount > 0, BudgetError::BadAmount);
+        ensure(order > budget.order, BudgetError::OrderPaid);
         ensure(amount <= budget.per_minute, BudgetError::TooFast);
         // How long this much takes to come back, rounded up in the owner's favour.
         let time = (amount * MINUTE as i128 + budget.per_minute - 1) / budget.per_minute;
@@ -220,6 +233,7 @@ impl Budgets {
         budget.full_at = TimePoint::new(full_at);
         budget.left -= amount;
         budget.spent += amount;
+        budget.order = order;
         // Exclusive, so two payments in one block cannot both spend the same money.
         self.budgets.at_mut(&id).set_exclusive(&budget);
         self.config
@@ -227,6 +241,7 @@ impl Budgets {
             .token
             .client()
             .transfer(&budget.to, amount);
+        self.hold(id, &budget);
         log_event(&PayEvent {
             budget: id,
             to: budget.to,
@@ -258,7 +273,7 @@ impl FlybyApp for Budgets {
         let config = self.config.get();
         ensure(config.port == get_caller(), BudgetError::NotAllowed);
         ensure(*app == config.home, BudgetError::Stranger);
-        // Who puts the first money in, the program's key, whom it can pay, its limit, the seconds it
+        // Who adds the money, the program's key, whom it can pay, its limit, the seconds it
         // runs, the most that can be put in, and the owner.
         let terms = data.as_slice().split_first_chunk::<32>();
         let (from, rest) = terms.or_throw(BudgetError::BadTerms);
@@ -297,6 +312,7 @@ impl FlybyApp for Budgets {
             over: false,
             returned: 0,
             over_in: 0,
+            order: 0,
         });
     }
 

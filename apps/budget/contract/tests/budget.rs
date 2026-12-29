@@ -3,6 +3,10 @@ use flyby_engine::*;
 use flyby_token::ERC20Client;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
+
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
 const OWNER: StellarAddress = StellarAddress::Account([2; 32]);
@@ -38,6 +42,7 @@ struct World {
     env: TestEnvironmentHandle,
     /// In milliseconds, on a whole second.
     start: u64,
+    said: Holds,
 }
 
 impl World {
@@ -48,7 +53,11 @@ impl World {
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         ::budget::register_mock_contract(&env).deploy_contract_to(&who("budgets"));
-        let mut w = World { env, start: 0 };
+        let mut w = World {
+            env,
+            start: 0,
+            said: Holds::default(),
+        };
         w.run("operator", || {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
@@ -87,7 +96,9 @@ impl World {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     fn at(&self, ms: u64) {
@@ -98,6 +109,13 @@ impl World {
     fn balance(&self, name: &'static str) -> i128 {
         self.run("operator", move || token().get_balance_of(&who(name)))
             .assert_return_as()
+    }
+
+    /// What the contract says it has for the budget's owner.
+    fn kept(&self) -> i128 {
+        let owner = self.run("operator", || OWNER.stand_in());
+        let owner = owner.assert_return_as();
+        self.said.of(who("token"), who("budgets"), owner)
     }
 
     fn receive(
@@ -139,8 +157,13 @@ impl World {
         self.run("owner", move || budgets().fund(ID, amount))
     }
 
+    /// For the next order.
     fn pay(&self, amount: i128) -> TransactResult {
-        self.run("agent", move || budgets().pay(ID, amount, 1))
+        self.pay_for(amount, self.budget().order + 1)
+    }
+
+    fn pay_for(&self, amount: i128, order: u64) -> TransactResult {
+        self.run("agent", move || budgets().pay(ID, amount, order))
     }
 
     fn tick(&self) -> TransactResult {
@@ -194,12 +217,13 @@ fn what_is_not_spent_goes_back_to_the_owner() {
     w.pay(50).assert_success();
     w.at(4);
     assert_eq!((w.balance("shop"), w.balance("budgets")), (300, 700));
+    assert_eq!(w.kept(), 700);
     w.at(ENDS + 1);
     let end = w.tick();
     end.assert_success();
     ended(&end, 300, 700);
     w.at(ENDS + 2);
-    assert_eq!(w.balance("budgets"), 0);
+    assert_eq!((w.balance("budgets"), w.kept()), (0, 0));
     let over = w.budget();
     assert_eq!(
         (over.over, over.spent, over.returned, over.left),
@@ -299,6 +323,22 @@ fn two_payments_in_one_block_do_not_spend_the_same_money() {
 }
 
 #[test]
+fn no_order_is_paid_twice() {
+    let w = World::new();
+    fails(w.pay_for(1, 0), BudgetError::OrderPaid);
+    w.pay_for(1, 7).assert_success();
+    w.at(3);
+    // Sent again, as after an answer that got lost, or one that comes too late.
+    fails(w.pay_for(1, 7), BudgetError::OrderPaid);
+    fails(w.pay_for(1, 6), BudgetError::OrderPaid);
+    // One that was refused for another reason can still be paid.
+    fails(w.pay_for(PER_MINUTE, 9), BudgetError::TooFast);
+    w.pay_for(1, 9).assert_success();
+    w.at(4);
+    assert_eq!((w.budget().spent, w.budget().order), (2, 9));
+}
+
+#[test]
 fn its_time_starts_with_the_first_money_and_only_with_that() {
     let w = World::new();
     let ends = TimePoint::new((w.start + ENDS) * 1_000_000);
@@ -348,9 +388,9 @@ fn only_the_one_who_opened_it_starts_its_time() {
     fails(add("shop", 1), BudgetError::NotAllowed);
     w.at(MINUTE);
     add("owner", 1000).assert_success();
-    // By then more brings no more time, so it may come from anyone.
+    // More brings no more time.
     w.at(MINUTE + 1);
-    add("shop", 1).assert_success();
+    add("owner", 1).assert_success();
     let budget = w.run("operator", move || budgets().budget(next));
     let budget = budget.assert_return_as::<Option<Budget>>().unwrap();
     assert_eq!(*budget.ends, (w.start + 2 * MINUTE) * 1_000_000);
@@ -359,29 +399,43 @@ fn only_the_one_who_opened_it_starts_its_time() {
 #[test]
 fn nobody_puts_in_more_than_the_owner_signed() {
     let w = World::new();
-    w.run("operator", || port().credit(ID + 1, &XLM, &who("shop"), 5))
-        .assert_success();
-    w.at(10);
-    w.run("shop", || token().adjust_allowance(&who("budgets"), 5))
-        .assert_success();
-    w.at(11);
     fails(w.fund(TOTAL - 1000 + 1), BudgetError::TooMuch);
-    w.fund(TOTAL - 1000 - 1).assert_success();
-    w.at(12);
-    let add = |amount| w.run("shop", move || budgets().fund(ID, amount));
-    fails(add(2), BudgetError::TooMuch);
-    add(1).assert_success();
-    w.at(13);
+    w.fund(TOTAL - 1000).assert_success();
+    w.at(3);
+    fails(w.fund(1), BudgetError::TooMuch);
     // What was spent makes no room.
     w.pay(PER_MINUTE).assert_success();
-    w.at(14);
-    fails(add(1), BudgetError::TooMuch);
+    w.at(4);
     fails(w.fund(1), BudgetError::TooMuch);
     let budget = w.budget();
     assert_eq!(
         (budget.left, budget.spent, w.balance("budgets")),
         (TOTAL - PER_MINUTE, PER_MINUTE, TOTAL - PER_MINUTE)
     );
+}
+
+#[test]
+fn nobody_else_holds_up_its_payments_or_its_end() {
+    let w = World::new();
+    w.run("operator", || port().credit(ID + 1, &XLM, &who("shop"), 9))
+        .assert_success();
+    w.at(10);
+    w.run("shop", || token().adjust_allowance(&who("budgets"), 9))
+        .assert_success();
+    // A block has one place for a change of a budget, and theirs would take it.
+    for (at, amount) in [(11, 1), (12, 0), (13, TOTAL)] {
+        w.at(at);
+        let add = w.run("shop", move || budgets().fund(ID, amount));
+        w.pay(1).assert_success();
+        fails(add, BudgetError::NotAllowed);
+    }
+    w.at(14);
+    let add = w.run("shop", || budgets().fund(ID, 1));
+    w.run("operator", || {
+        FlybyAppClient::new(&who("budgets")).flyby_release(ID)
+    })
+    .assert_success();
+    fails(add, BudgetError::NotAllowed);
 }
 
 /// What the contract on Stellar takes for the most: see `most` there.
@@ -394,17 +448,17 @@ fn a_program_that_spends_as_fast_as_it_can_stays_within_what_stellar_allows() {
     w.at(3);
     w.run("owner", move || budgets().fund(next, 3000))
         .assert_success();
-    let pay = |amount| w.run("agent", move || budgets().pay(next, amount, 1));
+    let pay = |amount, order| w.run("agent", move || budgets().pay(next, amount, order));
     w.at(4);
-    pay(PER_MINUTE).assert_success();
+    pay(PER_MINUTE, 4).assert_success();
     // 7 come back in 700 ms, and not a millisecond sooner.
     let mut at = 4;
     while at + 700 < 3 + ENDS {
         w.at(at + 699);
-        fails(pay(7), BudgetError::TooFast);
         at += 700;
+        fails(pay(7, at), BudgetError::TooFast);
         w.at(at);
-        pay(7).assert_success();
+        pay(7, at).assert_success();
     }
     let budget = w.run("operator", move || budgets().budget(next));
     let spent = budget.assert_return_as::<Option<Budget>>().unwrap().spent;

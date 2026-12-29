@@ -93,7 +93,7 @@ const time = (seconds: bigint) => new Date(Number(seconds) * 1000).toLocaleStrin
 const dollars = (units: bigint) => (Number(units) / 1e7).toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 /** The totals as the page's table shows them, from top to bottom. */
-export const rowsOf = ({ taps, staked, paid, held, owed, since, until }: Totals) => [
+export const rowsOf = ({ taps, staked, paid, held, owed, since, until, compared }: Totals) => [
   taps.toLocaleString("en-US"),
   dollars(staked),
   dollars(paid),
@@ -102,4 +102,5 @@ export const rowsOf = ({ taps, staked, paid, held, owed, since, until }: Totals)
   dollars(owed),
   time(since),
   time(until),
+  compared ? time(compared) : "–",
 ];

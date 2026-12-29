@@ -1,9 +1,13 @@
-//! Predict on Stellar: lends its market to a session, where the bets run, and keeps what the session tells of them.
+//! Predict on Stellar: lends its market to a session, where the bets run, and keeps what the session tells of them. Each time it
+//! asks a price guard, which the session has no say in, what Bitcoin costs. A record with a price too far from that, or one that
+//! contradicts the record before, is refused, and the last good one stays. Bets are paid on the session, so a refusal holds up
+//! no money.
 #![no_std]
 
-use flyby_stellar::HubClient;
+use flyby_stellar::{guard_price, is_near, HubClient};
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env, Vec,
+    contract, contracterror, contractimpl, contracttype, symbol_short, Address, Bytes, BytesN, Env,
+    Vec,
 };
 
 #[cfg(test)]
@@ -13,6 +17,13 @@ mod test;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     BadState = 1,
+    NotAllowed = 2,
+    /// More is set aside for open bets than the market holds.
+    OwesTooMuch = 3,
+    /// A count fell, a bet that is here was changed, or there are more new bets than were counted.
+    GoesBack = 4,
+    /// A new bet started or ended at a price too far from the guard's.
+    TooFar = 5,
 }
 
 /// The newest bets that are kept.
@@ -20,6 +31,15 @@ const KEPT: usize = 10;
 /// The bytes of a bet, and those before the first one.
 const BET: usize = 49;
 const HEAD: usize = 56;
+type State = [u8; HEAD + KEPT * BET];
+
+/// A new bet's prices have to be within a 20th of the guard's, which is 5%. `evidence/guard-bound.txt` has how far Bitcoin's
+/// price gets from it by itself.
+const PART: i128 = 20;
+/// In seconds. The guard knows only the price now, so a bet that ended longer ago isn't compared with it.
+const RECENT: u64 = 300;
+/// In seconds, by which the session's clock may be ahead of the ledger's.
+const AHEAD: u64 = 60;
 
 /// A bet that ended. Who made it stays on the session.
 #[contracttype]
@@ -39,7 +59,19 @@ pub struct Bet {
     pub paid: i128,
 }
 
-/// The market as it was when the session last wrote it. Its operator signs it, and Stellar does not check it.
+/// What came of comparing bets with the price guard.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Checked {
+    /// The bets whose prices were near the guard's. The guard had no price for the others, or they came here late or not at all.
+    pub bets: u64,
+    /// The guard's price the last time, with 14 decimals, and when that was, in Unix seconds.
+    pub price: i128,
+    pub at: u64,
+}
+
+/// The market as the session last wrote it, if that kept every rule here. Its operator signs it. The rules don't show that each
+/// bet was real, or its price right to the cent.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Market {
@@ -53,13 +85,16 @@ pub struct Market {
     pub owed: i128,
     /// The newest bets that ended, newest first.
     pub latest: Vec<Bet>,
+    pub checked: Checked,
 }
 
 #[contracttype]
 enum Key {
     Hub,
     Owner,
+    Guard,
     Last,
+    Checked,
 }
 
 #[contract]
@@ -67,9 +102,12 @@ pub struct Predict;
 
 #[contractimpl]
 impl Predict {
-    pub fn __constructor(env: Env, hub: Address, owner: Address) {
+    /// `guard` is fixed here, as whoever could change it could choose the price. None where there are no other oracles, as on a
+    /// local network: then no bet counts as checked.
+    pub fn __constructor(env: Env, hub: Address, owner: Address, guard: Option<Address>) {
         env.storage().instance().set(&Key::Hub, &hub);
         env.storage().instance().set(&Key::Owner, &owner);
+        env.storage().instance().set(&Key::Guard, &guard);
     }
 
     /// Hands the market to a session. The hub refuses one that is away already.
@@ -91,31 +129,37 @@ impl Predict {
         hub(&env).request_undelegation(&env.current_contract_address(), &market(&env))
     }
 
-    /// Takes the market back from a session that did not answer `close`.
+    /// Takes the market back from a session that did not answer `close`. If it breaks a rule, the one from before stays.
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &market(&env));
-        // A session can commit anything. If it is no market, the one it was lent stays.
-        if let Ok(Some(_)) = decode(&state) {
-            env.storage().instance().set(&Key::Last, &state);
+        let _ = accept(&env, &state);
+    }
+
+    /// The last that kept every rule, and nothing before the first bet ended.
+    pub fn market(env: Env) -> Option<Market> {
+        renew(&env);
+        let checked = env.storage().instance().get(&Key::Checked);
+        decode(&env, &last(&env)?, checked.unwrap_or_default()).ok()
+    }
+
+    /// The market, right after it was committed. An error here is a refusal: the hub's `ActionRan` event says so, and `market`
+    /// stays as it was.
+    pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result<(), Error> {
+        hub(&env).address.require_auth();
+        if app != env.current_contract_address() {
+            return Err(Error::NotAllowed);
         }
+        accept(&env, &data)
     }
 
-    /// The market as the session last wrote it, and nothing before the first bet ended.
-    pub fn market(env: Env) -> Result<Option<Market>, Error> {
-        let record = hub(&env).record(&env.current_contract_address(), &market(&env));
-        decode(&record.map_or_else(|| stored(&env), |r| r.state))
-    }
-
+    /// The market comes home whatever it says. If it breaks a rule, the one from before stays.
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
         if key != market(&env) {
             return Err(Error::BadState);
         }
-        // One that comes back empty says nothing of the bets so far.
-        if decode(&state)?.is_some() {
-            env.storage().instance().set(&Key::Last, &state);
-        }
+        let _ = accept(&env, &state);
         Ok(())
     }
 }
@@ -124,11 +168,14 @@ fn market(env: &Env) -> Bytes {
     Bytes::from_slice(env, b"market")
 }
 
+/// Stellar archives a contract nobody renews: this gives it 30 more days.
+fn renew(env: &Env) {
+    env.storage().instance().extend_ttl(518_400 / 2, 518_400);
+}
+
 fn hub(env: &Env) -> HubClient<'_> {
-    let storage = env.storage().instance();
-    // Stellar archives a contract nobody renews: this gives it 30 more days.
-    storage.extend_ttl(518_400 / 2, 518_400);
-    let address: Address = storage.get(&Key::Hub).unwrap();
+    renew(env);
+    let address: Address = env.storage().instance().get(&Key::Hub).unwrap();
     HubClient::new(env, &address)
 }
 
@@ -142,18 +189,103 @@ fn stored(env: &Env) -> Bytes {
     last.unwrap_or_else(|| Bytes::new(env))
 }
 
-fn decode(state: &Bytes) -> Result<Option<Market>, Error> {
-    if state.is_empty() {
-        return Ok(None);
-    }
+fn last(env: &Env) -> Option<State> {
+    array(&stored(env)).ok()
+}
+
+fn array(state: &Bytes) -> Result<State, Error> {
     let bytes: BytesN<{ HEAD + KEPT * BET }> = state.try_into().map_err(|_| Error::BadState)?;
-    let bytes = bytes.to_array();
-    let number = |at: usize| u64::from_be_bytes(bytes[at..at + 8].try_into().unwrap());
+    Ok(bytes.to_array())
+}
+
+fn accept(env: &Env, state: &Bytes) -> Result<(), Error> {
+    let storage = env.storage().instance();
+    let new = array(state)?;
+    let checked: Checked = storage.get(&Key::Checked).unwrap_or_default();
+    let market = decode(env, &new, checked.clone())?;
+    let recent = follow(env, &new, &market, last(env).as_ref())?;
+    let guard: Option<Address> = storage.get(&Key::Guard).unwrap();
+    // Asking costs something, and is of no use without a bet to compare.
+    let guard = guard.filter(|_| !recent.is_empty());
+    let price = guard.and_then(|guard| guard_price(env, &guard, &symbol_short!("BTC")));
+    if let Some(price) = price {
+        let near = |one| is_near(one, price, PART);
+        // A bet can end without a price, and never starts without one.
+        if !recent
+            .iter()
+            .all(|bet| near(bet.start) && (bet.end == 0 || near(bet.end)))
+        {
+            return Err(Error::TooFar);
+        }
+        let checked = Checked {
+            bets: checked.bets + u64::from(recent.len()),
+            price,
+            at: env.ledger().timestamp(),
+        };
+        storage.set(&Key::Checked, &checked);
+    }
+    storage.set(&Key::Last, state);
+    Ok(())
+}
+
+/// Whether the market can come after the last one, and if so its new bets that ended just now.
+fn follow(env: &Env, bytes: &State, new: &Market, last: Option<&State>) -> Result<Vec<Bet>, Error> {
+    let settled = new.won.checked_add(new.lost);
+    if settled.is_none_or(|settled| settled > new.bets) {
+        return Err(Error::BadState);
+    }
+    if new.owed > new.held {
+        return Err(Error::OwesTooMuch);
+    }
+    let before = |at| last.map_or(0, |last| number(last, at));
+    if new.bets < before(0) || new.won < before(8) || new.lost < before(16) {
+        return Err(Error::GoesBack);
+    }
+    let now = env.ledger().timestamp();
+    let (mut added, mut recent) = (0, Vec::new(env));
+    let mut above = u64::MAX;
+    for (bet, at) in new.latest.iter().zip((HEAD..).step_by(BET)) {
+        if bet.id >= above {
+            return Err(Error::BadState);
+        }
+        above = bet.id;
+        let old = last.and_then(|last| {
+            let mut places = last[HEAD..].chunks_exact(BET);
+            places.find(|old| old[..8] == bytes[at..at + 8])
+        });
+        if let Some(old) = old {
+            if *old != bytes[at..at + BET] {
+                return Err(Error::GoesBack);
+            }
+            continue;
+        }
+        added += 1;
+        let ended = bet.ends / 1000;
+        if ended > now + AHEAD {
+            return Err(Error::BadState);
+        }
+        if ended + RECENT >= now {
+            recent.push_back(bet);
+        }
+    }
+    if new.bets - before(0) < added {
+        return Err(Error::GoesBack);
+    }
+    Ok(recent)
+}
+
+fn number(bytes: &State, at: usize) -> u64 {
+    u64::from_be_bytes(bytes[at..at + 8].try_into().unwrap())
+}
+
+/// One without any bet is none.
+fn decode(env: &Env, bytes: &State, checked: Checked) -> Result<Market, Error> {
+    let number = |at| number(bytes, at);
     let amount = |at: usize| match i128::from_be_bytes(bytes[at..at + 16].try_into().unwrap()) {
         amount if amount < 0 => Err(Error::BadState),
         amount => Ok(amount),
     };
-    let mut latest = Vec::new(state.env());
+    let mut latest = Vec::new(env);
     for at in (HEAD..bytes.len()).step_by(BET) {
         // Zeros stand for a bet there is not yet.
         if number(at) == 0 {
@@ -182,12 +314,16 @@ fn decode(state: &Bytes) -> Result<Option<Market>, Error> {
             },
         });
     }
-    Ok((!latest.is_empty()).then_some(Market {
+    if latest.is_empty() {
+        return Err(Error::BadState);
+    }
+    Ok(Market {
         bets: number(0),
         won: number(8),
         lost: number(16),
         held: amount(24)?,
         owed: amount(40)?,
         latest,
-    }))
+        checked,
+    })
 }

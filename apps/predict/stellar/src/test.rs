@@ -3,24 +3,76 @@ extern crate std;
 use super::*;
 use flyby_hub::testutils::TestHub;
 use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::Symbol;
+
+/// Says what it was told, and without a price fails as the guard does.
+#[contract]
+struct Told;
+
+#[contractimpl]
+impl Told {
+    pub fn tell(env: Env, price: Option<i128>) {
+        env.storage().instance().set(&0, &price);
+    }
+
+    pub fn median(env: Env, asset: Symbol) -> Result<i128, Error> {
+        assert_eq!(asset, symbol_short!("BTC"));
+        let price: Option<i128> = env.storage().instance().get(&0).unwrap();
+        price.ok_or(Error::BadState)
+    }
+}
+
+/// Asks the hub, as our own oracle does.
+#[contract]
+struct Nested;
+
+#[contractimpl]
+impl Nested {
+    pub fn __constructor(env: Env, hub: Address) {
+        env.storage().instance().set(&0, &hub);
+    }
+
+    pub fn median(env: Env, _asset: Symbol) -> i128 {
+        let hub: Address = env.storage().instance().get(&0).unwrap();
+        let key = Bytes::new(&env);
+        HubClient::new(&env, &hub).record(&env.current_contract_address(), &key);
+        PRICE
+    }
+}
+
+/// The bets of `after` are at 100, which is this with the guard's decimals.
+const PRICE: i128 = 100_000_000;
+/// Where a bet has these.
+const ENDS: usize = 8;
+const START: usize = 16;
+const END: usize = 24;
 
 struct World {
     chain: Env,
     hub: TestHub,
     game: PredictClient<'static>,
+    guard: ToldClient<'static>,
 }
 
-fn world() -> World {
+fn world_with(is_guarded: bool) -> World {
     let chain = Env::default();
     chain.mock_all_auths();
     let hub = TestHub::new(&chain);
     let owner = Address::generate(&chain);
-    let game = chain.register(Predict, (hub.hub.address.clone(), owner));
+    let guard = ToldClient::new(&chain, &chain.register(Told, ()));
+    guard.tell(&Some(PRICE));
+    let asked = is_guarded.then(|| guard.address.clone());
+    let game = chain.register(Predict, (hub.hub.address.clone(), owner, asked));
     World {
         game: PredictClient::new(&chain, &game),
         hub,
+        guard,
         chain,
     }
+}
+
+fn world() -> World {
+    world_with(true)
 }
 
 impl World {
@@ -58,10 +110,33 @@ impl World {
         state
     }
 
+    /// As the session sends them: the record, and the same to be checked. One that is released is checked as it comes home.
     fn commit(&self, id: u64, number: u64, state: &Bytes, release: bool) -> bool {
         let (app, key) = (&self.game.address, &market(&self.chain));
-        self.hub.commit(app, key, id, number, state, release, None)
+        let action = (!release).then(|| (number, state.clone()));
+        self.hub
+            .commit(app, key, id, number, state, release, action)
     }
+
+    /// The check alone, and why it refuses this.
+    fn put(&self, state: &Bytes) -> Option<Error> {
+        let put = self.game.try_flyby_action(&self.game.address, state);
+        put.err().map(Result::unwrap)
+    }
+
+    fn bets(&self) -> (u64, u64) {
+        let market = self.game.market().unwrap();
+        (market.bets, market.checked.bets)
+    }
+}
+
+/// With another number `at` bytes into the `i`th bet.
+fn with(state: &Bytes, i: usize, at: usize, number: u64) -> Bytes {
+    let mut state = state.clone();
+    for (n, byte) in number.to_be_bytes().into_iter().enumerate() {
+        state.set((HEAD + i * BET + at + n) as u32, byte);
+    }
+    state
 }
 
 #[test]
@@ -93,6 +168,7 @@ fn the_bets_follow_the_session_and_come_home() {
     assert!(w.commit(id, 2, &w.after(12), true));
     let at_home = w.game.market().unwrap();
     assert_eq!((at_home.bets, at_home.latest.len()), (12, KEPT as u32));
+    assert_eq!(at_home.checked.bets, 12);
     assert_ne!(w.open(), id);
     assert_eq!(w.game.market(), Some(at_home));
 }
@@ -100,9 +176,6 @@ fn the_bets_follow_the_session_and_come_home() {
 /// By the same rule as `pays` in the session's contract.
 #[test]
 fn a_bet_shows_what_it_paid() {
-    let w = world();
-    let id = w.open();
-    let place = |at: u32| HEAD as u32 + at;
     let cases = [
         (101u64, 1u8, 6i128),
         (101, 0, 0),
@@ -113,13 +186,11 @@ fn a_bet_shows_what_it_paid() {
         (0, 1, 3),
         (0, 0, 3),
     ];
-    for (n, (end, up, paid)) in cases.into_iter().enumerate() {
-        let mut state = w.after(3);
-        for (i, byte) in end.to_be_bytes().into_iter().enumerate() {
-            state.set(place(24 + i as u32), byte);
-        }
-        state.set(place(48), up);
-        assert!(w.commit(id, n as u64 + 1, &state, false));
+    for (end, up, paid) in cases {
+        let w = world();
+        let mut state = with(&w.after(3), 0, END, end);
+        state.set(HEAD as u32 + 48, up);
+        assert_eq!(w.put(&state), None);
         let bet = w.game.market().unwrap().latest.get(0).unwrap();
         assert_eq!((bet.end, bet.up, bet.paid), (end, up == 1, paid));
     }
@@ -129,24 +200,161 @@ fn a_bet_shows_what_it_paid() {
 fn what_is_no_market_never_takes_its_place() {
     let w = world();
     let id = w.open();
-    // A side that there is not, money below zero, a stake too large to double, and what the contract with rounds kept.
-    let mut side = w.after(6);
-    side.set(HEAD as u32 + 48, 2);
-    let mut below = w.after(6);
-    below.set(24, 0x80);
-    let mut large = w.after(12);
-    large.set((HEAD + 9 * BET + 32) as u32, 0x7f);
-    large.set((HEAD + 9 * BET + 31) as u32, 101);
-    let rounds = Bytes::from_array(&w.chain, &[0; 626]);
-    let short = w.after(6).slice(..57);
-    for (n, state) in [side, below, large, rounds, short].iter().enumerate() {
-        assert!(w.commit(id, n as u64 + 1, state, false));
-        assert!(w.game.try_market().is_err());
+    let changed = |mut state: Bytes, at: usize, byte: u8| {
+        state.set(at as u32, byte);
+        state
+    };
+    let all = [
+        // A side that there is not, money below zero, and a stake too large to double.
+        changed(w.after(6), HEAD + 48, 2),
+        changed(w.after(6), 24, 0x80),
+        with(&w.after(12), 9, 32, i64::MAX as u64),
+        // No bets, one that is there twice, one from the future, and more won and lost than ended.
+        Bytes::from_array(&w.chain, &[0; HEAD + KEPT * BET]),
+        with(&w.after(6), 1, 0, 6),
+        with(&w.after(6), 0, ENDS, 61_000),
+        changed(w.after(6), 15, 3),
+        // What the contract with rounds kept, and one cut short.
+        Bytes::from_array(&w.chain, &[0; 626]),
+        w.after(6).slice(..57),
+    ];
+    for (n, state) in all.iter().enumerate() {
+        let state = match n {
+            // It overflows only for a bet that was won.
+            2 => with(state, 9, END, 101),
+            _ => state.clone(),
+        };
+        assert_eq!(w.put(&state), Some(Error::BadState), "{n}");
+        assert!(w.commit(id, n as u64 + 1, &state, false));
+        assert_eq!(w.game.market(), None);
     }
     let ready = w.game.close();
     w.chain.ledger().set_sequence_number(ready);
     w.game.rollback();
     assert_eq!(w.game.market(), None);
+}
+
+/// No bet that is compared stands on Stellar with a price far from the guard's.
+#[test]
+fn a_price_far_from_the_guards_is_refused_and_the_last_market_stays() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(3), false));
+    let before = w.game.market();
+    assert_eq!(w.bets(), (3, 3));
+    let far = [(START, 94), (START, 106), (START, 0), (END, 94), (END, 106)];
+    for (n, (at, price)) in far.into_iter().enumerate() {
+        let far = with(&w.after(5), 1, at, price);
+        assert_eq!(w.put(&far), Some(Error::TooFar), "{at} {price}");
+        // The commit itself goes through.
+        assert!(w.commit(id, n as u64 + 2, &far, false));
+        assert_eq!(w.game.market(), before);
+    }
+    // At the edge it's near enough, and a bet that ended without a price has only its start.
+    let edge = with(&with(&w.after(5), 1, START, 95), 1, END, 105);
+    assert_eq!(w.put(&with(&edge, 0, END, 0)), None);
+    assert_eq!(w.bets(), (5, 5));
+}
+
+/// Bets go on being told while the guard has no price, and none of them is called checked.
+#[test]
+fn without_a_price_of_the_guards_nothing_is_held_up_or_called_checked() {
+    let w = world();
+    w.guard.tell(&None);
+    assert_eq!(w.put(&with(&w.after(3), 0, START, 9_999)), None);
+    assert_eq!(w.bets(), (3, 0));
+    w.guard.tell(&Some(PRICE));
+    w.chain.ledger().set_timestamp(5);
+    // Two are new. The third was told before, and is not compared later.
+    assert_eq!(w.put(&with(&w.after(5), 2, START, 9_999)), None);
+    let checked = w.game.market().unwrap().checked;
+    assert_eq!((checked.bets, checked.price, checked.at), (2, PRICE, 5));
+
+    let alone = world_with(false);
+    assert_eq!(alone.put(&alone.after(3)), None);
+    assert_eq!(alone.bets(), (3, 0));
+}
+
+/// A guard that fails in any way only leaves bets unchecked. One way is to call the hub, which is running the check.
+#[test]
+fn a_guard_that_fails_holds_nothing_up() {
+    let mut w = world();
+    let hub = w.hub.hub.address.clone();
+    let owner = Address::generate(&w.chain);
+    let nested = w.chain.register(Nested, (hub.clone(),));
+    for guard in [nested, Address::generate(&w.chain)] {
+        let made = (hub.clone(), owner.clone(), Some(guard));
+        w.game = PredictClient::new(&w.chain, &w.chain.register(Predict, made));
+        let id = w.open();
+        assert!(w.commit(id, 1, &w.after(3), false));
+        assert_eq!(w.bets(), (3, 0));
+        w.game.close();
+        assert!(w.commit(id, 2, &w.after(5), true));
+        assert_eq!(w.bets(), (5, 0));
+    }
+}
+
+/// The guard says what the price is now, so a bet from long before is neither refused nor called checked.
+#[test]
+fn a_bet_that_ended_long_before_is_not_compared() {
+    let w = world();
+    w.chain.ledger().set_timestamp(10 + RECENT);
+    assert_eq!(w.put(&w.after(3)), None);
+    assert_eq!(w.bets(), (3, 3));
+    w.chain.ledger().set_timestamp(11 + RECENT);
+    assert_eq!(w.put(&with(&w.after(5), 0, START, 9_999)), None);
+    assert_eq!(w.bets(), (5, 3));
+}
+
+#[test]
+fn what_stellar_has_is_never_taken_back() {
+    let w = world();
+    assert_eq!(w.put(&w.after(6)), None);
+    // The same again does no harm, and no bet is counted twice.
+    assert_eq!(w.put(&w.after(6)), None);
+    assert_eq!(w.bets(), (6, 6));
+    let before = w.game.market();
+    let mut fewer_won = w.after(7);
+    fewer_won.set(15, 0);
+    let mut uncounted = w.after(8);
+    uncounted.set(7, 7);
+    let all = [
+        w.after(5),
+        fewer_won,
+        uncounted,
+        with(&w.after(7), 1, START, 101),
+        with(&w.after(7), 6, END, 99),
+    ];
+    for state in all {
+        assert_eq!(w.put(&state), Some(Error::GoesBack));
+        assert_eq!(w.game.market(), before);
+    }
+}
+
+#[test]
+fn a_market_that_owes_more_than_it_holds_is_refused() {
+    let w = world();
+    let mut state = w.after(6);
+    state.set(39, 5);
+    assert_eq!(w.put(&state), Some(Error::OwesTooMuch));
+    state.set(39, 6);
+    assert_eq!(w.put(&state), None);
+}
+
+/// A session can't lock the market up by what it says as it lets go of it.
+#[test]
+fn the_market_comes_home_whatever_it_says() {
+    let w = world();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.after(6), false));
+    w.game.close();
+    assert!(w.commit(id, 2, &with(&w.after(8), 0, START, 9_999), true));
+    assert_eq!(w.bets(), (6, 6));
+    let id = w.open();
+    w.game.close();
+    assert!(w.commit(id, 1, &Bytes::from_array(&w.chain, &[7]), true));
+    assert_eq!(w.bets(), (6, 6));
+    w.open();
 }
 
 #[test]
@@ -159,21 +367,24 @@ fn a_silent_session_loses_the_market() {
     w.chain.ledger().set_sequence_number(ready);
     w.game.rollback();
     assert!(!w.commit(id, 2, &w.after(7), true));
-    assert_eq!(w.game.market().unwrap().bets, 6);
+    assert_eq!(w.bets(), (6, 6));
 }
 
 #[test]
-fn only_the_owner_moves_the_market() {
+fn only_the_owner_moves_the_market_and_only_the_hub_writes_it() {
     let w = world();
     w.open();
+    let state = w.after(9);
+    let of_another = w.game.try_flyby_action(&w.guard.address, &state);
+    assert_eq!(of_another, Err(Ok(Error::NotAllowed)));
     w.chain.set_auths(&[]);
     let engine_app = BytesN::from_array(&w.chain, &[9; 32]);
     assert!(w.game.try_open(&w.hub.operator, &engine_app).is_err());
     assert!(w.game.try_close().is_err());
     assert!(w.game.try_rollback().is_err());
-    let state = w.after(9);
-    assert!(w
-        .game
-        .try_flyby_undelegate(&market(&w.chain), &state)
-        .is_err());
+    let key = market(&w.chain);
+    assert!(w.game.try_flyby_undelegate(&key, &state).is_err());
+    let action = w.game.try_flyby_action(&w.game.address, &state);
+    assert!(action.is_err());
+    assert_eq!(w.game.market(), None);
 }

@@ -5,7 +5,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, openRpc, type run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, openRpc, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { type contract, Keypair, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { load, save, topUp } from "./saved.ts";
@@ -36,17 +36,19 @@ export interface Place {
   home: ReturnType<typeof toEngine>;
 }
 
-export interface App<Home> {
+export interface App<Home, More = unknown> {
   /** Its name in contracts/stellar, without the ending, and its file in contracts/engine. */
   stellar: string;
   engine: string;
   Home: {
     new (options: contract.ClientOptions): Home;
     deploy(
-      args: { hub: string; owner: string },
+      args: { hub: string; owner: string } & More,
       options: ReturnType<typeof clientOptions> & { wasmHash: Uint8Array },
     ): Promise<contract.AssembledTransaction<unknown>>;
   };
+  /** What else its contract on Stellar is made with. */
+  made?: (network: StellarNetwork, owner: Keypair) => Promise<More>;
   initialize: (at: ContractAddress, place: Place) => Parameters<typeof run>[1];
   /** Whether `join` was done, for one that can be done only once. */
   joined?: (flyby: Flyby, home: string) => Promise<boolean>;
@@ -66,7 +68,7 @@ function fail(why: string): never {
   process.exit(1);
 }
 
-export async function launch<Home>({ stellar, engine, Home, initialize, joined, waysOut, also = [], join: joinSession }: App<Home>) {
+export async function launch<Home, More>({ stellar, engine, Home, made: madeWith, initialize, joined, waysOut, also = [], join: joinSession }: App<Home, More>) {
   const { values } = parseArgs({
     options: {
       gateway: { type: "string", default: "http://127.0.0.1:8787" },
@@ -118,7 +120,7 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   await topUp(flyby, wallet.account.address);
   if (!saved.home) {
     const wasmHash = await uploadCode(network, owner, wasm);
-    const made = await Home.deploy({ hub, owner: owner.publicKey() }, { ...clientOptions(network, owner), wasmHash });
+    const made = await Home.deploy({ hub, owner: owner.publicKey(), ...((await madeWith?.(network, owner)) as More) }, { ...clientOptions(network, owner), wasmHash });
     saved.home = ((await made.signAndSend()).result as contract.Client).options.contractId;
     save(file, saved);
   }

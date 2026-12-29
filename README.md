@@ -145,7 +145,8 @@ exchanges, checked against two other sources. These are stand-ins:
 - **Calls across contracts:** a commit [calls another contract](stellar/hub/src/lib.rs#L556) in the same transaction. If that
   fails, the commit [stands](stellar/hub/src/test.rs#L312).
 - **Oracles:** [ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186) gives the median of
-  those of Reflector, RedStone and Chainlink that [agree](https://flyby.network/docs/prices/#guard). Only [an example](stellar/worth/src/lib.rs#L61) asks it so far.
+  those of Reflector, RedStone and Chainlink that [agree](https://flyby.network/docs/prices/#guard). The contracts of [Up or down](apps/predict/stellar/src/lib.rs) and
+  [Tapline](apps/tapline/stellar/src/lib.rs) refuse a record whose prices are far from it.
 - **Storage rent:** the hub [extends a record's life](stellar/hub/src/lib.rs#L778) at every save.
 
 ## On testnet

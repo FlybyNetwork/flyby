@@ -24,6 +24,8 @@ await flyby.paidOut(token, receipt);  // Stellar has it now</code></pre>
 <h2>In your contract</h2>
 <p>Session tokens follow Thruput's ERC-20. After <code>approve</code>, take a stake with <code>transfer_from</code> and pay out with <code>transfer</code>, as <code>apps/tapline/contract</code> does.</p>
 <p>Test that your contract always holds at least what it owes. Before you take an order or a bet, set aside the most it can pay.</p>
+<p>Tell the token whose money your contract holds: call <code>hold_for</code> wherever that changes, in the same call that moves it. If the operator goes silent, each player's part then counts as theirs on Stellar, up to what your contract has. For a bet that is still open, say the stake. For somebody of whom you only have a Stellar address, give <code>address.stand_in()</code> as the player. Without <code>hold_for</code>, nobody can take out what is in your contract by then.</p>
+<pre data-src="engine/sdk/src/lib.rs, on the session"><code>fn hold_for(&amp;mut self, id: u64, player: &amp;ContractAddress, amount: i128);</code></pre>
 </section>
 <section id="underneath">
 <h2>Functions</h2>
