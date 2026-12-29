@@ -63,12 +63,12 @@
           <li><b>Budget</b>: no more than the owner signed for, and only from the program and to the address they named. That each payment was made is the operator's word.</li>
           <li><b>Stream</b>: no more than the rate allows by then. The record doesn't say who was paid, so Stellar can't check that.</li>
           <li><b>Auction</b>: a price between the seller's lowest and top price, and a buyer. It can't tell if a higher bid was left out, if bidding was cut short, or if somebody did bid when it says nobody bought.</li>
-          <li><b>Exchange</b>: the market never owes more than it holds, or holds more than the hub has of that token for everyone. Its trades and its time don't go back, and it's at most two minutes ahead of Stellar's clock. Prices and volume are the operator's word.</li>
+          <li><b>Exchange</b>: the market never owes more than it holds. Its trades and its time don't go back, and it's at most two minutes ahead of Stellar's clock. Prices and volume are the operator's word.</li>
           <li><b>Up or down</b>: it never sets aside more for open bets than it holds. Its counts don't fall, a bet that's there isn't changed, and none ends more than two minutes from now.</li>
-          <li><b>Tapline</b>: open taps never could win more than the market holds, and it holds no more than the hub has of that token for everyone. Its totals and its time don't go back.</li>
+          <li><b>Tapline</b>: open taps never could win more than the market holds. Its totals and its time don't go back.</li>
         </ul>
         <p>
-          For those two, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit. If they're too far off, the contract keeps what it had.
+          For those two, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit, and for Tapline also what the market holds with what the hub has for everyone. If a price is too far off, or the hub has less, the contract keeps what it had.
         </p>
         <p>
           The others have no rule yet: Dice, Coin flip, Roulette, %CELL%, Holdfast and the oracle. No rule reaches cash-outs,
@@ -125,7 +125,8 @@
         </ol>
         <ul>
           <li>What you won or lost since the last results isn't in it. A deposit counts at once.</li>
-          <li>What a session contract holds counts for a player if the contract <a href="/docs/tokens/#in-your-contract">says whose it is</a>, as those of our apps do. The rest stays in the hub. What a contract <a href="/docs/tokens/#underneath">pays out</a> to you is yours at once, and the money goes to your address on Stellar.</li>
+          <li>If the hub has never counted anything for your account, what you won or were paid is only in it from 1 of a token on. Less than that stays in the hub if the operator is closed, unless you cashed it out before.</li>
+          <li>What a session contract holds counts for a player if the contract <a href="/docs/tokens/#in-your-contract">says whose it is</a>, as those of our apps do. The rest stays in the hub until the operator pays it out. What a contract <a href="/docs/tokens/#underneath">pays out</a> to you is yours at once, and the money goes to your address on Stellar.</li>
           <li>You need the key that the app keeps in your browser. “Your money” saves it to a file. Without it, nobody can take your money out.</li>
           <li>An operator that signs alone can sign wrong results. With a <a href="#council">council</a> it can't alone.</li>
         </ul>

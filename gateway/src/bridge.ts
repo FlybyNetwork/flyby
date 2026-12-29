@@ -134,6 +134,8 @@ export interface BridgeOptions {
   payments: Payments;
   /** What players won and lost, which goes to a hub that takes results. */
   books?: OpenBooks;
+  /** The operator was closed on the hub. Nothing is sent from here on. */
+  onClosed?: () => void;
   save: (progress: Progress) => void;
   report: (event: BridgeEvent) => void;
 }
@@ -980,6 +982,10 @@ class Bridge {
 
   async answerWhoAsked() {
     await this.posting?.answer(this.stop.signal);
+    if (!this.posting?.health().closed || this.stop.signal.aborted) return;
+    // Whoever left has the same money here still. A commit could give them something for it.
+    this.stop.abort();
+    this.o.onClosed?.();
   }
 
   /** Asks the hub about all who wait, and takes off what it has paid, whoever sent that: anyone may send a payout that was signed, and

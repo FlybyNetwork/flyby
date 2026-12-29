@@ -121,6 +121,17 @@ test("many small rows push nobody out", (t) => {
   assert(result(ANN) > 0n);
 });
 
+test("of a contract's rows the largest hundred thousand count", (t) => {
+  const { add, result } = open(t);
+  const rows = Array.from({ length: 100_002 }, (_, i) => hold(HOUSE, i % 2 ? ANN : BEN, BigInt(i), i < 2 ? usd(0.002) : usd(0.003)));
+  add(mint(HOUSE, usd(1000)), ...rows);
+  assert.deepEqual([result(ANN), result(BEN), result(HOUSE)], [usd(150), usd(150), usd(-300)]);
+  // One that goes makes room for the next.
+  add(hold(HOUSE, ANN, 99_999n, 0n));
+  assert.equal(result(ANN) + result(BEN), usd(300) - usd(0.003) + usd(0.002));
+  assert.equal(result(HOUSE), -result(ANN) - result(BEN));
+});
+
 test("what counts for each is the same as if all were worked out anew", (t) => {
   const { books, add } = open(t);
   const all: EngineEvent[] = [];
@@ -381,6 +392,23 @@ test("a lost answer has only those looked up whom it was about, and a lost file 
   assert.equal(hub.asked, 2 + 452);
   for (const c of file.books.results()) assert.equal(hub.said.get(idOf(c)) ?? 0n, c.result);
   assert.equal([...hub.said.values()].filter((result) => result).length, 152);
+});
+
+test("more accounts than one question may ask about are all looked up after the file is lost", async (t) => {
+  const { hub, books, signal } = start(t);
+  const all = crowd(451);
+  const events = [mint(HOUSE, usd(1000)), ...all.map((one, i) => send(HOUSE, one, usd(1) + BigInt(i)))];
+  const posted = open(t);
+  posted.add(...events);
+  hub.number = 7n;
+  for (const c of posted.books.results()) hub.said.set(idOf(c), c.result);
+  hub.said.delete(id(all[450]!));
+  books.add(events, 1n);
+  hub.asked = 0;
+  const posting = poster(books, hub);
+  while (await posting.step(signal));
+  assert(hub.asked >= 452, `${hub.asked}`);
+  assert.deepEqual(hub.posts.flatMap((p) => p.tokens.flatMap((x) => x.players.map((y) => toBase58(y.player as never)))), [toBase58(all[450]! as never)]);
 });
 
 test("results that are refused for their size go in smaller parts", async (t) => {

@@ -10,14 +10,16 @@
 //   hand-over <G…>          offers the operator to a new owner
 //   accept --key <file>     takes it, as that owner
 //   sender <G…>             the only account that may send commits from now on
+//   rest XLM[=<some>] --from <contract> [--to <G…>]   once the operator is closed: what the hub still counts for a contract of the
+//                           session by the last results, and pays it out. A player with a key takes theirs at /leave/
 
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
-import { NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
+import { engineAddress, NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
 import { asOwner } from "./operator.ts";
-import { lacksCall } from "./stellar.ts";
+import { hubCalls, lacksCall } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
 const { values, positionals: [what, given] } = parseArgs({
@@ -28,6 +30,8 @@ const { values, positionals: [what, given] } = parseArgs({
     hub: { type: "string" },
     operator: { type: "string" },
     key: { type: "string" },
+    from: { type: "string" },
+    to: { type: "string" },
   },
 });
 /** npm starts this in the gateway's folder, and a file is named from where the operator is. */
@@ -54,7 +58,7 @@ async function main() {
   const net = NETWORKS[network];
   const dir = values.dir ? named(values.dir) : join("data", network);
   const session = join(dir, "session.json");
-  const saved: { hub: string; operator: number; tokens: { symbol: string; stellar: string }[] } | undefined = existsSync(session) ? load(session) : undefined;
+  const saved: { hub: string; operator: number; tokens: { symbol: string; stellar: string }[]; council?: object } | undefined = existsSync(session) ? load(session) : undefined;
   const contractId = need(values.hub ?? saved?.hub, `There is no ${session}. Name the session's folder with --dir, or --hub and --operator`);
   const operator = values.operator ? whole(values.operator, "Give --operator its number") : need(saved?.operator, "Give the operator's number with --operator");
   const reader = openHub(net, contractId);
@@ -83,6 +87,24 @@ async function main() {
       ...limits,
       `Records of each app: ${records === undefined ? "no limit a day" : `${records} a day`}`,
     ].join("\n");
+  }
+
+  if (what === "rest") {
+    const [, symbol, some] = need(/^([A-Z0-9]+)(?:=(\d{1,15}))?$/.exec(given ?? ""), `Write it as XLM or XLM=25, not ${given}`);
+    const player = Buffer.from(engineAddress(need(values.from, "Name the contract with --from")));
+    if (!(await reader.standing({ operator })).result.closed) throw new Error("The operator isn't closed, so its session pays by itself");
+    const { deposited, result, paid } = (await reader.account({ operator, token: token(symbol!), player })).result;
+    const due = deposited + result - paid;
+    const say = (n: bigint) => `${Number(n) / Number(TOKEN)} ${symbol}`;
+    if (!values.to) return `The hub counts ${say(due)} for it`;
+    if (saved?.council) throw new Error("A council signs only what its members saw in the session, so it can't pay this out");
+    const [to, amount] = [account(values.to), some ? BigInt(some) * TOKEN : due];
+    if (amount <= 0n || amount > due) throw new Error(`The hub counts only ${say(due)} for it`);
+    const [signer, payer] = (["signer", "payer"] as const).map((name) => Keypair.fromRawEd25519Seed(Buffer.from((load(join(dir, "keys.json")) as Record<string, string>)[name]!, "hex"))) as [Keypair, Keypair];
+    const calls = hubCalls({ stellar: openRpc(net), hub: reader, operator, owner: payer, payer, signer });
+    const before = (await reader.paid({ operator, token: token(symbol!), player, to })).result;
+    const done = await calls.cashOut({ token: token(symbol!), player, to, amount, total: before + amount });
+    return `${say(done.paid)} went to ${to}`;
   }
 
   const file = values.key ? named(values.key) : join(dir, "keys.json");
@@ -141,7 +163,7 @@ async function main() {
       return `Only ${sender} may send commits now`;
     }
     default:
-      throw new Error("Say what to do: show, pause, limit, cap, url, app-records, new-key, hand-over, accept or sender. The top of gateway/src/operator-main.ts explains each");
+      throw new Error("Say what to do: show, pause, limit, cap, url, app-records, new-key, hand-over, accept, sender or rest. The top of gateway/src/operator-main.ts explains each");
   }
 }
 
