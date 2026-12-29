@@ -275,6 +275,7 @@ if (elsewhere.length) {
   say(`This session's council has members that do not run here: ${elsewhere.map((m) => m.url).join(", ")}. Until enough of them answer, nothing goes to Stellar. If one moved, change its url in ${session}`);
 }
 const node = ["--disable-warning=ExperimentalWarning"];
+if (members.length || its) (await import("./gateway/src/node.ts")).checkForCouncil(network);
 if (members.length) say(`Starting the members of the council that run here: ${members.length}`);
 /** A session that is set up goes on with as many as have to sign beside the operator. A new one needs all, as each gives it a key. */
 const enough = its ? its.threshold - 1 - elsewhere.length - calling : members.length;
@@ -284,8 +285,9 @@ for (const i of members) {
   const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", folderOf(i), "--host", host, "--port", String(portOf(i)), "--name", `Member ${i + 1}`, "--where", "beside the operator", "--ours", "--json"];
   const ready = start(name, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true, false, `${folderOf(i)}/engine`).then(() => off.delete(name));
   off.set(name, ready);
-  // It is started again by itself. The others don't wait for that.
-  await Promise.race([ready, new Promise((ends) => sessions.get(name)!.child.once("close", ends))]);
+  const { child } = sessions.get(name)!;
+  // It is started again by itself, or goes on once its disk has room. The others don't wait for that.
+  await Promise.race([ready, new Promise((ends) => child.once("close", ends)), new Promise<void>((full) => child.stdout!.on("data", (said) => String(said).includes('"kind":"full"') && full()))]);
   // It may have been the stop that ended it, which ends this too.
   if (stopping) await new Promise(() => {});
 }

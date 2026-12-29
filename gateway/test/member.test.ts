@@ -254,6 +254,30 @@ test("a member says so when Stellar's server doesn't read what is in its archive
   await assert.rejects(arrivals.find(20n, signal), /arrival 20 is in its archive.*--rpc/);
 });
 
+test("an arrival is found by its event while the hub can't be read", { timeout: 60_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pass = setInterval(() => t.mock.timers.tick(1000), 1);
+  t.after(() => clearInterval(pass));
+  const root = mkdtempSync(join(tmpdir(), "flyby-late-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let [asked, read] = [0, 0];
+  const hub = {
+    options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] },
+    parseEvent: (_: unknown, arrival: bigint) => ({ name: "Deposited", data: { arrival } }),
+    newest: async () => { asked++; throw new Error("Request failed with status code 503"); },
+  };
+  const stellar = {
+    getHealth: async () => ({ oldestLedger: 2 }),
+    getEvents: async () => (++read < 9 ? { events: [], cursor: "1" } : { events: [{ topic: [], value: 3n }], cursor: "3" }),
+  };
+  const { signal } = new AbortController();
+  assert.equal((await new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {}).find(3n, signal)).data.arrival, 3n);
+  assert(asked);
+  const before = asked;
+  for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+  assert(asked <= before + 1, "it goes on asking the hub for what it has");
+});
+
 test("a witness doesn't take a clock that is minutes late", () => {
   checkClock(7n, 1_000_000, 3n, 1_300_000);
   assert.throws(() => checkClock(7n, 1_000_000, 3n, 1_421_000), /Block 7 says it was made 7 minutes before arrival 3 was on Stellar/);

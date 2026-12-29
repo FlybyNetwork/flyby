@@ -14,7 +14,9 @@ import { THRUPUT } from "./version.ts";
  * with our own build of it. */
 const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : join(import.meta.dirname, "../../.tools/bin");
 /** How our own build names itself. It makes blocks on demand. */
-const OURS = /\bflyby\.\d/;
+const OURS = /\bflyby\.(\d+)/;
+/** From this build on, calls that race in one block come out the same on every engine. */
+const REPEATS = 2;
 
 /** What contracts store at the moment has to fit in it. */
 export const ENGINE_MEMORY = process.env.ENGINE_MEMORY || "2G";
@@ -51,7 +53,7 @@ export function holdFolder(dir: string, who = "gateway") {
 
 /** Starts a private Thruput node with the operator funded, and waits until it answers. */
 export async function startNode(given: NodeOptions) {
-  const options = { ...given, onDemand: checkEngine() && !!given.blockMs };
+  const options = { ...given, onDemand: !!checkEngine() && !!given.blockMs };
   const { dir } = options;
   const index = join(dir, INDEX);
   const before = join(dir, INDEX_BEFORE);
@@ -203,7 +205,13 @@ export function checkEngine(tools = TOOLS, named = !!process.env.FLYBY_ENGINE) {
   const env = { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` };
   const found = execFileSync("thruput", ["--version"], { env, encoding: "utf8" }).trim();
   if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);
-  return OURS.test(found);
+  return Number(OURS.exec(found)?.[1] ?? 0);
+}
+
+/** With another engine, one call of anybody's could stop every member of a council for good. On a network of your own nobody else calls. */
+export function checkForCouncil(network: string) {
+  if (network === "local" || (process.env.FLYBY_ENGINE && checkEngine() >= REPEATS)) return;
+  throw new Error(`A session with a council, and each of its members, needs Flyby's build of the engine, flyby.${REPEATS} or newer. Get it as in https://flyby.network/docs/operator/#our-engine, and name its folder in FLYBY_ENGINE`);
 }
 
 /** Calls `stuck` once the engine has made no block for that long. It counts its own tries,

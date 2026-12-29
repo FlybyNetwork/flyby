@@ -142,12 +142,12 @@ test("a witness or a member that is stopped during the install says so, and leav
     });
     return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   };
-  const [session, stellar] = await Promise.all([answers(() => status), answers(registered(hub))]);
+  const [session, own, stellar] = await Promise.all([answers(() => status), answers(() => ({ ...status, network: NETWORKS.local })), answers(registered(hub))]);
   const asked = endlessCargo(dir, bin);
-  const witness = [["gateway/src/witness-main.ts", "--to", "4000"], 21, /Installing Thruput .*\n(.*\n)*.*COULDN'T CHECK: It was stopped before block 4,000 was done\. The same command goes on from here\n$/] as const;
-  const member = [["gateway/src/member-main.ts", "--json", "--network", "testnet"], 0, /"kind":"ready"(.*\n)*.*"kind":"installing".*\n.*"kind":"stopped"}\n$/] as const;
+  const witness = [["gateway/src/witness-main.ts", "--session", session, "--to", "4000"], 21, /Installing Thruput .*\n(.*\n)*.*COULDN'T CHECK: It was stopped before block 4,000 was done\. The same command goes on from here\n$/] as const;
+  const member = [["gateway/src/member-main.ts", "--session", own, "--json"], 0, /"kind":"ready"(.*\n)*.*"kind":"installing".*\n.*"kind":"stopped"}\n$/] as const;
   for (const [[args, ends, says], signal, isAll] of [witness, member].flatMap((one) => [[one, "SIGTERM", false], [one, "SIGINT", true], [one, "SIGHUP", true]] as const)) {
-    const child = spawn(process.execPath, [...args, "--session", session, "--dir", "data", "--port", String(await freePorts()), "--rpc", stellar],
+    const child = spawn(process.execPath, [...args, "--dir", "data", "--port", String(await freePorts()), "--rpc", stellar],
       { cwd: dir, detached: true, stdio: ["ignore", "pipe", "ignore"], env: { PATH: `${bin}:/usr/bin:/bin`, FLYBY_ENGINE: "" } });
     t.after(() => child.kill("SIGKILL"));
     const said = text(child.stdout);
@@ -162,7 +162,7 @@ test("a witness or a member that is stopped during the install says so, and leav
 });
 
 test("without the packages a witness and a member say what to do", (t) => {
-  const { dir } = folder(t, "witness-main.ts", "verdict.ts", "member-main.ts", "plainly.ts");
+  const { dir } = folder(t, "witness-main.ts", "verdict.ts", "member-main.ts", "plainly.ts", "node.ts", "pace.ts", "ports.ts", "space.ts");
   mkdirSync(join(dir, "apps"));
   cpSync(new URL("../../apps/ending.ts", import.meta.url), join(dir, "apps/ending.ts"));
   const { status, stdout } = spawnSync(process.execPath, ["gateway/src/witness-main.ts", "--session", "http://127.0.0.1:1"], { cwd: dir, encoding: "utf8" });

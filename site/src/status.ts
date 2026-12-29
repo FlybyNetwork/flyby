@@ -2,7 +2,7 @@
 
 import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, works } from "./council.ts";
+import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, works } from "./council.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
 import { cashOutsNow, recordsRefused, SLOW_S } from "./refused.ts";
@@ -146,19 +146,19 @@ async function council() {
       }
       draw(own, here.block, its);
     }).catch(() => {
-      draw(own);
+      draw(own, here.block);
       if (status) show("council", false, "It can't be read");
     }),
     ...others.map(async ({ title, gateway }) => {
       const answer = await fetch(`${gateway}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
       const there: Status = await answer.json();
-      draw(title, there.block, await readCouncil(gateway, there));
+      draw(title, there.block, await readCouncil(gateway, there).catch(() => undefined));
     }).map((asked, i) => asked.catch(() => draw(others[i]!.title))),
   ]);
 }
 
-/** A table for each session, in the order of the list. Without `its` council it says that the session doesn't answer. */
-function draw(title: string, block = 0, its?: Council) {
+/** A table for each session, in the order of the list. Without its `block` the session doesn't answer. */
+function draw(title: string, block?: number, its?: Council) {
   const id = `council-${title}`;
   const part = document.getElementById(id) ?? document.createElement("section");
   part.id = id;
@@ -170,9 +170,9 @@ function draw(title: string, block = 0, its?: Council) {
   };
   part.replaceChildren();
   add(part, "h2", title ? `Council of the session in ${title === "Europe" ? title : `the ${title}`}` : "Council");
-  add(part, "p", its ? trustText(its, block) : AWAY);
+  add(part, "p", block === undefined ? AWAY : its ? trustText(its, block) : UNREAD);
   const seats = its ? [...its.members, ...its.joining] : [];
-  if (its && seats.length) {
+  if (block !== undefined && its && seats.length) {
     const table = add(add(part, "div"), "table");
     table.parentElement!.className = "wide";
     const head = add(add(table, "thead"), "tr");

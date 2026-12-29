@@ -765,7 +765,7 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   lagMs = 0;
   for (const main of [MAIN, join(import.meta.dirname, "../src/member-main.ts")]) {
     for (const [at, what] of [[port + 1, /EADDRINUSE/], [port, new RegExp(`Port ${port + 1} is taken`)], [port + 2, /FLYBY_ENGINE names .*old, which has no thruput .* Build it again/]] as const) {
-      const { stdout, stderr } = spawn(process.execPath, [main, "--session", url, "--dir", dir, "--network", "testnet", "--port", String(at), "--rpc", stellar],
+      const { stdout, stderr } = spawn(process.execPath, [main, "--session", url, "--dir", dir, "--network", main === MAIN ? "testnet" : "local", "--port", String(at), "--rpc", stellar],
         { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: old } });
       const all = (await Promise.all([text(stdout), text(stderr)])).join("");
       assert.match(all, what);

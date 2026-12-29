@@ -410,7 +410,7 @@ type Ask =
   | { what: "count"; height: bigint }
   | { what: "next"; how: Next }
   | { what: "told"; number: bigint; results: OnHub[]; everything?: boolean }
-  | { what: "wrong"; results: { token: string; player: string; result: bigint }[] }
+  | { what: "check"; height: bigint; results: { token: string; player: string; result: bigint }[] }
   | { what: "find"; id: string }
   | { what: "some"; after?: { token: string; player: string } }
   | { what: "sending"; players: { token: string; player: string }[] }
@@ -454,7 +454,8 @@ export function openBooks(url: string, file: string, tokens: Token[]) {
     /** As of the block it has come to, which goes with them: another question may have moved it on. */
     next: (how: Next) => ask<{ changes: Change[]; due: number; block: bigint }>({ what: "next", how }),
     told: (number: bigint, results: OnHub[], everything?: boolean) => ask<void>({ what: "told", number, results, everything }),
-    wrong: (results: { token: string; player: string; result: bigint }[]) => ask<{ token: string; player: string } | undefined>({ what: "wrong", results }),
+    /** Counts like `count`, and once it has come to that block and no further, names the first of these that isn't so. In one go, or another question could move it on in between. */
+    check: (height: bigint, results: { token: string; player: string; result: bigint }[]) => ask<{ at: bigint; wrong?: { token: string; player: string } }>({ what: "check", height, results }),
     find: (id: string) => ask<Change | undefined>({ what: "find", id }),
     /** The next few that it knows, after this one. None if there are no more. */
     some: (after?: { token: string; player: string }) => ask<Change[]>({ what: "some", after }),
@@ -485,17 +486,22 @@ if (workerData?.books && parentPort) {
     books = new Books(file, tokens);
   }
   let client: Promise<Client> | undefined;
+  const count = async (height: bigint) => {
+    client ??= connect(url).catch((e) => {
+      client = undefined;
+      throw e;
+    });
+    return countTo(books, await client, tokens, height, COUNT_MS);
+  };
   const answer = async (question: Ask) => {
     switch (question.what) {
-      case "count":
-        client ??= connect(url).catch((e) => {
-          client = undefined;
-          throw e;
-        });
-        return countTo(books, await client, tokens, question.height, COUNT_MS);
+      case "count": return count(question.height);
       case "next": return { ...books.next(question.how), block: books.height };
       case "told": return books.told(question.number, question.results, question.everything);
-      case "wrong": return books.wrong(question.results);
+      case "check": {
+        const at = await count(question.height);
+        return { at, wrong: at === question.height ? books.wrong(question.results) : undefined };
+      }
       case "find": return books.find(question.id);
       case "some": return books.results(question.after, PAGE);
       case "sending": return books.sending(question.players.map(({ token, player }) => ({ token, player })));

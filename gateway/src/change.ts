@@ -118,7 +118,7 @@ export async function propose(dir: string, net: StellarNetwork, { add, drop, thr
   for (const key of drop) if (!now.some((m) => m.key === key)) throw new Error(`${key} isn't on the council`);
   // The one who joins takes the seat of the one who leaves, so that the others keep their numbers.
   const joins = named.filter(({ key }) => !now.some((m) => m.key === key));
-  const members = now.flatMap((m) => (drop.includes(m.key) ? joins.shift() ?? [] : m)).concat(joins);
+  const members = now.flatMap((m) => (drop.includes(m.key) ? joins.shift() ?? [] : { ...m, ...named.find(({ key }) => key === m.key) })).concat(joins);
   const least = members.length ? leastThreshold(members.length) : 1;
   const hub = openHub(net, id);
   const present = await presentOn(hub, operator);
@@ -138,6 +138,7 @@ export async function propose(dir: string, net: StellarNetwork, { add, drop, thr
     if (isSame && !isOver) return { text: told(open.proposal, present), line: toLine(open.proposal), ...missing(open, present) };
     if (from && !isOver && !instead) throw new Error("The hub has announced another change already. Go on with gather and finish, or add --instead to begin again: then everybody has to agree again, and the day starts over");
   }
+  if (signers.join() === present.signers.join() && wanted === present.threshold) throw new Error("The council is like that already. To change only where a member is asked, stop the gateway and change its url in session.json");
   const names = Object.fromEntries([...members, ...now].flatMap(({ key }) => {
     const { name, by } = lastWord(dir, key)?.report ?? {};
     return name || by ? [[key, [name, by].filter(Boolean).join(", ")]] : [];
@@ -177,12 +178,14 @@ export async function gather(dir: string, net: StellarNetwork, lines: string[], 
   const present = await presentOn(reader, operator);
   for (const line of lines) {
     const approval = fromLine<Approval>(line);
+    if (!approval.change && !approval.accept) throw new Error(`The line from ${approval.key} has no signature in it`);
     for (const step of ["change", "accept"] as const) {
       if (approval[step] && !(await isSigned(messageOf(proposal, reader, step), Buffer.from(approval[step], "base64"), raw(approval.key)))) {
         throw new Error(`The line from ${approval.key} is for something else than what is proposed now`);
       }
     }
-    change.approvals = [...change.approvals.filter(({ key }) => key !== approval.key), approval];
+    const before = change.approvals.find(({ key }) => key === approval.key);
+    change.approvals = [...change.approvals.filter((one) => one !== before), { ...before, ...approval }];
   }
   save(join(dir, FILE), change);
   if (!change.from) {

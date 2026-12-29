@@ -25,15 +25,15 @@
       <li>It keeps every block. On the disk that the script makes, a million take about 5.5&nbsp;GB, by what our session's own disk took. That's 2&nbsp;GB a day with nobody there, 16 at our session's average so far, and 48 at 100 blocks a second all day. So for nine days have 20, 150 or 430&nbsp;GB. On ext4 it takes at least twice as much.</li>
       <li>It has no money and no keys of yours. Its own key only signs results that its own engine got too.</li>
       <li>If your computer restarts, it goes on by itself. After a long time off it first has to catch up, and signs nothing until then.</li>
-      <li>With under 2&nbsp;GB of disk free it stops, and says so. It goes on once there are 3.</li>
+      <li>With under 1&nbsp;GB of disk free it stops, and says so. It goes on once there are 1.5.</li>
       <li>If it's asked to sign what its own engine didn't get, it refuses, says so on the status page, and keeps the question in <code>refused.jsonl</code>. The operator's signature is on it, so it's a proof.</li>
       <li>Without the script, to update it run <code>docker rm -f flyby-member</code> and then the same command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
       <li>A session can also start with your member on its council. Then nobody has to add it later. Send its key before the session starts, and start it that day. <code>--key</code> in place of <code>--by "Your name"</code> makes the script print the key and start nothing. Without the script, it's the same Docker command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
       <li>One member watches one session. Our session in the US has no council.</li>
     </ul>
-    <p>Without Docker, in a clone of the repository, with Node 22.18 or newer and Rust:</p>
-    <pre data-name="In the repository"><code>npm ci && ENGINE_MEMORY=4G npm run member -- --session https://session.flyby.network --network testnet --by "Your name"</code></pre>
-    <p>That installs Thruput's release, which is too slow for a busy session on most disks. <a href="#disk">What makes it faster</a></p>
+    <p>Without Docker, on Linux, in a clone of the repository with Node 22.18 or newer: first get <a href="/docs/operator/#our-engine">our engine</a>, up to <code>tar</code>. A member of a session on testnet doesn't start with another. Then:</p>
+    <pre data-name="In the repository"><code>npm ci && FLYBY_ENGINE=$PWD/.engine ENGINE_MEMORY=4G npm run member -- --session https://session.flyby.network --network testnet --by "Your name"</code></pre>
+    <p>On most disks that's too slow for a busy session. <a href="#disk">What makes it faster</a></p>
   </section>
   <section id="who">
     <h2>Who has to agree</h2>
@@ -56,7 +56,7 @@
       <li>The users' signatures on every call in <a href="/docs/reference/http/#blocks">the blocks</a>, so the operator can't make one up.</li>
       <li>Every record and deposit, against the hub's events on a Stellar server of its own choice.</li>
       <li>That tokens are made only for a deposit on Stellar.</li>
-      <li>That the hub, port, tokens, prices, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. So join with the version the session was opened with, and update later.</li>
+      <li>That the hub, port, tokens, prices, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. A price that the operator adds later is checked within ten minutes. So join with the version the session was opened with, and update later.</li>
       <li>That a block it has seen never changes.</li>
       <li>The time. A block from over five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
     </ul>
@@ -228,7 +228,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>If one person runs all the members, they don't catch that person lying, only bugs and break-ins.</li>
       <li>Members see that a price was posted, not whether it was right.</li>
       <li>They check each record by itself. If an app changes two in one call, an operator could commit one and leave the other out. What must never land apart belongs in one record.</li>
-      <li>A block has to come out the same on every engine. With Thruput's release a contract can see which of two calls in the same block came first, and that can differ from one engine to the next. One such call stops every member. So a session with a council needs <a href="/docs/operator/#our-engine">our engine</a>, which lets no contract see it.</li>
+      <li>A block has to come out the same on every engine. With Thruput's release a contract can see which of two calls in the same block came first, and that can differ from one engine to the next. One such call stops every member. So a session with a council needs <a href="/docs/operator/#our-engine">our engine</a>, <code>flyby.2</code> or newer, which lets no contract see it. On testnet neither the session nor a member starts without it. A witness does, so check with ours before you believe that a block came out differently.</li>
       <li>They don't notice a deposit that the operator never lets in. The hub counts it all the same, so its player gets it back once the operator is closed.</li>
       <li>They check every result that they are asked to sign, and sign none ahead of the hub's next, but don't say if the operator leaves somebody out.</li>
       <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and cash-outs then wait until that one has caught up.</li>

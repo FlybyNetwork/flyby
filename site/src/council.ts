@@ -132,10 +132,14 @@ export function signersIn(envelope: string, passphrase: string, hub: string): nu
 }
 
 export const AWAY = "This session doesn't answer now, so nobody can see who is at work.";
+export const UNREAD = "This session answers, but not who is at work. This page asks again within a minute.";
+let told = 0;
 /** Puts the present state of the session's council in each `[data-council]` of a page. */
 export async function councilNow(gateway: string, status?: Asked & Pick<Status, "block">) {
   const places = document.querySelectorAll<HTMLElement>("[data-council]");
   if (!places.length) return;
-  const text = await (status && readCouncil(gateway, status).then((its) => trustText(its, status.block), () => undefined)) ?? AWAY;
+  const mine = ++told;
+  const text = status ? await readCouncil(gateway, status).then((its) => trustText(its, status.block), () => UNREAD) : AWAY;
+  if (mine !== told) return;
   for (const place of places) place.textContent = text;
 }

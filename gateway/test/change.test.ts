@@ -15,7 +15,7 @@ import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { clientOptions, friendbot, fund, gas, NETWORKS, openRpc, openWallet, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { clientOptions, friendbot, fund, gas, isAtWork, NETWORKS, openRpc, openWallet, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { approve, finish, gather, joiningIn, propose } from "../src/change.ts";
 import { said } from "../src/council.ts";
 import { MOST_BLOCKS } from "../src/journal.ts";
@@ -87,7 +87,7 @@ test("a member joins a running session and another leaves, and payments go on", 
       ? {
           network: net, hub: session.hub.options.contractId, operator: session.operator, account: session.account,
           port: toBase58(session.port), tasks: toBase58(session.tasks), random: toBase58(session.random), keys: toBase58(session.keys),
-          tokens: session.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), block: 1, blockMs: 100,
+          tokens: session.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), block: Number((await session.client.getChainTip()).blockHeight), blockMs: 100,
         }
       : await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))).catch(() => undefined);
     response.writeHead(answer ? 200 : 503).end(JSON.stringify(answer));
@@ -132,9 +132,14 @@ test("a member joins a running session and another leaves, and payments go on", 
 
   members.push(...await Promise.all([watch("third", 9686), watch("fourth", 9688), watch("fifth", 9690)]));
   const keys = members.map(({ key }) => key);
+  const areThere = async (keys: string[]) => {
+    const block = Number((await session!.client.getChainTip()).blockHeight);
+    return keys.every((key) => line.report(key) && isAtWork({ ...line.report(key)!, signs: true }, block));
+  };
   await until("those who are not members to hear so", () => ["third", "fourth"].every((name) => log.some((e) => e.name === name && e.how === "unknown")));
   await assert.rejects(finish(dir, net), /Another gateway is using/);
   line.keep();
+  await assert.rejects(propose(dir, net, { add: [`${keys[0]}@https://moved.example`], drop: [] }), /like that already.*change its url in session\.json/);
   const { line: asked, more, accept } = await propose(dir, net, { add: keys.slice(2), drop: [keys[1]!] });
   assert.equal(more, 2);
   assert.deepEqual(accept, [keys[0], keys[2], keys[3], keys[4]].toSorted((a, b) => accept.indexOf(a!) - accept.indexOf(b!)));
@@ -157,6 +162,8 @@ test("a member joins a running session and another leaves, and payments go on", 
   quiet.mock.restore();
   assert.equal((await gather(dir, net, lines.slice(0, 1))).from, undefined);
   await assert.rejects(gather(dir, net, [Buffer.from(JSON.stringify({ key: keys[1], change: Buffer.alloc(64).toString("base64") })).toString("base64url")]), /something else than what is proposed/);
+  // A line without a signature takes back nothing.
+  await assert.rejects(gather(dir, net, [Buffer.from(JSON.stringify({ key: keys[0] })).toString("base64url")]), /has no signature in it/);
   const { from, accept: missing } = await gather(dir, net, lines.slice(1, 4));
   assert(from);
   assert.deepEqual(missing, [keys[4]]);
@@ -164,7 +171,7 @@ test("a member joins a running session and another leaves, and payments go on", 
   await assert.rejects(propose(dir, net, { add: keys.slice(2, 4), drop: [keys[1]!] }), /has announced another change already/);
   await exit(5n * TOKEN);
   await until("a payment by the present members", async () => (await paid()) === 10n * TOKEN);
-  await until("the new ones to catch up", () => keys.slice(2).every((key) => line.report(key)?.state === "watching" && line.report(key)!.block > 20));
+  await until("the new ones to catch up", () => areThere(keys.slice(2)));
   await until("the ledger", async () => (await openRpc(net).getLatestLedger()).sequence > from);
   await session!.stop();
   session = undefined;
@@ -224,7 +231,7 @@ test("a member joins a running session and another leaves, and payments go on", 
   assert.deepEqual([change.from, change.accept], [announced, []]);
   await exit(5n * TOKEN);
   await until("a payment without the lost one", async () => (await paid()) === 20n * TOKEN);
-  await until("the sixth to catch up", () => line.report(sixth)?.state === "watching" && line.report(sixth)!.block > 20);
+  await until("the sixth to catch up", () => areThere([sixth]));
   await until("the ledger", async () => (await openRpc(net).getLatestLedger()).sequence > change.from!);
   await session!.stop();
   session = undefined;

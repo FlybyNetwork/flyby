@@ -10,9 +10,8 @@ import { parseArgs } from "node:util";
 import { endAfter } from "../../apps/ending.ts";
 import { freeOf, importFailed, installUntil } from "./install.ts";
 import { plainly } from "./plainly.ts";
-import { endsEarly } from "./space.ts";
 
-const [{ NETWORKS }, { keyIn, startMember }] = await Promise.all([import("@flyby/sdk"), import("./member.ts")]).catch((e) => {
+const [{ NETWORKS }, { keyIn, startMember }, { checkForCouncil }, { endsEarly }] = await Promise.all([import("@flyby/sdk"), import("./member.ts"), import("./node.ts"), import("./space.ts")]).catch((e) => {
   const why = importFailed(e);
   if (why === e) throw e;
   console.error((why as Error).message);
@@ -54,29 +53,41 @@ for (const text of [name, by, where]) if (text && text.length > 60) throw new Er
 
 const say = plainly((text) => console.log(new Date().toISOString().slice(0, 19).replace("T", " "), text));
 const report = (event: { kind: string }) => (values.json ? console.log(new Date().toISOString(), JSON.stringify(event)) : say(event));
-/** On a full disk its engine would stop in the middle of a block, and be started again and again. */
+try {
+  checkForCouncil(network);
+} catch (e) {
+  console.error((e as Error).message);
+  process.exit(1);
+}
+/** On a full disk its engine would stop in the middle of a block. Under 2 GB a session beside it takes only cash-outs, which members still have to sign. */
 const isFull = (need: number) => {
   const free = freeOf(statfsSync(values.dir)) / 1e9;
   if (free < need) report({ kind: "full", free: free.toFixed(1), need: ROOM_GB } as { kind: string });
   return free < need;
 };
-const ROOM_GB = 3;
+const [ROOM_GB, LEAST_GB] = [1.5, 1];
+const EVERY_MS = 60_000;
 mkdirSync(values.dir, { recursive: true, mode: 0o700 });
-while (isFull(ROOM_GB)) await sleep(60_000);
-const member = await startMember({
-  session: session.replace(/\/*$/, "/"),
-  dir: values.dir,
-  host: values.host,
-  port: Number(values.port),
-  stellar: { ...NETWORKS[network], ...(rpc && { rpcUrl: rpc }) },
-  who: { name, by, where, ...(ours && { ours }) },
-  install: (signal) => installUntil(signal, (what) => report({ kind: "installing", what } as { kind: string })),
-  report: (event) => report(event as { kind: string }),
-  onExit: (why) => {
-    report({ kind: "error", why } as { kind: string });
-    process.exit(1);
-  },
-});
+const stopped = (why: unknown) => {
+  report({ kind: "error", why: String(why) } as { kind: string });
+  process.exit(1);
+};
+/** Once there is room. */
+const open = async () => {
+  while (isFull(ROOM_GB)) await sleep(EVERY_MS);
+  return startMember({
+    session: session.replace(/\/*$/, "/"),
+    dir: values.dir,
+    host: values.host,
+    port: Number(values.port),
+    stellar: { ...NETWORKS[network], ...(rpc && { rpcUrl: rpc }) },
+    who: { name, by, where, ...(ours && { ours }) },
+    install: (signal) => installUntil(signal, (what) => report({ kind: "installing", what } as { kind: string })),
+    report: (event) => report(event as { kind: string }),
+    onExit: stopped,
+  });
+};
+let member = await open();
 report({ kind: "ready", url: member.url, key: member.key, signs: member.report().signs } as { kind: string });
 const HOUR_MS = 3_600_000;
 const checkFolder = () => {
@@ -85,12 +96,15 @@ const checkFolder = () => {
 };
 checkFolder();
 const checking = setInterval(checkFolder, 6 * HOUR_MS);
-const EVERY_MS = 60_000;
 let was = member.report().block;
-const progress = setInterval(() => {
-  if (isFull(ROOM_GB - 1)) {
-    clearInterval(progress);
-    return void member.stop().finally(() => process.exit(1));
+/** Its stop, until it runs again. */
+let closing: Promise<void> | undefined;
+const progress = setInterval(async () => {
+  if (closing) return;
+  if (isFull(LEAST_GB)) {
+    closing = member.stop();
+    await closing.then(async () => (member = await open())).catch(stopped);
+    closing = undefined;
   }
   const { state, block, signed, signs, why } = member.report();
   report({ kind: "progress", state, block, more: block - was, signed, signs, why } as { kind: string });
@@ -99,6 +113,6 @@ const progress = setInterval(() => {
 endAfter(async () => {
   clearInterval(checking);
   clearInterval(progress);
-  await member.stop();
+  await (closing ?? member.stop());
   report({ kind: "stopped" });
 }, "its engine may still be running, and the next start ends that");

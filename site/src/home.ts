@@ -1,4 +1,4 @@
-import { councilNow } from "./council.ts";
+import "./council-now.ts";
 import "./shell.ts";
 import "./clips.ts";
 import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
@@ -79,7 +79,6 @@ async function watchPrice(quiet: Flyby) {
 const start = () =>
   openFlyby(GATEWAY, { background: true }).then(
     (flyby) => {
-      void councilNow(GATEWAY, flyby.status);
       watchPrice(flyby).catch((e) => {
         console.warn("No price:", e);
         price.textContent = "";

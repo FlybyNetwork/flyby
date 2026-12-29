@@ -13,7 +13,8 @@ import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
-import { checkEngine, holdFolder, keepIndex, lastRecord, startNode } from "../src/node.ts";
+import { checkEngine, checkForCouncil, holdFolder, keepIndex, lastRecord, startNode } from "../src/node.ts";
+import { THRUPUT } from "../src/version.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -286,6 +287,12 @@ test("an engine that hangs is over too, and another version is not started", asy
   writeFileSync(join(old, "hog-devnode"), "");
   assert.throws(() => checkEngine(old), /0\.48\.0/);
   assert.throws(() => checkEngine(join(dir, "nowhere"), true), /no thruput in it/);
+  for (const [name, build] of [["", 0], ["-flyby.1", 1], ["-flyby.2", 2], ["-flyby.12", 12]] as const) {
+    writeFileSync(join(old, "thruput"), `#!/bin/sh\necho 'thruput ${THRUPUT} (x${name})'\n`, { mode: 0o755 });
+    assert.equal(checkEngine(old, true), build);
+  }
+  if (!process.env.FLYBY_ENGINE) assert.throws(() => checkForCouncil("testnet"), /flyby\.2 or newer/);
+  checkForCouncil("local");
 
   let over = () => {};
   const ended = new Promise<string>((done) => (over = () => done("over")));

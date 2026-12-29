@@ -3,6 +3,7 @@
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
 //   [--cap XLM=5000000] [--take-over <number>] [--app-fees <XLM a day>] [--cash-outs <number a day>]
 
+import { existsSync } from "node:fs";
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -18,11 +19,13 @@ import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
+import { checkForCouncil } from "./node.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
+import { load } from "./text.ts";
 import { THRUPUT } from "./version.ts";
 
 const { values } = parseArgs({
@@ -128,6 +131,8 @@ const checkRoom = async () => {
   if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
   if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
 };
+const saved = join(dir, "session.json");
+if (council || (existsSync(saved) && load(saved).council)) checkForCouncil(network);
 const line = openLine(join(dir, "members.json"));
 /** It only feeds a page, so a full disk must not end the session over it. */
 const keepSaid = () => {
