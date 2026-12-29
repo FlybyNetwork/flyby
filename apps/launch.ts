@@ -6,7 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, lasting, openFlyby, openHub, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { type contract, Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { load, save, topUp } from "./saved.ts";
@@ -55,8 +55,8 @@ export type App<Home, More = unknown> = Maker<Home, More> & {
   stellar: string;
   engine: string;
   initialize: (at: ContractAddress, place: Place) => Parameters<typeof run>[1];
-  /** Whether `join` was done, for one that can be done only once. */
-  joined?: (flyby: Flyby, home: string) => Promise<boolean>;
+  /** The only record of its contract on Stellar, by its key, if `join` is what lends it out. Then that is done once, and again after it came home. */
+  record?: string;
   /** Calls of its contract on the session that bring players' money out. They go on while the session is nearly out of room. */
   waysOut?: { entrypoint: Uint8Array }[];
   /** Tells the contract on Stellar where its records go, unless it hears that with each record. */
@@ -72,7 +72,7 @@ function fail(why: string): never {
 }
 
 export async function launch<Home, More>(given: App<Home, More>) {
-  const { stellar, engine, Home, initialize, joined, waysOut, join: joinSession } = given;
+  const { stellar, engine, Home, initialize, record, waysOut, join: joinSession } = given;
   const { values } = parseArgs({
     options: {
       gateway: { type: "string", default: "http://127.0.0.1:8787" },
@@ -117,6 +117,13 @@ export async function launch<Home, More>(given: App<Home, More>) {
   const hash = createHash("sha256").update(code).update(wasm).digest("hex");
   const old = saved.hash !== hash && saved.app && `${saved.home} on Stellar and ${saved.app} on the session`;
   const stays = !!old && !values.replace && !keeps;
+  // Of the contract on Stellar that goes on, if one does.
+  const held = record && saved.home && (keeps || !old || stays) ? (await openHub(network, hub).record({ app: saved.home, key: Buffer.from(record) })).result : undefined;
+  const isOurs = held?.operator === operator && toBase58(new Uint8Array(held.engine_app) as ContractAddress) === saved.app;
+  if (held && (!isOurs || (old && !stays))) {
+    fail(`The record of ${saved.home} is still on ${isOurs ? "the session" : `the session of operator ${held.operator}`}, with ${toBase58(new Uint8Array(held.engine_app) as ContractAddress)}, so a new contract there would have none. Nothing was deployed. ` +
+      "Have the owner call close on Stellar, or rollback later if that session is gone, and run this again once the record is home. Without --keep-stellar both contracts are new");
+  }
   if (stays) {
     console.log(`The contracts have changed. Still using ${old}, since they may hold what users left there. Add --replace to deploy the new ones, or --keep-stellar for a new one on the session only.`);
   } else if (saved.hash !== hash) {
@@ -162,7 +169,7 @@ export async function launch<Home, More>(given: App<Home, More>) {
   // One caller can make a contract store about 300 tokens' worth in an hour.
   await topUp(flyby, engineAddress(saved.app), 400n * TOKEN);
   const home = new Home({ ...clientOptions(network, owner), contractId: saved.home });
-  if (joinSession && !(joined ? await joined(flyby, saved.home) : saved.joined)) {
+  if (joinSession && !(record ? held : saved.joined)) {
     const tx = await joinSession(home, { operator, engine_app: Buffer.from(engineAddress(saved.app)) });
     // This throws if Stellar took the transaction and it then failed.
     void (await tx.signAndSend()).result;
