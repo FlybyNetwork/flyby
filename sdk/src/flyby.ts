@@ -3,9 +3,9 @@ import { blockHeight, type ContractAddress, Ed25519Signer, fromBase58, toBase58 
 import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
-import { blocksIn, type Client, connectBoth, FaucetEmpty, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
+import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
-import { type Reach, reachOf } from "./reach.ts";
+import { ANSWER_MS, type Reach, reachOf } from "./reach.ts";
 import {
   addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
@@ -78,12 +78,13 @@ export interface FollowOptions {
 }
 
 /** What a view gives as of a block or later: a busy engine confirms a block, and streams
- * its events, some milliseconds before reads show it. */
-export async function asOf<T>(since: bigint, view: () => Promise<{ value: T; stateBlockHeight: bigint }>) {
+ * its events, some milliseconds before reads show it. With `flyby.turn`, a look that fails waits for the session before the next. */
+export async function asOf<T>(since: bigint, view: () => Promise<{ value: T; stateBlockHeight: bigint }>, turn?: (signal: AbortSignal) => Promise<void>) {
   for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
     const late = Date.now() > end;
-    const read = await view().catch((e) => {
+    const read = await view().catch(async (e) => {
       if (Date.now() > end) throw e;
+      await turn?.(AbortSignal.timeout(Math.max(0, end - Date.now())));
     });
     if (read && read.stateBlockHeight >= since) return read.value;
     if (late) throw new Error(`The session does not show block ${since} yet`);
@@ -110,8 +111,6 @@ export interface OpenOptions {
   expect?: { hub: string; operator?: number };
 }
 
-/** The gateway waits for the engine no longer than this either. */
-const ANSWER_MS = 10_000;
 const FRESH_MS = 2000;
 
 let ran = { wall: Date.now(), page: performance.now(), slept: 0 };
@@ -174,21 +173,18 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   // A page that nobody is at must not keep the engine at full speed.
   const alone = () => background || !!touch && (page!.hidden || Date.now() > touch.at + ALONE_MS);
   // Asked at the same time, as someone far away waits for every trip.
-  const options = (waits: boolean) => ({
+  const opening = connect(`${url}/rpc?receipt`, {
     // Sent as JSON, a browser asks the gateway's leave first, which is a whole trip more, and some do so each time.
     headers: { "Content-Type": "text/plain" },
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
-    fetch: async (rpc: RequestInfo | URL, init?: RequestInit) => {
-      if (waits) await reach.turn(init?.signal);
+    fetch: async (rpc, init) => {
       if (isOff) throw new Error("The session was not opened");
       if (alone()) return reach.ask(() => fetch(`${rpc}&background`, init), init?.signal);
       called = Date.now();
       return reach.ask(() => fetch(rpc, init), init?.signal);
     },
-  });
-  // What a person started asks by a client of its own, which never waits for the page's other questions or fails with them.
-  const opening = connectBoth(`${url}/rpc?receipt`, options(true), options(false)).catch((e) => {
+  }).catch((e) => {
     throw isCrowded(e) ? new NotTaken(CROWDED, { cause: e }) : e;
   });
   opening.catch(() => {});
@@ -200,9 +196,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     isOff = true;
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
   }
-  const [client, pressed] = await opening;
-  const shows = [client, pressed].map(readFrom);
-  const showFrom = (block: bigint) => shows.forEach((show) => show(block));
+  const client = await opening;
+  const showFrom = readFrom(client);
   /** The engine had made no block beyond `height` at `at`, by `clock()`, so a call's expiry counted from there is never past already. */
   let tip = { height: BigInt(status.block), at: asked };
   const heardOf = (height: bigint, at: number) => {
@@ -218,8 +213,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   });
   const hub = openHub(status.network, status.hub);
 
-  const balance = (token: ContractAddress, addr: ContractAddress, since = 0n, by = client) =>
-    asOf(since, () => ERC20.v0_1.getBalanceOf.view({ client: by, address: token, args: { addr } }));
+  const turn = (signal?: AbortSignal) => reach.turn(signal);
+  const balance = (token: ContractAddress, addr: ContractAddress, since = 0n) =>
+    asOf(since, () => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }), turn);
 
   /** The streams of this page that are refused, as its network has too many open. */
   const crowded = new Set<object>();
@@ -263,7 +259,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
   /** Waits until reads show a call. It has landed, so nothing here may fail it. */
   async function shown(token: ContractAddress, sent: Awaited<ReturnType<typeof run>>) {
-    await balance(token, token, sent.receipt.blockHeight, pressed).catch(() => {});
+    await balance(token, token, sent.receipt.blockHeight).catch(() => {});
     return sent;
   }
 
@@ -279,7 +275,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** A session key: it signs on the engine only and never holds anything on Stellar. */
     wallet(seed: Uint8Array): Wallet {
       const signer = Ed25519Signer.fromSeed(seed);
-      const wallet = openWallet(pressed, signer, status.blockMs);
+      const wallet = openWallet(client, signer, status.blockMs);
       const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {
         const sent = clock();
         const done = await wallet.executeAndWait(expiring(request), wait);
@@ -305,8 +301,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const text = await answer.text().catch(() => "");
       if (status === 429) throw new FaucetEmpty(text);
       if (status === 424 || status === 507) throw new NotTaken(text);
+      if (status < 500) throw new NotTaken(`The faucet refused: ${text || `status ${status}`}`);
       // A proxy may have given up on it, with whatever status it likes.
-      throw status >= 500 ? unknown(text || `status ${status}`) : new Error(`The faucet refused: ${text}`);
+      throw unknown(text || `status ${status}`);
     },
 
     /** Moves tokens from a Stellar account, by its key, a wallet or a passkey, to a player on the engine. With `kept`,
@@ -399,10 +396,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     async allowKey(wallet: Wallet, app: ContractAddress, owner: Keypair | MessageSigner, seconds = 86_400) {
       const { place, allow } = FlybyKeys.v0_1;
       const address = engineAddress(status.keys);
-      const name = (await place.view({ client: pressed, address, args: undefined })).value;
+      const name = (await place.view({ client, address, args: undefined })).value;
       // The session's clock: an account's newest approval counts, and its devices may disagree on the time.
-      const { blockHeight } = await pressed.getChainTip();
-      const block = await pressed.getBlockByHeight({ blockHeight: blockHeight - 1n });
+      const { blockHeight } = await client.getChainTip();
+      const block = await client.getBlockByHeight({ blockHeight: blockHeight - 1n });
       const issued = Number(BigInt(block!.blockTimepoint) / 1_000_000_000n);
       const signed = await signKey(owner, {
         app, key: wallet.account.address, place: new TextDecoder().decode(name), issued, ends: issued + seconds,
@@ -445,11 +442,16 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const ask = { client, address: engineAddress(status.port), args: { delegation } };
       let here = false;
       await until(left ? 500 : 100, async () => {
+        await reach.turn();
         here = Boolean((await FlybyPort.v0_1.delegation.view(ask)).value);
         return here || Boolean(await left?.());
       });
       return here;
     },
+
+    /** Wait for this before each look of a loop of your own. It takes no time while the session answers. While it doesn't, all loops of the page
+     * wait, and one question for all of them goes out about once a second. */
+    turn,
 
     /** What a player holds. After a call or an event, pass its block as `since`. */
     balance,
@@ -471,7 +473,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     watch<T>({ contracts, read, show, take }: WatchOptions<T>) {
       let stopped = false;
       const again = oneAtATime(async () => {
-        while (!stopped) {
+        for (;;) {
+          await reach.turn();
+          if (stopped) return;
           try {
             const state = await read();
             if (!stopped) show(state);
@@ -585,6 +589,8 @@ const BEATLESS_MS = 8000;
 /** One that is refused is asked for this often as closely as any other, ten seconds long, and then with growing pauses up to this. */
 const CLOSE_TRIES = 20;
 const REFUSED_MS = 30_000;
+/** The longest pause if the session is full: it may start anew meanwhile, with room, and nothing tells the page. */
+const FULL_MS = 5000;
 
 function follow(
   url: string,
@@ -603,6 +609,8 @@ function follow(
   let goOn = () => {};
   page?.addEventListener("visibilitychange", () => (turn.abort(), goOn()), { signal: stop.signal });
   let refusals = 0;
+  let { returns } = reach;
+  let longest = REFUSED_MS;
   // It may be another network, which refused nothing.
   if (page) globalThis.addEventListener?.("online", () => (refusals = 0, goOn()), { signal: stop.signal });
   let failed = false;
@@ -633,7 +641,8 @@ function follow(
         return await connected?.();
       } catch (e) {
         console.warn("Could not read the state again, trying once more:", e);
-        await reach.rest(1000);
+        await reach.rest(1000, mine.signal);
+        await reach.turn(mine.signal);
       }
     }
   }
@@ -647,18 +656,26 @@ function follow(
         clearTimeout(silence);
         silence = setTimeout((mine: AbortController) => mine.abort(), most, turn);
       };
-      wait();
       try {
         await reach.turn(turn.signal);
+        wait();
         const quiet = alone() ? "&background" : "";
         let opened = clock();
-        const answer = await reach.ask(() => fetch(`${url}/events?${query}${quiet}`, { signal: turn.signal }), turn.signal);
+        let isAnswered = false;
+        const { signal } = turn, mine = turn;
+        // One that went out while the session was gone may hang long after it's back.
+        void reach.rest(SILENT_MS, signal).then(() => isAnswered || mine.abort());
+        const answer = await reach.ask(() => fetch(`${url}/events?${query}${quiet}`, { signal }).finally(() => (isAnswered = true)), signal);
         const why = answer.ok ? "" : await answer.text();
+        // It has lost all its streams meanwhile, so there may be room.
+        if (returns !== reach.returns) [refusals, returns] = [0, reach.returns];
         // A contract that logs too much gets the same status, and is not the network's.
         if (answer.status === 429 && why.startsWith("Too many")) {
+          longest = REFUSED_MS;
           // The first may only be a page before this one that has just closed.
           if (++refusals > 1) crowd(true);
         } else if (why.startsWith("This session is full")) {
+          longest = FULL_MS;
           refusals++;
         } else if (answer.ok) {
           // Nothing else ends it, as a line that is lost in between.
@@ -718,10 +735,9 @@ function follow(
         turn.abort();
       }
       if (stop.signal.aborted) return;
-      await new Promise<void>((done) => {
-        const timer = setTimeout(done, Math.min(REFUSED_MS, 500 * 2 ** Math.max(0, refusals - CLOSE_TRIES)));
-        goOn = () => (clearTimeout(timer), done());
-      });
+      const pause = new AbortController();
+      goOn = () => pause.abort();
+      await reach.rest(Math.min(longest, 500 * 2 ** Math.max(0, refusals - CLOSE_TRIES)), pause.signal);
     }
   })();
   return () => {

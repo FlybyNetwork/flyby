@@ -276,6 +276,7 @@ export class Account {
         say("Your test XLM takes longer than usual, up to two minutes");
       }
       await new Promise((done) => setTimeout(done, isSlow ? 500 : 50));
+      await this.flyby.turn();
     }
     this.had();
     return true;
@@ -366,6 +367,7 @@ export class Account {
         while ((await this.balance()) < this.least) {
           if (Date.now() > end) throw new Error("The deposit has not arrived");
           await new Promise((done) => setTimeout(done, 200));
+          await this.flyby.turn();
         }
         arrived = true;
       })();

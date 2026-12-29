@@ -31,7 +31,7 @@ export function whyNoGift(e: unknown): [why: string, again: string] {
   if (!(e instanceof NotTaken)) return ["The session isn't answering", "in a moment"];
   if (/run out of room/.test(e.message)) return ["The session is nearly full and gives nothing away for now", "later"];
   if (/Friendbot/.test(e.message)) return ["Stellar's test faucet made you no account", "in a minute"];
-  return ["The test faucet gave nothing", "in a minute"];
+  return /gave no|faucet/.test(e.message) ? ["The test faucet gave nothing", "in a minute"] : ["Nothing was sent", "in a moment"];
 }
 
 /** Does what needs something from the test faucet. While that has nothing for this network, it says so and tries again by itself. */

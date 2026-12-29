@@ -1,7 +1,7 @@
 // One way in for every app: the button in the header, the dialog that asks who plays, and the menu of whoever is signed in.
 // Its look is in signin.css, and its colours are the app's.
 
-import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
+import { type ContractSigner, needsMemo, NotTaken, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
@@ -604,7 +604,7 @@ export function startSignIn(options: SignInOptions): SignIn {
         } catch (e) {
           console.warn(e);
           const [why, again] = whyNoGift(e);
-          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : e instanceof FaucetEmpty ? `${why}. Try again ${again}.` : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
+          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : e instanceof NotTaken ? `${why}. Try again ${again}.` : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
         }
       }
       stop();

@@ -24,7 +24,8 @@
               <tr><td><code>arrived(delegation, left?)</code></td><td>Waits until a locked record is on the session. False if <code>left</code> says first that it was released</td></tr>
               <tr><td><code>hasRoom()</code></td><td>Throws while the session is nearly full. Ask before a lock, which would come straight back</td></tr>
               <tr><td><code>watch({ contracts, read, show, take? })</code></td><td>Shows what <code>read</code> gives, now and after each event. Returns <code>again</code> and <code>stop</code></td></tr>
-              <tr><td><code>follow({ contracts, take, connected })</code></td><td>Streams new events of up to 8 contracts. Returns a function that stops it. While the visitor's network has too many streams open, it tries twice a second for ten seconds, then ever more seldom, down to every 30</td></tr>
+              <tr><td><code>follow({ contracts, take, connected })</code></td><td>Streams new events of up to 8 contracts. Returns a function that stops it. While the visitor's network has too many streams open, it tries twice a second for ten seconds, then ever more seldom, down to every 30. If the session itself has no room, every 5</td></tr>
+              <tr><td><code>turn()</code></td><td>Wait for it before each look of a loop of your own. It takes no time while the session answers. While it doesn't, all loops on the page wait, and one question for all of them goes out about once a second</td></tr>
               <tr><td><code>onCrowded(told)</code></td><td>Calls <code>told(true)</code> once that keeps this page from getting its stream, and <code>told(false)</code> once it has it or you stop following. Returns a function that ends that. Our apps with the common bar on top say so there. Holdfast has no bar and doesn't</td></tr>
             </tbody>
           </table>

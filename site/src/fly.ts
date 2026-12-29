@@ -92,6 +92,7 @@ async function step(waiting: string, work: () => Promise<void>, failed: (e: unkn
 async function watchCount(flying: Trip) {
   while (trip === flying) {
     try {
+      await quiet.turn();
       const now = document.hidden || $("aboard").inert ? onSessionNow : await flying.here(quiet.client);
       // On its way home the session forgets the count before Stellar has it.
       if (trip === flying && !$("aboard").inert && now !== onSessionNow && now > 0n) {

@@ -1,6 +1,6 @@
 import { pageOf, txPage } from "../../../../signin.ts";
 import { ARENAS, titleOf, willed } from "../../../src/arenas.ts";
-import { enter, ready } from "../../../src/session.ts";
+import { enter, ready, Unfunded } from "../../../src/session.ts";
 import { KeptOut } from "../play/rejoin.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { net } from "./chip.ts";
@@ -24,8 +24,6 @@ const ELSEWHERE = "You are playing in another window.";
 /** The session's reasons for keeping a player out, as this page says them. */
 const KEPT_OUT: Record<string, string> = {
   [ELSEWHERE]: "You are playing in another window. A private window plays as somebody else",
-  "Too many new players from your network. Try again in a few minutes.":
-    "Too many new players from your network just now",
   "All the places are taken.": "The match is full",
   "The arena is closed. Its winners went home to Stellar.": "This arena is closed",
 };
@@ -52,7 +50,7 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
     },
   }).catch((e: unknown) => {
     const message = e instanceof Error ? e.message : "",
-      why = KEPT_OUT[message];
+      why = e instanceof Unfunded ? message : KEPT_OUT[message];
     // Whoever picked the region stays until they press for another, and is told which one it is.
     const region = ARENAS.length > 1 && message !== ELSEWHERE ? willed(ARENAS) : undefined;
     if (!region) throw why ? new KeptOut(why) : e;

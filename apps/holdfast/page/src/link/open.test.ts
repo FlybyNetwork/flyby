@@ -2,15 +2,17 @@ import { expect, it, vi } from "vitest";
 import { KeptOut } from "../play/rejoin.ts";
 
 const refuse = vi.hoisted(() => ({ why: "" }));
+const Unfunded = vi.hoisted(() => class extends Error {});
 const order = vi.hoisted(() => [] as string[]);
 vi.mock("./signIn.ts", () => ({ signing: () => order.push("sign-in"), playing: () => order.push("playing") }));
 vi.mock("../../../src/session.ts", () => ({
+  Unfunded,
   ready: () => order.push("key"),
   enter: (_: unknown, on: { connected(): void }) => {
     order.push("key");
     connects.now = () => on.connected();
     if (!refuse.why) return Promise.resolve({ match: {}, player, seat: 0, bots: [], region: near.region });
-    return Promise.reject(new Error(refuse.why));
+    return Promise.reject(new (/^(Too many new|The session is nearly)/.test(refuse.why) ? Unfunded : Error)(refuse.why));
   },
 }));
 const connects = vi.hoisted(() => ({ now: () => {} }));
@@ -47,6 +49,10 @@ it("tells a player why the session keeps them out, and nothing of what only a de
     "You are playing in another window. A private window plays as somebody else",
   ]);
   expect(await of("All the places are taken.")).toBeInstanceOf(KeptOut);
+  for (const why of ["Too many new players from your network. Try again in 5 minutes", "The session is nearly full and gives nothing away for now"]) {
+    const e = await of(why);
+    expect([e instanceof KeptOut, e instanceof Error && e.message]).toEqual([true, why]);
+  }
   expect(await of("Failed to fetch")).not.toBeInstanceOf(KeptOut);
 });
 

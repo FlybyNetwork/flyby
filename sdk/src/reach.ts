@@ -2,18 +2,24 @@
 const FIRST_MS = 10;
 const MOST_MS = 1000;
 const LONG_MS = 100;
+/** The gateway waits for the engine no longer than this either. */
+export const ANSWER_MS = 10_000;
 
-/** Whether a session answers, for all on a page that ask it by themselves. While it doesn't, their questions wait and go out one at a time, ever
- * more seldom, down to about one a second. If that one gets no answer the others have failed with it, and any answer lets all of them go at once. */
+/** Whether a session answers, for the loops of a page. Every question goes out at once and tells here how it went. While the session doesn't
+ * answer, the loops wait, and one question for all of them goes out ever more seldom, down to about once a second. */
 export class Reach {
-  /** Until the next question may go. None while the session answers. */
+  /** How often the session came back after it was gone for a while. */
+  returns = 0;
+  /** Until it's asked again. None while the session answers. */
   #pause = 0;
   #next = 0;
+  readonly #url: string;
   #timer?: ReturnType<typeof setTimeout>;
-  readonly #waiting = new Set<{ go: () => void; fail: (e: unknown) => void }>();
+  readonly #waiting = new Set<() => void>();
   readonly #resting = new Set<() => void>();
 
-  constructor() {
+  constructor(url: string) {
+    this.#url = url;
     globalThis.addEventListener?.("online", () => {
       this.#next = 0;
       this.#plan();
@@ -24,74 +30,70 @@ export class Reach {
   async ask(question: () => Promise<Response>, signal?: AbortSignal | null) {
     try {
       const answer = await question();
-      // What stands before a gateway answers so for one that is gone, and a gateway for its engine. Any other refusal is an answer.
-      if (answer.status === 502 || answer.status === 504) this.#lost(new Error(`status ${answer.status}`));
+      // A proxy says so of a gateway that is gone, and a gateway of its engine. Any other refusal is an answer.
+      if (answer.status === 502 || answer.status === 504 || answer.status >= 520) this.#lost();
       else this.#heard();
       return answer;
     } catch (e) {
-      if (!signal?.aborted || signal.reason?.name === "TimeoutError") this.#lost(e);
+      if (!signal?.aborted || signal.reason?.name === "TimeoutError") this.#lost();
       throw e;
     }
   }
 
-  /** Waits until a question may go out. Fails if the session turned out to be still away. */
-  async turn(signal?: AbortSignal | null) {
-    if (!this.#pause || signal?.aborted) return;
-    let end = () => {};
-    await new Promise<void>((go, fail) => {
-      const one = { go, fail };
-      end = () => (this.#waiting.delete(one), go());
-      signal?.addEventListener("abort", end);
-      this.#waiting.add(one);
-      this.#plan();
-    }).finally(() => signal?.removeEventListener("abort", end));
+  /** Waits until the session answers, if it didn't last time. */
+  async turn(signal?: AbortSignal) {
+    if (this.#pause) await this.#within(this.#waiting, signal, () => this.#plan());
   }
 
   /** A pause between two looks, which ends once a session answers that was gone for a while. */
-  rest(ms: number) {
-    return new Promise<void>((done) => {
-      const end = () => (clearTimeout(timer), this.#resting.delete(end), done());
-      const timer = setTimeout(end, ms);
-      this.#resting.add(end);
+  async rest(ms: number, signal?: AbortSignal) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await this.#within(this.#resting, signal, (end) => (timer = setTimeout(end, ms)));
+    clearTimeout(timer);
+  }
+
+  /** Waits among `these` until it is let go or called off. */
+  async #within(these: Set<() => void>, signal: AbortSignal | undefined, begin: (end: () => void) => void) {
+    if (signal?.aborted) return;
+    let end = () => {};
+    await new Promise<void>((done) => {
+      end = done;
+      these.add(end);
+      signal?.addEventListener("abort", end);
+      begin(end);
     });
+    these.delete(end);
+    signal?.removeEventListener("abort", end);
   }
 
   #heard() {
     const wasGone = this.#pause > LONG_MS;
     this.#pause = 0;
-    for (const { go } of this.#take()) go();
-    if (wasGone) for (const end of [...this.#resting]) end();
+    for (const go of this.#waiting) go();
+    if (!wasGone) return;
+    this.returns++;
+    for (const end of this.#resting) end();
   }
 
-  #lost(cause: unknown) {
+  #lost() {
     if (!this.#pause) [this.#pause, this.#next] = [FIRST_MS, performance.now() + FIRST_MS];
-    // Never as it is: a call that waits would take it for its own being called off.
-    const e = new Error("The session is out of reach", { cause });
-    for (const { fail } of this.#take()) fail(e);
-  }
-
-  #take() {
-    const all = [...this.#waiting];
-    this.#waiting.clear();
-    return all;
   }
 
   #plan() {
     clearTimeout(this.#timer);
-    if (!this.#waiting.size) return;
     const wait = this.#next - performance.now();
-    if (wait > 0) this.#timer = setTimeout(() => this.#sendOne(), wait);
-    else this.#sendOne();
+    if (!this.#waiting.size) return;
+    if (wait > 0) this.#timer = setTimeout(() => this.#look(), wait);
+    else this.#look();
   }
 
-  #sendOne() {
-    const [first] = this.#waiting;
-    if (!first) return;
+  #look() {
+    if (!this.#waiting.size) return;
     this.#pause = Math.min(MOST_MS, 2 * this.#pause);
     // Pages lose a session together, and must not all ask it at the same moment.
     this.#next = performance.now() + this.#pause * (0.5 + Math.random());
-    this.#waiting.delete(first);
-    first.go();
+    const signal = AbortSignal.timeout(ANSWER_MS);
+    this.ask(() => fetch(`${this.#url}/status`, { signal }), signal).catch(() => {});
     this.#plan();
   }
 }
@@ -99,7 +101,7 @@ export class Reach {
 const reaches = new Map<string, Reach>();
 /** The same for all that this page or program opens there. */
 export function reachOf(url: string) {
-  const known = reaches.get(url) ?? new Reach();
+  const known = reaches.get(url) ?? new Reach(url);
   reaches.set(url, known);
   return known;
 }

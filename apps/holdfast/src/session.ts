@@ -9,6 +9,8 @@ import { Match, SEATS, Shooter, type Watcher } from "./game.ts";
 import { key } from "./key.ts";
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
+/** The player got no session tokens and can't play. It says why, for them to read. */
+export class Unfunded extends Error {}
 
 const alone = new Alone("holdfast");
 
@@ -176,7 +178,7 @@ async function stand({ match, player, fund }: { match: Match; player: Shooter; f
   /** Whether they have a seat now. */
   const sit = (seat: number) => player.join(seat).then(() => true, (e) => {
     if (!refusal(e)) throw unfunded instanceof NotTaken && /session tokens/.test(e.message)
-      ? new Error(unfunded.message.startsWith("Too many faucet") ? `Too many new players from your network. Try again in ${shareIsBack(unfunded) ?? "a few minutes"}.` : `${whyNoGift(unfunded)[0]}.`)
+      ? new Unfunded(unfunded.message.startsWith("Too many faucet") ? `Too many new players from your network. Try again in ${shareIsBack(unfunded) ?? "a few minutes"}` : whyNoGift(unfunded)[0])
       : e;
     if (e.message === "WrongRoom") throw new Error("The arena is closed. Its winners went home to Stellar.");
     return e.message === "AlreadySeated";

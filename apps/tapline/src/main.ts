@@ -721,6 +721,7 @@ async function open() {
     if (asking) return;
     asking = true;
     try {
+      await flyby.turn();
       const column = columnAt(engineNow()) + 1;
       const row = Math.max(0, chart.bottom);
       const args = { column: BigInt(column), columns: BigInt(COLUMNS), row: BigInt(row), rows: BigInt(ROWS) };
@@ -747,6 +748,7 @@ async function open() {
 
   const askThen = async () => {
     if (document.hidden || !prices.length) return;
+    await flyby.turn();
     const now = Math.floor(engineNow() / 1000);
     await Promise.all(MINUTES.map(async (minutes) => {
       const { value } = await FlybyFeed.v0_1.range.view({ client, address: feed, args: { from: BigInt(now - 60 * minutes), seconds: 1n } });

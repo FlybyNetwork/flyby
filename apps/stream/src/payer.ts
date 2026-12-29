@@ -90,7 +90,7 @@ export class Payer extends Account {
 
   /** As of the last call that changed it, or this player's own last call. */
   async look(id: bigint) {
-    return (await asOf(this.since, () => read.view({ client: this.flyby.client, address: this.app, args: { id } }))) ?? undefined;
+    return (await asOf(this.since, () => read.view({ client: this.flyby.client, address: this.app, args: { id } }), this.flyby.turn)) ?? undefined;
   }
 
   /** Sends what was earned to the worker on Stellar. The contract lets anyone ask, as it can go nowhere else. */

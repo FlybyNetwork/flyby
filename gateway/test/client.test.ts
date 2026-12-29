@@ -223,7 +223,7 @@ test(`a stream refused with ${status} is asked for twice a second for ten second
   let now = 0, tries: number[] = [];
   t.mock.method(performance, "now", () => now * 1000);
   t.mock.method(globalThis, "fetch", async (at: string) => {
-    if (!String(at).includes("/events")) throw new TypeError("Failed to fetch");
+    if (!String(at).includes("/events")) return new Response("{}", { status: 400 });
     tries.push(now);
     // Neither takes it for another beginning.
     if (now === 13) throw new TypeError("Failed to fetch");
@@ -241,22 +241,23 @@ test(`a stream refused with ${status} is asked for twice a second for ten second
     await settle();
   };
   await until(100);
-  assert.deepEqual(tries, [...Array.from({ length: 20 }, (_, i) => i / 2), 10, 11, 13, 15, 19, 23, 31, 47, 77]);
+  assert.deepEqual(tries, [...Array.from({ length: 20 }, (_, i) => i / 2), 10, 11, 13, 15, 19, ...(status === 429 ? [23, 31, 47, 77] : Array.from({ length: 16 }, (_, i) => 23 + 5 * i))]);
   tries = [];
   page.dispatchEvent(new Event("visibilitychange"));
   await settle();
   assert.deepEqual(tries, [100]);
   await until(110);
-  assert.deepEqual(tries, [100]);
+  const then = status === 429 ? [100] : [100, 105, 110];
+  assert.deepEqual(tries, then);
   window.dispatchEvent(new Event("online"));
   await until(112);
-  assert.deepEqual(tries, [100, 110, 110.5, 111, 111.5, 112], "another network has refused nothing");
+  assert.deepEqual(tries, [...then, 110, 110.5, 111, 111.5, 112], "another network has refused nothing");
   // The network has nothing to do with a session that is full.
   const crowd = status === 429 ? [true] : [];
   assert.deepEqual(told, crowd, "but there is no stream yet");
   stop();
   await until(200);
-  assert.equal(tries.length, 6);
+  assert.equal(tries.length, then.length + 5);
   assert.deepEqual(told, crowd.length ? [true, false] : []);
 });
 
@@ -414,13 +415,13 @@ async function leftOpen(t: TestContext, at: string, tripMs = 0) {
   const held = (client = flyby.client) => client.getBalance({ address: contract }).then(({ rawBalance }) => ({ value: rawBalance, stateBlockHeight: 5n }));
   const go = () => {
     let isOver = false;
-    const { stop } = flyby.watch({ contracts: [contract], read: () => Promise.all([held(), asOf(0n, held), asOf(0n, held)]), show: () => seen.shown++ });
+    const { stop } = flyby.watch({ contracts: [contract], read: () => Promise.all([held(), asOf(0n, held, flyby.turn), asOf(0n, held, flyby.turn)]), show: () => seen.shown++ });
     const loop = async (ms: number, look: () => Promise<unknown>) => {
-      while (!isOver) await look().then(() => seen.looked++, () => {}), await sleep(ms);
+      while (!isOver) await quiet.turn(), await look().then(() => seen.looked++, () => {}), await sleep(ms);
     };
     void loop(60, () => held(quiet.client));
     void loop(400, () => held(quiet.client));
-    void until(100, async () => isOver || !!(await held()).value).then(() => (seen.arrived = true));
+    void until(100, async () => isOver || (await flyby.turn(), !!(await held()).value)).then(() => (seen.arrived = true));
     t.after(() => (isOver = true, stop()));
   };
   return { asked, seen, go, flyby, away: (is: boolean) => (isAway = is), full: (is: boolean) => (isFull = is) };
@@ -461,6 +462,9 @@ test("whatever a person starts asks at once, whatever the page asks by itself", 
     ["getChainTip", () => wallet.execute({ invocation: pay, gasLimit: gas(), expiryBlocks: 100n })],
     ["getChainTip", () => wallet.executeCallsAndWait({ calls: [ERC20.v0_1.transfer.call({ address: contract, gasLimit: gas(), args: { receiver: contract, amount: 1n } })], gasLimit: gas() })],
     ["simulateInvocation", () => flyby.allowKey(wallet, contract, Keypair.random())],
+    ["simulateInvocation", () => flyby.balance(contract, contract)],
+    ["simulateInvocation", () => flyby.accountOf(contract, contract)],
+    ["getBalance", () => flyby.client.getBalance({ address: contract })],
   ];
   full(true);
   go();
@@ -513,8 +517,88 @@ test("a call that was on its way when the session went keeps its own pace, and i
   await done;
 });
 
+test("a page that was refused a stream gets one soon after the session was away", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const flyby = await openFlyby(url);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = 0, streams = 0;
+  t.mock.method(performance, "now", () => now * 1000);
+  t.mock.method(console, "warn", () => {});
+  t.mock.method(globalThis, "fetch", async (at: string) => {
+    const isAway = now >= 50 && now < 53;
+    if (isAway) throw new TypeError("Failed to fetch");
+    if (!String(at).includes("/events")) return new Response("{}", { status: 400 });
+    if (now < 50) return new Response("This session is full: it shows no more pages live right now", { status: 503 });
+    streams++;
+    return new Response(new ReadableStream());
+  });
+  t.after(flyby.follow({ contracts: [contract], take: () => {} }));
+  // The page's own loop, which hears that the session is gone and back.
+  let isOver = false;
+  t.after(() => { isOver = true; });
+  void (async () => {
+    while (!isOver) {
+      await flyby.turn();
+      await flyby.client.getChainTip().catch(() => {});
+      await new Promise((done) => setTimeout(done, 500));
+    }
+  })();
+  for (; now < 55; now += 0.1) {
+    for (let i = 0; i < 5; i++) await new Promise(setImmediate);
+    t.mock.timers.tick(100);
+  }
+  assert.equal(streams, 1);
+});
+
+test("a stream asked for while the session was gone, and that hangs, is asked for again once it's back", async (t) => {
+  const { url } = await gateway(t, () => {});
+  const flyby = await openFlyby(url);
+  let streams = 0, isAway = true;
+  t.mock.method(globalThis, "fetch", async (at: string, { signal }: RequestInit) => {
+    if (!String(at).includes("/events")) {
+      if (isAway) throw new TypeError("fetch failed");
+      return new Response("{}", { status: 400 });
+    }
+    streams++;
+    return new Promise((_, fail) => signal!.addEventListener("abort", () => fail(signal!.reason)));
+  });
+  t.after(flyby.follow({ contracts: [contract], take: () => {} }));
+  await sleep(50);
+  await flyby.client.getChainTip().catch(() => {});
+  void flyby.turn();
+  await sleep(1000);
+  assert.equal(streams, 1);
+  isAway = false;
+  await flyby.client.getChainTip().catch(() => {});
+  await sleep(100);
+  assert.equal(streams, 2);
+});
+
+test("one kind of question that always fails holds up no others", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+  const reach = new Reach("http://some.test");
+  const answer = (status: number) => reach.ask(async () => new Response(null, { status }));
+  let [isOver, failed, answered] = [false, 0, 0];
+  t.after(() => { isOver = true; });
+  void (async () => {
+    while (!isOver) {
+      await reach.turn();
+      await answer(502);
+      failed++;
+      await reach.rest(50);
+    }
+  })();
+  const from = performance.now();
+  for (; answered < 20; answered++) {
+    await reach.turn();
+    await answer(200);
+    await sleep(20);
+  }
+  assert.ok(failed > 3 && performance.now() - from < 2000, `${failed} failed in ${performance.now() - from} ms`);
+});
+
 test("a session that fails at one thing only is not taken for gone", async () => {
-  const reach = new Reach();
+  const reach = new Reach("http://127.0.0.1:1");
   const answer = (status: number) => reach.ask(async () => new Response(null, { status }));
   await reach.ask(async () => { throw new TypeError("fetch failed"); }).catch(() => {});
   let rested = false;

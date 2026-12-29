@@ -330,12 +330,12 @@ test("a new player whose network has had its share of tokens is told so", async 
   fund = () => {
     throw new sdk.FaucetEmpty("Too many faucet requests from your network, which has had its share for now. Try again in 12 minutes");
   };
-  await assert.rejects(play(), /from your network\. Try again in 12 minutes\.$/);
+  await assert.rejects(play(), /from your network\. Try again in 12 minutes$/);
   // A crowd passes in seconds and has nothing to do with new players.
   fund = () => {
     throw new sdk.NotTaken("Too many calls");
   };
-  await assert.rejects(play(), /^Error: Too many calls come from your network\.$/);
+  await assert.rejects(play(), /^Error: Too many calls come from your network$/);
 });
 
 test("a line that is down while a player comes back to life costs them no seat", async () => {
