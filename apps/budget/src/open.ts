@@ -24,8 +24,9 @@ export class Open {
     if (!this.#ids.has(id)) this.#keep(this.#ids.add(id));
   }
 
-  done(id: bigint) {
-    if (this.#ids.delete(id)) this.#keep(this.#ids);
+  /** One that only ran dry stays: its owner can still add to it, also while the program is off. */
+  done(id: bigint, why: string) {
+    if (why !== "NotEnough" && this.#ids.delete(id)) this.#keep(this.#ids);
   }
 
   #keep(ids: Set<bigint>) {

@@ -355,7 +355,9 @@ test("after a restart it finds the budgets it had, also when the session let go 
   const kept = () => new Open(file, (e) => troubles.push((e as Error).message));
   const before = kept();
   for (const id of [2n, 3n, 4n, 5n]) before.add(id);
-  before.done(5n);
+  before.done(5n, "TooLate");
+  // It ran dry, and its owner may add to it.
+  before.done(4n, "NotEnough");
   assert.deepEqual(kept().ids, [2n, 3n, 4n]);
   // One is over by now, and one the contract doesn't know. No event tells of any.
   const { said, work, paidOf } = elsewhere({ 2: { left: 10n * TOKEN }, 3: { left: 0n, over: true } }, []);

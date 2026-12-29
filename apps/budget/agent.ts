@@ -62,7 +62,7 @@ await program.work(PRICE, {
   done: (id, why) => {
     console.log(`Budget ${id}: ${REFUSED[why]}`);
     buyer.done(id);
-    open.done(id);
+    open.done(id, why);
   },
   trouble,
 }, { may: (id) => buyer.may(id), shop: () => buyer.shop, known: open.ids });
