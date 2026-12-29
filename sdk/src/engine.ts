@@ -131,8 +131,9 @@ export async function connect(rpcUrl: string, options?: HttpTransportOptions) {
 export const blocksIn = (blocks: bigint, blockMs: number) => (blocks * 10n) / BigInt(Math.min(10, blockMs));
 
 /** How `executeAndWait` waits for a call. `onSigned` gets the call's hash before it is sent. Keep it, and after a `NoAnswer` look the
- * call up with `client.getTransactionReceipt`. An empty answer proves nothing until `latestIndexedBlockHeight`, which `client.getEvents` gives, is
- * past the call's `blockExpiryHeight`: until then it may still run, and sending it again can do it twice. If `onSigned` throws, nothing is sent. */
+ * call up: first read `latestIndexedBlockHeight`, which `client.getEvents` gives, then ask for `client.getTransactionReceipt`. No receipt proves
+ * nothing unless that height was past the call's `blockExpiryHeight`: the call may still run, and sending it again can do it twice. A crash of
+ * the engine can undo its newest block, so before you rely on either answer wait for `lasting` and ask again. If `onSigned` throws, nothing is sent. */
 export interface CallWait extends WaitForTransactionReceiptOptions {
   onSigned?: (transactionHash: Uint8Array) => void | Promise<void>;
 }

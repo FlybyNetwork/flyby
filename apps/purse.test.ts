@@ -97,6 +97,8 @@ function playing() {
   const open = () => new Purse(flyby, "app", account);
   return { flyby, balances, world, exits, open, account, calls };
 }
+/** As the panel does once it has shown what became of them. */
+const sees = (purse: InstanceType<typeof Purse>) => purse.saw(purse.untold);
 /** As another tab would. */
 const keep = (purse: InstanceType<typeof Purse>, out: Out) => localStorage.setItem(`${purse["place"]}-${out.id}`, JSON.stringify(out));
 const settled = async (is: () => boolean) => {
@@ -174,9 +176,11 @@ test("while nobody can say what became of one, no second one goes to another add
   assert.equal(exits.length, 1);
   await purse.withdraw(xlm!, me, TOKEN);
   assert.deepEqual(exits.map(({ to }) => to), [friend, me]);
+  sees(purse);
   world.unread.clear();
   await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /50 XLM from before did go out, so nothing more was sent/);
   assert.equal(exits.length, 2);
+  sees(purse);
   await purse.withdraw(xlm!, friend, TOKEN);
   assert.equal(exits.length, 3, "the next press is one of its own");
 });
@@ -197,12 +201,12 @@ test("a page that closed before its answer has the next one look first", async (
     await settled(() => open().outs.length === 1 && exits.length === Number(runs));
     Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
     calls.send = send;
-    const next = new Purse(flyby, "app", Object.defineProperty(new Account(flyby, address(1), { name: "app", start: TOKEN, spends: [] }), "account", { value: me }));
+    const next = new Purse(flyby, "app", Object.defineProperty(new Account(flyby, address(1), { name: "app", start: TOKEN, spends: [] }), "account", { value: me }), () => {}, ({ isBack }) => isBack && said.push("never went out"));
     const said: string[] = [];
-    await next.resume(who, (text) => said.push(text));
+    await next.resume(who, () => {});
     await settled(() => next.outs.every(({ total, isBack }) => total || isBack));
     assert.deepEqual([exits.length, next.outs.length, !!next.outs[0]!.isBack], [Number(runs), 1, !runs]);
-    if (!runs) assert.deepEqual(said, ["Your 50 XLM didn't go out, so nothing was sent. Your money is still here."]);
+    if (!runs) assert.deepEqual(said, ["never went out"]);
     for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
     mock.restoreAll();
   }
@@ -248,11 +252,13 @@ test("the faucet is asked only by one who can't pay for the call, and stops nobo
   for (const reads of [async () => ({ rawBalance: 1n }), async () => { throw new Error("the page is reloaded"); }]) {
     has(reads);
     await purse.withdraw(xlm!, me, TOKEN);
+    sees(purse);
   }
   assert.deepEqual([exits.length, asks.mock.callCount()], [2, 0]);
   has(async () => ({ rawBalance: 0n }));
   await purse.withdraw(xlm!, me, TOKEN);
   assert.deepEqual([exits.length, asks.mock.callCount()], [3, 1]);
+  sees(purse);
   // The session says so itself, and took nothing.
   has(async () => ({ rawBalance: TOKEN }));
   const { send } = calls;
@@ -341,7 +347,7 @@ test("the page goes on asking by itself, also for what another tab left, and say
 function twoTabs(it: ReturnType<typeof playing>) {
   return [0, 1].map(() => {
     const paid: string[] = [], said: string[] = [];
-    const purse = new Purse(it.flyby, "app", it.account, () => {}, ({ amount }) => paid.push(amount));
+    const purse = new Purse(it.flyby, "app", it.account, () => {}, ({ amount, isBack }) => (isBack ? said.push("never went out") : paid.push(amount)));
     return { purse, paid, said, hears: () => void purse.resume(who, (text) => said.push(text)) };
   }) as [Tab, Tab];
 }
@@ -381,7 +387,7 @@ test("each tab says once that one never went out, whichever finds it", async () 
     second.hears();
     second.hears();
     await new Promise((done) => setTimeout(done, 40));
-    const says = ["Your 50 XLM didn't go out, so nothing was sent. Your money is still here."];
+    const says = ["never went out"];
     assert.deepEqual([here.said, there.said, it.exits.length], [says, says, 0], String(isOtherFirst));
   }
 });
@@ -485,6 +491,7 @@ test("one without an end stays known behind any number of later ones, and is loo
   world.isSilent = false;
   for (let i = 1; i <= 7; i++) {
     const { id } = await purse.withdraw(xlm!, me, BigInt(i) * TOKEN);
+    sees(purse);
     await settled(() => !!purse.outs.find((out) => out.id === id)!.isPaid);
   }
   assert.equal(purse.outs.filter(({ to }) => to === friend).length, 1);
@@ -697,13 +704,14 @@ test("a press after a reload sends nothing more if another tab found meanwhile t
       reloaded.hears();
       reloaded.hears();
       assert.deepEqual(reloaded.paid, [String(FIFTY)], "it is told here, once");
-      const [next] = twoTabs(it);
-      next.hears();
-      assert.deepEqual(next.paid, []);
-    } else {
-      await assert.rejects(reloaded.purse.withdraw(xlm!, friend, FIFTY), /did go out, so nothing more was sent\. Press again/);
-      assert.equal(exits.length, 1);
     }
+    // A notice on the page may have passed unread.
+    await assert.rejects(reloaded.purse.withdraw(xlm!, friend, FIFTY), /did go out, so nothing more was sent\. Press again/);
+    assert.equal(exits.length, 1);
+    sees(reloaded.purse);
+    const [next] = twoTabs(it);
+    next.hears();
+    assert.deepEqual(next.paid, []);
     await reloaded.purse.withdraw(xlm!, friend, FIFTY);
     assert.equal(exits.length, 2);
     for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
@@ -777,7 +785,7 @@ test("a session that goes silent and comes back pays each press once at most, wh
       stellar.paid = 10n ** 18n;
       await settled(() => ([0, 1] as const).every((which) => as(which, () => tabs[which].purse.outs.every(({ isPaid, isBack }) => isPaid || isBack))));
       clearInterval(late);
-      assert.deepEqual(tabs.map(({ said }) => said.filter((text) => !/didn't go out/.test(text))), [[], []]);
+      assert.deepEqual(tabs.map(({ said }) => said.filter((text) => text !== "never went out")), [[], []]);
       stellar.paid = 0n;
     });
   }
@@ -875,7 +883,9 @@ test("a press sends nothing if the page has just found that the one before went 
   await settled(() => !!purse.outs[0]!.total);
   await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /did go out, so nothing more was sent\. Press again/);
   assert.equal(exits.length, 1);
+  sees(purse);
   await purse.withdraw(xlm!, friend, TOKEN);
+  sees(purse);
   await purse.withdraw(xlm!, friend, TOKEN);
   assert.equal(exits.length, 3, "one that had its answer keeps nobody waiting");
 });
@@ -1108,26 +1118,27 @@ test("a tab whose deposit another one sees through says so once, and its own is 
   assert.equal(here.said.length, 1);
 });
 
-test("one whose end could not be told still stops a second press, and is told once it can be", async () => {
+test("one whose end could not be told is told once it can be, and stops a second press until it was seen", async () => {
   const it = playing(), told: string[] = [];
   let fails = true;
-  const tell = (text: string) => {
+  const tell = (id: string) => {
     if (fails) throw new Error("The page can't say it yet");
-    told.push(text);
+    told.push(id);
   };
   const open = () => new Purse(it.flyby, "app", it.account, () => {}, ({ id }) => tell(id));
   const page = open(), [xlm] = page.coins, one = { symbol: "XLM", to: friend, amount: String(TOKEN), calls: called(), at: Date.now() };
   page["keep"]({ ...one, id: "back", isBack: true, isUntold: true });
   page["keep"]({ ...one, id: "paid", total: "1", isPaid: true, isUntold: true });
-  await page.resume(who, tell);
-  assert.deepEqual(page.outs.map(({ isUntold }) => isUntold), [true, true]);
+  await page.resume(who, () => {});
   await assert.rejects(page.withdraw(xlm!, friend, TOKEN), /did go out, so nothing more was sent/);
   assert.equal(it.exits.length, 0);
-  // That was word of the one that was paid.
   fails = false;
-  await open().resume(who, tell);
-  assert.deepEqual(told, ["Your 1 XLM didn't go out, so nothing was sent. Your money is still here."]);
-  assert.deepEqual(page.outs.map(({ isUntold }) => isUntold), [false, false]);
+  for (const _ of [1, 2]) await page.resume(who, () => {});
+  assert.deepEqual(told.sort(), ["back", "paid"]);
+  assert.deepEqual(page.outs.map(({ isUntold }) => isUntold), [true, true]);
+  sees(page);
+  await page.withdraw(xlm!, friend, TOKEN);
+  assert.equal(it.exits.length, 1);
 });
 
 test("a press doesn't wait for a tab that sleeps while it looks", { skip: !navigator.locks }, async () => {

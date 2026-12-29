@@ -66,7 +66,7 @@
             <li>The test dollars you start with were deposited in <a href="#live">Flyby's hub on Stellar</a> before the session gave them out.</li>
             <li>Your balance and your taps are on the session. Only your cash-out is a transaction on Stellar, paid by Flyby's hub, which holds as many test dollars as the session owes.</li>
             <li>A cash-out goes to the account you logged in with, or to another address that you confirmed. The page sees to that, not the contract: whoever has your session key can send your balance anywhere.</li>
-            <li>The key to your money is in this browser. If you clear its data before you cash out, the money is lost.</li>
+            <li>The key to your money is in this browser. If you clear its data before you withdraw it, the money is lost.</li>
             <li>What you've cashed out is in your own account, opened by your passkey or wallet. Under “Your money” you can add it again.</li>
           </ul>
         </div>
@@ -175,7 +175,7 @@
         <div>
           <ul>
             <li><strong>It comes back.</strong> Cash-outs are neither lost nor repeated. A crash can undo the last moment of play; a tap in it never happened, and its stake is yours. Touched squares are paid. If a column has fewer than three seconds with a price, its other stakes come back.</li>
-            <li><strong>It's replaced.</strong> Test sessions are cleared from time to time. What you leave in the old one is gone, so cash out when you're done.</li>
+            <li><strong>It's replaced.</strong> Test sessions are cleared from time to time. What you leave in the old one is gone, so withdraw it when you're done.</li>
             <li><strong>It never comes back.</strong> Your balance is stuck: tokens need the operator's signature to leave. That's one reason Tapline is for test money only.</li>
             <li><strong>Only our own program stops.</strong> Anyone can call <code>settle</code> on the contract, but this site has no button for it. After a week the feed forgets the prices, and a tap nobody settled gets its stake back, even if it won.</li>
           </ul>

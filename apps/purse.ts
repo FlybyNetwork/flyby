@@ -50,7 +50,7 @@ export interface Out {
   isBack?: boolean;
   /** The transaction that paid it. */
   tx?: string;
-  /** The player hasn't been told what became of it: whoever presses then may only mean to send that one again. */
+  /** The player hasn't seen yet what became of it: whoever presses then may only mean to send that one again. Only `saw` ends this. */
   isUntold?: boolean;
 }
 /** All of an amount in the words of the apps' headers. */
@@ -75,8 +75,17 @@ export class NoWord extends Told {}
 /** Said while another tab is at it, and only until there is news. */
 export class Elsewhere extends Told {}
 
+/** Said of one from before that this press found to have left. */
+export class Before extends Told {
+  out: Out;
+  constructor(out: Out) {
+    super(`The ${sumOf(out)} from before did go out, so nothing more was sent. Press again to send this too.`);
+    this.out = out;
+  }
+}
+
 /** For what failed before anything was signed: only then can a page that is offline say for sure that nothing left. */
-const unsent = (e: unknown) => navigator.onLine === false && !(e instanceof Told) ? new Told("You're offline, so nothing was sent. Connect and try again.", { cause: e }) : e;
+export const unsent = (e: unknown) => navigator.onLine === false && !(e instanceof Told) ? new Told("You're offline, so nothing was sent. Connect and try again.", { cause: e }) : e;
 
 type Player = Pick<Account, "address" | "account" | "held" | "payOut" | "changed">;
 
@@ -100,17 +109,17 @@ export class Purse {
   private name: string;
   private me: Player;
   private changed: () => void;
-  /** Told what became of something from before, and whether that was a withdrawal. */
-  private came?: (text: string, isOut?: boolean) => void;
-  /** Told of each that Stellar has paid while the page is open. */
-  private paid: (out: Out) => void;
+  /** Told what became of a deposit from before. */
+  private came?: (text: string) => void;
+  /** Told once of each withdrawal that Stellar has paid, or that surely never left. */
+  private over: (out: Out) => void;
 
-  constructor(flyby: Flyby, name: string, me: Player, changed = () => {}, paid: (out: Out) => void = () => {}) {
+  constructor(flyby: Flyby, name: string, me: Player, changed = () => {}, over: (out: Out) => void = () => {}) {
     this.flyby = flyby;
     this.name = name;
     this.me = me;
     this.changed = changed;
-    this.paid = paid;
+    this.over = over;
     const { hub, operator, tokens } = flyby.status;
     const whose = `${hub}-${operator}-${toBase58(me.address)}`;
     this.coins = tokens.map(({ symbol, engine, stellar }) => ({ symbol, engine: engineAddress(engine), stellar }));
@@ -132,6 +141,11 @@ export class Purse {
   }
 
   private keep(out: Out, isNeeded = false) {
+    this.put(out, isNeeded);
+    this.tellEnds();
+    this.changed();
+  }
+  private put(out: Out, isNeeded = false) {
     try {
       localStorage.setItem(`${this.place}-${out.id}`, JSON.stringify(out));
       this.unkept.delete(out.id);
@@ -139,8 +153,6 @@ export class Purse {
       if (isNeeded) throw new Told("This browser has no room to note where the money goes, so nothing was sent. Clear some site data and try again.", { cause: e });
       this.unkept.set(out.id, out);
     }
-    this.tellEnds();
-    this.changed();
   }
   private drop(id: string) {
     this.unkept.delete(id);
@@ -160,20 +172,23 @@ export class Purse {
       if (!out.isPaid && !out.isBack) {
         if (!this.open.has(out.id)) this.open.set(out.id, true);
       } else if (this.open.get(out.id) ?? out.isUntold) {
-        // Until it was said a second press is stopped, so nothing that fails here may count as said.
         try {
-          if (out.isPaid) this.paid(out);
-          else if (!this.came) continue;
-          else this.came(`Your ${sumOf(out)} didn't go out, so nothing was sent. Your money is still here.`, true);
+          this.over(out);
         } catch (e) {
           console.warn("The page could not say how a withdrawal ended:", e);
           continue;
         }
         this.open.set(out.id, false);
-        // In a tab that nobody looks at it is said to nobody.
-        if (out.isUntold && !document.hidden) this.note(out, { isUntold: false });
       }
     }
+  }
+  /** Those that left, or surely didn't, without the player having seen that, the oldest first. */
+  get untold() {
+    return this.outs.filter((out) => out.isUntold && !isUnknown(out)).reverse();
+  }
+  /** The player has seen what became of these. */
+  saw(outs: Out[]) {
+    for (const out of outs) if (this.outs.some(({ id }) => id === out.id)) this.put({ ...this.now(out), isUntold: false });
   }
   /** The player looked for themselves, and wants no more word of it. */
   dismiss(id: string) {
@@ -186,11 +201,10 @@ export class Purse {
   async withdraw(coin: Coin, to: string, amount: bigint, step: (text: string) => void = () => {}, still = () => {}) {
     const isOwn = to === this.me.account, id = toBase58(crypto.getRandomValues(new Uint8Array(16)));
     const sent = await inTurn(this.place, async () => {
-      for (const earlier of this.outs.filter((out) => isUnknown(out) || (out.isUntold && !out.isBack && this.open.get(out.id) !== false))) {
+      for (const earlier of this.outs.filter((out) => isUnknown(out) || (out.isUntold && !out.isBack))) {
         step("One moment, looking up an earlier withdrawal");
         const went = await this.settle(earlier);
-        if (went) this.note(earlier, { isUntold: false });
-        if (went) throw new Told(`The ${sumOf(earlier)} from before did go out, so nothing more was sent. Press again to send this too.`);
+        if (went) throw new Before(earlier);
         // To their own account nothing can be lost, so they need not wait.
         if (went === undefined && !isOwn) {
           throw new Told(`We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
@@ -237,7 +251,8 @@ export class Purse {
       });
       const went = await this.look(out!, SETTLES_MS);
       // Its record may be gone, and it is asked about all the same.
-      this.note(out!, { isUntold: went === undefined });
+      this.note(out!, { isUntold: went !== false });
+      if (this.now(out!).isPaid) this.open.set(id, false);
       if (went === undefined) throw new NoWord(`No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking. Look at your balance before you send it again.`);
       if (!went) throw new Told("It didn't go through, so nothing was sent. Your money is still here. Try again.");
     } finally {

@@ -5,7 +5,7 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
-import { amountOf, type Coin, Elsewhere, isOld, NoWord, type Out, Purse, sumOf } from "./purse.ts";
+import { amountOf, Before, type Coin, Elsewhere, isOld, NoWord, type Out, Purse, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { isXlm, payable, roomFor } from "./trust.ts";
@@ -58,7 +58,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       console.warn("The page could not take in what changed:", e);
     }
   };
-  const purse = new Purse(flyby, name, me, () => { drawMoves(); changed(); }, arrived);
+  const purse = new Purse(flyby, name, me, () => { catchUp(); drawMoves(); changed(); }, over);
   const here = new Map<Coin, bigint>(), there = new Map<Coin, { all: bigint; free: bigint }>();
   let [way, coin]: [Way, Coin] = ["Withdraw", purse.coins.find(({ symbol }) => symbol === coins[0])!];
   let [isBusy, isElsewhere] = [false, false];
@@ -67,7 +67,9 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   let [openings, pressed] = [0, 0];
   /** What was said last of one that has no end yet, and what is so only until there is news. */
   let going = "", passing = "";
-  /** What arrived while something else was at work, to be said after it. */
+  /** The withdrawal that the last press sent, or found to have left, and what the panel says of it. */
+  let own: { id?: string; isSent?: boolean; text?: string } = {};
+  /** What arrived while something else was at work, to be said before what that came to. */
   let late = "";
   /** The newest read of Stellar counts, whichever answer comes last. */
   let latest = 0;
@@ -200,7 +202,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     // While one is being added, the panel tells how far it is.
     const coming = [...purse.coins.map((one) => [one, isBusy && way === "Add money" && one === coin ? 0n : purse.coming(one)] as const), [first, comes()] as const].filter(([, sum]) => sum);
     /** What the panel says of one right now isn't said again beside it. */
-    const said = purse.outs.find((out) => status.textContent === (out.isPaid ? arrival(out) : onItsWay(out)));
+    const said = purse.outs.find((out) => status.textContent === endOf(out));
     const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(purse.outs.map((out) => [out, isOld(out)])), said?.id].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
@@ -237,7 +239,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   }
 
   function ended(text: string) {
-    report(passing && late ? late.trim() : `${text}${late}`.trim());
+    report(passing && late ? late.trim() : `${late} ${text}`.trim());
     if (text === going) going = status.textContent;
     late = "";
   }
@@ -246,6 +248,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     if (isBusy) return;
     isBusy = true;
     passing = "";
+    own = {};
     pressed = openings;
     draw();
     try {
@@ -253,9 +256,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     } catch (e) {
       // Both ways alike: of what may have left the purse says so itself, and keeps it. So nothing that is unknown here was sent.
       if (e instanceof Elsewhere) passing = whyNot(e);
-      ended(whyNot(e, {}, "That didn't go through, and nothing was sent. Try again."));
+      ended(whyNot(unsent(e), {}, "That didn't go through, and nothing was sent. Try again."));
     } finally {
       isBusy = false;
+      catchUp();
       draw();
       void readHere();
       void readThere();
@@ -289,6 +293,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     stillOpen();
     const out = await purse.withdraw(coin, to, sum, tell, stillOpen).catch((e) => {
       if (e instanceof NoWord) going = whyNot(e);
+      if (e instanceof Before) own = { id: e.out.id, text: whyNot(e) };
       throw e;
     });
     amount.value = address.value = "";
@@ -298,28 +303,48 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     } catch (e) {
       console.warn(e);
     }
-    return going = out.isPaid ? arrival(out) : onItsWay(out);
+    own = { id: out.id, isSent: true };
+    return own.text = going = endOf(out);
   }
   function toOf({ to }: Out) {
     return to === me.account ? "your account" : brief(to);
   }
-  function onItsWay(out: Out) {
-    return `${sumOf(out)} is on its way to ${toOf(out)}.`;
+  /** Beside what a press has just sent, an earlier one of the same sum must not be taken for it. */
+  function endOf(out: Out) {
+    const which = own.isSent && out.id === own.id ? sumOf(out) : `The ${sumOf(out)} from before`;
+    return out.isBack ? `${which} never went out.` : `${which} ${out.isPaid ? "has arrived at" : "is on its way to"} ${toOf(out)}.`;
   }
-  function arrival(out: Out) {
-    return `${sumOf(out)} has arrived at ${toOf(out)}.`;
+  const stands = () => own.text !== undefined && status.textContent.endsWith(own.text);
+  /** What the last press came to stays the last word, unless it only said that this one is on its way. */
+  function news(text: string) {
+    const now = status.textContent;
+    if (isBusy) late += ` ${text}`;
+    else if (["", going, passing].includes(now) && !stands()) tell(going = text);
+    else {
+      tell(`${text} ${now}`);
+      if (now === going) going = status.textContent;
+    }
   }
-  function arrived(out: Out) {
-    const text = arrival(out);
-    void readThere();
+  /** Says what became of withdrawals that they haven't seen yet. Only here does one count as seen, as a notice on the page may pass unread. */
+  function catchUp() {
+    if (!dialog.open || document.hidden || isBusy) return;
+    const ends = purse.untold, text = ends.filter(({ id }) => id !== own.id || !stands()).map(endOf).join(" ");
+    if (text) news(text);
+    purse.saw(ends);
+  }
+  function over(out: Out) {
+    if (out.isPaid) void readThere();
+    if (out.id === own.id) {
+      // Beside a press that sent nothing it would read as if that had paid.
+      if (dialog.open && !own.isSent && stands()) return;
+      own.text = undefined;
+    }
     if (!dialog.open) {
       if ([going, passing].includes(missed)) missed = "";
-      return say(text);
+      return say(endOf(out));
     }
-    // What was said since stays before it, such as why a later one was refused.
-    if (isBusy) late += ` ${text}`;
-    else if (["", going, passing].includes(status.textContent)) tell(going = text);
-    else tell(`${status.textContent} ${text}`);
+    // The others are said by `catchUp`, once they look.
+    if (!out.isUntold) news(endOf(out));
   }
 
   async function add() {
@@ -351,10 +376,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       throw e;
     }
   }
-  const came = (text: string, isOut = false) => {
+  const came = (text: string) => {
     changed();
     // Another tab may just have added it, and the next press would be a second one.
-    if (way === "Add money" && !isOut && !isBusy) amount.value = "";
+    if (way === "Add money" && !isBusy) amount.value = "";
     draw();
     if (isBusy) late += ` ${text}`;
     else report(text);
@@ -432,8 +457,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   const follow = () => {
     drawMoves();
     if (signIn.who) void purse.resume(signIn.who, came);
+    catchUp();
   };
   addEventListener("storage", follow);
+  document.addEventListener("visibilitychange", catchUp);
   // After a turn, as what it calls may come further down in the app's page.
   setTimeout(follow);
   signIn.alsoStays(() => purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum).map(([{ symbol }, sum]) => `${amountOf(sum, symbol)} on its way`).join(" and ") || undefined);
@@ -462,6 +489,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       missed = "";
       follow();
       dialog.showModal();
+      catchUp();
       draw();
       title.focus();
       const opening = ++openings;

@@ -546,7 +546,7 @@ test("what was said of one without an end gives way to its end, also if another 
   assert.match(page.status(), /^No answer yet for your 5 XLM/);
   keep(purse, { ...purse.outs[0]!, total: String(5n * TOKEN), isPaid: true });
   tell("storage");
-  assert.equal(page.status(), "5 XLM has arrived at your account.");
+  assert.equal(page.status(), "The 5 XLM from before has arrived at your account.");
   assert.deepEqual(page.said, []);
 });
 
@@ -587,7 +587,7 @@ test("a press ends with the opening it was made in, and nothing can be picked wh
   assert.equal(pick("← Add to this app").ariaDisabled, "false");
 });
 
-test("what was said of one without an answer is not said again once it has arrived", async () => {
+test("what was said of one without an answer is not said again once it has arrived, but its arrival is until it was seen", async () => {
   const page = await open(), { payOut } = page.player;
   let lose = () => {};
   page.player.payOut = async (...how) => {
@@ -604,10 +604,13 @@ test("what was said of one without an answer is not said again once it has arriv
   look.mock.restore();
   const { purse } = page.money;
   purse["keep"]({ ...purse.outs[0]!, total: String(5n * TOKEN), isPaid: true });
-  assert.equal(page.said.at(-1), "5 XLM has arrived at your account.");
-  await page.money.open();
-  await turns();
-  assert.equal(page.status(), "");
+  const arrival = "The 5 XLM from before has arrived at your account.";
+  assert.equal(page.said.at(-1), arrival);
+  for (const says of [arrival, ""]) {
+    await page.money.open();
+    assert.equal(page.status(), says);
+    dialog()!.close();
+  }
 });
 
 test("what was done, and what arrived meanwhile, is said on the page if the panel is closed by then", async (t) => {
@@ -627,7 +630,7 @@ test("what was done, and what arrived meanwhile, is said on the page if the pane
   dialog()!.close();
   answer();
   await turns();
-  assert.deepEqual(page.said, ["20 XLM is on its way to your account. 5 XLM has arrived at your account."]);
+  assert.deepEqual(page.said, ["The 5 XLM from before has arrived at your account. 20 XLM is on its way to your account."]);
 });
 
 test("with nothing left to withdraw the button is off, and the panel says where new test money comes from", async () => {
@@ -703,7 +706,7 @@ test("a tab whose other one is withdrawing says that only until there is news", 
   await go(page);
   assert.equal(page.status(), "Your other tab is withdrawing right now, so nothing was sent from this one.");
   purse["keep"]({ ...purse.outs[0]!, isPaid: true });
-  assert.equal(page.status(), "5 XLM has arrived at your account.");
+  assert.equal(page.status(), "The 5 XLM from before has arrived at your account.");
   assert.equal(refuse.mock.callCount(), 1);
 });
 
@@ -750,7 +753,7 @@ test("what ended while nobody looked is said by the next page, and the rest is g
   assert.deepEqual([said, purse.outs[0]!.isUntold], [[], true], "whoever presses now still hears of it first");
   const again = async () => {};
   await until(() => asked.length > 0 && said.length > 1);
-  assert.deepEqual([said.slice(0, 2), purse.outs.map(({ isUntold }) => isUntold)], [["5 XLM has arrived at your account.", "50 XLM from Stellar is here."], [false, true]]);
+  assert.deepEqual([said.slice(0, 2), purse.outs.map(({ isUntold }) => isUntold)], [["The 5 XLM from before has arrived at your account.", "50 XLM from Stellar is here."], [true, true]]);
   assert.equal(brings.mock.callCount(), 1);
 });
 
@@ -772,7 +775,7 @@ test("the end of a withdrawal leaves the amount of a deposit as it was typed", a
   page.type("money-amount", "50");
   keep(purse, { ...purse.outs[0]!, isBack: true });
   tell("storage");
-  assert.match(page.status(), /^Your 5 XLM didn't go out/);
+  assert.match(page.status(), /^The 5 XLM from before never went out\.$/);
   assert.equal(page.field("money-amount").value, "50");
 });
 
@@ -792,7 +795,7 @@ test("what another tab leaves behind is gone on with, from the moment it is note
   assert.equal(resume.mock.callCount(), 2);
 });
 
-test("the end of an earlier deposit is said behind what a press meanwhile came to, on the page too once the panel is closed", async (t) => {
+test("the end of an earlier deposit is said before what a press meanwhile came to, on the page too once the panel is closed", async (t) => {
   let came = (_: string) => {}, ready = () => {};
   t.mock.method(Purse.prototype, "resume", async (...[, tells]: Parameters<InstanceType<typeof Purse>["resume"]>) => { if (tells) came = tells; });
   const page = await open(), late = "The deposit you approved wasn't sent in time, so nothing was taken. You can add it again.";
@@ -804,11 +807,11 @@ test("the end of an earlier deposit is said behind what a press meanwhile came t
     if (isClosed) dialog()!.close();
     ready();
     await until(() => [page.status(), ...page.said].some((text) => text.includes(late)));
-    assert.equal(isClosed ? page.said.join() : page.status(), `${isClosed ? "Nothing was sent, as you closed this before it was ready." : "5 XLM is on its way to your account."} ${late}`);
+    assert.equal(isClosed ? page.said.join() : page.status(), `${late} ${isClosed ? "Nothing was sent, as you closed this before it was ready." : "5 XLM is on its way to your account."}`);
   }
 });
 
-test("one that arrives is said behind why a later one was refused", async () => {
+test("one that arrives is said before why a later one was refused", async () => {
   const page = await open();
   page.type("money-amount", "5");
   await go(page);
@@ -818,7 +821,7 @@ test("one that arrives is said behind why a later one was refused", async () => 
   assert.match(why, /To withdraw, you have/);
   stellar.paid = 5n * TOKEN;
   await until(() => page.status() !== why);
-  assert.equal(page.status(), `${why} 5 XLM has arrived at your account.`);
+  assert.equal(page.status(), `The 5 XLM from before has arrived at your account. ${why}`);
 });
 
 test("the keyboard keeps its place while money moves", async (t) => {
@@ -847,9 +850,10 @@ test("of two on their way the arrival of each is said, also while something else
   const [five, twenty, ten] = [5n, 20n, 10n].map((sum) => purse.outs.find(({ amount }) => amount === String(sum * TOKEN)));
   assert.equal(page.status(), "10 XLM is on its way to your account.");
   paid(five!);
-  assert.equal(page.status(), "5 XLM has arrived at your account.");
+  const both = "The 5 XLM from before has arrived at your account. 10 XLM is on its way to your account.";
+  assert.equal(page.status(), both);
   paid(twenty!);
-  assert.equal(page.status(), "20 XLM has arrived at your account.");
+  assert.equal(page.status(), `The 20 XLM from before has arrived at your account. ${both}`);
   let ready = () => {};
   stellar.ready = () => new Promise((done) => (ready = done));
   page.type("money-amount", "1");
@@ -857,7 +861,7 @@ test("of two on their way the arrival of each is said, also while something else
   paid(ten!);
   ready();
   await turns();
-  assert.equal(page.status(), "1 XLM is on its way to your account. 10 XLM has arrived at your account.");
+  assert.equal(page.status(), "The 10 XLM from before has arrived at your account. 1 XLM is on its way to your account.");
   paid(purse.outs.find(({ amount }) => amount === String(TOKEN))!);
   assert.equal(page.status(), "1 XLM has arrived at your account.");
 });
@@ -903,4 +907,98 @@ test("a sound that fails to play has nobody told that nothing was sent", async (
   page.type("money-amount", "5");
   await go(page);
   assert.equal(page.status(), "5 XLM is on its way to your account.");
+});
+
+/** One without an answer, from before. */
+const lost = (more: Partial<Out> = {}): Out => ({ id: "a", symbol: "XLM", to: friend, amount: String(5n * TOKEN), calls: called, at: Date.now() - 1000, isUntold: true, ...more });
+const presses = async (page: Awaited<ReturnType<typeof open>>, to = me) => {
+  page.type("money-amount", "5");
+  if (to !== me) {
+    if (shown().some(({ textContent }) => textContent === "Send to another address")) await press("Send to another address");
+    page.type("money-address", to);
+    await go(page);
+  }
+  await go(page);
+};
+
+test("an arrival counts as seen only once it stands in the open panel of a tab they look at, and then stops no press", async () => {
+  for (const isHidden of [false, true]) {
+    const page = await open(), { purse } = page.money, arrival = `The 5 XLM from before has arrived at ${friend.slice(0, 4)}…${friend.slice(-4)}.`;
+    keep(purse, lost());
+    tell("storage");
+    if (isHidden) document.hidden = true;
+    else dialog()!.close();
+    // The page's own notice may be passed over, or not even shown.
+    purse["note"](purse.outs[0]!, { total: "1", isPaid: true });
+    assert.deepEqual([page.status(), purse.outs[0]!.isUntold, page.said], ["", true, isHidden ? [] : [arrival]]);
+    if (isHidden) {
+      document.hidden = false;
+      tell("visibilitychange");
+    } else await page.money.open();
+    assert.deepEqual([page.status(), purse.outs[0]!.isUntold], [arrival, false]);
+    await presses(page);
+    assert.deepEqual([page.went.length, page.status()], [1, "5 XLM is on its way to your account."]);
+    for (const event of ["visibilitychange", "storage"]) tell(event);
+    assert.equal(page.status(), "5 XLM is on its way to your account.");
+    dialog()!.close();
+    leave();
+  }
+});
+
+test("a press before they saw that the last one went out sends nothing, and the next one goes at once", async (t) => {
+  const page = await open(), { purse } = page.money;
+  // Found by another tab, whose word comes later.
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  keep(purse, lost({ total: "1" }));
+  await presses(page);
+  assert.deepEqual([page.went.length, page.status()], [0, "The 5 XLM from before did go out, so nothing more was sent. Press again to send this too."]);
+  const refusal = page.status();
+  purse["note"](purse.outs[0]!, { isPaid: true });
+  assert.equal(page.status(), refusal, "its arrival is in the list");
+  await go(page);
+  assert.deepEqual([page.went.length, page.status()], [1, "5 XLM is on its way to your account."]);
+});
+
+test("two that ended while nobody looked are both said as the panel opens, also when they are alike", async () => {
+  const page = await open(), { purse } = page.money;
+  dialog()!.close();
+  for (const id of ["a", "b"]) keep(purse, lost({ id, to: me, total: "1", isPaid: true }));
+  keep(purse, lost({ id: "c", at: Date.now(), isBack: true }));
+  await page.money.open();
+  const arrival = "The 5 XLM from before has arrived at your account.";
+  assert.equal(page.status(), `${arrival} ${arrival} The 5 XLM from before never went out.`);
+  assert.deepEqual(purse.untold, []);
+});
+
+test("what a press sent has the last word, whatever becomes of an earlier one of the same sum meanwhile", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  for (const to of [me, friend]) {
+    const page = await open(), { purse } = page.money, whom = to === me ? "your account" : `${to.slice(0, 4)}…${to.slice(-4)}`;
+    const settle = t.mock.method(Purse.prototype, "settle" as never, async function (this: InstanceType<typeof Purse>, out: Out) {
+      this["note"](out, { isBack: true });
+      return false;
+    });
+    keep(purse, lost({ to }));
+    await presses(page, to);
+    assert.deepEqual([page.went.length, page.status()], [1, `The 5 XLM from before never went out. 5 XLM is on its way to ${whom}.`]);
+    const [first] = purse.outs;
+    settle.mock.restore();
+    await presses(page, to);
+    purse["note"](first!, { isPaid: true });
+    assert.deepEqual([page.went.length, page.status()], [2, `The 5 XLM from before has arrived at ${whom}. 5 XLM is on its way to ${whom}.`]);
+    // Its own arrival takes the place of that.
+    purse["note"](purse.outs[0]!, { isPaid: true });
+    assert.equal(page.status(), `5 XLM has arrived at ${whom}.`);
+    dialog()!.close();
+    leave();
+  }
+});
+
+test("what fails offline before anything is signed says that nothing was sent", async (t) => {
+  const page = await open();
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
+  t.after(() => Reflect.deleteProperty(navigator, "onLine"));
+  stellar.ready = async () => { throw new TypeError("fetch failed"); };
+  await presses(page);
+  assert.deepEqual([page.went, page.status()], [[], "You're offline, so nothing was sent. Connect and try again."]);
 });
