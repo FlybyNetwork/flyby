@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, rpc, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
+import { type Clock, realClock } from "./clock.ts";
 import { VALID_SECONDS } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
@@ -24,11 +25,13 @@ export interface Last {
   /** What was sent with it, as a try that was lost is made again. */
   hashes: string[];
   at: number;
+  /** The one that Stellar was at before the first of them. Earlier versions kept only the computer's time. */
+  ledger?: number;
 }
 type Server = Pick<rpc.Server, "getTransaction">;
 interface Accounts extends Server {
-  /** The numbers that Stellar has now from all of them. */
-  used(): Promise<Map<string, bigint>>;
+  /** The numbers that Stellar has now from all of them, and the ledger it is at. */
+  used(): Promise<Awaited<ReturnType<typeof askNumbers>>>;
 }
 
 /** Those that send commits have a file of their own: a version from before them writes the other one anew without them. */
@@ -44,13 +47,13 @@ export function lastIn(dir: string) {
   return { own: read(own), channels: read(channels) };
 }
 
-/** Whether it was one of ours that used the number. Undefined if Stellar has forgotten, which it does after a day or more. */
-export async function wasOurs({ hashes, at }: Last, server: Server) {
+/** Whether it was one of ours that used the number. Undefined if Stellar has forgotten, which it does after a day or more, or may have. */
+export async function wasOurs({ hashes, ledger }: Last, server: Server) {
   let isForgotten = false;
   for (const hash of hashes) {
-    const { status, oldestLedgerCloseTime } = await server.getTransaction(hash);
+    const { status, oldestLedger } = await server.getTransaction(hash);
     if (status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return true;
-    isForgotten ||= at / 1000 < Number(oldestLedgerCloseTime);
+    isForgotten ||= ledger === undefined || ledger < oldestLedger;
   }
   return isForgotten ? undefined : !hashes.length;
 }
@@ -62,11 +65,15 @@ interface Owner {
 }
 
 /** The number of the last transaction Stellar has from each of these accounts, without those it does not have. No answer is an error. */
-export async function numbersOf(server: Pick<rpc.Server, "getLedgerEntries">, accounts: string[]): Promise<Map<string, bigint>> {
+export const numbersOf = async (server: Pick<rpc.Server, "getLedgerEntries">, accounts: string[]) => (await askNumbers(server, accounts)).numbers;
+
+/** The same, and the ledger that Stellar was at. */
+export async function askNumbers(server: Pick<rpc.Server, "getLedgerEntries">, accounts: string[]) {
   const keys = accounts.map((account) => xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(account).xdrAccountId() })));
-  const { entries } = await server.getLedgerEntries(...keys);
-  return new Map(entries.flatMap(({ val }) =>
+  const { entries, latestLedger } = await server.getLedgerEntries(...keys);
+  const numbers = new Map(entries.flatMap(({ val }) =>
     val.type === "account" ? [[StrKey.encodeEd25519PublicKey(val.account.accountId.ed25519.value), BigInt(val.account.seqNum)] as const] : []));
+  return { numbers, ledger: latestLedger };
 }
 
 /** Whether an account's number says that it has sent something. The upper half is the ledger that it was made in. */
@@ -88,20 +95,21 @@ export class Numbers {
   readonly #ours = new Map<string, { number: bigint; is: Promise<boolean> }>();
   readonly #server: Accounts;
   readonly #owner: Owner;
+  readonly #clock: Pick<Clock, "now" | "time">;
   /** The accounts whose numbers say that another copy is at work. If `last` is ours after all, only a server was behind. */
   readonly #others = new Map<string, { why: AnotherCopy; last?: Last }>();
 
-  private constructor(dir: string, last: ReturnType<typeof lastIn>, server: Accounts, owner: Owner) {
+  private constructor(dir: string, last: ReturnType<typeof lastIn>, server: Accounts, owner: Owner, clock: Pick<Clock, "now" | "time">) {
     this.#dir = dir;
     this.#last = last;
     this.#server = server;
     this.#owner = owner;
+    this.#clock = clock;
   }
 
   /** `own` and `channels` have the last number that Stellar has seen from each account that there is. Only the owner's can be taken over:
-   * nobody else needs the keys of the others, so another copy may have paid. `now` is Stellar's time, in milliseconds, as this clock can be
-   * off either way. */
-  static open(dir: string, own: Map<string, bigint>, channels: Map<string, bigint>, server: Accounts, owner: Owner, now: number) {
+   * nobody else needs the keys of the others, so another copy may have paid. */
+  static open(dir: string, own: Map<string, bigint>, channels: Map<string, bigint>, server: Accounts, owner: Owner, clock: Pick<Clock, "now" | "time"> = realClock) {
     const saved = lastIn(dir);
     // The set-up writes only the owner's. After that all are here before they send anything, so another copy used one that is not.
     const isSetUp = Object.keys(saved.own).length > 1;
@@ -110,8 +118,6 @@ export class Numbers {
     const fresh = (accounts: Map<string, bigint>) => Object.fromEntries([...accounts].map(([account, number]): [string, Last] => [account, { number, hashes: [], at: 0 }]));
     // Also those that are not in use this time.
     const last = { own: { ...fresh(own), ...saved.own }, channels: { ...fresh(channels), ...saved.channels } };
-    // Sent while this clock ran ahead. It would seem to be known to Stellar for longer than it is.
-    for (const one of [...Object.values(last.own), ...Object.values(last.channels)]) one.at = Math.min(one.at, now);
     const seen = own.get(owner.account)!;
     if (seen === owner.takeOver && seen >= last.own[owner.account]!.number) last.own[owner.account] = { number: seen, hashes: [], at: 0 };
     if ([...channels].some(([account, used]) => used > last.channels[account]!.number)) throw new AnotherCopy(PAID);
@@ -121,7 +127,7 @@ export class Numbers {
     // In this order, as the other one says that the set-up is over.
     save(numbersIn(dir).channels, last.channels);
     save(numbersIn(dir).own, last.own);
-    return new Numbers(dir, last, server, owner);
+    return new Numbers(dir, last, server, owner, clock);
   }
 
   /** One more account that sends commits, with the last number that Stellar has seen from it. */
@@ -153,7 +159,8 @@ export class Numbers {
       const { hashes, at } = last;
       const over = at + VALID_SECONDS * 1000;
       // Stellar's own clock says when it is over, and ours only if Stellar says nothing.
-      for (; !signal.aborted && Date.now() < over + 30_000; await sleep(500, undefined, { signal }).catch(() => {})) {
+      const end = this.#clock.now() + Math.min(over - this.#clock.time(), VALID_SECONDS * 1000) + 30_000;
+      for (; !signal.aborted && this.#clock.now() < end; await sleep(500, undefined, { signal }).catch(() => {})) {
         const found = await Promise.all(hashes.map((hash) => this.#server.getTransaction(hash).catch(() => undefined)));
         for (const one of found) if (one && one.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return one.ledger;
         if (found.every((one) => one && one.latestLedgerCloseTime * 1000 > over)) break;
@@ -180,7 +187,8 @@ export class Numbers {
   async sending(tx: Transaction) {
     // Another copy may have used any of them, and not the one that this goes out from. It has if an account is past our last number, or
     // at it and none of ours landed.
-    for (const [account, used] of await this.#server.used()) {
+    const { numbers, ledger } = await this.#server.used();
+    for (const [account, used] of numbers) {
       const last = this.#last.own[account] ?? this.#last.channels[account];
       if (!last) this.add(account, used);
       else if (used > last.number) this.#stop(account, used);
@@ -197,7 +205,7 @@ export class Numbers {
     const now = this.#last[which][tx.source]!;
     const same = now.number === number ? now.hashes : [];
     if (now.number > number) return;
-    this.#keep(which, tx.source, { number, hashes: [...same, Buffer.from(tx.hash()).toString("hex")], at: Date.now() });
+    this.#keep(which, tx.source, { number, hashes: [...same, Buffer.from(tx.hash()).toString("hex")], at: this.#clock.time(), ledger: same.length ? now.ledger : ledger });
   }
 
   #isOurs(account: string, last: Last) {
@@ -212,9 +220,9 @@ export class Numbers {
 
   /** Whether nothing says that another copy used the number, at the same moment. */
   async #ask(last: Last) {
-    for (const end = performance.now() + LAG_MS; ; await sleep(1000)) {
+    for (const end = this.#clock.now() + LAG_MS; ; await sleep(1000)) {
       if ((await wasOurs(last, this.#server)) !== false) return true;
-      if (performance.now() > end) return false;
+      if (this.#clock.now() > end) return false;
     }
   }
 }

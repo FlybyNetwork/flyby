@@ -34,9 +34,9 @@ function world(t: TestContext) {
   writeFileSync(join(dir, "index-before/1"), "spare");
   holdFolder(dir)();
   const used = new Map([[owner, 7n], [payer, 3n]]);
-  /** What Stellar has of transactions, by their hashes, and since when. */
+  /** What Stellar has of transactions, by their hashes, and since which ledger. */
   const landed = new Set<string>();
-  const since = { seconds: 0 };
+  const since = { ledger: 1 };
   const silent = { is: false };
   const clock = new PretendClock();
   const ledger = {
@@ -44,7 +44,7 @@ function world(t: TestContext) {
       if (silent.is) throw new Error("no answer");
       return new Map([...used].filter(([account]) => accounts.includes(account)));
     },
-    getTransaction: async (hash: string) => ({ status: landed.has(hash) ? "SUCCESS" : "NOT_FOUND", oldestLedgerCloseTime: since.seconds }) as never,
+    getTransaction: async (hash: string) => ({ status: landed.has(hash) ? "SUCCESS" : "NOT_FOUND", oldestLedger: since.ledger }) as never,
   };
   return { dir, copy, back, owner, payer, channels, silent, used, landed, since, ledger, clock, save: () => saveCopy(dir, copy, ledger, clock), restore: (from = copy, to = back) => restoreCopy(from, to, ledger) };
 }
@@ -81,7 +81,7 @@ test("a copy is refused once either account sent anything after it", async (t) =
 test("a copy is refused once an account that sends commits sent one after it", async (t) => {
   const { dir, copy, back, channels: [known, later], used, landed, silent, save, restore } = world(t);
   const made = 9n << 32n;
-  write(join(dir, "numbers-commits.json"), { [known!]: { number: made + 1n, hashes: ["one"], at: Date.now() } });
+  write(join(dir, "numbers-commits.json"), { [known!]: { number: made + 1n, hashes: ["one"], at: Date.now(), ledger: 50 } });
   used.set(known!, made + 1n);
   landed.add("one");
   await save();
@@ -161,7 +161,7 @@ test("a folder without the numbers of its accounts for commits is not copied, as
 test("one question that Stellar doesn't answer takes nothing from what it says of the other accounts", async (t) => {
   const { dir, copy, back, owner, payer, channels, used, landed, since, ledger, clock, save, restore } = world(t);
   const all = [owner, payer, ...channels];
-  const lastOf = (account: string) => ({ number: 7n, hashes: [account], at: clock.time() });
+  const lastOf = (account: string) => ({ number: 7n, hashes: [account], at: clock.time(), ledger: 50 });
   write(join(dir, "numbers.json"), { [owner]: lastOf(owner), [payer]: lastOf(payer) });
   write(join(dir, "numbers-commits.json"), Object.fromEntries(channels.map((account) => [account, lastOf(account)])));
   for (const account of all) used.set(account, 7n), landed.add(account);
@@ -184,7 +184,7 @@ test("one question that Stellar doesn't answer takes nothing from what it says o
   failing = 0;
   landed.clear();
   landed.add(payer);
-  since.seconds = clock.time() / 1000 + 1;
+  since.ledger = 51;
   await restore();
   assert(existsSync(back));
 });
@@ -193,7 +193,7 @@ test("what is still on its way when a session is copied is waited for, until it 
   for (const [which, lands] of [["owner", true], ["owner", false], ["channels", true], ["channels", false]] as const) {
     const { dir, copy, owner, channels, used, landed, since, clock, save, restore } = world(t);
     const out = which === "owner" ? [owner] : channels;
-    const lastOf = (account: string) => [account, { number: 7n, hashes: [account], at: clock.time() }];
+    const lastOf = (account: string) => [account, { number: 7n, hashes: [account], at: clock.time(), ledger: 50 }];
     const file = join(dir, which === "owner" ? "numbers.json" : "numbers-commits.json");
     write(file, { ...(which === "owner" && load(file)), ...Object.fromEntries(out.map(lastOf)) });
     for (const account of out) used.set(account, 6n);
@@ -207,7 +207,7 @@ test("what is still on its way when a session is copied is waited for, until it 
     assert.equal((load(join(copy, "copied.json")) as { landed: string[] }).landed.includes(late), lands);
     // Stellar forgets it.
     landed.clear();
-    since.seconds = clock.time() / 1000 + 1;
+    since.ledger = 51;
     await restore();
   }
 });
@@ -297,7 +297,7 @@ test("a council member's folder is neither copied nor brought back, as an old on
 test("a copy is refused too if someone else took the last number that it knows", async (t) => {
   const { dir, copy, back, owner, payer, used, landed, since, save, restore } = world(t);
   const at = Date.now();
-  write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: ["first", "second"], at }, [payer]: 3n });
+  write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: ["first", "second"], at, ledger: 50 }, [payer]: 3n });
   // It was still on its way when the session stopped.
   used.set(owner, 6n);
   await save();
@@ -306,7 +306,7 @@ test("a copy is refused too if someone else took the last number that it knows",
   rmSync(back, { recursive: true });
   used.set(owner, 7n);
   await assert.rejects(restore(), /too old/);
-  since.seconds = at / 1000 + 1;
+  since.ledger = 51;
   await assert.rejects(restore(), /Nobody can tell any more.*--rpc/);
   assert(!existsSync(back));
   landed.add("second");
@@ -316,11 +316,11 @@ test("a copy is refused too if someone else took the last number that it knows",
 test("a copy whose last transactions had landed is good for as long as nothing follows, though Stellar forgets them", async (t) => {
   const { dir, owner, payer, landed, since, save, restore } = world(t);
   const at = Date.now();
-  write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: ["one"], at }, [payer]: 3n });
+  write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: ["one"], at, ledger: 50 }, [payer]: 3n });
   landed.add("one");
   await save();
   landed.clear();
-  since.seconds = at / 1000 + 1;
+  since.ledger = 51;
   await restore();
 });
 
@@ -328,8 +328,8 @@ test("a copy is good though one of its accounts has sent nothing for so long tha
   for (const quiet of ["owner", "payer", "channel"] as const) {
     const { dir, copy, owner, payer, channels, used, landed, since, save, restore } = world(t);
     const [now, day] = [Date.now(), 86_400_000];
-    since.seconds = (now - 7 * day) / 1000;
-    const lastOf = (name: string) => (name === quiet ? { number: 7n, hashes: ["forgotten"], at: now - 8 * day } : (landed.add(name), { number: 7n, hashes: [name], at: now - 60_000 }));
+    since.ledger = 45;
+    const lastOf = (name: string) => (name === quiet ? { number: 7n, hashes: ["forgotten"], at: now - 8 * day, ledger: 40 } : (landed.add(name), { number: 7n, hashes: [name], at: now - 60_000, ledger: 50 }));
     write(join(dir, "numbers.json"), { [owner]: lastOf("owner"), [payer]: lastOf("payer") });
     write(join(dir, "numbers-commits.json"), Object.fromEntries(channels.map((account, i) => [account, lastOf(i ? `other ${i}` : "channel")])));
     for (const account of [owner, payer, ...channels]) used.set(account, 7n);

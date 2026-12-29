@@ -41,7 +41,7 @@ import { ledgerClock } from "./clock.ts";
 import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
-import { AnotherCopy, Numbers, numbersIn, numbersOf } from "./numbers.ts";
+import { AnotherCopy, askNumbers, Numbers, numbersIn, numbersOf } from "./numbers.ts";
 import { hasTable, Payments } from "./payments.ts";
 import { openBooks } from "./results.ts";
 import { startSaver } from "./saver.ts";
@@ -223,10 +223,9 @@ export async function startSession(options: SessionOptions) {
     const channelNumbers = () => numbersOf(stellar, keys.channels.map((key) => key.publicKey()));
     // They tell of another copy too, so what Stellar has of them must be known.
     const made = await patiently(channelNumbers, options.onError);
-    const closed = Number((await patiently(() => stellar.getLatestLedger(), options.onError)).closeTime);
     const all = [keys.owner, keys.payer, ...keys.channels].map((key) => key.publicKey());
-    const accounts = { getTransaction: (hash: string) => stellar.getTransaction(hash), used: () => numbersOf(stellar, all) };
-    const numbers = Numbers.open(dir, new Map(used), made, accounts, { account: keys.owner.publicKey(), takeOver: options.takeOver }, closed ? closed * 1000 : Infinity);
+    const accounts = { getTransaction: (hash: string) => stellar.getTransaction(hash), used: () => askNumbers(stellar, all) };
+    const numbers = Numbers.open(dir, new Map(used), made, accounts, { account: keys.owner.publicKey(), takeOver: options.takeOver }, clock);
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {

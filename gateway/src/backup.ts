@@ -144,7 +144,7 @@ export async function saveCopy(from: string, to: string, ledger: Ledger, clock =
     const { landed, unknown } = await landedIn(dir, ledger, clock);
     const files = await filesIn(dir);
     await copyAll(dir, copy, files, async (part) => {
-      const list: List = { at: Date.now(), files: {}, landed };
+      const list: List = { at: clock.time(), files: {}, landed };
       for (const path of files) {
         list.files[path] = await sum(join(part, path));
         if (list.files[path] !== (await sum(join(dir, path)))) throw new Error(`${path} came out differently. Try again`);
