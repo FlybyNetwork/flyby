@@ -6,7 +6,7 @@ const SLOW_S = 60;
 /** For when the session itself can't be asked. What it said before may be long over. */
 export const SILENT = { text: "The session isn't answering right now, so we can't say when it goes out.", is: "is on its way" };
 /** Of a withdrawal that the hub will never pay by itself. Whoever leaves with the file gets all that it counts at once. */
-export const SHUT = "The session was closed for good on Stellar, so this won't be paid by itself any more. If you took your money out with the file from \"How it works\", this was part of it. If you haven't, do that now: you get what Stellar still counts for you.";
+export const neverPaid = (isBefore: boolean) => `The session was closed for good on Stellar, so this won't be paid by itself any more. If you took your money out with ${isBefore ? "that session's file, which you can save from the list in \"Your money\"" : "the file from \"How it works\""}, this was part of it. If you haven't, do that now: you get what Stellar still counts for you.`;
 
 /** Why the hub pays nobody of a token, by its contract on Stellar, for now or pays late, from what the session says of itself. Undefined if
  * all is well. `is` says where a withdrawal is meanwhile. */

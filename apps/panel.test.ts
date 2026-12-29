@@ -16,13 +16,13 @@ import { know, refuse, type Who } from "./who.ts";
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
 /** Stellar: whether it answers, what the player has there, what the hub has paid, and what it says of other accounts. */
-const fresh = () => ({ isDown: false as boolean | "but for locks", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
+const fresh = () => ({ isDown: false as boolean | "but for locks", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, canLeave: false, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
 let stellar = fresh();
 const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
   return give();
 };
-mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: answer(() => stellar.memo), openHub: () => ({ paid: answer(() => ({ result: stellar.paid })) }) } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: answer(() => stellar.memo), openHub: () => ({ paid: answer(() => ({ result: stellar.paid })), standing: answer(() => ({ simulation: stellar.canLeave ? {} : { error: "HostError" }, result: { closed: false } })) }) } });
 const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
@@ -1461,6 +1461,52 @@ test("the list has what an earlier session left, to be removed by hand, and an a
     panel.all.find(({ textContent }) => textContent === "Remove")!.press();
     await turns();
     assert.equal(rows().length, left);
+  }
+});
+
+test("what an earlier session owes stays in the list until its own file is saved, which names that session and all its tokens", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  t.mock.method(console, "warn", () => {});
+  const files: { name: string; text: Promise<string> }[] = [];
+  t.mock.method(URL, "createObjectURL", (blob: Blob) => { files.push({ name: "", text: blob.text() }); return "blob:"; });
+  t.mock.method(Object.getPrototypeOf(document.createElement("a")), "click", function (this: { download: string }) { files.at(-1)!.name = this.download; });
+  const first = await open(), { flyby } = first.money.purse as unknown as { flyby: sdk.Flyby }, { status } = flyby, now = status.operator, DOLLARS = status.tokens[1]!.stellar;
+  await turns();
+  dialog()!.close();
+  // The present session began anew, with test dollars of its own.
+  const [then] = [now, status.operator = 1000 + now];
+  status.tokens = [status.tokens[0]!, { ...status.tokens[1]!, stellar: other }];
+  const old = first.money.purse;
+  keep(old, lost({ id: "over", to: me, amount: String(7n * TOKEN), total: "1", isOver: true, isSaid: true, isUntold: false, at: Date.now() - 30 * 86_400_000 }));
+  keep(old, lost({ id: "open", to: me, amount: String(6n * TOKEN), total: "1", isUntold: false }));
+  keep(old, lost({ id: "unknown" }));
+  localStorage.setItem(old["deposit"](old.coins[0]!).place, `${20n * TOKEN} signed`);
+  leave();
+  stellar.isDown = true;
+  const page = first.tab(), panel = dialogs().at(-1)!, buttons = (text: string) => panel.all.filter(({ tag, textContent }) => tag === "button" && textContent === text);
+  const rows = () => panel.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent), SAVE = "Save that session's file";
+  await page.open();
+  await turns();
+  assert.deepEqual([rows().length, buttons("Remove").length, buttons(SAVE).length], [4, 0, 0], "nobody has said yet whether that hub can be left");
+  leave();
+  Object.assign(stellar, { isDown: false, canLeave: true });
+  const again = first.tab(), last = dialogs().at(-1)!;
+  const inLast = (text: string) => last.all.filter(({ tag, textContent }) => tag === "button" && textContent === text);
+  const lines = () => last.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent);
+  await again.open();
+  await until(() => inLast(SAVE).length === 4);
+  assert.equal(inLast("Remove").length, 0);
+  assert.match(lines().find((text) => /7 XLM/.test(text))!, /won't be paid by itself any more\. If you took your money out with that session's file, which you can save from the list/);
+  for (const sum of ["6 XLM left for your account", "5 XLM to", "You approved 20 XLM"]) assert.match(lines().find((text) => text.includes(sum))!, /What Stellar counts for you there you can also take out by yourself, with that session's file\./, sum);
+  inLast(SAVE)[0]!.press();
+  await turns();
+  const [{ name, text }] = files as [(typeof files)[0]], saved = JSON.parse(await text);
+  assert.deepEqual([name, saved.hub, saved.operator, saved.tokens], [`flyby-app-way-out-${then}.json`, status.hub, then, [XLM, DOLLARS]]);
+  assert.equal(lines().length, 4, "saving it takes nothing away");
+  for (let left = 4; left--; ) {
+    inLast("Remove")[0]!.press();
+    await turns();
+    assert.equal(lines().length, left);
   }
 });
 

@@ -10,6 +10,7 @@ import { MAKE_ROOM, plain, Told } from "./money.ts";
 import type { SignedIn } from "./signin.ts";
 import { ENOUGH, STORAGE } from "./storage.ts";
 import { entryOf, heldThere, isXlm } from "./trust.ts";
+import type { Left } from "./wayout.ts";
 import { isSure, whyNot } from "./why.ts";
 
 const { ExitEvent } = flyby_engine.v0_1;
@@ -17,7 +18,7 @@ const { ExitEvent } = flyby_engine.v0_1;
 const [SETTLES_MS, LOOKS_MS] = [15_000, 3000];
 /** Nobody has found out for so long, and the player may know more than this page. */
 const OLD_MS = 10 * 60_000;
-/** A deposit that got no answer is asked about again after this long. */
+/** A deposit that got no answer, or an earlier session's hub, is asked about again after this long. */
 const AGAIN_MS = 10_000;
 /** Of an earlier session, those that ended are kept for so long. */
 const PILED_MS = 7 * 86_400_000;
@@ -115,6 +116,7 @@ export class Purse {
   /** The deposits that this page goes on with by itself. */
   private bringing = new Set<string>();
   private isSettling = false;
+  private isAsking = false;
   /** Has its end told by its own press. */
   private sending?: string;
   /** What this tab's player sees, whatever another one has said since: those that they know the end of, and those that nobody could tell yet.
@@ -140,6 +142,12 @@ export class Purse {
    * anything new. */
   readonly before: Purse[];
   private isBefore: boolean;
+  /** Of a session before: whether its hub lets players leave by themselves, which older ones don't. Undefined until Stellar has said so. */
+  canLeave?: boolean;
+  /** Whether the player has the file for leaving this session. */
+  hasFile: boolean;
+  private file: string;
+  private lists: string;
 
   constructor(flyby: Flyby, name: string, me: Player, changed = () => {}, over: (out: Out) => unknown = () => {}, isBefore = false) {
     this.flyby = flyby;
@@ -153,6 +161,9 @@ export class Purse {
     this.coins = tokens.map(({ symbol, engine, stellar }) => ({ symbol, engine: engineAddress(engine), stellar }));
     this.place = `${name}-outs-${whose}`;
     this.comes = `${name}-in-${whose}`;
+    this.file = `${name}-file-${whose}`;
+    this.lists = `${name}-tokens-${hub}-${operator}`;
+    this.hasFile = !!localStorage.getItem(this.file);
     this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
     const sessions = Object.keys(localStorage).flatMap((key) => {
       const [, hub, operator, ...whose] = key.startsWith(`${name}-`) ? /^(?:outs|in|more-\d+|back)-(\w+)-(\d+)-(\w+)-(\w+)/.exec(key.slice(name.length + 1)) ?? [] : [];
@@ -162,7 +173,7 @@ export class Purse {
       const [hub, operator] = one.split("-");
       const old = new Purse({ ...flyby, status: { ...flyby.status, hub: hub!, operator: Number(operator) } }, name, me, () => this.changed(), (out) => this.over(out), true);
       // The list doesn't show those that ended and were said, so they don't pile up.
-      for (const out of old.outs) if (hasEnd(out) && (out.isSaid ?? !out.isUntold) && Date.now() - out.at > PILED_MS) old.drop(out.id);
+      for (const out of old.outs) if (hasEnd(out) && !out.isOver && (out.isSaid ?? !out.isUntold) && Date.now() - out.at > PILED_MS) old.drop(out.id);
       return old;
     });
   }
@@ -176,6 +187,42 @@ export class Purse {
     if (out.token || old) return out.token ?? old?.tokenOf(out);
     const { stellar } = this.coinOf(out.symbol);
     return !this.isBefore || isXlm(this.flyby.status.network, stellar) ? stellar : undefined;
+  }
+
+  /** What the file for leaving this session names. All of its tokens are known only if a page noted them while it ran. */
+  get session(): Left {
+    const { network, hub, operator } = this.flyby.status;
+    if (!this.isBefore) return this.flyby;
+    const noted = localStorage.getItem(this.lists)?.split(" ") ?? [];
+    const xlm = this.coins.map(({ stellar }) => stellar).filter((token) => isXlm(network, token));
+    const all = new Set([...xlm, ...noted, ...this.outs.flatMap((out) => this.tokenOf(out) ?? [])]);
+    return { status: { network, hub, operator, tokens: [...all].map((stellar) => ({ stellar })) } };
+  }
+  /** The player has just saved it. */
+  saved() {
+    this.hasFile = true;
+    try {
+      localStorage.setItem(this.file, "saved");
+    } catch (e) {
+      console.warn("This browser has no room to note it:", e);
+    }
+    this.changed();
+  }
+  /** Asks Stellar until it says whether this session's hub can be left with the file. */
+  private async asksHub() {
+    const { network, hub, operator } = this.flyby.status;
+    if (this.isAsking) return;
+    this.isAsking = true;
+    while (this.canLeave === undefined) {
+      try {
+        const { simulation } = await openHub(network, hub).standing({ operator });
+        this.canLeave = !!simulation && !("error" in simulation);
+        this.changed();
+      } catch (e) {
+        console.warn("Stellar does not say what the hub of an earlier session can do:", e);
+        await pause(AGAIN_MS);
+      }
+    }
   }
 
   /** The last ones that left, the newest first. Each is kept by itself: a tab may not have another one's newest yet, and would write a list back
@@ -448,6 +495,7 @@ export class Purse {
     if (!out.total || !token || this.following.has(out.id)) return;
     this.following.add(out.id);
     const whose = { operator, token, player: this.me.address };
+    let isShort = false;
     for (let tries = 0, isPaid = false; !isPaid && !hasEnd(this.now(out)); tries++) {
       try {
         const on = openHub(network, hub);
@@ -499,7 +547,6 @@ export class Purse {
     const rpc = openRpc(network);
     const topics = [[nativeToScVal("cashed_out", { type: "symbol" }), nativeToScVal(operator, { type: "u32" }), nativeToScVal(token, { type: "address" })].map((topic) => topic.toXdr("base64"))];
     const player = this.me.address.join();
-    let isShort = false;
     // A server that is behind shows it a little later.
     for (let tries = 0; tries < 5; tries++, await pause(2000)) {
       try {
@@ -548,13 +595,13 @@ export class Purse {
   }
 
   /** What was approved to come to the sessions before, and was never seen there. */
-  get lost(): { symbol: string; sum: bigint; place: string }[] {
+  get lost(): { symbol: string; sum: bigint; place: string; old: Purse }[] {
     return this.before.flatMap((old) => {
       const { hub, operator } = old.flyby.status, start = `${this.name}-more-`, end = `-${hub}-${operator}-${toBase58(this.me.address)}-${this.me.account}`;
       // Of Exchange's own button, with the sum in the name.
       const more = Object.keys(localStorage).filter((key) => key.startsWith(start) && key.endsWith(end))
-        .map((place) => ({ symbol: "XLM", sum: BigInt(parseInt(place.slice(start.length)) || 0) * TOKEN, place }));
-      return [...old.coins.map((coin) => ({ symbol: coin.symbol, sum: old.coming(coin), place: old.deposit(coin).place })), ...more];
+        .map((place) => ({ symbol: "XLM", sum: BigInt(parseInt(place.slice(start.length)) || 0) * TOKEN, place, old }));
+      return [...old.coins.map((coin) => ({ symbol: coin.symbol, sum: old.coming(coin), place: old.deposit(coin).place, old })), ...more];
     }).filter(({ sum }) => sum);
   }
   /** The player looked for themselves what became of one of these. */
@@ -639,6 +686,13 @@ export class Purse {
     this.came = came;
     for (const one of [this, ...this.before]) one.takeOver();
     this.tellEnds();
+    try {
+      localStorage.setItem(this.lists, this.coins.map(({ stellar }) => stellar).join(" "));
+    } catch (e) {
+      console.warn("This browser has no room to note this session's tokens:", e);
+    }
+    const { lost } = this;
+    for (const old of this.before) if (old.outs.some(({ isPaid, isBack }) => !isPaid && !isBack) || lost.some((one) => one.old === old)) void old.asksHub();
     for (const one of [this, ...this.before]) for (const out of one.outs) void (out.isPaid ? one.link(out) : one.follow(out));
     void this.settleAll();
     await Promise.all(this.coins.map(async (coin) => {
