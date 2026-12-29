@@ -68,6 +68,12 @@ export async function numbersOf(server: Pick<rpc.Server, "getLedgerEntries">, ac
 /** Whether an account's number says that it has sent something. The upper half is the ledger that it was made in. */
 export const hasSent = (number: bigint) => (number & 0xffff_ffffn) > 0n;
 
+/** Throws if accounts that send commits were used, and the folder lacks the file with their numbers. */
+export function checkChannels(dir: string, used: Iterable<bigint>) {
+  const file = numbersIn(dir).channels;
+  if (!existsSync(file) && [...used].some(hasSent)) throw new AnotherCopy(MISSING(file));
+}
+
 /** The number of the last transaction each of our accounts on Stellar may have sent, on disk
  * before it is sent. If Stellar knows a later one, this folder is an old copy: its engine
  * still holds tokens that were paid out since, and would pay them again. */
@@ -95,10 +101,8 @@ export class Numbers {
     const saved = lastIn(dir);
     // The set-up writes only the owner's. After that all are here before they send anything, so another copy used one that is not.
     const isSetUp = Object.keys(saved.own).length > 1;
-    if (isSetUp && [...channels].some(([account, used]) => !(account in saved.channels) && hasSent(used))) {
-      const file = numbersIn(dir).channels;
-      throw new AnotherCopy(existsSync(file) ? PAID : MISSING(file));
-    }
+    if (isSetUp) checkChannels(dir, channels.values());
+    if (isSetUp && [...channels].some(([account, used]) => !(account in saved.channels) && hasSent(used))) throw new AnotherCopy(PAID);
     const fresh = (accounts: Map<string, bigint>) => Object.fromEntries([...accounts].map(([account, number]): [string, Last] => [account, { number, hashes: [], at: 0 }]));
     // Also those that are not in use this time.
     const last = { own: { ...fresh(own), ...saved.own }, channels: { ...fresh(channels), ...saved.channels } };

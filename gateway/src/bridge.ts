@@ -290,7 +290,7 @@ class Bridge {
   /** The last arrival that was taken in, and the records behind it that somebody wants back. */
   private arrived: bigint;
   private readonly early = new Set<bigint>();
-  /** When Stellar's events were last read, and the engine's, and when a commit last landed or none was waiting. */
+  /** When Stellar's events were last taken in, and the engine's, and when a commit last landed or none was waiting. */
   private heardAt: number;
   private readAt: number;
   private landedAt: number;
@@ -428,9 +428,9 @@ class Bridge {
 
   private async take(event: ContractEvent | Missed) {
     await this.takeIn(event);
-    if (this.read.delegated <= this.arrived) return;
-    this.arrived = this.read.delegated;
-    if (this.early.delete(this.arrived)) this.wantBack(this.arrived);
+    const { delegated } = this.read;
+    if (delegated > this.arrived) this.arrived = delegated;
+    if (this.early.delete(delegated)) this.wantBack(delegated);
   }
 
   private async takeIn({ name, data }: ContractEvent | Missed) {
@@ -634,6 +634,8 @@ class Bridge {
     // A view can be behind an arrival, so once is not enough.
     r.missing ??= this.clock.now();
     if (this.clock.now() - r.missing < 2000) return;
+    // We may have stopped before the engine took in the last one, and its request can be far behind it.
+    if (this.isBehind && delegation === this.read.delegated) this.early.add(delegation);
     this.releases.delete(delegation);
     this.changed = true;
   }
@@ -654,7 +656,6 @@ class Bridge {
     const { client, port, tokens, report } = this.o;
     const from = this.read.block;
     const read = await readEvents(client, toStellar(port, tokens), from);
-    this.readAt = this.clock.now();
     // Before more comes in, and not where commits are sent, as that never pauses while enough apps are busy.
     const idle = [...this.queues].filter(([app, q]) => !this.open(app, q).some((b) => !isHeld(q, b)));
     for (const [app, q] of idle) {
@@ -667,7 +668,7 @@ class Bridge {
     // A kill can undo the newest block after its events were out, but none with one after it.
     const upTo = read.upTo < read.tip ? read.upTo : read.tip - 1n;
     const events = read.events.filter((e) => e.blockHeight <= upTo);
-    if (upTo < from) return;
+    if (upTo < from) return void (this.readAt = this.clock.now());
     const { bundles, exits } = sentIn(events, tokens);
     if (bundles.length) this.lookAt = 0;
     // First, since it may fail, and then all of these are read again.
@@ -707,6 +708,7 @@ class Bridge {
       }
     }
     this.read.block = upTo + 1n;
+    this.readAt = this.clock.now();
     this.changed = true;
   }
 

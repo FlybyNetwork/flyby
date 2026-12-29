@@ -10,7 +10,7 @@ import { restoreCopy, saveCopy } from "../src/backup.ts";
 import { holdFolder } from "../src/node.ts";
 import { Payments } from "../src/payments.ts";
 import { accountsIn, channelsIn, checkRecords, goBack } from "../src/session.ts";
-import { load, save as write } from "../src/text.ts";
+import { load, save as write, toText } from "../src/text.ts";
 import { Waiting } from "../src/waiting.ts";
 
 function world(t: TestContext) {
@@ -135,6 +135,20 @@ test("only a session that is stopped is copied, and only to a new folder", async
   await assert.rejects(saveCopy(dir, `${copy}2`, ledger), /numbers\.json.* is missing/);
 });
 
+test("a folder without the numbers of its accounts for commits is not copied, as no copy of it could start", async (t) => {
+  const { dir, copy, channels: [known], used, silent, save } = world(t);
+  // Made, but it has sent nothing.
+  used.set(known!, 9n << 32n);
+  await save();
+  rmSync(copy, { recursive: true });
+  used.set(known!, (9n << 32n) + 1n);
+  await assert.rejects(save(), /numbers-commits\.json is missing.*bring that file along/);
+  assert(!existsSync(copy));
+  // Without an answer it is asked when the copy is needed.
+  silent.is = true;
+  await save();
+});
+
 test("a session goes on from its copy with what waited, and a copy made by hand of two moments starts nothing", async (t) => {
   const { dir, copy, back, ledger, save, restore } = world(t);
   const table = join(dir, "payments-port.db");
@@ -176,11 +190,20 @@ test("before an earlier version goes on, all that waits is put into the file it 
   waiting.close();
   writeFileSync(session, text);
   assert.equal(load(session).progress.bundles, undefined);
+  const none = join(dir, "none");
+  mkdirSync(none);
+  assert.throws(() => goBack(none), /There is no .*none\/session\.json.*--dir/);
+  assert.deepEqual(readdirSync(none), []);
   const letGo = holdFolder(dir);
   assert.throws(() => goBack(dir), /Another gateway is using/);
   letGo();
+  // As one text, what waits has this many characters, and an earlier version can hold only so much.
+  const size = waits.reduce((sum, one) => sum + toText(one).length + 1, 0);
+  const before = readFileSync(session);
+  assert.throws(() => goBack(dir, size - 1), /2 commits wait for Stellar, which are 1 MB, and it can hold 1 MB\. Nothing was changed and nothing is lost/);
+  assert.deepEqual(readFileSync(session), before);
   for (let again = 0; again < 2; again++) {
-    assert.equal(goBack(dir), 2);
+    assert.equal(goBack(dir, size), 2);
     assert.deepEqual(load(session), { port: "port", progress: { block: 9n, bundles: waits } });
   }
 });
@@ -221,6 +244,30 @@ test("a copy whose last transactions had landed is good for as long as nothing f
   landed.clear();
   since.seconds = at / 1000 + 1;
   await restore();
+});
+
+test("a copy is good though one of its accounts has sent nothing for so long that Stellar forgot it", async (t) => {
+  for (const quiet of ["owner", "payer", "channel"] as const) {
+    const { dir, copy, owner, payer, channels, used, landed, since, save, restore } = world(t);
+    const [now, day] = [Date.now(), 86_400_000];
+    since.seconds = (now - 7 * day) / 1000;
+    const lastOf = (name: string) => (name === quiet ? { number: 7n, hashes: ["forgotten"], at: now - 8 * day } : (landed.add(name), { number: 7n, hashes: [name], at: now - 60_000 }));
+    write(join(dir, "numbers.json"), { [owner]: lastOf("owner"), [payer]: lastOf("payer") });
+    write(join(dir, "numbers-commits.json"), Object.fromEntries(channels.map((account, i) => [account, lastOf(i ? `other ${i}` : "channel")])));
+    for (const account of [owner, payer, ...channels]) used.set(account, 7n);
+    await save();
+    const account = { owner, payer, channel: channels[0]! }[quiet];
+    used.set(account, 8n);
+    await assert.rejects(restore(), /too old/, quiet);
+    used.set(account, 7n);
+    // Another account sends one after the copy.
+    const other = quiet === "payer" ? owner : payer;
+    used.set(other, 8n);
+    await assert.rejects(restore(), /too old/, quiet);
+    used.set(other, 7n);
+    await restore();
+    assert(existsSync(copy));
+  }
 });
 
 test("a copy comes back from where nothing can be written, and a failed one leaves no keys behind", async (t) => {

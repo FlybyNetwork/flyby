@@ -2480,6 +2480,22 @@ test("the link's health tells how long ago the session's events were read", asyn
   await b.stop();
 });
 
+test("events that are read but can't be taken in count as not read", async () => {
+  const hub = new PretendHub();
+  const engine = new PretendEngine();
+  const b = open(hub, {}, engine, undefined, undefined, undefined, undefined, [XLM]);
+  await clock.sleep(1000);
+  const { owe } = b.payments;
+  b.payments.owe = () => { throw new Error("disk full"); };
+  engine.exit(account(1), coins(5));
+  await clock.sleep(400_000);
+  assert(b.health().read >= 398, `${b.health().read}`);
+  b.payments.owe = owe;
+  await clock.sleep(3000);
+  assert(b.health().read <= 1);
+  await b.stop();
+});
+
 test("an action that waited with its record is dropped aloud once a later one has run", async () => {
   const hub = new PretendHub();
   hub.give(app, 1n);
@@ -2764,6 +2780,47 @@ test("a request to hand a record back does not wait behind thousands of arrivals
   assert.deepEqual([asked, next < 90n], [[7], true]);
   await until("the other once it has come", () => asked.includes(90), 60);
   assert(next > 90n && next < 500n, `${next}`);
+  await b.stop();
+});
+
+test("a request for a record that the engine had yet to take in at a stop does not wait behind thousands of arrivals", async (t) => {
+  t.after(() => mock.restoreAll());
+  let next = 10n;
+  mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next }));
+  mock.method(FlybyPort.v0_1.delegation, "view", async () => ({ value: next > 10n ? { engine_app: new Uint8Array(32), app: APP } : undefined }));
+  const [defer, release] = [FlybyPort.v0_1.defer, FlybyApp.v0_1.flybyRelease].map((call) => Buffer.from(call.entrypoint)) as [Buffer, Buffer];
+  const asked: number[] = [];
+  let isOpen = false;
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      const entrypoint = Buffer.from(invocation.entrypoint);
+      if (release.equals(entrypoint)) asked.push(invocation.calldata.at(-1));
+      if (!defer.equals(entrypoint)) return;
+      if (!isOpen) throw new Error("no storage");
+      await clock.sleep(100);
+      next++;
+    },
+  };
+  const hub = new PretendHub();
+  // Deposits of a token that the session lacks, and behind them somebody who wants the first arrival back.
+  const log = [
+    ...Array.from({ length: 2000 }, (_, i) => ({ name: "Deposited", data: { arrival: BigInt(i + 10), token: app, player: new Uint8Array(32), amount: 5n } })),
+    ...[10n].map((delegation) => ({ name: "UndelegationRequested", data: { delegation } })),
+  ];
+  hub.calls.hub.spec.eventTopicFilter = ((name: string) => name) as never;
+  hub.getEvents = (async ({ filters: [{ topics }], cursor, limit }: any) => {
+    const from = Number(cursor ?? 0);
+    const found = log.map((value, i) => ({ value, i })).filter(({ value, i }) => i >= from && topics.includes(value.name)).slice(0, limit);
+    const end = found.length === limit ? found.at(-1)!.i + 1 : log.length;
+    return { events: found.map(({ value }) => ({ topic: [], value, ledger: 1 })), cursor: String(end) };
+  }) as never;
+  hub.calls.hub.parseEvent = ((_: never, value: never) => value) as never;
+  const b = open(hub, { delegated: 10n }, undefined, wallet);
+  await clock.sleep(20_000);
+  assert.deepEqual([asked, next], [[], 10n]);
+  isOpen = true;
+  await until("the asking", () => asked.length > 0, 60);
+  assert(next < 500n, `${next}`);
   await b.stop();
 });
 

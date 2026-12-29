@@ -5,7 +5,7 @@ import { dirname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { rpc } from "@stellar/stellar-sdk";
 import { holdFolder, stopLeftover } from "./node.ts";
-import { hasSent, lastIn, numbersIn, numbersOf, wasOurs } from "./numbers.ts";
+import { AnotherCopy, checkChannels, hasSent, lastIn, numbersIn, numbersOf, wasOurs } from "./numbers.ts";
 import { accountsIn, channelsIn, checkRecords } from "./session.ts";
 import { load, save } from "./text.ts";
 
@@ -77,8 +77,12 @@ async function compare(dir: string, ledger: Ledger) {
 
 /** The accounts whose last transaction is known to have landed. It may still be on its way, and then another copy could use its number. */
 async function landedIn(dir: string, ledger: Ledger) {
-  const all = await Promise.all((await compare(dir, ledger)).map(async ({ account, used, last }) =>
-    last && used === last.number && (await wasOurs(last, ledger)) ? [account] : []));
+  const known = await compare(dir, ledger);
+  const channels = channelsIn(dir);
+  checkChannels(dir, known.flatMap(({ account, used }) => (channels.includes(account) ? used : [])));
+  const all = await Promise.all(known.map(async ({ account, used, last }) =>
+    // One that Stellar has forgotten landed long before, and the session itself goes on after it too.
+    last && used === last.number && (await wasOurs(last, ledger)) !== false ? [account] : []));
   return all.flat();
 }
 
@@ -119,7 +123,10 @@ export async function saveCopy(from: string, to: string, ledger: Ledger) {
   try {
     await stopLeftover(join(dir, "chain"));
     // Without an answer it is asked when the copy is needed.
-    const landed = await landedIn(dir, ledger).catch(() => []);
+    const landed = await landedIn(dir, ledger).catch((e) => {
+      if (e instanceof AnotherCopy) throw e;
+      return [];
+    });
     const files = await filesIn(dir);
     await copyAll(dir, copy, files, async (part) => {
       const list: List = { at: Date.now(), files: {}, landed };

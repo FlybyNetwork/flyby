@@ -51,7 +51,7 @@ import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
-import { hasAll, type InFile, Waiting } from "./waiting.ts";
+import { hasAll, type InFile, sizeOf, Waiting } from "./waiting.ts";
 import { whole } from "./whole.ts";
 import { answered } from "./within.ts";
 
@@ -744,13 +744,22 @@ export function checkRecords(dir: string, accounts: string[]) {
   }
 }
 
+/** How much can wait in an earlier version's file. It writes the file as one text, and Node.js makes none of over 537 million characters. */
+const MOST_TO_GO_BACK = 400_000_000;
+
 /** Writes what waits into the session's file, as a version from before `Waiting` reads it. Such a one doesn't start without. Returns how much that is. */
-export function goBack(dir: string) {
+export function goBack(dir: string, most = MOST_TO_GO_BACK) {
+  const file = join(dir, "session.json");
+  if (!existsSync(file)) throw new Error(`There is no ${file}. Name the session's folder with --dir`);
   const letGo = holdFolder(dir);
   try {
     checkRecords(dir, accountsIn(dir));
-    const file = join(dir, "session.json");
     const saved: Saved = load(file);
+    const size = sizeOf(paymentsFile(dir, saved), saved.progress);
+    if (size > most) {
+      const mb = (characters: number) => Math.ceil(characters / 1e6);
+      throw new Error(`An earlier version can't go on here: ${saved.progress.waiting!.length} commits wait for Stellar, which are ${mb(size)} MB, and it can hold ${mb(most)} MB. Nothing was changed and nothing is lost: the session goes on with this version`);
+    }
     const waiting = new Waiting(paymentsFile(dir, saved));
     const bundles = waiting.read(saved.progress);
     waiting.close();

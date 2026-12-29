@@ -22,6 +22,18 @@ export function hasAll(file: string, { waiting = [] }: InFile) {
   }
 }
 
+/** How many characters all that waits would take in the file itself. */
+export function sizeOf(file: string, { waiting = [] }: InFile) {
+  if (!waiting.length) return 0;
+  const db = new DatabaseSync(file);
+  try {
+    const sizes = new Map(db.prepare("SELECT id, length(bundle) AS size FROM waiting").all().map(({ id, size }) => [Number(id), Number(size)]));
+    return waiting.reduce((sum, id) => sum + sizes.get(id)! + 1, 0);
+  } finally {
+    db.close();
+  }
+}
+
 /** The commits and actions that wait for Stellar. Anyone can bring any number that it never takes, so each is written once, as a row that
  * never changes, and the file that is written each time only names them. They are beside the payments, without which no session starts. */
 export class Waiting {
