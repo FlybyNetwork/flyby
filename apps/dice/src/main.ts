@@ -477,7 +477,7 @@ on("bank", "", async () => {
   play("banked");
   say(`${was.pot} banked.`);
   const isBest = best() > kept;
-  more(isBest ? "Your best round reaches Stellar in 10 to 40 seconds. A ledger closes about every 5 seconds, and our apps take turns." : "", isBest);
+  more(isBest ? "Your best round reaches Stellar in about 10 seconds. A ledger closes about every 5 seconds." : "", isBest);
   draw();
   const failed = await guess.until(game.bank, () => { more(""); if (now === banked) [now, rolls, banking] = [was, had, undefined]; }, again).then(() => "", topUp);
   if (failed) return failed;

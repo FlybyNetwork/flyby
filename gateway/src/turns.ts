@@ -1,11 +1,11 @@
 /** Lets so much work run at once: some of each owner's, and some of all. The rest waits,
- * and goes in the order it came as places get free. */
+ * and goes as places get free: the lowest `rank` first, and those with the same in the order they came. */
 export class Turns {
   readonly #each: number;
   readonly #all: number;
   readonly #running = new Map<string, number>();
   #total = 0;
-  readonly #waiting: { owner: string; go: () => void }[] = [];
+  readonly #waiting: { owner: string; rank: number; go: () => void }[] = [];
 
   constructor(each: number, all: number) {
     this.#each = each;
@@ -13,9 +13,9 @@ export class Turns {
   }
 
   /** Whoever waits gives up once `signal` says so. */
-  async run<T>(owner: string, work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  async run<T>(owner: string, work: () => Promise<T>, signal?: AbortSignal, rank = 0): Promise<T> {
     signal?.throwIfAborted();
-    if (!this.#take(owner)) await this.#turn(owner, signal);
+    if (!this.#take(owner)) await this.#turn(owner, rank, signal);
     try {
       return await work();
     } finally {
@@ -29,14 +29,14 @@ export class Turns {
     }
   }
 
-  #turn(owner: string, signal?: AbortSignal) {
+  #turn(owner: string, rank: number, signal?: AbortSignal) {
     return new Promise<void>((done, fail) => {
       const leave = () => {
         this.#waiting.splice(this.#waiting.indexOf(mine), 1);
         fail(signal!.reason);
       };
-      const mine = { owner, go: () => (signal?.removeEventListener("abort", leave), done()) };
-      this.#waiting.push(mine);
+      const mine = { owner, rank, go: () => (signal?.removeEventListener("abort", leave), done()) };
+      this.#waiting.splice(this.#waiting.findLastIndex((w) => w.rank <= rank) + 1, 0, mine);
       signal?.addEventListener("abort", leave, { once: true });
     });
   }

@@ -1,0 +1,15 @@
+How many transactions of commits a ledger of Stellar's testnet takes from one operator, 29 December 2026.
+The bridge and the hub are real. The engine is a pretend one, whose eight apps each have a new state every 250 ms.
+
+  node gateway/scripts/commits.ts 8 8 100 testnet    # eight accounts send, as in a session
+  node gateway/scripts/commits.ts 0 8 100 testnet    # the owner's account alone
+
+  2026-12-29T13:31:17.459Z, testnet: 8 accounts send the commits of 8 apps, each with a new state every 250 ms, for 100 s
+  160 commits of 8 apps in 20 ledgers: 8.00 a ledger, 8 at most
+  An app's next commit came after 5.0 s, and one cost 0.00135 XLM
+  2026-12-29T13:35:22.930Z, testnet: the owner's account sends the commits of 8 apps, each with a new state every 250 ms, for 100 s
+  20 commits of 8 apps in 20 ledgers: 1.00 a ledger, 1 at most
+  An app's next commit came after 40.0 s, and one cost 0.00561 XLM
+
+The cost is Stellar's fee for one transaction, at the average. An app's first commit makes its record larger and costs
+more than the next. About 0.0129 XLM for a first one and 0.00074 for each after it fit both averages.
