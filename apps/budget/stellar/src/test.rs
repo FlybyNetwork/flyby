@@ -253,13 +253,9 @@ fn a_state_that_cannot_be_read_is_refused() {
 fn limits_have_to_make_sense() {
     let w = world();
     let open_for = |per_minute: i128, time: u64, total: i128| {
-        let opened = w.budgets.try_open(
-            &w.owner,
-            &w.program(per_minute),
-            &time,
-            &total,
-            &w.from,
-        );
+        let opened = w
+            .budgets
+            .try_open(&w.owner, &w.program(per_minute), &time, &total, &w.from);
         opened.err().map(|e| e.unwrap())
     };
     let open = |per_minute, time| open_for(per_minute, time, 1);
@@ -293,9 +289,7 @@ fn each_owner_counts_their_own_so_nobody_is_in_anothers_way() {
 fn the_contract_that_holds_the_money_is_nobody_to_pay() {
     let w = world();
     let programs = w.programs(&[(3, 4, 500), (5, 9, 500)]);
-    let opened = w
-        .budgets
-        .try_open(&w.owner, &programs, &60, &5000, &w.from);
+    let opened = w.budgets.try_open(&w.owner, &programs, &60, &5000, &w.from);
     assert_eq!(opened.err(), Some(Ok(Error::BadPayee)));
 }
 
@@ -303,10 +297,7 @@ fn the_contract_that_holds_the_money_is_nobody_to_pay() {
 fn one_sum_for_several_programs_is_held_against_each_limit_and_the_total() {
     let w = world();
     let programs = w.programs(&[(3, 4, 500), (1, 4, 60), (8, 6, 500)]);
-    let open = || {
-        w.budgets
-            .open(&w.owner, &programs, &60, &1000, &w.from)
-    };
+    let open = || w.budgets.open(&w.owner, &programs, &60, &1000, &w.from);
     let id = open();
     assert_eq!(w.budgets.budget(&w.owner, &id).programs, programs);
     w.chain.ledger().set_timestamp(60);
@@ -331,6 +322,61 @@ fn one_sum_for_several_programs_is_held_against_each_limit_and_the_total() {
 }
 
 #[test]
+fn only_the_owner_stops_a_program_and_the_session_hears_which_one() {
+    let w = world();
+    let programs = w.programs(&[(3, 4, 500), (5, 6, 500)]);
+    let id = w.budgets.open(&w.owner, &programs, &60, &1000, &w.from);
+    let agent = BytesN::from_array(&w.chain, &[3; 32]);
+    let app = w.budgets.address.clone();
+    // Also once new budgets go to another session.
+    w.budgets.set_session(
+        &(w.hub.operator + 1),
+        &BytesN::from_array(&w.chain, &[8; 32]),
+    );
+    let arrival = w.budgets.stop(&w.owner, &id, &agent);
+    assert_eq!(w.chain.auths()[0].0, w.owner);
+    let word = (w.owner.clone(), id, agent.clone()).to_xdr(&w.chain);
+    let sent = w.hub.hub.record(&app, &word).unwrap();
+    assert_eq!(
+        (sent.delegation, sent.operator, sent.engine_app),
+        (
+            arrival,
+            w.hub.operator,
+            BytesN::from_array(&w.chain, &[9; 32])
+        )
+    );
+    let nothing = Bytes::new(&w.chain);
+    assert!(w.hub.commit(&app, &word, arrival, 1, &nothing, true, None));
+    assert_eq!(w.hub.hub.record(&app, &word), None);
+    // The budget is as it was, and what the stopped one paid before still counts.
+    let budget = w.budgets.budget(&w.owner, &id);
+    assert_eq!((budget.over, budget.programs), (false, programs));
+    let stranger = BytesN::from_array(&w.chain, &[7; 32]);
+    let refused = w.budgets.try_stop(&w.owner, &id, &stranger);
+    assert_eq!(refused.err(), Some(Ok(Error::BadPrograms)));
+    let another = Address::generate(&w.chain);
+    let refused = w.budgets.try_stop(&another, &id, &agent);
+    assert_eq!(refused.err(), Some(Ok(Error::NoBudget)));
+    assert!(w.finish_as(id, &w.paid(&[(3, 4, 200), (5, 6, 700)])));
+    assert_eq!(w.budgets.budget(&w.owner, &id).spent, Some(900));
+    let refused = w.budgets.try_stop(&w.owner, &id, &agent);
+    assert_eq!(refused.err(), Some(Ok(Error::NoBudget)));
+    w.chain.set_auths(&[]);
+    assert!(w.budgets.try_stop(&w.owner, &id, &agent).is_err());
+}
+
+#[test]
+fn the_word_to_stop_a_program_fits_with_an_account_and_with_a_contract_as_owner() {
+    let w = world();
+    let key = "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ";
+    let agent = BytesN::from_array(&w.chain, &[3; 32]);
+    for owner in [Address::from_str(&w.chain, key), w.owner.clone()] {
+        let id = w.open_as(&owner);
+        w.budgets.stop(&owner, &id, &agent);
+    }
+}
+
+#[test]
 fn a_budget_has_one_to_eight_programs_and_each_key_once() {
     let w = world();
     let open = |all: &[_]| {
@@ -342,7 +388,10 @@ fn a_budget_has_one_to_eight_programs_and_each_key_once() {
     let nine: [_; 9] = core::array::from_fn(|n| (n as u8 + 20, 4, 1));
     assert_eq!(open(&[]), Some(Error::BadPrograms));
     assert_eq!(open(&nine), Some(Error::BadPrograms));
-    assert_eq!(open(&[(3, 4, 1), (5, 4, 1), (3, 6, 1)]), Some(Error::BadPrograms));
+    assert_eq!(
+        open(&[(3, 4, 1), (5, 4, 1), (3, 6, 1)]),
+        Some(Error::BadPrograms)
+    );
     assert_eq!(open(&[(3, 4, 1), (5, 4, 0)]), Some(Error::BadLimit));
     // As many as may be fit into what the hub takes.
     assert_eq!(open(&nine[..8]), None);

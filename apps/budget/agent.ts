@@ -27,7 +27,7 @@ const { key } = load(join(import.meta.dirname, "data", `agent-${contract}.json`)
 const program = new Program(flyby, app, Buffer.from(key, "hex"));
 console.log("Getting ready. In a busy session that can take a few minutes.");
 
-const REFUSED: Record<string, string> = { NotEnough: "Less is left than a purchase costs.", TooLate: "Its time is up.", NotHere: "It is over." };
+const REFUSED: Record<string, string> = { NotEnough: "Less is left than a purchase costs.", TooLate: "Its time is up.", NotHere: "It is over.", Stopped: "Its owner stopped this program." };
 let last = "";
 const trouble = (e: unknown) => {
   const why = e instanceof Error ? e.message : String(e);

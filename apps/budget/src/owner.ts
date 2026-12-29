@@ -207,6 +207,12 @@ export class Owner extends Account {
     (await sendAs(await this.#home(from).end({ owner: owner ?? this.stellar.publicKey(), id }), from)).unwrap();
   }
 
+  /** Stops one of a budget's programs for good, from any browser that its owner signs in with. The session does it once Stellar has it. */
+  async stop(who: SignedIn, { id, owner }: Place, agent: ContractAddress) {
+    const from = owner ? await who.signer() : this.stellar;
+    (await sendAs(await this.#home(from).stop({ owner: owner ?? this.stellar.publicKey(), id, agent }), from)).unwrap();
+  }
+
   /** Keeps the last budget. One that this browser gave programs to has their keys, which are never without a place: another tab may
    * do the same at this moment. */
   #keep(owner: string, { id, session, agents }: { id: bigint; session: bigint; agents: ContractAddress[] }) {

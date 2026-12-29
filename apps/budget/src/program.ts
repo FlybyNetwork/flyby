@@ -26,7 +26,7 @@ export async function look({ client }: Pick<Flyby, "client">, app: ContractAddre
 }
 
 /** What the contract says of a budget from which nothing more can be bought. */
-const DONE = ["NotEnough", "TooLate", "NotHere"];
+const DONE = ["NotEnough", "TooLate", "NotHere", "Stopped"];
 /** How long until `at`. One further off than it ever waits is from before the clock was set back, and is due. */
 const until = (at: number, now: number) => (at - now > LONGEST_MS ? 0 : Math.max(at - now, 0));
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -110,7 +110,7 @@ export class Program {
   } = {}) {
     const budget = await through(() => look(this.#flyby, this.#app, id), isOn);
     const own = budget && partOf(budget, this.address);
-    if (!own) throw new Error("NotHere");
+    if (!own?.per_minute) throw new Error(own ? "Stopped" : "NotHere");
     const one = running(id, amount, own);
     while (isOn()) {
       // Each try asks, as the shop can close and answers can go missing while calls don't get through.
@@ -159,18 +159,20 @@ export class Program {
             fresh.delete(id);
             const own = budget && partOf(budget, this.address);
             if (known.includes(id) && (!budget || budget.over)) told.done(id, "NotHere");
+            else if (known.includes(id) && own?.per_minute === 0n) told.done(id, "Stopped");
             // The contract says whether its time is up, as the clock here may be wrong.
             if (!own || budget.over || budget.left < amount || own.per_minute < amount || isElsewhere(toBase58(own.to))) continue;
             all.set(id, running(id, amount, own));
             told.found(id, budget, own);
           }
-          // One that waits is not paid from, so nothing else tells that it is over.
+          // One that waits is not paid from, so nothing else tells that it is over, or that its owner stopped this program.
           for (const { id, to } of all.values()) if (isElsewhere(to)) all.delete(id);
           const waiting = [...all.keys()].filter((id) => !may(id)).slice(0, LOOKS);
           await Promise.all(waiting.map(async (id) => {
-            if ((await look(this.#flyby, this.#app, id))?.over === false) return;
+            const budget = await look(this.#flyby, this.#app, id), runs = budget?.over === false;
+            if (runs && partOf(budget, this.address)?.per_minute) return;
             all.delete(id);
-            told.done(id, "NotHere");
+            told.done(id, runs ? "Stopped" : "NotHere");
           }));
         } catch (e) {
           told.trouble(e);

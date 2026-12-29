@@ -129,7 +129,7 @@ type Place = { id: bigint; session: bigint; keys?: Uint8Array[] };
 /** What the session has, and what this browser kept. */
 let now: ReturnType<typeof running> | undefined;
 let place: Place | undefined;
-let does: Record<"open" | "find" | "end", () => Promise<void>> & { fund: (amount?: bigint) => Promise<void> };
+let does: Record<"open" | "find" | "end", () => Promise<void>> & { stop?: () => Promise<void>; fund: (amount?: bigint) => Promise<void> };
 /** Budgets of other browsers and people, by their number, and what the page asked for. */
 let others: Record<string, typeof now> = {};
 let programs: bigint[] = [];
@@ -156,6 +156,10 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
     ended.push(session);
     await does.end();
   };
+  stop = async (_: object, { session }: Place, agent: Uint8Array) => {
+    stops.push([session, agent]);
+    await does.stop?.();
+  };
   close = async (id: bigint) => {
     closes.push(id);
     if (refuses) throw new Error(refuses);
@@ -172,21 +176,29 @@ let isOfAnother = false;
 let isBroken = false;
 /** The budgets that it was asked about. */
 const compared: bigint[] = [];
+/** The programs that it was asked to stop, and those that the contract refuses since, by their place in the budget. */
+const stops: unknown[] = [];
+let refused: number[] = [];
 let spending = 0;
 /** Whether the program that started last may pay now. */
 let mayPay = async () => false;
 /** Tells the page what became of its program's payment. */
 let sent: (id: bigint, order: bigint, isPaid: boolean | undefined) => void;
+/** Counts those that started since the page came. */
+let nth = 0;
 /** What the contract says once the budget is done. */
 let refuses = "";
 modules.method(Program.prototype, "spend", async (_id: bigint, _amount: bigint, { isOn, may, told }: { isOn: () => boolean; may: typeof mayPay; told: { sent: typeof sent } }) => {
   spending++;
   [mayPay, sent] = [may, told.sent];
-  while (isOn() && !refuses) await wait(2);
+  const which = nth++ % (now?.programs.length ?? 1);
+  while (isOn() && !refuses && !refused.includes(which)) await wait(2);
   spending--;
-  if (refuses) throw new Error(refuses);
+  if (refuses || refused.includes(which)) throw new Error(refuses || "Stopped");
 });
 
+// The last page stops asking the shop too, or the process never ends.
+after(() => { passed += 11_000; });
 let visits = 0;
 const again = async () => watch.show(await watch.read());
 const GOES_ON = `budget-running-${app}`;
@@ -197,8 +209,7 @@ async function visit(budget: typeof now, kept?: Place, more: Partial<typeof does
   passed += 11_000;
   if (goesOn) sessionStorage.setItem(GOES_ON, goesOn);
   else sessionStorage.removeItem(GOES_ON);
-// The last page stops asking the shop too, or the process never ends.
-after(() => { passed += 11_000; });
+  [refused, nth] = [[], 0];
   [now, place, refuses, elements, others, programs, ended, sold] = [budget, kept, "", new Map(), {}, [], [], {}];
   sign = () => ({ app, address: toBase58(shop), at: Date.now() + ahead });
   const nothing = async () => {};
@@ -1071,7 +1082,7 @@ test("the page shows what each program of a budget spent and can spend, and neve
   await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
   await again();
   const each = () => part("each").children.map(({ children }) => children.slice(1).map(({ textContent }) => textContent));
-  assert.deepEqual([part("each").hidden, each()], [false, [["Program 1", "2", "1.00 now"], ["Program 2", "0.5", "0.00 now"], ["Program 3", "0.5", "2.00 now"]]]);
+  assert.deepEqual([part("each").hidden, each()], [false, [["Program 1", "2", "1.00 now", "Stop"], ["Program 2", "0.5", "0.00 now", "Stop"], ["Program 3", "0.5", "2.00 now", "Stop"]]]);
   assert.deepEqual([text("left"), text("can"), text("now")], ["2", "2.00", "of 4.5 XLM they can spend now"]);
   now = running();
   await again();
@@ -1092,4 +1103,41 @@ test("all programs of a budget that run here start and stop together, also once 
   refuses = "NotEnough";
   await until(() => spending === 0);
   assert.match(text("pace"), /^The programs stopped\. Less is left than a purchase costs/);
+});
+
+test("an owner stops one program for good, and the others go on with what's left", async () => {
+  const stopped = () => ({ ...three(), programs: three().programs.map((one, i) => (i === 1 ? { ...one, per_minute: 0n } : one)) });
+  await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
+  await part("run").click();
+  await until(() => spending === 3);
+  let asked = "";
+  does.stop = async () => {
+    asked = text("notice");
+    now = stopped();
+    refused = [1];
+  };
+  stops.length = 0;
+  await part("stop2").click();
+  assert.deepEqual([asked, stops], ["Stopping program 2 on Stellar: approve it in your wallet.", [[7n, address(2)]]]);
+  assert.equal(text("notice"), "Program 2 is stopped for good. What's left is for the others.");
+  await until(() => spending === 2);
+  await again();
+  const each = part("each").children.map(({ children }) => [children[3]!.textContent, children[4]!.hidden]);
+  assert.deepEqual(each, [["1.00 now", false], ["stopped", true], ["2.00 now", false]]);
+  assert.deepEqual([text("run"), text("can"), text("now")], ["Stop the programs", "2.00", "of 4 XLM they can spend now"]);
+  // It's not asked of them again, and once none is left nothing runs.
+  now = { ...three(), programs: three().programs.map((one) => ({ ...one, per_minute: 0n })) };
+  refused = [0, 1, 2];
+  await until(() => spending === 0);
+  await again();
+  assert.equal(text("run"), "Start the programs");
+  assert.match(text("pace"), /^You stopped them all\. End the budget/);
+  assert.ok(!works("run"));
+});
+
+test("a program that nobody confirmed the stop of goes on, and the page says so", async () => {
+  await visit(three(), { ...mine, keys: [1, 2, 3].map(address) }, { stop: async () => { throw new NotTaken("You did not confirm it, so nothing was signed"); } });
+  await part("stop1").click();
+  assert.match(text("notice"), /^You didn't approve it, so nothing was sent/);
+  assert.ok(!part("each").children[0]!.children[4]!.hidden);
 });

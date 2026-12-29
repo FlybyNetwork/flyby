@@ -328,6 +328,22 @@ test("it says that it is ready only once it has read all that came before", asyn
   assert.equal(said.filter((line) => line === "ready").length, 1);
 });
 
+test("a program that its owner stopped leaves that budget and goes on with the others", async () => {
+  const budgets: Parameters<typeof elsewhere>[0] = { 2: { left: 10n * TOKEN }, 3: { left: 10n * TOKEN }, 4: { left: TOKEN, perMinute: 0n } };
+  const { at, said, work, paidOf } = elsewhere(budgets, [2n, 3n]);
+  const start = at.ms;
+  // It pays from one, and waits with the other.
+  await work(MINUTE, () => {
+    if (at.ms > start + 5000) Object.assign(budgets[2]!, { fails: "Stopped" }), budgets[3]!.perMinute = 0n;
+    return at.ms;
+  }, (id) => id === 2n, undefined, [4n]);
+  assert.deepEqual(said.slice(1).sort(), ["done 2 Stopped", "done 3 Stopped", "done 4 Stopped", "found 2", "found 3"]);
+  assert.equal(paidOf(3n), 0);
+  mock.restoreAll();
+  const { it } = program({ perMinute: 0n });
+  await assert.rejects(it.spend(1n, TOKEN / 100n), /^Error: Stopped$/);
+});
+
 test("budgets that strangers open for it and that pay another shop cost it hardly any time", async () => {
   const theirs = Array.from({ length: 2000 }, (_, i) => BigInt(i + 10));
   const { at, said, work, paidOf, looks } = elsewhere({ 2: { left: 10n * TOKEN }, ...Object.fromEntries(theirs.map((id) => [String(id), { left: TOKEN, to: 9 }])) }, [...theirs, 2n]);

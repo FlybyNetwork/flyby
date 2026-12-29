@@ -6,7 +6,7 @@ use flyby_stellar::HubClient;
 use soroban_sdk::{
     contract, contracterror, contractimpl, contracttype,
     xdr::{FromXdr, ToXdr},
-    Address, Bytes, BytesN, Env, Vec,
+    Address, Bytes, BytesN, Env, Val, Vec,
 };
 
 #[cfg(test)]
@@ -187,6 +187,30 @@ impl Budgets {
         Ok(hub(&env).request_undelegation(&env.current_contract_address(), &key))
     }
 
+    /// Stops one of a budget's programs for good. The others go on, and what this one can't spend any more stays for them. The
+    /// session gets that as a record of its own, which comes back at once.
+    pub fn stop(env: Env, owner: Address, id: u64, agent: BytesN<32>) -> Result<u64, Error> {
+        owner.require_auth();
+        let budget = Self::budget(env.clone(), owner.clone(), id)?;
+        if !budget.programs.iter().any(|one| one.agent == agent) {
+            return Err(Error::BadPrograms);
+        }
+        let (hub, here) = (hub(&env), env.current_contract_address());
+        // It goes where the budget is, also if new ones go elsewhere by now.
+        let lent = hub.record(&here, &key(&env, &owner, id));
+        let lent = lent.ok_or(Error::NoBudget)?;
+        let mut data = Bytes::from_array(&env, &budget.session.to_be_bytes());
+        data.append(&Bytes::from(agent.clone()));
+        Ok(hub.delegate(
+            &here,
+            &(owner, id, agent).to_xdr(&env),
+            &Bytes::new(&env),
+            &lent.operator,
+            &lent.engine_app,
+            &data,
+        ))
+    }
+
     /// Ends a budget whose session did not answer `end`. This moves no money: whom the program paid keeps that,
     /// and only the session can send the owner the rest, and only once.
     pub fn rollback(env: Env, owner: Address, id: u64) -> Result<(), Error> {
@@ -221,6 +245,10 @@ impl Budgets {
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
+        // What told the session to stop a program holds nothing.
+        if Vec::<Val>::from_xdr(&env, &key).is_ok_and(|parts| parts.len() == 3) {
+            return Ok(());
+        }
         let (id, budget) = named(&env, &key)?;
         let spent = spent(&env, &budget, &state)?;
         close(&env, id, budget, Some(spent));

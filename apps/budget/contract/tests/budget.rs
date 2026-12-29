@@ -624,6 +624,143 @@ fn stellar_hears_what_each_program_paid_in_rising_order() {
     assert_eq!(all_of(&w, next).returned, 400);
 }
 
+/// The owner's word on Stellar that `name` has to stop, as the hub's record number `arrival`.
+fn stop(w: &World, arrival: u64, id: u64, name: &str, app: StellarAddress) -> TransactResult {
+    let data = [&id.to_be_bytes(), who(name).as_slice()].concat();
+    w.run("operator", move || {
+        let (key, state) = (bytes(&[1; 8]), bytes(&[]));
+        port().receive(arrival, &who("budgets"), &app, key, state, bytes(&data))
+    })
+}
+
+/// The record that told of a stop goes home with the timer's call, once, and holds nothing.
+fn goes_home(w: &World) {
+    for (at, count) in [(900, 0), (1900, 1), (2900, 0)] {
+        w.at(at);
+        let tick = w.tick();
+        tick.assert_success();
+        let commits = tick.filter_events::<CommitEvent>(&who("port"));
+        assert_eq!(commits.len(), count);
+        for commit in commits {
+            let commit = commit.payload();
+            assert_eq!((commit.key.as_slice(), commit.release), (&[1; 8][..], true));
+            assert!(commit.state.as_slice().is_empty());
+        }
+    }
+}
+
+#[test]
+fn an_owner_stops_one_program_for_good_and_the_others_go_on() {
+    let w = World::new();
+    let next = shared(&w, 700);
+    let pay = |name, amount, order| w.run(name, move || budgets().pay(next, amount, order));
+    w.at(5);
+    pay("one", 200, 1).assert_success();
+    w.at(6);
+    let stopped = stop(&w, next + 1, next, "one", HOME);
+    stopped.assert_success();
+    let told = stopped.filter_events::<StopEvent>(&who("budgets"));
+    assert_eq!(told[0].topic(2).unwrap().as_ref(), who("one").as_slice());
+    goes_home(&w);
+    // At once, and also after its limit would have come back.
+    for (at, order) in [(3000, 2), (MINUTE + 7, 3)] {
+        w.at(at);
+        fails(pay("one", 1, order), BudgetError::Stopped);
+        // One that was paid before is not told that it wasn't.
+        fails(pay("one", 200, 1), BudgetError::OrderPaid);
+    }
+    let budget = all_of(&w, next);
+    let each: Vec<_> = budget.programs.iter().map(|one| one.per_minute).collect();
+    assert_eq!((each[0], budget.programs[0].spent), (0, 200));
+    assert!(each[1] > 0 && each[2] > 0);
+    // All that is left is for the others, and stays when one of them pays or more money comes.
+    assert_eq!(budget.left, 500);
+    pay("two", 300, 1).assert_success();
+    w.at(MINUTE + 8);
+    fails(pay("one", 1, 4), BudgetError::Stopped);
+    // Twice is as good as once, and another one can be stopped as well.
+    stop(&w, next + 2, next, "one", HOME).assert_success();
+    w.at(MINUTE + 9);
+    stop(&w, next + 3, next, "three", HOME).assert_success();
+    w.at(MINUTE + 10);
+    fails(pay("one", 1, 4), BudgetError::Stopped);
+    fails(pay("three", 1, 1), BudgetError::Stopped);
+    // Stellar still hears what the stopped one paid, and the owner gets all that nobody spent.
+    let end = w.run("operator", move || {
+        FlybyAppClient::new(&who("budgets")).flyby_release(next)
+    });
+    end.assert_success();
+    let commits = end.filter_events::<CommitEvent>(&who("port"));
+    let mut paid = [("one", 200_i128), ("two", 300)].map(|(name, amount)| {
+        let amount = amount.to_be_bytes();
+        [who(name).as_slice(), who("shop").as_slice(), &amount].concat()
+    });
+    paid.sort();
+    assert_eq!(commits[0].payload().state.as_slice(), paid.concat());
+    w.at(MINUTE + 11);
+    assert_eq!(all_of(&w, next).returned, 200);
+}
+
+#[test]
+fn a_payment_in_the_same_block_as_the_stop_is_paid_in_full_and_cannot_hold_it_up() {
+    let w = World::new();
+    // First in the block or after it.
+    w.pay_for(100, 1).assert_success();
+    stop(&w, ID + 1, ID, "agent", HOME).assert_success();
+    w.at(3);
+    fails(w.pay_for(100, 2), BudgetError::Stopped);
+    assert_eq!((w.balance("shop"), w.balance("budgets")), (100, 900));
+
+    let w = World::new();
+    stop(&w, ID + 1, ID, "agent", HOME).assert_success();
+    w.pay_for(100, 1).assert_success();
+    w.at(3);
+    fails(w.pay_for(100, 2), BudgetError::Stopped);
+    assert_eq!((w.balance("shop"), w.kept()), (100, 900));
+}
+
+#[test]
+fn one_that_spent_all_of_its_limit_can_be_stopped() {
+    let w = World::new();
+    w.pay(PER_MINUTE).assert_success();
+    w.at(3);
+    fails(w.pay(1), BudgetError::TooFast);
+    stop(&w, ID + 1, ID, "agent", HOME).assert_success();
+    goes_home(&w);
+    w.at(MINUTE + 3);
+    fails(w.pay_for(1, 9), BudgetError::Stopped);
+    // With nobody left to spend it, the rest still comes back at the end.
+    w.on_time(ENDS + 1);
+    let end = w.tick();
+    end.assert_success();
+    ended(&end, PER_MINUTE, 1000 - PER_MINUTE);
+}
+
+#[test]
+fn only_the_owners_word_from_stellar_stops_a_program() {
+    let w = World::new();
+    let elsewhere = StellarAddress::Contract([9; 32]);
+    fails(
+        stop(&w, ID + 1, ID, "agent", elsewhere),
+        BudgetError::Stranger,
+    );
+    fails(stop(&w, ID + 1, ID, "shop", HOME), BudgetError::BadTerms);
+    fails(
+        stop(&w, ID + 1, ID + 7, "agent", HOME),
+        BudgetError::NotHere,
+    );
+    let data = [&ID.to_be_bytes(), who("agent").as_slice()].concat();
+    let forged = move || {
+        let (key, state) = (bytes(&[1; 8]), bytes(&[]));
+        FlybyAppClient::new(&who("budgets")).flyby_receive(ID + 1, &HOME, key, state, bytes(&data))
+    };
+    for name in ["agent", "owner", "operator"] {
+        fails(w.run(name, forged.clone()), BudgetError::NotAllowed);
+    }
+    w.at(3);
+    w.pay(1).assert_success();
+}
+
 #[test]
 fn a_budget_has_one_to_eight_programs_and_each_key_once() {
     let w = World::new();

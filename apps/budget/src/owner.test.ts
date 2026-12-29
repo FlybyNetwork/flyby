@@ -82,6 +82,18 @@ test("each player has a budget of their own, and what is from before there was a
   assert.equal(localStorage.getItem(`${place}-another`), "theirs");
 });
 
+test("an owner stops one program from another device than the budget was opened on, with their passkey", async () => {
+  localStorage.setItem(place + mine, JSON.stringify({ id: "3", session: "4", agents: [], owner: passkey }));
+  const { me, asked } = owner();
+  const payer = Keypair.random();
+  const who = { address: passkey, how: "passkey", signer: async () => ({ address: passkey, payer }) } as unknown as SignedIn;
+  // Nothing of the browser that opened it is here.
+  assert.equal(me.place!.keys, undefined);
+  await assert.rejects(me.stop(who, me.place!, address(5)), /far enough/);
+  const [{ source, args: [by, id, agent] }] = asked as [{ source: string; args: [string, bigint, Uint8Array] }];
+  assert.deepEqual([source, by, id, Uint8Array.from(agent)], [payer.publicKey(), passkey, 3n, address(5)]);
+});
+
 test("of a budget kept here and one that an old tab still kept as before, the later one is shown", () => {
   localStorage.setItem(place + mine, JSON.stringify({ id: "9", session: "4", keys: [[...address(7)]] }));
   const { me } = owner();

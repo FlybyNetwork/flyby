@@ -31,6 +31,18 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
       <li>The page makes new keys for each budget.</li>
     </ul>
   </section>
+  <section id="stop">
+    <h2>Stopping one program</h2>
+    <p>If a program's key is stolen, its owner stops that one alone, on the page or with <code>stop(owner, id, agent)</code> on Stellar. It takes the owner's signature, from any browser that they log in with. The session has it a few seconds later, and then refuses that program's payments with <code>Stopped</code>.</p>
+    <pre data-src="apps/budget/contract/src/lib.rs"><code>ensure(program.per_minute &gt; 0, BudgetError::Stopped);</code></pre>
+    <ul>
+      <li>It's for good. To let it pay again, open a new budget.</li>
+      <li>The money stays for the other programs. What nobody spends comes back at the end, as always.</li>
+      <li>Until the session has it, the program can still pay within its limit. Those payments count. A payment in the same block goes through in full.</li>
+      <li>On the session its <code>per_minute</code> is 0 from then on. Stellar's check at the end still goes by what you signed at first, as the program spent up to that before.</li>
+      <li>It travels as a small record of its own, which the session sends back within a few seconds. That costs about what opening a budget does. A session that takes no more records doesn't take this one either. Then end the budget, which stops them all.</li>
+    </ul>
+  </section>
   <section id="end">
     <h2>Closing</h2>
     <p>A <a href="/docs/timers/">timer</a> closes it on time. If that's late, the page calls <code>close</code>, as anyone may. One timer does this for all budgets, as an app can have only 1,000, and strangers could take them all. The owner can also end it early on Stellar. What's left goes to the owner there, and the record is released with the amount spent.</p>
@@ -94,6 +106,7 @@ node apps/budget/web/buy.ts &lt;the budget's address&gt; http://127.0.0.1:8402/p
     <p>You can end the budget at any time, on the page in any browser that you log in with. It finds all your budgets from your address. Once the time is up, anyone can end it, and what's left always goes to you. That also works without the page, with <a href="https://developers.stellar.org/docs/tools/cli">Stellar's own command</a>:</p>
     <pre data-name="From any account once the time is up, and before that from the owner's"><code>stellar contract invoke --network testnet --source &lt;an account&gt; --id &lt;the budget's address&gt; --send yes -- close</code></pre>
     <ul>
+      <li>It's for one program. If its key is stolen, end the budget.</li>
       <li>Nothing ends it by itself. What's left stays in it until somebody calls <code>close</code>.</li>
       <li>It runs for 30 days at most, and pays only the addresses that you signed for, 20 at most.</li>
       <li>The limit refills over a minute, so up to twice as much can go in the first one.</li>
@@ -112,7 +125,7 @@ node apps/budget/web/buy.ts &lt;the budget's address&gt; http://127.0.0.1:8402/p
     <ul>
       <li>A program pays one address. For several shops, name one program for each.</li>
       <li>There can be eight programs at most, and they're named when the budget is opened. None can join later.</li>
-      <li>The programs in the page run only while that's open. A reload starts them again. If one is refused, all of the page's stop.</li>
+      <li>The programs in the page run only while that's open. A reload starts them again. If one is refused, all of the page's stop, unless you stopped that one for good.</li>
       <li>The page also shows a budget opened on another device, but only while it runs, and of several the newest. One opened while the page was cut off shows after a reload, or once its program pays. What each one spent stands on Stellar once it's over. If the operator's last commit was empty or can't be read, it stays unknown, even if an earlier one had an amount.</li>
       <li>Another tab says that the program runs in this one, and can't stop it. A browser without <code>navigator.locks</code>, as on a page without https, doesn't tell, so use one tab there. If the page is reloaded or an answer is lost while the first money goes in, start the program by hand.</li>
       <li>After a reload, the page shows only the newest of several open budgets. An older one ends by its timer.</li>

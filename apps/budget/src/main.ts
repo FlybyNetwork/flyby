@@ -17,6 +17,7 @@ import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
+import { partOf } from "./program.ts";
 import { startWeb } from "./web.ts";
 import { clockOf, exact, Life, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
@@ -66,8 +67,8 @@ const signIn = startSignIn({
   keeps: "Your XLM and your budget are kept by this browser. End the budget and withdraw before you clear its data.",
   stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", isOpen() ? "the open budget" : ""].filter(Boolean).join(" and ") || undefined,
 });
-const { flyby, contracts } = await joined;
 void net.then((net) => startWeb($<HTMLFormElement>("web"), { signIn, net, token: Asset.native().contractId(net.passphrase), now: () => clock.now() }));
+const { flyby, contracts } = await joined;
 const app = engineAddress(contracts.app);
 const me = new Owner(flyby, contracts);
 const feed = engineAddress(flyby.status.feeds[0]!.engine);
@@ -149,9 +150,9 @@ const { on, say, draw } = buttons(() => [
   ...(signIn.who ? ["out"] : []),
   ...(!isOpen() && (!signIn.who || isKnown) ? ["open"] : []),
   ...(ready && left() > 0 && !isTheirs() && missing() && canBuy() ? ["add"] : []),
-  ...(isOn() || (isOurs() && !isTaken && left() > 0 && now!.left >= PRICE && canBuy()) ? ["run"] : []),
+  ...(isOn() || (isOurs() && !isTaken && left() > 0 && now!.left >= PRICE && canAny() && canBuy()) ? ["run"] : []),
   // The clock here may be wrong, and only the contract says that it's over.
-  ...(isOpen() ? ["end"] : []),
+  ...(isOpen() ? ["end", ...(many() ? now!.programs.flatMap(({ per_minute }, i) => (per_minute ? [`stop${i + 1}`] : [])) : [])] : []),
   ...(late() ? ["close"] : []),
 ], () => {
   const open = isOpen(), secs = Math.max(0, left());
@@ -210,6 +211,8 @@ const { on, say, draw } = buttons(() => [
 function isOpen() { return !!now && !now.over; }
 /** How much of the total they signed was not put in. The contract takes no more than that. */
 function missing() { return isOpen() ? now!.total - now!.left - now!.spent : 0n; }
+/** Whether any of its programs isn't stopped. */
+const canAny = () => now!.programs.some(({ per_minute }) => per_minute);
 /** Whether this tab's program spends it now. */
 function isOn() { return !!running && running.session === session; }
 /** The budget that this page shows, also if another tab opened one since: what its program spends, or else the last one here. */
@@ -258,6 +261,7 @@ function pace() {
   const isMany = many();
   if (isOn() && !isShopOpen()) return `The ${isMany ? "programs pay" : "program pays"} nothing until the shop is back.`;
   if (isOn() && unanswered() >= MOST_OPEN && quiet() > 3000) return `The ${isMany ? "programs wait" : "program waits"} until the shop has answered its last ${counted(unanswered())}.${quiet() > GIVES_UP_MS ? " If that takes too long, end the budget to get the rest back." : ""}`;
+  if (!canAny()) return "You stopped them all. End the budget to get the rest back.";
   if (isOurs()) return isOn() ? `${length ? `${count} ` : ""}${isMany ? "They run" : "It runs"} while this page is open.` : isTaken ? `${length ? `${count} ` : ""}${otherTab()}` : why;
   if (isWaiting(now)) return "";
   if (length) return count;
@@ -338,17 +342,36 @@ function each(secs: number) {
   list.hidden = !all.length;
   while (list.children.length > all.length) list.lastElementChild!.remove();
   while (list.children.length < all.length) {
-    const row = document.createElement("li");
-    row.append(...["i", "span", "b", "span"].map((name) => document.createElement(name)));
+    const row = document.createElement("li"), i = list.children.length, stop = document.createElement("button");
+    Object.assign(stop, { id: `stop${i + 1}`, type: "button", textContent: "Stop", ariaLabel: `Stop program ${i + 1} for good` });
+    row.append(...["i", "span", "b", "span"].map((name) => document.createElement(name)), stop);
     list.append(row);
+    on(stop.id, "Getting it ready", () => stopOne(i));
   }
   all.forEach((one, i) => {
     const can = secs ? Math.floor(Math.min(free(one), Number(now!.left)) / 1e5) / 100 : 0;
-    const [, name, spent, next] = list.children[i]!.children;
+    const [, name, spent, next, stop] = list.children[i]!.children;
     name!.textContent = `Program ${i + 1}`;
     spent!.textContent = exact(one.spent);
-    next!.textContent = `${can.toLocaleString("en", { minimumFractionDigits: 2 })} now`;
+    next!.textContent = one.per_minute ? `${can.toLocaleString("en", { minimumFractionDigits: 2 })} now` : "stopped";
+    (stop as HTMLElement).hidden = !one.per_minute;
   });
+}
+/** Has Stellar tell the session that one program may spend nothing more. What's left stays for the others. */
+async function stopOne(i: number) {
+  isOfBudget = true;
+  const place = shown()!, { session } = place, { agent } = now!.programs[i]!;
+  const who = await signIn.need();
+  say(`Stopping program ${i + 1} on Stellar: ${confirm(who)}`);
+  await sure(me.stop(who, place, agent));
+  say("Stellar has your request. Waiting for the session to act on it");
+  const isDone = await ended(async () => {
+    const budget = await me.look(session);
+    return budget && { over: budget.over || !partOf(budget, agent)?.per_minute };
+  });
+  if (!isDone) return `Stellar has your request, but the session hasn't acted on it. Until it does, program ${i + 1} can go on within its limit. Ending the budget stops them all.`;
+  await again();
+  return isOpen() ? `Program ${i + 1} is stopped for good. What's left is for the others.` : "";
 }
 
 /** The address of a program that runs elsewhere, if they gave one. */
@@ -467,10 +490,14 @@ async function work(id: bigint) {
     if (isPaid !== false) made++;
     if (block !== undefined) me.changed(block);
   } };
-  // Each pays as fast as it is let. Once one can't any more, neither can the others: it's the same money and the same time.
-  const spend = async () => void await Promise.all((await me.programs(id, isOn)).map((one) => one.spend(id, PRICE, { isOn, may, now: clock.now, told }).catch((e) => {
-    if (isOn()) stop(`The ${many() ? "programs" : "program"} stopped. ${whyNot(e, REFUSED)}`);
-  })));
+  // Each pays as fast as it is let. Once one can't any more, neither can the others: it's the same money and the same time. Only
+  // one that its owner stopped leaves the others be.
+  const spend = async () => {
+    await Promise.all((await me.programs(id, isOn)).map((one) => one.spend(id, PRICE, { isOn, may, now: clock.now, told }).catch((e) => {
+      if (isOn() && (e as Error).message !== "Stopped") stop(`The ${programs()} stopped. ${whyNot(e, REFUSED)}`);
+    })));
+    if (isOn()) stop("Those that ran here are stopped for good.");
+  };
   // The last one here may still be asleep. A tab that was duplicated goes on by itself too, but one is enough.
   const before = spending;
   spending = before.then(async () => {

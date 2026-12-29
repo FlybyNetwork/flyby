@@ -40,6 +40,8 @@ const LONGEST: u64 = 3 * 86_400 * SECOND;
 pub const MANY: usize = 8;
 /// The bytes for one program in the terms, and in what goes back to Stellar: two keys and an amount.
 const EACH: usize = 80;
+/// The bytes that stop a program: a budget's number and a key. The terms of a budget are always more.
+const STOP: usize = 40;
 /// Small enough that no sum here can overflow.
 pub const MOST: i128 = 1 << 50;
 
@@ -64,6 +66,8 @@ pub enum BudgetError {
     TooMuch = 11,
     /// That order was paid, or a higher one.
     OrderPaid = 12,
+    /// The owner stopped this program for good.
+    Stopped = 13,
 }
 
 #[contract_type]
@@ -84,7 +88,7 @@ pub struct Program {
     pub agent: ContractAddress,
     /// The only one it can pay.
     pub to: ContractAddress,
-    /// The most it can spend at once. That much comes back over a minute.
+    /// The most it can spend at once. That much comes back over a minute. Zero once the owner stopped it.
     pub per_minute: i128,
     /// When it can spend `per_minute` at once again.
     pub full_at: TimePoint,
@@ -140,6 +144,14 @@ pub struct PayEvent {
 }
 
 #[derive(Event, Clone, Debug)]
+pub struct StopEvent {
+    #[topic]
+    pub budget: u64,
+    #[topic]
+    pub agent: ContractAddress,
+}
+
+#[derive(Event, Clone, Debug)]
 pub struct OverEvent {
     #[topic]
     pub budget: u64,
@@ -160,6 +172,9 @@ pub struct Budgets {
     config: Value<Config>,
     /// By delegation.
     budgets: Map<u64, Value<Budget>>,
+    /// The programs of each that its owner stopped. Not in the budget itself, or one that pays in every block could hold up its own
+    /// stop.
+    stopped: Map<u64, Value<Vec<ContractAddress>>>,
     /// Those that the timer looks after in each second. Any number can be put in the same one in one block.
     due: Map<u64, RCQ<u64>>,
     /// The last second that it is done with, and when it last ran.
@@ -194,17 +209,39 @@ impl Budgets {
         }
     }
 
+    /// The owner stopped a program, on Stellar. What it can't spend any more stays for the others.
+    fn stop(&mut self, id: u64, agent: ContractAddress) {
+        let budget = self.running(id);
+        let is_in = budget.programs.iter().any(|one| one.agent == agent);
+        ensure(is_in, BudgetError::BadTerms);
+        let mut stopped = self.stopped_in(id);
+        if !stopped.contains(&agent) {
+            stopped.push(agent);
+            self.stopped.at_mut(&id).set_exclusive(&stopped);
+        }
+        log_event(&StopEvent { budget: id, agent });
+    }
+
+    fn stopped_in(&self, id: u64) -> Vec<ContractAddress> {
+        let stopped = self.stopped.at(&id).try_get().none_if_missing();
+        stopped.unwrap_or_default()
+    }
+
     /// Says that what is left of a budget is its owner's.
     fn hold(&self, id: u64, budget: &Budget) {
         let token = self.config.get().token;
         FlybyTokenClient::new(&token).hold_for(id, &budget.owner.stand_in(), budget.left);
     }
 
-    /// Ends a budget whose time is up. One that got its money while it waited is looked after once more, at its end.
+    /// Ends a budget whose time is up. One that got its money while it waited is looked after once more, at its end. A record that is no
+    /// budget told of a program to stop, and goes home with nothing in it.
     fn look_after(&mut self, id: u64) {
+        let Some(budget) = self.budget(id) else {
+            let port = self.config.get().port;
+            return port.client().release(id, Default::default());
+        };
         // Someone may have closed it, or the owner ended it.
-        let budget = self.budget(id).filter(|budget| !budget.over);
-        if let Some(budget) = budget.filter(|budget| get_block_timepoint() >= budget.ends) {
+        if !budget.over && get_block_timepoint() >= budget.ends {
             self.finish(id, budget);
         }
     }
@@ -241,7 +278,7 @@ impl Budgets {
     }
 }
 
-#[contract(throws = BudgetError, emits(FundEvent, PayEvent, OverEvent))]
+#[contract(throws = BudgetError, emits(FundEvent, PayEvent, StopEvent, OverEvent))]
 impl Budgets {
     pub fn initialize(&mut self, config: &Config) {
         ensure(
@@ -252,7 +289,13 @@ impl Budgets {
     }
 
     pub fn budget(&self, id: u64) -> Option<Budget> {
-        self.budgets.at(&id).try_get().none_if_missing()
+        let mut budget = self.budgets.at(&id).try_get().none_if_missing()?;
+        for agent in self.stopped_in(id) {
+            for program in budget.programs.iter_mut().filter(|one| one.agent == agent) {
+                program.per_minute = 0;
+            }
+        }
+        Some(budget)
     }
 
     /// Adds to a budget, up to the total that its owner signed.
@@ -301,6 +344,7 @@ impl Budgets {
         ensure(now < budget.ends, BudgetError::TooLate);
         ensure(amount > 0, BudgetError::BadAmount);
         ensure(order > program.order, BudgetError::OrderPaid);
+        ensure(program.per_minute > 0, BudgetError::Stopped);
         ensure(amount <= program.per_minute, BudgetError::TooFast);
         // How long this much takes to come back, rounded up in the owner's favour.
         let time = (amount * MINUTE as i128 + program.per_minute - 1) / program.per_minute;
@@ -347,6 +391,17 @@ impl FlybyApp for Budgets {
         let config = self.config.get();
         ensure(config.port == get_caller(), BudgetError::NotAllowed);
         ensure(*app == config.home, BudgetError::Stranger);
+        // Another record only brings the word to stop a program: the budget's number here, and the program's key. The port takes no
+        // call while it makes this one, so the timer sends it home.
+        if let Ok(stop) = <&[u8; STOP]>::try_from(data.as_slice()) {
+            let (id, agent) = stop
+                .split_first_chunk::<8>()
+                .or_throw(BudgetError::BadTerms);
+            let agent = agent.first_chunk::<32>().or_throw(BudgetError::BadTerms);
+            self.stop(u64::from_be_bytes(*id), ContractAddress::from(*agent));
+            self.keep_timer();
+            return self.look_at(delegation, get_block_timepoint());
+        }
         // Who adds the money, the seconds it runs, the most that can be put in, how many programs there are, for each its key, whom it
         // can pay and its limit, and the owner.
         let terms = data.as_slice().split_first_chunk::<32>();

@@ -1,5 +1,5 @@
 // Budget on real chains: apps/budget/agent.ts, run as its page says, finds the budget it was given, spends it within the limits, and
-// the rest is with the owner on Stellar. Three programs that pay at once out of one budget spend all of it, and no more. Needs a local Stellar network; see NETWORKS.local in the SDK. It takes a minute and a half.
+// the rest is with the owner on Stellar. Three programs that pay at once out of one budget spend all of it, and no more, and a fourth that its owner stopped spends none. Needs a local Stellar network; see NETWORKS.local in the SDK. It takes a minute and a half.
 
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
@@ -146,16 +146,23 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   await until("the early end", async () => (await me.look(other.session))?.over);
   await until("its record", async () => (await home.budget({ owner: another.address, id: 0n })).result.unwrap().over);
 
-  // Three programs with one budget, which is less than what two of them may spend at once. They all pay at the same time until it's gone.
-  const total = 15n * PRICE, shared = await me.open(another, { programs: Array.from({ length: 3 }, () => ({ perMinute: LIMIT, to: shop })), time: 600, total });
+  // Four programs with one budget, which is less than what two of them may spend at once. Its owner stops one, and the
+  // others all pay at the same time until it's gone.
+  const total = 15n * PRICE, shared = await me.open(another, { programs: Array.from({ length: 4 }, () => ({ perMinute: LIMIT, to: shop })), time: 600, total });
   await me.fund(shared.session, total);
-  const three = await me.programs(shared.session);
-  await Promise.all(three.map((one) => one.ready()));
+  const three = await me.programs(shared.session), fourth = three.pop()!;
+  await Promise.all([fourth, ...three].map((one) => one.ready()));
+  await fourth.pay(shared.session, PRICE, 1n);
+  await me.stop(another, shared, fourth.address);
+  await until("the stop", async () => (await me.look(shared.session))!.programs[3]!.per_minute === 0n);
+  await assert.rejects(fourth.pay(shared.session, PRICE, 2n), /Stopped/);
+  // The record that told of it is back on Stellar, or it couldn't be sent again.
+  await until("that record", () => me.stop(another, shared, fourth.address).then(() => true, () => false));
   const paid = [0, 0, 0];
   const why = await Promise.all(three.map((one, i) => one.spend(shared.session, PRICE, { now: () => Date.now(), told: { sent: (_id, _order, isPaid) => { if (isPaid) paid[i]!++; } } }).then(() => "", (e: Error) => e.message)));
   assert.ok(why.every((text) => /NotEnough/.test(text)), why.join("; "));
   const spentUp = (await me.look(shared.session))!;
-  assert.deepEqual([spentUp.left, spentUp.spent, spentUp.programs.map(({ spent }) => spent)], [0n, total, paid.map((count) => BigInt(count) * PRICE)]);
+  assert.deepEqual([spentUp.left, spentUp.spent, spentUp.programs.map(({ spent }) => spent)], [0n, total, [...paid, 1].map((count) => BigInt(count) * PRICE)]);
   assert.ok(paid.every((count) => count > 0), String(paid));
   await me.end(another, shared);
   await until("the shared record", async () => (await home.budget({ owner: another.address, id: 1n })).result.unwrap().spent === total);
