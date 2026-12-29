@@ -1794,32 +1794,44 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
   node.close();
 });
 
-test("a read that blocks keep breaking off goes on for seconds, but leaves half of its address's places to others", { timeout: 30_000 }, async () => {
-  let isTorn = true;
+test("a read that blocks keep breaking off goes on for seconds, but leaves half of its address's places to others", { timeout: 60_000 }, async (t) => {
+  let [isTorn, asked, now] = [true, 0, Date.now()];
+  // The five seconds pass only when this says so, and the ten that any answer has never do, or a slow machine would end the reads.
+  t.mock.method(Date, "now", () => now);
+  const later = setTimeout;
+  t.mock.method(globalThis, "setTimeout", (run: () => void, ms?: number, ...its: []) => later(run, ms === 10_000 ? 60_000 : ms, ...its));
   const node = createServer((_, response) => {
+    asked++;
     const torn = { error: { code: -32050, message: "blocks committed; retry the view" } };
     response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, ...(isTorn ? torn : { result: "read" }) }));
   }).listen(9753);
-  const stopIt = await startServer({ ...options, port: 9752, node: "http://127.0.0.1:9753", behindProxy: true });
+  t.after(() => node.close());
+  t.after(await startServer({ ...options, port: 9752, node: "http://127.0.0.1:9753", behindProxy: true }));
+  const answers: string[] = [];
   const read = async (from: string) => {
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateInvocation", params: {} });
     const { result } = await (await fetch("http://127.0.0.1:9752/rpc", { method: "POST", body, headers: { "x-forwarded-for": from } })).json() as { result?: string };
-    return result ?? "torn";
+    answers.push(`${from} ${result ?? "torn"}`);
   };
-  const answers: string[] = [];
-  const many = Array.from({ length: 80 }, () => read("7.7.7.7").then((is) => answers.push(is)));
+  /** Until each of them could have asked as often as any read may, twice over. */
+  const pass = async () => {
+    for (const from = asked; asked < from + 40 * 81; ) await sleep(5);
+  };
+  const count = () => ["7.7.7.7 torn", "7.7.7.7 read", "8.8.8.8 torn", "8.8.8.8 read"].map((one) => answers.filter((is) => is === one).length);
+  const many = Array.from({ length: 80 }, () => read("7.7.7.7"));
   const other = read("8.8.8.8");
-  await sleep(2500);
-  assert.deepEqual([answers.length, new Set(answers)], [30, new Set(["torn"])]);
+  await pass();
+  assert.deepEqual(count(), [30, 0, 0, 0]);
   isTorn = false;
-  await Promise.all(many);
-  assert.deepEqual([await other, answers.filter((is) => is === "read").length], ["read", 50]);
+  await Promise.all([...many, other]);
+  assert.deepEqual(count(), [30, 50, 0, 1]);
   isTorn = true;
-  const began = Date.now();
-  assert.equal(await read("8.8.8.8"), "torn");
-  assert(Date.now() - began >= 4900 && Date.now() - began < 9000);
-  await stopIt();
-  node.close();
+  const last = read("8.8.8.8");
+  for (const from = asked; asked < from + 40; ) await sleep(5);
+  assert.deepEqual(count(), [30, 50, 0, 1]);
+  now += 5000;
+  await last;
+  assert.deepEqual(count(), [30, 50, 1, 1]);
 });
 
 test("calls that clash in one block all land, each of them once", async (t) => {

@@ -25,11 +25,11 @@ try {
   await fund(owner, other.account.address, 100_000n * TOKEN);
   const tasks = await deploy(owner, engineCode("flyby_tasks"), 1000n * TOKEN);
   // All write the same timer, so one of them runs in a block.
-  const set = (wallet: Wallet, pollMs?: number) => run(wallet, FlybyTasks.v0_1.schedule.invocation(tasks, gas(), { tag: 1n, everyMs: 4_000_000_000n, times: 1n }), undefined, 3000, pollMs);
+  const set = (wallet: Wallet, forMs = 60_000, pollMs?: number) => run(wallet, FlybyTasks.v0_1.schedule.invocation(tasks, gas(), { tag: 1n, everyMs: 4_000_000_000n, times: 1n }), undefined, forMs, pollMs);
   await set(owner);
   let [ran, lost, isOver] = [0, 0, false];
   const losing = Array.from({ length: calls }, async () => {
-    while (!isOver) await set(owner, every).then(() => ran++, () => lost++);
+    while (!isOver) await set(owner, 3000, every).then(() => ran++, () => lost++);
   });
   await sleep(2000);
   const [from, cpu, before] = [performance.now(), process.cpuUsage(), { asked, ran, lost }];
