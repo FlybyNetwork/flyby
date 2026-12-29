@@ -65,7 +65,8 @@ Or start from a template, tests included, with `npm run new -- garden --from <na
 
 - `predict`: bets on the price of bitcoin, up or down for ten seconds, against a bank in the contract
 - `stream`: pay by the second, to a Stellar account
-- `budget`: a program that spends money within a limit and an end time
+- `budget`: one budget for up to eight programs. Each has a limit and one address to pay, and its owner can stop one alone. For web shops that
+  are paid by x402 there is another budget, on Stellar alone and for one program
 - `auction`: anyone opens one, others bid in secret, a timer ends it, and Stellar keeps the result
 - `dice`: random values, with scores kept on Stellar
 

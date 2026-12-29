@@ -80,7 +80,7 @@ test("each player has a budget of their own, and what is from before there was a
   let isAsked = false;
   const asks = () => { isAsked = true; };
   who.signer = async (asks) => (asks?.(), signer(account));
-  await assert.rejects(me.end(who, undefined, asks), /far enough/);
+  await assert.rejects(me.end(who, undefined, undefined, asks), /far enough/);
   assert(isAsked);
   assert.deepEqual(asked.map(({ args }) => args), [[asked[0]!.source, 1n], [account, 3n]]);
   assert.notEqual(asked[0]!.source, account);
@@ -102,14 +102,49 @@ test("an owner stops one program from another device than the budget was opened 
       keys.push([app, ...(scValToNative(xdr.ScVal.fromXdr(key as never)) as unknown[])]);
       return { result: before && { delegation: before } };
     },
-  }) as unknown as Parameters<Owner["stop"]>[3];
-  await assert.rejects(me.stop(who, me.place!, address(5), hub()), /far enough/);
+  }) as unknown as Parameters<Owner["stop"]>[4];
+  await assert.rejects(me.stop(who, me.place!, address(5), undefined, undefined, hub()), /far enough/);
   const [{ source, args: [by, id, agent] }] = asked as [{ source: string; args: [string, bigint, Uint8Array] }];
   assert.deepEqual([source, by, id, Uint8Array.from(agent)], [payer.publicKey(), passkey, 3n, address(5)]);
   // A second press, while Stellar still waits for what became of the first.
-  assert.deepEqual(await me.stop(who, me.place!, address(5), hub(12n)), { arrival: 12n, isNew: false });
+  assert.deepEqual(await me.stop(who, me.place!, address(5), undefined, undefined, hub(12n)), { arrival: 12n, isNew: false });
   assert.equal(asked.length, 1, "nothing is signed for it");
   assert.deepEqual(keys.map((key) => (key as unknown[]).map((part) => (part instanceof Uint8Array ? Uint8Array.from(part) : part))), Array(2).fill([home, passkey, 3n, address(5)]));
+});
+
+test("on a slow link a stop or an end is ready for the second press, and nobody is asked for a passkey too late", async (t) => {
+  localStorage.setItem(place + mine, JSON.stringify({ id: "3", session: "4", agents: [], owner: passkey }));
+  const { me, asked } = owner();
+  const ready = { result: { auth: [], retval: xdr.ScVal.scvVoid() }, latestLedger: 1, minResourceFee: "1", events: [], transactionData: new SorobanDataBuilder(), _parsed: true, id: "1" };
+  mock.method(rpc.Server.prototype, "simulateTransaction", async ({ operations: [call] }: Transaction) => {
+    const { func } = call as Operation.InvokeHostFunction;
+    asked.push({ source: "", args: [func.type === "hostFunctionTypeInvokeContract" && func.invokeContract.functionName.toString()] });
+    return ready;
+  });
+  let [prompts, looks, now] = [0, 0, Date.now()];
+  t.mock.method(Date, "now", () => now);
+  const who = { address: passkey, how: "passkey", signer: async () => ({ address: passkey, payer: Keypair.random(), approve: async () => { prompts++; throw new Error("asked"); } }) } as unknown as SignedIn;
+  const hub = { record: async () => (looks++, { result: undefined }) } as unknown as Parameters<Owner["stop"]>[4];
+  const stop = (isLate: boolean, agent = address(5)) => me.stop(who, me.place!, agent, () => isLate, undefined, hub);
+  for (const press of [(isLate: boolean) => me.end(who, undefined, () => isLate), stop]) {
+    [prompts, asked.length] = [0, 0];
+    assert.ok(!(await press(true)));
+    assert.deepEqual([prompts, asked.length], [0, 1]);
+    await assert.rejects(press(false), /asked/);
+    assert.deepEqual([prompts, asked.length], [1, 1], "what was ready is used");
+    // Once only, not for another program, and not for long.
+    await assert.rejects(press(false), /asked/);
+    assert.equal(asked.length, 2);
+    await press(true);
+    now += 31_000;
+    await assert.rejects(press(false), /asked/);
+    assert.equal(asked.length, 4);
+  }
+  looks = 0;
+  await stop(true);
+  assert.ok(!(await stop(true, address(6))));
+  await assert.rejects(stop(false), /asked/);
+  assert.deepEqual([looks, asked.map(({ args }) => args[0]).slice(-3)], [3, ["stop", "stop", "stop"]]);
 });
 
 test("a stop that the session sent back doesn't pass for one that worked", async () => {

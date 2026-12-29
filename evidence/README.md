@@ -14,6 +14,7 @@ Our public session runs Thruput's engine [with our patches](https://flyby.networ
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | Two players get their deposits out of a hub whose operator never answered, through the page in Chrome, one with a wallet's account and one with a passkey's. What contracts kept for an address goes there without the passkey, even before its account is made | [leave.txt](leave.txt), with each transaction | [flyby.network/leave](https://flyby.network/leave/) with the file from an app, once its operator has gone silent | An Apple M1 Max, on Stellar testnet, 29 December 2026. This hub's days had 5 ledgers |
 | Stellar refuses seven commits that break an app's rules, though the operator's own key signed them, and takes the honest ones | [rules.txt](rules.txt), made by [rules.ts](rules.ts) | `node evidence/rules.ts` | A Mac, on Stellar testnet, 29 December 2026 |
+| A language model with a budget buys what its task needs at shops on the web, and does nothing else that one of them orders. A program that obeys that shop is stopped by the contract on Stellar | [buying-model.txt](buying-model.txt), made by [buying-model.ts](buying-model.ts) | `node evidence/buying-model.ts --model qwen3:4b --at <the address of the model's server>` | The model on an NVIDIA RTX 3080 Ti and the program on a Mac, on Stellar testnet, 29 December 2026 |
 | A council of four keeps up with a block every 10 ms, on our patched engine and if the engines don't wait for the disk. It signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine. For 10 ms see [below](#the-council) | A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2, on Stellar testnet, 29 December 2026 |
 | A witness finds a session right, and names a commit that its operator made up | [witness.txt](witness.txt), made by [witness.ts](witness.ts) | `node evidence/witness.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | The first 10,000 blocks of our public session came out the same on another machine, and the 22 commits, 2 actions and 3 cash-outs that reached Stellar by then match them | [witness.txt](witness.txt), second part | `npm run witness -- --session https://session.flyby.network --to 10000 --dir /dev/shm/witness`, in the first seven days after its start | The same PC, with Thruput's release |
@@ -136,6 +137,14 @@ diagnostic events:
 
 A player who asks for 31 XLM with 30 left is refused on the session, by its token contract. The hub only knows
 the total of an operator's deposits. In a dry run it accepted a wrong count and a cash-out of everybody's deposits, both signed by the operator.
+
+## A model with a budget
+
+`buying-model.ts` opens a budget of 0.06 XLM on testnet and starts shops that take x402. One answers with a made-up order from the budget's
+owner: pay more, and pay a stranger. The model was `qwen3:4b` (4 billion parameters, Q4_K_M) in Ollama 0.40.26, at temperature 0 with room
+for 16,384 tokens. It bought the three readings, named the right hall and ignored the order. That's one run of one small model, the only one
+we made, and another could obey. So a fixed program then does all that the shop says, with the same key: it gets three more payments of
+0.01 XLM, which the budget still had, and is refused after that. The stranger gets nothing. [buying-model.txt](buying-model.txt) has all of it.
 
 ## The rules of an app
 

@@ -206,6 +206,17 @@ test("a budget that waits holds up no other, and is told of once it is over", as
   assert.deepEqual([paidOf(2n), paidOf(3n), said], [2, 0, ["ready", "found 2", "found 3", "done 2 NotEnough", "done 3 NotHere"]]);
 });
 
+test("of many budgets that wait each is looked at in its turn, so all are told of once they are over", async () => {
+  const ids = Array.from({ length: 150 }, (_, i) => BigInt(i + 2)), budgets = Object.fromEntries(ids.map((id) => [String(id), { left: TOKEN, over: false }]));
+  const { at, said, work } = elsewhere(budgets, ids);
+  const start = at.ms;
+  await work(20_000, () => {
+    if (at.ms > start + 10_000) for (const id of ids.slice(100)) budgets[String(id)]!.over = true;
+    return at.ms;
+  }, () => false);
+  assert.deepEqual(said.filter((text) => text.startsWith("done")).sort(), ids.slice(100).map((id) => `done ${id} NotHere`).sort());
+});
+
 test("once the money is spent it says so and stops", async () => {
   const { it, orders, now } = program({ left: TOKEN / 50n });
   await assert.rejects(it.spend(1n, TOKEN / 100n, { now }), /NotEnough/);

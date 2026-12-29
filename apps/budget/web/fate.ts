@@ -30,18 +30,21 @@ export interface Landed { fate: Fate; transaction?: string; by?: string }
 export async function stellarSays(net: StellarNetwork, server: rpc.Server, transfer: Transfer): Promise<Landed> {
   const said = (await isBudget(server, transfer.from)) ? await budgetSays(net, server, transfer) : undefined;
   if (said && said !== "paid") return { fate: said };
-  const landed = await find(net, server, transfer);
-  // A budget knows it for longer than Stellar's server.
-  return said && landed.fate === "unknown" ? { fate: said } : landed;
+  const landed = await find(net, server, transfer, !!said);
+  if (!said || landed.fate === "paid") return landed;
+  // A budget knows it for longer than Stellar's server, and is never wrong about it: that server doesn't show it yet.
+  return { fate: landed.fate === "unknown" ? said : "waits" };
 }
 
-/** Finds the transaction that a payment landed in, by its transfer. */
-async function find(net: StellarNetwork, server: rpc.Server, transfer: Transfer): Promise<Landed> {
+/** Finds the transaction that a payment landed in, by its transfer. Of one that surely landed, `isPaid`, it's also one with other signatures of
+ * the payer beside it. */
+async function find(net: StellarNetwork, server: rpc.Server, transfer: Transfer, isPaid: boolean): Promise<Landed> {
   const { asset, from, to, amount, id, until } = transfer;
   const topics = [[nativeToScVal("transfer", { type: "symbol" }), Address.fromString(from).toScVal(), Address.fromString(to).toScVal()].map((topic) => topic.toXdr("base64")).concat("*")];
   const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [asset], topics }];
   const start = Math.max(until - LASTS, 1);
   let latest = Infinity;
+  let among: Landed | undefined;
   for (let cursor: string | undefined; ;) {
     const page = await server.getEvents({ filters, limit: PAGE, ...(cursor ? { cursor } : { startLedger: start }) } as rpc.Server.GetEventsRequest).catch(async (e) => {
       if ((await server.getHealth()).oldestLedger <= start) throw e;
@@ -58,12 +61,13 @@ async function find(net: StellarNetwork, server: rpc.Server, transfer: Transfer)
         if (tx.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error("Stellar's server doesn't have a transaction that it told of");
         // The transfer is for one payment only: what a payer signed with it could else count as well.
         const { signed, by } = readSigned(tx.envelopeXdr, net, from);
-        return signed.length === 1 && signed[0] === id ? { transaction: txHash, by } : undefined;
+        return signed.includes(id) ? { isAlone: signed.length === 1, landed: { fate: "paid" as const, transaction: txHash, by } } : undefined;
       }));
-      const landed = found.find(Boolean);
-      if (landed) return { fate: "paid", ...landed };
+      const alone = found.find((one) => one?.isAlone);
+      if (alone) return alone.landed;
+      among ??= found.find(Boolean)?.landed;
     }
-    if (page.events.length < PAGE) return { fate: latest > until ? "over" : "waits" };
+    if (page.events.length < PAGE) return isPaid && among ? among : { fate: latest > until ? "over" : "waits" };
     cursor = page.cursor;
   }
 }

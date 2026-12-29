@@ -114,8 +114,9 @@ let pressedAt = -Infinity;
 $("open").addEventListener("click", (e) => { if (e.isTrusted) pressedAt = performance.now(); });
 /** Everything is ready, and waits for a press to ask for the passkey. */
 let isAsking = false;
+const isLateFor = (press: number) => performance.now() - press > 2000;
 const isTooLate = ({ how }: SignedIn) => {
-  isAsking = how === "passkey" && performance.now() - pressedAt > 2000;
+  isAsking = how === "passkey" && isLateFor(pressedAt);
   keepOpening(isAsking);
   if (isAsking) see("open");
   return isAsking;
@@ -361,17 +362,29 @@ function each(secs: number) {
 /** Has Stellar tell the session that one program may spend nothing more. What's left stays for the others. */
 async function stopOne(i: number) {
   isOfBudget = true;
-  const place = shown()!, { session } = place, { agent } = now!.programs[i]!;
+  const press = performance.now(), place = shown()!, { agent } = now!.programs[i]!;
   const who = await signIn.need();
   say(`Stopping program ${i + 1} on Stellar: ${confirm(who)}`);
-  const { arrival, isNew } = await sure(me.stop(who, place, agent));
-  say(`${isNew ? "Stellar has your request" : "Your first request is still on its way"}. Waiting for the session to act on it`);
-  const how = await me.stopped(session, agent, arrival);
-  const isStill = `Until this page shows it as stopped, program ${i + 1} can go on within its limit. Ending the budget stops them all.`;
-  if (!how) return `Stellar has your request, but the session hasn't acted on it, and may still send it back. ${isStill}`;
-  if (how === "refused") return `Program ${i + 1} isn't stopped: the session sent your request back, as it does when it's full. Press Stop again in a minute. ${isStill}`;
+  const sent = await sure(me.stop(who, place, agent, () => isLateFor(press), () => say(`${CONFIRM}.`)));
+  if (!sent) return `Program ${i + 1} isn't stopped yet. Press Stop once more, and your device asks for your passkey.`;
+  const { arrival, isNew } = sent;
+  const waits = `${isNew ? "Stellar has your request to stop" : "Your first request is still on its way for"} program ${i + 1}. Waiting for the session to act on it`;
+  say(waits);
+  // Not as a part of the press: meanwhile they may want to stop another one, or to end it all.
+  void told(i, me.stopped(place.session, agent, arrival), waits).catch(console.warn);
+  return "";
+}
+/** Says what became of a stop. */
+async function told(i: number, stopping: ReturnType<Owner["stopped"]>, waits: string) {
+  const of = session, how = await stopping;
   await again();
-  return isOpen() ? `Program ${i + 1} is stopped for good. What's left is for the others.` : "";
+  if (session !== of || !isOpen()) return $("notice").textContent === waits ? say("") : undefined;
+  // The row says so too, so nothing newer has to go for this.
+  if (how === "stopped") return $("notice").textContent === waits ? say(`Program ${i + 1} is stopped for good. What's left is for the others.`) : undefined;
+  isOfBudget = true;
+  const isStill = `Until this page shows it as stopped, program ${i + 1} can go on within its limit. Ending the budget stops them all.`;
+  say(how ? `Program ${i + 1} isn't stopped: the session sent your request back, as it does when it's full. Press Stop again in a minute. ${isStill}`
+    : `Stellar has your request, but the session hasn't acted on it, and may still send it back. ${isStill}`);
 }
 
 /** The address of a program that runs elsewhere, if they gave one. */
@@ -675,10 +688,10 @@ on("close", "Taking back what's left", async () => {
 });
 on("end", "Asking Stellar to end it", async () => {
   isOfBudget = true;
-  const place = shown()!, { session } = place;
+  const press = performance.now(), place = shown()!, { session } = place;
   const who = await signIn.need();
   say(`Asking Stellar to end it: ${confirm(who)}`);
-  await sure(me.end(who, place, () => say(`${CONFIRM}.`)));
+  if (!(await sure(me.end(who, place, () => isLateFor(press), () => say(`${CONFIRM}.`))))) return "It isn't ended yet. Press \"End it now\" once more, and your device asks for your passkey.";
   if (running?.session === session) stop();
   say("Stellar has your request. Waiting for the session to act on it");
   if (!(await ended(() => me.look(session)))) {
