@@ -455,10 +455,11 @@ test("an engine that hangs as soon as its port is open is ended within minutes",
   let isPaused = false;
   t.mock.method(globalThis, "fetch", async (...ask: Parameters<typeof plain>) => {
     const answer = await plain(...ask);
-    // The very first question that it answers.
-    if (!isPaused) for (const pid of engineIn(dir)) process.kill(pid, "SIGSTOP");
+    if (isPaused) return answer;
+    // The very first question that it hears gets no answer.
     isPaused = true;
-    return answer;
+    for (const pid of engineIn(dir)) process.kill(pid, "SIGSTOP");
+    return new Promise<Response>(() => {});
   });
   await (await start()).stop();
   assert(isPaused);
