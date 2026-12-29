@@ -63,7 +63,8 @@
     self.count(auction, &amp;mut sale, bidder, &amp;bid, *amount);
 } else {
     let is_known = since.is_some_and(|since| *bid.at >= since);
-    let kept = if is_known { sale.least / FORFEIT } else { 0 };
+    let part = (sale.least / FORFEIT).max(1);
+    let kept = if is_known { part } else { 0 };
     self.give_back(auction, bidder, &amp;mut sale, kept);
 }</code></pre>
     <p>So the program and the pages take turns. The times count from the end of bidding:</p>

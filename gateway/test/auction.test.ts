@@ -104,14 +104,15 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     await cancelled;
     if (isOff) assert.ok(all.length, "it was called off before the first bid");
     else assert.equal(new Set(all.map(String)).size, BIDDERS);
-    return { auction, sale, secrets, before };
+    return { auction, sale, secrets, before, unread };
   }
 
   const status = { ...session, hub: session.hub.options.contractId, network: net, tokens: [{ symbol: "XLM", engine: toBase58(xlm) }] };
   const pageOf = (one: typeof people[0] | undefined) => new Bidder({ client, status, wallet: () => one } as unknown as Flyby, { home: home.options.contractId, app: toBase58(app) });
   let sold = 0n;
-  /** Whoever bid the most of those that were opened pays that, and everyone else has all of theirs back. `least` is one of those. */
-  async function settled({ auction, secrets, before }: Awaited<ReturnType<typeof crowd>>, least = BIDDERS - 1) {
+  /** Whoever bid the most of those that were opened pays that. Everyone else has all of theirs back, but for a tenth of the lowest price
+   * if our program could not read it. `least` is one of those opened. */
+  async function settled({ auction, sale, secrets, before, unread }: Awaited<ReturnType<typeof crowd>>, least = BIDDERS - 1) {
     let end;
     for (const until = Date.now() + 30_000; !(end = (await whole(() => saleOf.view({ ...at, args: { auction } }))).value!).over; await sleep(100)) {
       assert.ok(Date.now() < until, "it never ended");
@@ -124,13 +125,13 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     const most = secrets[best]!.amount;
     assert.deepEqual([end.best?.amount, String(end.best?.bidder)], [most, String(people[best]!.account.address)]);
     const now = await balances();
-    assert.deepEqual(now.map((left, i) => before[i]! - left), people.map((_, i) => (i === best ? most : 0n)));
+    assert.deepEqual(now.map((left, i) => before[i]! - left), people.map((_, i) => (i === best ? most : i < unread ? sale.least / 10n : 0n)));
     assert.equal(await balance(app), 0n);
-    // The price is the seller's from then on, whether Stellar has paid it yet or not.
-    sold += most;
+    // The price and what was lost are the seller's from then on, whether Stellar has paid them yet or not.
+    sold += most + BigInt(unread) * (sale.least / 10n);
     assert.deepEqual(await counted(client, session.tokens.find(({ engine }) => engine === xlm)!, [standIn(owner.publicKey()), app]), [sold, 0n]);
     const [open, back] = [bids.filter(({ amount }) => amount !== undefined).length, bids.filter(({ isBack }) => isBack).length];
-    t.diagnostic(`${open} bids were opened and ${back} went back unopened, and everyone but the winner has all of theirs back`);
+    t.diagnostic(`${open} bids were opened and ${back} went back unopened, and everyone but the winner has theirs back, less what ${unread} lost`);
   }
 
   const lot = await crowd(0n);
@@ -159,7 +160,9 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   const told: { kind?: string; bids?: number; unread?: number }[] = [];
   const stop = await startOpener({ client, follow: () => () => {} } as unknown as Flyby, toBase58(app), session.wallet, join(dir, "opener.json"), (event) => told.push(event));
   try {
-    for (const until = Date.now() + 30_000; !(await whole(() => reader.view({ ...at, args: undefined }))).value; await sleep(100)) {
+    // A bid that cannot be read costs nothing for ten seconds after the program got its key.
+    const since = async () => (await whole(() => reader.view({ ...at, args: undefined }))).value?.since;
+    for (const until = Date.now() + 40_000; BigInt(Date.now() - 11_000) * 1_000_000n < ((await since()) ?? BigInt(Date.now()) * 1_000_000n); await sleep(100)) {
       assert.ok(Date.now() < until, "the opener never signed");
     }
     // The page of whoever bid the most waits until none of those that our program cannot read can be opened any more.

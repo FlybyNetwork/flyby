@@ -91,6 +91,26 @@ test("what a contract pays out is its recipient's, and a word for them left stan
   assert.deepEqual([result(ANN), result(address(9)), result(BEN), result(HOUSE), sum()], [usd(-40), usd(30), usd(10), 0n, 0n]);
 });
 
+test("nothing that contracts say takes from what a Stellar address was paid", (t) => {
+  const { add, result } = open(t);
+  let seed = 11;
+  const draw = (sides: number) => (seed = (seed * 48271) % 2147483647) % sides;
+  const [seller, payers] = [address(9), [ANN, BEN, HOUSE]];
+  add(...payers.map((one) => mint(one, usd(1000))));
+  let [paid, more] = [0n, 0];
+  for (let i = 0; i < 1500; i++) {
+    const [one, id, amount] = [payers[draw(3)]!, BigInt(draw(3)), BigInt(draw(30)) * UNIT / 10n];
+    const what = draw(6);
+    if (what === 0 && amount) add(send(one, seller, amount), exit(seller, amount)), (paid += amount);
+    else if (what === 1) add(times(one, id, draw(4)));
+    else if (what === 2) add(send(one, payers[draw(3)]!, amount));
+    else add(hold(one, draw(2) ? seller : payers[draw(3)]!, id, amount));
+    assert(result(seller) >= paid);
+    more += Number(result(seller) > paid);
+  }
+  assert(more > 100 && more < 1500, `${more}`);
+});
+
 test("a word for all under an id counts for what was said before it", (t) => {
   const { add, result } = open(t);
   const all = () => [result(ANN), result(BEN), result(HOUSE)];
