@@ -37,7 +37,7 @@ class Home {
 
 /** The session and Stellar as above. pretend.ts takes this away after each test. */
 function pretend() {
-  mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, lasting: async () => {}, uploadCode: async (_: unknown, __: unknown, wasm: Buffer) => (onStellar = createHash("sha256").update(wasm).digest("hex"), "hash"), openRpc: () => ({ getContractData: async () => toldOf(onStellar) }), deploy: async () => address(20 + ++newest) } });
+  mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, lasting: async () => {}, uploadCode: async (_: unknown, __: unknown, wasm: Buffer) => (onStellar = createHash("sha256").update(wasm).digest("hex"), "hash"), openRpc: () => ({ getContractData: async () => toldOf(onStellar), getLedgerEntries: async () => ({ entries: [{}] }) }), deploy: async () => address(20 + ++newest) } });
   for (const name of ["counter", "budget"]) mock.module(`@flyby/sdk/bindings/stellar/${name}/index.js`, { namedExports: { Client: Home } });
 }
 
