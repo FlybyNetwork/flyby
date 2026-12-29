@@ -1,4 +1,4 @@
-import { Held, Pool, Commit, ActionCall, Signature, Record, Operator, SignerChange, ContractEvent } from './types.js';
+import { Held, Pool, Commit, ActionCall, Signature, Record, Account, Operator, Standing, TokenResults, SignerChange, ContractEvent } from './types.js';
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address, xdr } from '@stellar/stellar-sdk';
 export interface Client {
@@ -23,6 +23,24 @@ export interface Client {
         token: string | Address;
     }, options?: MethodOptions): Promise<AssembledTransaction<Pool>>;
     /**
+     * Closes a silent operator for good. It takes in nothing more and posts no results, and
+     * `leave` works. Records come home by `rollback`, as ever.
+     */
+    close(args: {
+        operator: number;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
+     * Pays a player of a closed operator all that the hub counts for them. `key` is their
+     * session key, which signed a `Leave`. Anyone may send it.
+     */
+    leave(args: {
+        operator: number;
+        token: string | Address;
+        key: Uint8Array;
+        to: string | Address;
+        signature: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
+    /**
      * Applies commits of `app`'s records, then runs the actions that have not
      * run yet. The commits land together or not at all. A failed action is
      * reported in an event, does not undo them, and has had its turn.
@@ -44,6 +62,14 @@ export interface Client {
         app: string | Address;
         key: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Record | null>>;
+    /**
+     * What the hub counts for `player`.
+     */
+    account(args: {
+        operator: number;
+        token: string | Address;
+        player: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Account>>;
     /**
      * Credits `amount` to `player`, any address on the session engine.
      */
@@ -68,7 +94,9 @@ export interface Client {
         url: string;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
-     * Pays `to` whatever part of `total` it has not had yet.
+     * Pays `to` whatever part of `total` it has not had yet, if the hub counts as much for
+     * `player`. If they won it, the results have to be posted first. It also works once the
+     * operator is closed, for what a session contract sent: that has no key to leave with.
      * Anyone may send it: the signatures fix who is paid and how much.
      */
     cash_out(args: {
@@ -94,6 +122,20 @@ export interface Client {
         app: string | Address;
         key: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Uint8Array, Error>>>;
+    standing(args: {
+        operator: number;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Standing>>;
+    /**
+     * Says what players have won or lost, in place of what was said of them before. Those
+     * it leaves out keep theirs. With nobody in it, it only says that the operator is there.
+     * Nothing else stops a closing. Anyone may send it.
+     */
+    post_results(args: {
+        operator: number;
+        number: bigint;
+        tokens: Array<TokenResults>;
+        signatures: Array<Signature>;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     signer_change(args: {
         operator: number;
     }, options?: MethodOptions): Promise<AssembledTransaction<SignerChange | null>>;
@@ -119,6 +161,13 @@ export interface Client {
         signers: Array<Uint8Array>;
         threshold: number;
         signatures: Array<Signature>;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
+    /**
+     * Asks an operator for a sign of life. Anyone may. Returns the ledger from which
+     * `close` works if it posts no results until then.
+     */
+    request_closing(args: {
+        operator: number;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
      * The first signer is the operator itself: nothing is taken without it. The
@@ -156,8 +205,11 @@ export declare class Client extends ContractClient {
         held: (json: string) => AssembledTransaction<Held>;
         paid: (json: string) => AssembledTransaction<bigint>;
         pool: (json: string) => AssembledTransaction<Pool>;
+        close: (json: string) => AssembledTransaction<Result<null, Error>>;
+        leave: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         commit: (json: string) => AssembledTransaction<Result<null, Error>>;
         record: (json: string) => AssembledTransaction<Record | null>;
+        account: (json: string) => AssembledTransaction<Account>;
         deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -165,9 +217,12 @@ export declare class Client extends ContractClient {
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<Uint8Array<ArrayBufferLike>, Error>>;
+        standing: (json: string) => AssembledTransaction<Standing>;
+        post_results: (json: string) => AssembledTransaction<Result<null, Error>>;
         signer_change: (json: string) => AssembledTransaction<SignerChange | null>;
         accept_signers: (json: string) => AssembledTransaction<Result<null, Error>>;
         change_signers: (json: string) => AssembledTransaction<Result<number, Error>>;
+        request_closing: (json: string) => AssembledTransaction<Result<number, Error>>;
         register_operator: (json: string) => AssembledTransaction<Result<number, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<Result<number, Error>>;
     };
@@ -177,8 +232,11 @@ export declare class Client extends ContractClient {
         held: (json: string) => AssembledTransaction<Held>;
         paid: (json: string) => AssembledTransaction<bigint>;
         pool: (json: string) => AssembledTransaction<Pool>;
+        close: (json: string) => AssembledTransaction<Result<null, Error>>;
+        leave: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         commit: (json: string) => AssembledTransaction<Result<null, Error>>;
         record: (json: string) => AssembledTransaction<Record | null>;
+        account: (json: string) => AssembledTransaction<Account>;
         deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -186,9 +244,12 @@ export declare class Client extends ContractClient {
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         operator: (json: string) => AssembledTransaction<Result<Operator, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<Uint8Array<ArrayBufferLike>, Error>>;
+        standing: (json: string) => AssembledTransaction<Standing>;
+        post_results: (json: string) => AssembledTransaction<Result<null, Error>>;
         signer_change: (json: string) => AssembledTransaction<SignerChange | null>;
         accept_signers: (json: string) => AssembledTransaction<Result<null, Error>>;
         change_signers: (json: string) => AssembledTransaction<Result<number, Error>>;
+        request_closing: (json: string) => AssembledTransaction<Result<number, Error>>;
         register_operator: (json: string) => AssembledTransaction<Result<number, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<Result<number, Error>>;
     };
@@ -232,11 +293,30 @@ export declare class Client extends ContractClient {
         token?: string | Address;
     }): string[];
     /**
+     * Build a topics filter row for the "PlayerLeft" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    playerLeftEventFilter(topicValues?: {
+        operator?: number;
+        token?: string | Address;
+    }): string[];
+    /**
      * Build a topics filter row for the "RolledBack" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
      */
     rolledBackEventFilter(topicValues?: {
         operator?: number;
         app?: string | Address;
+    }): string[];
+    /**
+     * Build a topics filter row for the "ResultsPosted" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    resultsPostedEventFilter(topicValues?: {
+        operator?: number;
+    }): string[];
+    /**
+     * Build a topics filter row for the "OperatorClosed" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    operatorClosedEventFilter(topicValues?: {
+        operator?: number;
     }): string[];
     /**
      * Build a topics filter row for the "SignersChanged" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
@@ -248,6 +328,12 @@ export declare class Client extends ContractClient {
      * Build a topics filter row for the "SignersChanging" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
      */
     signersChangingEventFilter(topicValues?: {
+        operator?: number;
+    }): string[];
+    /**
+     * Build a topics filter row for the "ClosingRequested" event, for use in `Api.EventFilter.topics` when calling `server.getEvents`. Omitted fields match any value.
+     */
+    closingRequestedEventFilter(topicValues?: {
         operator?: number;
     }): string[];
     /**

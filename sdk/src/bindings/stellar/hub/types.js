@@ -18,5 +18,11 @@ export const Error = {
     14: { message: "TooEarly" },
     15: { message: "BadToken" },
     16: { message: "TooLarge" },
-    17: { message: "TooLate" }
+    17: { message: "TooLate" },
+    30: { message: "Closed" },
+    31: { message: "NotClosed" },
+    32: { message: "WrongNumber" },
+    33: { message: "NotCounted" },
+    34: { message: "Overdrawn" },
+    35: { message: "Unbalanced" }
 };

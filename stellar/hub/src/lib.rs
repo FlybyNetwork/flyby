@@ -8,8 +8,16 @@
 //! - touch a record that was not delegated to it, or that has been released;
 //! - apply the same commit twice, or commits out of order;
 //! - pay out more of a token than was deposited with that operator;
+//! - pay for a player more than the hub counts for them, by a cash-out, the way out or both;
+//! - keep deposits by going silent: a day after anyone asks, it can be closed, and each
+//!   player takes out what the hub counts for them;
 //! - use one signed cash-out twice;
 //! - use a signature on another hub, network or operator.
+//!
+//! What the hub counts for a player is what was deposited for them, plus or minus what the
+//! operator last said they won or lost, less what was paid. All that is won must have been
+//! lost by somebody, so the counts together are never more than the deposits that are left.
+//! What an operator without a council says of wins and losses is its word alone.
 //!
 //! An operator can change its signers, with the owner's account and as many of the
 //! present signers as sign a commit, its own among them. Whoever has all of those can
@@ -37,6 +45,9 @@ const ROLLBACK_WAIT: u32 = 720;
 const SIGNERS_WAIT: u32 = 17_280;
 /// About six days: how long they then have. A forgotten change must not wait for its keys to leak.
 const SIGNERS_OPEN: u32 = 103_680;
+/// About a day: how long an operator has to post results once somebody asks it to close.
+/// Closing is for good, so a person must have the time to mend what broke.
+const CLOSING_WAIT: u32 = 17_280;
 /// Stellar storage keys are limited to 250 bytes, ours included.
 const MAX_KEY: u32 = 128;
 /// The session engine takes in nothing larger.
@@ -64,6 +75,12 @@ pub enum Error {
     BadToken = 15,
     TooLarge = 16,
     TooLate = 17,
+    Closed = 30,
+    NotClosed = 31,
+    WrongNumber = 32,
+    NotCounted = 33,
+    Overdrawn = 34,
+    Unbalanced = 35,
 }
 
 #[contracttype]
@@ -86,6 +103,74 @@ pub struct Pool {
     pub cap: i128,
     pub deposited: i128,
     pub paid: i128,
+}
+
+/// What the hub counts for one player, of one token with one operator.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Account {
+    pub deposited: i128,
+    /// What they won on the session less what they lost, as last posted.
+    pub result: i128,
+    pub paid: i128,
+}
+
+impl Account {
+    pub fn due(&self) -> i128 {
+        self.deposited + self.result - self.paid
+    }
+}
+
+/// Whether an operator still answers.
+#[contracttype]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Standing {
+    /// That of the last results. The next ones have the number after it: with any higher one,
+    /// whoever stole a key could use up all numbers, and the operator could never answer again.
+    pub number: u64,
+    /// Set once somebody asks: the ledger from which `close` works. Results clear it.
+    pub close_from: Option<u32>,
+    pub closed: bool,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PlayerResult {
+    pub player: BytesN<32>,
+    /// All they won so far less all they lost, not the change since the last time.
+    pub result: i128,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TokenResults {
+    pub token: Address,
+    pub players: Vec<PlayerResult>,
+}
+
+/// Signed by the operator: what these players have won or lost so far.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Results {
+    pub domain: Symbol,
+    pub network: BytesN<32>,
+    pub hub: Address,
+    pub operator: u32,
+    pub number: u64,
+    pub tokens: Vec<TokenResults>,
+}
+
+/// Signed by a player's session key: where a closed operator's debt to them goes.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Leave {
+    pub domain: Symbol,
+    pub network: BytesN<32>,
+    pub hub: Address,
+    pub operator: u32,
+    pub token: Address,
+    pub player: BytesN<32>,
+    pub to: Address,
 }
 
 #[contracttype]
@@ -194,6 +279,11 @@ enum Key {
     Paid(u32, Address, BytesN<32>, Address),
     Url(u32),
     SignerChange(u32),
+    Account(u32, Address, BytesN<32>),
+    /// All results of a token together. Never above zero. What is below it was lost to
+    /// accounts whose win has not been posted.
+    Won(u32, Address),
+    Standing(u32),
 }
 
 #[contractevent]
@@ -299,6 +389,37 @@ pub struct CashedOut {
     pub to: Address,
     pub amount: i128,
     pub total: i128,
+}
+
+#[contractevent]
+pub struct ResultsPosted {
+    #[topic]
+    pub operator: u32,
+    pub number: u64,
+}
+
+#[contractevent]
+pub struct ClosingRequested {
+    #[topic]
+    pub operator: u32,
+    pub close_from: u32,
+}
+
+#[contractevent]
+pub struct OperatorClosed {
+    #[topic]
+    pub operator: u32,
+}
+
+#[contractevent]
+pub struct PlayerLeft {
+    #[topic]
+    pub operator: u32,
+    #[topic]
+    pub token: Address,
+    pub player: BytesN<32>,
+    pub to: Address,
+    pub amount: i128,
 }
 
 #[contract]
@@ -647,6 +768,10 @@ impl FlybyHub {
         let arrival = next_arrival(&env, operator)?;
         pool.deposited += amount;
         save(&env, &Key::Pool(operator, token.clone()), &pool);
+        let mut account = Self::account(env.clone(), operator, token.clone(), player.clone());
+        account.deposited += amount;
+        let key = Key::Account(operator, token.clone(), player.clone());
+        save(&env, &key, &account);
 
         // Operators share the hub's balance of a token, so one that delivers
         // less than it says would be paid out of the others' deposits.
@@ -669,7 +794,9 @@ impl FlybyHub {
         Ok(arrival)
     }
 
-    /// Pays `to` whatever part of `total` it has not had yet.
+    /// Pays `to` whatever part of `total` it has not had yet, if the hub counts as much for
+    /// `player`. If they won it, the results have to be posted first. It also works once the
+    /// operator is closed, for what a session contract sent: that has no key to leave with.
     /// Anyone may send it: the signatures fix who is paid and how much.
     pub fn cash_out(
         env: Env,
@@ -704,18 +831,12 @@ impl FlybyHub {
             return Err(Error::NothingDue);
         }
         let amount = total - before;
-        let mut pool = Self::pool(env.clone(), operator, token.clone());
-        if amount > pool.deposited - pool.paid {
-            return Err(Error::Underfunded);
-        }
-        pool.paid += amount;
-        save(&env, &Key::Pool(operator, token.clone()), &pool);
         save(
             &env,
             &Key::Paid(operator, token.clone(), player.clone(), to.clone()),
             &total,
         );
-        TokenClient::new(&env, &token).transfer(&env.current_contract_address(), &to, &amount);
+        pay(&env, operator, &token, &player, &to, amount)?;
         CashedOut {
             operator,
             token,
@@ -742,6 +863,196 @@ impl FlybyHub {
             .get(&Key::Paid(operator, token, player, to))
             .unwrap_or(0)
     }
+
+    // The way out without the operator
+
+    /// What the hub counts for `player`.
+    pub fn account(env: Env, operator: u32, token: Address, player: BytesN<32>) -> Account {
+        env.storage()
+            .persistent()
+            .get(&Key::Account(operator, token, player))
+            .unwrap_or_default()
+    }
+
+    /// Says what players have won or lost, in place of what was said of them before. Those
+    /// it leaves out keep theirs. With nobody in it, it only says that the operator is there.
+    /// Nothing else stops a closing. Anyone may send it.
+    pub fn post_results(
+        env: Env,
+        operator: u32,
+        number: u64,
+        tokens: Vec<TokenResults>,
+        signatures: Vec<Signature>,
+    ) -> Result<(), Error> {
+        let op = load_operator(&env, operator)?;
+        let message = Results {
+            domain: Symbol::new(&env, "flyby_results_v1"),
+            network: env.ledger().network_id(),
+            hub: env.current_contract_address(),
+            operator,
+            number,
+            tokens: tokens.clone(),
+        };
+        check_signatures(&env, &op, message.to_xdr(&env), &signatures)?;
+        if number != load_open(&env, operator)?.number + 1 {
+            return Err(Error::WrongNumber);
+        }
+        for TokenResults { token, players } in tokens.iter() {
+            let won = Key::Won(operator, token.clone());
+            let mut all: i128 = env.storage().persistent().get(&won).unwrap_or(0);
+            for PlayerResult { player, result } in players.iter() {
+                let key = Key::Account(operator, token.clone(), player.clone());
+                let mut account = Self::account(env.clone(), operator, token.clone(), player);
+                all += result - account.result;
+                account.result = result;
+                if account.due() < 0 {
+                    return Err(Error::Overdrawn);
+                }
+                save(&env, &key, &account);
+            }
+            if all > 0 {
+                return Err(Error::Unbalanced);
+            }
+            save(&env, &won, &all);
+        }
+        let standing = Standing {
+            number,
+            close_from: None,
+            closed: false,
+        };
+        save(&env, &Key::Standing(operator), &standing);
+        ResultsPosted { operator, number }.publish(&env);
+        Ok(())
+    }
+
+    pub fn standing(env: Env, operator: u32) -> Standing {
+        env.storage()
+            .persistent()
+            .get(&Key::Standing(operator))
+            .unwrap_or_default()
+    }
+
+    /// Asks an operator for a sign of life. Anyone may. Returns the ledger from which
+    /// `close` works if it posts no results until then.
+    pub fn request_closing(env: Env, operator: u32) -> Result<u32, Error> {
+        load_operator(&env, operator)?;
+        let mut standing = load_open(&env, operator)?;
+        if let Some(ledger) = standing.close_from {
+            return Ok(ledger);
+        }
+        let close_from = env.ledger().sequence() + CLOSING_WAIT;
+        standing.close_from = Some(close_from);
+        save(&env, &Key::Standing(operator), &standing);
+        ClosingRequested {
+            operator,
+            close_from,
+        }
+        .publish(&env);
+        Ok(close_from)
+    }
+
+    /// Closes a silent operator for good. It takes in nothing more and posts no results, and
+    /// `leave` works. Records come home by `rollback`, as ever.
+    pub fn close(env: Env, operator: u32) -> Result<(), Error> {
+        let mut standing = load_open(&env, operator)?;
+        match standing.close_from {
+            Some(ledger) if env.ledger().sequence() >= ledger => {}
+            _ => return Err(Error::TooEarly),
+        }
+        standing.close_from = None;
+        standing.closed = true;
+        save(&env, &Key::Standing(operator), &standing);
+        OperatorClosed { operator }.publish(&env);
+        Ok(())
+    }
+
+    /// Pays a player of a closed operator all that the hub counts for them. `key` is their
+    /// session key, which signed a `Leave`. Anyone may send it.
+    pub fn leave(
+        env: Env,
+        operator: u32,
+        token: Address,
+        key: BytesN<32>,
+        to: Address,
+        signature: BytesN<64>,
+    ) -> Result<i128, Error> {
+        if !Self::standing(env.clone(), operator).closed {
+            return Err(Error::NotClosed);
+        }
+        let player = session_address(&env, &key);
+        let message = Leave {
+            domain: Symbol::new(&env, "flyby_leave_v1"),
+            network: env.ledger().network_id(),
+            hub: env.current_contract_address(),
+            operator,
+            token: token.clone(),
+            player: player.clone(),
+            to: to.clone(),
+        };
+        env.crypto()
+            .ed25519_verify(&key, &message.to_xdr(&env), &signature);
+        let amount = Self::account(env.clone(), operator, token.clone(), player.clone()).due();
+        if amount <= 0 {
+            return Err(Error::NothingDue);
+        }
+        pay(&env, operator, &token, &player, &to, amount)?;
+        PlayerLeft {
+            operator,
+            token,
+            player,
+            to,
+            amount,
+        }
+        .publish(&env);
+        Ok(amount)
+    }
+}
+
+/// Every token that leaves the hub leaves here.
+fn pay(
+    env: &Env,
+    operator: u32,
+    token: &Address,
+    player: &BytesN<32>,
+    to: &Address,
+    amount: i128,
+) -> Result<(), Error> {
+    let mut pool = FlybyHub::pool(env.clone(), operator, token.clone());
+    if amount > pool.deposited - pool.paid {
+        return Err(Error::Underfunded);
+    }
+    let mut account = FlybyHub::account(env.clone(), operator, token.clone(), player.clone());
+    if amount > account.due() {
+        return Err(Error::NotCounted);
+    }
+    pool.paid += amount;
+    save(env, &Key::Pool(operator, token.clone()), &pool);
+    account.paid += amount;
+    let key = Key::Account(operator, token.clone(), player.clone());
+    save(env, &key, &account);
+    TokenClient::new(env, token).transfer(&env.current_contract_address(), to, &amount);
+    Ok(())
+}
+
+fn load_open(env: &Env, operator: u32) -> Result<Standing, Error> {
+    let standing = FlybyHub::standing(env.clone(), operator);
+    if standing.closed {
+        return Err(Error::Closed);
+    }
+    Ok(standing)
+}
+
+/// The address on the session engine of the account that an Ed25519 key opens, as
+/// `derivePubkeyAccountAddress` of the engine's client has it: SHA-256 over a name, the
+/// hash of the key made the same way, and the nonce, which is zero.
+fn session_address(env: &Env, key: &BytesN<32>) -> BytesN<32> {
+    let mut named = Bytes::from_slice(env, b"\x00\x09PublicKey\x00");
+    named.extend_from_array(&key.to_array());
+    let hash = env.crypto().sha256(&named).to_array();
+    let mut account = Bytes::from_slice(env, b"\x00\x0dPubkeyAccount");
+    account.extend_from_array(&hash);
+    account.push_back(0);
+    env.crypto().sha256(&account).to_bytes()
 }
 
 fn load_operator(env: &Env, id: u32) -> Result<Operator, Error> {
@@ -767,6 +1078,7 @@ fn give_up(env: &Env, operator: u32, app: &Address, record: &Key) {
 
 fn next_arrival(env: &Env, id: u32) -> Result<u64, Error> {
     let mut operator = load_operator(env, id)?;
+    load_open(env, id)?;
     operator.arrivals += 1;
     save(env, &Key::Operator(id), &operator);
     Ok(operator.arrivals)
