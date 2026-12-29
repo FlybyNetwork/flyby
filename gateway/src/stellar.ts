@@ -81,6 +81,8 @@ export class Refused extends Error {}
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
 /** The hub does not know yet that the player won this. */
 export const NOT_COUNTED = 33;
+/** A result would leave a player with less than was paid to them. */
+export const OVERDRAWN = 34;
 export const NO_TRUSTLINE = 13;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;

@@ -2,8 +2,8 @@
 
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { engineAddress } from "@flyby/sdk";
-import { type Change, idOf, type OpenBooks } from "./results.ts";
-import type { ResultCalls } from "./stellar.ts";
+import { type Change, idOf, type OnHub, type OpenBooks } from "./results.ts";
+import { OVERDRAWN, refusedWith, type ResultCalls } from "./stellar.ts";
 import { groups } from "./tail.ts";
 
 /** How often. What players won since is lost to them if the operator goes silent. */
@@ -23,6 +23,8 @@ export class Posting {
   #nextAt = 0;
   #round?: { mostNew: number; hasPosted: boolean; isAsked: boolean };
   #isKnown = false;
+  /** The hub has paid someone more than they had, so what it has is read again. */
+  #isOff = false;
   #state: { posted?: number; closeFrom?: number; closed?: boolean; failing?: number } = {};
 
   constructor(books: OpenBooks, calls: ResultCalls, block: () => bigint, everyMs = EVERY_MS) {
@@ -99,14 +101,15 @@ export class Posting {
     this.#state = { ...this.#state, closeFrom: standing.close_from ?? undefined, closed: standing.closed };
     const number = await this.#books.number();
     if (standing.number < number) throw new Error("Stellar's server is behind");
-    if (standing.number !== number) {
+    if (standing.number !== number || this.#isOff) {
       const all = await this.#books.everyone();
-      const said: { token: string; player: string; result?: bigint }[] = [];
+      const said: OnHub[] = [];
       for (const some of groups(all, LOOKED_UP)) {
         const found = await this.#calls.accounts(some.map(({ token, player }) => ({ token, player: engineAddress(player) })));
-        some.forEach((one, i) => said.push({ ...one, result: found[i]?.result }));
+        some.forEach((one, i) => said.push({ ...one, ...(found[i] && { result: found[i].result, least: found[i].paid - found[i].deposited }) }));
       }
       await this.#books.told(standing.number, said, true);
+      this.#isOff = false;
     }
     this.#isKnown = true;
     return standing;
@@ -123,6 +126,7 @@ export class Posting {
     } catch (e) {
       // It may have landed unseen.
       this.#isKnown = false;
+      this.#isOff ||= refusedWith(e) === OVERDRAWN;
       throw e;
     }
     await this.#books.told(number, changes);

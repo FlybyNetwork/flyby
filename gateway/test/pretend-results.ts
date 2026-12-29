@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { toBase58 } from "@thruputchain/client";
 import { type Books, idOf, type OpenBooks } from "../src/results.ts";
-import type { ResultCalls, Results } from "../src/stellar.ts";
+import { Refused, type ResultCalls, type Results } from "../src/stellar.ts";
 
 /** The hub's own rules for results. */
 export class PretendResults implements ResultCalls {
@@ -10,18 +10,24 @@ export class PretendResults implements ResultCalls {
   close_from: number | null = null;
   said = new Map<string, bigint>();
   posts: Results[] = [];
+  /** Only of those whom it has paid. */
+  taken = new Map<string, { deposited: bigint; paid: bigint }>();
   /** What the next post does besides. */
   fails: "unsent" | "unseen" | undefined;
   standing = async () => ({ number: this.number, close_from: this.close_from, closed: this.closed });
   accounts = async (of: { token: string; player: Uint8Array }[]) => of.map(({ token, player }) => {
     const result = this.said.get(idOf({ token, player: toBase58(player as never) }));
-    return result === undefined ? undefined : { deposited: 0n, paid: 0n, result };
+    return result === undefined ? undefined : { ...(this.taken.get(idOf({ token, player: toBase58(player as never) })) ?? { deposited: 10n ** 15n, paid: 0n }), result };
   });
   post = async (results: Results) => {
     const fails = this.fails;
     this.fails = undefined;
     if (fails === "unsent") throw new Error("Stellar is busy");
     assert.equal(results.number, this.number + 1n);
+    for (const { token, players } of results.tokens) for (const { player, result } of players) {
+      const { deposited, paid } = this.taken.get(idOf({ token, player: toBase58(player as never) })) ?? { deposited: 10n ** 15n, paid: 0n };
+      if (deposited + result < paid) throw new Refused("Error(Contract, #34)");
+    }
     for (const { token, players } of results.tokens) for (const { player, result } of players) this.said.set(idOf({ token, player: toBase58(player as never) }), result);
     assert([...this.said.values()].reduce((a, b) => a + b, 0n) <= 0n, "Unbalanced");
     this.number++;

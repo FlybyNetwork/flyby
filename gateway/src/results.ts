@@ -56,6 +56,7 @@ export function pick(changes: Change[], waiting = new Set<string>(), mostNew = M
   for (const c of changes) if (by(c) < 0n && isWorth(c)) add(lacks, c.token, by(c));
   // Many tiny losses can make one win, which then needs them all.
   const losses = changes.filter((c) => by(c) < 0n && (isWorth(c) || lacks.get(c.token)! > 0n)).sort(bySize);
+  for (const c of losses) if (!isWorth(c)) add(lacks, c.token, by(c));
   const picked: Change[] = [];
   const take = (c: Change) => {
     add(room, c.token, -by(c));
@@ -69,8 +70,9 @@ export function pick(changes: Change[], waiting = new Set<string>(), mostNew = M
     if (picked.length >= most) break;
     if (full.has(c.token)) continue;
     if (c.isNew && !isWaiting(c) && mostNew-- <= 0) continue;
-    if (by(c) > room.get(c.token)!) full.add(c.token);
-    else take(c);
+    if (by(c) <= room.get(c.token)!) take(c);
+    // Unless even all losses would not make room for it, as after a theft.
+    else if (lacks.get(c.token)! <= 0n) full.add(c.token);
   }
   for (const c of losses) if (picked.length < most) take(c);
   return picked;
@@ -78,7 +80,15 @@ export function pick(changes: Change[], waiting = new Set<string>(), mostNew = M
 
 export const idOf = ({ token, player }: { token: string; player: string }) => `${token} ${player}`;
 
-type Row = { token: string; player: string; won: string; other: string; came: number; said: string | null };
+/** What the hub has of one. With a result under `least` it would have been paid more than it had, which the hub refuses. */
+export interface OnHub {
+  token: string;
+  player: string;
+  result?: bigint;
+  least?: bigint;
+}
+
+type Row = { token: string; player: string; won: string; other: string; came: number; said: string | null; least: string | null };
 
 /** Not in two threads at once. */
 export class Books {
@@ -93,7 +103,7 @@ export class Books {
       PRAGMA synchronous = NORMAL;
       CREATE TABLE IF NOT EXISTS account (
         token TEXT, player TEXT, won TEXT NOT NULL DEFAULT '0', other TEXT NOT NULL DEFAULT '0',
-        came INTEGER NOT NULL DEFAULT 0, said TEXT, PRIMARY KEY (token, player)
+        came INTEGER NOT NULL DEFAULT 0, said TEXT, least TEXT, PRIMARY KEY (token, player)
       ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS held (
         token TEXT, holder TEXT, id TEXT, player TEXT, amount TEXT NOT NULL, times INTEGER NOT NULL, PRIMARY KEY (token, holder, id, player)
@@ -230,23 +240,33 @@ export class Books {
     }));
   }
 
+  /** Results as the hub takes them. It paid someone too much only if the operator's key was in other hands, and that must not hold up the rest. */
+  #postable() {
+    const least = new Map((this.#db.prepare("SELECT token, player, least FROM account WHERE least IS NOT NULL").all() as Row[]).map((r) => [idOf(r), BigInt(r.least!)]));
+    return this.results().map((c) => {
+      const lowest = least.get(idOf(c));
+      return lowest !== undefined && c.result < lowest ? { ...c, result: lowest } : c;
+    });
+  }
+
   /** What to post next. `waiting` has the ids of those who wait for it. */
   next(waiting?: Set<string>, mostNew?: number) {
-    return pick(this.results(), waiting, mostNew);
+    return pick(this.#postable(), waiting, mostNew);
   }
 
   /** Whether this one has won more than the hub knows. */
   gains(id: string) {
-    const change = this.results().find((c) => idOf(c) === id);
+    const change = this.#postable().find((c) => idOf(c) === id);
     return !!change && by(change) > 0n;
   }
 
   /** What the hub was told, by us or, after `everything`, by whoever could sign it. */
-  told(number: bigint, results: { token: string; player: string; result?: bigint }[], everything = false) {
-    const put = this.#db.prepare("INSERT INTO account (token, player, said) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET said = excluded.said");
+  told(number: bigint, results: OnHub[], everything = false) {
+    const put = this.#db.prepare(`INSERT INTO account (token, player, said, least) VALUES (?, ?, ?, ?)
+      ON CONFLICT DO UPDATE SET said = excluded.said, least = IFNULL(excluded.least, least)`);
     this.#together(() => {
-      if (everything) this.#db.exec("UPDATE account SET said = NULL");
-      for (const { token, player, result } of results) if (result !== undefined) put.run(token, player, String(result));
+      if (everything) this.#db.exec("UPDATE account SET said = NULL, least = NULL");
+      for (const { token, player, result, least } of results) if (result !== undefined) put.run(token, player, String(result), least === undefined ? null : String(least));
       this.#write("number", number);
     });
   }
@@ -280,7 +300,7 @@ const COUNT_MS = 500;
 type Ask =
   | { what: "count"; height: bigint }
   | { what: "next"; waiting?: Set<string>; mostNew?: number }
-  | { what: "told"; number: bigint; results: { token: string; player: string; result?: bigint }[]; everything?: boolean }
+  | { what: "told"; number: bigint; results: OnHub[]; everything?: boolean }
   | { what: "wrong"; results: { token: string; player: string; result: bigint }[] }
   | { what: "gains"; id: string }
   | { what: "everyone" }
@@ -321,7 +341,7 @@ export function openBooks(url: string, file: string, tokens: Token[]) {
     /** Goes on for up to half a second, and returns the block it has come to. That can be a later one, if it was there before. */
     count: (height: bigint) => ask<bigint>({ what: "count", height }),
     next: (waiting?: Set<string>, mostNew?: number) => ask<Change[]>({ what: "next", waiting, mostNew }),
-    told: (number: bigint, results: { token: string; player: string; result?: bigint }[], everything?: boolean) => ask<void>({ what: "told", number, results, everything }),
+    told: (number: bigint, results: OnHub[], everything?: boolean) => ask<void>({ what: "told", number, results, everything }),
     wrong: (results: { token: string; player: string; result: bigint }[]) => ask<{ token: string; player: string } | undefined>({ what: "wrong", results }),
     gains: (id: string) => ask<boolean>({ what: "gains", id }),
     /** Everyone it knows, by token. */

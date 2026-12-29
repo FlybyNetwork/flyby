@@ -168,6 +168,21 @@ test("a round posts all that changed, and nothing if nothing did", async (t) => 
   assert.deepEqual(posting.health().closed, true);
 });
 
+test("someone who was paid too much holds up only as much as that", async (t) => {
+  const { books, add } = open(t);
+  const hub = new PretendResults();
+  const [thief, { signal }] = [address(4), new AbortController()];
+  add(mint(ANN, usd(50)), mint(thief, usd(1)), send(ANN, BEN, usd(20)), send(ANN, HOUSE, usd(9)));
+  // With a stolen key: Ann lost 10 to somebody, who was paid 11 and had one.
+  const id = (player: Uint8Array) => idOf({ token: "USD", player: toBase58(player as never) });
+  hub.number = 1n;
+  hub.said.set(id(thief), usd(10)).set(id(ANN), usd(-10));
+  hub.taken.set(id(thief), { deposited: usd(1), paid: usd(11) });
+  const posting = new Posting(asOpen(books, () => 1n), hub, () => 1n, 0);
+  while (await posting.step(signal).catch(() => true));
+  assert.deepEqual([ANN, BEN, HOUSE, thief].map((p) => hub.said.get(id(p)) ?? 0n), [usd(-29), 0n, usd(9), usd(10)]);
+});
+
 test("an answer that got lost or a lost file neither repeats nor skips results", async (t) => {
   const { books, add } = open(t);
   const hub = new PretendResults();
