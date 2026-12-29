@@ -4,7 +4,7 @@ import { FaucetEmpty, NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/
 import { TooLittle } from "./account.ts";
 import { typed } from "./money.ts";
 import { WalletError } from "./wallet.ts";
-import { isSure, whyNot } from "./why.ts";
+import { isSure, unanswered, whyNot } from "./why.ts";
 
 mock.method(console, "warn", () => {});
 
@@ -59,6 +59,8 @@ test("only what may have gone through is said to have, and nothing that was not 
   const other = "Another session runs here now, and it takes no call that was signed for the one before";
   assert.equal(whyNot(new NotTaken(other)), "A new session has started. Reload the page to join it.");
   assert.match(whyNot(new NoAnswer(`No answer to the call: ${other}`)), /^A new session has started\. Your last press may still have counted in the one before\. Reload/);
+  assert.equal(unanswered(new NoAnswer(`No answer to the call: ${other}`), "It will show here"), whyNot(new NoAnswer(other)));
+  assert.equal(unanswered(new NoAnswer("No answer"), "It will show here"), "It will show here");
   assert.match(whyNot(new NoTokens("This account has no session tokens")), /Look before you try again/);
   for (const text of ["Nothing was sent: x", "Too many calls", "You did not confirm it, so nothing was signed"]) {
     assert.match(whyNot(new NotTaken(text)), /[Nn]othing was sent/);

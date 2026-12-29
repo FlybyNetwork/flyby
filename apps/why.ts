@@ -31,6 +31,10 @@ const MEANS: [said: RegExp, means: string][] = [
   [/no trustline/, "Your account on Stellar can't hold this token yet. Try again, and approve it in your wallet."],
 ];
 
+const isReplaced = (e: unknown) => !refusal(e) && /Another session/.test(String(e));
+/** What to say of a call without an answer, where a page has words of its own for it. After the session was replaced, what it did never shows. */
+export const unanswered = (e: unknown, own: string) => (isReplaced(e) ? whyNot(e) : own);
+
 /** What to say of something that failed, in plain words: what came from elsewhere is for the console. `refused` has what a contract's
  * refusals mean, by name, and `otherwise` is for what nobody knows. Whoever presses again after a call that did land pays twice. */
 export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwise = "That didn't work. Check your connection, and look at what you have before you try again.") {
@@ -49,7 +53,7 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwi
   const isOff = navigator.onLine === false;
   if (isOff && e instanceof NotTaken) return "You're offline, so nothing was sent. Connect and try again.";
   if (isOff) return "You're offline. It may still have gone through, so connect and look before you try again.";
-  if (e instanceof NoAnswer && /Another session/.test(text)) return "A new session has started. Your last press may still have counted in the one before. Reload the page to join the new one.";
+  if (e instanceof NoAnswer && isReplaced(e)) return "A new session has started. Your last press may still have counted in the one before. Reload the page to join the new one.";
   if (e instanceof NoAnswer) return "No answer yet. It may still have gone through, so wait a few seconds and look before you try again.";
   const known = MEANS.find(([said]) => said.test(text));
   if (known) return known[1];

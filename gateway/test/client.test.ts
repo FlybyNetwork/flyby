@@ -636,6 +636,35 @@ test("a client goes on as before once its own session is back in the place of an
   assert.equal(ran, 2);
 });
 
+test("a call that waits as another session comes isn't put down to its account, which that one never saw", async () => {
+  const [own, other] = ["1".repeat(32), toBase58(contract)];
+  const send = async (gapMs: number, i: number) => {
+    let from = Infinity;
+    const client = await connect("http://replaced.test", { fetch: async (_, init) => {
+      const { id, method, params } = JSON.parse(String(init!.body));
+      const isOther = performance.now() > from + gapMs;
+      if (performance.now() > from && !isOther) throw new TypeError("Failed to fetch");
+      const answers: Record<string, unknown> = {
+        getTransactionStatus: { status: "unknown" }, getTransactionReceipt: null, getChainTip: { blockHeight: "5", blockHash: own }, getNetworkInfo: { networkHash: isOther ? other : own },
+        getBalance: { address: params?.address, rawBalance: isOther ? "0" : "7", stateBlockHeight: "5" },
+        getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "getChainTip", "getBalance", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] },
+        getServerLimits: { maxSimulationGas: "25000000", maxSimulationCalldataBytes: "1000", maxEventsPerPage: 1, maxTransactionsPerPage: 1, maxCursorBytes: "1" },
+      };
+      if (method === "sendTransaction") {
+        if (isOther) return Response.json({ jsonrpc: "2.0", id, error: { code: -32602, message: "No", data: { kind: "invalidParams" } } });
+        // The first session has taken it by then.
+        if (from === Infinity) from = performance.now() + 900 + i * 50;
+        answers[method] = { transactionHash: toBase58(hashTransaction(deserializeSignedTransaction(fromHex0x(params.signedTransaction)).tx)), admission: "accepted" };
+      }
+      await sleep(5);
+      return Response.json({ jsonrpc: "2.0", id, result: answers[method] });
+    } });
+    return await run(openWallet(client, Ed25519Signer.fromSeed(new Uint8Array(32).fill(3))), pay, undefined, 8000).then(() => "ran", (e) => (e instanceof NoAnswer && /Another session runs here now/.test(e.message) ? "replaced" : String(e)));
+  };
+  const said = await Promise.all([0, 300].flatMap((gapMs) => Array.from({ length: 24 }, (_, i) => send(gapMs, i))));
+  assert.deepEqual([...new Set(said)], ["replaced"], said.join("\n"));
+});
+
 test("a page that was refused a stream gets one soon after the session was away", async (t) => {
   const { url } = await gateway(t, () => {});
   const flyby = await openFlyby(url);

@@ -29,6 +29,7 @@ export function whyNoGift(e: unknown): [why: string, again: string] {
   if (e instanceof FaucetEmpty) return ["The test faucet is empty right now", "in a few minutes"];
   if (e instanceof NoAnswer) return ["The test faucet didn't answer", "in a moment"];
   if (!(e instanceof NotTaken)) return ["The session isn't answering", "in a moment"];
+  if (/Another session/.test(e.message)) return ["A new session has started", "after you reload the page"];
   if (/run out of room/.test(e.message)) return ["The session is nearly full and gives nothing away for now", "later"];
   if (/Friendbot/.test(e.message)) return ["Stellar's test faucet made you no account", "in a minute"];
   return /gave no|faucet/.test(e.message) ? ["The test faucet gave nothing", "in a minute"] : ["Nothing was sent", "in a moment"];

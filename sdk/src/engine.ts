@@ -66,6 +66,8 @@ const OPENING = ["getVersionInfo", "getNetworkInfo", "getServerLimits"];
 class Transport extends HttpTransport {
   readonly #receipts = new Map<string, unknown>();
   #network?: { answer: unknown; at: number };
+  /** When an account was last seen without tokens, as every account is in a session that has just come. */
+  #empty = -Infinity;
   /** What calls are signed for: the hash of the session that was there first. */
   #own?: string;
   readonly #opening = new Map<string, Promise<unknown>>();
@@ -117,6 +119,7 @@ class Transport extends HttpTransport {
     }
     // The client library asks this for each receipt, and a session's answer never changes. Another session at the same address has another.
     if (method === "getNetworkInfo" && this.#network) return this.#network.answer as T;
+    const asked = performance.now();
     const answer = await this.#ask<T>(method, params, options).catch(async (e) => {
       // Without a refusal the session before may have run it.
       throw method === "sendTransaction" && isThruputError(e, "rpcError") && isRefused(e.context.data) && (await this.#isReplaced()) ? new NotTaken(REPLACED, { cause: e }) : e;
@@ -125,7 +128,11 @@ class Transport extends HttpTransport {
       const { networkHash } = answer as { networkHash?: string };
       this.#own ??= networkHash;
       // Another session may be here for a short time only.
-      this.#network = networkHash === this.#own ? { answer, at: performance.now() } : undefined;
+      this.#network = networkHash === this.#own && asked > this.#empty ? { answer, at: performance.now() } : undefined;
+    }
+    if (method === "getBalance" && !BigInt((answer as { rawBalance?: string }).rawBalance ?? 1)) {
+      this.#empty = performance.now();
+      this.#network = undefined;
     }
     // A call that takes long may wait for a session that is gone, so the next look asks who is there.
     if (method === "getTransactionReceipt" && !answer && this.#network && performance.now() > this.#network.at + UNKNOWN_MS) this.#network = undefined;
@@ -200,7 +207,10 @@ export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) 
     /** The engine knows nothing of an account that never had tokens, and goes on waiting for it. */
     const look = async () => {
       const { rawBalance } = await client.getBalance({ address: account.address });
-      if (!rawBalance) empty = new NoTokens("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
+      if (rawBalance) return;
+      // Another session says the same of every account it never saw.
+      const { networkHash } = await client.getNetworkInfo();
+      if (toBase58(networkHash) === toBase58(client.network.networkHash)) empty = new NoTokens("This account has no session tokens, which every call needs. Ask flyby.faucet for some first");
     };
     const onSigned = async (call: { signedTransaction: Uint8Array; transactionHash: Uint8Array }) => {
       // Before anything here counts it as sent: if this throws, it is not.

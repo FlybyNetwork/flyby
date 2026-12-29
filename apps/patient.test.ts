@@ -42,6 +42,7 @@ test("whatever the test faucet said, each app tells it the same way and truly", 
     [new NotTaken("This session has nearly run out of room, so until its operator makes room it gives nothing away"), /nearly full/, "later"],
     [new NotTaken("Stellar's Friendbot gave no account, so the session gave nothing. Ask again"), /^Stellar's test faucet made you no account$/, "in a minute"],
     [new NoAnswer("No answer from the faucet: The session did not answer"), /didn't answer/, "in a moment"],
+    [new NotTaken("Another session runs here now, and it takes no call that was signed for the one before"), /^A new session has started$/, "after you reload the page"],
     [none, /gave nothing$/, "in a minute"], [new TypeError("fetch failed"), /^The session isn't answering$/, "in a moment"],
   ] as const) {
     const said = whyNoGift(e);

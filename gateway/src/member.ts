@@ -421,18 +421,29 @@ export async function startMember(options: MemberOptions) {
     }
   }
 
+  const asked = async () => {
+    const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
+    if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
+    return await said(answer, MOST_BODY) as Status;
+  };
+  let asking: Promise<string | undefined> | undefined;
+  /** Asks the session for its hash, which an older version of this program didn't keep. An older gateway doesn't say, and another session's is no use. */
+  const askHash = (own: Session) => (asking ??= patiently(asked).then((status) => {
+    if (!status.networkHash || nameOf(status) !== nameOf(own)) return;
+    own.networkHash = status.networkHash;
+    save(sessionFile, own);
+    return status.networkHash;
+  }));
+
   async function firstLook(): Promise<Session> {
-    if (session?.networkHash) return session;
-    const status = await patiently(async () => {
-      const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
-      if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-      return await said(answer, MOST_BODY) as Status;
-    });
+    if (session) {
+      if (!session.networkHash) askHash(session).catch(() => {});
+      return session;
+    }
+    const status = await patiently(asked);
     const { hub, operator, account, networkHash, port, tasks, random, keys, tokens } = status;
-    // An older version of this program kept none. An older gateway doesn't say, and another session's is no use.
-    if (session && (!networkHash || nameOf(status) !== nameOf(session))) return session;
-    if (!session && status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
-    session = session ? { ...session, networkHash } : { hub, operator, account, networkHash, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
+    if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
+    session = { hub, operator, account, networkHash, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
     save(sessionFile, session);
     seen.session = nameOf(session);
     return session;
@@ -440,7 +451,7 @@ export async function startMember(options: MemberOptions) {
 
   /** Our engine holds nothing that cannot be made again, so when it will not start, or
    * went wrong before, it begins from the first block. What we signed is not forgotten. */
-  async function startEngine({ account, networkHash }: Session) {
+  async function startEngine(of: Session) {
     const own = join(dir, "engine");
     if (seen.spoiled) {
       rmSync(own, { recursive: true, force: true });
@@ -450,8 +461,9 @@ export async function startMember(options: MemberOptions) {
       mkdirSync(own, { recursive: true });
       return await startNode({
         dir: own,
-        operator: account,
-        networkHash,
+        operator: of.account,
+        // A chain that is there has its own.
+        networkHash: of.networkHash ?? (existsSync(join(own, "chain")) ? undefined : await askHash(of)),
         port: options.port + 1,
         signal,
         onExit: (log) => {

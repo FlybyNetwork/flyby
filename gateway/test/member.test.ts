@@ -487,6 +487,34 @@ test("a member that kept its session without the network's hash asks for it, and
   }
 });
 
+test("a member that kept no hash goes on while its session is silent, and gets the hash later", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-silent-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  await (await waits(dir)).stop();
+  const file = join(dir, "session.json");
+  const old = { hub: StrKey.encodeContract(Buffer.alloc(32, 1)), operator: 1, account: "A", port: "P", tasks: "T", random: "R", keys: "K", tokens: [] };
+  let isSilent = true, reads = 0;
+  const server = createServer((request, response) => {
+    if (request.url !== "/status") return reads++, void response.writeHead(500).end();
+    if (!isSilent) response.end(JSON.stringify({ ...old, network: NETWORKS.local, networkHash: "1" }));
+    else request.socket.destroy();
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => (server.closeAllConnections(), server.close()));
+  save(file, old);
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const member = await startMember({ session: url, dir, host: "127.0.0.1", port: 0, stellar: { ...NETWORKS.local, rpcUrl: `${url}stellar` }, report: () => {}, onExit: () => {} });
+  t.after(() => member.stop());
+  const until = async (is: () => boolean) => {
+    for (let i = 0; !is() && i < 100; i++) await sleep(50);
+    assert(is());
+  };
+  await until(() => reads > 0);
+  assert.deepEqual(fromText(readFileSync(file, "utf8")), old);
+  isSilent = false;
+  await until(() => (fromText(readFileSync(file, "utf8")) as { networkHash?: string }).networkHash === "1");
+});
+
 test("a new key signs once the hub has it and no longer has the one before", () => {
   const seen: { signer: string } = { signer: "" };
   assert.throws(() => takeKey(seen, "A", ["operator", "B"]), /does not have A/);
