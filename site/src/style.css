@@ -391,7 +391,8 @@ main > section > h2 + p { margin-top: 0.8rem; }
 #checks dd { margin: 0; }
 #checks .bad dd { font-weight: 600; color: var(--ink); }
 #councils section { margin: 2rem var(--edge) 0; }
-#councils p { max-width: 44rem; }
+#councils p { max-width: 44rem; margin-top: 0.7rem; }
+main.status > .after { max-width: 44rem; margin: 1.2rem var(--edge) 0; }
 main.status > .onward { margin: 1.4rem var(--edge) 0; }
 
 /* Not found */

@@ -16,7 +16,7 @@
     </ol>
     <ul>
       <li>It opens no port and needs no address, as it calls the session itself.</li>
-      <li>It takes up to 2&nbsp;GB of memory, one processor core at busy times, and disk for the session's history. SIZES</li>
+      <li>It takes 1 to 2&nbsp;GB of memory and about a seventh of a processor core at 30 blocks a second. Catching up takes a whole core. The session's history grows by about 8&nbsp;KB a block: some 3&nbsp;GB on a quiet day, up to 25&nbsp;GB on a very busy one. On such a day it downloads about 5&nbsp;GB and sends 2</li>
       <li>It has no money and no keys of yours. Its own key only signs results that its own engine got too.</li>
       <li>If your computer restarts, it goes on by itself. It may be off for up to seven days. After that it can't catch up, and the operator puts a new one in its place.</li>
       <li>To update it, run <code>docker rm -f flyby-member</code> and then the first command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>

@@ -54,7 +54,7 @@ let counter: Counter;
 let game: Awaited<ReturnType<typeof deploy>>;
 const server = createServer(async (request, response) => {
   const url = new URL(request.url!, "http://session");
-  if (!session) return void response.writeHead(503).end();
+  if (!session || request.method === "POST") return void response.writeHead(503).end();
   if (url.pathname.endsWith("/status")) {
     const status = {
       network: net,
@@ -435,7 +435,9 @@ test("a member does not follow a session into the future", async () => {
   members.push(calm);
   await until("the wait", () => log.some((e: any) => e.name === "calm" && /clock is \d+ ms ahead/.test(e.why ?? "")));
   assert.equal(calm.state, "watching");
-  assert((await (await fetch(calm.url)).json()).block < 40);
+  const { block, why } = await (await fetch(calm.url)).json();
+  assert(block < 40);
+  assert.match(why, /clock is \d+ seconds ahead of this member's\. One of the two is wrong/);
 });
 
 test("a deposit the operator makes up is never paid out", async () => {

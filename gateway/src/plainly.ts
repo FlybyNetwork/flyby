@@ -21,7 +21,7 @@ export function plainly(say: (text: string) => void) {
       case "installing": return say(event.what);
       case "ready":
         say(`This member's key: ${event.key}`);
-        return say("Send that key to whoever runs the session. It is no secret");
+        return event.signs ? undefined : say("Send that key to whoever runs the session. It is no secret");
       case "line":
         if (event.how === "on") return say("Connected to the session");
         if (event.how === "unknown") return say("The session doesn't have this key on its council yet. That's fine while its operator adds it. This member goes on trying");

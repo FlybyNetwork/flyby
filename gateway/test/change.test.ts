@@ -114,6 +114,7 @@ test("a member joins a running session and another leaves, and payments go on", 
   const keys = members.map(({ key }) => key);
   await until("those who are not members to hear so", () => ["third", "fourth"].every((name) => log.some((e) => e.name === name && e.how === "unknown")));
   await assert.rejects(finish(dir, net), /Another gateway is using/);
+  line.keep();
   const { line: asked, more, accept } = await propose(dir, net, { add: keys.slice(2), drop: [keys[1]!] });
   assert.equal(more, 2);
   assert.deepEqual(accept, [keys[0], keys[2], keys[3], keys[4]].toSorted((a, b) => accept.indexOf(a!) - accept.indexOf(b!)));

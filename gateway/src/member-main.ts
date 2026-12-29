@@ -59,7 +59,7 @@ const member = await startMember({
     process.exit(1);
   },
 });
-report({ kind: "ready", url: member.url, key: member.key } as { kind: string });
+report({ kind: "ready", url: member.url, key: member.key, signs: member.report().signs } as { kind: string });
 const EVERY_MS = 60_000;
 let was = member.report().block;
 const progress = setInterval(() => {
