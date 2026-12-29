@@ -15,7 +15,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
 import { stateAfter } from "../src/results.ts";
 import { takeFirst } from "../src/session.ts";
-import { checkEngine, dropOrphan, FIRST_KEY, holdFolder, keepIndex, records, startNode } from "../src/node.ts";
+import { checkEngine, dropOrphan, FIRST_KEY, FORGETS, holdFolder, keepIndex, records, startNode } from "../src/node.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -79,7 +79,7 @@ test("a session that let blocks go is not started by an engine that needs them a
   dropOrphan(dir);
   assert.equal(records(dir).count, 5);
 
-  if (checkEngine() >= 2) return t.skip("This engine can start it");
+  if (checkEngine() >= FORGETS) return t.skip("This engine can start it");
   writeFileSync(join(dir, "chain/events/keep-from"), "5000");
   const operator = toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519);
   await assert.rejects(startNode({ dir, operator, port: 9662 }), /has let old blocks go/);

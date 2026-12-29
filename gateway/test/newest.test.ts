@@ -28,7 +28,7 @@ function session(t: TestContext, own: Partial<NewestOptions> = {}) {
     for (const one of open) await one.stop();
     rmSync(dir, { recursive: true, force: true });
   });
-  return { world, start: (more: Partial<NewestOptions> = {}) => (open.push(startNewest({ ...options, ...more })), open.at(-1)!), keepFrom: () => (existsSync(file) ? Number(readFileSync(file, "utf8")) : 0) };
+  return { dir, world, start: (more: Partial<NewestOptions> = {}) => (open.push(startNewest({ ...options, ...more })), open.at(-1)!), keepFrom: () => (existsSync(file) ? Number(readFileSync(file, "utf8")) : 0) };
 }
 async function until(holds: () => boolean, what: string) {
   for (const end = Date.now() + 10_000; !holds(); await sleep(5)) assert(Date.now() < end, what);
@@ -50,6 +50,20 @@ test("a session keeps the blocks that it made in the last hours it ran, also ove
   const off = start({ hours: 0 });
   assert.equal(off.oldest(), newest.oldest());
   assert.deepEqual(world.errors, []);
+});
+
+test("one that lost its notes still knows which blocks are gone", async (t) => {
+  const { world, start, keepFrom, dir } = session(t);
+  const newest = start();
+  await until(() => newest.oldest() > 50, "nothing went");
+  await newest.stop();
+  rmSync(join(dir, "newest.json"));
+  const gone = keepFrom();
+  world.packed.length = 0;
+  const later = start();
+  assert.equal(later.oldest(), gone);
+  await until(() => later.oldest() > gone, "nothing went later");
+  assert.equal(world.packed[0]![0], gone);
 });
 
 test("with more hours than before nothing goes that is younger than that", async (t) => {

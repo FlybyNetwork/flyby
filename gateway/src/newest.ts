@@ -46,7 +46,8 @@ export interface NewestOptions {
 
 export function startNewest(o: NewestOptions) {
   const [file, keepFrom] = [join(o.dir, "newest.json"), join(o.dir, KEEP_FROM)];
-  const kept: Kept = existsSync(file) ? load(file) : { oldest: 1, marks: [], due: 1 };
+  const asked = () => (existsSync(keepFrom) ? Number(readFileSync(keepFrom, "utf8")) : 1);
+  const kept: Kept = existsSync(file) ? load(file) : { oldest: asked(), marks: [], due: asked() };
   const stop = new AbortController();
   const { signal } = stop;
 
@@ -67,7 +68,7 @@ export function startNewest(o: NewestOptions) {
     kept.oldest = oldest;
     await replaceAside(file, toText(kept));
     // Only now, as from here on they are read from where they were put.
-    const from = existsSync(keepFrom) ? Number(readFileSync(keepFrom, "utf8")) : 1;
+    const from = asked();
     if (from >= oldest) return;
     await o.forget(from, oldest, signal);
     await replaceAside(keepFrom, String(oldest));

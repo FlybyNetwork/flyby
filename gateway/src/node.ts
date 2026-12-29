@@ -18,7 +18,7 @@ const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : joi
 /** How our own build names itself. It makes blocks on demand. From the second on what a block does never depends on the
  * order inside it, and from the third on it also lets old blocks go. */
 const OURS = /\bflyby\.(\d+)/;
-const FORGETS = 3;
+export const FORGETS = 3;
 const LET_GO = "This session has let old blocks go, and this engine can't start without them. Name the folder of Flyby's newest build in FLYBY_ENGINE";
 export const KEEPS_ALL = "This engine keeps all blocks. To let old ones go, name the folder of Flyby's newest build in FLYBY_ENGINE";
 
