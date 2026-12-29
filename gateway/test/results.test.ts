@@ -293,13 +293,13 @@ test("a sign of life needs nothing but the hub", async (t) => {
   const { books, hub, signal } = start(t);
   const never = () => new Promise<never>(() => {});
   const stuck = Object.fromEntries(Object.keys(asOpen(books, () => 1n)).map((name) => [name, never]));
-  const posting = new Posting(stuck as never, hub, () => 7n, async () => new Uint8Array(32), 0);
+  const posting = new Posting(stuck as never, hub, () => 7n, never, 0);
   void posting.step(signal);
   await posting.answer(signal);
   assert.equal(hub.number, 0n);
   hub.close_from = 5;
   await posting.answer(signal);
-  assert.deepEqual([hub.close_from, hub.number, hub.posts.at(-1)!.block, hub.posts.at(-1)!.tokens], [null, 1n, 7n, []]);
+  assert.deepEqual([hub.close_from, hub.number, hub.posts.at(-1)!.block, hub.posts.at(-1)!.tokens, hub.posts.at(-1)!.state], [null, 1n, 7n, [], undefined]);
   // Nor is it kept from its answer by results that the hub refuses.
   hub.isBroken = true;
   hub.close_from = 5;
