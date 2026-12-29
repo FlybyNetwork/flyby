@@ -48,7 +48,7 @@ if (value?.answer) await run(player, open.invocation(random, gas(), { app, tag: 
 </section>
 <section id="ledger">
 <h2>With a ledger</h2>
-<p>Close the bets, then ask. The operator gives its part, and the first ledger that Stellar closes more than a second later completes the number. The gateway brings it, and anybody else can too. The random contract checks that one of Stellar's validators signed it, and that it closed from one to six seconds after the operator's part. Stellar's ledgers are at least five seconds apart, so there's only one to choose from. In about 1 of 5,000 cases on the public network, and fewer on testnet, there's none. Then take the request back and return the bets.</p>
+<p>Close the bets, then ask. The operator gives its part, and the first ledger that Stellar closes more than a second later completes the number. The gateway brings it, and anybody else can too. The random contract checks that one of Stellar's validators signed it, and that it closed from one to six seconds after the operator's part. Stellar's ledgers are at least five seconds apart, so there's only one to choose from. Sometimes there's none, as the ledger is late or signed by a validator that the contract doesn't know. By the gaps between ledgers in a sample we took in December 2026, that would be about 1 of 5,000 cases on the public network, and fewer on testnet. Then take the request back and return the bets.</p>
 <pre data-src="engine/sdk/src/lib.rs"><code>/// Asks for a number that takes a Stellar ledger too, which closes after the operator has answered.
 /// For a number that many users share, where the last to open would have a choice.
 fn request_ledger(&amp;mut self, tag: u64, terms: [u8; 32]);</code></pre>
