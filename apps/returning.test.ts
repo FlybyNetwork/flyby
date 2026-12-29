@@ -70,7 +70,7 @@ modules.method(Trader.prototype, "orders", async () => ({ asks: [], bids: [] }))
 let money: { me: Trader; changed(): void };
 /** What was approved in it and isn't here yet. */
 let panelBrings = 0n;
-modules.module("./panel.ts", { namedExports: { startMoney: (given: typeof money) => ((money = given), { open: async () => {}, coming: () => panelBrings }) } });
+modules.module("./panel.ts", { namedExports: { startMoney: (given: typeof money) => ((money = given), { open: async () => {}, coming: () => panelBrings, purse: { tellEnds() {} } }) } });
 const withdrawAll = async () => {
   await money.me.payOut(money.me.account, address(8), await money.me.held(), async () => {});
   money.changed();
