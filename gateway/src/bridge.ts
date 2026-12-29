@@ -49,8 +49,6 @@ const MOST_ACTING = 1000;
 const MOST_BYTES = 1_000_000;
 /** And for all apps together, who share it equally once there are too many for that. */
 const MOST_BYTES_ALL = 16_000_000;
-/** What of it goes into the file that is rewritten each time. Of the rest, which no limit stops, each is written once. */
-const MOST_BYTES_SAVED = 1_000_000;
 /** Apps with less than this waiting lose nothing and do not count in that. */
 const FEW_BYTES = 16_000;
 /** Calls to apps that are out at once, of one owner and of all. Anyone can bring an app that
@@ -144,8 +142,7 @@ export interface BridgeOptions {
   payments: Payments;
   /** What players won and lost, which goes to a hub that takes results. */
   books?: OpenBooks;
-  /** `apart` are commits that are not among the progress, as they have no room there. */
-  save: (progress: Progress, apart: Queued[]) => void;
+  save: (progress: Progress) => void;
   report: (event: BridgeEvent) => void;
   clock?: Clock;
   /** Waits until all that was sent before the start has landed or no longer can. Returns the ledger of the last that did. */
@@ -290,6 +287,9 @@ class Bridge {
   /** Whether more of Stellar's events wait than were read last, and how far they were looked through for requests. */
   private isBehind = false;
   private ahead?: string;
+  /** The last arrival that was taken in, and the records behind it that somebody wants back. */
+  private arrived: bigint;
+  private readonly early = new Set<bigint>();
   /** When Stellar's events were last read, and the engine's, and when a commit last landed or none was waiting. */
   private heardAt: number;
   private readAt: number;
@@ -312,6 +312,7 @@ class Bridge {
     const { bundles, offers, releases, takenBack, costs, ...read } = options.progress;
     this.costs = new Map(costs);
     this.read = read;
+    this.arrived = read.delegated;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
     for (const offer of offers) this.expect(offer);
     for (const r of releases) {
@@ -339,15 +340,14 @@ class Bridge {
   // Losing the last second does no harm: what was sent is found to be done, and
   // what was read is read again, since the position is saved with what it led to.
   private save() {
-    const { bundles, apart } = parted([...this.queues.values()].map((q) => q.bundles));
     this.o.save({
       ...this.read,
-      bundles,
+      bundles: [...this.queues.values()].flatMap((q) => q.bundles),
       offers: [...this.offers.values()].flat(),
       releases: [...this.releases].map(([d, { record }]) => (record ? [d, record] : d)),
       takenBack: [...this.takenBack],
       ...(this.costs.size && { costs: [...this.costs] }),
-    }, apart);
+    });
     this.changed = false;
   }
 
@@ -367,6 +367,7 @@ class Bridge {
     if (this.isReset) return;
     const { missed } = this.o;
     if (missed) {
+      for (const { name, data } of missed.events) if (name === "UndelegationRequested") this.wantOnceIn(data.delegation!);
       for (const event of missed.events) await this.take(event);
       this.read = { ...this.read, ledger: missed.ledger, cursor: undefined };
       this.o.missed = undefined;
@@ -407,7 +408,7 @@ class Bridge {
 
   /** Arrivals are taken in one after the other, and anyone can make many. Meanwhile this finds who wants a record back behind them. */
   async readAhead() {
-    if (!this.isBehind) return void (this.ahead = undefined);
+    if (!this.isBehind || this.isReset) return void (this.ahead = undefined);
     const { stellar, calls: { hub, operator } } = this.o;
     const cursor = this.ahead ?? this.read.cursor;
     const topics = [hub.spec.eventTopicFilter("UndelegationRequested", { operator })];
@@ -415,13 +416,24 @@ class Bridge {
     const page = await stellar.getEvents(cursor ? { filters, cursor, limit: PAGE } : { filters, startLedger: this.read.ledger, limit: PAGE });
     for (const { topic, value } of page.events) {
       const event = hub.parseEvent(topic, value);
-      // One that has yet to arrive is asked for once it has.
-      if (event?.name === "UndelegationRequested" && event.data.delegation! <= this.read.delegated) this.wantBack(event.data.delegation!);
+      if (event?.name === "UndelegationRequested") this.wantOnceIn(event.data.delegation!);
     }
     this.ahead = page.cursor;
   }
 
-  private async take({ name, data }: ContractEvent | Missed) {
+  private wantOnceIn(delegation: bigint) {
+    if (delegation <= this.arrived) this.wantBack(delegation);
+    else this.early.add(delegation);
+  }
+
+  private async take(event: ContractEvent | Missed) {
+    await this.takeIn(event);
+    if (this.read.delegated <= this.arrived) return;
+    this.arrived = this.read.delegated;
+    if (this.early.delete(this.arrived)) this.wantBack(this.arrived);
+  }
+
+  private async takeIn({ name, data }: ContractEvent | Missed) {
     const { port, tokens, report } = this.o;
     if (name === "Gone") {
       const { arrival } = data;
@@ -726,10 +738,11 @@ class Bridge {
   /** What an app sends next. */
   private front(app: string, q: Queue) {
     const front: Queued[] = [];
+    const newest = q.held.size ? newestOf(q.bundles) : undefined;
     // Thousands can wait behind these.
     for (const b of this.open(app, q)) {
       if (front.length === q.size) break;
-      if (maySend(q, b)) front.push(b);
+      if (!newest || maySend(q, b, newest)) front.push(b);
     }
     return front;
   }
@@ -802,7 +815,8 @@ class Bridge {
     if (news.length || isUnsure) await this.look(app, q, news);
     // More may have come in meanwhile, which has to be looked at first, or acts on what another is at.
     const picked = this.front(app, q);
-    const upTo = picked.findIndex((b) => b.commits.some((c) => !q.landed.has(c.delegation)) || actedOn(b).some((c) => !q.acting!.has(c)));
+    const upTo = picked.findIndex((b) =>
+      b.commits.some((c) => !q.landed.has(c.delegation)) || (b.actions.length > 0 && q.ran === undefined) || actedOn(b).some((c) => !q.acting!.has(c)));
     const ready = upTo < 0 ? picked : picked.slice(0, upTo);
     const [bundle] = ready;
     if (!bundle) return;
@@ -903,8 +917,8 @@ class Bridge {
       return { app, commits: rest(b.commits), actions: rest(b.actions) };
     });
     // Of a record whose commit broke a rule only the newest state is worth a try.
-    const isLast = ({ commits: [c] }: Queued) =>
-      !q.held.get(c!.delegation)!.against || !commits.some((b) => b.commits[0]!.delegation === c!.delegation && b.commits[0]!.number > c!.number);
+    const newest = newestOf(commits);
+    const isLast = ({ commits: [c] }: Queued) => !q.held.get(c!.delegation)!.against || newest.get(c!.delegation) === c!.number;
     q.bundles = [...free.filter(isWork), ...commits.filter(isLast), ...actions];
   }
 
@@ -1192,27 +1206,6 @@ function merge(bundles: Queued[]): Queued {
   return { app: bundles[0]?.app ?? "", commits: [...commits.values()], actions };
 }
 
-/** What is saved with the progress, and which commits have no room there. What an action waits for stays with it, so nothing in
- * the first ever has to come after something in the second. */
-function parted(queues: Queued[][]) {
-  const [bundles, apart]: [Queued[], Queued[]] = [[], []];
-  let room = MOST_BYTES_SAVED;
-  for (const queue of queues) {
-    const needed = new Set<bigint>();
-    const fixed = new Set<Queued>();
-    for (const b of queue.toReversed()) {
-      if (!b.actions.length && !about(b).some((d) => needed.has(d))) continue;
-      fixed.add(b);
-      for (const d of about(b)) needed.add(d);
-    }
-    for (const b of queue) {
-      if (!fixed.has(b)) room -= weight([b]);
-      (fixed.has(b) || room > 0 ? bundles : apart).push(b);
-    }
-  }
-  return { bundles, apart };
-}
-
 /** Roughly the bytes these take. */
 function weight(bundles: Queued[]) {
   let bytes = 0;
@@ -1247,13 +1240,18 @@ const actedOn = (b: Queued) => [...b.actions.map((a) => a.contract), ...(b.commi
 
 const isHeld = (q: Queue, b: Queued) => q.held.size > 0 && about(b).some((d) => q.held.has(d));
 
-const maySend = (q: Queue, b: Queued) => !q.held.size || !about(b).some((d) => q.held.get(d)?.patience.waiting || isGivenUp(q, d));
-
-function isGivenUp(q: Queue, delegation: bigint) {
-  const against = q.held.get(delegation)?.against;
-  if (!against || against.times < RULE_TRIES) return false;
-  return !q.bundles.some((b) => b.commits.some((c) => c.delegation === delegation && c.number > against.number));
+/** The number of each record's newest commit among these. */
+function newestOf(bundles: Queued[]) {
+  const newest = new Map<bigint, bigint>();
+  for (const { commits } of bundles) for (const c of commits) if (c.number > (newest.get(c.delegation) ?? -1n)) newest.set(c.delegation, c.number);
+  return newest;
 }
+
+const maySend = (q: Queue, b: Queued, newest: Map<bigint, bigint>) => !about(b).some((d) => {
+  const hold = q.held.get(d);
+  const isGivenUp = hold?.against && hold.against.times >= RULE_TRIES && (newest.get(d) ?? 0n) <= hold.against.number;
+  return hold?.patience.waiting || isGivenUp;
+});
 
 const isWork = (b: Queued) => b.commits.length > 0 || b.actions.length > 0;
 

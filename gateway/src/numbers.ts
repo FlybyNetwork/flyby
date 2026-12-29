@@ -10,6 +10,9 @@ const PAID = "An account that only this session uses, for cash-outs or commits, 
 const USED = (number: bigint) =>
   `The account of this session's owner was used from outside this folder. If another copy of the folder runs, or ran since, stop this one and go on with that copy, as both would pay the same cash-outs. If not, someone sent a transaction with the owner's key. Only then, start this one once with --take-over ${number}. Keep the folder in any case: it says what each user has`;
 
+const MISSING = (file: string) =>
+  `${file} is missing, though the accounts that it is about have sent commits. If this folder was moved, bring that file along. If it never had one, another copy of the folder has gone on since. Then stop this one and go on with that copy, as this one would pay again whatever that one paid. Delete neither`;
+
 /** Another copy of the folder is at work, or was. */
 export class AnotherCopy extends Error {}
 
@@ -75,8 +78,8 @@ export class Numbers {
   readonly #used: ReadonlyMap<string, bigint>;
   readonly #server: Server;
   readonly #owner: Owner;
-  /** The account whose number says that another copy is at work. If `last` is ours after all, only a server was behind. */
-  #other?: { account: string; why: AnotherCopy; last?: Last };
+  /** The accounts whose numbers say that another copy is at work. If `last` is ours after all, only a server was behind. */
+  readonly #others = new Map<string, { why: AnotherCopy; last?: Last }>();
 
   private constructor(dir: string, last: ReturnType<typeof lastIn>, used: ReadonlyMap<string, bigint>, server: Server, owner: Owner) {
     this.#dir = dir;
@@ -92,7 +95,10 @@ export class Numbers {
     const saved = lastIn(dir);
     // The set-up writes only the owner's. After that all are here before they send anything, so another copy used one that is not.
     const isSetUp = Object.keys(saved.own).length > 1;
-    if (isSetUp && [...channels].some(([account, used]) => !(account in saved.channels) && hasSent(used))) throw new AnotherCopy(PAID);
+    if (isSetUp && [...channels].some(([account, used]) => !(account in saved.channels) && hasSent(used))) {
+      const file = numbersIn(dir).channels;
+      throw new AnotherCopy(existsSync(file) ? PAID : MISSING(file));
+    }
     const fresh = (accounts: Map<string, bigint>) => Object.fromEntries([...accounts].map(([account, number]): [string, Last] => [account, { number, hashes: [], at: 0 }]));
     // Also those that are not in use this time.
     const last = { own: { ...fresh(own), ...saved.own }, channels: { ...fresh(channels), ...saved.channels } };
@@ -122,8 +128,10 @@ export class Numbers {
   }
 
   #stop(account: string, used: bigint, last?: Last) {
-    this.#other = { account, last, why: new AnotherCopy(account === this.#owner.account ? USED(used) : PAID) };
-    return this.#other.why;
+    const why = new AnotherCopy(account === this.#owner.account ? USED(used) : PAID);
+    const known = this.#others.get(account);
+    if (!known || known.last) this.#others.set(account, { why, last });
+    return why;
   }
 
   /** Waits until what was sent last from each of these has landed or no longer can, and returns the ledger of the last that did. Sent
@@ -150,11 +158,15 @@ export class Numbers {
   /** Nothing is sent once any account tells of another copy, as that may have paid what we are about to. Only the owner's says nothing of
    * payouts, as others may have its key. */
   async #check(account: string) {
-    const other = this.#other;
-    const isPayer = account !== this.#owner.account && !(account in this.#last.channels);
-    if (!other || (isPayer && other.account === this.#owner.account)) return;
-    if (!other.last || (await wasOurs(other.last, this.#server)) !== true) throw other.why;
-    if (this.#other === other) this.#other = undefined;
+    const { account: owner } = this.#owner;
+    const isPayer = account !== owner && !(account in this.#last.channels);
+    // The owner's last, as it says how to go on in spite of it.
+    for (const one of [...[...this.#others.keys()].filter((one) => one !== owner), ...(isPayer ? [] : [owner])]) {
+      const other = this.#others.get(one);
+      if (!other) continue;
+      if (!other.last || (await wasOurs(other.last, this.#server)) !== true) throw other.why;
+      if (this.#others.get(one) === other) this.#others.delete(one);
+    }
   }
 
   async sending(tx: Transaction) {

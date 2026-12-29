@@ -122,6 +122,34 @@ test("once one account tells of another copy, none sends anything more", async (
   }
 });
 
+test("what one account tells of another copy is not forgotten for what another tells", async (t) => {
+  const { tx, land, open } = world(t);
+  const made = 9n << 32n;
+  const owners = (numbers: Numbers) => assert.rejects(numbers.sending(tx("G1", 12)), /another copy|go on with that copy/);
+  const channels = (numbers: Numbers) => assert.rejects(numbers.sending(tx("G3", Number(made + 2n))), /go on with that copy/);
+  // As when both are on their way at the same moment.
+  const both = open([["G1", 10n], ["G2", 5n], ["G3", made]]);
+  await Promise.all([channels(both), owners(both)]);
+  for (const [account, number] of [["G2", 6], ["G1", 11], ["G3", Number(made + 1n)]] as const) await assert.rejects(both.sending(tx(account, number)), /go on with that copy/, account);
+
+  // One that a slow server may explain comes after one that nothing does.
+  const numbers = open([["G1", 10n], ["G2", 5n], ["G3", made], ["G4", made]]);
+  await numbers.sending(tx("G4", Number(made + 1n)));
+  await channels(numbers);
+  land(tx("G4", Number(made + 1n)));
+  await assert.rejects(numbers.sending(tx("G2", 6)), /go on with that copy/);
+});
+
+test("a folder without the numbers of its accounts for commits says which file it lacks", async (t) => {
+  const { tx, land, open, dir } = world(t);
+  const made = 9n << 32n;
+  const numbers = open([["G1", 10n], ["G2", 5n], ["G3", made]]);
+  await numbers.sending(tx("G3", Number(made + 1n)));
+  land(tx("G3", Number(made + 1n)));
+  rmSync(numbersIn(dir).channels);
+  assert.throws(() => open([["G1", 10n], ["G2", 5n], ["G3", made + 1n]]), /numbers-commits\.json is missing.*bring that file along.*go on with that copy/);
+});
+
 test("once something else used the owner's account, commits stop and payouts go on", async (t) => {
   const { tx, open } = world(t);
   const made = 9n << 32n;

@@ -9,8 +9,9 @@ import { randomBytes } from "node:crypto";
 import { restoreCopy, saveCopy } from "../src/backup.ts";
 import { holdFolder } from "../src/node.ts";
 import { Payments } from "../src/payments.ts";
-import { accountsIn, channelsIn } from "../src/session.ts";
+import { accountsIn, channelsIn, checkRecords, goBack } from "../src/session.ts";
 import { load, save as write } from "../src/text.ts";
+import { Waiting } from "../src/waiting.ts";
 
 function world(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "flyby-backup-"));
@@ -132,6 +133,56 @@ test("only a session that is stopped is copied, and only to a new folder", async
   assert.deepEqual(readdirSync(copy), ["mine"]);
   rmSync(join(dir, "numbers.json"));
   await assert.rejects(saveCopy(dir, `${copy}2`, ledger), /numbers\.json.* is missing/);
+});
+
+test("a session goes on from its copy with what waited, and a copy made by hand of two moments starts nothing", async (t) => {
+  const { dir, copy, back, ledger, save, restore } = world(t);
+  const table = join(dir, "payments-port.db");
+  const session = join(dir, "session.json");
+  const commit = (delegation: bigint) => ({ app: "a", commits: [{ key: Buffer.from([1]), delegation, number: 1n, state: Buffer.alloc(8), release: false }], actions: [] });
+  const waits = [commit(1n), commit(2n)];
+  const put = (bundles: typeof waits) => {
+    const waiting = new Waiting(table);
+    const [text, beside] = waiting.write(load(session), bundles);
+    const over = beside();
+    writeFileSync(session, text);
+    over();
+    waiting.close();
+  };
+  put(waits);
+  await save();
+  const early = readFileSync(table);
+  await restore();
+  const saved = load(join(back, "session.json"));
+  const there = new Waiting(join(back, "payments-port.db"));
+  assert.deepEqual(there.read(saved.progress), waits);
+  there.close();
+  // By hand, while it ran: the table first, and the file after more came in.
+  put([...waits, commit(3n)]);
+  for (const end of ["-wal", "-shm"]) rmSync(table + end, { force: true });
+  writeFileSync(table, early);
+  assert.throws(() => checkRecords(dir, accountsIn(dir)), /payments-port\.db has of the commits that wait.*doesn't start/);
+  await assert.rejects(saveCopy(dir, `${copy}2`, ledger), /commits that wait/);
+  assert.throws(() => goBack(dir), /commits that wait/);
+});
+
+test("before an earlier version goes on, all that waits is put into the file it reads", async (t) => {
+  const { dir } = world(t);
+  const [table, session] = [join(dir, "payments-port.db"), join(dir, "session.json")];
+  const waits = [1n, 2n].map((delegation) => ({ app: "a", commits: [{ key: Buffer.from([1]), delegation, number: 1n, state: Buffer.alloc(8), release: true }], actions: [] }));
+  const waiting = new Waiting(table);
+  const [text, beside] = waiting.write(load(session), waits);
+  beside();
+  waiting.close();
+  writeFileSync(session, text);
+  assert.equal(load(session).progress.bundles, undefined);
+  const letGo = holdFolder(dir);
+  assert.throws(() => goBack(dir), /Another gateway is using/);
+  letGo();
+  for (let again = 0; again < 2; again++) {
+    assert.equal(goBack(dir), 2);
+    assert.deepEqual(load(session), { port: "port", progress: { block: 9n, bundles: waits } });
+  }
 });
 
 test("a council member's folder is neither copied nor brought back, as an old one could sign twice", async (t) => {

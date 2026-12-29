@@ -14,9 +14,9 @@ import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, restAfter, startBridge } from "../src/bridge.ts";
-import { Apart } from "../src/apart.ts";
 import { Payments } from "../src/payments.ts";
-import { fromText, toText } from "../src/text.ts";
+import { fromText } from "../src/text.ts";
+import { Waiting } from "../src/waiting.ts";
 import { PretendClock } from "./clock.ts";
 import { Books } from "../src/results.ts";
 import {
@@ -312,7 +312,7 @@ function open(
   tokens: (typeof XLM)[] = [],
   books?: Books,
   appFees?: bigint,
-  apart?: (rest: Queued[]) => void,
+  missed?: BridgeOptions["missed"],
 ) {
   const payments = new Payments(file, undefined, clock.time);
   const events: BridgeEvent[] = [];
@@ -333,6 +333,7 @@ function open(
     isFull,
     settled: () => hub.settled(),
     appFees,
+    missed,
     stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) },
     client: engine,
     calls: hub.calls,
@@ -342,10 +343,8 @@ function open(
     progress,
     payments,
     books: books && asOpen(books, () => books.height),
-    save: (p: Progress, rest: Queued[]) => {
+    save: (p: Progress) => {
       if (saved.fails) throw new Error("disk full");
-      assert(apart || !rest.length, "commits have no room");
-      apart?.(rest);
       saved.current = structuredClone(p);
       saved.times++;
     },
@@ -1178,6 +1177,51 @@ test("a network that begins again under a running session is told of once, and i
   await clock.sleep(1200);
   assert.equal(b.health().reset, true);
   await b.stop();
+});
+
+test("a reset while many of Stellar's events wait is told once, and then nothing is asked again", async () => {
+  const hub = new PretendHub();
+  hub.calls.hub.options.contractId = StrKey.encodeContract(Buffer.alloc(32));
+  let asked = 0;
+  hub.getEvents = (async () => {
+    asked++;
+    if (hub.ledger === 7) throw new Error("startLedger must be within the ledger range");
+    return { events: Array.from({ length: 100 }, () => ({ topic: ["Other"], value: 1n, ledger: 1000 })), cursor: `${1000n << 32n}-1` };
+  }) as never;
+  hub.ledger = 1001;
+  const b = open(hub, { ledger: 1000 });
+  await clock.sleep(3000);
+  hub.ledger = 7;
+  hub.lacks = Number.POSITIVE_INFINITY;
+  await until("the reset", () => b.health().reset === true);
+  await clock.sleep(2000);
+  const before = [asked, b.events.length];
+  await clock.sleep(20_000);
+  await b.stop();
+  assert.deepEqual([asked, b.events.length], before);
+});
+
+test("an action comes in with a commit that has landed while Stellar is asked, and is looked at before it is sent", async () => {
+  const hub = new PretendHub();
+  const engine = new PretendEngine();
+  // An older save: the hub has the third commit already, and ran what came with it.
+  hub.records.set(`${app}/2`, { delegation: 2n, commits: 3n });
+  hub.give(app, 3n);
+  hub.last.set(app, 10n ** 30n);
+  const { record } = hub.calls.hub;
+  hub.calls.hub.record = (async (of: { key: Uint8Array }) => {
+    if (of.key[0] === 3) await clock.sleep(2000);
+    return record(of as never);
+  }) as never;
+  const b = open(hub, { bundles: [bundle(app, 2n, 2n), bundle(app, 3n, 1n)] }, engine);
+  await clock.sleep(500);
+  engine.commit([2n], 3n, ["ran"]);
+  await until("the other", () => hub.records.get(`${app}/3`)!.commits === 1n);
+  await clock.sleep(3000);
+  await b.stop();
+  assert.deepEqual(b.events.flatMap((e) => (e.kind === "committed" ? e.bundle.actions : [])), []);
+  assert.deepEqual(b.events.filter((e) => e.kind === "stuck"), []);
+  assert.deepEqual(b.saved.current!.bundles, []);
 });
 
 test("while cash-outs are held none is paid, and none is lost", async () => {
@@ -2305,7 +2349,7 @@ test("records that Stellar always refuses don't make every save larger, and none
   const state = Buffer.alloc(4096, 1);
   const bundles = Array.from({ length: count }, (_, i) => {
     hub.records.set(`${stranger}/${i}`, { delegation: BigInt(i + 1), commits: 0n });
-    const b = bundle(stranger, BigInt(i + 1), 1n);
+    const b = bundle(stranger, BigInt(i + 1), 1n, i % 2 ? `${i}` : undefined);
     Object.assign(b.commits[0]!, { key: Buffer.from([i & 255, i >> 8]), state, release: true });
     return b;
   });
@@ -2319,48 +2363,23 @@ test("records that Stellar always refuses don't make every save larger, and none
     return { hash: "hash", fee: 0n, ledger: ++hub.ledger };
   };
   const file = join(dir, `${files++}.db`);
-  let apart = new Apart(file);
-  let rest: Queued[] = [];
-  let written = () => {};
-  const keep = (some: Queued[]) => void ([rest, written] = [some, apart.keep(some)]);
-  const b = open(hub, { bundles }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, keep);
+  const b = open(hub, { bundles });
   await until("some to be refused", () => b.events.filter((e) => e.kind === "stuck").length > 20, 600);
   await b.stop();
-  written();
-  const text = toText(b.saved.current);
-  assert(text.length < 3_000_000, `${text.length} bytes each time`);
-  apart.close();
-  apart = new Apart(file);
-  const progress = fromText(text) as Progress;
-  const back = [...progress.bundles, ...apart.all(progress.bundles)];
-  assert.deepEqual(new Set(back.flatMap((b) => b.commits.map((c) => c.delegation))).size, count);
-  assert.equal(back.length, rest.length + progress.bundles.length);
+  const { bundles: waits, ...progress } = b.saved.current!;
+  let waiting = new Waiting(file);
+  const [text, beside] = waiting.write({ progress }, waits);
+  beside()();
+  waiting.close();
+  assert(text.length < 100_000, `${text.length} bytes each time`);
+  waiting = new Waiting(file);
+  const back = fromText(text).progress;
   isOpen = true;
-  const again = open(hub, { ...progress, bundles: back }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, keep);
+  const again = open(hub, { ...back, bundles: waiting.read(back) });
+  waiting.close();
   await until("all of them", () => hub.records.size === 0, 6000);
   await again.stop();
-  written();
-  apart.close();
-  apart = new Apart(file);
-  assert.deepEqual(apart.all([]), []);
-  apart.close();
-});
-
-test("a commit with an action that waits for it is always saved beside that", async () => {
-  const hub = new PretendHub();
-  hub.refuses = () => "app trapped";
-  const state = Buffer.alloc(60_000);
-  const bundles = Array.from({ length: 100 }, (_, i) => {
-    hub.give("a", BigInt(i));
-    const b = bundle("a", BigInt(i), 1n, i % 2 ? `${i}` : undefined);
-    b.commits[0]!.state = state;
-    return b;
-  });
-  let rest: Queued[] = [];
-  const b = open(hub, { bundles }, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, (some) => void (rest = some));
-  await until("all to be refused", () => b.health().refused === 100, 600);
-  await b.stop();
-  assert(rest.length > 0 && rest.every(({ commits }) => commits.every((c) => c.delegation % 2n === 0n)));
+  assert.deepEqual(again.saved.current!.bundles, []);
 });
 
 test("an app whose release Stellar refuses gets no more turns than others", async () => {
@@ -2393,6 +2412,33 @@ test("an app whose release Stellar refuses gets no more turns than others", asyn
   }
   assert.equal(position[0], position[1]);
   assert(position[0]! <= 30, `it was number ${position[0]}`);
+});
+
+test("a look at commits that broke a rule reads each a few times, however many there are", async () => {
+  const hub = new PretendHub();
+  const count = 100;
+  let [reads, tries] = [0, 0];
+  const bundles = Array.from({ length: count }, (_, i) => {
+    hub.give("a", BigInt(i + 1));
+    const b = bundle("a", BigInt(i + 1), 1n);
+    const { commits } = b;
+    return Object.defineProperty(b, "commits", { enumerable: true, get: () => (reads++, commits) });
+  });
+  hub.calls.commit = async () => { tries++; throw new Refused(AGAINST); };
+  const b = open(hub, { bundles });
+  for (let last = -1; tries < 10 * count || last < tries; ) {
+    last = tries;
+    clock.pass(600_000);
+    await clock.sleep(1000);
+  }
+  const before = tries;
+  reads = 0;
+  await clock.sleep(10_000);
+  await b.stop();
+  assert.equal(tries, before);
+  // It looks ten times a second.
+  const each = reads / 100 / count;
+  assert(each < 40, `${each} times`);
 });
 
 test("an app that has sent nothing for an hour is forgotten", async () => {
@@ -2715,10 +2761,36 @@ test("a request to hand a record back does not wait behind thousands of arrivals
   hub.calls.hub.parseEvent = ((_: never, value: never) => value) as never;
   const b = open(hub, { delegated: 9n }, undefined, wallet);
   await until("the asking", () => asked.length > 0, 20);
-  assert.deepEqual([asked, next < 300n], [[7], true]);
-  await until("the other once it has come", () => asked.includes(90), 600);
-  assert(next > 2000n);
+  assert.deepEqual([asked, next < 90n], [[7], true]);
+  await until("the other once it has come", () => asked.includes(90), 60);
+  assert(next > 90n && next < 500n, `${next}`);
   await b.stop();
+});
+
+test("after a long absence a request doesn't wait for what came after its record either", async (t) => {
+  t.after(() => mock.restoreAll());
+  let next = 10n;
+  mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next }));
+  mock.method(FlybyPort.v0_1.delegation, "view", async () => ({ value: { engine_app: new Uint8Array(32), app: APP } }));
+  const [defer, release] = [FlybyPort.v0_1.defer, FlybyApp.v0_1.flybyRelease].map((call) => Buffer.from(call.entrypoint)) as [Buffer, Buffer];
+  let at: bigint | undefined;
+  const wallet = {
+    executeAndWait: async ({ invocation }: any) => {
+      const entrypoint = Buffer.from(invocation.entrypoint);
+      if (release.equals(entrypoint)) at ??= next;
+      if (!defer.equals(entrypoint)) return;
+      await clock.sleep(100);
+      next++;
+    },
+  };
+  const events = [
+    ...Array.from({ length: 1000 }, (_, i) => ({ name: "Deposited", data: { arrival: BigInt(i + 10), token: app, player: new Uint8Array(32), amount: 5n } })),
+    { name: "UndelegationRequested", data: { delegation: 90n } },
+  ];
+  const b = open(new PretendHub(), { delegated: 9n }, undefined, wallet, undefined, undefined, undefined, undefined, undefined, undefined, { events, ledger: 5 } as never);
+  await until("the asking", () => at !== undefined, 200);
+  await b.stop();
+  assert(at! > 90n && at! < 500n, `${at}`);
 });
 
 test("apps that were asked in vain do not take the places of those asked for the first time", async (t) => {

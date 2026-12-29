@@ -10,6 +10,7 @@
 //   hand-over <G…>          offers the operator to a new owner
 //   accept --key <file>     takes it, as that owner
 //   sender <G…>             the only account that may send commits from now on
+//   before-going-back       with the gateway stopped: lets an earlier version of it go on in this folder
 
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -17,6 +18,7 @@ import { parseArgs } from "node:util";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
 import { asOwner } from "./operator.ts";
+import { goBack } from "./session.ts";
 import { lacksCall } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
@@ -53,6 +55,7 @@ async function main() {
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
   const net = NETWORKS[network];
   const dir = values.dir ? named(values.dir) : join("data", network);
+  if (what === "before-going-back") return `An earlier version can go on in ${dir} now. ${goBack(dir)} commits wait for Stellar in it`;
   const session = join(dir, "session.json");
   const saved: { hub: string; operator: number; tokens: { symbol: string; stellar: string }[] } | undefined = existsSync(session) ? load(session) : undefined;
   const contractId = need(values.hub ?? saved?.hub, `There is no ${session}. Name the session's folder with --dir, or --hub and --operator`);
@@ -141,7 +144,7 @@ async function main() {
       return `Only ${sender} may send commits now`;
     }
     default:
-      throw new Error("Say what to do: show, pause, limit, cap, url, app-records, new-key, hand-over, accept or sender. The top of gateway/src/operator-main.ts explains each");
+      throw new Error("Say what to do: show, pause, limit, cap, url, app-records, new-key, hand-over, accept, sender or before-going-back. The top of gateway/src/operator-main.ts explains each");
   }
 }
 
