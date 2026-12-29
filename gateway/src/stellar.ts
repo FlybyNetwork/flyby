@@ -72,6 +72,8 @@ export class Refused extends Error {}
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
 export const NO_TRUSTLINE = 13;
+/** The hub's: the app's own contract does not allow a commit. */
+export const AGAINST_RULES = 40;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;
 
