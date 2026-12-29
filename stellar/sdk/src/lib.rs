@@ -3,7 +3,9 @@
 //! 1. Take a record out of your own storage and pass it to [`HubClient::delegate`].
 //!    While it is away your contract has nothing to change, so nothing can clash.
 //! 2. Implement [`App`] to put the record back when the session releases it.
-//! 3. Optionally implement [`Action`] to run code right after a commit.
+//! 3. Optionally implement [`Check`] and hand over with [`HubClient::delegate_checked`]:
+//!    then Stellar takes no commit that breaks your rules.
+//! 4. Optionally implement [`Action`] to run code right after a commit.
 #![no_std]
 
 use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env};
@@ -40,6 +42,17 @@ pub trait Hub {
         data: Bytes,
     ) -> u64;
 
+    /// The same, but each commit of this record has to pass [`Check`] until it is home.
+    fn delegate_checked(
+        env: Env,
+        app: Address,
+        key: Bytes,
+        state: Bytes,
+        operator: u32,
+        engine_app: BytesN<32>,
+        data: Bytes,
+    ) -> u64;
+
     /// Asks the operator to release the record. Returns the ledger from which
     /// [`Hub::rollback`] works if it does not.
     fn request_undelegation(env: Env, app: Address, key: Bytes) -> u32;
@@ -56,6 +69,15 @@ pub trait Hub {
 pub trait App {
     /// The record is yours again. Check the hub called: `hub.require_auth()`.
     fn flyby_undelegate(env: Env, key: Bytes, state: Bytes);
+}
+
+/// Implemented by a contract that hands over records with [`Hub::delegate_checked`].
+#[contractclient(name = "CheckClient")]
+pub trait Check {
+    /// Fails if a session may not turn `old`, the last state that Stellar took, into `new`.
+    /// Then nothing of that commit counts. States in between may have been skipped, and one
+    /// that stays the same is not asked about. Stellar lets no contract call the hub from here.
+    fn flyby_check(env: Env, key: Bytes, old: Bytes, new: Bytes);
 }
 
 /// Implemented by a contract that runs code after a commit.

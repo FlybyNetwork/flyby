@@ -10,6 +10,8 @@ use soroban_sdk::{
     xdr::{ContractEventBody, ScVal},
 };
 
+mod checks;
+
 struct World {
     env: Env,
     hub: FlybyHubClient<'static>,
@@ -457,8 +459,12 @@ fn oversized_records_are_refused() {
 fn a_commit_takes_a_state_of_4096_bytes_and_no_more() {
     let w = world();
     let op = w.operator(1, 1);
-    let c = w.commit(w.delegate(op), 1, 0, false);
-    let state = || w.hub.record(&w.counter.address, &c.key).unwrap().state;
+    let (app, empty) = (&w.counter.address, Bytes::new(&w.env));
+    let key = w.alice.clone().to_xdr(&w.env);
+    // Not as the counter does it, which would refuse a state that is no count.
+    let id = w.hub.delegate(app, &key, &empty, &op, &w.id(9), &empty);
+    let c = w.commit(id, 1, 0, false);
+    let state = || w.hub.record(app, &c.key).unwrap().state;
     let before = state();
     let send = |size: usize| {
         let state = Bytes::from_slice(&w.env, &std::vec![7u8; size]);
