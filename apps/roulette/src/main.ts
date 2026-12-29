@@ -169,15 +169,15 @@ function draw() {
       : gift.waits
       ? waiting(gift.waits, money !== undefined && money >= LEAST)
       : isRunning
-      ? [slow ? "Waiting for Stellar" : "The ball is still running", `${slow ? "Its next ledger is late, and the ball needs it. " : ""}${riding ? `${dollars(riding)} of yours rides on it. ` : ""}Bets are open for the next one.`]
+      ? [slow ? "Waiting for Stellar" : "The ball is still running", slow ? `Its next ledger is late. ${riding ? `${dollars(riding)} is on this ball.` : "Bets are open."}` : riding ? `${dollars(riding)} of yours is on it. Bets are open.` : "Bets are open for the next one."]
       : before
       ? [called(before.number), `${before.brought}. Bets are open again.`]
-      : ["Tap the table to bet", "Undo takes your last chip back until 3 seconds before bets close."]
+      : ["Tap the table to bet", "Undo works until the last 3 seconds."]
     : waits
     ? [hasLanded ? called(number) : "No more bets", `Still asking whether your ${dollars(waits)} was in time.`]
     : hasLanded
     ? [called(number), staked ? `${brought(staked, won)}.` : "The next round is about to open."]
-    : ["No more bets", staked ? `${dollars(staked)} of yours rides on this ball. Stellar's next ledger decides where it falls.` : rounds.has(round) && !seen.isThrown ? "Nobody bet, so there is no ball this time." : "Watch the ball, then join the next round."];
+    : ["No more bets", staked ? `Stellar's next ledger decides on your ${dollars(staked)}.` : rounds.has(round) && !seen.isThrown ? "Nobody bet, so there is no ball this time." : "Watch the ball, then join the next round."];
   put(state, head);
   put(detail, more);
   follow(isOpen, left);

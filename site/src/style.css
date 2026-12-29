@@ -226,6 +226,7 @@ output.live { font-weight: 500; color: var(--ink); font-variant-numeric: tabular
 .wide { position: relative; overflow-x: auto; margin: 1.2rem 0 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
 table { border-collapse: collapse; width: 100%; min-width: 44rem; font-size: 0.93rem; font-variant-numeric: tabular-nums; }
 table:has(td[colspan]), table.few { min-width: 0; }
+table.whole td:first-child { white-space: nowrap; }
 th, caption { text-align: left; font-weight: 600; }
 caption { padding: 0.65rem 1rem 0; }
 thead th { border-bottom: 1px solid var(--line); }
