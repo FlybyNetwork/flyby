@@ -294,7 +294,7 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
   }
 
   function rowOf(wallet: Wallet) {
-    const inside = [el("img", { src: wallet.icon, alt: "", width: "24", height: "24" } as Attributes), el("b", {}, wallet.name)];
+    const inside = [el("i", { ariaHidden: "true" }, wallet.name[0]!), el("b", {}, wallet.name)];
     const row = wallet.isHere
       ? el("button", { type: "button", className: "sign-wallet", onclick: () => pick(wallet) }, ...inside)
       : el("a", { className: "sign-wallet", href: wallet.url, target: "_blank", rel: "noopener" }, ...inside, el("small", {}, "Get it"));
