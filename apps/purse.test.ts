@@ -1644,6 +1644,17 @@ test("what ended in an earlier session goes after a week once it was said, and n
   assert.deepEqual(it.open().all.map(({ id }) => id).sort(), ["asked", "lately", "not said", "on its way"]);
 });
 
+test("newer ones push out what has ended, but not what only the file gets out", async () => {
+  const { open } = playing(), before = open(), one = { symbol: "XLM", to: me, amount: String(FIFTY), total: "1", calls: called(), isSaid: true, isUntold: false };
+  keep(before, { ...one, id: "over", at: 1, isOver: true });
+  keep(before, { ...one, id: "paid", at: 2, isPaid: true });
+  for (let i = 0; i < 5; i++) keep(before, { ...one, id: `${i}`, at: 3 + i, isPaid: true });
+  const purse = open();
+  await purse.withdraw(purse.coins[0]!, me, FIFTY);
+  const ids = purse.outs.map(({ id }) => id);
+  assert.deepEqual([ids.includes("over"), ids.includes("paid")], [true, false]);
+});
+
 test("test dollars from an earlier session are looked up as that session's, and without a note of which they were, not at all", async () => {
   const it = playing(), { status } = it.flyby, now = status.operator, [, dollar] = it.open().coins;
   status.operator = 1000 + now;

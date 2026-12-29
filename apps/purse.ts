@@ -383,8 +383,8 @@ export class Purse {
       const next = { id, symbol: coin.symbol, token: coin.stellar, to, amount: String(sum), at: Date.now(), calls: [...(out?.calls ?? []), call], isUntold: true };
       this.keep(next, to !== this.me.account);
       out = next;
-      // Only now, so that every tab has heard the end of those. One that is still open is never pushed out by newer ones.
-      for (const old of this.outs.slice(KEPT)) if (hasEnd(old)) this.drop(old.id);
+      // Only now, so that every tab has heard the end of those. One that is still open, or that only the file gets out, is never pushed out by newer ones.
+      for (const old of this.outs.slice(KEPT)) if (hasEnd(old) && !old.isOver) this.drop(old.id);
     });
     this.sending = id;
     step("Sending it");
