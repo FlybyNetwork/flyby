@@ -110,8 +110,10 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
     set: (xdr) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
   });
   for (const one of [made, raised]) localStorage.removeItem(one);
-  // Its owner may have changed the trustline since.
-  if (isLeft) await trust(net, owner, token, asks);
+  if (!isLeft) return;
+  // This server may not have heard of it yet, and would have it approved again. Or its owner has changed the trustline since.
+  for (let tries = 5; tries && ((await roomFor(net, address, token)) ?? 0n) < ROOM; tries--) await new Promise((done) => setTimeout(done, 1000));
+  await trust(net, owner, token, asks);
 }
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on

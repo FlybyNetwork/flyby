@@ -119,6 +119,21 @@ test("a trustline approved before a reload goes on without asking again", async 
   assert.deepEqual(seen, { made: 0, sent: 1, asked: 1 });
 });
 
+test("a trustline that landed isn't asked for again while Stellar's server is a ledger behind", async () => {
+  const seen = stellar();
+  const owner = wallet(seen);
+  mock.method(rpc.Server.prototype, "getTransaction", async () => { throw new Error("the page was closed"); }, { times: 1 });
+  await assert.rejects(trust(net, owner, token), /page was closed/);
+  const { getLedgerEntries } = rpc.Server.prototype;
+  let looks = 0;
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async function (this: rpc.Server, key: xdr.LedgerKey) {
+    // The first look is before the kept one goes on, and the next still doesn't show it.
+    return key.type === "trustline" && ++looks <= 2 ? { entries: [], latestLedger: 1 } : getLedgerEntries.call(this, key);
+  });
+  await trust(net, owner, token);
+  assert.equal(seen.asked, 1);
+});
+
 test("nothing is sent when another account signed, or when the token is not what its name says", async () => {
   let seen = stellar();
   await assert.rejects(trust(net, wallet(seen, Keypair.random(), Keypair.random()), token), /did not sign this transaction/);
