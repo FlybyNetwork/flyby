@@ -221,7 +221,8 @@ The most serious limits are here. The [security page](https://flyby.network/secu
   Coin flip too.
 - **The engine** is a technology preview, and Thruput has only a development network so far. A session is one node of it, `thruput node`, which its
   own help calls "a local development node". Which engine and code it runs [can't be proven](https://flyby.network/docs/operator/#our-engine).
-- **Passkey accounts:** the library behind them hasn't been audited.
+- **Passkey accounts:** the library behind them hasn't been audited, and our apps may not notice if somebody else can spend from one. Keep only
+  test money there.
 
 ### Unfinished
 
