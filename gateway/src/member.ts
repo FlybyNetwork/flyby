@@ -272,10 +272,10 @@ export async function startMember(options: MemberOptions) {
    * that the session goes on, don't wait for the count. */
   async function agreeOn(results: Results) {
     if (typeof results.block !== "bigint") throw new Error("Results need a block");
-    const end = Date.now() + HOLD_MS;
+    const end = performance.now() + HOLD_MS;
     const late = () => {
       if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
-      if (Date.now() > end) throw new Error(`Not counted up to block ${results.block} yet`);
+      if (performance.now() > end) throw new Error(`Not counted up to block ${results.block} yet`);
     };
     for (; !following || seen.height < results.block; await sleep(20, undefined, { signal })) late();
     const { client, hub, books, session: { operator } } = following;

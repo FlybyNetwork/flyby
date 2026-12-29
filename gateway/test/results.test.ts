@@ -10,6 +10,7 @@ import { Posting } from "../src/posting.ts";
 import { Books, type Change, countTo, idOf, pick } from "../src/results.ts";
 import { Refused } from "../src/stellar.ts";
 import type { EngineEvent } from "../src/tail.ts";
+import { bothClocks } from "./clocks.ts";
 import { asOpen, PretendResults } from "./pretend-results.ts";
 
 // Made by hand: how the engine writes them down is for the tests on a real one.
@@ -338,6 +339,27 @@ test("a sign of life needs nothing but the hub", async (t) => {
   assert.equal(hub.close_from, null);
 });
 
+test("a clock that ran a day ahead and is set right holds up neither results nor a sign of life", async (t) => {
+  const { books, add, hub, signal } = start(t);
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const set = bothClocks(t);
+  const posting = poster(books, hub, undefined, 300_000);
+  set(26 * 3_600_000);
+  add(mint(ANN, usd(50)), send(ANN, BEN, usd(20)));
+  await posting.answer(signal);
+  while (await posting.step(signal));
+  const { number } = hub;
+  set(-26 * 3_600_000);
+  hub.close_from = 5;
+  add(send(ANN, BEN, usd(5)));
+  t.mock.timers.tick(301_000);
+  assert.equal(posting.health().seconds, 301);
+  await posting.answer(signal);
+  assert.equal(hub.close_from, null);
+  while (await posting.step(signal));
+  assert(hub.number > number + 1n);
+});
+
 test("a cash-out waits for what was won before it, and not for what is won meanwhile", async (t) => {
   const { add, hub, include } = start(t);
   add(mint(ANN, usd(10_000)), send(ANN, BEN, usd(5)));
@@ -483,6 +505,7 @@ test("results that are refused for their size go in smaller parts", async (t) =>
     return post(results);
   };
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
   for (let i = 0; i < 40; i++) {
     await posting.step(signal).catch(() => {});
     t.mock.timers.tick(30_000);
@@ -492,6 +515,7 @@ test("results that are refused for their size go in smaller parts", async (t) =>
 
 test("results that cost much come less often, and new accounts are let in by time", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
   const { add, hub, round } = start(t, 300_000);
   add(mint(HOUSE, usd(5000)), ...crowd(700).map((p) => send(HOUSE, p, usd(2))));
   // 5 XLM of 500 a day are a hundredth of it, 864 seconds.

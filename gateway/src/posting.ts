@@ -48,7 +48,7 @@ export class Posting {
   #cost = 0;
   #state: { posted?: number; closeFrom?: number; closed?: boolean; failing?: number } = {};
 
-  constructor(books: OpenBooks, calls: ResultCalls, block: () => bigint, stateAfter: (block: bigint) => Promise<Uint8Array>, everyMs = EVERY_MS, now = () => Date.now()) {
+  constructor(books: OpenBooks, calls: ResultCalls, block: () => bigint, stateAfter: (block: bigint) => Promise<Uint8Array>, everyMs = EVERY_MS, now = () => performance.now()) {
     this.#now = now;
     this.#news = { left: MOST_NEW, from: now() };
     this.#books = books;

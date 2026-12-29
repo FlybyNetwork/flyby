@@ -394,7 +394,7 @@ export class Books {
 export async function countTo(books: Books, client: Client, tokens: Token[], height: bigint, ms: number) {
   const topic0 = [MintEvent, TransferEvent, ExitEvent, HoldEvent, HoldTimesEvent].map((e) => e.signature);
   const wanted = allOf(tokens.map((t) => t.engine)).map((f) => ({ ...f, topics: { topic0 } }));
-  for (const end = Date.now() + ms; books.height < height && Date.now() < end; ) {
+  for (const end = performance.now() + ms; books.height < height && performance.now() < end; ) {
     const read = await readEvents(client, wanted, books.height + 1n);
     const upTo = read.upTo < height ? read.upTo : height;
     if (upTo > books.height) books.add(read.events.filter((e) => e.blockHeight <= upTo), upTo);

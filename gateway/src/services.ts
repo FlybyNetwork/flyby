@@ -442,7 +442,7 @@ export async function startServices(o: ServiceOptions) {
   function keepSeal(app: ContractAddress, tag: bigint, wait = PUT_MS) {
     unseal(app, tag);
     const name = toBase58(app), its = seals.get(name) ?? new Map<bigint, Seal>();
-    seals.set(name, its.set(tag, { app, tag, due: Date.now() + wait, missing: [], losses: 0 }));
+    seals.set(name, its.set(tag, { app, tag, due: performance.now() + wait, missing: [], losses: 0 }));
     sealed++;
   }
   function unseal(app: ContractAddress, tag: bigint) {
@@ -459,7 +459,7 @@ export async function startServices(o: ServiceOptions) {
     const seal = seals.get(toBase58(app))?.get(tag);
     if (!seal) return;
     seal.isFull = true;
-    if (seal.at !== undefined) Object.assign(seal, { at: undefined, due: Date.now() + PUT_MS });
+    if (seal.at !== undefined) Object.assign(seal, { at: undefined, due: performance.now() + PUT_MS });
   }
 
   /** Whether this request has to wait for others of its app to be opened or taken back. */
@@ -480,11 +480,11 @@ export async function startServices(o: ServiceOptions) {
       if (stopping.signal.aborted) return;
       try {
         // Its app runs in it, as in a timer's call.
-        if (o.isFull?.() || !affords(name)) return void (seal.due = Date.now() + PUT_MS);
+        if (o.isFull?.() || !affords(name)) return void (seal.due = performance.now() + PUT_MS);
         charge(name, (await call()).receipt);
       } catch (e) {
         o.onError(e);
-        if (!refusal(e)) return void (seal.due = Date.now() + Math.min(PUT_MS * 2 ** seal.losses++, REFUSED_RETRY_MS));
+        if (!refusal(e)) return void (seal.due = performance.now() + Math.min(PUT_MS * 2 ** seal.losses++, REFUSED_RETRY_MS));
       } finally {
         seal.handing = false;
       }
@@ -496,7 +496,7 @@ export async function startServices(o: ServiceOptions) {
 
   /** Takes in the secrets that players put on Stellar. */
   async function takeSecrets() {
-    const now = Date.now();
+    const now = performance.now();
     const { open: give, put } = FlybyRandom.v0_1;
     const by = (method: typeof give | typeof put, args: { app: ContractAddress; tag: bigint; place: bigint; secret: Uint8Array & { readonly length: 32 } }) => () =>
       run(o.wallet, method.invocation(o.random, gas(), args), method, RUN_MS);
