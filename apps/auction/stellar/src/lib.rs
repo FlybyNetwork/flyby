@@ -184,7 +184,7 @@ impl Auction {
     }
 
     /// Gives a lot back to its seller once its operator is closed and the hub's wait after `cancel` is over.
-    /// Bidders take their money out at the hub. A seller who may have been paid gets nothing back here.
+    /// Bidders take their money out at the hub. A seller who may have been paid for it gets nothing back here.
     pub fn rollback(env: Env, id: u64) -> Result<(), Error> {
         let lot = Self::lot(env.clone(), id)?;
         lot.seller.require_auth();
@@ -196,7 +196,8 @@ impl Auction {
         let xlm = env.deployer().with_stellar_asset([0; 4]);
         let seller = stand_in(&env, &lot.seller);
         let paid = closed.account(&lot.operator, &xlm.deployed_address(), &seller);
-        if paid.result > sold(&env, &lot) {
+        // Sales and results reach Stellar in any order. Only below `least` is it sure that this lot's price is not in there.
+        if paid.result > sold(&env, &lot).max(lot.least - 1) {
             return Err(Error::MaybePaid);
         }
         let state = hub.rollback(&env.current_contract_address(), &key(&env, id));
@@ -296,7 +297,7 @@ fn sale(env: &Env, lot: &Lot, state: &Bytes) -> Result<(i128, Sale), Error> {
         return Ok((0, None));
     }
     let kept = amount(state)?;
-    if !(0..=(lot.least / FORFEIT).saturating_mul(MOST_BIDS)).contains(&kept) {
+    if !(0..=(lot.least / FORFEIT).max(1).saturating_mul(MOST_BIDS)).contains(&kept) {
         return Err(Error::BadPrice);
     }
     let state = state.slice(16..);
