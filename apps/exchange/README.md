@@ -59,7 +59,8 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
 
 - **The operator** orders the calls, holds the money and signs every withdrawal. It could act before you or hold your order back. The market maker is
   ours too, and nearly every offer is from it.
-- **If the operator goes silent**, balances and offers on the session are stuck. The record on Stellar has only totals, so it can't pay anybody.
+- **If the operator goes silent**, users [get their money from Stellar themselves](https://flyby.network/security/#money), about a day after
+  asking, with the file that "Your money" saves. The money in their offers counts too. The last few minutes' trades don't.
 - **The record** is the operator's word. Small trades between two accounts can set its prices and volume. Nothing on Stellar uses it yet, and each
   session starts a new one at a new address.
 - **The book** keeps 32 offers a side and 16 for each account. When a side is full, the offer that is smallest for its distance from the best price
