@@ -392,6 +392,7 @@ async function start() {
   if (time > LONGEST) throw new Told(`It can run for ${LONGEST.toLocaleString("en")} seconds at most, just under three days.`);
   const named = value("to").trim();
   if (named && !isAddress(named)) return NO_ADDRESS;
+  if (named === flyby.status.hub) return "That's Flyby's own contract on Stellar, and nobody could take the pay out of it. Enter another address.";
   if (!signIn.who) {
     // Before anything else: who does not sign in leaves nothing behind.
     try {
