@@ -369,6 +369,15 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
 /** As in signin.css. */
 const WIDE = 288;
 
+/** Why nothing is sent to an account any more, if one of our apps refused it. */
+function whyRefused(address: string) {
+  try {
+    notRefused(address);
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
+
 /** The address, and the way out. Gives what opens it at the name. */
 function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, asksName: () => boolean, draw: () => void, keeps = "") {
   const name = nameField(() => {
@@ -390,7 +399,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   } }, "Log out");
   const look = el("a", { href: pageOf(address), target: "_blank", rel: "noopener" }, "See it on Stellar");
   const actions = el("div", {}, copy, look, leave);
-  const keep = el("p", { className: "sign-keep" }, keeps);
+  const keep = el("p", { className: "sign-keep" });
   const sure: HTMLElement = el("div", { hidden: true }, el("p"), el("button", { type: "button", onclick: out }, "Log out"),
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
   const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), keep, actions, sure);
@@ -406,7 +415,9 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     if ((e as ToggleEvent).newState !== "open") return;
     actions.hidden = false;
     sure.hidden = true;
-    keep.hidden = !keeps || !answerOf(stays);
+    const no = whyRefused(address);
+    keep.textContent = no ?? `${keeps} Safari may clear it by itself if you don't come back for a week.`;
+    keep.hidden = !no && (!keeps || !answerOf(stays));
     look.hidden = !isPublic();
     name.show();
     // Below the button, and on the page also where that is narrow.
@@ -484,6 +495,7 @@ export function startSignIn(options: SignInOptions): SignIn {
       try {
         net = await network();
         if (how === "passkey") await readyBehind(net, name, kept);
+        draw();
       } catch (e) {
         console.warn(e);
       }
@@ -492,10 +504,10 @@ export function startSignIn(options: SignInOptions): SignIn {
   }
 
   function draw() {
-    const asks = asksName();
+    const asks = asksName(), no = who && whyRefused(who.address);
     button.dataset.sign = who ? "in" : "out";
-    button.textContent = asks ? "Pick a name" : who ? brief(who.address) : "Sign up / Log in";
-    button.ariaLabel = who ? `${asks ? "Pick a name. " : ""}Your account ${brief(who.address)}` : null;
+    button.textContent = no ? "Account not safe" : asks ? "Pick a name" : who ? brief(who.address) : "Sign up / Log in";
+    button.ariaLabel = who ? `${no ? "Not safe to use. " : asks ? "Pick a name. " : ""}Your account ${brief(who.address)}` : null;
     button.ariaHasPopup = "dialog";
   }
 

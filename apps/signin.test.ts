@@ -16,6 +16,8 @@ let picks: () => Promise<string>;
 /** Without it Stellar doesn't say. */
 let asksMemo: boolean | undefined;
 let prompts: number;
+/** What the look at a passkey's account behind the page finds. */
+let readies = async () => {};
 let behind: string[];
 const paid: string[] = [];
 class WalletError extends Error {}
@@ -28,7 +30,7 @@ modules.module("./beside.ts", { namedExports: { pressBeside } });
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo ?? new Promise(() => {}) } });
 modules.module("./passkey.ts", { namedExports: {
-  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, takesPayment: async (_: unknown, _name: string, { address }: Who) => void paid.push(address), notRefused, seenLately: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
+  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, takesPayment: async (_: unknown, _name: string, { address }: Who) => void paid.push(address), notRefused, seenLately: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => { behind.push(`${name}: ${who.address}`); await readies(); }, NoAccount,
 } });
 modules.module("./wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [{ id: "xbull", name: "xBull", isHere: true }], pickWallet: () => picks(),
@@ -186,6 +188,21 @@ test("a passkey whose account is refused gets in only where this browser has wha
   assert.equal(next.signIn.who?.address, PASSKEY.address);
   assert.equal(stored()[`app-keys-${PASSKEY.address}`], "theirs");
   localStorage.removeItem("flyby-refused");
+});
+
+test("a player whose account is refused behind the page is told in its head, and why in the menu", async () => {
+  localStorage.setItem("flyby-signed-in", JSON.stringify(PASSKEY));
+  readies = async () => refuse(PASSKEY.address);
+  const { button } = await open(undefined, undefined, { keeps: "Your XLM is kept by this browser.", stays: () => undefined });
+  await new Promise((done) => setTimeout(done, 5));
+  readies = async () => {};
+  assert.equal(button.textContent, "Account not safe");
+  const menu = body.children.findLast(({ id }) => id === "sign-menu")! as unknown as HTMLElement;
+  menu.onbeforetoggle!({ newState: "open" } as never);
+  const keep = (menu as unknown as Element).all.find(({ className }) => className === "sign-keep")!;
+  assert.deepEqual([keep.hidden, keep.textContent], [false, "Somebody else may be able to spend from it."]);
+  localStorage.removeItem("flyby-refused");
+  localStorage.removeItem("flyby-signed-in");
 });
 
 test("a session that does not answer is said in the dialog", async () => {
@@ -444,7 +461,7 @@ test("the menu says how to have the money back while there is some, and nothing 
     return hidden ? undefined : textContent;
   };
   const keeps = "Your dollars are kept by this browser.";
-  assert.equal(await line({ keeps }), keeps);
+  assert.equal(await line({ keeps }), `${keeps} Safari may clear it by itself if you don't come back for a week.`);
   assert.equal(await line({}), undefined);
   left = undefined;
   assert.equal(await line({ keeps }), undefined);
