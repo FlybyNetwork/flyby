@@ -45,6 +45,7 @@
 <li>A <a href="/docs/operator/#close">closed session</a> says so in <code>/status</code> after every start, until <code>--cap</code> sets a limit again. Each token needs its own. One that an earlier version closed needs <code>--closing</code> once more.</li>
 <li><a href="/docs/reference/typescript/#saw"><code>flyby.saw</code></a> takes a block that your page read elsewhere, which saves its next call a trip.</li>
 <li>Operators can <a href="/docs/operator/#stop-a-price">stop one price</a> while the session runs.</li>
+<li>A session doesn't start without its <a href="/docs/operator/#backups"><code>journal.db</code></a>, or while the machine's <a href="/docs/operator/#restarts">clock</a> is over a minute ahead.</li>
 <li><code>GET /status</code> has <code>index</code> in <code>link</code> if the engine's index of events is five minutes behind.</li>
 <li><code>GET /status</code> has <code>hoursLeft</code>, how long the session's disk lasts if it goes on as in the last hour, once that can be told.</li>
 <li><a href="/docs/reference/http/#status"><code>GET /status</code></a> says why Stellar refuses a cash-out: <code>noTrustline</code>, <code>tooLittle</code> and <code>fullOrFrozen</code>, in <code>cashOuts</code>.</li>
@@ -136,7 +137,7 @@
 <li><a href="/docs/tokens/#from-the-page"><code>flyby.paidOut</code></a> tells you when Stellar has paid a cash-out.</li>
 <li><a href="/docs/reference/typescript/"><code>uploadCode</code></a> puts a Stellar contract's code on Stellar.</li>
 <li>Operators can <a href="/docs/operator/#close">end a session</a> with <code>--closing</code>, and post <a href="/docs/prices/#more">any price</a> with <code>--feed</code>.</li>
-<li>A session won't start from <a href="/docs/operator/#backups">an older copy</a> of its folder, without its keys or its <code>journal.db</code>, with a clock over a minute ahead, or after more than about seven days off.</li>
+<li>A session won't start from <a href="/docs/operator/#backups">an older copy</a> of its folder, without its keys, or after more than about seven days off.</li>
 <li>No cash-out is paid while the hub's books have less than the session owes. <a href="/docs/reference/http/#status"><code>/status</code></a> then says <code>"held": true</code>.</li>
 <li>The SDK waits and tries again when <a href="/docs/troubleshooting/#429">the gateway says 429</a>.</li>
 </ul>
