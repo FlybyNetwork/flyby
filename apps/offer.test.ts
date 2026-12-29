@@ -20,7 +20,7 @@ class NoAccount extends Error {}
 /** Apart from the others, which end with each page. */
 const modules = new (mock.constructor as new () => typeof mock)();
 modules.module("./passkey.ts", { namedExports: {
-  createPasskey: async () => PASSKEY, findPasskey: async () => PASSKEY, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async () => {}, NoAccount,
+  createPasskey: async () => PASSKEY, findPasskey: async () => PASSKEY, loadPasskeys: async () => {}, takesPayment: async () => {}, ready: async () => {}, notRefused: () => {}, onlyTheirs: () => {}, seenLately: async () => {}, readyBehind: async () => {}, NoAccount,
 } });
 Object.assign(document, { querySelectorAll: () => [] });
 

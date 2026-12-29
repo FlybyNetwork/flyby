@@ -2,7 +2,7 @@
 
 import { type ContractSigner, engineAddress, type Flyby, type Kept, openRpc, type StellarSigner } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { scValToNative } from "@stellar/stellar-sdk";
+import { Keypair, scValToNative } from "@stellar/stellar-sdk";
 import { type Account, inTurn } from "./account.ts";
 import { Told } from "./money.ts";
 import type { SignedIn } from "./signin.ts";
@@ -15,12 +15,19 @@ const after = (first: () => Promise<void>, signer: Signer): Signer => "payer" in
   ? { ...signer, approve: (tx) => first().then(() => signer.approve(tx)) }
   : { ...signer, signTransaction: (...tx) => first().then(() => signer.signTransaction(...tx)) };
 /** Signs nothing, for what goes on by itself. */
-export const silent = (signer: Signer, why: Error = new WalletError("Nobody was there to approve it")) => after(() => Promise.reject(why), signer);
+export const silent = (signer: Signer) => after(() => Promise.reject(new WalletError("Nobody was there to approve it")), signer);
+/** In place of the account while nothing is to be signed: opening a passkey's takes answers that may not come. */
+const absent = ({ address, how }: SignedIn): Signer => {
+  const no = async () => { throw new WalletError("Nobody was there to approve it"); };
+  return how === "passkey" ? { address, payer: Keypair.random(), approve: no } : { address, signTransaction: no };
+};
 
 /** What a deposit tells, and what it needs to be a new one. */
 export interface Steps {
   /** Gets the account that signed in ready. Without it no new deposit is made. */
   prepare?: () => Promise<void>;
+  /** A passkey is asked first whether the account is its own. */
+  proves?: () => void;
   /** The account is asked to approve it now. */
   asks?: () => void;
   /** They have approved it. */
@@ -47,9 +54,9 @@ export interface Bringing {
 
 /** Brings money. The transaction is kept until the session has it. Without `prepare` it only goes on with the one that is kept, once no
  * other tab is at it, and so it does if another tab is when this is called. Returns whether this tab saw one through. */
-export async function bringMore(it: Bringing, { prepare, asks, waits, sent }: Steps = {}): Promise<boolean> {
+export async function bringMore(it: Bringing, { prepare, proves, asks, waits, sent }: Steps = {}): Promise<boolean> {
   const { flyby, me, who, token, deposit } = it;
-  const signer = await who.signer();
+  const signer = prepare ? await who.signer(proves) : absent(who);
   let [isFree, isDone] = [false, false];
   await inTurn(deposit.place, async () => {
     isFree = true;
@@ -57,8 +64,12 @@ export async function bringMore(it: Bringing, { prepare, asks, waits, sent }: St
     await prepare?.();
     const sum = await it.sum(signer, !!prepare);
     // It is only signed anew once Stellar can't take the one that is kept any more.
-    const late = new Told(`The deposit you approved wasn't sent in time, so nothing was taken. ${it.again}`);
-    const hash = await flyby.deposit(prepare ? after(async () => asks?.(), signer) : silent(signer, late), token, me.address, sum, deposit);
+    const onlyThis = {
+      get: () => deposit.get(),
+      set: (xdr?: string) => deposit.set(xdr),
+      anew() { throw new Told(`The deposit you approved wasn't sent in time, so nothing was taken. ${it.again}`); },
+    };
+    const hash = await flyby.deposit(prepare ? after(async () => asks?.(), signer) : signer, token, me.address, sum, prepare ? deposit : onlyThis);
     sent?.(hash);
     await arrives(flyby, me, hash);
     await it.seen();
@@ -71,7 +82,7 @@ export async function bringMore(it: Bringing, { prepare, asks, waits, sent }: St
 }
 
 /** Waits until the session has the deposit that Stellar has in this transaction. */
-async function arrives({ client, status: { network, port } }: Flyby, me: Pick<Account, "changed">, hash: string) {
+export async function arrives({ client, status: { network, port } }: Flyby, me: Pick<Account, "changed">, hash: string) {
   const call = { client, address: engineAddress(port), args: undefined };
   let arrival: bigint | undefined;
   for (const end = Date.now() + 90_000; ; await new Promise((done) => setTimeout(done, 300))) {

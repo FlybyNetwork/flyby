@@ -18,6 +18,10 @@ export const brief = (address: string) => `${address.slice(0, 4)}…${address.sl
 const PLACE = "flyby-signed-in";
 /** That somebody opened the menu, which has the name. It stays when they log out. */
 const OFFERED = "flyby-name-offered";
+/** The passkey accounts that no money may go to, the last one first. */
+const REFUSED = "flyby-refused";
+/** They share a cookie, which every request carries. */
+const MOST_REFUSED = 8;
 const SHARED = "flyby.network";
 const YEAR = 365 * 86_400;
 
@@ -55,6 +59,28 @@ function keep(place: string, text?: string) {
 /** Whether this browser's people were offered a name. */
 export const wasOffered = () => (isShared() ? document.cookie.split("; ").includes(`${OFFERED}=1`) : localStorage.getItem(OFFERED) === "1");
 export const offered = () => keep(OFFERED, "1");
+
+/** The accounts that an app of ours refused in this browser. Stellar forgets in a week why that was, so all of them keep to it. */
+export const refusedHere = () => ((isShared() ? document.cookie.split("; ").find((one) => one.startsWith(`${REFUSED}=`))?.slice(REFUSED.length + 1) : localStorage.getItem(REFUSED)) ?? "").split(".").filter(Boolean);
+export const isRefused = (address: string) => refusedHere().includes(address);
+/** Notes one more, or writes the list anew. */
+export function refuse(address?: string) {
+  const all = [...new Set([...(address ? [address] : []), ...refusedHere()])];
+  if (all.length) keep(REFUSED, all.slice(0, MOST_REFUSED).join("."));
+}
+
+const knownAt = (app: string, address: string) => `${app}-known-${address}`;
+/** Whether an app has had to do with an account in this browser before. Who is signed in is in a cookie that all our apps can write, so by
+ * itself it doesn't say where money may go. */
+export const isKnown = (app: string, address: string) => localStorage.getItem(knownAt(app, address)) !== null;
+/** Notes it, once they logged in here with it, paid in from it, or confirmed the full address. */
+export function know(app: string, address: string) {
+  try {
+    localStorage.setItem(knownAt(app, address), "yes");
+  } catch (e) {
+    console.warn("Nothing is kept here:", e);
+  }
+}
 
 export function whoIs(): Who | undefined {
   if (!isShared()) return read(localStorage.getItem(PLACE));

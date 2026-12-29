@@ -12,7 +12,7 @@ import { startMoney } from "../../panel.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
-import { payable } from "../../trust.ts";
+import { CONFIRM, payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
@@ -510,6 +510,8 @@ on("add", "Adding to the budget", async () => {
   const amount = missing();
   if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM, and signed for ${exact(amount)} more. End this budget, and open a smaller one.`);
   const place = shown()!;
+  // What is left of it goes to this account.
+  await signIn.who?.seenLately?.(() => say(`${CONFIRM}.`));
   await me.check(place);
   await sure(me.fund(place.session, amount));
   // Such as that the budget was spent.

@@ -2,6 +2,8 @@ import { TOKEN } from "@flyby/sdk";
 
 /** Said by a page itself for whoever reads it, in whole sentences. */
 export class Told extends Error {}
+/** What to do about a full storage. Whoever clears this site's data loses the keys to what they have on the session. */
+export const MAKE_ROOM = "Free some space on this device, or delete other sites' data in the browser's settings, but not this site's: the keys to your money here are in it. Then try again.";
 /** An amount of XLM as a person reads it, rounded down: nobody is shown more than they have. */
 export const xlm = (amount: bigint) =>
   (Number(amount / (TOKEN / 100n)) / 100).toLocaleString("en", { maximumFractionDigits: 2 });

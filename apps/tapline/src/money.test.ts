@@ -19,11 +19,11 @@ class WalletError extends Error {}
 /** Apart from the others, which end with each test. */
 const modules = new (mock.constructor as new () => typeof mock)();
 modules.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: async () => false, openHub: () => ({ paid: async () => ({ result: 10n ** 18n }) }) } });
-modules.module("../../trust.ts", { namedExports: { isXlm: (_net: unknown, token: string) => token === "XLM", heldThere: async () => 0n, entryOf: async () => undefined, roomFor: async () => undefined, payable: () => world.pay() } });
+modules.module("../../trust.ts", { namedExports: { CONFIRM: "Confirm it with your passkey", NEEDED_MS: 10_000, tied: () => 0n, inTime: (answer: unknown) => answer, isXlm: (_net: unknown, token: string) => token === "XLM", heldThere: async () => 0n, entryOf: async () => undefined, isTrusting: async () => true, roomFor: async () => undefined, payable: () => world.pay() } });
 // It would ask for names for as long as the test runs.
 modules.module("../../names.ts", { namedExports: { ...await import("../../names.ts"), playAs() {} } });
 modules.module("../../passkey.ts", { namedExports: {
-  createPasskey: async () => PASSKEY, findPasskey: async () => PASSKEY, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async () => {}, NoAccount: class extends Error {}, NotTheirs: class extends Error {},
+  LONGEST_MS: 20_000, createPasskey: async () => PASSKEY, findPasskey: async () => PASSKEY, loadPasskeys: async () => {}, takesPayment: async () => {}, ready: async () => {}, notRefused: () => {}, onlyTheirs: () => {}, seenLately: async () => {}, readyBehind: async () => {}, NoAccount: class extends Error {}, NotTheirs: class extends Error {},
 } });
 modules.module("../../wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [], pickWallet: async () => first, reopen: () => ({}), WalletError, TEST: "test-account", testAccount: () => ({ publicKey: () => first }),
@@ -83,6 +83,9 @@ async function open(pay: () => Promise<void> = async () => {}) {
       if (pick) pick.press();
       has(({ textContent }) => textContent === "All").press();
       if (has(({ id }) => id === "money-amount").value) has(({ className, textContent }) => className === "money-go" && textContent!.startsWith("Withdraw")).press();
+      await turns();
+      // Who logged in elsewhere is shown the whole address once.
+      panel.all.find(({ textContent }) => /^Send .* to my account$/.test(textContent))?.press();
       await turns();
     },
   };

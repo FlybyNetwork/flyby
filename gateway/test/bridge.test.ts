@@ -14,6 +14,7 @@ import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
+import { whyLate } from "../../apps/payouts.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, restAfter, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
 import { Books } from "../src/results.ts";
@@ -703,7 +704,10 @@ test("a record whose commit broke a rule can be taken back, and is then forgotte
   assert.deepEqual([b.saved.current!.bundles, hub.ran], [[], []]);
 });
 
-test("the link's health tells a silent Stellar from one app's refused record", async () => {
+/** What an app reads of it in `/status`, and says of a token. */
+const saysOf = (b: ReturnType<typeof open>, token = "xlm") => whyLate({ cashOuts: { ...b.payments.health(b.shut), closed: b.closed() }, link: b.health() }, token)?.text;
+
+test("the link's health tells a silent Stellar from one app's refused record", async (t) => {
   const hub = new PretendHub();
   hub.give("a", 1n);
   hub.give("b", 1n);
@@ -719,6 +723,12 @@ test("the link's health tells a silent Stellar from one app's refused record", a
   const down = open(silent, { bundles: [bundle("a", 1n, 1n)] });
   await until("some seconds without a landing", () => down.health().seconds >= 2);
   assert.equal(down.health().waiting, 1);
+  assert.equal(saysOf(down), undefined);
+  // As if nothing were read from now on.
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + 90_000);
+  assert.match(saysOf(down)!, /^Our server can't reach Stellar right now\. Yours goes out by itself/);
+  t.mock.restoreAll();
   await down.stop();
 });
 
@@ -750,6 +760,7 @@ test("a network that begins again under a running session is told of once, and i
   hub.ledger = 1001;
   await sleep(1200);
   assert.equal(b.health().reset, true);
+  assert.match(saysOf(b)!, /was reset/);
   await b.stop();
 });
 
@@ -810,11 +821,14 @@ test("one token's limit holds up no other, and a pause holds up all", async () =
   assert.deepEqual(Object.keys(b.closed()), ["xlm"]);
   assert.equal(b.closed().xlm!.why, "limit");
   assert(Math.abs(b.closed().xlm!.seconds - 1800) < 10);
+  assert.match(saysOf(b)!, /^Today's limit for payouts is reached/);
+  assert.equal(saysOf(b, "test"), undefined);
   hub.paused = true;
   b.payments.owe([{ ...cashOut("five", 3n), token: "test" }, { ...cashOut("six", 3n), token: "test" }]);
   await until("the pause", () => b.closed().test?.why === "paused");
   assert.equal(b.closed().xlm!.why, "paused");
   assert(Math.abs(b.closed().xlm!.seconds - 3600) < 10);
+  assert.match(saysOf(b)!, /^Payouts are paused right now\. They go on by themselves in about 1 hour\./);
   await b.stop();
   assert.deepEqual(waiting(file).sort(), ["five", "one", "six"]);
 });

@@ -9,9 +9,10 @@ import { join } from "../../join.ts";
 import { Told, typed, xlm } from "../../money.ts";
 import { nameTag } from "../../names.ts";
 import { startMoney } from "../../panel.ts";
+import { notRefused } from "../../passkey.ts";
 import { ended, unsure } from "../../send.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
-import { payable } from "../../trust.ts";
+import { CONFIRM, payable } from "../../trust.ts";
 import { Bidder, FORFEIT, LEAST, MOST_BIDS, NAME, opensAlone, type Owner } from "./bidder.ts";
 
 const clock = sessionClock();
@@ -494,7 +495,7 @@ on("start", "Getting you 100 XLM", async () => {
   await here(signIn.moneyAgain(say));
   return heard("Your XLM is here.");
 });
-const { open } = startMoney({ flyby, me, signIn, name: "auction", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (seen.bid ? "What you set aside for your sealed bid isn't counted here." : "") });
+const { open, sure: isTheirs } = startMoney({ flyby, me, signIn, name: "auction", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (seen.bid ? "What you set aside for your sealed bid isn't counted here." : "") });
 $("out").onclick = () => void open();
 /** An amount somebody typed. */
 const amountIn = (id: string) => typed(value(id), 2);
@@ -519,13 +520,20 @@ on("older", "Looking further back", async () => {
 });
 /** Seals a bid on a lot, whichever is chosen by the time that the money is there. */
 async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "title" | "top">, amount: bigint) {
+  // What they win is this account's on Stellar.
+  notRefused(signIn.who?.address);
   if (!ready) {
     await here(signIn.moneyAgain(say));
     say("Sealing your bid");
   }
+  // Another app of ours may have said who is signed in, and no wallet or passkey is asked for a bid. The rest is read after it.
+  if (signIn.who) await isTheirs("If you win, the lot goes to this account on Stellar.");
+  await signIn.who?.seenLately?.(() => say(`${CONFIRM}.`));
   const { sale } = await me.look(auction);
   if (!sale || sale.over || time() >= sale.ends) return miss(amount, title.toString());
   if (balance < top) return `Every bidder sets the top price of ${xlm(top)} XLM aside, and you have ${xlm(balance)}. Pick one with a lower top price.`;
+  // An app may have refused the account while the money came.
+  notRefused(signIn.who?.address);
   const call = () => me.bid({ id, auction }, amount);
   try {
     if (chosen === id && looked) {

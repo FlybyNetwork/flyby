@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
-import { offered, signedIn, site, type Who, wasOffered, whoIs } from "./who.ts";
+import { isRefused, offered, refuse, refusedHere, signedIn, site, type Who, wasOffered, whoIs } from "./who.ts";
 
 /** A browser's cookies, as far as we use them: written one at a time, read all at once. */
 const cookies = new Map<string, string>();
@@ -58,6 +58,27 @@ test("that a name was offered is known to all apps that share the sign-in, and s
     signedIn();
     assert.deepEqual([wasOffered(), whoIs(), localStorage.getItem("flyby-name-offered")], [true, undefined, isCookie ? null : "1"]);
     localStorage.removeItem("flyby-name-offered");
+  }
+});
+
+test("the last eight accounts that were refused are known to all apps that share the sign-in, and stay when they log out", () => {
+  const all = Array.from({ length: 9 }, (_, i) => `C${String(i).repeat(55)}`);
+  for (const [host, next] of [["roulette.flyby.network", "dice.flyby.network"], ["localhost", "localhost"]] as const) {
+    at(host);
+    assert.deepEqual([refusedHere(), isRefused("")], [[], false]);
+    refuse();
+    assert.deepEqual([cookies.size, localStorage.getItem("flyby-refused")], [0, null]);
+    signedIn(passkey);
+    for (const one of [...all, all[3]!]) refuse(one);
+    at(next);
+    signedIn();
+    assert.deepEqual(refusedHere(), [all[3], ...[8, 7, 6, 5, 4, 2, 1].map((i) => all[i])]);
+    written = "";
+    refuse();
+    assert.equal(written.startsWith("flyby-refused="), next !== "localhost", "each visit writes it anew");
+    assert.deepEqual([isRefused(all[1]!), isRefused(all[0]!)], [true, false]);
+    localStorage.removeItem("flyby-refused");
+    cookies.clear();
   }
 });
 

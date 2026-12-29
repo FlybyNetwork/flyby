@@ -2,7 +2,7 @@
 
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refusal } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Account } from "../../account.ts";
+import { Account, TIMES } from "../../account.ts";
 import { Told } from "../../money.ts";
 import { STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
@@ -12,8 +12,10 @@ import { Roulette } from "./roulette.ts";
 import { broughtBy, closes, DOLLAR, endsAt, type Laid, LEAST, LOST_MS, most, readTable, SPOTS, total } from "./table.ts";
 
 const { table, ball, laid, betsOf, bet, takeBack, spin, collect, ...calls } = Roulette.v0_1;
-/** What the table may take before it has to be allowed again, and when that is. */
-const LEAVE = 100_000n * DOLLAR;
+/** What the faucet gives a new player. */
+const START = 1000n * DOLLAR;
+/** What the table may take at first. */
+const LEAVE = TIMES * START;
 /** All that one player can bet in a round. */
 const MOST = total(Array.from({ length: SPOTS }, (_, spot) => most(spot)));
 /** After this long, what the faucet was asked for does not come any more. */
@@ -120,7 +122,7 @@ export class Player extends Account {
   /** The dollars this player holds, and those the table may take of them. */
   async funds() {
     const [held, may] = await Promise.all([
-      this.flyby.balance(this.dollar, this.address, this.since), this.allowed(this.dollar),
+      this.flyby.balance(this.dollar, this.address, this.since), this.allowed(this.dollar, START),
     ]);
     return (this.known = { held, may });
   }

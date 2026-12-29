@@ -28,6 +28,8 @@ x-names: &names
   VITE_COINFLIP: https://coinflip.flyby.network
   VITE_HOLDFAST: https://holdfast.flyby.network
   VITE_GATEWAY: https://session.flyby.network
+  # What our pages may talk to beside Stellar's own servers. Without it any https address.
+  TALKS_TO: "'self' https://flyby.network https://*.flyby.network https://tapline.trade"
   # Every region Holdfast runs in, for a player to get the nearest. The same on each server, and where its page is built.
   VITE_HOLDFAST_REGIONS: '[{"name":"eu","title":"Europe","gateway":"https://session.flyby.network","site":"https://holdfast.flyby.network"},{"name":"us","title":"US West","gateway":"https://session-us.flyby.network","site":"https://holdfast-us.flyby.network"}]'
 services:

@@ -47,7 +47,7 @@ fn exit(&amp;mut self, to: &amp;StellarAddress, amount: i128);
 fn pay_out(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
 <ul>
 <li>Cash-outs go one a ledger. What the account can't take yet waits and is tried again.</li>
-<li>Tokens other than XLM need a trustline on the receiving account. <code>withdraw</code> refuses without one, but doesn't notice one that is full or frozen. A contract can't see Stellar, so check the address on your page first: <code>await lacksTrustline(flyby.status.network, xlm.stellar, address)</code> with your token in place of <code>xlm</code>, and <code>await needsMemo(flyby.status.network, address)</code> for an exchange's. Both are in <code>@flyby/sdk</code>, and pay only if both are false.</li>
+<li>Tokens other than XLM need a trustline on the receiving account. <code>withdraw</code> refuses without one, but doesn't notice one that is full or frozen. A contract can't see Stellar, so check the address on your page first: <code>await lacksTrustline(flyby.status.network, xlm.stellar, address)</code> with your token in place of <code>xlm</code>, <code>await needsMemo(flyby.status.network, address)</code> for an exchange's, and <code>await isLocked(flyby.status.network, address)</code> for one that no key can move money out of any more. All are in <code>@flyby/sdk</code>, and pay only if all are false.</li>
 <li>An account that doesn't exist yet needs 1 XLM or more. Less waits until the account exists or the same user is owed 1 XLM at that address, and <code>withdraw</code> doesn't warn you.</li>
 <li>What a user won from others is paid once the hub counts it. The gateway posts that first, which takes one more transaction, about five seconds.</li>
 </ul>
@@ -56,7 +56,7 @@ fn pay_out(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
 <h2>If the operator goes silent</h2>
 <p>Users <a href="/security/#money">leave by themselves</a> about a day after asking, with what the hub counts for them. Give them a file with their session key, as our apps do in <code>apps/wayout.ts</code>. The page <a href="/leave/">/leave/</a> and this command take it:</p>
 <pre data-name="In the repository"><code>npm run leave -- flyby-tapline-way-out.json --to GABC…</code></pre>
-<p>In your own page, <code>dueTo</code> says what the hub counts for a user and <code>leave</code> takes the next step. Both are in <code>@flyby/sdk</code>. Whoever earned money in a session contract under a Stellar address of theirs needs no key: <code>leave</code> without <code>seed</code> pays that.</p>
+<p>In your own page, <code>dueTo</code> says what the hub counts for a user and <code>leave</code> takes the next step. Both are in <code>@flyby/sdk</code>. Whoever earned money in a session contract under a Stellar address of theirs needs no key: <code>leave</code> without <code>seed</code> pays that. What's due to the key in <code>seed</code> goes to a contract only if that's the account of one passkey alone, as our apps make them. To any other, and to an account that is locked, only what the hub holds for that address itself is paid. If that is nothing, <code>leave</code> throws. It can't tell whose passkey that is, so have it sign on your page first and compare its key with what <code>passkeyOf</code> gives.</p>
 <ul>
 <li>What your contract holds for a user counts if it says so with <a href="#in-your-contract"><code>hold_for</code></a>.</li>
 </ul>
