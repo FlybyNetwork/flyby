@@ -974,8 +974,8 @@ fn after_a_day_without_calls_the_timer_catches_up() {
     assert_eq!(ended, 1);
 }
 
-/// What the gateway gives a call of a timer. It is `CALL_GAS` in `sdk/src/engine.ts`.
-const MOST_GAS: u64 = 25_000_000;
+/// The most that a call of a timer may take here. The gateway gives it 25 million, `CALL_GAS` in `sdk/src/engine.ts`.
+const MOST_GAS: u64 = 15_000_000;
 
 fn gas_for(call: impl FnOnce()) -> u64 {
     let before = gas_remaining();

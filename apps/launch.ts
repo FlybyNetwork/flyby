@@ -105,8 +105,8 @@ export async function launch<Home, More>(given: App<Home, More>) {
     if (joinSession && before.hub !== hub) fail(`${before.home} on Stellar goes by the hub ${before.hub}, and this session by ${hub}. Without --keep-stellar both contracts are new`);
     const its = readdirSync(values.dir).filter((name) => /^app-\w+\.json$/.test(name)).map((name) => JSON.parse(readFileSync(join(values.dir, name), "utf8")) as Saved).find(({ home }) => home === before.home);
     if (!its) fail(`No file in ${values.dir} has the key of ${before.home}`);
+    // Kept only once it is sure that nothing below refuses it.
     Object.assign(saved, { stellar: its.stellar, home: its.home });
-    save(file, saved);
   }
   if (ours && isStale(root, name)) {
     const why = `The contracts of ${name} were changed after they were built.`;

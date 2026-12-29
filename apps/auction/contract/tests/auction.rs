@@ -69,19 +69,23 @@ impl House {
     /// One whose lowest price is so many stroops, this long after the opener got its key.
     fn with(least: i128, after_ms: u64) -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         if std::env::var("BUILT").is_ok() {
-            // What is shipped, with the memory that it gets.
-            let built = concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../contracts/engine/auction.rv32a"
-            );
-            let contract = load_rv32_contract(built);
-            env.setup_create_contract(&contract);
-            env.setup_create_deployment(&who("auction"), &contract);
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_tasks", "tasks"),
+                ("auction", "auction"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
         } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+            flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
             ::auction::register_mock_contract(&env).deploy_contract_to(&who("auction"));
         }
         let mut h = House {
@@ -735,8 +739,8 @@ fn costs() {
         gas(&h, "operator", Box::new(read))
     );
     h.at(TIME);
-    let opened = |salted: fn(&str) -> [u8; 32]| {
-        let all = crowd.iter().map(|&(name, amount)| Opened {
+    let opened = |some: usize, salted: fn(&str) -> [u8; 32]| {
+        let all = crowd[..some].iter().map(|&(name, amount)| Opened {
             bidder: who(name),
             amount: amount * ONE,
             salt: salted(name),
@@ -744,18 +748,28 @@ fn costs() {
         let all: Vec<_> = all.collect();
         Box::new(move || house().open_all(ID, all))
     };
-    println!("opening all: {} gas", gas(&h, "operator", opened(salt)));
-    let h = House::full(crowd);
-    h.at(TIME);
     println!(
-        "refusing all: {} gas",
-        gas(&h, "operator", opened(|_| [0; 32]))
+        "opening all: {} gas",
+        gas(&h, "operator", opened(bids, salt))
     );
-    let h = House::full(crowd);
     let off = || {
         let app = FlybyAppClient::new(&who("auction"));
         app.flyby_release(ID)
     };
+    // Late enough that a part of each is kept.
+    let full = || House::full_with(crowd, House::with(10 * ONE, SETTLED));
+    for some in [bids, bids / 2] {
+        let h = full();
+        h.at(TIME);
+        let refused = gas(&h, "operator", opened(some, |_| [0; 32]));
+        println!("refusing {some}: {refused} gas");
+        if some < bids {
+            h.at(TIME + 1);
+            let rest = gas(&h, "operator", Box::new(off));
+            println!("calling it off with the rest: {rest} gas");
+        }
+    }
+    let h = full();
     println!("calling it off: {} gas", gas(&h, "operator", Box::new(off)));
 }
 

@@ -654,6 +654,7 @@ test("an app that never lets its number in keeps neither its own secrets out nor
   t.after(() => mock.restoreAll());
   const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
   let ends = () => {};
+  t.after(() => ends());
   // As a call that expires, only longer.
   const calls = answered(() => hash, (name, tag) => (name === "open" && tag < 100n ? new Promise<void>((_, no) => { ends = () => no(new Error("It expired")); }) : undefined));
   const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now() - 50_000] }) };
@@ -739,7 +740,11 @@ test("a request that others push out while its answer is on the way keeps its pl
 test("Stellar is asked for secrets only once somebody who was there would have opened theirs", async (t) => {
   t.after(() => mock.restoreAll());
   let looks = 0;
-  mock.method(FlybyRandom.v0_1.sealed, "view", async () => { looks++; throw new Error("No answer"); });
+  mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
+    looks++;
+    if (tag === 3n) return { value: null };
+    throw new Error("No answer");
+  });
   for (const name of ["RandomRequestEvent", "RandomSealEvent", "RandomOpenEvent", "RandomTakenEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
   const said = (name: string, tag: bigint, more = {}) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), random: { name, topics: { app: address(7) }, fields: { tag, ...more } } } });
   const ask = (tag: bigint) => [said("RandomRequestEvent", tag, { count: 1n, seed: address(0) }), said("RandomSealEvent", tag, { hashes: [address(1), address(2)] })];
@@ -751,8 +756,82 @@ test("Stellar is asked for secrets only once somebody who was there would have o
   assert.deepEqual(saves.at(-1)!.seals, ["1", "2", "3"].map((tag) => ({ app, tag })));
   await sleep(5500);
   assert.equal(looks, 0);
-  await sleep(5500);
+  await until(() => saves.at(-1)?.seals?.length === 2);
+  assert.deepEqual(saves.at(-1)!.seals, ["1", "2"].map((tag) => ({ app, tag })));
   assert(looks > 0);
+});
+
+test("a request whose last secret comes in after it was looked at is looked at again", { timeout: 90_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const sealed = (secret: Uint8Array | null) => ({ value: { answer: { at: BigInt(Date.now()) }, hashes: [address(1)], secrets: [secret] } });
+  const calls = answered(() => address(1), () => {});
+  const GONE = { value: null };
+  // The first is opened by its player, so its app has the number. The last secret of the second is put in by somebody else.
+  const now: Record<string, object> = { 1: sealed(null), 2: sealed(null), 3: sealed(null) };
+  const looks: string[] = [];
+  let land = () => {};
+  const landed = new Promise<void>((done) => (land = done));
+  t.after(() => land());
+  mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
+    const then = now[tag]!;
+    looks.push(String(tag));
+    // This answer is from before the opening, and gets here after it.
+    if (tag === 3n && then !== GONE) await landed;
+    return then;
+  });
+  mock.method(random_engine.v0_1.RandomOpenEvent, "decode", (e: any) => e.random);
+  for (const name of ["RandomRequestEvent", "RandomSealEvent"] as const) mock.method(random_engine.v0_1[name], "decode", () => null);
+  const events: object[] = [];
+  let tip = 60n;
+  const client = {
+    getEvents: async ({ start }: any) => ({ events: events.filter((e: any) => e.blockHeight >= start.anchor.blockHeight), latestIndexedBlockHeight: tip, nextCursor: null }),
+  } as unknown as Client;
+  const { starting, saves } = start(t, { ...none, seals: ["1", "2", "3"].map((tag) => ({ app, tag })) }, [], async ({ invocation }: any) => (await invocation(), {}), 5, undefined, client);
+  await until(() => looks.length === 3);
+  Object.assign(now, { 1: GONE, 2: sealed(address(4)), 3: GONE });
+  events.push(...[1n, 2n, 3n].map((tag) => ({ blockHeight: 61n, event: { topics: [], data: new Uint8Array(), random: { name: "RandomOpenEvent", topics: { app: address(7) }, fields: { tag, value: address(1) } } } })));
+  tip = 61n;
+  await sleep(500);
+  land();
+  await starting;
+  await until(() => saves.at(-1)?.seals?.length === 0);
+  assert.deepEqual(calls, ["open 7 2"]);
+  assert.deepEqual(looks.sort(), ["1", "1", "2", "2", "3", "3"]);
+});
+
+test("a request that is asked again or answered during a look is not forgotten, and its secret on Stellar is taken in", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  for (const name of ["RandomRequestEvent", "RandomSealEvent", "RandomEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
+  const calls = answered(() => address(1), () => {});
+  let looks = 0, land = () => {};
+  const landed = new Promise<void>((done) => (land = done));
+  t.after(() => land());
+  // The first had landed. The second is not answered yet, and is by the time that this gets here.
+  const waits = (answer: object | null) => ({ value: { answer, hashes: [address(1)], secrets: [null] } });
+  mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
+    if (++looks > 2) return waits({ at: BigInt(Date.now()) });
+    await landed;
+    return tag === 1n ? { value: null } : waits(null);
+  });
+  const said = (blockHeight: bigint, name: string, tag: bigint, more = {}) => ({ blockHeight, event: { topics: [], data: new Uint8Array(), random: { name, topics: { app: address(7) }, fields: { tag, ...more } } } });
+  const ask = (block: bigint, tag: bigint) => [said(block, "RandomRequestEvent", tag, { count: 1n, seed: address(0) }), said(block, "RandomSealEvent", tag, { hashes: [address(1)] })];
+  const events = [...ask(60n, 1n), ...ask(60n, 2n)];
+  let tip = 60n;
+  const client = {
+    getEvents: async ({ start }: any) => ({ events: events.filter((e) => e.blockHeight >= start.anchor.blockHeight), latestIndexedBlockHeight: tip, nextCursor: null }),
+  } as unknown as Client;
+  const memos = { read: async () => {}, find: () => ({ secret: address(9), at: [Date.now()] }) };
+  // No answer of ours goes out, as another one ends the wait here.
+  const call = async ({ invocation }: any) => { if (typeof invocation !== "function" || events.length < 7) throw new Error("It expired"); await invocation(); return {}; };
+  const { starting, saves } = start(t, none, [], call, 5, undefined, client, undefined, undefined, memos);
+  await starting;
+  await until(() => looks === 2);
+  events.push(...ask(61n, 1n), said(61n, "RandomEvent", 2n));
+  tip = 61n;
+  await until(() => saves.at(-1)?.block === "61");
+  land();
+  await until(() => saves.at(-1)?.seals?.length === 0);
+  assert.deepEqual(calls.filter((call) => !call.startsWith("fulfil")).sort(), ["open 7 1", "open 7 2", "put 7 1", "put 7 2"]);
 });
 
 test("a session whose random contract is not made for our key is not opened", async (t) => {

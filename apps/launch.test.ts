@@ -29,7 +29,7 @@ let canDeploy = false;
 let held: { operator: number; engine_app: Uint8Array } | undefined;
 const openHub = () => ({ record: async () => ({ result: held }) });
 mock.module("./stale.ts", { namedExports: { isStale: () => stale } });
-mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, openHub, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, openHub, uploadCode: async () => Buffer.alloc(32), deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
 const { launch } = await import("./launch.ts");
 
 /** Runs the setup of an app whose contracts are on Stellar and on the session already. */
@@ -95,22 +95,25 @@ test("a deployment says that it takes a while, and a start with nothing to deplo
 });
 
 /** Sets an app up on this session that was on another one before, whose hub was `hub`. */
-async function moved(hub: string, joins: unknown[] = [], more: object = {}) {
+async function moved(hub: string, joins: unknown[] = [], more: object = {}, then: (again: (...flags: string[]) => Promise<void>) => Promise<void> = (again) => again("--keep-stellar")) {
   const dir = mkdtempSync(join(tmpdir(), "launch-"));
   const out = join(dir, "app.json");
   writeFileSync(join(dir, "app-before.json"), JSON.stringify({ stellar: "33".repeat(32), engine: "44".repeat(32), hash: built, home: HOME, app: toBase58(address(1)), funded: true, joined: true }));
   writeFileSync(out, JSON.stringify({ hub, home: HOME }));
   const args = process.argv;
-  process.argv = ["node", "deploy.ts", "--dir", dir, "--out", out, "--keep-stellar"];
   mock.method(process, "exit", () => { throw new Error("exit"); });
   class Home {}
-  try {
+  const run = async (...flags: string[]) => {
+    process.argv = ["node", "deploy.ts", "--dir", dir, "--out", out, ...flags];
     await launch({
       stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}),
       deploy: () => { throw new Error("a new contract on Stellar"); },
       join: async (_: Home, to: unknown) => (joins.push(to), { signAndSend: async () => ({ result: null }) }),
       ...more,
     } as unknown as App<Home>);
+  };
+  try {
+    await then(run);
     return { page: JSON.parse(readFileSync(out, "utf8")), saved: JSON.parse(readFileSync(join(dir, `app-${PORT}.json`), "utf8")) };
   } finally {
     process.argv = args;
@@ -147,6 +150,13 @@ test("a contract on Stellar whose only record is still lent to another one is no
     await assert.rejects(moved(HOME, joins, only), /exit/);
     assert.match(said.pop()!, /still on the session of operator \d, with \w+, .*Nothing was deployed\. Have the owner call close/);
   }
+  // What was refused changes nothing, so both contracts can still be new, as it says.
+  const ends: string[] = [];
+  await moved(HOME, joins, only, async (again) => {
+    for (const flags of [["--keep-stellar"], [], ["--replace"]]) await again(...flags).catch((e: Error) => ends.push(e.message));
+  });
+  assert.deepEqual(ends, ["exit", "a new contract on Stellar", "a new contract on Stellar"]);
+  said.length = 0;
   t.mock.method(process, "exit", () => { throw new Error("exit"); });
   const saved = { hash: "of other code", joined: true };
   await assert.rejects(set(saved, only, () => null, "--keep-stellar"), /exit/);

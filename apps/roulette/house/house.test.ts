@@ -8,7 +8,7 @@ import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Roulette, roulette } from "../src/roulette.ts";
 import { BETS_MS, CLEAR_MS, closes, DOLLAR, LAND_MS, LEAST, LOST_MS, ROUND_MS, SPOTS } from "../src/table.ts";
-import { choose, POOL, startHouse } from "./house.ts";
+import { AGAIN_MS, choose, POOL, startHouse } from "./house.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const APP = toBase58(address(7));
@@ -237,25 +237,75 @@ test("what players left on a round is cleared a minute later, once, and a ball i
   await it.house.act();
   await it.house.act();
   assert.deepEqual(cleared(), [`clear ${ROUND - 1} by 1: 20 on 17,5, 21 on 3`]);
-  assert.equal(it.saved().clear, ROUND - 2);
+  assert.deepEqual([it.saved().clear, it.saved().aside], [ROUND, [ROUND - 2]]);
   // Its players' own pages were first.
   it.to(closes(ROUND) + CLEAR_MS + 1600);
   it.balls[ROUND - 2] = LANDED;
+  it.placed[ROUND - 2] = [[22, 1]];
   await it.house.act();
   assert.deepEqual(cleared().slice(1), [`clear ${ROUND} by 1: 30 on 49, 31 on 0`, `clear ${ROUND} by 1: 31 on 10`]);
   assert.equal(it.saved().clear, ROUND + 1);
+  it.to(closes(ROUND) + 2 * CLEAR_MS + 1600);
+  await it.house.act();
+  await it.house.act();
+  assert.deepEqual(cleared().slice(3), [`clear ${ROUND - 2} by 1: 22 on 1`]);
+  assert.deepEqual(it.saved().aside, []);
   assert.deepEqual(it.said.filter(({ kind }) => kind === "retrying"), []);
 });
 
-test("after a long stop it goes back to the first round that isn't cleared, and does part of the way at a time", async (t) => {
-  const it = await house(t, late, { clear: ROUND - 1000 }, { balls: { [ROUND - 1000]: LANDED } });
-  it.placed[ROUND - 1000] = [[20, 17]];
+test("after a week's stop it first clears the last hour, a few rounds at a time, and one that always fails holds up no other", async (t) => {
+  const WEEK = 33_600, first = ROUND - WEEK;
+  const balls = { [first]: LANDED, [first + 1]: LANDED, [ROUND - 20]: LANDED, [ROUND - 3]: WAITING };
+  let isBroken = true;
+  const it = await house(t, late + CLEAR_MS, { clear: first, next: first }, { balls, isCleared: (round) => {
+    if (round === first && isBroken) throw new Error("no such page");
+    return false;
+  } });
+  for (const [round, who] of [[first, 20], [first + 1, 21], [ROUND - 20, 22]] as const) it.placed[round] = [[who, 17]];
+  const cleared = (round: number) => it.calls.filter((call) => call.startsWith(`clear ${round} `)).length;
   await it.house.act();
-  assert.deepEqual(it.calls.filter((call) => call.startsWith("clear")), [`clear ${ROUND - 1000} by 1: 20 on 17`]);
-  const { clear } = it.saved();
-  assert(clear > ROUND - 1000 && clear < ROUND - 500, `${ROUND - clear}`);
-  for (let i = 0; i < 5; i++) await it.house.act();
-  assert(it.saved().clear > ROUND - 10);
+  // A ball that is stuck comes before all of that.
+  assert.equal(it.calls[0], `spin ${ROUND - 3}`);
+  assert.deepEqual([cleared(first), cleared(first + 1)], [1, 1]);
+  assert.deepEqual(it.saved().aside, [first]);
+  assert.ok(it.saved().old[0] - first <= 10, "a few at a time");
+  for (let i = 0; i < 50; i++) await it.house.act();
+  assert.equal(cleared(ROUND - 20), 1);
+  assert.ok(it.saved().clear > ROUND - 3 && it.saved().old[0] < ROUND - WEEK / 2, "the last hour is done long before the week");
+  assert.equal(cleared(first), 1, "it isn't tried at every turn");
+  it.to(late + 3 * CLEAR_MS);
+  await it.house.act();
+  assert.equal(cleared(first), 2);
+  isBroken = false;
+  it.to(late + 5 * CLEAR_MS);
+  await it.house.act();
+  assert.ok(!it.saved().aside.includes(first));
+});
+
+test("it gets to the end of a long stop, also if it is started again or stops once more on the way", async (t) => {
+  const it = await house(t, late, { clear: ROUND - 1000, old: [ROUND - 1200, ROUND - 1150], aside: [ROUND - 1300] }, { balls: { [ROUND - 1300]: LANDED, [ROUND - 1200]: LANDED, [ROUND - 999]: LANDED, [ROUND - 230]: LANDED } });
+  for (const round of [1300, 1200, 999, 230]) it.placed[ROUND - round] = [[20, 17]];
+  for (let i = 0; i < 250 && (i < 2 || it.saved().old); i++) await it.house.act();
+  assert.deepEqual(it.calls.filter((call) => call.startsWith("clear")), [1300, 1200, 999, 230].map((round) => `clear ${ROUND - round} by 1: 20 on 17`));
+  assert.deepEqual([it.saved().old, it.saved().aside], [undefined, []]);
+});
+
+test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {
+  const old = [ROUND - 2000, ROUND - 1000], aside = Array.from({ length: 98 }, (_, i) => ROUND - 3000 + i);
+  const it = await house(t, late, { clear: ROUND, old, aside });
+  const view = Roulette.v0_1.ball.view;
+  let isDown = true;
+  t.mock.method(Roulette.v0_1.ball, "view", async (call: Parameters<typeof view>[0]) => {
+    if (isDown) throw new Error("no connection");
+    return view(call);
+  });
+  for (let i = 0; i < 2; i++) await it.house.act();
+  assert.deepEqual([it.saved().old[0], it.saved().aside.length], [old[0]! + 2, 100]);
+  isDown = false;
+  it.to(late + 2 * AGAIN_MS);
+  for (let i = 0; i < 25; i++) await it.house.act();
+  assert.deepEqual(it.saved().aside, []);
+  assert.ok(it.saved().old[0] > old[0]! + 50);
 });
 
 test("it reads its bets again when blocks land while it reads them, and says nothing of it", async (t) => {

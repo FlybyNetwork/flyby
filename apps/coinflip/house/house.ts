@@ -17,9 +17,8 @@ export const PURSE = 2000n * TOKEN;
 export const LOW = 1000n * TOKEN;
 const FOREVER = 1n << 60n;
 const LOOK_MS = 5000;
-/** Seats are looked at for this many stakes at once. An answer has 1,024 bytes at most, and contract/tests/coinflip.rs says that it holds
- * these with both sides taken and a coin in the air. */
-const STAKES_A_LOOK = 7;
+/** Seats are looked at for this many stakes at once. */
+const STAKES_A_LOOK = 50;
 /** As in contract/src/lib.rs. */
 const SAVE_MS = 60_000;
 /** The session's clock and ours may differ by this. */
@@ -111,8 +110,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const stakes = [...new Set(sat)];
     let failed: unknown;
     for (let i = 0; i < stakes.length; i += STAKES_A_LOOK) {
-      const seats = await view(stakes.slice(i, i + STAKES_A_LOOK)).then((seen) => seen.seats, (e) => { failed = e; return []; });
-      for (const { stake, heads } of seats) {
+      for (const { stake, heads } of (await view(stakes.slice(i, i + STAKES_A_LOOK))).seats) {
         await run(wallet, leave.invocation(at.address, gas(), { heads, stake }), leave).catch((e) => { failed = e; });
       }
     }
@@ -134,10 +132,15 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     for (const player of players.values()) {
       const { flip } = (await look.view({ ...at, args: { player, stakes: [] } })).value;
       if (!flip || began(flip) >= late) continue;
-      // Also after the call, as that may only begin the hour in which somebody can open their secret.
-      next = Math.min(next, began(flip));
-      if (Date.now() < (await lostAt(flyby, at.address, flip)) + SPARE_MS) continue;
-      await run(wallet, giveBack.invocation(at.address, gas(), { player: flip.player.address }), giveBack).catch((e) => (failed = e));
+      // Somebody still has time to open their secret.
+      if (Date.now() < (await lostAt(flyby, at.address, flip)) + SPARE_MS) {
+        next = Math.min(next, began(flip));
+        continue;
+      }
+      await run(wallet, giveBack.invocation(at.address, gas(), { player: flip.player.address }), giveBack).catch((e) => {
+        next = Math.min(next, began(flip));
+        failed = e;
+      });
     }
     down = next;
     if (saved.down?.app !== app || down - saved.down.at > 60_000) {
