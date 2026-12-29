@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { NoAnswer, NoTokens, NotTaken, TOKEN } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
 import { address, session } from "../../pretend.ts";
 import { Budgets, budget } from "./budget.ts";
 import { Program } from "./program.ts";
@@ -13,7 +14,7 @@ function program({ left = 10n * TOKEN, perMinute = TOKEN, ahead = 0 } = {}) {
   const at = { ms: 1_000_000, fullAt: 1_000_000, asked: 0, left };
   mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => { at.ms += ms; queueMicrotask(done); });
   mock.method(Budgets.v0_1.budget, "view", async ({ args }: { args: { id: bigint } }) => ({
-    value: args.id === 3n ? { over: true } : { over: false, left: at.left, per_minute: perMinute, full_at: BigInt(at.fullAt) * 1_000_000n },
+    value: args.id === 3n ? { over: true } : { over: false, to: address(2), left: at.left, per_minute: perMinute, full_at: BigInt(at.fullAt) * 1_000_000n },
   }));
   const it = new Program(flyby, address(1), address(3));
   const orders: number[] = [];
@@ -186,14 +187,15 @@ test("once the money is spent it says so and stops", async () => {
 });
 
 /** A program elsewhere, on a session with these budgets, where a page of history is a thousand events of anybody's. */
-function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; over?: boolean; fails?: string }>, events: bigint[]) {
+function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; over?: boolean; fails?: string; to?: number }>, events: bigint[]) {
   const { it, flyby } = program();
   const at = { ms: 1_000_000, paid: [] as [bigint, number][], asked: {} as Record<string, number>, fails: false, told: [] as [bigint, unknown][] };
   mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => { at.ms += Math.max(ms, 1); queueMicrotask(done); });
-  const fullAt: Record<string, number> = {};
+  const fullAt: Record<string, number> = {}, looks: bigint[] = [];
   mock.method(Budgets.v0_1.budget, "view", async ({ args: { id } }: { args: { id: bigint } }) => {
     const one = budgets[String(id)];
-    return { value: one && { over: !!one.over, left: one.left, per_minute: one.perMinute ?? TOKEN, full_at: BigInt(fullAt[String(id)] ?? 0) * 1_000_000n } };
+    looks.push(id);
+    return { value: one && { over: !!one.over, to: address(one.to ?? 2), left: one.left, per_minute: one.perMinute ?? TOKEN, full_at: BigInt(fullAt[String(id)] ?? 0) * 1_000_000n } };
   });
   mock.method(it, "pay", async (id: bigint, amount: bigint) => {
     const key = String(id), one = budgets[key]!, { perMinute = TOKEN } = one;
@@ -220,13 +222,13 @@ function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; o
     };
   } });
   const said: string[] = [];
-  const work = (ms: number, now = () => at.ms, may?: (id: bigint) => boolean) => {
+  const work = (ms: number, now = () => at.ms, may?: (id: bigint) => boolean, shop?: () => string | undefined) => {
     const end = at.ms + ms;
     return it.work(TOKEN / 100n, {
       ready: () => said.push("ready"), found: (id) => said.push(`found ${id}`), paying: (_id, order) => void at.told.push([order, "paying"]), sent: (_id, order, isPaid) => void at.told.push([order, isPaid]), done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
-    }, { now, may, isOn: () => at.ms < end });
+    }, { now, may, shop, isOn: () => at.ms < end });
   };
-  return { it, client: flyby.client, at, said, work, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
+  return { it, client: flyby.client, at, said, work, looks, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
 }
 
 test("a program elsewhere finds its budget however much happened since, and goes on with it after calls that failed", async () => {
@@ -297,4 +299,26 @@ test("it says that it is ready only once it has read all that came before", asyn
   // The newest block, and three pages of a thousand.
   assert.deepEqual(said.slice(0, 7), ["page", "page", "busy", "busy", "page", "page", "ready"]);
   assert.equal(said.filter((line) => line === "ready").length, 1);
+});
+
+test("budgets that strangers open for it and that pay another shop cost it hardly any time", async () => {
+  const theirs = Array.from({ length: 2000 }, (_, i) => BigInt(i + 10));
+  const { at, said, work, paidOf, looks } = elsewhere({ 2: { left: 10n * TOKEN }, ...Object.fromEntries(theirs.map((id) => [String(id), { left: TOKEN, to: 9 }])) }, [...theirs, 2n]);
+  const start = at.ms, shop = toBase58(address(2));
+  // It hears a little later who the shop is.
+  await work(MINUTE, undefined, (id) => id === 2n, () => (at.ms < start + 3000 ? undefined : shop));
+  assert.deepEqual(said, ["ready", "found 2"]);
+  assert.ok(paidOf(2n) > 100, String(paidOf(2n)));
+  // Each once.
+  assert.equal(looks.length, 2001);
+});
+
+test("a budget is left alone once the shop is another one", async () => {
+  const { at, said, work, paidOf, looks } = elsewhere({ 2: { left: 10n * TOKEN } }, [2n, 0n]);
+  const half = at.ms + MINUTE / 2;
+  await work(MINUTE, undefined, () => at.ms < half, () => toBase58(address(at.ms < half ? 2 : 9)));
+  const [paid, looked] = [paidOf(2n), looks.length];
+  await work(5000, undefined, () => false, () => toBase58(address(9)));
+  assert.ok(paid > 100 && looked < 3, `${paid}, ${looked}`);
+  assert.deepEqual([paidOf(2n), said.filter((line) => line.startsWith("done"))], [paid, []]);
 });

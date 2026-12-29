@@ -49,6 +49,11 @@ export class Buyer {
     [this.#ask, this.#sign, this.#spent, this.#say] = [ask, sign, spent, say];
   }
 
+  /** The shop's address, once it has said it. */
+  get shop() {
+    return this.#seen.address;
+  }
+
   /** The program has a budget that pays `shop`, and has spent this much of it, maybe before it was started again. */
   found(budget: bigint, shop: string, spent: bigint) {
     this.#shops.set(budget, shop);

@@ -21,6 +21,8 @@ export interface Feed {
 
 /** So many answers are kept in a budget's file. A program that waits once `MOST_OPEN` payments are unanswered misses none. */
 const KEPT = 64;
+/** So many it answers for one budget before it's the next one's turn. */
+const TURN = 10;
 /** A longer time without prices ends the look back, in seconds. */
 const GAP = 600;
 /** So many the feed can look through in one call. From about 300 on, that costs too much. */
@@ -174,11 +176,13 @@ export class Shop {
     this.#answered = undefined;
   }
 
-  /** Answers what it can. What has no second left to sell waits for the next, and so does what could not be written down. */
+  /** Answers some of what it can for each budget, and says whether there is more. What has no second left to sell waits for the next, and
+   * so does what could not be written down. */
   async answer() {
+    let isMore = false;
     for (const [budget, queue] of this.#waiting) {
       let [sold, done] = [this.#of(budget), 0];
-      for (; done < queue.length; done++) {
+      for (; done < Math.min(queue.length, TURN); done++) {
         const { order, amount, block, nth } = queue[done]!;
         if (amount >= PRICE) {
           const found = await next(this.#feed, sold);
@@ -198,8 +202,10 @@ export class Shop {
       const answered = queue.splice(0, done);
       this.#answered?.push(...answered);
       if (!queue.length) this.#waiting.delete(budget);
+      else if (done === TURN) isMore = true;
       this.#files.show(budget);
     }
+    return isMore;
   }
 
   /** Forgets budgets that got nothing lately. Their files have it all. */
@@ -278,7 +284,8 @@ export function open(
         found = await look();
         shop.take(found, look.upTo);
         found = [];
-        await shop.answer();
+        // Those that have paid meanwhile come in between.
+        if (await shop.answer()) isWanted = true;
         if (Math.abs(Date.now() - signed) >= SIGN_MS) {
           shop.note();
           alive((signed = Date.now()));
