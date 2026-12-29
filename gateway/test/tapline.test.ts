@@ -109,8 +109,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
   }, 300).catch((e) => { throw new Error(`${e.message}: ${refused}`); });
   const args = { column: BigInt(column), row };
   const bet = await until("the bet to show", async () => (await whole(() => tapOf.view({ ...at, args: { ...args, player: them } }))).value);
-  const before = (await whole(() => totals.view({ ...at, args: undefined }))).value;
-  assert.deepEqual([before.taps, before.owed], [0n, bet.payout]);
+  await shows(async () => { const { taps, owed } = (await whole(() => totals.view({ ...at, args: undefined }))).value; return [taps, owed]; }, [0n, bet.payout]);
 
   // The line goes through it in the middle of its column, and back.
   await until("its column", async () => Date.now() > (column * COLUMN + 2) * 1000);
