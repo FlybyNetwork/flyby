@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { all, Buyer } from "./buyer.ts";
 import { MOST_OPEN, PRICE, type Sign, type Sold } from "./shop.ts";
 
@@ -144,6 +144,58 @@ test("the answer to a payment that nobody confirmed is told too, and one that ne
   t.mock.timers.tick(20_000);
   await buyer.look();
   assert.deepEqual([said, asked], [[], 2], "nothing is waited for any more");
+});
+
+/** A program whose payments all went without an answer, of a budget that others pay from too. */
+async function unanswered(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const now = { spent: 0n, paid: 0n };
+  const buyer = new Buyer("me", async () => ({ ...answers(), paid: String(now.paid) }), async () => ({ app: "", address: "shop", at: Date.now() }), async () => now.spent, () => {});
+  buyer.found(7n, "shop", 0n);
+  await buyer.look();
+  for (let order = 1n; order <= MOST_OPEN; order++) {
+    buyer.paying(7n, order);
+    buyer.sent(7n, order, undefined);
+  }
+  return { buyer, now };
+}
+
+test("payments that never landed are not waited for while the budget's other programs go on paying", async (t) => {
+  const { buyer, now } = await unanswered(t);
+  const may: boolean[] = [];
+  for (let second = 1; second <= 10; second++) {
+    // The shop is always one payment behind.
+    now.spent += 5n * PRICE;
+    now.paid = now.spent - PRICE;
+    t.mock.timers.tick(1000);
+    await buyer.look();
+    may.push(buyer.may(7n));
+  }
+  assert.deepEqual(may, [false, false, false, false, false, false, true, true, true, true]);
+});
+
+test("a payment that may have landed is waited for until the shop has answered all that was spent by then", async (t) => {
+  const { buyer, now } = await unanswered(t);
+  now.spent = 20n * PRICE;
+  t.mock.timers.tick(6000);
+  const may = async (spent: bigint, paid: bigint) => {
+    [now.spent, now.paid] = [spent * PRICE, paid * PRICE];
+    t.mock.timers.tick(1000);
+    await buyer.look();
+    return buyer.may(7n);
+  };
+  assert.deepEqual([await may(20n, 10n), await may(30n, 19n), await may(40n, 20n)], [false, false, true]);
+});
+
+test("payments that never landed are not waited for after the session lost what was spent", async (t) => {
+  const { buyer, now } = await unanswered(t);
+  [now.spent, now.paid] = [20n * PRICE, 10n * PRICE];
+  t.mock.timers.tick(6000);
+  await buyer.look();
+  assert.equal(buyer.may(7n), false);
+  now.spent = 10n * PRICE;
+  await buyer.look();
+  assert.equal(buyer.may(7n), true);
 });
 
 test("a budget that gets more once it has run out is not told of as done", async (t) => {

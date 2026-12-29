@@ -102,6 +102,8 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
   [`--keep-hours`](https://flyby.network/docs/operator/#old-blocks) lets old events and receipts go. It needs our build of the engine.
 - The operator learns the quick random values first, and could [use that](https://flyby.network/security/#operator). Nobody knows a
   [sealed one](https://flyby.network/docs/random/sealed/) early.
+- A stop in Budget is a record of its own. If the session goes silent for good before it sends that back, it stays locked on the hub.
+  No money is in it, and the budget itself can still be taken back.
 - An operator sends one transaction of commits a ledger, for one app at a time.
 - Tapline's odds [can be beaten](https://tapline.trade/odds/) by someone who sees the exchanges' prices first.
 - In Holdfast [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).

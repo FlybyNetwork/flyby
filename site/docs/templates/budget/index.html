@@ -108,6 +108,7 @@ node apps/budget/web/buy.ts &lt;the budget's address&gt; http://127.0.0.1:8402/p
     <ul>
       <li>It's for one program. If its key is stolen, end the budget.</li>
       <li>Nothing ends it by itself. What's left stays in it until somebody calls <code>close</code>.</li>
+      <li>Some time after a budget's time is up, Stellar archives it. The page still lists it with its money, and ending it brings it back in the same transaction. That can cost whoever ends it up to about 2 XLM.</li>
       <li>It runs for 30 days at most, and pays only the addresses that you signed for, 20 at most.</li>
       <li>The limit refills over a minute, so up to twice as much can go in the first one.</li>
       <li>The shop pays Stellar's fee, about 0.003 XLM for each payment. It refuses one that costs it more than 0.005.</li>
