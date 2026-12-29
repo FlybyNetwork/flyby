@@ -11,7 +11,7 @@ import { address, localStorage, session } from "./pretend.ts";
 import { body, dialog, document, type Element, leave, press, says, tell, turns } from "./pretend.page.ts";
 import { Told } from "./money.ts";
 import { WalletError } from "./wallet.ts";
-import type { Who } from "./who.ts";
+import { refuse, type Who } from "./who.ts";
 
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
@@ -30,6 +30,7 @@ mock.module("./trust.ts", { namedExports: {
   isXlm: real.isXlm, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room), payable: (...how: Parameters<typeof real.payable>) => (stellar.ready ? stellar.ready() : real.payable(...how)),
   entryOf: answer(() => (stellar.has ? { numSubEntries: 0, ext: { type: "v0" } } : undefined)),
 } });
+const { notRefused } = await import("./passkey.ts");
 const { startMoney } = await import("./panel.ts");
 import type { Call } from "./account.ts";
 import type { Out } from "./purse.ts";
@@ -300,6 +301,27 @@ test("one whose passkey does not work any more can still send to another address
   await go(page);
   await go(page);
   assert.deepEqual(page.went.map(({ to }) => to), [friend]);
+});
+
+test("a refused account can send what it has here to another address, which is asked for first, and nothing to itself", async () => {
+  const mine = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
+  refuse(mine);
+  let asked = 0;
+  const signer = async () => { asked++; notRefused(mine); };
+  // As the page has it, and not this test's own.
+  stellar.ready = signer;
+  const page = await open({ who: { address: mine, how: "passkey", signer } });
+  page.type("money-amount", "5");
+  page.type("money-address", friend);
+  await go(page);
+  await go(page);
+  assert.deepEqual([page.went.map(({ to }) => to), asked], [[friend], 0]);
+  await press("Send to my own account");
+  page.type("money-amount", "5");
+  await go(page);
+  assert.match(page.status(), /^Somebody else may be able to spend from your passkey's account/);
+  assert.deepEqual([page.went.length, asked], [1, 1]);
+  localStorage.removeItem("flyby-refused");
 });
 
 test("XLM in an app that plays with dollars shows while they have some here, and can leave, and dollars elsewhere do not", async () => {

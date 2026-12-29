@@ -9,7 +9,7 @@ import { amountOf, Before, type Coin, Elsewhere, isOld, NoWord, type Out, Purse,
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { isXlm, payable, roomFor } from "./trust.ts";
-import { brief } from "./who.ts";
+import { brief, isRefused } from "./who.ts";
 
 /** How often both sides are read while the panel is open. */
 const [HERE_MS, THERE_MS] = [1000, 5000];
@@ -489,6 +489,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       if (dialog.open) return;
       if (!isBusy) {
         stay.clear();
+        // The only way out for an account that somebody else can use.
+        isElsewhere ||= isRefused(signIn.who!.address);
         mark(to);
         turn(to);
         tell(missed);

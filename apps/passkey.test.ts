@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { beforeEach, mock, test } from "node:test";
 import type { StellarNetwork } from "@flyby/sdk";
-import { Account, Address, Asset, contract, Keypair, Operation, rpc } from "@stellar/stellar-sdk";
+import { Account, Address, Asset, contract, Keypair, nativeToScVal, Operation, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
+import { isRefused } from "./who.ts";
 
 const net: StellarNetwork = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "http://127.0.0.1:1/friendbot" };
 const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
@@ -12,11 +14,22 @@ const deployer = Keypair.random().publicKey();
 Object.assign(globalThis, { location: { hostname: "localhost" } });
 
 interface Saved { credentialId: string; publicKey: Uint8Array; contractId: string; createdAt: number; nickname?: string }
+/** An account that this site made, as Stellar's test network had it on 28 December 2026: its state, its one rule, and the call that made it. */
+const REAL = {
+  state: "AAAAEwAAAADFFNNepn6uqb/B+zMnhUwMBhEbwd3r1P4hfFBMEAS54QAAAAEAAAADAAAAEAAAAAEAAAABAAAADwAAAAVDb3VudAAAAAAAAAMAAAABAAAAEAAAAAEAAAABAAAADwAAAAZOZXh0SWQAAAAAAAMAAAABAAAAEAAAAAEAAAABAAAADwAAAAxOZXh0U2lnbmVySWQAAAADAAAAAQ==",
+  made: "AAAAAwAAAAAAAAAAAAAAAAB+Onv0YiEAygRM9ujrPPTXBqU7uGocHhF/RUOMZXXLNBBHnghw2EGZ4G6AZgp4Zr2mRKp/gDr0/IEhx0W2dWUAAAAAxRTTXqZ+rqm/wfszJ4VMDAYRG8Hd69T+IXxQTBAEueEAAAACAAAAEAAAAAEAAAABAAAAEAAAAAEAAAADAAAADwAAAAhFeHRlcm5hbAAAABIAAAABvkUg8H7m3ggRgNo/CI7GqXXawtX6Y8x9asE/hN0z8ocAAAANAAAAYQTnQEz/iqyUw3aAKgm2Mid60OKw+9IfzLNWwq/1iprXfXSCjeB5rfJeOksTmW+HQ6FpTkJW0WsR3bSbLlYzeGuTkeW9FF7vHRcwtu3MPb9y+D6uq4HolAU2+Z864rklTuUAAAAAAAARAAAAAQAAAAA=",
+  address: "CBQ7K36D4NIFTSIYIPNK4HHX7N3ELJXQJNW2ZQRIK64RN6PIXEXREZ67",
+  rule: "AAAAEQAAAAEAAAAIAAAADwAAAAxjb250ZXh0X3R5cGUAAAAQAAAAAQAAAAEAAAAPAAAAB0RlZmF1bHQAAAAADwAAAAJpZAAAAAAAAwAAAAAAAAAPAAAABG5hbWUAAAAOAAAACG11bHRpc2lnAAAADwAAAAhwb2xpY2llcwAAABAAAAABAAAAAAAAAA8AAAAKcG9saWN5X2lkcwAAAAAAEAAAAAEAAAAAAAAADwAAAApzaWduZXJfaWRzAAAAAAAQAAAAAQAAAAEAAAADAAAAAAAAAA8AAAAHc2lnbmVycwAAAAAQAAAAAQAAAAEAAAAQAAAAAQAAAAMAAAAPAAAACEV4dGVybmFsAAAAEgAAAAG+RSDwfubeCBGA2j8IjsapddrC1fpjzH1qwT+E3TPyhwAAAA0AAABhBOdATP+KrJTDdoAqCbYyJ3rQ4rD70h/Ms1bCr/WKmtd9dIKN4Hmt8l46SxOZb4dDoWlOQlbRaxHdtJsuVjN4a5OR5b0UXu8dFzC27cw9v3L4Pq6rgeiUBTb5nzriuSVO5QAAAAAAAA8AAAALdmFsaWRfdW50aWwAAAAAAQ==",
+};
+type Rule = Record<"context_type" | "policies" | "signer_ids" | "signers" | "valid_until", unknown>;
+
 /** What this browser keeps of passkeys, and what the device answers. */
 const saved = new Map<string, Saved>();
 let next: { credential: Saved } | Error;
 let answer: { credentialId: string; rawResponse: { response: object } };
 let options: Record<string, unknown>;
+/** How the last approval was asked for. */
+let signed: object | undefined;
 /** Once the person confirmed it on their device. */
 let confirmed: Promise<void> | undefined;
 
@@ -48,6 +61,8 @@ modules.module("smart-account-kit", {
         throw new Error("Stellar is slow");
       };
       authenticatePasskey = async () => answer;
+      setConnectedState() {}
+      sign = async (_: unknown, how: object) => void (signed = how);
       credentials = { deploy: async (id: string) => {
         if (!saved.has(id)) throw new Error("not in storage");
         return { relayerPayload };
@@ -55,29 +70,56 @@ modules.module("smart-account-kit", {
     },
   },
 });
-const { createPasskey, findPasskey, NoAccount, passkey, ready } = await import("./passkey.ts");
+const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, ready, readyBehind } = await import("./passkey.ts");
 const { WalletError } = await import("./wallet.ts");
 
 /** Stellar as far as a passkey's account needs it. */
 function stellar() {
-  const seen = { sent: 0, made: undefined as Uint8Array | undefined, isDown: false, code: CODE };
+  const seen = {
+    sent: 0, made: undefined as Uint8Array | undefined, isDown: false, code: CODE, fee: "100", gifts: [] as string[],
+    counts: { Count: 1, NextId: 1, NextSignerId: 1 } as Record<string, number>, rule: {} as Partial<Rule>,
+    /** What happened in the ledger that changed the account last, which Stellar may have forgotten. */
+    last: { ledger: 5, events: [] as [ledger: number, tx: string][], envelope: "" }, real: undefined as typeof REAL | undefined,
+  };
   const now = () => Math.floor(Date.now() / 1000);
   const { prototype } = rpc.Server;
   const reach = <T>(give: () => T) => async () => {
     if (seen.isDown) throw new Error("no connection");
     return give();
   };
-  mock.method(globalThis, "fetch", reach(() => ({ ok: true })));
+  mock.method(globalThis, "fetch", async (url: string) => reach(() => (seen.gifts.push(new URL(url).searchParams.get("addr")!), { ok: true }))());
   mock.method(prototype, "getAccount", async (address: string) => reach(() => new Account(address, "1"))());
-  mock.method(prototype, "getLatestLedger", reach(() => ({ closeTime: String(now()) })));
+  mock.method(prototype, "getLatestLedger", reach(() => ({ closeTime: String(now()), sequence: 1000 })));
   mock.method(prototype, "getSACBalance", reach(() => ({})));
-  mock.method(prototype, "prepareTransaction", async (tx: unknown) => tx);
+  mock.method(prototype, "prepareTransaction", async (tx: { fee: string }) => {
+    Object.defineProperty(tx, "fee", { value: seen.fee });
+    return tx;
+  });
   mock.method(prototype, "getContractData", reach(() => {
+    if (seen.real) return { lastModifiedLedgerSeq: seen.last.ledger, val: { type: "contractData", contractData: { val: xdr.ScVal.fromXdr(seen.real.state, "base64") } } };
     if (!seen.made) throw Object.assign(new Error("not found"), { code: 404 });
-    return { val: { type: "contractData", contractData: { val: { type: "scvContractInstance", instance: { executable: { type: "contractExecutableWasm", wasmHash: { toBytes: () => seen.code } } } } } } };
+    const storage = Object.entries(seen.counts).map(([name, count]) => ({ key: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(name)]), val: nativeToScVal(count, { type: "u32" }) }));
+    return { lastModifiedLedgerSeq: seen.last.ledger, val: { type: "contractData", contractData: { val: { type: "scvContractInstance", instance: { executable: { type: "contractExecutableWasm", wasmHash: { toBytes: () => seen.code } }, storage } } } } };
   }));
-  mock.method(contract.AssembledTransaction, "build", async () => ({ result: { signers: [["External", VERIFIER, seen.made]] } }));
-  mock.method(prototype, "getTransaction", reach(() => ({ status: seen.sent ? "SUCCESS" : "NOT_FOUND", latestLedgerCloseTime: now() })));
+  mock.method(contract.AssembledTransaction, "build", async ({ method }: { method: string }) => {
+    assert.equal(method, "get_context_rule");
+    if (seen.real) return { result: scValToNative(xdr.ScVal.fromXdr(seen.real.rule, "base64")) };
+    return { result: { context_type: ["Default"], policies: [], signer_ids: [0], signers: [["External", VERIFIER, seen.made]], valid_until: null, ...seen.rule } };
+  });
+  mock.method(prototype, "getHealth", reach(() => ({ oldestLedger: 100 })));
+  mock.method(prototype, "getEvents", async ({ startLedger, endLedger, cursor, limit }: { startLedger?: number; endLedger?: number; cursor?: string; limit: number }) => {
+    assert(!cursor || !endLedger, "Stellar takes one of the two");
+    // It looks through a part of the ledgers at a time.
+    const from = cursor ? Number(BigInt(cursor.split("-")[0]!) >> 32n) : startLedger!, to = endLedger ?? from + 150;
+    const skip = Number(cursor?.split("-")[1] ?? 0);
+    const found = seen.last.events.filter(([ledger]) => ledger >= from && ledger < to);
+    const events = found.slice(skip, skip + limit).map(([ledger, txHash]) => ({ ledger, txHash }));
+    const isMore = found.length > skip + limit;
+    return { events, cursor: `${BigInt(isMore ? from : to) << 32n}-${isMore ? skip + limit : 0}` };
+  });
+  mock.method(prototype, "getTransaction", async (hash: string) => reach(() => (seen.last.events.some(([, tx]) => tx === hash)
+    ? { status: seen.last.envelope ? "SUCCESS" : "NOT_FOUND", oldestLedger: 100, envelopeXdr: seen.last.envelope }
+    : { status: seen.sent ? "SUCCESS" : "NOT_FOUND", latestLedgerCloseTime: now() }))());
   return seen;
 }
 
@@ -147,13 +189,118 @@ test("an account that somebody else made at the passkey's address is not taken f
   const [mine, theirs] = [await device(), await device()];
   const who = await made(mine);
   seen.made = Uint8Array.from([...theirs.publicKey, ...mine.id]);
-  await assert.rejects(ready(net, "App", who), /belongs to another/);
+  await assert.rejects(ready(net, "App", who), NotTheirs);
   saved.clear();
   answer = await mine.answers();
-  await assert.rejects(findPasskey(net, "App"), /belongs to another/);
+  localStorage.removeItem("flyby-refused");
+  const { address, key } = await findPasskey(net, "App");
+  assert(isRefused(address));
+  assert.notEqual(key, Buffer.from(theirs.publicKey).toString("base64url"), "never with the other's key");
   seen.made = mine.signer;
   seen.code = new Uint8Array(32);
-  await assert.rejects(findPasskey(net, "App"), /other code/);
+  localStorage.removeItem("flyby-refused");
+  assert(isRefused((await findPasskey(net, "App")).address));
+});
+
+test("an account that somebody made with rules of their own is refused in plain words, and nothing is paid in", async () => {
+  const other = Keypair.random().publicKey();
+  const changes: [what: string, rule: Partial<Rule>, counts?: Record<string, number>][] = [
+    ["a policy", { policies: [VERIFIER] }],
+    ["a policy that was there once", {}, { Count: 1, NextId: 1, NextPolicyId: 1, NextSignerId: 1 }],
+    ["a second rule", {}, { Count: 2, NextId: 2, NextSignerId: 1 }],
+    ["a second rule that was there once", {}, { Count: 1, NextId: 2, NextSignerId: 1 }],
+    ["another signer that was there once", { signer_ids: [1] }],
+    ["an end", { valid_until: 9_000_000 }],
+    ["a rule for one contract only", { context_type: ["CallContract", VERIFIER] }],
+    ["no signer", { signers: [] }],
+    ["a signer that is no passkey", { signers: [["Delegated", other]] }],
+    ["another contract to check the passkey", { signers: [["External", Asset.native().contractId(net.passphrase), new Uint8Array(81)]] }],
+  ];
+  for (const [what, rule, counts] of changes) {
+    const seen = stellar();
+    const mine = await device();
+    const who = await made(mine);
+    Object.assign(seen, { made: mine.signer, rule, ...(counts && { counts }) });
+    const refused = (e: Error) => e instanceof NotTheirs && e.message.startsWith("Somebody else may be able to spend");
+    answer = await mine.answers();
+    const found = await findPasskey(net, "App");
+    assert(isRefused(found.address), what);
+    notRefused(who.address);
+    await assert.rejects(ready(net, "App", who), refused, what);
+    assert.throws(() => notRefused(who.address), refused, what);
+    assert.deepEqual([seen.sent, seen.gifts.includes(who.address)], [0, false], what);
+    // Stellar has forgotten why, or somebody has put it back.
+    Object.assign(seen, { rule: {}, counts: { Count: 1, NextId: 1, NextSignerId: 1 } });
+    await assert.rejects(ready(net, "App", who), refused, what);
+    assert.deepEqual([seen.sent, seen.gifts.includes(who.address)], [0, false], what);
+    mock.restoreAll();
+  }
+});
+
+test("an account that was changed after it was made, or not made as ours are, is refused as long as Stellar remembers", async () => {
+  const one = await device();
+  const sent = (wasmHash: Uint8Array, id = one.id) => new TransactionBuilder(new Account(deployer, "1"), { fee: "100", networkPassphrase: net.passphrase })
+    .addOperation(Operation.createCustomContract({ address: Address.fromString(deployer), wasmHash, salt: createHash("sha256").update(id).digest(), constructorArgs: [] }))
+    .setTimeout(60).build().toXdr();
+  const other = new TransactionBuilder(new Account(deployer, "1"), { fee: "100", networkPassphrase: net.passphrase })
+    .addOperation(Operation.invokeContractFunction({ contract: VERIFIER, function: "make", args: [] })).setTimeout(60).build().toXdr();
+  type Last = { ledger: number; events: [number, string][]; envelope: string };
+  const [ours, twice]: [Last, [number, string][]] = [{ ledger: 500, events: [[500, "a"], [500, "a"]], envelope: sent(CODE) }, [[500, "a"], [500, "a"]]];
+  const tries: [what: string, last: Last, says?: RegExp | typeof NotTheirs][] = [
+    ["ours", ours],
+    ["ours, touched by others or brought back later", { ...ours, ledger: 900 }],
+    ["ours, from before Stellar's memory", { ledger: 100, events: [], envelope: "" }],
+    ["ours, from before that and brought back since", { ledger: 900, events: [], envelope: "" }],
+    ["other code first", { ...ours, envelope: sent(new Uint8Array(32)) }, NotTheirs],
+    ["changed by a call", { ...ours, envelope: other }, NotTheirs],
+    ["changed once more in the same ledger", { ...ours, events: [...twice, [500, "b"]] }, NotTheirs],
+    ["changed in the same ledger, behind many events", { ...ours, events: [...Array(40).fill([500, "a"]), [500, "b"]] }, NotTheirs],
+    ["changed later, and touched after that", { ...ours, ledger: 900, events: [...twice, [700, "b"]] }, NotTheirs],
+    ["changed later alone", { ...ours, ledger: 700, events: [...twice, [700, "b"]] }, NotTheirs],
+    ["another account's making", { ...ours, envelope: sent(CODE, new Uint8Array(16)) }, NotTheirs],
+    ["no transaction", { ...ours, envelope: "" }, /does not have the transaction/],
+  ];
+  for (const [what, last, says] of tries) {
+    Object.assign(stellar(), { made: one.signer, last });
+    answer = await one.answers();
+    const found = findPasskey(net, "App");
+    if (says instanceof RegExp) await assert.rejects(found, says, what);
+    else assert.equal(isRefused((await found).address), !!says, what);
+    localStorage.removeItem("flyby-refused");
+    mock.restoreAll();
+  }
+});
+
+test("an account that this site made earlier is taken as it is on Stellar", async () => {
+  const seen = stellar();
+  seen.real = REAL;
+  const call = Operation.invokeHostFunction({ func: xdr.HostFunction.fromXdr(REAL.made, "base64"), auth: [] });
+  const envelope = new TransactionBuilder(new Account(deployer, "1"), { fee: "100", networkPassphrase: net.passphrase }).addOperation(call).setTimeout(60).build().toXdr();
+  seen.last = { ledger: 500, events: [[500, "a"], [500, "a"]], envelope };
+  const bytes = (scValToNative(xdr.ScVal.fromXdr(REAL.rule, "base64")) as { signers: [string, string, Uint8Array][] }).signers[0]![2];
+  const who = { address: REAL.address, how: "passkey" as const, id: text(bytes.slice(65)), key: text(bytes.slice(0, 65)) };
+  assert.equal((await ready(net, "App", who)).address, who.address);
+  assert.equal(seen.sent, 0, "it is not made again");
+  assert(seen.gifts.includes(who.address), "it is filled");
+});
+
+test("an account is not made if Stellar's server asks for too much", async () => {
+  const seen = stellar();
+  const who = await made(await device());
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => (seen.sent++, { status: "PENDING" }));
+  seen.fee = "200000001";
+  await assert.rejects(ready(net, "App", who), /fee of over 20 XLM/);
+  assert.equal(seen.sent, 0);
+});
+
+test("an approval lasts for two minutes, whatever the server's answer says", async () => {
+  const seen = stellar();
+  const mine = await device();
+  const who = await made(mine);
+  seen.made = mine.signer;
+  signed = undefined;
+  await (await ready(net, "App", who)).approve({} as never);
+  assert.deepEqual(signed, { expiration: 1024 });
 });
 
 test("an existing passkey finds its account on Stellar, on any device, and always the same one", async () => {
@@ -214,15 +361,6 @@ test("nobody is asked for a passkey once the dialog is closed, and one confirmed
   await assert.rejects(createPasskey(net, "App", closed.signal));
   assert.equal(saved.size, 0);
   await assert.rejects(findPasskey(net, "App", closed.signal), { name: "AbortError" });
-});
-
-test("a passkey made for another site name is not taken for this one's", async () => {
-  const seen = stellar();
-  const [old, fresh] = [await device(), await device()];
-  saved.set("old", { credentialId: "old", publicKey: old.publicKey, contractId: VERIFIER, createdAt: 9, nickname: "Exchange test account - 12/27/2026" });
-  next = { credential: { credentialId: text(fresh.id), publicKey: fresh.publicKey, contractId: Address.contract(fresh.publicKey.slice(1, 33)).toString(), createdAt: 1 } };
-  seen.made = fresh.signer;
-  for (let visit = 0; visit < 2; visit++) assert.equal((await passkey(net, "App")).address, next.credential.contractId);
 });
 
 test("a device that says no is told from a failure", async () => {

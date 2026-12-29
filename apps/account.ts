@@ -6,7 +6,7 @@ import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
 import { fund, STORAGE } from "./storage.ts";
-import { brief, playsFor } from "./who.ts";
+import { brief, know, playsFor } from "./who.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
 export type How = "test" | "wallet" | "passkey";
@@ -354,6 +354,7 @@ export class Account {
       const answered = () => wallet && localStorage.removeItem(this.askedAt);
       const deposit = this.flyby.deposit(from, token, this.address, start, watched).then((hash) => {
         answered();
+        know(this.options.name, account);
         sent(hash);
         if (!arrived) at(2);
         end = Date.now() + 90_000;
@@ -446,6 +447,8 @@ export function keys(place: string) {
 /** An app keeps the keys that nobody has signed in for at one of these. */
 const FREE = ["-test-keys", "-test-key"];
 const placeOf = (app: string, account: string) => `${app}-keys-${account}`;
+/** Whether this browser has what an account played with. */
+export const hasKeys = (app: string, account: string) => localStorage.getItem(placeOf(app, account)) !== null;
 
 /** The keys that this page plays with, by the place they were asked for. */
 const inUse = new Map<string, string>();

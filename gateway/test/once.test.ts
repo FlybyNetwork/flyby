@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Account, Address, Asset, type contract, Keypair, nativeToScVal, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { checkAllowed, type Kept, lateBy, NETWORKS, NoAnswer, sendOnce, sendSurely, signFor } from "@flyby/sdk";
+import { checkAllowed, type Kept, lateBy, NETWORKS, NoAnswer, sendOnce, sendSurely, signFor, uploadCode } from "@flyby/sdk";
 
 const net = NETWORKS.local;
 const key = Keypair.random();
@@ -259,4 +259,15 @@ test("someone who approved with a passkey is not asked again because an answer w
   looks = 0;
   await assert.rejects(wait(signFor(call(Infinity), from)), /lost/);
   assert.deepEqual([asked, looks], [2, 5]);
+});
+
+test("code is not put up if Stellar's server asks for too much", async (t) => {
+  const { prototype } = rpc.Server;
+  let signed = 0;
+  t.mock.method(prototype, "getAccount", async () => new Account(key.publicKey(), "5"));
+  t.mock.method(prototype, "getLatestLedger", async () => ({ closeTime: "0" }));
+  t.mock.method(prototype, "getContractWasmByHash", async () => { throw new Error("not there"); });
+  t.mock.method(prototype, "prepareTransaction", async () => ({ fee: "200000001", sign: () => signed++ }));
+  await assert.rejects(uploadCode(net, key, new Uint8Array(8)), /fee of over 20 XLM/);
+  assert.equal(signed, 0);
 });

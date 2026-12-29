@@ -3,9 +3,16 @@ import { addressOf, friendbot, lateBy, needsMemo, NotTaken, openRpc, readOptions
 import type { SignedIn } from "./signin.ts";
 import { brief } from "./who.ts";
 
-/** An account has to keep half an XLM for each thing it holds, two for itself, and one for the new trustline. */
+/** An account has to keep half an XLM for each thing it holds, two for itself, and one for the new trustline. What it offers for sale can't be used either. */
 const RESERVE = TOKEN / 2n;
-const enough = (holds: number) => TOKEN + RESERVE * BigInt(holds + 3);
+function enough({ numSubEntries, ext }: Pick<xdr.AccountEntry, "numSubEntries" | "ext">) {
+  const more = ext.type === "v1" ? ext.v1 : undefined;
+  // What it reserves for others, and others for it.
+  const { numSponsoring = 0, numSponsored = 0 } = more?.ext.type === "v2" ? more.ext.v2 : {};
+  return TOKEN + RESERVE * BigInt(numSubEntries + numSponsoring - numSponsored + 3) + (more?.liabilities.selling ?? 0n);
+}
+/** With less room than this under its limit, a trustline is made to take any amount. It is far more than people play for. */
+const ROOM = 100_000n * TOKEN;
 
 /** The asset that a token's contract on Stellar stands for. */
 async function assetOf(net: StellarNetwork, token: string) {
@@ -59,15 +66,22 @@ async function lineOf(net: StellarNetwork, address: string, asset: Asset) {
   return line && (line.val.value as xdr.TrustLineEntry);
 }
 
-/** Sees to it that an account on the test network can be paid a token: makes it if it is new, and gives it a trustline,
+/** Sees to it that an account on the test network can be paid a token: makes it if it is new, and gives it a trustline with room,
  * which its owner has to approve once. `asks` is called just before. A contract's account needs none of this. */
 export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner, token: string, asks = () => {}) {
   const address = addressOf(owner);
   const server = openRpc(net);
   if (!(await entryOf(net, address))) await friendbot(net, address);
   const asset = await assetOf(net, token);
-  if (await lineOf(net, address, asset)) return;
-  await refill(net, address, enough((await server.getAccountEntry(address)).numSubEntries));
+  const line = await lineOf(net, address, asset);
+  const [made, raised] = ["trustline", "trustline-room"].map((what) => `${what}-${address}-${token}`) as [string, string];
+  const buying = line?.ext.type === "v1" ? line.ext.v1.liabilities.buying : 0n;
+  if (line && line.limit - line.balance - buying >= ROOM) {
+    // Or one that landed after the page was closed would count as done when the owner changes the trustline later.
+    for (const place of [made, raised]) localStorage.removeItem(place);
+    return;
+  }
+  await refill(net, address, enough(await server.getAccountEntry(address)));
   const sign = async () => {
     const plain = new TransactionBuilder(await server.getAccount(address), { fee: "1000000", networkPassphrase: net.passphrase })
       .addOperation(Operation.changeTrust({ asset }))
@@ -89,12 +103,15 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
     return signed;
   };
   // After a reload the one that was approved goes on.
-  const place = `trustline-${address}-${token}`;
+  const place = line ? raised : made;
+  const isLeft = localStorage.getItem(place) !== null;
   await sendOnce(net, sign, {
     get: () => localStorage.getItem(place),
     set: (xdr) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
   });
-  localStorage.removeItem(place);
+  for (const one of [made, raised]) localStorage.removeItem(one);
+  // Its owner may have changed the trustline since.
+  if (isLeft) await trust(net, owner, token, asks);
 }
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on

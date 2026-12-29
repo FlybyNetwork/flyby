@@ -7,6 +7,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Account, TooLittle } from "./account.ts";
 import { Told } from "./money.ts";
 import { address, localStorage, session, signer } from "./pretend.ts";
+import { isKnown } from "./who.ts";
 import { isSure } from "./why.ts";
 
 const none = () => {};
@@ -34,6 +35,7 @@ test("a wallet's deposit still on its way comes back to the wallet, even if test
     throw new Error("Stellar is slow");
   };
   await assert.rejects(player.start(none, none, signer(wallet)));
+  assert.equal(isKnown("app", wallet), false);
   flyby.deposit = deposit;
   await player.start(none, none);
   await leave(player);
@@ -131,6 +133,12 @@ test("money from a passkey's account goes back there, never to the account that 
   const reopened = new Player(flyby);
   await leave(reopened);
   assert.deepEqual(asked, { deposits: [from.address], exits: [from.address], funded: [undefined] });
+});
+
+test("an app knows the account that a deposit came from", async () => {
+  const wallet = Keypair.random().publicKey();
+  await new Player(session().flyby).start(none, none, signer(wallet));
+  assert.deepEqual([isKnown("app", wallet), isKnown("other", wallet)], [true, false]);
 });
 
 test("a wallet that refuses leaves nothing behind and can try again", async () => {
