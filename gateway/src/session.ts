@@ -1,5 +1,5 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Asset, contract, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
@@ -38,7 +38,7 @@ import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Numbers } from "./numbers.ts";
-import { Payments } from "./payments.ts";
+import { hasTable, Payments } from "./payments.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
@@ -151,6 +151,9 @@ export async function startSession(options: SessionOptions) {
   let node: Awaited<ReturnType<typeof startNode>>;
   try {
     keys = loadKeys(dir);
+    checkRecords(dir, [keys.owner, keys.payer].map((key) => key.publicKey()));
+    // Those of a session that is gone, and that the new one owes nothing. Before there is a chain, or they would seem to be of this one.
+    if (!existsSync(join(dir, "session.json"))) rmSync(join(dir, "numbers.json"), { force: true });
     node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
   } catch (e) {
     letGo();
@@ -164,11 +167,7 @@ export async function startSession(options: SessionOptions) {
     const file = join(dir, "session.json");
     const numbersFile = join(dir, "numbers.json");
     const isKnown = existsSync(file);
-    if (!isKnown) {
-      // Those of a session that is gone, and that the new one owes nothing.
-      rmSync(numbersFile, { force: true });
-      save(file, await setUp(options, keys, wallet, numbersFile));
-    }
+    if (!isKnown) save(file, await setUp(options, keys, wallet, numbersFile));
     const saved: Saved = load(file);
     // Operators write them by hand too.
     for (const member of saved.council?.members ?? []) member.url = place(member.url);
@@ -190,7 +189,7 @@ export async function startSession(options: SessionOptions) {
     const { oldestLedger } = await patiently(() => stellar.getHealth(), options.onError);
     if (!remembered(saved.progress, oldestLedger)) {
       throw new Error(
-        `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one`,
+        `This session was off for longer than Stellar keeps events, so it cannot know what it missed. Move ${dir} away to start a new one, and keep it: its keys are the only ones that count for what the hub holds`,
       );
     }
     // Its files are then from different moments, and what was cashed out in the blocks between would be lost.
@@ -294,7 +293,7 @@ export async function startSession(options: SessionOptions) {
       onError: options.onError,
     });
     // Named after the port: a new session in this folder does not owe what an old one did.
-    const payments = new Payments(join(dir, `payments-${saved.port}.db`));
+    const payments = new Payments(paymentsFile(dir, saved));
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
     const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys });
@@ -621,10 +620,54 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
   return (await tx.signAndSend()).result.options.contractId;
 }
 
+const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
+
+/** What a file holds, or nothing if it is missing or was cut short. */
+function kept(file: string) {
+  try {
+    return existsSync(file) ? load(file) : undefined;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+  }
+}
+
+/** What says that a session was at work here, whatever else is gone. */
+function traceOf(dir: string) {
+  const payments = readdirSync(dir).find((name) => /^payments-.+\.db$/.test(name));
+  if (payments) return payments;
+  // A set-up that was cut short has only the owner's number beside its chain. An old session's numbers without a chain are taken over.
+  const numbers = kept(join(dir, "numbers.json"));
+  return existsSync(join(dir, "chain")) && numbers && Object.keys(numbers).length > 1 ? "numbers.json" : undefined;
+}
+
+/** Made anew, they would say that nobody waits for a cash-out, and that no other copy of this folder has paid any.
+ * They are complete once a session has let anyone in. */
+export function checkRecords(dir: string, accounts: string[]) {
+  const file = join(dir, "session.json");
+  const saved: Saved | undefined = kept(file);
+  if (!saved) {
+    if (existsSync(file)) throw new Error(`${file} is not complete, so nobody knows which session this is. Bring back the whole folder as it was when the session last stopped. Delete nothing here`);
+    const left = traceOf(dir);
+    if (left) throw new Error(`${file} is missing, and ${left} says that there was a session here. A new one would forget who waits for a cash-out, so put the file back as it was last. For a new session name another folder, and keep this one`);
+    return;
+  }
+  // Set up and never at work. Older versions did not say that it is new.
+  if (saved.isNew || saved.progress.block === 0n) return;
+  const numbers = join(dir, "numbers.json");
+  const known = kept(numbers);
+  const missing = [
+    ...(accounts.every((account) => known?.[account] !== undefined) ? [] : [`${numbers}, which says what this session last sent to Stellar,`]),
+    ...(hasTable(paymentsFile(dir, saved), "payment") ? [] : [`${paymentsFile(dir, saved)}, which says who waits for a cash-out,`]),
+  ];
+  if (missing.length) {
+    throw new Error(`${missing.join(" and ")} is missing or not complete. Without it a cash-out could be forgotten or paid twice, so the session doesn't start. Look for it where the folder was before, and bring back the whole folder as it was when the session last stopped, not an older copy. Delete nothing here`);
+  }
+}
+
 function loadKeys(dir: string) {
   const file = join(dir, "keys.json");
   if (!existsSync(file)) {
-    if (existsSync(join(dir, "session.json"))) throw new Error(`${file} is missing. Only its keys can pay out what this session holds, so put it back from a copy`);
+    if (existsSync(join(dir, "session.json")) || traceOf(dir)) throw new Error(`${file} is missing. Only its keys can pay out what this session holds, so put it back from a copy`);
     const fresh = () => randomBytes(32).toString("hex");
     save(file, { owner: fresh(), payer: fresh(), signer: fresh(), engine: fresh() });
   }

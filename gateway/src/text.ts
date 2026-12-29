@@ -12,11 +12,21 @@ export const toText = (value: unknown) =>
 
 export const fromText = (text: string) =>
   JSON.parse(text, (_, v) => {
-    if (typeof v?.$n === "string") return BigInt(v.$n);
+    if (typeof v?.$n === "string") {
+      // No number here is longer, and a very long one takes seconds to read.
+      if (v.$n.length > 100) throw new RangeError("Not a number of ours");
+      return BigInt(v.$n);
+    }
     return typeof v?.$b === "string" ? Buffer.from(v.$b, "base64") : v;
   });
 
-export const load = (file: string) => fromText(readFileSync(file, "utf8"));
+export function load(file: string) {
+  try {
+    return fromText(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw e instanceof SyntaxError ? new SyntaxError(`${file} is not complete: ${e.message}`, { cause: e }) : e;
+  }
+}
 export const save = (file: string, value: unknown) => replace(file, toText(value));
 
 /** Replaces the file in one step, so a crash leaves the old one or the new one. */

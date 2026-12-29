@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
@@ -20,6 +20,7 @@ import { runAgain, startMember, whole } from "../src/member.ts";
 import { startNode } from "../src/node.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { OnStellar, witness } from "../src/witness.ts";
+import { joined } from "./joined.ts";
 import { registered } from "./registered.ts";
 
 /** Two engines, the first with a journal, that make a block only when told to. */
@@ -257,7 +258,7 @@ async function address(t: TestContext) {
   });
   const dir = join(root, "witness");
   mkdirSync(dir);
-  writeFileSync(join(dir, "session.json"), JSON.stringify({ hub, operator: 1, account, port: NONE, tasks: NONE, random: NONE, keys: NONE, tokens: [], signer: hub, code: {} }));
+  joined(dir, { hub, operator: 1, account, port: NONE, tasks: NONE, random: NONE, keys: NONE, tokens: [], signer: hub });
   const session = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
   return { chains, hub, is, options: { session, dir, port: 9676, stellar: { ...NETWORKS.testnet, rpcUrl: "http://127.0.0.1:1" } } };
 }

@@ -303,6 +303,72 @@ test("an engine whose runner was killed is ended by the stop too", { timeout: 60
   assert.ok(!isThere(engine));
 });
 
+const MEMBER = `import { existsSync } from "node:fs";
+if (existsSync(process.argv[process.argv.indexOf("--dir") + 1] + "/bad")) throw new Error("seen.db is missing");
+if (existsSync(process.argv[process.argv.indexOf("--dir") + 1] + "/slow")) {
+  console.log("starting");
+  await new Promise((next) => setTimeout(next, 60_000));
+}
+${READY}`;
+/** A session whose council has two members here, the first of which refuses to start. */
+async function council(threshold: number) {
+  const ports = [await freePort(), await freePort()];
+  const dir = await folder({
+    "gateway/src/member-main.ts": MEMBER,
+    "gateway/data/testnet/session.json": JSON.stringify({ council: { threshold, members: ports.map((port) => ({ url: `http://127.0.0.1:${port}/` })) } }),
+    [`gateway/data/member-testnet-${ports[0]}/bad`]: "",
+  });
+  const start = join(dir, "start.ts");
+  writeFileSync(start, readFileSync(start, "utf8").replace("8790 + 2 * i", `[${ports}, 1, 2, 3][i]!`));
+  return { dir, bad: join(dir, `gateway/data/member-testnet-${ports[0]}/bad`), name: `member ${ports[0]}`, other: ports[1] };
+}
+
+test("a member that refuses to start holds up no session that has enough others", { timeout: 60_000 }, async () => {
+  const { dir, bad, name } = await council(2);
+  const { child, over, until, said } = run(dir, "--apps", "budget");
+  await until("Ctrl-C stops everything");
+  assert.match(said(), new RegExp(`seen\\.db is missing[^]*${name} did not start, for the reason above.*the others are enough[^]*Opening a session`));
+  assert.doesNotMatch(said(), new RegExp(`${name}: .*ready`));
+  rmSync(bad);
+  await until(`${name}: {"kind":"ready"}`);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("a session waits for a member that it can't do without", { timeout: 60_000 }, async () => {
+  const { dir, bad, name } = await council(3);
+  const { child, over, until, said } = run(dir, "--apps", "budget");
+  await until(`${name} did not start, for the reason above, and is tried again every few seconds. The session waits for it`);
+  await sleep(500);
+  assert.doesNotMatch(said(), /Opening a session/);
+  rmSync(bad);
+  await until("Ctrl-C stops everything");
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("fewer members than the session has are left to the session to refuse", { timeout: 60_000 }, async () => {
+  const { dir, bad, name } = await council(3);
+  const { child, over, until } = run(dir, "--council", "1", "--apps", "budget");
+  await until(`${name} did not start`);
+  rmSync(bad);
+  await until("Opening a session");
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("a stop while a member starts opens nothing any more", { timeout: 60_000 }, async () => {
+  const { dir, bad, name, other } = await council(2);
+  rmSync(bad);
+  mkdirSync(join(dir, `gateway/data/member-testnet-${other}/slow`), { recursive: true });
+  const { child, over, until, said } = run(dir, "--apps", "budget");
+  await until(`${name}: {"kind":"ready"}`);
+  await until(`member ${other}: starting`);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+  assert.doesNotMatch(said(), /did not start|Opening a session/);
+});
+
 test("a start beside a session that is still opening says so, and starts nothing", { timeout: 60_000 }, async () => {
   const dir = await folder();
   const lock = new DatabaseSync(join(dir, "gateway/data/testnet/lock.db"));

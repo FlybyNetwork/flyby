@@ -44,7 +44,8 @@ const ports = { site: "5172", tapline: "5173", outgrow: "5184", exchange: "5175"
 const wanted = values.apps?.split(",") ?? Object.keys(ports);
 for (const name of wanted) if (!(name in ports)) throw new Error(`There is no app ${name}. There are ${Object.keys(ports).join(", ")}`);
 const session = join(root, `gateway/data/${network}/session.json`);
-const saved: { url: string }[] = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council?.members ?? [] : [];
+const its: { members: { url: string }[]; threshold: number } | undefined = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council : undefined;
+const saved = its?.members ?? [];
 const portOf = (i: number) => 8790 + 2 * i;
 const folderOf = (i: number) => `data/member-${network}-${portOf(i)}`;
 const here = (i: number) => `http://127.0.0.1:${portOf(i)}/`;
@@ -253,9 +254,24 @@ if (elsewhere.length) {
 }
 const node = ["--disable-warning=ExperimentalWarning"];
 if (members.length) say(`Starting the members of the council that run here: ${members.length}`);
+/** A session that is set up goes on with as many as have to sign beside the operator. A new one needs all, as each gives it a key. */
+const enough = its ? its.threshold - 1 - elsewhere.length : members.length;
+const off = new Map<string, Promise<unknown>>();
 for (const i of members) {
+  const name = `member ${portOf(i)}`;
   const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", folderOf(i), "--host", host, "--port", String(portOf(i))];
-  await start(`member ${portOf(i)}`, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true, false, `${folderOf(i)}/engine`);
+  const ready = start(name, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true, false, `${folderOf(i)}/engine`).then(() => off.delete(name));
+  off.set(name, ready);
+  // It is started again by itself. The others don't wait for that.
+  await Promise.race([ready, new Promise((ends) => sessions.get(name)!.child.once("close", ends))]);
+  // It may have been the stop that ended it, which ends this too.
+  if (stopping) await new Promise(() => {});
+}
+if (off.size) {
+  const isEnough = () => members.length - off.size >= enough;
+  say(`${[...off.keys()].join(" and ")} did not start, for the reason above, and is tried again every few seconds. ${isEnough() ? "The session opens without it, as the others are enough" : "The session waits for it, as the others are not enough"}`);
+  // If fewer were asked for than the session has, it says so itself.
+  while (off.size && !isEnough()) await Promise.race(off.values());
 }
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.

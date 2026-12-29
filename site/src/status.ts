@@ -139,12 +139,12 @@ async function council() {
   const { members, threshold } = status.council;
   const states = await Promise.all(members.map(async ({ url }) => {
     const answer = await fetch(url, { signal: AbortSignal.timeout(ANSWER_MS) }).catch(() => undefined);
-    return await answer?.json().catch(() => undefined) as { state: string; why?: string } | undefined;
+    return await answer?.json().catch(() => undefined) as { state: string; why?: string; signs?: boolean } | undefined;
   }));
   if (!status) return;
   const lost = states.find((s) => s?.state === "stopped" || s?.state === "stuck");
   if (lost) return show("council", false, `A member can sign nothing new: ${lost.why}`);
-  const watching = states.filter((s) => s?.state === "watching").length;
+  const watching = states.filter((s) => s?.state === "watching" && s.signs !== false).length;
   // The operator is one of those who sign.
   show("council", watching >= threshold - 1, `${watching} of ${members.length} members watching, ${threshold - 1} needed`);
 }

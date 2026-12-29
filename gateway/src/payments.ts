@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { type ContractAddress } from "@thruputchain/client";
 import { type CashOut, NO_TRUSTLINE, TOO_LITTLE } from "./stellar.ts";
@@ -13,6 +14,20 @@ const read = (r: Row): CashOut => ({
   total: BigInt(r.total),
   amount: BigInt(r.amount),
 });
+
+/** Whether a database has this table. One that is missing or empty would be made anew without a word. */
+export function hasTable(file: string, table: string) {
+  if (!existsSync(file)) return false;
+  let db: DatabaseSync | undefined;
+  try {
+    db = new DatabaseSync(file);
+    return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+  } catch (e) {
+    throw new Error(`${file} is there but can't be read (${e instanceof Error ? e.message : e}). It may still be whole, so give nothing up: let this user read and write the folder, look whether the disk is full or read-only, and start again`, { cause: e });
+  } finally {
+    db?.close();
+  }
+}
 
 /** Cash-outs Stellar has not paid yet, on disk: their tokens are gone from the engine, so
  * none may be lost, and anyone can make a million small ones.
