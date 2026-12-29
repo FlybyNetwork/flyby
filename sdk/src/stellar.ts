@@ -1,4 +1,5 @@
 import { Address, Asset, Contract, contract, hash, Keypair, Memo, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import type { FixedBytes } from "@thruputchain/client/contract";
 import { FaucetEmpty, NoAnswer } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import type { Ledger } from "./random.ts";
@@ -529,6 +530,6 @@ export function fromEngine(address: EngineStellarAddress) {
 }
 
 /** An address, a hash or a salt as a session contract takes it. Pass 32 bytes: the length is not checked. */
-export function bytes32(raw: Uint8Array) {
+export function bytes32(raw: Uint8Array): FixedBytes<32> {
   return Uint8Array.from(raw) as EngineStellarAddress["value"][0];
 }

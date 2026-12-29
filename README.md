@@ -235,7 +235,7 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 | [hub/lib.rs](stellar/hub/src/lib.rs) | 832 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
 | [bridge.ts](gateway/src/bridge.ts) | 901 | The bridge: carries records, commits and tokens between the two |
-| [member.ts](gateway/src/member.ts) | 1001 | A council member: runs every block again before it signs |
+| [member.ts](gateway/src/member.ts) | 1035 | A council member: runs every block again before it signs |
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.
 - `apps/` has the apps, the price oracle and what they share, `site/` is flyby.network, and `live/` is how we serve it.
