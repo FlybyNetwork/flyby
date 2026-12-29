@@ -10,13 +10,13 @@ import { whole } from "../../../gateway/src/whole.ts";
 import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
 import { fund as supply, isEnding, STORAGE } from "../../storage.ts";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
 import { Roulette, roulette } from "../src/roulette.ts";
 import { BETS_MS, CLEAR_MS, closes, DOLLAR, endsAt, inUnits, LOST_MS, ROUND_MS, roundAt, SPOTS } from "../src/table.ts";
 
 const { table, ball, bank, betsOf, fund, bet, spin, collect, clear, void: giveBack } = Roulette.v0_1;
-const { BetEvent } = roulette.v0_1;
+const { BallEvent, BetEvent } = roulette.v0_1;
 /** As in contract/src/lib.rs. */
 const [WAITING, , LANDED, VOID] = [0n, 1n, 2n, 3n];
 /** A bank of 98,000 has room for 20 players with the most on the same spot, as contract/src/lib.rs counts it. Between these
@@ -48,6 +48,13 @@ const MOST_PAGES = 1000;
 /** No bet is sent when less than this is left. */
 const SPARE_MS = 500;
 
+interface Left {
+  app: string;
+  round: number;
+  /** Not all its bets could be read, and trying again won't change that. Players can still collect. */
+  isUnseen?: true;
+}
+
 interface Saved {
   bank: string;
   players: string[];
@@ -57,10 +64,10 @@ interface Saved {
   next?: number;
   /** And what players left on those before this one is cleared, except on the next two. */
   clear?: number;
-  /** Rounds from before a long stop: the first of them, and the one after the last. */
-  old?: [from: number, to: number];
-  /** Rounds that couldn't be cleared yet. */
-  aside?: number[];
+  /** Rounds from before each long stop, and of a table that this one replaced: `to` is the one after the last. */
+  old?: { app: string; from: number; to: number }[];
+  /** Rounds that aren't cleared yet. */
+  aside?: Left[];
   /** What may still have to be collected, also at a table that this one replaced. */
   bets: { app: string; round: number; player: number }[];
 }
@@ -80,6 +87,12 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ bank: seed(), players: [seed(), seed(), seed()], bets: [] }));
   const store = () => save(file, saved);
+  if (saved.app && saved.app !== app) {
+    // What is left at a table that this one replaced is seen to as well.
+    if (saved.clear !== undefined) (saved.old ??= []).push({ app: saved.app, from: saved.clear, to: roundAt(Date.now()).round + 1 });
+    saved.app = saved.clear = saved.next = undefined;
+    store();
+  }
   const { client } = flyby;
   const [owner, ...players] = [saved.bank, ...saved.players].map((key) => flyby.wallet(Buffer.from(key, "hex"))) as [Wallet, ...Wallet[]];
   const at = { client, address: engineAddress(app) };
@@ -186,62 +199,85 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   }
 
   /** When it last tried a round that is set aside. */
-  const tried = new Map<number, number>();
+  const tried = new Map<string, number>();
   /** Those that it couldn't clear the last time it tried, as something failed. */
-  const failing = new Set<number>();
+  const failing = new Set<string>();
+  const nameOf = (one: Left) => `${one.app}/${one.round}`;
   /** Pays and deletes what players left on rounds that are over, as the table pays for its storage until then. */
   async function tidy() {
     const newest = Math.floor((Date.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), recent = newest - LOOK_BACK;
     const from = saved.clear ?? recent;
-    if (from < recent) saved.old = [saved.old?.[0] ?? from, recent];
+    const before = JSON.stringify([saved.clear, saved.old, saved.aside]);
+    const old = (saved.old ??= []), aside = () => saved.aside ?? [];
+    if (from < recent) old.push({ app, from, to: recent });
     saved.clear = Math.max(from, recent);
-    const aside = new Set(saved.aside);
-    const before = JSON.stringify([from, saved.old, saved.aside]);
-    async function attempt(round: number) {
-      failing.delete(round);
-      const done = await isOver(app, round).then((over) => over && clearUp(round).then(() => true)).catch((e) => {
-        failed(`clear ${round}`, e);
-        failing.add(round);
-      });
-      if (done) {
-        aside.delete(round);
-        tried.delete(round);
-      } else {
-        aside.add(round);
-        tried.set(round, Date.now());
+    /** Others write the file at any time, so what it is past and what it sets aside change together. */
+    async function attempt(one: Left, pass = () => {}) {
+      failing.delete(nameOf(one));
+      const job = `clear ${one.round}`;
+      let left: Left | undefined = one;
+      try {
+        if ((await isOver(one.app, one.round)) && one.round <= newest) left = (await clearUp(one)) ? undefined : { ...one, isUnseen: true };
+      } catch (e) {
+        failed(job, e);
+        failing.add(nameOf(one));
       }
+      if (left?.isUnseen) report({ kind: "unseen", job });
+      pass();
+      // At the end, for those behind it to have their turn first.
+      saved.aside = [...aside().filter((other) => nameOf(other) !== nameOf(one)), ...(left ? [left] : [])];
+      if (left) tried.set(nameOf(one), Date.now());
+      else tried.delete(nameOf(one));
     }
-    for (let i = 0; i < A_TURN && saved.clear <= newest && !stopped; i++) {
-      await attempt(saved.clear);
-      saved.clear++;
+    const again = () => aside().filter(({ isUnseen }) => !isUnseen);
+    for (let i = 0; i < A_TURN && saved.clear <= newest && !stopped; i++) await attempt({ app, round: saved.clear }, () => saved.clear!++);
+    const due = again().filter((one) => Date.now() - (tried.get(nameOf(one)) ?? 0) >= AGAIN_MS);
+    for (const one of due.slice(0, A_TURN)) if (!stopped) await attempt(one);
+    for (let i = 0; i < A_TURN && old[0] && again().length < MOST_ASIDE && !stopped; i++) {
+      const range = old[0];
+      await attempt({ app: range.app, round: range.from }, () => ++range.from < range.to || old.shift());
     }
-    const due = [...aside].filter((round) => Date.now() - (tried.get(round) ?? 0) >= AGAIN_MS);
-    for (const round of due.slice(0, A_TURN)) if (!stopped) await attempt(round);
-    for (let i = 0; i < A_TURN && saved.old && aside.size < MOST_ASIDE && !stopped; i++) {
-      const [round, to] = saved.old;
-      await attempt(round);
-      saved.old = round + 1 < to ? [round + 1, to] : undefined;
-    }
-    saved.aside = [...aside];
     if (JSON.stringify([saved.clear, saved.old, saved.aside]) !== before) store();
     return !failing.size;
   }
 
-  async function clearUp(round: number) {
+  /** The last block before a round, or the oldest that there is if the session has let go of that one. */
+  async function blockBefore(round: number, filters: ReturnType<typeof BetEvent.filter>[]) {
+    const page = await client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
+    let [from, to] = [page.oldestIndexedBlockHeight, page.latestIndexedBlockHeight];
+    if (from > 1n && (await beganAt(client, from)) >= round * ROUND_MS) return { from, isGone: true };
+    while (to - from > 1n) {
+      const middle = (from + to) / 2n;
+      if ((await beganAt(client, middle)) < round * ROUND_MS) from = middle;
+      else to = middle;
+    }
+    return { from, isGone: false };
+  }
+
+  /** Clears what it finds of a round, and tells whether it could read all bets on it. */
+  async function clearUp({ app, round }: Left) {
+    const address = engineAddress(app);
     // Without a ball nobody bet, and to look for bets is slow.
-    if ((await ballOf(at.address, round)) === undefined) return;
+    if ((await ballOf(address, round)) === undefined) return true;
+    const about = { addresses: [address], topics: { round: BigInt(round) } };
+    const filters = [BetEvent.filter(about), BallEvent.filter(about)];
+    const { from, isGone } = await blockBefore(round, filters);
+    let isCut = false;
+    // From its first bet to the end of its ball, however much came after it.
+    const told = await past(client, filters, (e) => BetEvent.decode(e)?.fields ?? (BallEvent.decode(e) ? "over" : undefined), (seen) => seen.includes("over"), MOST_PAGES, () => { isCut = true; }, from);
+    const bets = told.filter((one) => one !== "over");
     const ours = new Set(players.map(({ account }) => toBase58(account.address)));
-    const bets = await past(client, [BetEvent.filter({ addresses: [at.address], topics: { round: BigInt(round) } })], (e) => BetEvent.decode(e)?.fields, () => false, MOST_PAGES);
     const places = new Map(bets.map(({ player, spot }) => [`${toBase58(player)}/${spot}`, { player, spot }]));
     const all = [...places.values()].filter(({ player }) => !ours.has(toBase58(player)));
     for (let i = 0; i < all.length; i += PER_CALL) {
       const left = [...Map.groupBy(all.slice(i, i + PER_CALL), ({ player }) => toBase58(player)).values()].map((some) => ({ player: some[0]!.player, spots: some.map(({ spot }) => spot) }));
-      await run(owner, clear.invocation(at.address, gas(), { round: BigInt(round), left }), clear).catch((e) => {
+      await run(owner, clear.invocation(address, gas(), { round: BigInt(round), left }), clear).catch((e) => {
         // Their own pages were first.
         if (!(e instanceof Error) || e.message !== "NothingToCollect") throw e;
       });
     }
     if (all.length) await lasting(flyby);
+    return !isGone && !isCut;
   }
 
   async function gather() {
