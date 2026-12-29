@@ -108,7 +108,8 @@ test("a bet that was sent without an answer is found by its time, and nothing ol
 
 /** A player with stakes on old rounds: 1 won 13, 2 lost, 3 never landed, 4 is not over, and bets are taken on 5. */
 function owed(of: string, rounds: string[]) {
-  const player = new Player(session().flyby, { app }), claimed: string[] = [];
+  const { flyby } = session(), player = new Player(flyby, { app }), claimed: string[] = [], { client } = flyby;
+  Object.assign(client, { getContractDeployment: async () => ({ deployment: null }) });
   localStorage.setItem(`predict-rounds-${of}-${me}`, JSON.stringify(rounds));
   const stakes: Record<string, [bigint, bigint]> = { 1: [10n, 0n], 2: [0n, 10n], 4: [10n, 0n] };
   type Asked = { address: ContractAddress; args: { round: bigint } };
@@ -120,7 +121,7 @@ function owed(of: string, rounds: string[]) {
     claimed.push(one);
     delete stakes[one.split(" ")[1]!];
   });
-  return { player, claimed, call, stakes, kept: () => JSON.parse(localStorage.getItem(`predict-rounds-${of}-${me}`) ?? "[]") };
+  return { player, client, claimed, call, stakes, kept: () => JSON.parse(localStorage.getItem(`predict-rounds-${of}-${me}`) ?? "[]") };
 }
 
 test("what rounds of the contracts before this one owe is collected once, from the contract that owes it", async () => {
@@ -140,12 +141,20 @@ test("a round that still takes bets stays on the list, as an old page writes it 
 });
 
 test("what could not be read is told apart from a contract that is gone with its session", async () => {
-  const { player, kept } = owed(before, ["1"]);
+  const { player, client, kept } = owed(before, ["1"]);
   let why: Error = new Error("no answer");
   mock.method(Rounds.v0_1.market, "view", async () => { throw why; });
   assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: false, isFailed: true }, ["1"]]);
   why = new ThruputError("contractViewFailed", "Contract view faulted", {} as never);
-  assert.deepEqual([await player.collect(), kept()], [{ came: 0n, left: 0n, isWaiting: false, isFailed: false }, ["1"]]);
+  // A view of one that is there can fail with the same error.
+  const failed = [{ came: 0n, left: 0n, isWaiting: false, isFailed: true }, ["1"]];
+  for (const deployed of [async () => ({ deployment: {} }), async () => { throw new Error("no answer"); }]) {
+    Object.assign(client, { getContractDeployment: deployed });
+    assert.deepEqual([await player.collect(), kept()], failed);
+  }
+  const asked: string[] = [];
+  Object.assign(client, { getContractDeployment: async ({ address }: { address: ContractAddress }) => (asked.push(toBase58(address)), { deployment: null }) });
+  assert.deepEqual([await player.collect(), kept(), asked], [{ came: 0n, left: 0n, isWaiting: false, isFailed: false }, ["1"], [before]]);
 });
 
 test("what could not be collected stays on the list and is told, and what another tab collected is off it", async () => {
