@@ -1489,6 +1489,17 @@ test("one that Roulette or Tapline kept so in an earlier session is listed with 
   }
 });
 
+test("a withdrawal that came in parts has no transaction, and one that came whole before another has its own", async () => {
+  const { flyby, account } = playing(), page = () => new Purse(flyby, "app", account);
+  const paid = (tx: string, amount: bigint, total: bigint) => ({ txHash: tx, value: nativeToScVal({ player: Buffer.from(address(2)), to: me, amount: amount * TOKEN, total: total * TOKEN }) });
+  const out = { symbol: "XLM", to: me, calls: called(), isPaid: true, isSaid: true };
+  for (const [events, first, second] of [[[paid("a", 7n, 10n), paid("b", 3n, 10n)], undefined, undefined], [[paid("a", 4n, 4n), paid("b", 6n, 10n)], "a", "b"], [[paid("a", 10n, 10n)], "a", "a"]] as const) {
+    mock.method(rpc.Server.prototype, "getEvents", async () => ({ events }));
+    const purse = page();
+    for (const [id, amount, total] of [["1", 4n, 4n], ["2", 6n, 10n]] as const) assert.equal(await purse["paidIn"]({ ...out, id, at: Date.now(), amount: String(amount * TOKEN), total: String(total * TOKEN) }, XLM), id === "1" ? first : second);
+  }
+});
+
 test("one that is kept is seen through without the account, which may take long to open or not open at all", async () => {
   for (const how of ["wallet", "passkey"] as const) {
     const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it);

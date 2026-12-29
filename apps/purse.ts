@@ -551,7 +551,7 @@ export class Purse {
     }
   }
 
-  /** The transaction that paid it. Undefined if Stellar's servers don't show it. */
+  /** The transaction that paid it. Undefined if Stellar's servers don't show it, or if it came in parts, which the account shows. */
   private async paidIn({ to, at, amount, total }: Out, token: string) {
     const { network, hub, operator } = this.flyby.status;
     const rpc = openRpc(network);
@@ -563,15 +563,19 @@ export class Purse {
         const { oldestLedger, latestLedger } = await rpc.getHealth();
         const back = Math.min(LEDGERS, Math.ceil((Date.now() - at) / LEDGER_MS) * 2 + 20);
         const asked = { filters: [{ type: "contract" as const, contractIds: [hub], topics }], limit: PER_PAGE };
+        const theirs: { tx: string; amount: bigint; total: bigint }[] = [];
         let page = await rpc.getEvents({ ...asked, startLedger: Math.max(oldestLedger, latestLedger - back) });
         for (;;) {
-          const found = page.events.find(({ value }) => {
+          for (const { value, txHash: tx } of page.events) {
             const it = scValToNative(value) as { player: Uint8Array; to: string; amount: bigint; total: bigint };
-            // The one that brought all of it. Of what came in parts there is none, and the account shows them.
-            return it.to === to && it.total >= BigInt(total!) && it.total - it.amount <= BigInt(total!) - BigInt(amount) && Uint8Array.from(it.player).join() === player;
-          });
-          if (found) return found.txHash;
-          if (page.events.length < PER_PAGE) break;
+            if (it.to === to && Uint8Array.from(it.player).join() === player) theirs.push({ tx, ...it });
+          }
+          const at = theirs.findIndex((it) => it.total >= BigInt(total!) && it.total - it.amount <= BigInt(total!) - BigInt(amount)), found = theirs[at], next = theirs[at + 1];
+          if (found && next) return next.total - next.amount === found.total ? found.tx : undefined;
+          if (page.events.length < PER_PAGE) {
+            if (found) return found.tx;
+            break;
+          }
           page = await rpc.getEvents({ ...asked, cursor: page.cursor });
         }
       } catch (e) {
