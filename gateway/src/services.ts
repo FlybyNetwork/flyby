@@ -282,7 +282,7 @@ export async function startServices(o: ServiceOptions) {
   let sendingOthers = 0;
   const bytes = allowance(BYTES_EACH, BURST_EACH);
   const bytesOfAll = allowance(BYTES_EACH * APPS, BURST_EACH * APPS);
-  const shared = new Set([o.tasks, o.random, ...(o.shared ?? [])].map(toBase58));
+  const shared = [o.tasks, o.random, ...(o.shared ?? [])];
   /** What a call of each app logged of late, so that the next one is sent only if there is room for that in the total. */
   const logs = new Map<string, number>();
   const costOf = (size: number) => (o.isLow?.() ? size * SCARCE : size);
@@ -300,7 +300,7 @@ export async function startServices(o: ServiceOptions) {
   /** Charges the app for what its call left behind. */
   function charge(app: string, { events }: Awaited<ReturnType<typeof run>>["receipt"]) {
     // The app's alone to pay, or a few that log much would stop the calls of all.
-    const all = logged(events, ({ address }) => shared.has(toBase58(address)));
+    const all = logged(events, ({ address }) => shared.some((one) => one.every((byte, i) => byte === address[i])));
     // Without the event of the timer or request itself, whose entry was there before.
     const size = all.bytes + Math.max(0, all.entries - ENTRY);
     bytes(app, costOf(size), true);
