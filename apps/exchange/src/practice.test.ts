@@ -66,6 +66,37 @@ test("an offer of one's own in the way is taken back, and pays for the new one",
   assert.deepEqual(has(practice), { lots: START.lots, dollars: START.dollars - 3_600_000, open: [100] });
 });
 
+test("an own offer gives way only if the order gets that far, as it takes the best price first and at one price the real ones", () => {
+  for (const price of [35_000, 35_010]) {
+    sessionStorage.removeItem("exchange-practice");
+    const practice = new Practice();
+    practice.place({ buy: false, price, lots: 500, rest: true }, []);
+    const { dollars } = practice;
+    const order = { buy: true, price: 35_080, rest: false };
+    // As many as the real ones before it have, and then one more.
+    const [ahead, cost] = price === 35_000 ? [1000, 35_000_000] : [3000, 105_020_000];
+    assert.deepEqual(practice.place({ ...order, lots: ahead }, asks), { lots: ahead, cost, open: 0, gaveWay: false });
+    assert.deepEqual(has(practice), { lots: START.lots - 500 + ahead, dollars: dollars - cost, open: [500] });
+    assert.deepEqual(practice.place({ ...order, lots: ahead + 1 }, [...asks, { price: 35_020, lots: 9 }]), price === 35_000
+      ? { lots: 1001, cost: 35_035_010, open: 0, gaveWay: true }
+      : { lots: 3001, cost: 105_055_020, open: 0, gaveWay: true });
+    assert.deepEqual(practice.offers, []);
+    assert.equal(practice.lots, START.lots + 2 * ahead + 1);
+  }
+});
+
+test("two open offers don't both trade with the same lots: the better price comes first, then the older", () => {
+  const buys = new Practice(), sells = new Practice();
+  for (const price of [34_990, 34_995, 34_995]) buys.place({ buy: true, price, lots: 500, rest: true }, []);
+  const come = [{ price: 34_985, lots: 700 }];
+  assert.deepEqual(buys.look([], come), [{ buy: true, price: 34_995, lots: 500 }, { buy: true, price: 34_995, lots: 200 }]);
+  assert.deepEqual(has(buys).open, [500, 300]);
+  assert.deepEqual(buys.look([], come), []);
+  sessionStorage.removeItem("exchange-practice");
+  for (const price of [35_010, 35_005]) sells.place({ buy: false, price, lots: 500, rest: true }, []);
+  assert.deepEqual(sells.look([{ price: 35_020, lots: 600 }], []), [{ buy: false, price: 35_005, lots: 500 }, { buy: false, price: 35_010, lots: 100 }]);
+});
+
 test("the 17th open offer is refused, as by the contract", () => {
   const practice = new Practice();
   for (let i = 0; i < 16; i++) assert.equal(typeof practice.place({ buy: true, price: 30_000 + i, lots: 100, rest: true }, asks), "object");
@@ -80,6 +111,9 @@ test("a reload goes on with the same money and offers, and what can't be read st
   const again = new Practice();
   assert.deepEqual(has(again), has(practice));
   assert.deepEqual(again.look(bids, asks), []);
+  // Those it met leave, and others come after a reload.
+  assert.deepEqual(again.look(bids, []), []);
+  assert.deepEqual(new Practice().look(bids, [{ price: 35_000, lots: 30 }]), [{ buy: true, price: 35_000, lots: 30 }]);
   sessionStorage.setItem("exchange-practice", JSON.stringify({ lots: -5, dollars: 1, offers: [] }));
   assert.deepEqual(has(new Practice()), { ...START, open: [] });
 });

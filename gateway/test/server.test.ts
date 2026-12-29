@@ -175,6 +175,27 @@ test("each signed call counts for its account: the operator's programs, a listed
   assert.equal((await (await fetch(`${url}/status`)).json()).accounts, undefined);
 });
 
+test("a call that clashed is sent again as its sender's, whoever asks what became of it", async (t) => {
+  const sent: boolean[] = [];
+  let asks = 0;
+  const transactionHash = toBase58(randomBytes(32));
+  t.mock.method(options.journal, "askChecked", async (_: string, body: string, _signal: unknown, _heard: unknown, own: boolean) => {
+    const { method } = JSON.parse(body);
+    if (method === "sendTransaction") sent.push(own);
+    return { status: 200, text: JSON.stringify({ result: method === "sendTransaction" ? { transactionHash } : { status: asks++ ? "finalized" : "retry" } }) };
+  });
+  const ask = (method: string, params: object, headers: Record<string, string>) =>
+    fetch(`${url}/rpc`, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }).then((r) => r.json());
+  const [visitor, program] = [{ "x-forwarded-for": "7.7.2.2" }, {}];
+  for (const [sender, other] of [[visitor, program], [program, visitor]]) {
+    [sent.length, asks] = [0, 0];
+    await ask("sendTransaction", {}, sender!);
+    await sleep(50);
+    await ask("getTransactionStatus", { transactionHash }, other!);
+    assert.deepEqual(sent, Array(2).fill(sender === program));
+  }
+});
+
 test("the node's developer calls cannot be reached", async () => {
   const names = ["dev_fundAccount", "dev_increaseTime", "dev_setBlockDriver", "faucet_requestAirdrop"];
   for (const method of names) {

@@ -51,8 +51,12 @@ class Part {
   set textContent(text: string) { [this.text, this.children] = [text, []]; }
   addEventListener() {}
   setAttribute() {}
-  focus() {}
+  focus() { Object.assign(document, { activeElement: this }); }
+  contains(part: unknown): boolean { return this === part || this.children.some((child) => child.contains(part)); }
 }
+
+/** What the practice counter has on the session, for each key. */
+const practised = new Map<string, bigint>();
 
 let opened = 0;
 /** Opens the page in a browser that keeps `store`. The first counter it locks has this `number` on the session, and each holds 5 when it's back. */
@@ -68,8 +72,6 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
   let take!: (entries: object[], ledger?: number) => void;
   let prepares: Promise<void> | undefined;
   let handOver: Promise<void> | undefined;
-  /** What the practice counter has on the session, for each key. */
-  const practised = new Map<string, bigint>();
   class Practice {
     count = 0n;
     name: string;
@@ -189,4 +191,37 @@ test("a counter that couldn't be locked ends the practice, and one can go on at 
   await page.press("try");
   assert.equal(page.at("practised").textContent, "1");
   assert.equal(page.at("here").textContent, "–");
+});
+
+test("a reload while the counter is being locked goes on with the practice, and one after it does not", async (t) => {
+  // It looks for the lock for some seconds, which the test doesn't wait for.
+  const later = setTimeout;
+  t.mock.method(globalThis, "setTimeout", (...given: Parameters<typeof later>) => later(...given).unref());
+  const store = new Map<string, string>();
+  const before = await open(t, store);
+  before.holdLock(new Promise(() => {}));
+  await before.press("go");
+  await before.press("try");
+  const after = await open(t, store);
+  assert.equal(after.at("practice").hidden, false);
+  await after.press("try");
+  assert.equal(after.at("practised").textContent, "2");
+  // The reload after that finds it on the session.
+  const { at } = await open(t, store, { isUp: true });
+  assert.deepEqual([at("practice").hidden, at("aboard").hidden], [true, false]);
+});
+
+test("the keyboard keeps its place when the practice ends: on the real counter, or on what went wrong", async (t) => {
+  for (const isLocked of [true, false]) {
+    const page = await open(t, new Map());
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    page.holdLock(promise);
+    await page.press("go");
+    page.at("practice").append(page.at("try"));
+    page.at("try").focus();
+    if (isLocked) resolve();
+    else reject(new Error("no"));
+    await sleep(20);
+    assert.equal(document.activeElement, page.at(isLocked ? "add" : "notice"));
+  }
 });

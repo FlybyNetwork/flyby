@@ -11,7 +11,7 @@ import { toBase58 } from "@thruputchain/client";
 import "./errors.ts";
 import * as trust from "./trust.ts";
 import { WalletError } from "./wallet.ts";
-import { exchange } from "./exchange/src/exchange.ts";
+import { Exchange, exchange } from "./exchange/src/exchange.ts";
 import { fromFeed } from "./exchange/src/market.ts";
 import { type NewOrder, Trader } from "./exchange/src/trader.ts";
 import { address, anything, localStorage, session, Store } from "./pretend.ts";
@@ -410,4 +410,77 @@ test("exchange: how many of the latest trades our market maker was in", async (t
   await wait(100);
   assert.equal(says(one), "Our market maker took no part in this trade.");
   assert.equal(says(one), "Our market maker took no part in the last 2 trades.");
+});
+
+test("exchange: a press does what its button said, also when somebody signs in or out in another tab meanwhile", async (t) => {
+  // Whoever opened it above, who is signed out now.
+  const { "flyby-signed-in": who, ...keys } = kept.get("exchange") as Record<string, string>;
+  Object.assign(localStorage, keys);
+  begin();
+  const price = BigInt(Math.round(10_000 / fromFeed(1)));
+  t.mock.method(flyby_engine.v0_1.PriceEvent, "decode", ((e: { isPrice?: boolean }) => e.isPrice && { fields: { at: BigInt(Date.now()) * 1_000_000n, price } }) as never);
+  for (const one of [Exchange.v0_1.depth, Exchange.v0_1.orders]) t.mock.method(one, "view", async () => ({ value: { bids: [], asks: [] } }) as never);
+  const reload = t.mock.method(location, "reload");
+  const placed = t.mock.method(Trader.prototype, "place", async (order: NewOrder) => ({ order: 1n, traded: 0n, quote: 0n, open: BigInt(order.lots), block: 1n }) as never);
+  const buttons: { ariaLabel: string; onclick(): void }[] = [];
+  const { createElement } = document;
+  t.after(() => (document.createElement = createElement));
+  document.createElement = ((tag: string) => {
+    const one = createElement(tag);
+    if (tag === "button") buttons.push(one as never);
+    return one;
+  }) as never;
+  const practised = () => sessionStorage.getItem("exchange-practice")!;
+  const isOff = () => element("send").ariaDisabled === "true";
+  const write = () => {
+    press("higher");
+    element("amount").value = "10";
+    (element("amount").oninput as () => void)();
+  };
+
+  made.balances[XLM] = made.balances[DOLLAR] = 1000n * sdk.TOKEN;
+  await trade(31);
+  write();
+  assert.match(element("send").textContent as string, /^Practice: buy 10 XLM at/);
+  for (let i = 0; i < 2; i++) {
+    submit();
+    await wait(420);
+  }
+  assert.deepEqual([JSON.parse(practised()).offers.length, placed.mock.callCount()], [2, 0]);
+  // The second half of a double click doesn't take back the offer that has moved up.
+  for (let i = 0; i < 2; i++) buttons.findLast((one) => /^Cancel buying/.test(one.ariaLabel))!.onclick();
+  const before = practised();
+  assert.equal(JSON.parse(before).offers.length, 1);
+
+  // They sign in, and the session takes its time to say what they have.
+  const { balance } = made.flyby;
+  let answers = () => {};
+  const slow = new Promise<void>((done) => (answers = done));
+  made.flyby.balance = (...asked) => slow.then(() => balance(...asked));
+  localStorage.setItem("flyby-signed-in", who!);
+  window.dispatchEvent(new Event("focus"));
+  for (const pause of [0, 100]) {
+    assert.match(element("send").textContent as string, /^Buy 10 XLM at/);
+    assert.deepEqual([isOff(), element("practising").hidden, reload.mock.callCount()], [true, true, 0]);
+    submit();
+    await wait(pause);
+  }
+  assert.equal(placed.mock.callCount(), 0);
+  answers();
+  await wait(100);
+  assert.deepEqual([isOff(), shown()[0], placed.mock.callCount()], [false, "1,000.00", 0]);
+  submit();
+  await wait(100);
+  assert.deepEqual([placed.mock.callCount(), practised()], [1, before]);
+
+  // They sign out again, which starts the page over.
+  localStorage.removeItem("flyby-signed-in");
+  window.dispatchEvent(new Event("focus"));
+  assert.equal(reload.mock.callCount(), 1);
+  await trade(32);
+  write();
+  assert.match(element("send").textContent as string, /^Practice: buy 10 XLM at/);
+  submit();
+  await wait(100);
+  assert.deepEqual([JSON.parse(practised()).offers.length, placed.mock.callCount()], [2, 1]);
 });

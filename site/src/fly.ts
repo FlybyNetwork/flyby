@@ -1,6 +1,6 @@
 import "./shell.ts";
 import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
-import { able } from "../../apps/buttons.ts";
+import { able, toNotice } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { Told } from "../../apps/money.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
@@ -159,7 +159,9 @@ async function practise(flying: Trip) {
 function endPractice() {
   if (!practice) return;
   practice = undefined;
+  const isHeld = $("practice").contains(document.activeElement);
   $("practice").hidden = $("practised-line").hidden = true;
+  if (isHeld) toNotice();
   // Taps that are still out were not for the real one.
   notice.forget();
 }
@@ -189,6 +191,7 @@ function earlier(flyby: Flyby, contracts: Contracts) {
 }
 
 function aboard(flying: Trip) {
+  const isCounting = $("practice").contains(document.activeElement);
   endPractice();
   hero.away();
   lastFlight = flying.delegation;
@@ -196,6 +199,7 @@ function aboard(flying: Trip) {
   recent.forEach(logFlight);
   $("go").hidden = true;
   $("aboard").hidden = false;
+  if (isCounting) $("add").focus({ preventScroll: true });
   void watchCount(flying);
 }
 
@@ -221,13 +225,15 @@ function pickUp(flying: Trip, contracts: Contracts) {
   return step(
     LOOKING,
     async () => {
+      if (!keptOf(contracts, flying)?.wasUp) void practise(flying);
       const where = await goOn(flying, contracts);
       if (where === "not yet") throw new Told("Your counter didn't start. Try again.");
       if (where !== "never") return;
       forget(flying);
+      endPractice();
       [trip, onStellar] = [undefined, 0n];
     },
-    () => {},
+    endPractice,
   );
 }
 
@@ -247,7 +253,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
         spare = undefined;
         show();
       }
-      if (!again) void practise(trip);
+      if (!keptOf(contracts, trip)?.wasUp) void practise(trip);
       // One that is not locked yet is locked with the same account, so Stellar takes only one of two tries.
       const where = await goOn(trip, contracts);
       if (where === "up" || where === "home") return;

@@ -124,6 +124,10 @@ const signIn = startSignIn({
  * neither is ever taken for the other. */
 const practice = new Practice();
 const isPractising = () => !signIn.who;
+/** What the button said when it was last drawn, which decides what a press on it does. */
+let saysPractice = isPractising();
+/** Somebody has just signed in, and what they have here isn't read yet. */
+let isEntering = false;
 /** What the page shows them to have. */
 const own = () => (isPractising() ? { money: practice.money, offers: practice.offers as Offer[], ready: true } : { money, offers: staying(), ready });
 /** Their offers that the real book has in it. */
@@ -415,7 +419,8 @@ function showForm() {
   const asked = readAmount(typedAmount.value).value ?? 0;
   put("short", (wrong ?? shortOf(buy, asked, cost, own, isLimit ? asked : order!.lots)) || (isLimit ? farOf(buy, order!.price, (buy ? asks : bids)[0]?.price) : ""));
   put("send", order ? `${isPractising() ? `Practice: ${verb.toLowerCase()}` : verb} ${xlmOf(order.lots)} XLM${isLimit ? ` at ${priceOf(order.price)}` : ` for $${dollarsOf(cost)}`}` : isPractising() ? `Practice: ${verb.toLowerCase()}` : verb);
-  $<HTMLButtonElement>("send").disabled = !order || (!!own && (buy ? own.dollars < cost : own.lots < order.lots));
+  saysPractice = isPractising();
+  able($("send"), !!order && !isEntering && (!own || (buy ? own.dollars >= cost : own.lots >= order.lots)));
   $("rule").hidden = isLimit;
   typedAmount.ariaInvalid = String(asked === 0);
   typedPrice.ariaInvalid = String(isLimit && readPrice(typedPrice.value).value === undefined);
@@ -428,6 +433,9 @@ function showForm() {
 }
 onlyCloses(typedPrice, typedAmount);
 $("send").onclick = () => {
+  // Practice never becomes a real order, nor the other way round: whoever pressed read what the button said.
+  if (saysPractice !== isPractising()) return showSignedIn();
+  if (isEntering) return;
   const { order, cost } = draft();
   if (order) void press(order, cost);
 };
@@ -492,6 +500,8 @@ $("real").onclick = async () => {
     if (!(e instanceof NotSignedIn)) say("No answer", "The exchange isn't answering. Try again in a moment.");
     return;
   }
+  // The dialog gives the focus back to this button, which is gone.
+  if (document.activeElement === document.body) $("send").focus({ preventScroll: true });
   await supply(signIn.moneyAgain);
 };
 
@@ -508,7 +518,7 @@ async function press(order: NewOrder, cost?: number) {
   await supply(signIn.moneyAgain);
 }
 
-const sayReady = () => say("Ready to trade", buy && !money.dollars && !mine.some((o) => o.buy) ? "You have no TESTUSD yet. Sell some XLM to get it." : $<HTMLButtonElement>("send").disabled ? "The exchange can take what you trade now." : `Press ${buy ? "Buy" : "Sell"} to send your order.`);
+const sayReady = () => say("Ready to trade", buy && !money.dollars && !mine.some((o) => o.buy) ? "You have no TESTUSD yet. Sell some XLM to get it." : $("send").ariaDisabled === "true" ? "The exchange can take what you trade now." : `Press ${buy ? "Buy" : "Sell"} to send your order.`);
 
 /** Has them get test money if they have none to trade with. */
 async function supply(money: typeof signIn.money) {
@@ -678,6 +688,7 @@ async function look() {
   ]);
   // Whoever made the guess reads again.
   if (guess.isOld(mark)) return;
+  isEntering = false;
   money = { xlm, dollars };
   const side = (buy: boolean) => (o: { id: bigint; price: bigint; lots: bigint }) => ({
     id: o.id, buy, price: Number(o.price), lots: Number(o.lots),
@@ -714,6 +725,7 @@ function showCards() {
   $("bring").hidden = !who || !isLooked || arriving || settingUp || isComing() || !(ready || trader?.wasHere) || money.xlm >= TOKEN || mine.length > 0;
   $("purse").hidden = !!who && !isLooked;
   $("holds").hidden = !own().ready;
+  $("practising").hidden = !!who;
   document.body.dataset.money = who ? "real" : "practice";
   put("opening", who ? "Your open offers" : "Your practice offers");
   put("holding", who ? "Your money" : "Your practice money");
@@ -789,15 +801,18 @@ function drawMine() {
     cancel.disabled = !isPractice && (order.id < 0n || !!order.leaves);
     if (order.leaves) item.className = "leaves";
     cancel.onclick = async () => {
+      // The next offer moves up once this one is gone, and the second half of a double click would land on it.
+      const isEarly = performance.now() - cancelledAt < 400;
       // As it was when this button was made.
       if (isPractice) {
+        if (isEarly) return;
+        cancelledAt = performance.now();
         practice.cancel(order.id);
         play("cancelled");
         say("Practice", `Cancelled: ${order.buy ? "buy" : "sell"} ${xlmOf(order.lots)} XLM at ${priceOf(order.price)}. What it held is back.`);
         return drawMine();
       }
-      // The next offer moves up once this one is gone, and the second half of a double click would land on it.
-      early.cancel = performance.now() - cancelledAt < 400;
+      early.cancel = isEarly;
       if (early.cancel) return sayEarly("cancel");
       const from = (cancelledAt = performance.now());
       play("cancelled");
@@ -937,11 +952,16 @@ $("deposit").onclick = () => {
 $("trades").addEventListener("focusout", (e) => {
   if (!$("trades").contains(e.relatedTarget as Node | null)) $("trades").scrollTop = 0;
 });
-signIn.onChange(() => {
+/** Shows at once whose money it is now. The button waits until that is read. */
+function showSignedIn() {
+  isEntering = !isPractising();
   // What was said of practice orders isn't about the real ones.
   isIdle ||= $("head").textContent === "Practice";
+  showCards();
+  drawMine();
   void showMine();
-});
+}
+signIn.onChange(showSignedIn);
 // Another tab may have brought or taken money.
 addEventListener("storage", (e) => {
   if (e.key?.startsWith("exchange-more-")) void showMine();
@@ -1169,7 +1189,7 @@ async function open() {
     showSaved();
     if (!document.hidden) showWorth();
     const quiet = !document.hidden && prices.length > 0 && engineNow() - prices.at(-1)!.at > 6000;
-    const text = quiet ? "The price has stopped. Your offers stay in the book, and this page goes on once it's back." : prices.length ? "" : "Opening the order book";
+    const text = quiet ? `The price has stopped. ${isPractising() ? "This page" : "Your offers stay in the book, and this page"} goes on once it's back.` : prices.length ? "" : "Opening the order book";
     if ($("closed").textContent !== text) $("closed").textContent = text;
     // An offer whose time is over leaves without an event.
     if (!document.hidden) void readBook();

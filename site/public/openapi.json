@@ -384,7 +384,7 @@
                   "properties": {
                     "since": {
                       "type": "integer",
-                      "description": "How far back the figures go, in milliseconds"
+                      "description": "The time from which on the figures count, in milliseconds since 1970"
                     },
                     "at": {
                       "type": "integer"

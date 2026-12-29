@@ -41,10 +41,10 @@ export class Practice {
     return { xlm: BigInt(this.lots) * BigInt(LOT), dollars: BigInt(this.dollars) };
   }
 
-  /** Trades what the real offers in `levels`, those of the other side, allow, and leaves the rest open if the order says so. Own offers in the
-   * way are taken back first, as the exchange does. */
+  /** Trades what the real offers in `levels`, those of the other side, allow, and leaves the rest open if the order says so. It takes the best
+   * price first, as the exchange does, and takes back an own offer only if it gets that far. At the same price the real ones come first. */
   place(order: NewOrder, levels: Level[]): { lots: number; cost: number; open: number; gaveWay: boolean } | "too little" | "too many" {
-    const inWay = inTheWay(this.offers, order);
+    const inWay = inTheWay(this.offers, order).filter((o) => there({ buy: order.buy, price: o.price }, levels) < order.lots);
     const { xlm, dollars, open } = foresee(order, levels);
     // Those of a buyer are offers to sell, which held XLM. Those of a seller held dollars.
     const lots = this.lots + xlm + (order.buy ? inWay.reduce((sum, o) => sum + o.lots, 0) : 0);
@@ -71,21 +71,26 @@ export class Practice {
    * were there first. Returns what traded. */
   look(bids: Level[], asks: Level[]) {
     const traded: (Level & { buy: boolean })[] = [];
-    for (const offer of this.offers) {
-      const now = there(offer, offer.buy ? asks : bids);
-      const lots = Math.min(offer.lots, Math.max(0, now - offer.met));
-      offer.met = now;
-      if (!lots) continue;
-      offer.lots -= lots;
-      if (offer.buy) this.lots += lots;
-      else this.dollars += lots * offer.price;
-      traded.push({ buy: offer.buy, price: offer.price, lots });
+    let isChanged = false;
+    for (const buy of [true, false]) {
+      // No two offers may have the same lots: the best price comes first, and of equal ones the oldest.
+      let taken = 0;
+      for (const offer of this.offers.filter((o) => o.buy === buy).sort((a, b) => (buy ? b.price - a.price : a.price - b.price))) {
+        const now = there(offer, buy ? asks : bids);
+        const lots = Math.min(offer.lots, Math.max(0, now - offer.met - taken));
+        isChanged ||= now !== offer.met;
+        offer.met = now;
+        if (!lots) continue;
+        taken += lots;
+        offer.lots -= lots;
+        if (buy) this.lots += lots;
+        else this.dollars += lots * offer.price;
+        traded.push({ buy, price: offer.price, lots });
+      }
     }
     // The page takes the same list to mean the same offers.
-    if (traded.length) {
-      this.offers = this.offers.filter((o) => o.lots);
-      this.keep();
-    }
+    if (traded.length) this.offers = this.offers.filter((o) => o.lots);
+    if (isChanged) this.keep();
     return traded;
   }
 

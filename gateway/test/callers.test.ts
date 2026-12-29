@@ -26,6 +26,9 @@ test("a call counts for who the list says, also if the list comes later, and a c
   const twice = call(person);
   for (const again of [twice, twice, call(person)]) callers.heard(again, false, now);
   assert.deepEqual(counts(callers, now), [[1, 1], [1, 1], [3, 2]]);
+  // Whoever passes on what somebody else has sent isn't its caller.
+  callers.heard(twice, true, now);
+  assert.deepEqual(counts(callers, now), [[1, 1], [1, 1], [3, 2]]);
   callers.list({ ours: [toBase58(test)], bots: [toBase58(bot)] });
   assert.deepEqual(counts(callers, now), [[2, 2], [1, 1], [2, 1]]);
   assert.deepEqual([...new Set(callers.told(now).others.newest.map((one) => one.account))], [toBase58(person)]);

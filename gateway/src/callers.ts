@@ -52,16 +52,16 @@ export class Callers {
   /** Counts a call that was signed by its account. `own` says that a program on the operator's machine sent it. */
   heard({ account: address, hash, tx }: Call, own: boolean, now = Date.now()) {
     const account = hexOf(address), id = hexOf(hash);
-    if (own) {
-      this.#own.delete(account);
-      this.#own.set(account, now);
-    }
     for (const [old, at] of this.#heard) {
       if (at > now - AGAIN_MS) break;
       this.#heard.delete(old);
     }
     if (this.#heard.has(id)) return;
     this.#heard.set(id, now);
+    if (own) {
+      this.#own.delete(account);
+      this.#own.set(account, now);
+    }
     const slot = Math.floor(now / SLOT_MS);
     if (!this.#slots.has(slot)) this.#forget(now);
     const counts = this.#slots.get(slot) ?? new Map<string, number>();

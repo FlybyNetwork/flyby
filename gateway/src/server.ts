@@ -236,7 +236,7 @@ export async function startServer(options: ServerOptions) {
   }
 
   /** Calls sent lately, by hash, oldest first. */
-  const sent = new Map<string, { params: unknown; until: number; next: number }>();
+  const sent = new Map<string, { params: unknown; own: boolean; until: number; next: number }>();
 
   const stopTail = tail(
     client,
@@ -582,20 +582,21 @@ export async function startServer(options: ServerOptions) {
 
   async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void, own = false) {
     const began = Date.now();
-    const ask = async (method: string, params: unknown) => {
+    const ask = async (method: string, params: unknown, by = own) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
-      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal, heard, own);
+      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal, heard, by);
       if (status !== 200) throw new Error(`The engine answered ${status}`);
       return text;
     };
     for (let tries = 1; ; tries++) {
       const text = await ask(method, params);
-      if (method === "sendTransaction") keep(text, params);
+      if (method === "sendTransaction") keep(text, params, own);
       if (method === "getTransactionStatus" && CLASHED.test(text)) {
         const call = sent.get((params as { transactionHash?: string } | undefined)?.transactionHash ?? "");
         if (call && Date.now() >= call.next && Date.now() < call.until) {
           call.next = Date.now() + RESEND_MS * (0.5 + Math.random());
-          await ask("sendTransaction", call.params);
+          // Still its sender's, whoever asks what became of it.
+          await ask("sendTransaction", call.params, call.own);
         }
       }
       const waited = Date.now() - began;
@@ -633,7 +634,7 @@ export async function startServer(options: ServerOptions) {
     }
   }
 
-  function keep(answer: string, params: unknown) {
+  function keep(answer: string, params: unknown, own: boolean) {
     const now = Date.now();
     for (const [hash, { until }] of sent) {
       if (until > now) break;
@@ -642,7 +643,7 @@ export async function startServer(options: ServerOptions) {
     const hash = JSON.parse(answer).result?.transactionHash;
     if (!hash || JSON.stringify(params).length > KEEP_BYTES) return;
     sent.delete(hash);
-    sent.set(hash, { params, until: now + KEEP_MS, next: now + RESEND_MS });
+    sent.set(hash, { params, own, until: now + KEEP_MS, next: now + RESEND_MS });
   }
 
   function open(who: string, names: string[], response: ServerResponse, background: boolean) {
