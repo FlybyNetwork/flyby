@@ -32,7 +32,7 @@ mock.module("./trust.ts", { namedExports: {
     await (stellar.ready ? stellar.ready() : real.payable(...how));
     return how[1].how === "wallet" && !real.isXlm(how[0], how[2]) ? answer(() => stellar.room)().catch(() => undefined) : undefined;
   },
-  entryOf: answer(() => (stellar.has ? { numSubEntries: 0, ext: { type: "v0" } } : undefined)),
+  entryOf: answer(() => (stellar.has ? { balance: stellar.there, numSubEntries: 0, ext: { type: "v0" } } : undefined)),
 } });
 const { notRefused } = await import("./passkey.ts");
 const { startMoney } = await import("./panel.ts");

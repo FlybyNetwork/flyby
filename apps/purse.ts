@@ -4,7 +4,7 @@ import { engineAddress, type Flyby, lasting, needsTokens, NotTaken, openHub, ope
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, fromBase58, toBase58, UnsupportedRpcValue } from "@thruputchain/client";
-import { type Account, type Call, inTurn, toDeposit } from "./account.ts";
+import { type Account, type Call, inTurn, toDeposit, toDepositFrom } from "./account.ts";
 import { bringMore, type Steps } from "./deposit.ts";
 import { plain, Told } from "./money.ts";
 import type { SignedIn } from "./signin.ts";
@@ -21,6 +21,8 @@ const OLD_MS = 10 * 60_000;
 const AGAIN_MS = 10_000;
 /** How many are kept to be looked at. */
 const KEPT = 5;
+/** The XLM that an account can't send here: what it keeps for itself, and the fee. */
+const staysOn = (entry: Awaited<ReturnType<typeof entryOf>>) => (entry ? toDepositFrom(entry, 0n) : toDeposit(0n));
 /** Most ledgers that Stellar's servers look through at once, and one is closed about every five seconds. */
 const [LEDGERS, LEDGER_MS] = [9000, 5000];
 /** And the most events that they give at once. */
@@ -414,10 +416,9 @@ export class Purse {
     const { network } = this.flyby.status, { account } = this.me;
     const all = await heldThere(network, account, stellar);
     if (account.startsWith("C") || !isXlm(network, stellar)) return { all, free: all };
-    const entry = await entryOf(network, account), more = entry?.ext.type === "v1" && entry.ext.v1.ext.type === "v2" ? entry.ext.v1.ext.v2 : undefined;
-    // It also reserves for what it pays for others, and not for what others pay for it.
-    const kept = toDeposit(0n, (entry?.numSubEntries ?? 0) + (more?.numSponsoring ?? 0) - (more?.numSponsored ?? 0));
-    return { all, free: all > kept ? all - kept : 0n };
+    // `all` is already without what it offers for sale.
+    const entry = await entryOf(network, account), free = (entry?.balance ?? 0n) - staysOn(entry);
+    return { all, free: free > 0n ? free : 0n };
   }
 
   /** The deposit on its way, with the sum it is of: whoever finishes it has to ask for the same. */
@@ -474,7 +475,7 @@ export class Purse {
           if (amount! > free) throw new Told("Your account on Stellar has less than that to send, so nothing was sent.");
           await this.fund(ENOUGH);
           // Whoever has a passkey pays no fee.
-          if (!("payer" in signer) && !isXlm(network, coin.stellar)) await fill(network, who.address, toDeposit(0n, (await entryOf(network, who.address))?.numSubEntries));
+          if (!("payer" in signer) && !isXlm(network, coin.stellar)) await fill(network, who.address, staysOn(await entryOf(network, who.address)));
           return (deposit.sum = amount!);
         },
         again: "You can add it again.",

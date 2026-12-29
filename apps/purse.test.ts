@@ -22,19 +22,21 @@ const { NoAnswer, NotTaken, TOKEN } = sdk;
 const called = (n = 99) => [{ hash: toBase58(address(n)), from: "1", until: "301" }];
 const XLM = StrKey.encodeContract(Buffer.alloc(32, 8)), DOLLARS = StrKey.encodeContract(Buffer.alloc(32, 9));
 /** What Stellar has: how much of each player's cash-outs it has paid, and what the account holds. */
-const stellar = { paid: 0n, isDown: false, there: 990n * TOKEN, more: undefined as object | undefined };
+const stellar = { paid: 0n, offered: 0n, isDown: false, there: 990n * TOKEN, more: undefined as object | undefined };
 mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ paid: async () => {
   if (stellar.isDown) throw new Error("no answer");
   return { result: stellar.paid };
 } }) } });
+const { tied } = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
-  tied: () => 0n,
+  tied,
   isXlm: (_net: unknown, token: string) => token === XLM,
   heldThere: async () => {
     if (stellar.isDown) throw new Error("429");
     return stellar.there;
   },
-  entryOf: async () => ({ numSubEntries: 1, ext: stellar.more ? { type: "v1", v1: { ext: { type: "v2", v2: stellar.more } } } : { type: "v0" } }),
+  // The balance is with what is offered for sale, and `heldThere` without.
+  entryOf: async () => ({ balance: stellar.there + stellar.offered, numSubEntries: 1, ext: stellar.more ? { type: "v1", v1: { liabilities: { selling: stellar.offered }, ext: { type: "v2", v2: stellar.more } } } : { type: "v0" } }),
 } });
 // It would ask for names for as long as the test runs.
 mock.module("./names.ts", { namedExports: { ...await import("./names.ts"), playAs() {} } });
@@ -984,7 +986,7 @@ test("whoever closes the panel while an earlier one is looked up has nothing sen
   assert.deepEqual([exits.length, purse.outs[0]!.isBack], [0, true]);
 });
 
-test("what an account reserves for others can't be sent, and what others reserve for it can", async () => {
+test("what an account reserves for others or offers for sale can't be sent, and what others reserve for it can", async () => {
   const { open } = playing(), purse = open(), [xlm] = purse.coins;
   const free = async (numSponsoring: number, numSponsored: number) => {
     stellar.more = { numSponsoring, numSponsored };
@@ -992,6 +994,13 @@ test("what an account reserves for others can't be sent, and what others reserve
   };
   const plain = await free(0, 0), HALF = TOKEN / 2n;
   assert.deepEqual([plain - await free(3, 0), await free(0, 1) - plain], [3n * HALF, HALF]);
+  // Another 7 XLM on offer, of which the rest is as before.
+  stellar.offered = 7n * TOKEN;
+  assert.equal(await free(0, 0), plain, "what is offered counts once");
+  const it = playing(), next = it.open(), { seen, fill } = bringing(it);
+  await next.bring(who, next.coins[1]!, TOKEN, {}, fill);
+  assert.deepEqual(seen.fees, [95_000_000n], "and so for the fee");
+  Object.assign(stellar, { offered: 0n, more: undefined });
 });
 
 test("a press while this page and another tab look up an earlier one says so, and blames nobody", async () => {
@@ -1166,6 +1175,7 @@ test("a deposit that was approved and can't be sent any more asks nobody anew", 
   await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoWord);
   it.flyby.deposit = async (from, ...rest) => {
     rest[3]!.set();
+    rest[3]!.anew!();
     await (from as sdk.StellarSigner).signTransaction("", {} as never);
     return "hash";
   };
@@ -1175,7 +1185,6 @@ test("a deposit that was approved and can't be sent any more asks nobody anew", 
   // Another sum takes another press, and is what is signed then.
   const { seen: next, fill: pays } = bringing(it);
   await purse.bring(who, dollar!, TOKEN, {}, pays);
-    rest[3]!.anew!();
   assert.deepEqual(next.sent, [`signed-1-for-${TOKEN}`]);
 });
 
