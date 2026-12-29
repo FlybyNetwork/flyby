@@ -10,7 +10,7 @@ import { NETWORKS } from "@flyby/sdk";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { typed } from "../../money.ts";
 import { load } from "../../saved.ts";
-import { Buyer, inFolder } from "./buyer.ts";
+import { alone, Buyer, inFolder } from "./buyer.ts";
 import { type Purchase, served, work } from "./mind.ts";
 
 const { values, positionals: [budget, ...shops] } = parseArgs({
@@ -22,6 +22,12 @@ if (!budget || !StrKey.isValidContract(budget) || !shops.length || !shops.every(
   process.exit(1);
 }
 const data = join(import.meta.dirname, "../data/web-program");
+try {
+  alone(data);
+} catch (e) {
+  console.error((e as Error).message);
+  process.exit(1);
+}
 const key = Keypair.fromSecret(load(join(data, "key.json"), () => ({ secret: Keypair.random().secret() })).secret);
 const buyer = new Buyer(NETWORKS.testnet, budget, key, inFolder(join(data, "payments")));
 const bought = inFolder<Purchase>(join(data, "bought"));

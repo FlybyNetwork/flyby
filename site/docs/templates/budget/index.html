@@ -115,7 +115,7 @@ node apps/budget/web/buy.ts &lt;the budget's address&gt; http://127.0.0.1:8402/p
       <li>The shop keeps an answer for a week. It gives it again only to whoever knows the payment's identifier. A payment without one is answered once, to whoever asks first. Anyone can read it on Stellar, so only an identifier makes sure that it's the buyer.</li>
       <li>A payment counts only at the shop that sent it to Stellar, so one can't buy at two shops that are paid at the same account. If somebody else sends it before the shop does, the buyer has paid and gets nothing there.</li>
       <li>A shop has several accounts that send the payments, as each can send one in a ledger. The template's has five, which is about one payment a second. When 30 wait, it tells more buyers to come back before they sign.</li>
-      <li><code>buy.ts</code> and <code>agent.ts</code> share a key and a folder. If two run at once and buy at the same address, both can get the answer to one payment. Copies of the repository with a key each don't have that.</li>
+      <li><code>buy.ts</code> and <code>agent.ts</code> share a key and a folder, so only one of them runs at a time. Another one says so and buys nothing. For several at once, give each its own copy of the repository. In a program of yours, <code>alone</code> in <code>buyer.ts</code> does that.</li>
       <li>What a model says about its purchases can be wrong. What was paid stands on Stellar.</li>
       <li>The shop has to be paid at an ordinary account, whose address starts with G.</li>
     </ul>
