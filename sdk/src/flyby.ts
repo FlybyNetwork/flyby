@@ -391,7 +391,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
     /** Lets a session key act for a Stellar account in one app. The owner signs a text once, which
      * is no transaction and costs nothing; `account` then tells the app's contract whose key it is.
-     * An account has one key at a time in each app. 30 days is the longest. */
+     * An account has one key at a time in each app. 30 days is the longest.
+     * Its signers on Stellar are not looked at: its first key counts even if the owner took its rights away there. */
     async allowKey(wallet: Wallet, app: ContractAddress, owner: Keypair | MessageSigner, seconds = 86_400) {
       const { place, allow } = FlybyKeys.v0_1;
       const address = engineAddress(status.keys);
