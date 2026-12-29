@@ -726,6 +726,7 @@ test("what a member found wrong is said after a new start too, also on a full di
   const seen = new Seen(join(root, "seen.db"));
   seen.begin(900, 1, "00");
   seen.close();
+  save(join(root, "session.json"), { hub: "h", operator: 1, port: "p" });
   const recent = await start(true);
   assert.equal(recent.report().from, 900);
   await recent.stop();
