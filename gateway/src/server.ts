@@ -3,7 +3,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isIPv6 } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type Client, engineAddress, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
+import { type Client, engineAddress, isAtWork, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
@@ -393,7 +393,8 @@ export async function startServer(options: ServerOptions) {
   async function route(request: IncomingMessage, response: ServerResponse) {
     const url = URL.parse(request.url ?? "/", "http://gateway");
     const from = caller(request, options.behindProxy);
-    const who = (url?.pathname === "/blocks" && await member(from, request, url.search)) || from;
+    const isTheirs = url?.pathname === "/blocks" || (url?.pathname === "/council" && request.method === "POST");
+    const who = (isTheirs && await member(from, request, url.search)) || from;
     if (!calls(who)) throw new Refusal(429, "Too many calls");
     if (!url) throw new Refusal(400, "Not an address");
     const background = url.searchParams.has("background");
@@ -402,7 +403,7 @@ export async function startServer(options: ServerOptions) {
         if (url.searchParams.has("shown")) pace.shown();
         if (url.searchParams.has("open")) pace.held();
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
-        return json(who, response, { ...options.status, ...(options.status.council && options.line && { council: { ...options.status.council, ...atWork(options.line, its) } }), ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, ...(options.status.council && options.line && { council: { ...options.status.council, ...atWork(options.line, its, Number(blockHeight)) } }), ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc": {
         if (!background) await pace.called();
@@ -485,11 +486,10 @@ export async function startServer(options: ServerOptions) {
         return json(who, response, { threshold, members: options.line?.shown(its) ?? [], joining: options.line?.shown(councilKeys().slice(its.length)) ?? [] });
       }
       case "POST /council": {
-        const keys = councilKeys();
-        if (!options.line || !keys.length || !proofs(from)) throw new Refusal(403, "Not a member");
+        if (!options.line || !who.startsWith(KNOWN)) throw new Refusal(403, "Not a member");
         const left = new AbortController();
         whenGone(response, () => left.abort());
-        const answer = await options.line.take(await read(who, request) as unknown as Call, keys, left.signal);
+        const answer = await options.line.take(await read(who, request) as unknown as Call, councilKeys(), left.signal);
         if (!answer) throw new Refusal(403, "Not a member");
         return json(who, response, answer);
       }
@@ -772,10 +772,10 @@ const COUNTED = 6;
 /** The operator's own programs, which run beside the gateway and do not come through its proxy. */
 const OWN = "own";
 /** How many of the council are at work, and how many have stopped signing for a reason of the session's. */
-export function atWork(line: Line, keys: string[]) {
+export function atWork(line: Line, keys: string[], block: number) {
   const reports = keys.map((key) => line.report(key));
   return {
-    on: reports.filter((r) => r?.state === "watching" && r.signs).length,
+    on: reports.filter((r) => r && isAtWork(r, block)).length,
     refusing: reports.filter((r) => r?.state === "stopped" || r?.state === "stuck").length,
   };
 }

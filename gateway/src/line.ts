@@ -5,8 +5,8 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Keypair, StrKey } from "@stellar/stellar-sdk";
-import type { CouncilReport } from "@flyby/sdk";
-import { askedBy, hashOf, said, whatIsAsked } from "./council.ts";
+import { type CouncilReport, isCouncilReport } from "@flyby/sdk";
+import { askedBy, hashOf, MEMBER, said, whatIsAsked } from "./council.ts";
 import { load, save } from "./text.ts";
 import { within } from "./within.ts";
 
@@ -54,8 +54,10 @@ export function openLine(file?: string) {
       let key: string | undefined;
       for (const one of keys) if (await whatIsAsked(by, StrKey.decodeEd25519PublicKey(one)) === hashOf(said)) key = one;
       if (!key) return;
+      const report = JSON.parse(said);
+      if (!isCouncilReport(report)) return;
       const line = of(key);
-      const { start: its, n } = JSON.parse(said);
+      const { start: its, n } = report as CouncilReport & { start?: string; n: number };
       if (its !== start || !(n > line.n)) return { start, n: line.n };
       line.n = n;
       line.at = performance.now();
@@ -130,11 +132,12 @@ export async function keepLine(options: {
   for (let refused = 0; !signal.aborted; ) {
     const said_ = JSON.stringify({ ...options.report(), start, n: ++n });
     const bring = answers;
+    const query = `?n=${n}`;
     const call: Call = { said: said_, by: askedBy(signer, said_), have: [...doing, ...bring.map(({ hash }) => hash)], answers: bring };
     const mine = ready = new AbortController();
     try {
       const { status, heard } = await within(AbortSignal.any([signal, mine.signal]), 10_000, async (signal) => {
-        const response = await fetch(new URL("council", session), { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(call), signal });
+        const response = await fetch(new URL(`council${query}`, session), { method: "POST", headers: { "content-type": "application/json", [MEMBER]: askedBy(signer, query) }, body: JSON.stringify(call), signal });
         return { status: response.status, heard: response.ok ? await said(response, MOST_TOLD) as { start: string; n?: number; ask?: Question[] } : undefined };
       });
       if (!heard) {

@@ -1,6 +1,6 @@
 // Who else signs for a session, by what each member says and signs itself.
 
-import type { CouncilReport, Status } from "@flyby/sdk";
+import { type CouncilReport, isAtWork, isCouncilReport, type Status } from "@flyby/sdk";
 import { Address, hash, Keypair, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
 import { ANSWER_MS } from "./pulse.ts";
 
@@ -25,7 +25,7 @@ export function seatOf({ key, said, by, on, ago }: Told, { hub, operator }: Pick
     const good = Keypair.fromPublicKey(key).verify(new TextEncoder().encode(`flyby question ${of}`), Uint8Array.from(atob(signature), (c) => c.charCodeAt(0)));
     const report: CouncilReport = JSON.parse(said);
     const isThis = !report.hub || (report.hub === hub && report.operator === operator);
-    return good && isThis ? { key, on, ago, report } : { key, on: false };
+    return good && isThis && isCouncilReport(report) ? { key, on, ago, report } : { key, on: false };
   } catch {
     return { key, on: false };
   }
@@ -48,7 +48,8 @@ export function trustText({ threshold, members }: Council) {
   const others = members.filter(({ report }) => report && !report.ours).length;
   // One that has never said whose it is counts as the operator's.
   const ours = members.length - others;
-  const its = `${members.length} ${members.length === 1 ? "member checks" : "members check"} every block, and ${need} ${need === 1 ? "has" : "have"} to sign with the operator. `;
+  const idle = members.filter(({ on, report }) => !on || report?.state === "stopped" || report?.state === "stuck").length;
+  const its = `${members.length} ${members.length === 1 ? "member checks" : "members check"} every block, ${idle ? `though ${many(idle, members.length)} can't now, ` : ""}and ${need} ${need === 1 ? "has" : "have"} to sign with the operator. `;
   if (!others) return `${its}The operator runs ${many(ours, ours)} itself. That finds mistakes and stops a break-in on one machine, but not the operator.`;
   if (ours >= need) return `${its}The operator runs ${many(ours, members.length)}, which is enough without ${others === 1 ? "the other. It can't stop a wrong result, but it'd" : "the others. They can't stop a wrong result, but they'd"} say so here.`;
   const least = need - ours;
@@ -60,6 +61,10 @@ const ago = (seconds: number) => {
   return `${n} ${unit}${n === 1 ? "" : "s"} ago`;
 };
 
+/** The session's word that it hears a member now counts only if the member itself dated what it said. */
+const isDated = ({ time }: CouncilReport, now: number) => Math.abs(now - time) < 300_000;
+export const works = ({ on, report }: Seat, block: number, now = Date.now()) => on && !!report && isDated(report, now) && isAtWork(report, block);
+
 /** What a row of the status page says of a member. `block` is the session's newest. */
 export function seatText({ key, on, ago: heard, report }: Seat, block: number, now = Date.now()): [name: string, whose: string, where: string, state: string, signed: string] {
   const name = report?.name || `${key.slice(0, 6)}…${key.slice(-4)}`;
@@ -70,10 +75,11 @@ export function seatText({ key, on, ago: heard, report }: Seat, block: number, n
   const state = report.state === "stopped" ? `Refuses to sign: ${report.why}`
     : report.state === "stuck" ? `Can sign nothing new: ${report.why}`
     : !on ? `Off${heard === undefined ? "" : `, last heard ${ago(heard)}`}, ${at}`
+    : !isDated(report, now) ? `Can't tell: it last spoke at ${new Date(report.time).toISOString().slice(0, 16).replace("T", " ")} UTC by its own clock, ${at}`
     : report.state === "waiting" ? "Starting"
     : report.why ? `Waits ${at}: ${report.why}`
     : !report.signs ? `Catching up, ${at}`
-    : behind > 1000 ? `On, ${at}, ${behind.toLocaleString("en")} behind`
+    : behind >= 1000 ? `Catching up, ${at}, ${behind.toLocaleString("en")} behind`
     : `On, ${at}`;
   const signed = report.signed ? `A ${report.signed.what}, ${ago(Math.max(0, Math.round((now - report.signed.time) / 1000)))}` : "Nothing yet since it started";
   return [name, whose, report.where ?? "", state, signed];

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -118,6 +118,8 @@ test("a member joins a running session and another leaves, and payments go on", 
   const { line: asked, more, accept } = await propose(dir, net, { add: keys.slice(2), drop: [keys[1]!] });
   assert.equal(more, 2);
   assert.deepEqual(accept, [keys[0], keys[2], keys[3], keys[4]].toSorted((a, b) => accept.indexOf(a!) - accept.indexOf(b!)));
+  // Asked again it gives the same line, so nobody has to sign twice.
+  assert.equal((await propose(dir, net, { add: keys.slice(2), drop: [keys[1]!] })).line, asked);
   joining = await joiningIn(dir, keys.slice(0, 2));
   assert.deepEqual(new Set(joining), new Set(keys.slice(2)));
   const print = mock.method(console, "log", () => {});
@@ -138,6 +140,8 @@ test("a member joins a running session and another leaves, and payments go on", 
   const { from, accept: missing } = await gather(dir, net, lines.slice(1, 4));
   assert(from);
   assert.deepEqual(missing, [keys[4]]);
+  assert.equal((await propose(dir, net, { add: keys.slice(2), drop: [keys[1]!] })).line, asked);
+  await assert.rejects(propose(dir, net, { add: keys.slice(2, 4), drop: [keys[1]!] }), /has announced another change already/);
   await exit(5n * TOKEN);
   await until("a payment by the present members", async () => (await paid()) === 10n * TOKEN);
   await until("the new ones to catch up", () => keys.slice(2).every((key) => line.report(key)?.state === "watching" && line.report(key)!.block > 20));
@@ -147,6 +151,13 @@ test("a member joins a running session and another leaves, and payments go on", 
   line.keep();
   await assert.rejects(finish(dir, net), new RegExp(`have not agreed yet: ${keys[4]}`));
   await gather(dir, net, lines.slice(4));
+  // One that was not heard for a while before the gateway stopped may be gone.
+  const heard = readFileSync(join(dir, "members.json"), "utf8");
+  const older = JSON.parse(heard);
+  older[keys[3]!].at -= 1_800_000;
+  writeFileSync(join(dir, "members.json"), JSON.stringify(older));
+  await assert.rejects(finish(dir, net), new RegExp(`${keys[3]} is not ready: .*last heard 1\\d{3} seconds before`));
+  writeFileSync(join(dir, "members.json"), heard);
   await finish(dir, net);
   await assert.rejects(finish(dir, net), /Nothing is proposed/);
   line = openLine(join(dir, "members.json"));

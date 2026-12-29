@@ -273,7 +273,9 @@ export async function startMember(options: MemberOptions) {
 
   const report = (): CouncilReport => ({
     ...options.who,
-    hub: session?.hub, operator: session?.operator, state, why: why ?? early ?? following?.stellar.waits, block: seen.height,
+    hub: session?.hub, operator: session?.operator, state, why: (why ?? early ?? following?.stellar.waits)?.slice(0, 1000),
+    // After a new start the engine may run again what is known already.
+    block: following ? Math.min(seen.height, at?.block ?? 1) : seen.height,
     signs: seen.signer === signer.publicKey(), time: Date.now(), signed,
   });
   /** The hash of what the operator asks of us, if it does. */
@@ -295,7 +297,7 @@ export async function startMember(options: MemberOptions) {
       return signatureFor(body);
     },
     tell: (how, why) => {
-      if (how !== line) options.report({ kind: "line", how, why });
+      if (how !== line) options.report({ kind: "line", how, why, signs: seen.signer === signer.publicKey() });
       line = how;
     },
   }).catch(() => {});

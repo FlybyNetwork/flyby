@@ -99,11 +99,16 @@ else {
   }
   if (!isAll) console.log("no", "comparison with the whole of the hub's books: it has over 100 operators, and only the first 100 were counted");
 }
-for (const { url } of council?.members ?? []) {
-  const { state, block: seen, signs } = (await (await get(url)).json()) as { state: string; block: number; signs?: boolean };
-  assert.equal(state, "watching", url);
-  assert(signs !== false, `The hub does not have the key of ${url}, or still has the one before it`);
-  console.log("ok", url, block - seen, "blocks behind");
+if (council) {
+  const { members } = (await (await get(`${VITE_GATEWAY}/council`)).json()) as { members: { key: string; said?: string; on: boolean }[] };
+  for (const { key, said, on } of members) {
+    assert(on && said, `The session doesn't hear council member ${key}`);
+    const { name = key, state, block: seen, signs, why = "" } = JSON.parse(said) as { name?: string; state: string; block: number; signs: boolean; why?: string };
+    assert.equal(state, "watching", `Council member ${name}: ${why}`);
+    assert(signs, `The hub does not have the key of council member ${name}, or still has the one before it`);
+    assert(block - seen < 1000, `Council member ${name} is ${block - seen} blocks behind`);
+    console.log("ok", "council member", name, block - seen, "blocks behind");
+  }
 }
 
 // A page plays in another region only if that one's own page lets it read this, the session there is the one it names,

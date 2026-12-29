@@ -42,7 +42,7 @@ if (values.key) {
 }
 if (values.approve) {
   const { approve } = await import("./change.ts");
-  process.exit(await approve(values.dir, values.approve, values.yes));
+  process.exit(await approve(values.dir, values.approve, values.yes, values.rpc));
 }
 const { network, session, rpc, name, by, where, ours } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);

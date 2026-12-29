@@ -6,7 +6,7 @@
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
+import { friendbot, fund, isAtWork, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
@@ -118,7 +118,15 @@ const checkRoom = async () => {
   if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
 };
 const line = openLine(join(dir, "members.json"));
-const keeping = setInterval(line.keep, 60_000);
+/** It only feeds a page, so a full disk must not end the session over it. */
+const keepSaid = () => {
+  try {
+    line.keep();
+  } catch (e) {
+    onError(e);
+  }
+};
+const keeping = setInterval(keepSaid, 60_000);
 const session = await startSession({
   dir,
   line,
@@ -142,12 +150,14 @@ const session = await startSession({
     void shutDown(1);
   },
 });
-parts.push(async () => { clearInterval(keeping); line.keep(); }, session.stop);
+parts.push(async () => { clearInterval(keeping); keepSaid(); }, session.stop);
 const { council: signers, client } = session;
+let newest = 0;
 const behind = signers && signers.threshold > 1
   ? async () => {
+      newest = Number((await client.getChainTip()).blockHeight);
       const at = await reachedBy(signers, line);
-      return at === undefined ? undefined : Number((await client.getChainTip()).blockHeight) - at;
+      return at === undefined ? undefined : newest - at;
     }
   : undefined;
 const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand, () => session.journal.sent, session.owes);
@@ -183,9 +193,9 @@ for (const { key } of signers?.members ?? []) {
   let heard = performance.now();
   going(() => {
     const now = line.report(key);
-    if (now) heard = performance.now();
+    if (now && isAtWork(now, newest)) heard = performance.now();
     if (now?.state === "stopped" || now?.state === "stuck") return `Council member ${name()} signs nothing new: ${now.why}`;
-    return performance.now() > heard + SLOW * 1000 ? `Council member ${name()} is away, for five minutes now` : undefined;
+    return performance.now() > heard + SLOW * 1000 ? `Council member ${name()} is ${now ? "too far behind to sign" : "away"}, for five minutes now` : undefined;
   }, `Council member ${key.slice(0, 6)}… is at work again`);
 }
 /** Whoever a change of the council brings in has to catch up first. */

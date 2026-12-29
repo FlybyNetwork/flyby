@@ -5,7 +5,7 @@ import type { CouncilReport } from "@flyby/sdk";
 import { askedBy } from "../../gateway/src/council.ts";
 
 mock.module("./pulse.ts", { namedExports: { ANSWER_MS: 4000 } });
-const { seatOf, seatText, signersIn, trustText } = await import("./council.ts");
+const { seatOf, seatText, signersIn, trustText, works } = await import("./council.ts");
 
 const HUB = "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC";
 const place = { hub: HUB, operator: 1 };
@@ -22,7 +22,9 @@ test("the page counts only what a member signed for this session", () => {
   const good = told(keys[0]!, { name: "Attic" });
   assert.equal(seatOf(good, place).report!.name, "Attic");
   assert(seatOf(good, place).on);
-  for (const bad of [{ ...good, said: good.said.replace("Attic", "Cellar") }, { ...good, key: keys[1]!.publicKey() }, { ...good, by: "x" }, { key: good.key, on: true }]) {
+  const { block: _, ...lacks } = JSON.parse(good.said);
+  const partly = JSON.stringify(lacks);
+  for (const bad of [{ key: good.key, said: partly, by: askedBy(keys[0]!, partly), on: true }, { ...good, said: good.said.replace("Attic", "Cellar") }, { ...good, key: keys[1]!.publicKey() }, { ...good, by: "x" }, { key: good.key, on: true }]) {
     assert.deepEqual(seatOf(bad, place), { key: bad.key, on: false });
   }
   assert.equal(seatOf(good, { ...place, operator: 2 }).report, undefined);
@@ -36,6 +38,8 @@ test("it says whom one has to trust with nobody, one, and four members", () => {
   assert.match(trustText(council(4, ours, ours, ours, theirs)), /runs 3 of them, which is enough without the other\. It can't stop a wrong result/);
   assert.match(trustText(council(5, ours, ours, ours, theirs, theirs)), /runs 3 of them, so .* at least one other/);
   assert.match(trustText(council(4, theirs, theirs, theirs, theirs)), /runs none of them, so .* at least 3 others/);
+  const [first, ...rest] = council(4, ours, ours, ours, theirs).members;
+  assert.match(trustText({ threshold: 4, joining: [], members: [{ ...first!, on: false }, ...rest] }), /^4 members check every block, though 1 of them can't now, and 3 have/);
   // Nobody is called independent who has never said a word.
   const silent = council(4, ours, ours, ours, theirs);
   silent.members[3] = { key: keys[3]!.publicKey(), on: false };
@@ -48,10 +52,20 @@ test("a row says whose a member is and what it does", () => {
   assert.equal(row(theirs)[1], "Ada, by its own word");
   assert.equal(row({})[1], "Not the operator, by its own word");
   assert.equal(row({}, false)[3], "Off, last heard 1 second ago, at block 5,000");
-  assert.equal(row({ block: 10 })[3], "On, at block 10, 5,000 behind");
+  assert.equal(row({ block: 10 })[3], "Catching up, at block 10, 5,000 behind");
+  assert.match(row({ time: now - 2_400_000 })[3], /^Can't tell: it last spoke at 2027-01-15 07:20 UTC by its own clock, at block 5,000$/);
   assert.match(row({ state: "stopped", why: "Block 7 comes out differently" })[3], /^Refuses to sign: Block 7/);
   assert.match(row({ why: "The session's clock is 40 seconds ahead of this member's. One of the two is wrong" })[3], /^Waits at block 5,000: The session's clock/);
   assert.equal(seatText({ key: keys[0]!.publicKey(), on: false }, 1)[3], "Not heard since the session last started");
+});
+
+test("only a member that can sign now counts as at work", () => {
+  const does = (more: Partial<CouncilReport>, on = true) => works(seatOf(told(keys[0]!, more, on), place), 5010, now);
+  assert(does({}));
+  // What it said long ago, shown again as new, is not enough.
+  const cases: Partial<CouncilReport>[] = [{ block: 4010 }, { signs: false }, { state: "stuck" }, { time: now - 301_000 }, { time: now + 301_000 }];
+  for (const more of cases) assert(!does(more), JSON.stringify(more));
+  assert(!does({}, false));
 });
 
 test("a transaction tells who signed it", () => {

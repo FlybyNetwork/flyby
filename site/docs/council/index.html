@@ -92,7 +92,7 @@
       <li>It prints a command for the members. As many as have to sign a payment must agree, and so must everyone who is on the new council. Each runs it, reads who joins and leaves, says yes, and sends back the line it prints. In Docker that is:
         <pre data-name="A member"><code>docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve eyJ…</code></pre>
         Say yes only if the operator told you about it in a way you trust. Whoever stole its key could ask too.</li>
-      <li>Give the lines to <code>gather</code>. With enough of them it announces the change on the hub, and says from when it counts:
+      <li>Give the lines to <code>gather</code>. With enough of them it announces the change on the hub, and says from when it counts. From then on <code>propose</code> begins another change only with <code>--instead</code>:
         <pre data-name="The operator, in the repository"><code>node gateway/src/change-main.ts gather eyJ… eyJ…</code></pre></li>
       <li>A new member runs the session's blocks meanwhile. The status page shows it as joining.</li>
       <li>After that day, and within six more, stop the gateway, finish, and start it again without <code>--council</code>:

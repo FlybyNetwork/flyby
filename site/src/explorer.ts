@@ -82,7 +82,9 @@ function withSigners(e: Entry) {
       if (!signers) throw new Error("not a call of the hub itself");
       const members = signers.filter((n) => n > 0);
       const names = (await readCouncil(GATEWAY, at).catch(() => undefined))?.members.map((m) => m.report?.name);
-      signed.set(e.tx, members.length ? `Signed by the operator and ${members.map((n) => names?.[n - 1] ?? `member ${n}`).join(", ")}` : "Signed by the operator alone");
+      // Somebody else may have sat in a seat before the keys changed.
+      const isSince = !all.some((other) => other.name === "signers_changed" && other.id >= e.id);
+      signed.set(e.tx, members.length ? `Signed by the operator and ${members.map((n) => (isSince && names?.[n - 1]) || `member ${n}`).join(", ")}` : "Signed by the operator alone");
       tell(signed.get(e.tx)!);
     } catch {
       ask.disabled = false;

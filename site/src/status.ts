@@ -2,7 +2,7 @@
 
 import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { type Council, NOBODY, readCouncil, seatText, trustText } from "./council.ts";
+import { type Council, NOBODY, readCouncil, seatText, trustText, works } from "./council.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
 import { cashOutsNow, SLOW_S } from "./refused.ts";
@@ -134,28 +134,31 @@ const others = regions.filter(({ gateway }) => gateway !== GATEWAY);
 const councils = document.getElementById("councils")!;
 
 async function council() {
-  if (!status) return;
   const here = status;
+  const own = regions.find(({ gateway }) => gateway === GATEWAY)?.title ?? "";
   await Promise.all([
-    readCouncil(GATEWAY, here).then((its) => {
+    !here ? draw(own) : readCouncil(GATEWAY, here).then((its) => {
       if (!its.members.length) show("council", null, NOBODY);
       else {
-        const [on, need] = [its.members.filter((m) => m.on && m.report?.state === "watching" && m.report.signs).length, its.threshold - 1];
+        const [on, need] = [its.members.filter((m) => works(m, here.block)).length, its.threshold - 1];
         const lost = its.members.find((m) => m.report?.state === "stopped" || m.report?.state === "stuck");
         show("council", on >= need && !lost, `${on} of ${its.members.length} members at work, ${need} needed${lost ? ". One signs nothing more, see below" : ""}`);
       }
-      draw(regions.find(({ gateway }) => gateway === GATEWAY)?.title ?? "", here.block, its);
-    }).catch(() => status && show("council", false, "It can't be read")),
+      draw(own, here.block, its);
+    }).catch(() => {
+      draw(own);
+      if (status) show("council", false, "It can't be read");
+    }),
     ...others.map(async ({ title, gateway }) => {
       const answer = await fetch(`${gateway}/status`, { signal: AbortSignal.timeout(ANSWER_MS) });
       const there: Status = await answer.json();
       draw(title, there.block, await readCouncil(gateway, there));
-    }).map((asked) => asked.catch(() => {})),
+    }).map((asked, i) => asked.catch(() => draw(others[i]!.title))),
   ]);
 }
 
-/** A table for each session, in the order of the list. */
-function draw(title: string, block: number, its: Council) {
+/** A table for each session, in the order of the list. Without `its` council it says that the session doesn't answer. */
+function draw(title: string, block = 0, its?: Council) {
   const id = `council-${title}`;
   const part = document.getElementById(id) ?? document.createElement("section");
   part.id = id;
@@ -167,9 +170,9 @@ function draw(title: string, block: number, its: Council) {
   };
   part.replaceChildren();
   add(part, "h2", title ? `Council of the session in ${title === "Europe" ? title : `the ${title}`}` : "Council");
-  add(part, "p", trustText(its));
-  const seats = [...its.members, ...its.joining];
-  if (seats.length) {
+  add(part, "p", its ? trustText(its) : "This session doesn't answer now, so nobody can see who is at work.");
+  const seats = its ? [...its.members, ...its.joining] : [];
+  if (its && seats.length) {
     const table = add(add(part, "div"), "table");
     table.parentElement!.className = "wide";
     const head = add(add(table, "thead"), "tr");

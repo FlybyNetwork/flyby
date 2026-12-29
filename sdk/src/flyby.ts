@@ -33,6 +33,16 @@ export interface CouncilReport {
   ours?: boolean;
 }
 
+const isText = (value: unknown, most: number) => value === undefined || (typeof value === "string" && value.length <= most);
+/** Whether something that a member signed has all that a report needs, and nothing too long to show. */
+export function isCouncilReport(value: any): value is CouncilReport {
+  return ["waiting", "watching", "stuck", "stopped"].includes(value?.state) && [value.block, value.time].every(Number.isSafeInteger) && typeof value.signs === "boolean"
+    && [value.name, value.by, value.where].every((text) => isText(text, 60)) && isText(value.why, 1000)
+    && (value.signed === undefined || (Number.isSafeInteger(value.signed?.time) && ["commit", "cash-out"].includes(value.signed.what)));
+}
+/** Whether a member can sign what the session has just made. `block` is the session's newest. */
+export const isAtWork = ({ state, signs, block: its }: CouncilReport, block: number) => state === "watching" && signs && its > block - 1000;
+
 /** What a gateway says about the session it runs. Engine addresses are base58. */
 export interface Status {
   network: StellarNetwork;

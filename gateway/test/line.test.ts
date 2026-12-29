@@ -119,8 +119,8 @@ test("a member finds a gateway that started again, or was away, and one that joi
 test("what a member said is worth nothing a second time, or from another key", async () => {
   const [line, signer, other] = [openLine(), Keypair.random(), Keypair.random()];
   const { signal } = new AbortController();
-  const call = (start: string, n: number, by = signer): Call => {
-    const text = JSON.stringify({ state: "watching", block: 7, signs: true, time: 1, start, n });
+  const call = (start: string, n: number, by = signer, more = {}): Call => {
+    const text = JSON.stringify({ state: "watching", block: 7, signs: true, time: 1, start, n, ...more });
     return { said: text, by: askedBy(by, text), have: [], answers: [] };
   };
   const keys = [signer.publicKey()];
@@ -132,6 +132,8 @@ test("what a member said is worth nothing a second time, or from another key", a
   assert.deepEqual(await line.take(first, keys, signal), { start, n: 1 });
   const changed = { ...call(start, 2), said: first.said.replace('"block":7', '"block":9') };
   assert.equal(await line.take(changed, keys, signal), undefined);
+  // What a page could not show is turned away, though its own key signed it.
+  for (const more of [{ block: undefined }, { name: "x".repeat(61) }, { state: "fine" }, { why: 5 }]) assert.equal(await line.take(call(start, 3, signer, more), keys, signal), undefined);
   for (const odd of [{}, { ...call(start, 3), have: 1 }, { ...call(start, 3), said: 5 }]) assert.equal(await line.take(odd as never, keys, signal), undefined);
   assert.equal(line.report(keys[0]!)!.block, 7);
 });

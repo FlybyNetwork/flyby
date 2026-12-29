@@ -1,12 +1,12 @@
 // Changes who sits on a session's council while it runs: the operator proposes, whoever has to sign approves by a line of
 // text that people send each other, and a day later the hub takes the new keys.
 
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { contract, Keypair, StrKey } from "@stellar/stellar-sdk";
-import { type CouncilReport, friendbot, NETWORKS, openHub, openRpc, type StellarNetwork } from "@flyby/sdk";
+import { type CouncilReport, friendbot, isAtWork, NETWORKS, openHub, openRpc, type StellarNetwork } from "@flyby/sdk";
 import { type Council, isKey, leastThreshold, place } from "./council.ts";
 import { holdFolder } from "./node.ts";
 import { isSigned } from "./signature.ts";
@@ -22,8 +22,8 @@ interface Approval { key: string; change?: string; accept?: string }
 interface Change { proposal: Proposal; council: Council; approvals: Approval[]; from?: number }
 
 const FILE = "change.json";
-/** A new member this near to the session's last block has caught up. */
-const NEAR = 5000;
+/** For how many ledgers announced keys can take over, as in stellar/hub/src/lib.rs. */
+const OPEN = 103_680;
 const toLine = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
 function fromLine<T>(line: string): T {
   try {
@@ -57,7 +57,8 @@ export async function joiningIn(dir: string, members: string[]) {
 
 /** In plain words what a proposal does. */
 function told({ signers, threshold, names }: Proposal, present: { signers: string[]; threshold: number }) {
-  const name = (key: string) => (names[key] ? `${names[key]} (${key})` : key);
+  // A line break in a name could hide who leaves from the one who is asked.
+  const name = (key: string) => (names[key] ? `${String(names[key]).replace(/\p{C}/gu, "").slice(0, 130)} (${key})` : key);
   const list = (what: string, keys: string[]) => keys.map((key) => `  ${what}  ${name(key)}`);
   return [
     ...list("joins ", signers.filter((key) => !present.signers.includes(key))),
@@ -67,13 +68,13 @@ function told({ signers, threshold, names }: Proposal, present: { signers: strin
 }
 
 /** A member's answer to a proposal, once the person who runs it agrees. Gives an exit code. */
-export async function approve(dir: string, line: string, yes: boolean) {
+export async function approve(dir: string, line: string, yes: boolean, rpcUrl?: string) {
   const proposal = fromLine<Proposal>(line);
   const [keyFile, sessionFile] = [join(dir, "key.json"), join(dir, "session.json")];
   if (!existsSync(keyFile) || !existsSync(sessionFile)) throw new Error(`There is no member in ${dir} that has seen its session. Name its folder with --dir`);
   const session = load(sessionFile);
   if (session.hub !== proposal.hub || session.operator !== proposal.operator) throw new Error("That line is about another session than this member watches");
-  const hub = openHub(netOf(proposal.passphrase), proposal.hub);
+  const hub = openHub({ ...netOf(proposal.passphrase), ...(rpcUrl && { rpcUrl }) }, proposal.hub);
   const present = await presentOn(hub, proposal.operator);
   if (proposal.signers[0] !== present.signers[0]) throw new Error("That line would change the operator's own key too. This command doesn't sign that");
   console.error(`The operator wants to change who signs for this session:\n${told(proposal, present)}`);
@@ -105,7 +106,7 @@ function openChange(dir: string): Change {
 const saved = (dir: string) => load(join(dir, "session.json")) as { hub: string; operator: number; council?: Council; progress: { block: bigint } };
 
 /** Begins a change. `add` names members by key, or by key@address if the gateway is to ask them there. */
-export async function propose(dir: string, net: StellarNetwork, { add, drop, threshold }: { add: string[]; drop: string[]; threshold?: number }) {
+export async function propose(dir: string, net: StellarNetwork, { add, drop, threshold, instead }: { add: string[]; drop: string[]; threshold?: number; instead?: boolean }) {
   const { hub: id, operator, council } = saved(dir);
   const now = council?.members ?? [];
   const named = add.map((one) => {
@@ -118,21 +119,32 @@ export async function propose(dir: string, net: StellarNetwork, { add, drop, thr
   const joins = named.filter(({ key }) => !now.some((m) => m.key === key));
   const members = now.flatMap((m) => (drop.includes(m.key) ? joins.shift() ?? [] : m)).concat(joins);
   const least = members.length ? leastThreshold(members.length) : 1;
-  const wanted = threshold ?? least;
-  if (wanted < least || wanted > members.length + 1) throw new Error(`With ${members.length} members, from ${least} to ${members.length + 1} have to sign`);
   const hub = openHub(net, id);
   const present = await presentOn(hub, operator);
+  // Whoever asked for more signatures than the hub does goes on asking for them.
+  const isStricter = now.length > 0 && present.threshold > leastThreshold(now.length);
+  const wanted = threshold ?? (isStricter && members.length ? Math.min(members.length + 1, Math.max(least, present.threshold)) : least);
+  if (wanted < least || wanted > members.length + 1) throw new Error(`With ${members.length} members, from ${least} to ${members.length + 1} have to sign`);
   const { signer } = load(join(dir, "keys.json"));
   const own = secret(signer);
+  const signers = [own.publicKey(), ...members.map(({ key }) => key)];
+  const last = (await hub.signer_change({ operator })).result;
+  if (existsSync(join(dir, FILE))) {
+    const open = openChange(dir);
+    const isSame = open.proposal.signers.join() === signers.join() && open.proposal.threshold === wanted;
+    const from = String(last?.number ?? 0n) === open.proposal.number ? last!.from ?? undefined : undefined;
+    const isOver = from ? (await openRpc(net).getLatestLedger()).sequence >= from + OPEN : BigInt(open.proposal.number) <= (last?.number ?? 0n);
+    if (isSame && !isOver) return { text: told(open.proposal, present), line: toLine(open.proposal), ...missing(open, present) };
+    if (from && !isOver && !instead) throw new Error("The hub has announced another change already. Go on with gather and finish, or add --instead to begin again: then everybody has to agree again, and the day starts over");
+  }
   const told_: Record<string, { said: string }> = existsSync(join(dir, "members.json")) ? load(join(dir, "members.json")) : {};
   const names = Object.fromEntries([...members, ...now].flatMap(({ key }) => {
     const { name, by } = told_[key] ? JSON.parse(told_[key].said) as CouncilReport : {};
     return name || by ? [[key, [name, by].filter(Boolean).join(", ")]] : [];
   }));
-  const last = (await hub.signer_change({ operator })).result;
   const proposal: Proposal = {
     hub: id, passphrase: net.passphrase, operator, number: String((last?.number ?? 0n) + 1n), threshold: wanted,
-    signers: [own.publicKey(), ...members.map(({ key }) => key)], names,
+    signers, names,
   };
   const sign = (step: Step) => Buffer.from(own.sign(messageOf(proposal, hub, step))).toString("base64");
   const change: Change = { proposal, council: { threshold: wanted, members }, approvals: [{ key: own.publicKey(), change: sign("change"), accept: sign("accept") }] };
@@ -214,11 +226,14 @@ export async function finish(dir: string, net: StellarNetwork, anyway = false) {
       const { sequence } = await openRpc(net).getLatestLedger();
       if (!change.from) throw new Error("The hub hasn't heard of the change yet. Begin with propose, and bring the answers with gather");
       if (sequence < change.from) throw new Error(`The new keys can take over from ledger ${change.from}. It's ${sequence} now, and a ledger takes about five seconds`);
-      const said: Record<string, { said: string }> = existsSync(join(dir, "members.json")) ? load(join(dir, "members.json")) : {};
+      const file = join(dir, "members.json");
+      const said: Record<string, { said: string; at: number }> = existsSync(file) ? load(file) : {};
       for (const { key } of council.members.filter((m) => !present.signers.includes(m.key))) {
-        const { state, block = 0 } = said[key] ? JSON.parse(said[key].said) as CouncilReport : {} as Partial<CouncilReport>;
-        if (!anyway && (state !== "watching" || block < Number(session.progress.block) - NEAR)) {
-          throw new Error(`${key} is not ready: it is ${state ?? "unknown here"} at block ${block} of ${session.progress.block}. Start the gateway again and wait, or add --anyway`);
+        const report: CouncilReport | undefined = said[key] && JSON.parse(said[key].said);
+        // The gateway wrote the file as it stopped.
+        const silent = said[key] ? Math.round((statSync(file).mtimeMs - said[key].at) / 1000) : 0;
+        if (!anyway && !(report && silent < 60 && isAtWork({ ...report, signs: true }, Number(session.progress.block)))) {
+          throw new Error(`${key} is not ready: it was ${report ? `${report.state} at block ${report.block} of ${session.progress.block}, last heard ${silent} seconds before the gateway stopped` : "never heard here"}. Start the gateway again and wait, or add --anyway`);
         }
       }
       (await (await (await asStranger(net, proposal.hub)).accept_signers({ operator, signatures: inOrder(approvals, signers, "accept") })).signAndSend()).result.unwrap();

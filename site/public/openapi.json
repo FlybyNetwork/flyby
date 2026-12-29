@@ -522,7 +522,7 @@
                     },
                     "joining": {
                       "type": "array",
-                      "description": "Those whom an announced change brings in",
+                      "description": "Those whom a change that the operator has proposed would bring in. They watch, and sign nothing yet",
                       "items": {
                         "type": "object",
                         "required": [
@@ -880,12 +880,12 @@
                 "items": {
                   "type": "object",
                   "required": [
-                    "url",
                     "key"
                   ],
                   "properties": {
                     "url": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Left out for a member that calls the session itself"
                     },
                     "key": {
                       "type": "string",
@@ -893,6 +893,14 @@
                     }
                   }
                 }
+              },
+              "on": {
+                "type": "integer",
+                "description": "How many members can sign what the session has just made. Older gateways don't say"
+              },
+              "refusing": {
+                "type": "integer",
+                "description": "How many sign nothing new, as they missed something or saw something wrong. Older gateways don't say"
               }
             }
           },

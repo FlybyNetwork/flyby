@@ -37,6 +37,7 @@ import { type ContractAddress, type ContractCall, deserializeSignedTransaction, 
 import { ContractType } from "@thruputchain/protocol";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER } from "../src/council.ts";
+import { openLine } from "../src/line.ts";
 import { type Block, Journal, waysOut } from "../src/journal.ts";
 import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
@@ -1082,6 +1083,21 @@ test("the council reads blocks however busy the visitors are", async (t) => {
   assert.equal(await ask("?from=2", "9.9.9.9", one), 200);
   letGo();
   await Promise.all(taken);
+});
+
+test("a member's call to the session doesn't count with those of its address", async (t) => {
+  const [one, stranger] = [Keypair.random(), Keypair.random()];
+  const council = { threshold: 2, members: [{ key: one.publicKey() }] };
+  t.after(await startServer({ ...options, line: openLine(), port: 9647, status: { ...options.status, council }, limits: { callsPerSecond: 40, faucetPerHour: 1 } }));
+  const call = async (from: string, by?: Keypair) => {
+    const said = JSON.stringify({ state: "watching", block: 7, signs: true, time: 1, start: "", n: 1 });
+    const headers = { "x-forwarded-for": from, ...(by && { [MEMBER]: askedBy(by, "?n=1") }) };
+    return (await fetch("http://127.0.0.1:9647/council?n=1", { method: "POST", headers, body: JSON.stringify({ said, by: askedBy(one, said), have: [], answers: [] }) })).status;
+  };
+  assert.deepEqual([await call("8.8.8.8"), await call("8.8.8.8", stranger), await call("8.8.8.8", one)], [403, 403, 200]);
+  for (let i = 0; i < 100; i++) await call("9.9.9.9");
+  assert.equal(await call("9.9.9.9"), 429);
+  assert.equal(await call("9.9.9.9", one), 200);
 });
 
 test("without a proxy, whoever is on this machine gets what an app needs to start, and nobody else does", async (t) => {

@@ -1,5 +1,5 @@
 // Puts members on a session's council, or takes them off, while it runs. For its operator.
-// Usage: node gateway/src/change-main.ts propose [--add G…[@https://its.address]] [--drop G…] [--threshold 4]
+// Usage: node gateway/src/change-main.ts propose [--add G…[@https://its.address]] [--drop G…] [--threshold 4] [--instead]
 //        node gateway/src/change-main.ts gather <line that came back> …
 //        node gateway/src/change-main.ts finish        with the gateway stopped, a day later
 // Each takes [--network testnet] [--dir gateway/data/testnet].
@@ -17,6 +17,7 @@ const { values, positionals: [step, ...lines] } = parseArgs({
     add: { type: "string", multiple: true, default: [] },
     drop: { type: "string", multiple: true, default: [] },
     threshold: { type: "string" },
+    instead: { type: "boolean", default: false },
     anyway: { type: "boolean", default: false },
   },
 });
@@ -30,7 +31,7 @@ const left = ({ more, can, accept }: { more: number; can: string[]; accept: stri
 };
 if (step === "propose") {
   const { text, line, ...rest } = await propose(dir, net, { ...values, threshold: values.threshold ? Number(values.threshold) : undefined });
-  console.log(`${text}\nTell each of them yourself what this is about, and have them run, in their member's folder or container:\n  npm run member -- --approve ${line}`);
+  console.log(`${text}\nTell each of them yourself what this is about, and have them run, in the folder where they start their member:\n  npm run member -- --approve ${line}\nOr with Docker:\n  docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve ${line}`);
   left(rest);
   // One who has to agree to nobody else, such as the only signer.
   if (!rest.more) await told(await gather(dir, net, []));

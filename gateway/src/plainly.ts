@@ -24,6 +24,7 @@ export function plainly(say: (text: string) => void) {
         return event.signs ? undefined : say("Send that key to whoever runs the session. It is no secret");
       case "line":
         if (event.how === "on") return say("Connected to the session");
+        if (event.how === "unknown" && event.signs) return say("The session no longer has this key on its council. If its operator told you so, you can stop this member. If not, ask them");
         if (event.how === "unknown") return say("The session doesn't have this key on its council yet. That's fine while its operator adds it. This member goes on trying");
         return say(`The session can't be reached (${why}). This member goes on trying. If it lasts, look at your own connection first`);
       case "watching": return say(`Watching the session, from block ${event.block}. First it runs all blocks there are, which can take hours`);

@@ -6,6 +6,7 @@
 # tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=5000000".
 # With TAKE_OVER=--take-over=<number> in front, it goes on after its owner's key was used outside: see /docs/operator/#take-over.
 # With ONLY_FROM="1.2.3.4/32" in front, only that address gets in, until it is opened.
+# MEMBERS_FROM="5.6.7.8/32" with it lets a council member there reach the session, and no page.
 # With COUNCIL=G…,G…,G…,G… in front, its first start makes a council of the members with these keys, wherever they run: see member.yaml.
 # Start them first, and take the keys from what they print. Leave it out once the council was changed.
 name: flyby-live
@@ -71,6 +72,7 @@ services:
     environment:
       <<: *names
       ONLY_FROM: ${ONLY_FROM:-0.0.0.0/0 ::/0}
+      MEMBERS_FROM: ${MEMBERS_FROM:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./region.Caddyfile:/etc/caddy/region.Caddyfile:ro
