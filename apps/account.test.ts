@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { addressOf, engineAddress, type Flyby, NoAnswer, TOKEN } from "@flyby/sdk";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
+import { Account as Stellar, Asset, Keypair, nativeToScVal, Operation, rpc, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Account, TooLittle } from "./account.ts";
 import { Told } from "./money.ts";
@@ -174,14 +175,36 @@ test("the page's own account is filled up before it cannot pay for a deposit", a
   assert.deepEqual(asked.deposits, []);
 });
 
-test("a deposit that lands after another account was chosen is not taken for the next one", async () => {
-  const { flyby } = session();
-  const player = new Player(flyby);
-  const earlier = `app-deposit-1000000000-hub-1-${Keypair.random().publicKey()}`;
-  localStorage.setItem(earlier, "signed");
-  await player.start(none, none);
-  await player.balance();
-  assert.equal(localStorage.getItem(earlier), null);
+test("a deposit on its way goes on though other money came first, and makes room for the next once it's here or can't come any more", async () => {
+  const [wallet, now] = [Keypair.random(), Math.floor(Date.now() / 1000)];
+  const sent = new TransactionBuilder(new Stellar(wallet.publicKey(), "1"), { fee: "100", networkPassphrase: "Test", timebounds: { minTime: 0, maxTime: now + 300 } })
+    .addOperation(Operation.payment({ destination: wallet.publicKey(), asset: Asset.native(), amount: "1" })).build().toXdr();
+  const third = { status: "SUCCESS", returnValue: nativeToScVal(3n, { type: "u64" }) };
+  const cases: [what: string, found: object, next: bigint, goesOn: boolean][] = [
+    ["not sent yet", { status: "NOT_FOUND", latestLedgerCloseTime: now }, 3n, true],
+    ["on Stellar alone", third, 3n, true],
+    ["on the session", third, 4n, false],
+    ["refused by Stellar", { status: "FAILED" }, 3n, false],
+    ["too old for Stellar", { status: "NOT_FOUND", latestLedgerCloseTime: now + 331 }, 3n, false],
+  ];
+  for (const [what, found, next, goesOn] of cases) {
+    const { flyby, balances } = session();
+    mock.method(rpc.Server.prototype, "getTransaction", async () => found);
+    mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next, stateBlockHeight: 1n }));
+    const player = new Player(flyby);
+    const [place, xlm] = [`app-deposit-1000000000-hub-1-${wallet.publicKey()}`, toBase58(address(8))];
+    localStorage.setItem(place, sent);
+    balances[xlm] = 100n * TOKEN;
+    await player.balance();
+    balances[xlm] = 0n;
+    const deposit = flyby.deposit;
+    let kept: string | null | undefined;
+    flyby.deposit = (...how) => ((kept = how[4]!.get()), deposit(...how));
+    await player.start(none, none, signer(wallet.publicKey()));
+    assert.equal(kept, goesOn ? sent : null, what);
+    mock.restoreAll();
+    localStorage.removeItem(place);
+  }
 });
 
 test("what an app kept for its only player is never dropped unread", () => {

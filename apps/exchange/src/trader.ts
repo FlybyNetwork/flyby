@@ -79,7 +79,7 @@ export class Trader extends Account {
     return localStorage.getItem(this["given"]) !== null;
   }
 
-  /** The deposit on its way. Not among those that `balance` forgets once there is money: there may be some already. */
+  /** The deposit on its way, beside money that may be here already. */
   private get deposit() {
     const { hub, operator } = this.flyby.status;
     // Another amount is another deposit.

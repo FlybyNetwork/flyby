@@ -1,5 +1,6 @@
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { addressOf, blocksIn, type ContractSigner, engineAddress, type Flyby, friendbot, gas, NotTaken, openRpc, refill, refusal, run, type StellarSigner, TOKEN, toEngine } from "@flyby/sdk";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { blockHeight, type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
@@ -144,17 +145,33 @@ export class Account {
   async balance() {
     const asked = localStorage.getItem(this.coming);
     const now = await this.flyby.balance(this.coin, this.address, this.since);
-    // The deposit is here, so the next one is a new one, whichever account it is from.
-    if (now >= this.least) {
-      // So is the gift, if it was asked for before this was read.
-      if (asked && asked === localStorage.getItem(this.coming)) localStorage.removeItem(this.coming);
-      // Another account that signed in here may have one of its own on the way.
-      const from = owner() && [owner(), this.stellar.publicKey()];
-      for (const key of Object.keys(localStorage)) {
-        if (key.startsWith(`${this.deposits}-`) && (!from || from.includes(key.slice(this.deposits.length + 1)))) localStorage.removeItem(key);
-      }
-    }
+    // The gift is here, if it was asked for before this was read.
+    if (now >= this.least && asked && asked === localStorage.getItem(this.coming)) localStorage.removeItem(this.coming);
     return now;
+  }
+
+  /** Forgets the account's deposit once it is no longer on its way: the session has it, or Stellar refused it or takes it no more. Other
+   * money that came first says nothing about that, and the deposit goes on then instead of a second one. */
+  private async clearDeposit(account: string) {
+    const kept = this.kept(account), xdr = kept.get();
+    if (!xdr) return;
+    const { network, port } = this.flyby.status;
+    const isOver = async () => {
+      let tx: Transaction;
+      try {
+        tx = TransactionBuilder.fromXdr(xdr, network.passphrase) as Transaction;
+      } catch {
+        // It could not be sent either.
+        return true;
+      }
+      const found = await openRpc(network).getTransaction(Array.from(tx.hash(), (byte) => byte.toString(16).padStart(2, "0")).join(""));
+      if (found.status === "FAILED") return true;
+      // As long as whoever sends it allows for a server that is behind.
+      if (found.status !== "SUCCESS") return found.latestLedgerCloseTime > Number(tx.timeBounds!.maxTime) + 30;
+      const { value: next } = await FlybyPort.v0_1.nextArrival.view({ client: this.flyby.client, address: engineAddress(port), args: undefined });
+      return next > (scValToNative(found.returnValue!) as bigint);
+    };
+    if ((await isOver()) && kept.get() === xdr) kept.set();
   }
 
   /** Whether the app holds more of this player's than their balances show, for apps that take wallets. */
@@ -290,6 +307,7 @@ export class Account {
     const from = wallet ?? this.stellar;
     const account = addressOf(from);
     at(0);
+    await Promise.all([account, this.chosen ?? account].map((one) => this.clearDeposit(one).catch((e) => console.warn("Nobody knows whether a deposit is still on its way:", e))));
     const stellar = openRpc(network);
     // A contract is not listed as an account; a passkey's was made and filled just before.
     const contract = !!wallet && "payer" in wallet;
@@ -370,6 +388,7 @@ export class Account {
         }
         arrived = true;
       })();
+      deposit.then(() => arrival).then(() => this.clearDeposit(account)).catch(() => {});
       // Stellar's servers can be slow to show a deposit the session has already.
       await Promise.race([arrival, deposit.then(() => arrival)]);
     }
