@@ -9,6 +9,7 @@ import { TOKEN, connect } from "@flyby/sdk";
 import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
 import { isAnswered } from "./ports.ts";
 import { THRUPUT } from "./version.ts";
+import { answered } from "./within.ts";
 
 /** Where `npm start` installs the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names a folder
  * with our own build of it. */
@@ -125,6 +126,8 @@ const INDEX_NEXT = "index-next";
 const INDEX_OLD = "index-old";
 const INDEX_ASIDE = "index-aside";
 const KEEP_MS = 30_000;
+const ASK_MS = 5000;
+const READS_BACK_MS = 86_400_000;
 
 export function lastRecord(dir: string) {
   const outbox = join(dir, OUTBOX);
@@ -278,7 +281,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       // All that contracts store at the moment has to fit, or it stops until it is given more.
       ...["--ramdb-bytes", ENGINE_MEMORY],
       // A restart reads the chain's whole history back, which can take many minutes.
-      ...["--startup-timeout-secs", "86400"],
+      ...["--startup-timeout-secs", String(READS_BACK_MS / 1000)],
     ],
     {
       cwd: dir,
@@ -309,10 +312,14 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
     process.off("exit", interrupt);
     if (started && !stopping) onExit?.(log);
   });
+  const spawned = performance.now(), longest = 10 * stuckMs;
+  let [seen, waited, isUp] = [-1n, 0, false];
   while (child.exitCode === null && child.signalCode === null && !signal?.aborted) {
+    const asked = performance.now();
+    const at = await indexedTo(url);
     // Until it has indexed a block of its own, its last events may be of a block that never was.
     // One that makes none unasked can only be as far as it was.
-    if ((await indexedTo(url)) > (blockMs || last < 0n ? last : last - 1n)) {
+    if (at !== undefined && at > (blockMs || last < 0n ? last : last - 1n)) {
       started = true;
       let keeping: Promise<void> | undefined;
       const keeper = setInterval(() => {
@@ -341,8 +348,19 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       };
     }
     await sleep(100);
+    isUp ||= at !== undefined;
+    if (at !== undefined && at > seen) [seen, waited] = [at, 0];
+    // A computer that slept meanwhile does not look like an engine that hangs.
+    else if (isUp) waited += Math.min(performance.now() - asked, 3 * ASK_MS);
+    if (waited > longest) {
+      log += `\nIt answered, and then indexed no new block for ${longest / 1000} s`;
+      break;
+    }
   }
+  const isLate = performance.now() - spawned >= READS_BACK_MS;
   await stop(child);
+  // Another try would only read them back again.
+  if (isLate) throw new Error(`The engine did not read its blocks back in ${READS_BACK_MS / 3_600_000} hours:\n${log}`);
   throw new Error(`${NOT_STARTED}:\n${log}`);
 }
 
@@ -371,13 +389,15 @@ async function stopLeftover(chain: string) {
   }
 }
 
-/** The last block whose events the engine serves; before the first one, none. */
+/** The last block whose events the engine serves; before the first one, -1. Nothing if it doesn't answer at all. */
 async function indexedTo(url: string) {
+  const client = await answered(connect(url), ASK_MS).catch(() => {});
+  if (!client) return;
   try {
     // It has to be asked about some contract, though none need be there.
     const filters = [{ addresses: [new Uint8Array(32) as ContractAddress] }];
     const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
-    return (await connect(url).then((c) => c.getEvents({ filters, start, limit: 1 }))).latestIndexedBlockHeight;
+    return (await answered(client.getEvents({ filters, start, limit: 1 }), ASK_MS)).latestIndexedBlockHeight;
   } catch {
     return -1n;
   }
