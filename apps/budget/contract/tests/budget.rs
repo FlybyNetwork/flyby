@@ -1031,43 +1031,67 @@ fn whoever_pays_an_owner_in_every_block_holds_up_nobody_elses_end() {
     assert!(over(ID));
 }
 
-/// `BUILT=1 cargo test -p budget a_full_call -- --nocapture` measures what was built last.
-#[test]
-fn a_full_call_of_the_timer_fits_into_the_gas_that_it_gets() {
+/// How many went home in each of three calls in a row, of so many that are due at once. Each has so many programs that all paid, and
+/// were stopped since if `stops`, which is more to read.
+fn full_turns(due: u64, programs: usize, stops: bool) -> [usize; 3] {
     let w = World::new();
-    let programs = ["a", "b", "c", "d", "e", "f", "g", "h"];
-    assert_eq!(programs.len(), MANY);
-    for i in 0..EACH_TICK as u64 {
-        let (id, owner) = (ID + 1 + i, StellarAddress::Account([100 + i as u8; 32]));
-        w.at(3 + 13 * i);
-        w.receive_of(
-            owner,
-            &programs.map(|name| (name, "shop", PER_MINUTE)),
-            id,
-            HOME,
-            2 * ENDS,
-            TOTAL,
-        )
-        .assert_success();
-        w.at(4 + 13 * i);
+    let names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    assert_eq!(names.len(), MANY);
+    let names = &names[..programs];
+    let mut next = ID;
+    for i in 0..due {
+        next += 1;
+        let (id, owner) = (next, StellarAddress::Account([100 + i as u8; 32]));
+        w.at(3 + 20 * i);
+        let all = names.iter().map(|name| (*name, "shop", PER_MINUTE));
+        let all: Vec<_> = all.collect();
+        w.receive_of(owner, &all, id, HOME, 2 * ENDS, TOTAL)
+            .assert_success();
+        w.at(4 + 20 * i);
         w.run("owner", move || budgets().fund(id, 100))
             .assert_success();
-        for (n, name) in (0..).zip(programs) {
-            w.at(5 + 13 * i + n);
+        for (n, name) in (0..).zip(names) {
+            w.at(5 + 20 * i + n);
             w.run(name, move || budgets().pay(id, 10, 1))
                 .assert_success();
         }
+        for (n, name) in (0..).zip(names).filter(|_| stops) {
+            next += 1;
+            w.at(13 + 20 * i + n);
+            stop(&w, next, id, name, HOME).assert_success();
+        }
     }
-    for ms in [ENDS + 1000, 2 * ENDS] {
+    // What stopped them goes home first, and the budget that this began with.
+    let before = (1..20).map(|i| ENDS + 1000 * i).chain([2 * ENDS]);
+    for ms in before {
         w.at(ms);
         w.tick().assert_success();
     }
-    w.at(2 * ENDS + 1000);
-    let ran = w.run("operator", || {
-        gas_for(|| FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), TIMER))
-    });
-    let gas = ran.assert_return_as::<u64>();
-    assert_eq!(home(&ran), EACH_TICK);
-    println!("gas for {EACH_TICK}: {gas} to end them");
-    assert!(gas < MOST_GAS, "{gas}");
+    [1000, 2000, 3000].map(|ms| {
+        w.at(2 * ENDS + ms);
+        let ran = w.run("operator", || {
+            gas_for(|| FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), TIMER))
+        });
+        let gas = ran.assert_return_as::<u64>();
+        println!("{} of {programs}: {gas} gas", home(&ran));
+        assert!(gas < MOST_GAS, "{gas}");
+        home(&ran)
+    })
+}
+
+/// `BUILT=1 cargo test -p budget full_turn -- --nocapture` measures what was built last, in the memory that it has there.
+#[test]
+fn a_full_turn_of_the_largest_budgets_leaves_the_others_for_the_next() {
+    let most = EACH_TICK_PROGRAMS / MANY;
+    let ended = full_turns(EACH_TICK as u64 + 8, MANY, true);
+    assert_eq!(ended, [most, most, 0]);
+}
+
+#[test]
+fn a_full_turn_of_smaller_budgets_leaves_the_others_for_the_next() {
+    let due = EACH_TICK as u64 + 1;
+    assert_eq!(full_turns(due, 1, false), [EACH_TICK, 1, 0]);
+    // After 31 of five there may be no room for one of eight.
+    let ended = full_turns(due, EACH_TICK_PROGRAMS / EACH_TICK, true);
+    assert_eq!(ended, [EACH_TICK - 1, 2, 0]);
 }

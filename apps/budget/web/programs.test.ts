@@ -1,4 +1,9 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mock, test } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Buyer } from "./buyer.ts";
@@ -20,7 +25,7 @@ class Unseen extends Buyer {
 }
 
 test("a purchase and a task that are done don't end as failures because nobody can tell what is left", async () => {
-  mock.module("./buyer.ts", { namedExports: { Buyer: Unseen, inFolder: memory } });
+  mock.module("./buyer.ts", { namedExports: { alone: () => {}, Buyer: Unseen, inFolder: memory } });
   mock.module("./mind.ts", { namedExports: { served: () => {}, work: async () => "Done" } });
   mock.module("../../saved.ts", { namedExports: { load: () => ({ secret: Keypair.random().secret() }) } });
   const said: string[] = [], { argv } = process;
@@ -36,4 +41,23 @@ test("a purchase and a task that are done don't end as failures because nobody c
     process.argv = argv;
     process.exitCode = undefined;
   }
+});
+
+test("a second program with the same payments buys nothing until the first has ended, however that ends", async (t) => {
+  const folder = mkdtempSync(join(tmpdir(), "flyby-alone-"));
+  t.after(() => rmSync(folder, { recursive: true }));
+  const program = (then: string) => {
+    const code = `import { alone } from ${JSON.stringify(new URL("./buyer.ts", import.meta.url).href)};
+      try { alone(${JSON.stringify(folder)}); console.log("alone"); } catch (e) { console.log(e.message); }
+      ${then}`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["pipe", "pipe", "ignore"] });
+    t.after(() => child.kill("SIGKILL"));
+    return { child, says: once(child.stdout, "data").then(([line]) => String(line).trim()) };
+  };
+  const first = program("process.stdin.resume();");
+  assert.equal(await first.says, "alone");
+  assert.match(await program("").says, /^Nothing was bought: another program/);
+  first.child.kill("SIGKILL");
+  await once(first.child, "exit");
+  assert.equal(await program("").says, "alone");
 });

@@ -18,7 +18,6 @@ import { CONFIRM, payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
-import { partOf } from "./program.ts";
 import { startWeb } from "./web.ts";
 import { clockOf, exact, Life, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
@@ -365,13 +364,12 @@ async function stopOne(i: number) {
   const place = shown()!, { session } = place, { agent } = now!.programs[i]!;
   const who = await signIn.need();
   say(`Stopping program ${i + 1} on Stellar: ${confirm(who)}`);
-  await sure(me.stop(who, place, agent));
-  say("Stellar has your request. Waiting for the session to act on it");
-  const isDone = await ended(async () => {
-    const budget = await me.look(session);
-    return budget && { over: budget.over || !partOf(budget, agent)?.per_minute };
-  });
-  if (!isDone) return `Stellar has your request, but the session hasn't acted on it. Until it does, program ${i + 1} can go on within its limit. Ending the budget stops them all.`;
+  const { arrival, isNew } = await sure(me.stop(who, place, agent));
+  say(`${isNew ? "Stellar has your request" : "Your first request is still on its way"}. Waiting for the session to act on it`);
+  const how = await me.stopped(session, agent, arrival);
+  const isStill = `Until this page shows it as stopped, program ${i + 1} can go on within its limit. Ending the budget stops them all.`;
+  if (!how) return `Stellar has your request, but the session hasn't acted on it, and may still send it back. ${isStill}`;
+  if (how === "refused") return `Program ${i + 1} isn't stopped: the session sent your request back, as it does when it's full. Press Stop again in a minute. ${isStill}`;
   await again();
   return isOpen() ? `Program ${i + 1} is stopped for good. What's left is for the others.` : "";
 }

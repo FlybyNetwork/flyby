@@ -855,6 +855,7 @@ test("a budget that wasn't used for weeks can still pay a shop, once its money i
   const shop = await open(), payer = Keypair.random(), program = buyer();
   const limits = { agent, to: [payTo], atOnce: 10n * PRICE, total: 100n * PRICE };
   const about = { token: TOKEN_AT, ends: BigInt(chain.ms / 1000 + 30 * 86_400) };
+  await assert.rejects(keepReady(NET, payer, contractAt(99), about, chain.server()), /doesn't have the budget's money yet/, "a server that lags is asked again");
   // As the token leaves it: who sends the next payment pays for all quiet days.
   chain.open(BUDGET, limits, 30);
   chain.ms += 4 * DAY;

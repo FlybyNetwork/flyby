@@ -35,8 +35,10 @@ export async function topUp({ client, faucet }: Pick<Flyby, "client" | "faucet">
 
 export function save(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600, flush: true });
-  renameSync(`${file}.new`, file);
+  // Another process may be saving the same one.
+  const next = `${file}.${process.pid}.new`;
+  writeFileSync(next, JSON.stringify(value, null, 2), { mode: 0o600, flush: true });
+  renameSync(next, file);
   // Or a power cut could still bring the old one back.
   const folder = openSync(dirname(file), "r");
   fsyncSync(folder);
