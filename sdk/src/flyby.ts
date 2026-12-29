@@ -285,7 +285,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
     /** Asks for free engine tokens, which pay for storage, and optionally a
      * funded test account on Stellar. Asking for fewer `tokens` than the usual 20 counts
-     * for less of what a network address may ask for in an hour. `xlm` asks for that much test XLM on the session at
+     * for less of what a network address may ask for in a day. `xlm` asks for that much test XLM on the session at
      * once, 1 to 1000. Returns whether it came: the faucet can be out of it, your address may have had its share for
      * the hour, or it asked for more than a third of what is left right now. A deposit from Stellar always works. Throws
      * `NoAnswer` if nobody knows what came: look at the balance before you ask again. */

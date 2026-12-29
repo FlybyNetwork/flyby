@@ -214,7 +214,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       report({ kind: "stocked", symbol: "XLM", hash });
     }
     if (needsQuote) {
-      // The faucet may answer without dollars, and the other apps here share its hourly limit.
+      // The faucet may answer without dollars, and the other apps here share its limit.
       for (let tries = 0; (await flyby.balance(quote, me)) < q + stock.quote; tries++) {
         if (tries === 10) throw new Error("The faucet gives no TESTUSD");
         await flyby.faucet(me);

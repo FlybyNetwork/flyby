@@ -179,7 +179,7 @@ function heard(text: string) {
   return "";
 }
 let funding: Promise<void> | undefined;
-/** Has this player able to pay for calls. The faucet gives only so much an hour, so it can be empty. A press doesn't wait for more:
+/** Has this player able to pay for calls. The faucet gives each address only so much, and can be empty. A press doesn't wait for more:
  * the ways out are off while one is at work. */
 function funded() {
   return funding ??= game.fund().catch((e) => {
