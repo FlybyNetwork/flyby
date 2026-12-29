@@ -101,6 +101,8 @@ export class Purse {
   private sending?: string;
   /** Those this page saw without an end, which it tells once any tab has found it, and whether it still has to. */
   private open = new Map<string, boolean>();
+  /** Those of which this page said that nobody can tell. It has to take that back itself, whichever tab they saw the end in. */
+  private unsure = new Set<string>();
   /** How many deposits of each coin this page has told the end of. */
   private told: Record<string, number> = {};
   /** Where the browser has no room to keep them. */
@@ -182,13 +184,20 @@ export class Purse {
       }
     }
   }
-  /** Those that left, or surely didn't, without the player having seen that, the oldest first. */
+  /** Those that left, or surely didn't, without the player having seen that here, the oldest first. */
   get untold() {
-    return this.outs.filter((out) => out.isUntold && !isUnknown(out)).reverse();
+    return this.outs.filter((out) => !isUnknown(out) && (out.isUntold || this.unsure.has(out.id))).reverse();
+  }
+  private noWord({ id }: Out, text: string) {
+    this.unsure.add(id);
+    return new NoWord(text);
   }
   /** The player has seen what became of these. */
   saw(outs: Out[]) {
-    for (const out of outs) if (this.outs.some(({ id }) => id === out.id)) this.put({ ...this.now(out), isUntold: false });
+    for (const out of outs) {
+      this.unsure.delete(out.id);
+      this.put({ ...this.now(out), isUntold: false });
+    }
   }
   /** The player looked for themselves, and wants no more word of it. */
   dismiss(id: string) {
@@ -201,13 +210,13 @@ export class Purse {
   async withdraw(coin: Coin, to: string, amount: bigint, step: (text: string) => void = () => {}, still = () => {}) {
     const isOwn = to === this.me.account, id = toBase58(crypto.getRandomValues(new Uint8Array(16)));
     const sent = await inTurn(this.place, async () => {
-      for (const earlier of this.outs.filter((out) => isUnknown(out) || (out.isUntold && !out.isBack))) {
+      for (const earlier of [...this.outs.filter(isUnknown), ...this.untold]) {
         step("One moment, looking up an earlier withdrawal");
         const went = await this.settle(earlier);
         if (went) throw new Before(earlier);
         // To their own account nothing can be lost, so they need not wait.
         if (went === undefined && !isOwn) {
-          throw new Told(`We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
+          throw this.noWord(earlier, `We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
         }
       }
       // Whoever never had any can't pay for the call. All others are asked by the session itself. One that has too little for what the call
@@ -252,8 +261,7 @@ export class Purse {
       const went = await this.look(out!, SETTLES_MS);
       // Its record may be gone, and it is asked about all the same.
       this.note(out!, { isUntold: went !== false });
-      if (this.now(out!).isPaid) this.open.set(id, false);
-      if (went === undefined) throw new NoWord(`No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking. Look at your balance before you send it again.`);
+      if (went === undefined) throw this.noWord(out!, `No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking. Look at your balance before you send it again.`);
       if (!went) throw new Told("It didn't go through, so nothing was sent. Your money is still here. Try again.");
     } finally {
       this.sending = undefined;
@@ -304,7 +312,7 @@ export class Purse {
     for (const end = Date.now() + ms; ; await pause(300)) {
       try {
         let ends = await read();
-        // A crash of the engine can undo its newest block, so what is found counts once it is still there after that.
+        // A crash can undo a session's newest block, so what is found counts once it is still there after that.
         if (ends.some(Boolean)) {
           await lasting(this.flyby);
           ends = await read();
@@ -518,7 +526,9 @@ export class Purse {
       if (!text || !dollars) continue;
       const [sum, xdr] = text.startsWith("{") ? [JSON.parse(text).amount, JSON.parse(text).xdr] : text.split(" ");
       const deposit = this.deposit(dollars);
-      if (!deposit.sum) localStorage.setItem(deposit.place, `${sum} ${xdr}`);
+      // With one on its way already it waits until that is through.
+      if (deposit.sum) continue;
+      localStorage.setItem(deposit.place, `${sum} ${xdr}`);
       localStorage.removeItem(old);
     }
   }

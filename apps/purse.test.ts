@@ -129,6 +129,8 @@ test("a cash-out is on its way until the hub has paid it, and then has its trans
   const player = [...address(2)];
   mock.method(rpc.Server.prototype, "getEvents", async () => ({ events: [
     { txHash: "others", value: nativeToScVal({ player: Buffer.alloc(32, 3), to: me, total: FIFTY }) },
+    { txHash: "to another", value: nativeToScVal({ player: Buffer.from(player), to: friend, total: FIFTY }) },
+    { txHash: "one before", value: nativeToScVal({ player: Buffer.from(player), to: me, total: FIFTY - 1n }) },
     { txHash: "ours", value: nativeToScVal({ player: Buffer.from(player), to: me, total: FIFTY }) },
   ] }));
   await purse.withdraw(xlm!, me, FIFTY);
@@ -202,6 +204,7 @@ test("a page that closed before its answer has the next one look first", async (
     await settled(() => open().outs.length === 1 && exits.length === Number(runs));
     Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
     calls.send = send;
+    assert.equal(open().outs[0]!.isUntold, true, "or the next page would pay again without a word");
     const next = new Purse(flyby, "app", Object.defineProperty(new Account(flyby, address(1), { name: "app", start: TOKEN, spends: [] }), "account", { value: me }), () => {}, ({ isBack }) => isBack && said.push("never went out"));
     const said: string[] = [];
     await next.resume(who, () => {});
@@ -238,6 +241,41 @@ test("never more than they have, and after a refusal the rest only of all they h
   loses();
   await purse.withdraw(xlm!, me, 90n * TOKEN);
   assert.deepEqual([exits.map(({ amount }) => amount), purse.outs.map(({ amount }) => amount)], [[80n * TOKEN], [String(80n * TOKEN), String(100n * TOKEN)]]);
+});
+
+test("another sum goes only after a refusal, to one who asked for all they had, and never more than that", async () => {
+  const refused = Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } }), lost = new NoAnswer("no answer");
+  for (const [asked, left, why] of [[50n, 40n, refused], [100n, 0n, refused], [100n, 100n, refused], [100n, 110n, refused], [100n, 90n, lost]] as const) {
+    const { open, exits, balances, calls, world } = playing(), purse = open(), [xlm] = purse.coins;
+    world.indexes = 5000n;
+    let tries = 0;
+    calls.send = async () => {
+      tries++;
+      // What another tab did just before.
+      balances[Object.keys(balances)[0]!] = left * TOKEN;
+      throw why;
+    };
+    await assert.rejects(purse.withdraw(xlm!, me, asked * TOKEN), why === refused ? /^Error: The session refused it, so nothing was sent/ : /It didn't go through, so nothing was sent/);
+    assert.deepEqual([tries, exits, purse.outs[0]!.isBack], [1, [], true], `${asked} of ${left}`);
+  }
+});
+
+test("only a receipt that can be read, or the block after the last one it could run in, ends a withdrawal", async () => {
+  const { open, flyby } = playing(), purse = open(), out: Out = { id: "a", symbol: "XLM", to: friend, amount: String(FIFTY), calls: called(), at: Date.now(), isUntold: true };
+  for (const [seen, receipt, went] of [[301n, null, undefined], [5000n, { execution: { result: "other" } }, undefined], [302n, null, false]] as const) {
+    keep(purse, out);
+    Object.assign(flyby.client, { getEvents: async () => ({ events: [], latestIndexedBlockHeight: seen }), getTransactionReceipt: async () => receipt });
+    assert.equal(await purse["settle"](out, 0), went, String(seen));
+    assert.equal(purse.outs[0]!.isBack, went === false ? true : undefined);
+  }
+});
+
+test("what is found of one counts also if the browser has no more room to keep it", async () => {
+  const { open } = playing(), purse = open(), out: Out = { id: "a", symbol: "XLM", to: friend, amount: String(FIFTY), calls: called(), at: Date.now() };
+  keep(purse, out);
+  mock.method(localStorage, "setItem", (() => { throw new Error("QuotaExceededError"); }) as never);
+  purse["note"](out, { total: "1", isPaid: true });
+  assert.deepEqual(purse.outs.map(({ isPaid }) => isPaid), [true]);
 });
 
 test("what the session did not take says why, and is kept as one that was not sent", async () => {
@@ -572,7 +610,7 @@ test("the hash of a call is kept before it is sent, and one that can't be kept i
   const { open, calls, exits } = playing(), purse = open(), [xlm] = purse.coins, { send } = calls, kept: boolean[] = [];
   let tries = 0;
   calls.send = async (it) => {
-    kept.push(Object.values(localStorage).some((text) => String(text).includes(it.hash)));
+    kept.push(Object.values(localStorage).some((text) => String(text).includes(`"hash":"${it.hash}"`) && String(text).includes(`"until":"${it.until}"`)));
     if (!tries++) throw new sdk.TooFewTokens("too few");
     return send(it);
   };
@@ -748,11 +786,11 @@ test("a press after a reload sends nothing more if another tab found meanwhile t
   }
 });
 
-test("a withdrawal that a crash of the engine undid is not on its way, and never said to have arrived", async () => {
+test("a withdrawal that a crash undid is not on its way, and never said to have arrived", async () => {
   const { flyby, world, exits, account } = playing(), paid: string[] = [];
   const purse = new Purse(flyby, "app", account, () => {}, ({ id }) => paid.push(id)), [xlm] = purse.coins, { getChainTip } = flyby.client;
   world.indexes = 60n;
-  // The answer comes, and then the engine starts again without its newest block.
+  // The answer comes, and then the session starts again without its newest block.
   let asks = 0;
   flyby.client.getChainTip = async () => {
     if (++asks === 2) exits.splice(0);
@@ -1234,4 +1272,18 @@ test("a deposit that Roulette or Tapline kept before they had this is seen throu
     await new Purse(it.flyby, name, it.account).resume(who, (text) => said.push(text));
     assert.deepEqual([said, seen.sent.length, Object.keys(localStorage).filter((key) => /-(back|in)-/.test(key))], [["$50.00 from Stellar is here."], 1, []], name);
   }
+});
+
+test("one that an old page leaves behind while there is a new one on its way waits for that, and neither is lost", async () => {
+  const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it), { hub, operator } = it.flyby.status;
+  seen.isSilent = true;
+  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoWord);
+  const old = `app-back-${hub}-${operator}-${toBase58(address(2))}-${me}`;
+  localStorage.setItem(old, `${TOKEN} signed-0-for-${TOKEN}`);
+  seen.isSilent = false;
+  const said: string[] = [];
+  await purse.resume(who, (text) => said.push(text));
+  assert.deepEqual([said, localStorage.getItem(old)], [["$50.00 from Stellar is here."], `${TOKEN} signed-0-for-${TOKEN}`]);
+  await purse.resume(who, (text) => said.push(text));
+  assert.deepEqual([said[1], localStorage.getItem(old), seen.sent.length], ["$1.00 from Stellar is here.", null, 2]);
 });

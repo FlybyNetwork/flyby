@@ -62,6 +62,9 @@ test("a withdrawal never asks the faucet, also after a call that had too little 
   flyby.faucet = async () => assert.fail("asked");
   await leave();
   assert.deepEqual([exits, asked.funded], [[500n * DOLLAR], []]);
+  // It paid for that one, so the next bet needs nothing either.
+  balances[toBase58(dollar)] = 1000n * DOLLAR;
+  await player.ready();
 });
 
 test("a round is remembered until its bets are collected, also those that lost", async () => {

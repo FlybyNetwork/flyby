@@ -49,6 +49,7 @@ test("the sign-in brings the dollars once, together with a tap, and none to one 
   const player = new Player(flyby, address(1));
   const arrival = player.arrival({} as HTMLElement);
   assert.equal(await arrival.isHere(), false);
+  assert.equal(await player.arrival({} as HTMLElement, () => true).isHere(), true, "theirs are on their way from Stellar");
   const places: number[] = [];
   await Promise.all([arrival.bring((place) => places.push(place)), player.ready()]);
   assert.deepEqual([places, done.gifts, done.leaves, balances[DOLLARS]], [[0, 1], 1, 1, 1000n * DOLLAR]);

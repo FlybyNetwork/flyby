@@ -8,7 +8,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Asset, Keypair, rpc } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { address, localStorage, session } from "./pretend.ts";
-import { dialog, document, type Element, leave, press, says, tell, turns } from "./pretend.page.ts";
+import { body, dialog, document, type Element, leave, press, says, tell, turns } from "./pretend.page.ts";
 import { Told } from "./money.ts";
 import { WalletError } from "./wallet.ts";
 import type { Who } from "./who.ts";
@@ -71,19 +71,22 @@ async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coin
   let change = (_?: object) => {};
   let stays = (): string | undefined => undefined;
   const signIn = { who: who as object | undefined, need: async () => signIn.who, onChange: (then: typeof change) => void (change = then), alsoStays: (more: typeof stays) => void (stays = more) };
-  const money = startMoney({ flyby, me: player as never, signIn: signIn as never, name: "app", coins, say: (text) => said.push(text), ...more });
+  /** The same account's panel in one more tab. */
+  const tab = () => startMoney({ flyby, me: player as never, signIn: signIn as never, name: "app", coins, say: (text) => said.push(text), ...more });
+  const money = tab();
   await money.open();
   await turns();
   const field = (id: string) => dialog()!.all.find((one) => one.id === id)!;
   const type = (id: string, value: string) => { field(id).value = value; (field(id).oninput as () => void)(); };
   return {
-    money, held, went, said, player, field, type, stays: () => stays(),
+    money, tab, held, went, said, player, field, type, stays: () => stays(),
     status: () => dialog()!.all.find((one) => one.className === "money-status")!.textContent,
     /** The button that is there to move money, or to look an address up. */
     go: () => shown().find((one) => one.className === "money-go")!,
     swap: (to?: object) => { signIn.who = to; change(to); },
   };
 }
+const dialogs = () => body.children.filter(({ tag }) => tag === "dialog");
 /** What of the panel is to be seen. */
 const shown = (of: Element = dialog()!): Element[] => of.children.flatMap((one) => (one.hidden ? [] : [one, ...shown(one)]));
 /** As another tab would. */
@@ -92,7 +95,10 @@ const go = async (page: Awaited<ReturnType<typeof open>>) => { page.go().press()
 const until = async (is: () => boolean) => {
   for (const end = Date.now() + 4000; !is(); await new Promise((done) => setTimeout(done, 20))) if (Date.now() > end) assert.fail("It takes too long");
 };
-afterEach(() => { dialog()?.close(); leave(); });
+afterEach(() => {
+  for (const one of dialogs()) one.close();
+  leave();
+});
 after(() => { stellar.paid = 10n ** 18n; stellar.isDown = false; });
 
 test("both sides are shown, and a withdrawal goes to the player's own account and is there once Stellar has paid it", async () => {
@@ -957,6 +963,68 @@ test("a press before they saw that the last one went out sends nothing, and the 
   assert.equal(page.status(), refusal, "its arrival is in the list");
   await go(page);
   assert.deepEqual([page.went.length, page.status()], [1, "5 XLM is on its way to your account."]);
+});
+
+test("a tab that said it can't tell takes that back itself, whichever tab they saw the end in, and until then stops a press", async () => {
+  for (const first of ["the other", "the other, once it is paid, and something else was said here since", "this one", "the other, while this one sleeps", "the other, and they press here before it is said"]) {
+    const page = await open(), { payOut } = page.player, here = page.money.purse as unknown as { look?: unknown; settle(out: Out): Promise<unknown> };
+    page.player.payOut = async (...how) => {
+      await payOut(...how);
+      throw new sdk.NoAnswer("no answer");
+    };
+    here.look = async () => undefined;
+    // What it does by itself as it starts is over.
+    await new Promise((done) => setTimeout(done, 5));
+    await presses(page);
+    page.player.payOut = payOut;
+    assert.match(page.status(), /^No answer yet for your 5 XLM/, first);
+    const there = page.tab(), isPaid = /paid/.test(first), end = `The 5 XLM from before ${isPaid ? "has arrived at" : "is on its way to"} your account.`;
+    let since = "";
+    if (isPaid) {
+      stellar.paid = 5n * TOKEN;
+      page.type("money-amount", "500");
+      await go(page);
+      since = ` ${page.status()}`;
+    }
+    const line = () => dialogs()[1]!.all.find(({ className }) => className === "money-status")!.textContent;
+    if (first === "this one") {
+      delete here.look;
+      await here.settle(page.money.purse.outs[0]!);
+      assert.equal(page.status(), end);
+      await there.open();
+      assert.equal(line(), "", "seen, and never in doubt here");
+    } else {
+      await there.open();
+      await until(() => line() === end);
+      assert.equal(page.money.purse.outs[0]!.isUntold, false);
+      assert.match(page.status(), isPaid ? /^To withdraw, you have/ : /^No answer yet/, "not yet said here");
+      if (first === "the other" || isPaid) tell("storage");
+      if (first === "the other, while this one sleeps") tell("visibilitychange");
+    }
+    if (/press/.test(first)) {
+      await presses(page);
+      assert.match(page.status(), /^The 5 XLM from before did go out, so nothing more was sent\./);
+    } else assert.equal(page.status(), end + since, first);
+    delete here.look;
+    assert.equal(page.went.length, 1, first);
+    await presses(page);
+    assert.deepEqual([page.went.length, page.status()], [2, "5 XLM is on its way to your account."], first);
+    there.close();
+    dialog()!.close();
+    leave();
+  }
+});
+
+test("a press that was refused for an earlier one gives way to that one's end, also if they saw it in another tab", async (t) => {
+  const page = await open(), { purse } = page.money;
+  t.mock.method(Purse.prototype, "look" as never, async () => undefined);
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  keep(purse, lost());
+  await presses(page, friend);
+  assert.match(page.status(), /^We don't know yet what became of the 5 XLM from before, so nothing more was sent\./);
+  keep(purse, lost({ total: "1", isUntold: false }));
+  tell("storage");
+  assert.deepEqual([page.went, page.status()], [[], `The 5 XLM from before is on its way to ${friend.slice(0, 4)}…${friend.slice(-4)}.`]);
 });
 
 test("two that ended while nobody looked are both said as the panel opens, also when they are alike", async () => {

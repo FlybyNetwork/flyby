@@ -344,7 +344,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       return say(endOf(out));
     }
     // The others are said by `catchUp`, once they look.
-    if (!out.isUntold) news(endOf(out));
+    if (!purse.untold.some(({ id }) => id === out.id)) news(endOf(out));
   }
 
   async function add() {

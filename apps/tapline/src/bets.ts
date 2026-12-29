@@ -41,11 +41,6 @@ export class Bets {
     return sum;
   }
 
-  /** Whether the player saw any of their taps end. */
-  get anyEnded() {
-    return this.settled.size > 0;
-  }
-
   /** Shows a tap that is on its way. */
   send(column: number, row: number, stake: number, payout: number) {
     const mark: Mark = { column, row, stake, payout, state: "sending" };

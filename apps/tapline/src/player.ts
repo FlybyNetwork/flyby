@@ -54,13 +54,14 @@ export class Player extends Account {
     return (this.readying ??= this.prepare().finally(() => (this.readying = undefined)));
   }
 
-  /** For the sign-in: the test dollars that everybody starts with, or gets anew once too few are left for a tap. */
-  override arrival(beside: HTMLElement): Arrival {
+  /** For the sign-in: the test dollars that everybody starts with, or gets anew once too few are left for a tap.
+   * Whoever has some on their way from Stellar is not new. */
+  override arrival(beside: HTMLElement, isComing = () => false): Arrival {
     return {
       beside,
       amount: 1000,
       text: (amount) => `$${amount.toLocaleString("en")}`,
-      isHere: async () => (await this.funds()).held >= LEAST,
+      isHere: async () => isComing() || (await this.funds()).held >= LEAST,
       bring: async (at) => {
         at(0, SHORT);
         await this.ready();

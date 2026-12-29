@@ -43,10 +43,7 @@ let purse: ReturnType<typeof startMoney> | undefined;
 try {
   signIn = startSignIn({
     app: "tapline", name: "Tapline",
-    arrival: async () => {
-      const arrival = (await joined).arrival($("balance"));
-      return { ...arrival, isHere: async () => !!purse?.coming() || arrival.isHere() };
-    },
+    arrival: async () => (await joined).arrival($("balance"), () => !!purse?.coming()),
     network: () => network, button: $("account"),
     keeps: "Your dollars and your squares are kept by this browser. Withdraw before you clear its data.",
     stays: () => {
