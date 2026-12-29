@@ -12,7 +12,7 @@
 <section id="what-you-need">
 <h2>Requirements</h2>
 <p>Work in a project of your own, or in a copy of <a href="https://github.com/FlybyNetwork/flyby">our repository</a>, which also has the session and every app. Flyby isn't on npm or crates.io, so the commands below use our own addresses.</p>
-<p>It works on a Mac with an Apple chip, on Linux with an x86-64 processor, and on Windows inside WSL with Ubuntu. It doesn't work on a Mac with an Intel chip. We haven't tried other systems.</p>
+<p>It works on a Mac with an Apple chip, on Linux with an x86-64 processor, and on Windows inside Ubuntu, which <code>wsl --install</code> in PowerShell <a href="https://learn.microsoft.com/windows/wsl/install">puts there</a>. It doesn't work on a Mac with an Intel chip. We haven't tried other systems.</p>
 <ul>
 <li>For your own project: Node 22.18 or newer. Its contracts need the tools in the last point.</li>
 <li>For a session: Node 22.18 or newer, or only Docker. On a system <a href="/docs/operator/#our-engine">without a build of the engine</a> also Rust. All the apps together want 8&nbsp;GB of memory, but you can <a href="/docs/local/#three-ways">run fewer</a>.</li>
@@ -25,9 +25,10 @@
 <p>This makes a new project: a counter with both contracts, their tests and a page. It runs on our public session and Stellar testnet, and a faucet pays for that.</p>
 <pre data-name="An empty folder"><code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
 cd garden
-npm run setup        # once: the session's compiler, which takes some minutes
+npm run setup        # once: the session's compiler
 npm run contracts    # again after you change a contract
 npm run dev</code></pre>
+<p>The first time takes about 5 to 20 minutes, mostly for compiling. After that a changed contract is built in under a minute.</p>
 <p>To add another app like it, with contracts of its own, run <code>npm run new -- orchard</code> in the project. <code>npm run contracts -- orchard</code> builds it, and <code>npm run dev -w @flyby/orchard</code> runs it.</p>
 <p>Some versions of npm warn that they don't know <code>allow-remote</code>. Leave it in the project's <code>.npmrc</code>, as npm 12 needs it.</p>
 <p>To add only the TypeScript SDK to a project you have:</p>

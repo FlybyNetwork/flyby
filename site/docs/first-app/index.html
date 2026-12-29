@@ -3,7 +3,7 @@
 <article>
 <h1>Your first app</h1>
 <p class="lede">Take a working counter, add a button that doubles it up to a thousand, and show the best score from Stellar.</p>
-<p>You need Node 22.18 or newer, Rust with <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. On Linux you add it below, once there's a folder for it. See <a href="/docs/quickstart/#what-you-need">which computers it works on</a>.</p>
+<p>You need Node 22.18 or newer, Rust with <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer, which you can also add below. See <a href="/docs/quickstart/#what-you-need">which computers it works on</a>.</p>
 
 <section id="make">
 <h2>Create the app</h2>
@@ -19,8 +19,8 @@ npm run dev -w @flyby/garden</code></pre>
 <pre data-name="In a second terminal"><code>npm run new -- garden
 npm run contracts -- garden
 npm run dev -w @flyby/garden</code></pre>
-<p>On Linux, run this in either folder before you build the contracts. You can ignore its hint about <code>PATH</code>.</p>
-<pre data-name="On Linux"><code>curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"</code></pre>
+<p>If you don't have the <code>stellar</code> tool yet, run this in either folder before you build the contracts. You can ignore its hint about <code>PATH</code>.</p>
+<pre data-name="On a Mac or Linux"><code>curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"</code></pre>
 <p>The first build also gets a nightly Rust, which the session's contract needs. <code>npm run dev</code> puts both contracts on Stellar testnet and on the session. A faucet pays for that, so you need no account or wallet.</p>
 <p>Open <a href="http://127.0.0.1:5180">127.0.0.1:5180</a> and press the buttons from left to right. They lock the counter, change it, commit it and release it. The code is in <code>apps/garden</code>:</p>
 <ul>
