@@ -85,6 +85,7 @@ file.onchange = async () => {
   isDue = false;
   draw();
   mine = undefined;
+  looks++;
   const chosen = file.files![0]!;
   const isGone = () => file.files![0] !== chosen;
   try {

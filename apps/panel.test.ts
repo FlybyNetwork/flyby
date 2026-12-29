@@ -996,6 +996,26 @@ test("a deposit on its way is among what stays behind at a log-out, and so is a 
   assert.equal(page.stays(), "50 XLM on its way and a withdrawal of 20 XLM that has no answer yet");
   localStorage.setItem(`${purse["place"]}-1`, JSON.stringify({ ...out, total: out.amount }));
   assert.equal(page.stays(), "50 XLM on its way", "Stellar pays that whoever is logged in");
+  localStorage.setItem(`${purse["place"]}-1`, JSON.stringify({ ...out, total: out.amount, isOver: true }));
+  assert.equal(page.stays(), "50 XLM on its way and a withdrawal of 20 XLM that isn't paid yet");
+});
+
+test("so is what an earlier session still owes, until it's paid or taken off the list", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const first = await open(), { flyby } = first.money.purse as unknown as { flyby: sdk.Flyby }, { status } = flyby, now = status.operator;
+  dialog()!.close();
+  status.operator = 1000 + now;
+  const { purse: then } = first.tab(), sent = lost({ id: "sent", to: me, total: "1" }), place = then["deposit"](then.coins[0]!).place;
+  localStorage.setItem(place, `${50n * TOKEN} signed`);
+  keep(then, sent);
+  keep(then, lost({ id: "paid", to: me, total: "1", isPaid: true }));
+  status.operator = now;
+  leave();
+  first.tab();
+  assert.equal(first.stays(), "50 XLM that you approved in an earlier session and a withdrawal of 5 XLM that isn't paid yet");
+  localStorage.removeItem(place);
+  keep(then, { ...sent, isPaid: true });
+  assert.equal(first.stays(), undefined);
 });
 
 test("what another tab leaves behind is gone on with, from the moment it is noted and each time the panel opens", async (t) => {
@@ -1878,11 +1898,15 @@ test("test dollars from an earlier session wait only for a trustline to that ses
   const panel = first.tab(), box = dialogs().at(-1)!, rows = () => box.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent).join("\n");
   await panel.open();
   await until(() => rows().includes("$5.00 is waiting, as your account on Stellar can't take it yet."));
-  // Its file couldn't name that token, so none is offered as if it helped.
-  assert.match(rows(), /\$7\.00 left for your account in an earlier session\. This browser can't tell which token that was, so we can't look up whether it arrived\. Look at the account, and remove this once you know\./);
+  // Its file couldn't name that token and says so, but has the rest.
+  assert.match(rows(), /\$7\.00 left for your account in an earlier session\. This browser can't tell which token that was, so we can't look up whether it arrived\. Look at the account\. /);
   assert.equal(box.all.filter(({ textContent }) => /so the file doesn't name them all/.test(textContent)).length, 0, "it names the only one");
   const count = (text: string) => box.all.filter(({ textContent }) => textContent === text).length;
-  assert.deepEqual([count("Save that session's file"), count("See the account"), count("Remove")], [1, 1, 1]);
+  assert.deepEqual([count("Save that session's file"), count("See the account"), count("Remove")], [2, 1, 0]);
+  panel.purse.before[0]!.saved();
+  tell("storage");
+  await until(() => count("Remove") === 2);
+  assert.match(rows(), /Look at the account, and remove this once you know\./);
   stellar.ready = async () => { stellar.room = 1000n * TOKEN; };
   const buttons = box.all.filter(({ textContent, tag }) => tag === "button" && textContent === "Let my account take it");
   assert.equal(buttons.length, 1);
