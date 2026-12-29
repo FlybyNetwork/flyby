@@ -38,15 +38,16 @@ from Stellar by then, it says that it can't rule out another number.
 
 If the operator doesn't answer within a minute, `give_back` returns both stakes. If it did and a secret is missing, `give_back`
 starts an hour. After that hour whoever opened theirs gets both, or the bank if it's the other side. If neither did, each gets their
-own. If the session was away for more than 30 seconds, the hour starts again, so nobody loses a stake while they couldn't open
-anything. After three hours in which the session was there it's over in any case.
+own. If the session was away for more than 41 seconds, the hour starts again, so nobody loses a stake while they couldn't open
+anything. But once the session was there for three hours in all, it's over in any case. Each time that it was away counts as 41
+seconds of those.
 
 One timer in the contract sees to all these coins, up to 16 a second, so nobody can take the timers that others need. If it was
 dropped, the next call starts it again. A coin that can't end because of what others do in the same blocks is set aside for a minute,
 and the next one comes first. So each such coin costs those behind it about 15 seconds.
 
-If the timer doesn't run at all, anybody's calls show that the session is there, as long as they come less than 30 seconds apart. The
-house makes them, and `give_back` ends the coin once its hour is over.
+If the timer doesn't run at all, anybody's calls show that the session is there, if one comes every 30 seconds. The house makes them,
+and `give_back` ends the coin once its hour is over.
 
 ## What you have to trust
 
