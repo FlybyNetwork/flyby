@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import { TOKEN } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { leftIn, lumens, type Owes } from "./owed.ts";
+import { address, session } from "./pretend.ts";
+
+/** A contract that holds so much XLM, of which the bank has 100, and an open bet of 5 that brings 10. */
+function contract(t: TestContext, holds: bigint, bet: bigint, says?: bigint) {
+  const { flyby } = session();
+  const values = { bank: 100n * TOKEN, bet, says };
+  Object.assign(flyby.status, { account: toBase58(address(3)) });
+  Object.assign(flyby.client, {
+    getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
+    readViews: async ({ calls }: { calls: { value?: keyof typeof values; request: { address: ContractAddress } }[] }) =>
+      ({ results: calls.map(({ value, request }) => ({ kind: "return", value: value ? values[value] : toBase58(request.address) === flyby.status.tokens[0]!.engine ? holds : 0n })) }),
+  });
+  const ask = (value: keyof typeof values) => ({ value }) as never;
+  const owes = async (): Promise<Owes> => ({
+    parts: [{ ask: ask("bank"), owes: lumens, stays: true }, { ask: ask("bet"), owes: lumens, isDue: true }],
+    says: says === undefined ? undefined : ask("says"),
+  });
+  return leftIn(flyby, owes, toBase58(address(1)));
+}
+
+test("what players still have is told, with what they may win, and the bank is none of it", async (t) => {
+  assert.equal(await contract(t, 110n * TOKEN, 10n * TOKEN, 10n * TOKEN), "Players still have up to 10.0000000 XLM there, in 1 place");
+  assert.equal(await contract(t, 100n * TOKEN, 0n, 0n), undefined);
+});
+
+test("nobody can tell while the contract says that it owes more than is found", async (t) => {
+  assert.match((await contract(t, 110n * TOKEN, 0n, 10n * TOKEN))!, /^Nobody can tell.*owes 10\.0000000, and what is open comes to 0\.0000000$/);
+});
+
+test("more than is known to be in it is somebody's gift only if the contract counts what it owes", async (t) => {
+  assert.equal(await contract(t, 103n * TOKEN, 0n, 0n), undefined);
+  assert.match((await contract(t, 103n * TOKEN, 0n))!, /^Nobody can tell.*3\.0000000 XLM more than/);
+  assert.match((await contract(t, 90n * TOKEN, 0n, 0n))!, /^Nobody can tell.*10\.0000000 XLM less than/);
+});
+
+test("nobody can tell of a contract that can't be read", async () => {
+  const { flyby } = session();
+  Object.assign(flyby.status, { account: toBase58(address(3)) });
+  Object.assign(flyby.client, { getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }) });
+  const said = await leftIn(flyby, async () => { throw new Error("expected 3 topics, got 2"); }, toBase58(address(1)));
+  assert.equal(said, "Nobody can tell what players still have there: expected 3 topics, got 2");
+});
