@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { randomBytes } from "node:crypto";
 import { restoreCopy, saveCopy } from "../src/backup.ts";
@@ -22,6 +23,9 @@ function world(t: TestContext) {
   const [owner, payer] = accountsIn(dir) as [string, string];
   write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: [], at: 0 }, [payer]: 3n });
   new Payments(join(dir, "payments-port.db")).close();
+  const journal = new DatabaseSync(join(dir, "journal.db"));
+  journal.exec("CREATE TABLE signature (call BLOB NOT NULL, signature BLOB NOT NULL, PRIMARY KEY (call, signature)) WITHOUT ROWID");
+  journal.close();
   writeFileSync(join(dir, "chain/logs/1"), randomBytes(5000));
   mkdirSync(join(dir, "index-before"));
   writeFileSync(join(dir, "index-before/1"), "spare");
@@ -41,12 +45,12 @@ const read = (...path: string[]) => readFileSync(join(...path)).toString("hex");
 test("a lost folder comes back as it was", async (t) => {
   const { dir, copy, back, restore, save } = world(t);
   await save();
-  const files = ["keys.json", "session.json", "numbers.json", "payments-port.db", "chain/logs/1"];
+  const files = ["keys.json", "session.json", "numbers.json", "payments-port.db", "journal.db", "chain/logs/1"];
   const before = files.map((file) => read(dir, file));
   rmSync(dir, { recursive: true });
   assert(Date.now() - (await restore()) < 60_000);
   assert.deepEqual(files.map((file) => read(back, file)), before);
-  assert.deepEqual(readdirSync(back).sort(), ["chain", "keys.json", "numbers.json", "payments-port.db", "session.json"]);
+  assert.deepEqual(readdirSync(back).sort(), ["chain", "journal.db", "keys.json", "numbers.json", "payments-port.db", "session.json"]);
   // The copy is still there, and the folder is no longer free.
   await assert.rejects(restore(), /is not empty/);
 });
