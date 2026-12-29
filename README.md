@@ -86,7 +86,7 @@ Take somebody who quotes on an exchange and moves their offers four times a seco
 |---|---|---|
 | [Exchange](https://exchange.flyby.network) | An order book for XLM | An offer took [65 ms](evidence/offers.txt) to place |
 | [Stream](https://stream.flyby.network) | Pay by the second | A pause stops the pay in the next block |
-| [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked |
+| [Budget](https://budget.flyby.network) | Programs share one budget, within your limits | Many payments a second, each checked |
 | [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A square stays open until one second before its time starts |
 | Sealed bids | An auction with hidden bids | A program opens the bids |
 | Up or down | Where is Bitcoin in 10 seconds? | A bet starts at the price of the press |

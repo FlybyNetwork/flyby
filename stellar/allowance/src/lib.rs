@@ -191,6 +191,11 @@ impl Allowance {
         {
             return Err(Error::NotTransfer);
         }
+        let from = Address::try_from_val(env, &call.args.get_unchecked(0))
+            .map_err(|_| Error::NotTransfer)?;
+        if from != env.current_contract_address() {
+            return Err(Error::NotTransfer);
+        }
         let to = Address::try_from_val(env, &call.args.get_unchecked(1))
             .map_err(|_| Error::NotTransfer)?;
         let amount =

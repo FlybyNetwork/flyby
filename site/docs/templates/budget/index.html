@@ -1,34 +1,34 @@
-<title>A budget for a program</title>
-<meta name="description" content="How the budget template works: a program with its own key, a spending limit, an end time, and the rest sent back to its owner on Stellar." />
+<title>A budget for programs</title>
+<meta name="description" content="How the budget template works: several programs with a key and a limit each spend one sum, until a set time, and the rest goes back to its owner on Stellar." />
 <article>
-  <h1>A budget for a program</h1>
-  <p class="lede">Give a program its own key, one address it can pay, a spending limit and an end time. What's left goes back to you on Stellar.</p>
+  <h1>A budget for programs</h1>
+  <p class="lede">Up to eight programs spend one sum, each with its own key, one address it can pay and a limit. After the end time, what's left goes back to you on Stellar.</p>
   <pre data-name="In the repository"><code>npm start -- --apps budget</code></pre>
   <p>Then open <code>http://localhost:5179</code>. A plain <code>npm start</code> has it too.</p>
-  <p>On the page, a small program buys Bitcoin's price from a shop, one second for 0.01 test XLM, one purchase after another. You could use it for an agent or a subscription.</p>
+  <p>On the page, small programs buy Bitcoin's price from a shop, one second for 0.01 test XLM, one purchase after another. You could use it for a few agents that work on one task, or for one.</p>
   <p>For a few payments a minute, a budget <a href="#web">on Stellar itself</a> or a spending limit on a Stellar smart account is better: no operator holds the money. To pay a single address often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money. What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the operator holds the money until the budget ends.</p>
   <section id="terms">
     <h2>Terms</h2>
     <p>Each budget is one record. Its owner, whoever logged in with a wallet or a passkey, signs the limits on Stellar. Nobody can change them on the session. One of them is <code>total</code>, the most that can be put in. Above that the session refuses money with <code>TooMuch</code>. Another is <code>from</code>, the only session account that can add money. If anyone could, a stranger could hold up the payments with many small additions, as each block has one place for a change of a budget.</p>
     <p>Each owner's budgets count from 0, so <code>budgets(owner)</code> and <code>budget(owner, id)</code> find the last one from any browser.</p>
     <pre data-src="apps/budget/stellar/src/lib.rs"><code>let mut data = Bytes::from(from.clone());
-data.append(&amp;Bytes::from(agent.clone()));
-data.append(&amp;Bytes::from(to.clone()));
-data.extend_from_array(&amp;per_minute.to_be_bytes());
 data.extend_from_array(&amp;time.to_be_bytes());
 data.extend_from_array(&amp;total.to_be_bytes());
-data.append(&amp;owner.clone().to_xdr(&amp;env));</code></pre>
+data.push_back(programs.len() as u8);</code></pre>
+    <p>After that come the programs, each with <code>agent</code>, its key, <code>to</code>, the address that it can pay, and <code>per_minute</code>, its limit.</p>
   </section>
   <section id="pay">
     <h2>Payments</h2>
-    <p>Only the program's key can pay, and only before the end.</p>
-    <pre data-src="apps/budget/contract/src/lib.rs"><code>let full_at = *budget.full_at.max(now) + time as u64;
+    <p>Only the programs' keys can pay, and only before the end. The sum is one for all of them. However many pay in the same moment, the contract takes their payments one after the other, and refuses the first one that would be too much. So together they never spend more than the sum.</p>
+    <pre data-src="apps/budget/contract/src/lib.rs"><code>let full_at = *program.full_at.max(now) + time as u64;
 ensure(full_at &lt;= *now + MINUTE, BudgetError::TooFast);
 ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
     <ul>
-      <li>The limit is the most it can spend at once, and refills over a minute. At the start or after a pause, up to twice the limit can go within a minute.</li>
-      <li>It can pay only <code>to</code>, which the owner signs with the limits. A stolen key can pay nobody else.</li>
-      <li>The page makes a new key for each budget.</li>
+      <li>A program's limit is the most it can spend at once, and refills over a minute. At the start or after a pause, up to twice the limit can go within a minute.</li>
+      <li>It can pay only its <code>to</code>, which the owner signs with the limits. A stolen key can pay nobody else, and no more than that program could.</li>
+      <li>The limits can come to more than the sum. Then whoever pays first has it.</li>
+      <li>While a budget runs, its record is lent to the session, and its contract on Stellar changes nothing in it. Once it's back, what's left is the owner's again.</li>
+      <li>The page makes new keys for each budget.</li>
     </ul>
   </section>
   <section id="end">
@@ -45,12 +45,13 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
     <p>It reads the payment events and gives each payment one second of Bitcoin's price that its budget doesn't have yet: one that has passed since, or else the one before all it has. The answers are in a file for each budget, <code>/shop/&lt;contract&gt;/&lt;budget&gt;.json</code>, on the page's server. The page and <code>agent.ts</code> read it there. To sell something else, change <code>next</code> in <code>shop.ts</code>.</p>
     <pre data-src="apps/budget/shop/shop.ts"><code>return (await nearest(feed, last + 1, 1, newest - last)) ?? nearest(feed, first - 1, -1, GAP);</code></pre>
     <ul>
-      <li>Two programs with the same key can pay from one budget. If one falls behind the other's order numbers, its next payment is refused with <code>OrderPaid</code>, and it goes on above them.</li>
+      <li>An answer names the program that paid for it, as two can use the same order number.</li>
+      <li>Two processes with the same key can pay from one budget, as one of its programs. If one falls behind the other's order numbers, its next payment is refused with <code>OrderPaid</code>, and it goes on above them.</li>
       <li>The contract only moves the money. Nothing makes the shop answer, and a payment that it doesn't answer isn't paid back.</li>
       <li>The prices are free to read on the session. The shop stands in for one that sells data.</li>
       <li>Anyone who knows a budget's number can read its file.</li>
       <li>The page's program and <code>agent.ts</code> pay only while the shop is open and has answered all but the last few payments, about ten. They go on by themselves.</li>
-      <li>A file has the newest 64 answers, and goes after four days. A program of your own that pays for more without waiting for them misses the older ones.</li>
+      <li>A file has the newest 96 answers, and goes after four days. A program of your own that pays for more without waiting for them misses the older ones.</li>
       <li>If the shop was away, it goes on from the last block it noted and answers what was paid since. It stays closed until it has read that far. In a busy session that takes the longer, the longer it was away.</li>
       <li>If its note in <code>shop-answered-&lt;contract&gt;.json</code> is gone, it finds only payments among the session's last 20,000 events, and no more than 1,000. Those are the events of all apps, so in a busy session that can be a few minutes.</li>
       <li>What it can't find is noted as <code>missed</code> in the budget's file. That isn't paid back, and the program goes on. The shop compares the budgets once it has read three days of the session's events, which can take minutes after a start. For a budget that is over by then, nothing is noted.</li>
@@ -62,12 +63,12 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   </section>
   <section id="stellar">
     <h2>What Stellar checks</h2>
-    <p>As a budget comes home, its record says which program paid which address, and how much. The contract on Stellar <a href="/docs/stellar/#check">takes it only if</a> the owner signed for both, and for that much: at most <code>total</code>, and at most the limit at once and what came back since. If Stellar refuses it, the page says so, and the owner can take the budget back.</p>
-    <pre data-src="apps/budget/stellar/src/lib.rs"><code>let rate = budget.per_minute * (60 + i128::from(time)) / 60;
+    <p>As a budget comes home, its record says which program paid which address, and how much. The contract on Stellar <a href="/docs/stellar/#check">takes it only if</a> the owner signed for each program with its address, and for that much: each at most its limit at once and what came back since, and all together at most <code>total</code>. If Stellar refuses it, the page says so, and the owner can take the budget back.</p>
+    <pre data-src="apps/budget/stellar/src/lib.rs"><code>let rate = per_minute * (60 + i128::from(time)) / 60;
 rate.min(budget.total)</code></pre>
     <ul>
       <li>A refusal stops nobody else's budget. The operator sends the others without it.</li>
-      <li>It gets only the sum, signed by the operator. It can't check the single payments, how fast they came, or that the sum and the address are true.</li>
+      <li>It gets only each program's sum, signed by the operator. It can't check the single payments, how fast they came, or that the sums and the addresses are true.</li>
       <li>It doesn't check that the rest was sent back.</li>
       <li>A budget that ends early is timed by Stellar's clock, with two minutes to spare, as the session's is another one.</li>
     </ul>
@@ -108,8 +109,9 @@ node apps/budget/web/buy.ts &lt;the budget's address&gt; http://127.0.0.1:8402/p
   <section id="limits">
     <h2>Limits</h2>
     <ul>
-      <li>A budget pays one address. For several shops, open one for each, or send a list with the limits and check it in <code>pay</code>.</li>
-      <li>A program in the page runs only while that's open. A reload starts it again.</li>
+      <li>A program pays one address. For several shops, name one program for each.</li>
+      <li>There can be eight programs at most, and they're named when the budget is opened. None can join later.</li>
+      <li>The programs in the page run only while that's open. A reload starts them again. If one is refused, all of the page's stop.</li>
       <li>The page also shows a budget opened on another device, but only while it runs, and of several the newest. One opened while the page was cut off shows after a reload, or once its program pays. What each one spent stands on Stellar once it's over. If the operator's last commit was empty or can't be read, it stays unknown, even if an earlier one had an amount.</li>
       <li>Another tab says that the program runs in this one, and can't stop it. A browser without <code>navigator.locks</code>, as on a page without https, doesn't tell, so use one tab there. If the page is reloaded or an answer is lost while the first money goes in, start the program by hand.</li>
       <li>After a reload, the page shows only the newest of several open budgets. An older one ends by its timer.</li>

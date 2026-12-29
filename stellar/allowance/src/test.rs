@@ -336,6 +336,15 @@ fn signs_nothing_but_transfers_of_its_token() {
 }
 
 #[test]
+fn counts_no_transfer_of_somebody_else() {
+    let world = world();
+    let (account, other) = (world.open(), world.open());
+    let calls = vec![&world.chain, world.transfer(&other, &world.shop, 60)];
+    assert_eq!(world.ask(&account, calls), Err(Ok(Error::NotTransfer)));
+    assert_eq!(account.allowance().spent, 0);
+}
+
+#[test]
 fn pays_nothing_with_another_key() {
     let world = world();
     let account = world.open();
