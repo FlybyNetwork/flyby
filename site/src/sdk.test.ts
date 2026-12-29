@@ -115,6 +115,8 @@ test("the project in it takes every crate of ours from one commit, and nothing p
 test("its page goes to the public session, built or not, unless told another", () => {
   const read = (file: string) => readFileSync(join(template, "apps/yourapp", file), "utf8");
   assert.match(read("../gateway.ts"), /VITE_GATEWAY \?\? "https:\/\/session\.flyby\.network"/);
+  // So a counter from the repository can be copied into a project.
+  assert.equal(read("src/main.ts"), readFileSync(join(root, "apps/starter/src/main.ts"), "utf8"));
   for (const file of readdirSync(join(template, "apps/yourapp/src"))) assert.doesNotMatch(read(`src/${file}`), /127\.0\.0\.1/, file);
 });
 
@@ -261,14 +263,18 @@ test("setting up says what comes next, and an old stellar how to get a new one t
   writeFileSync(join(own, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`, { mode: 0o755 });
   tool("stellar", "echo stellar 28.1.0");
   // The new one counts also with an engine from the folder of the old one, as cargo puts both into one.
-  tool("thruput", `echo "thruput ${THRUPUT} (test)"`);
-  writeFileSync(join(own, "stellar"), "#!/bin/sh\necho stellar 30.1.0\n", { mode: 0o755 });
+  tool("thruput", `[ "$1" = build ] && echo "$0" >> "${project}/built"; echo "thruput ${THRUPUT} (test)"`);
+  tool("cargo", `echo '{"target_directory":"${project}/target"}'`);
+  writeFileSync(join(own, "stellar"), "#!/bin/sh\n[ \"$1\" = contract ] || echo stellar 30.1.0\n", { mode: 0o755 });
   // Its folder may be given from the project's own.
-  const both = spawnSync("sh", ["-x", "contracts/build.sh"], { cwd: project, env: { ...withTools, FLYBY_ENGINE: relative(realpathSync(project), realpathSync(tools)) }, encoding: "utf8" });
+  const both = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, CDPATH: ".", FLYBY_ENGINE: relative(realpathSync(project), realpathSync(tools)) }, encoding: "utf8" });
   assert.doesNotMatch(both.stderr, /has to be version 30/);
-  assert(both.stderr.includes(`+ ${realpathSync(tools)}/thruput --version`), both.stderr);
+  // It has built nothing, so the script ends there.
+  assert.equal(readFileSync(join(project, "built"), "utf8"), `${realpathSync(tools)}/thruput\n`, both.stderr);
+  const wrong = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, FLYBY_ENGINE: "elsewhere" }, encoding: "utf8" });
+  assert.match(wrong.stderr, /^FLYBY_ENGINE names elsewhere, which has no thruput/);
   rmSync(join(own, "stellar"));
-  rmSync(join(tools, "thruput"));
+  for (const one of ["thruput", "cargo"]) rmSync(join(tools, one));
   const { status, stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" });
   rmSync(join(tools, "stellar"));
   assert.equal(status, 1);

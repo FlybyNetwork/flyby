@@ -59,7 +59,8 @@
     <pre data-name="In the repository"><code>curl -fsSLO https://github.com/FlybyNetwork/flyby/releases/download/engine-flyby.1/flyby-engine-linux-x86-64.tgz
 echo "d8cab0b97e33dab606e63a7a8b0e4c090c3f6cd1d3e378711903f3702874b39e  flyby-engine-linux-x86-64.tgz" | sha256sum -c
 mkdir .engine &amp;&amp; tar -xzf flyby-engine-linux-x86-64.tgz -C .engine
-FLYBY_ENGINE=.engine npm start -- --live      # for live/compose.yaml, FLYBY_ENGINE=/flyby/.engine</code></pre>
+FLYBY_ENGINE=.engine npm start -- --live</code></pre>
+    <p>For <code>live/compose.yaml</code> it's <code>FLYBY_ENGINE=/flyby/.engine</code>.</p>
     <p>To build the same files yourself:</p>
     <pre data-name="In the repository"><code>docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches</code></pre>
     <p>From an empty cache that took 50 minutes on 4 threads of a PC, 3.7&nbsp;GB of memory and 7.1&nbsp;GB of disk. Have 8&nbsp;GB of memory and 10&nbsp;GB of disk free. On 28 December 2026 it gave the same three files as the download, byte for byte. Their hashes are in <code>evidence/engine-build.txt</code>, and <code>evidence/README.md</code> has our measurements with both builds.</p>

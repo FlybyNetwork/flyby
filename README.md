@@ -28,8 +28,10 @@ It's an unaudited prototype on testnet, on the engine of [Project Thruput](#proj
 ```sh
 git clone https://github.com/FlybyNetwork/flyby
 cd flyby
-npm start        # then open http://localhost:5172/fly/ and send the counter up
+npm start
 ```
+
+Then open http://localhost:5172/fly/ and send the counter up.
 
 This starts a session on Stellar testnet, the site and eleven apps. The terminal prints the address of every page, and `Ctrl-C` stops them.
 
@@ -58,10 +60,13 @@ It sends a counter and test XLM through our public session and back, and links e
 ### Your own app
 
 ```sh
-npm run new -- garden              # makes apps/garden: both contracts, their deployment and a page
-npm run contracts -- garden        # builds the contracts, and again after you change them
-npm run dev -w @flyby/garden       # with `npm start` running: deploys them and opens the page on port 5180
+npm run new -- garden
+npm run contracts -- garden
+npm run dev -w @flyby/garden
 ```
+
+The first makes `apps/garden`: both contracts, their deployment and a page. The second builds the contracts, also after you change them.
+The third, with `npm start` running in another terminal, deploys them and opens the page on port 5180.
 
 Without this repository, `npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden` makes the same as a project of its own.
 It uses our public session. With Rust installed, this and the three commands after it took about 4 minutes
@@ -262,12 +267,16 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 `npm test` needs Docker for a private Stellar network. Stop your session first, as it uses the same ports.
 
 ```sh
-npm start -- --network local   # once, until every page is up, then Ctrl-C. Port 8400 has to be free
-npm test                       # most of the TypeScript: what the apps share, each app, the gateway
-(cd stellar && cargo test)     # the hub and the apps' Stellar contracts
-(cd engine && cargo test)      # session contracts, the apps' rules
-npm run check:templates        # an app from every template. Needs what building contracts does
+npm test
+(cd stellar && cargo test)
+(cd engine && cargo test)
+npm run check:templates
 ```
+
+- Before the first `npm test`, run `npm start -- --network local` until every page is up, then stop it with `Ctrl-C`. Port 8400 has to be free.
+- `npm test` covers most of the TypeScript: what the apps share, each app, the gateway.
+- `stellar` has the hub and the apps' Stellar contracts, and `engine` the session contracts and the apps' rules.
+- `check:templates` makes an app from every template. It needs what building contracts does.
 
 [One test](gateway/test/crash.test.ts) kills the gateway five times, then counts every token. [In another](gateway/test/council.test.ts) the operator lies.
 

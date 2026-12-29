@@ -191,8 +191,8 @@
         <p>The <a href="/explorer/">explorer</a> reads the hub's events straight from a Stellar node. To run our tests:</p>
         <pre data-name="In the repository"><code>(cd stellar && cargo test)
 (cd engine && cargo test)
-npm test    # needs Docker, and `npm start -- --network local` once</code></pre>
-        <p>Stop your own session first. A private network uses the same ports.</p>
+npm test</code></pre>
+        <p><code>npm test</code> needs Docker, and <code>npm start -- --network local</code> once before it. Stop your own session first. A private network uses the same ports.</p>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>

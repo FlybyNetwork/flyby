@@ -31,7 +31,8 @@ git(root, "clone", "-q", "--bare", root, join(at, "flyby"));
 
 const env = {
   ...process.env,
-  PATH: `${(await findEngine())?.folder ?? ""}:${join(root, ".tools/bin")}:${process.env.PATH}`,
+  FLYBY_ENGINE: (await findEngine())?.folder ?? "",
+  PATH: `${join(root, ".tools/bin")}:${process.env.PATH}`,
   CARGO_NET_GIT_FETCH_WITH_CLI: "true",
   GIT_CONFIG_COUNT: "1",
   GIT_CONFIG_KEY_0: `url.file://${join(at, "flyby")}.insteadOf`,

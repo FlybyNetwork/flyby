@@ -4,13 +4,16 @@
 # What a full build writes is in built.sh.
 # Needs Rust, and the `stellar` and `thruput` command-line tools. For the same bytes: Rust 1.99.1, `stellar` 30.0.1, and a Mac with an Apple chip.
 set -eu
+# With it, cd prints the folder too.
+unset CDPATH
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
 # FLYBY_ENGINE is a folder with the engine to take before any other. Only its thruput: a stellar beside it may be an old one.
 thruput=thruput
-if [ -n "${FLYBY_ENGINE:-}" ]; then thruput=$(cd "$FLYBY_ENGINE" && pwd)/thruput; fi
+if [ -n "${FLYBY_ENGINE:-}" ]; then thruput=$(cd "$FLYBY_ENGINE" 2>/dev/null && pwd)/thruput || :; fi
 version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
 "$thruput" --version 2>/dev/null | grep -qF " $version " || {
+  [ -z "${FLYBY_ENGINE:-}" ] || { echo "FLYBY_ENGINE names $FLYBY_ENGINE, which has no thruput $version. Name another folder, or none." >&2; exit 1; }
   echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --root .tools" >&2
   exit 1
 }

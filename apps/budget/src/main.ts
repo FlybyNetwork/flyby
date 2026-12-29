@@ -12,6 +12,7 @@ import { startMoney } from "../../panel.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
+import { GATEWAY } from "../../gateway.ts";
 import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place } from "./owner.ts";
@@ -643,7 +644,7 @@ function link(id: string, kind: string, address: string) {
   $<HTMLAnchorElement>(id).href = `https://testnet.steexp.com/${kind}/${address}`;
 }
 link("contract", "contract", contracts.home);
-$("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"} ${contracts.app} ${location.origin}`;
+$("command").textContent = `node apps/budget/agent.ts ${GATEWAY} ${contracts.app} ${location.origin}`;
 
 /** Its timer may never come. By a clock that is fast its time would seem up, so this waits for the session's. */
 const closeLate = closer(() => (late() && clock.isTold ? session : undefined), (id) => me.close(id).then(again));

@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { existsSync, realpathSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { ask, folderIn, ourBuild, works } from "./build.ts";
+import { ask, folderIn, ourBuild, versionOf, works } from "./build.ts";
 import { CORE, THRUPUT } from "./version.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -38,9 +38,9 @@ export const isPatched = ({ version }: Engine) => /\bflyby\.\d/.test(version);
 /** The engine in this folder. With `release` it's none with patches, or with a core of its own, which could have some. */
 async function engineIn(folder: string, release: boolean): Promise<Engine | undefined> {
   const [file, own] = [join(folder, "thruput"), join(folder, "hog-devnode")];
-  const [found, hasCore] = [existsSync(file) ? (await ask(file, ["--version"]).catch(() => "")).trim() : "", existsSync(own)];
+  const [found, hasCore] = [existsSync(file) ? (await versionOf(file).catch(() => "")).trim() : "", existsSync(own)];
   if (!found.includes(` ${THRUPUT} `) || (release && hasCore)) return;
-  const core = hasCore ? (await ask(own, ["--version"]).catch(() => "")).trim() : `hog-devnode ${CORE}`;
+  const core = hasCore ? (await versionOf(own).catch(() => "")).trim() : `hog-devnode ${CORE}`;
   const engine = { folder, version: `${found} with ${core}`, core: hasCore ? ["--hog-devnode-binary", realpathSync(own)] : ["--hog-devnode-version", CORE] };
   return core.includes(` ${CORE}`) && (hasCore || !isPatched(engine)) ? engine : undefined;
 }

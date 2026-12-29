@@ -96,11 +96,12 @@ test("a build that doesn't run here, or is of another version, isn't used, and i
   assert.equal(asked(), 2);
 });
 
-test("a build whose first run is killed is used all the same", async (t) => {
-  const { get, asked } = await release(t, THRUPUT, 'case $0 in *thruput) ;; *) [ -e "$0.ran" ] || { : > "$0.ran"; kill -KILL $$; } ;; esac');
+test("a build with a run that was killed is used all the same, also later", async (t) => {
+  const { get, asked } = await release(t, THRUPUT, '[ -e "$0.ran" ] || { : > "$0.ran"; kill -KILL $$; }');
   const { at, said } = await get();
   assert.ok(at, said);
-  assert.deepEqual([(await get()).at, asked()], [at, 1]);
+  for (const name of ["thruput", "hog-devnode"]) rmSync(join(at, `${name}.ran`));
+  assert.deepEqual([await get(), asked()], [{ at, said: "" }, 1]);
 });
 
 test("a damaged build is fetched again", async (t) => {

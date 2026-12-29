@@ -59,13 +59,16 @@ export async function ask(command: string, args: string[], { cwd, input, signal 
   }
 }
 
+/** What an engine's program says of its version. Asked twice if need be, as a full computer may end one that is sound. */
+export const versionOf = (file: string) => ask(file, ["--version"]).catch(() => ask(file, ["--version"]));
+
 /** Whether all files of the build in this folder are there, and it runs here. */
 export async function works(dir: string) {
   try {
     const has = new Set(listOf(dir).trimEnd().split("\n"));
     if (!readFileSync(join(dir, LIST), "utf8").trimEnd().split("\n").every((one) => has.has(one))) return false;
-    await ask(join(dir, "hog-devnode"), ["--version"]);
-    return (await ask(join(dir, "thruput"), ["--version"])).includes(` ${THRUPUT} `);
+    await versionOf(join(dir, "hog-devnode"));
+    return (await versionOf(join(dir, "thruput"))).includes(` ${THRUPUT} `);
   } catch {
     return false;
   }
@@ -107,8 +110,8 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
     part = mkdtempSync(`${dir}.`);
     await ask("tar", ["-xzf", "-"], { cwd: part, input: archive, signal });
     writeFileSync(join(part, LIST), listOf(part));
-    // Asked of these files, as another start may put its own there at any moment. Twice, as a full computer may have ended it.
-    runs = (await works(part)) || (await works(part));
+    // Asked of these files, as another start may put its own there at any moment.
+    runs = await works(part);
     if (runs && !(await works(dir))) {
       drop();
       renameSync(part, dir);

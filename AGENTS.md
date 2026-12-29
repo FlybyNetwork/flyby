@@ -3,9 +3,10 @@
 ## How to run
 
 ```sh
-npm start        # then open http://localhost:5172/fly/
+npm start
 ```
 
+- Then open http://localhost:5172/fly/.
 - It starts a session on Stellar testnet, the site and every app, and goes on until you stop it with `Ctrl-C`.
 - Set-up: Node 22.18 or newer. It gets the packages and the engine itself. Rust only where there's no finished build of the engine (Linux on x86-64 with glibc 2.39, Macs with an Apple chip and macOS 26), and to build contracts. With only Docker: `docker compose up`.
 - Environment variables: none needed. Test accounts are made and paid for as it starts.
