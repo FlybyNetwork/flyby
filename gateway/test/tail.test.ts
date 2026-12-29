@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ContractAddress } from "@thruputchain/client";
 import type { Client } from "@flyby/sdk";
-import { byBlock, readEvents, tail } from "../src/tail.ts";
+import { byBlock, indexLag, readEvents, tail } from "../src/tail.ts";
 
 test("nobody is told that it follows before the block to begin from is known", async () => {
   let tips = 0;
@@ -18,6 +18,39 @@ test("nobody is told that it follows before the block to begin from is known", a
   while (known.length < 2) await sleep(5);
   await stop();
   assert(known[0]! >= 2, `asked after ${known[0]} looks at the tip, the first of which failed`);
+});
+
+test("an index that stands still is late from when the chain got past it, also one that gives no answer", async (t) => {
+  let [now, tip, indexed, isUp] = [0, 100n, 100n, true];
+  t.mock.method(performance, "now", () => now);
+  const lag = indexLag({
+    getChainTip: async () => ({ blockHeight: tip }),
+    getEvents: async () => (isUp ? { latestIndexedBlockHeight: indexed } : Promise.reject(new Error("down"))),
+  } as never);
+  const pass = async (seconds: number, index = 0n) => {
+    for (let i = 0; i < seconds; i += 10) {
+      [now, tip, indexed] = [now + 10_000, tip + 1000n, indexed + index];
+      await lag.look().catch(() => {});
+    }
+    return lag.seconds();
+  };
+  indexed = 1000n;
+  assert.equal(await pass(600, 1000n), 0);
+  assert(await pass(300) >= 290);
+  // It catches up with where the chain was, though never with where it is.
+  indexed = tip;
+  assert.equal(await pass(10), 0);
+  isUp = false;
+  assert(await pass(300) >= 290);
+  isUp = true;
+  indexed = tip;
+  assert.equal(await pass(10), 0);
+  // One whose chain rests is not late.
+  const rests = indexLag({ getChainTip: async () => ({ blockHeight: 5n }), getEvents: async () => ({ latestIndexedBlockHeight: 5n }) } as never);
+  await rests.look();
+  now += 3_600_000;
+  await rests.look();
+  assert.equal(rests.seconds(), 0);
 });
 
 const any = [{ addresses: [new Uint8Array(32) as ContractAddress] }];

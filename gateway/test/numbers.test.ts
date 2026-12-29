@@ -7,8 +7,9 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
 import { Numbers } from "../src/numbers.ts";
+import { Journal } from "../src/journal.ts";
 import { Payments } from "../src/payments.ts";
-import { checkRecords, startSession } from "../src/session.ts";
+import { checkChain, checkClock, checkRecords, startSession } from "../src/session.ts";
 import { save } from "../src/text.ts";
 
 const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
@@ -163,6 +164,9 @@ test("a session without its records of money does not start, and any other does"
   // At work, also with numbers as an older version wrote them.
   save(session, { port: "P1", progress: { block: 9n } });
   new Payments(payments).close();
+  const journal = join(dir, "journal.db");
+  const makeJournal = () => new Journal(journal, "http://127.0.0.1:1").close();
+  await makeJournal();
   save(file, all);
   check();
   save(file, { [owner]: 5n, [payer]: 7n });
@@ -176,6 +180,14 @@ test("a session without its records of money does not start, and any other does"
   rmSync(payments);
   assert(!existsSync(payments) && !existsSync(join(dir, "chain")));
   new Payments(payments).close();
+  // Nor one whose blocks nobody could check any more.
+  for (const name of ["", "-wal", "-shm"]) rmSync(journal + name, { force: true });
+  await assert.rejects(start(), /journal\.db.* is missing.*doesn't start/);
+  writeFileSync(journal, "");
+  await assert.rejects(start(), /journal\.db.* not complete/);
+  assert(!existsSync(join(dir, "chain")));
+  rmSync(journal);
+  await makeJournal();
   save(file, { [owner]: 5n });
   await assert.rejects(start(), /numbers\.json.* not complete/);
   writeFileSync(file, '{"G');
@@ -209,4 +221,39 @@ test("a session without its records of money does not start, and any other does"
   check();
   rmSync(file);
   check();
+});
+
+test("a session starts only on the chain its files were written beside, however long another one is", async () => {
+  /** An engine whose blocks up to `same` are the session's own. */
+  const chain = (tip: bigint, same = tip) => ({
+    getChainTip: async () => ({ blockHeight: tip }),
+    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => (blockHeight > tip ? null : { blockHash: `${blockHeight <= same ? "ours" : "other"} ${blockHeight}` }),
+  }) as never;
+  const check = (engine: never, saved: object) => checkChain(engine, saved as never, "data");
+  const [progress, last] = [{ block: 101n }, { height: 120n, hash: "ours 120" }];
+  await check(chain(121n), { progress, last });
+  await check(chain(900n), { progress, last });
+  // An older copy, also once it made blocks of its own.
+  await assert.rejects(check(chain(119n), { progress, last }), /ends at block 119, .* up to 120: its chain is an older copy/);
+  await assert.rejects(check(chain(900n, 90n), { progress, last }), /has another block 120 .* older copy/);
+  await assert.rejects(check(chain(900n, 119n), { progress, last }), /another block 120/);
+  // As an earlier version wrote it, without its last block.
+  await check(chain(100n), { progress });
+  await assert.rejects(check(chain(99n), { progress }), /ends at block 99, .* up to 100/);
+  await check(chain(5n), { progress: { block: 0n } });
+});
+
+test("a session doesn't start while the clock is far ahead of Stellar", async () => {
+  const failed: unknown[] = [];
+  const check = (closed: () => number, ms = 0) => checkClock({ getLatestLedger: async () => ({ closeTime: String(closed()) }) } as never, (e) => failed.push(e), ms);
+  const now = () => Math.floor(Date.now() / 1000);
+  await check(() => now() - 45);
+  // A clock that is behind writes nothing that can't be made up for.
+  await check(() => now() + 3600);
+  await assert.rejects(check(() => now() - 6 * 3600), /clock is 2160\d seconds ahead/);
+  // It's put right, or another of Stellar's servers answers.
+  let looks = 0;
+  await check(() => now() - (++looks > 2 ? 5 : 90), 10_000);
+  assert.equal(looks, 3);
+  assert.deepEqual(failed, []);
 });

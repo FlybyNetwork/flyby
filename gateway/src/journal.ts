@@ -11,6 +11,7 @@ import {
 } from "@thruputchain/client";
 import { type Answer, post } from "./post.ts";
 import { isSigned } from "./signature.ts";
+import { isTorn, whole } from "./whole.ts";
 import { AuthClaimType, CryptographicScheme, type Invocation, sha256Hash } from "@thruputchain/protocol";
 
 /** What the engine says of a block, and the calls in it, signed, as `0x…`. */
@@ -76,9 +77,11 @@ export class Journal {
   #waiting: Write[] = [];
   #writing: Write[] = [];
   #broken?: unknown;
+  #isClosing = false;
   #network?: string;
 
-  constructor(file: string, node: string) {
+  /** `onBroken` hears of it if no signature can be kept any more, and so no call be sent, until the program starts again. */
+  constructor(file: string, node: string, onBroken?: (why: unknown) => void) {
     this.#node = node;
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
@@ -96,6 +99,7 @@ export class Journal {
     });
     // A call whose signature is not kept must not be sent, now or later.
     const gone = (e: unknown) => {
+      if (!this.#broken && !this.#isClosing) onBroken?.(e);
       this.#broken ??= e;
       for (const { failed } of [...this.#writing.splice(0), ...this.#waiting.splice(0)]) failed(this.#broken);
     };
@@ -118,7 +122,8 @@ export class Journal {
       await this.#keep(signed);
     }
     // A call is not sent again unasked: its wallet has to know that the first may have run.
-    const { status, text } = await post(String(url), body, request!.signal ?? undefined, !isCall);
+    const ask = () => post(String(url), body, request!.signal ?? undefined, !isCall);
+    const { status, text } = await (/"method":"simulate/.test(body) && !isCall ? whole(ask, (answer) => isTorn(answer.text)) : ask());
     return { ok: status >= 200 && status < 300, status, statusText: STATUS_CODES[status] ?? "", json: async () => JSON.parse(text) } as Response;
   };
 
@@ -203,6 +208,7 @@ export class Journal {
   }
 
   async close() {
+    this.#isClosing = true;
     await this.#writer.terminate();
     this.#db.close();
   }

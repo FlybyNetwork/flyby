@@ -14,7 +14,7 @@ import type { Pace } from "./pace.ts";
 import { giftsFor, type Room, shortOf } from "./space.ts";
 import { Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
-import { TORN, VIEW_MS, VIEW_TRIES } from "./whole.ts";
+import { isTorn, VIEW_MS, VIEW_TRIES } from "./whole.ts";
 import { within } from "./within.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
@@ -600,7 +600,7 @@ export async function startServer(options: ServerOptions) {
       const isStatus = method === "getTransactionStatus";
       const again = isStatus
         ? UNFINISHED.test(text) && waited < holdMs
-        : method.startsWith("simulate") && TORN.test(text) && (tries < VIEW_TRIES || (waited < VIEW_MS && hasRoom()));
+        : method.startsWith("simulate") && isTorn(text) && (tries < VIEW_TRIES || (waited < VIEW_MS && hasRoom()));
       if (!again) return text;
       // One whose block was told of already is about to show it.
       const waits = isStatus && news.isOn() && !(await news.receipt(String((params as { transactionHash?: string }).transactionHash), RESEND_MS));

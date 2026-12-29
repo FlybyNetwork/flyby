@@ -43,7 +43,9 @@ export interface Status {
   hoursLeft?: number;
   /** The share of the engine's memory in use, if it runs on Linux: above 0.55 it takes only cash-outs. */
   memory?: number;
-  /** Its disk or memory is nearly full, so it takes only cash-outs until its operator makes room. */
+  /** The share of the blocks its folder can hold that are made, on a disk where that is a limit: above 0.9 it takes only cash-outs. */
+  folder?: number;
+  /** Its disk, folder or memory is nearly full, so it takes only cash-outs until its operator makes room. */
   full?: boolean;
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a
@@ -51,8 +53,9 @@ export interface Status {
   cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; held?: boolean };
   /** The link to Stellar: for how many seconds commits wait without any landing, how many records
    * Stellar refuses, and how long ago its events were read. With `reset`, Stellar's network has begun again and the
-   * session's hub is gone. Older gateways do not say. */
-  link?: { waiting: number; seconds: number; refused: number; heard: number; reset?: boolean };
+   * session's hub is gone. `index` is there once the engine's index of events is five minutes behind: for how many seconds,
+   * in which nobody hears of new commits and cash-outs. Older gateways do not say. */
+  link?: { waiting: number; seconds: number; refused: number; heard: number; reset?: boolean; index?: number };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */

@@ -3,7 +3,30 @@ import { test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
 import { gas, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { binance, EACH_SECOND_MS, postPrices, together } from "../src/prices.ts";
+import { binance, EACH_SECOND_MS, postPrices, together, unless } from "../src/prices.ts";
+
+test("a stopped price is not posted, and is again once it's no longer stopped", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  let isOff = false;
+  let posts = 0;
+  const source = unless(() => isOff, { latest: () => ({ price: 100 + posts, at: Date.now() }), stop: () => {} });
+  t.after(postPrices({ execute: async () => void posts++ } as never, new Uint8Array(32) as ContractAddress, source, { blockMs: () => 10 }, assert.ifError));
+  const pass = async () => {
+    for (let i = 0; i < 100; i++) {
+      t.mock.timers.tick(10);
+      await Promise.resolve();
+    }
+  };
+  await pass();
+  const before = posts;
+  assert(before > 50, `${before} posts`);
+  isOff = true;
+  await pass();
+  assert.equal(posts, before);
+  isOff = false;
+  await pass();
+  assert(posts > before);
+});
 
 test("a price is not passed on once its source has been quiet for half a second", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });

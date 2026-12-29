@@ -1766,12 +1766,13 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
     asked++;
     let text = "";
     for await (const part of request) text += part;
+    const { id } = JSON.parse(text);
     const status = text.includes("getTransactionStatus");
     const result = { result: status ? { status: "committed" } : "read" };
     const torn = status
       ? { result: { status: "pending" } }
       : { error: { code: -32050, message: "blocks committed; retry the view" } };
-    response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, ...(asked % 3 ? torn : result) }));
+    response.end(JSON.stringify({ jsonrpc: "2.0", id, ...(asked % 3 ? torn : result) }));
   }).listen(9751);
   const stopIt = await startServer({ ...options, port: 9750, node: "http://127.0.0.1:9751" });
   const from = Number((await options.client.getChainTip()).blockHeight);
@@ -1784,6 +1785,11 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
     return (await fetch("http://127.0.0.1:9750/rpc", { method: "POST", body })).json();
   };
   assert.equal((await ask("simulateInvocation")).result, "read");
+  assert.equal(asked, 3);
+  // The words count only where the engine says them.
+  const named = JSON.stringify({ jsonrpc: "2.0", id: "retry the view", method: "simulateInvocation", params: {} });
+  asked = 2;
+  assert.equal((await (await fetch("http://127.0.0.1:9750/rpc", { method: "POST", body: named })).json()).result, "read");
   assert.equal(asked, 3);
   assert.equal((await ask("sendTransaction", { signedTransaction })).error.code, -32050);
   assert.equal(asked, 4);
