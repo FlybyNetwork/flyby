@@ -341,7 +341,7 @@ test("an address that somebody typed and that starts with C is paid only if one 
   seen.rule = {};
   seen.isDown = true;
   await assert.rejects(passkeyAt(net, who.address), /Stellar didn't answer/);
-  await assert.rejects(leaves(), /no connection/);
+  await assert.rejects(leaves(), /did not say who can spend from this address/);
   seen.isDown = false;
   // The account names both the passkey and its key, so the passkey can be asked for a proof of that.
   const theirs = whoseIs(who.address, await passkeyAt(net, who.address));

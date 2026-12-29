@@ -7,7 +7,7 @@ import { onlyTheirs, takesPayment, whoseIs } from "../../apps/passkey.ts";
 import { addressIn, passkeyAt } from "../../apps/recipient.ts";
 import { isRefused } from "../../apps/who.ts";
 import { WalletError } from "../../apps/wallet.ts";
-import { whyNot } from "../../apps/why.ts";
+import { TOO_SMALL, whyNot } from "../../apps/why.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const [file, to, go] = [$<HTMLInputElement>("file"), $<HTMLInputElement>("to"), $<HTMLButtonElement>("go")];
@@ -15,9 +15,10 @@ const says = (text: string) => void ($("says").textContent = text);
 /** Sent without the note, the money would mostly be lost at an exchange, also what the hub holds for that address alone. */
 const MEMO = "That account asks for a note with each payment, as an exchange's does, and the hub can't add one. So nothing was sent.";
 const why = (e: unknown) => {
-  const said = e instanceof Error ? e.message : "";
-  if (/needs a memo/.test(said)) return `${MEMO} ${/waits there/.test(said) ? "What an app's contract kept for it waits in the hub and can go nowhere else. Take the account's entry config.memo_required away, then come back. Your own money can go to another account of yours." : "Enter another account of yours."}`;
-  if (/trustline/.test(said)) return "Your account can't hold it yet, so nothing was sent. Add a trustline for it in your wallet, then come back.";
+const KEPT = "What an app's contract kept for it waits in the hub until then.";
+  if (/needs a memo/.test(String(e))) return `${MEMO} ${/waits there/.test(String(e)) ? "What an app's contract kept for it waits in the hub and can go nowhere else. Take the account's entry config.memo_required away, then come back. Your own money can go to another account of yours." : "Enter another account of yours."}`;
+  if (/1 XLM or more.*waits there/.test(String(e))) return `${TOO_SMALL} ${KEPT}`;
+  if (/trustline/.test(String(e))) return "Your account can't hold it yet, so nothing was sent. Add a trustline for it in your wallet, then come back.";
   return whyNot(e, {}, "That didn't work. Check your connection and try again: nobody is paid twice.");
 };
 

@@ -7,6 +7,8 @@ import { WalletError } from "./wallet.ts";
 /** Whether a call to the session that failed changed nothing for sure. */
 export const isSure = (e: unknown) => e instanceof NotTaken || refusal(e);
 
+/** Of an account that XLM is sent to. */
+export const TOO_SMALL = "There's no account at that address yet. Check it, or send at least 1 XLM, which opens it.";
 const ALONE = "You didn't approve it, so nothing was sent.";
 /** What the session, Stellar or a wallet may say, and what that means for whoever pressed. */
 const MEANS: [said: RegExp, means: string][] = [
@@ -19,6 +21,8 @@ const MEANS: [said: RegExp, means: string][] = [
   [/needs a memo/, "Your account needs a note with each payment, and we can't add one. Log in with another account."],
   [/account is locked/, "That account is locked: no key can move money out of it any more. Nothing was sent. Use another address."],
   [/no account at this address/, "There's no account at that address yet, so nothing was sent. Use another address."],
+  [/takes 1 XLM or more to open/, TOO_SMALL],
+  [/did not say who can spend/, "Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment."],
   [/did not sign this transaction/, "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you logged in with."],
   [/did not (confirm|approve) it/, ALONE],
   [/has not arrived/, "Your test XLM hasn't arrived yet. Try again in a moment."],

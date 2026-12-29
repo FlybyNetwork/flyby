@@ -235,3 +235,10 @@ test("money goes only to an account that can send it on, and to a passkey's only
   assert.match(says.textContent, /^Enter the address/);
   assert.deepEqual([left.length, asked], [3, 4]);
 });
+  // And an account that isn't open, with too little to open it.
+  for (const [why, word] of [["The token refused: there is no account yet, and it takes 1 XLM or more to open it", "Check it, or send at least 1 XLM, which opens it."],
+    ["The token refused: there is no account yet, and it takes 1 XLM or more to open it. What the hub holds for it waits there until then", "Check it, or send at least 1 XLM, which opens it. What an app's contract kept for it waits in the hub until then."]]) {
+    lost = why!;
+    await press();
+    assert.equal(says.textContent, `There's no account at that address yet. ${word}`);
+  }

@@ -153,7 +153,7 @@ export function openHub(net: StellarNetwork, contractId: string, key?: Keypair |
 }
 
 /** What Stellar's own token contract says most. */
-const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11: "the account may not use it", 13: "the account has no trustline for it" };
+const TOKEN_ERRORS: Record<number, string> = { 10: "the balance is too low", 11: "the account may not use it", 13: "the account has no trustline for it", 14: "there is no account yet, and it takes 1 XLM or more to open it" };
 
 /** The number of the error that a contract refused the call with, if one did. */
 export const errorCode = (error: string) => Number(/Error\(Contract, #(\d+)\)/.exec(error)?.[1]);

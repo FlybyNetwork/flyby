@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contract, hash, Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
-import { dueTo, leave, leaveMessage, NETWORKS, NotOnePasskeys, standIn } from "@flyby/sdk";
+import { contract, hash, Keypair, rpc, StrKey, xdr } from "@stellar/stellar-sdk";
+import { dueTo, leave, leaveMessage, NETWORKS, NotOnePasskeys, passkeyOf, standIn } from "@flyby/sdk";
 
 test("a player signs what the hub checks", () => {
   // The hub's own test has the same value.
@@ -31,25 +31,35 @@ test("a browser, which has no Buffer, can look up what is due to an address", as
 test("what a key may send anywhere goes to no account that can't send it on, and what the hub holds for that address alone still does", async (t) => {
   const [hub, token, wallet] = [1, 2, 3].map((n) => StrKey.encodeContract(new Uint8Array(32).fill(n))) as [string, string, string], locked = Keypair.random().publicKey();
   const session = { network: NETWORKS.testnet, hub, operator: 1, tokens: [token] }, seed = new Uint8Array(32).fill(7), payer = Keypair.random();
-  let [own, held, later, isThere, memo] = [0n, 0n, 0n, true, false];
+  let [own, held, later, isThere, opens] = [0n, 0n, 0n, true, 0n];
+  let isNew = "";
+  let [looks, storage, isDown]: [number, { key: xdr.ScVal; val: xdr.ScVal }[], boolean] = [0, [], false];
   const sent: string[] = [];
   t.mock.method(contract.AssembledTransaction, "build", async ({ method, args }: { method: string; args: { toXdr(): Uint8Array }[] }) => {
-    const isHeld = [wallet, locked].some((to) => Buffer.from(args[2]?.toXdr() ?? []).includes(Buffer.from(standIn(to))));
+    const isHeld = [wallet, locked, ...(isNew ? [isNew] : [])].some((to) => Buffer.from(args[2]?.toXdr() ?? []).includes(Buffer.from(standIn(to))));
     if (method === "standing") {
       own += later;
       return { result: { closed: true } };
     }
     if (method === "account") return { result: { deposited: isHeld ? held : own, result: 0n, paid: 0n } };
     const amount = method === "leave" ? own : held;
+    // As Stellar's token says it of an account that isn't open.
+    if (amount < opens) {
+      const event = { contractId: Buffer.from(StrKey.decodeContract(token)).toString("hex"), body: { v0: { topics: [xdr.ScVal.scvSymbol("error")] } } };
+      return { options: { contractId: hub }, simulation: { error: "HostError: Error(Contract, #14)", events: [{ event }] } };
+    }
+    opens = 0n;
     return { result: { unwrap: () => amount }, signAndSend: async () => (sent.push(method), method === "leave" ? own = 0n : held = 0n, { result: { unwrap: () => amount } }) };
   });
   // A contract with other code than a passkey's account, or none at all.
   t.mock.method(rpc.Server.prototype, "getContractData", async () => {
+    looks++;
+    if (isDown) throw new Error("503");
     if (!isThere) throw Object.assign(new Error("not found"), { code: 404 });
-    return { lastModifiedLedgerSeq: 5, val: { type: "contractData", contractData: { val: { type: "scvContractInstance", instance: { executable: { type: "contractExecutableStellarAsset" }, storage: [] } } } } };
+    return { lastModifiedLedgerSeq: 5, val: { type: "contractData", contractData: { val: { type: "scvContractInstance", instance: { executable: { type: "contractExecutableStellarAsset" }, storage } } } } };
   });
   t.mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: { type: string }) => (
-    { entries: key.type === "account" ? [{ val: { type: "account", account: { thresholds: { toBytes: () => [0, 0, 0, 0] }, signers: [] } } }] : memo ? [{}] : [] }));
+    { entries: key.type === "account" ? [{ val: { type: "account", account: { thresholds: { toBytes: () => [0, 0, 0, 0] }, signers: [] } } }] : [] }));
   for (const [to, why, isMade] of [[wallet, /one passkey alone/, true], [wallet, /no account at this address/, false], [locked, /account is locked/, true]] as const) {
     [own, isThere] = [50n, isMade];
     await assert.rejects(leave(session, { seed, to, payer }), why);
@@ -64,8 +74,40 @@ test("what a key may send anywhere goes to no account that can't send it on, and
     later = 0n;
   }
   await assert.rejects(leave(session, { seed, to: wallet, payer }), NotOnePasskeys);
+  // While Stellar can't say whose it is, the player's own stays, and what is held for the address goes there all the same.
+  isDown = true;
+  await assert.rejects(leave(session, { seed, to: wallet, payer }), /did not say who can spend/);
+  [own, held] = [50n, 30n];
+  const { paid, failed } = await leave(session, { seed, to: wallet, payer });
+  assert.deepEqual([paid, own, sent.splice(0)], [[{ token, amount: 30n }], 50n, ["leave_to"]]);
+  assert.match(failed[0]!.why, /did not say who can spend/);
+  // Without a key nobody is asked, as nothing depends on it.
+  const twice = ["1", 1].map((one) => ({ key: typeof one === "string" ? xdr.ScVal.scvMap([]) : xdr.ScVal.scvU32(one), val: xdr.ScVal.scvMap(
+    [xdr.ScVal.scvU32(1), xdr.ScVal.scvString("1")].map((key) => new xdr.ScMapEntry({ key, val: xdr.ScVal.scvVoid() }))) }));
+  for (const [down, has] of [[true, []], [false, twice], [false, []]] as const) {
+    [isDown, storage, held, looks] = [down, [...has], 30n, 0];
+    assert.deepEqual(await leave(session, { to: wallet, payer }), { paid: [{ token, amount: 30n }], failed: [] });
+    assert.deepEqual([looks, sent.splice(0)], [0, ["leave_to"]]);
+  }
+  storage = twice;
+  await assert.rejects(passkeyOf(session.network, wallet), NotOnePasskeys);
+
+  // Too little to open an account waits, and the larger part goes first, as it may open it for the other.
+  const fresh = Keypair.random().publicKey();
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
+  isNew = fresh;
+  [own, held, opens] = [3n, 0n, 10n];
+  assert.deepEqual((await leave(session, { seed, to: fresh, payer })).failed.map(({ why }) => why), ["The token refused: there is no account yet, and it takes 1 XLM or more to open it"]);
+  [own, held] = [0n, 3n];
+  assert.match((await leave(session, { seed, to: fresh, payer })).failed[0]!.why, /1 XLM or more to open it\. What the hub holds for it waits there until then$/);
+  [own, held] = [3n, 20n];
+  assert.deepEqual((await leave(session, { seed, to: fresh, payer })).failed, []);
+  assert.deepEqual(sent.splice(0), ["leave_to", "leave"]);
+  [own, held] = [0n, 0n];
+  t.mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: { type: string }) => (
+    { entries: key.type === "account" ? [] : [{}] }));
+
   // At an exchange nobody could tell whose it is, so it stays in the hub, and the error says until when.
-  memo = true;
   await assert.rejects(leave(session, { seed, to: locked, payer }), /needs a memo.* Use an account of your own/);
   held = 30n;
   await assert.rejects(leave(session, { seed, to: locked, payer }), /needs a memo.* waits there until its entry config\.memo_required is taken away/);
