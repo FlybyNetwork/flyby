@@ -462,5 +462,5 @@ test("an engine that hangs as soon as its port is open is ended within minutes",
   });
   await (await start()).stop();
   assert(isPaused);
-  assert.match(String(said.mock.calls[0]?.arguments[1]), /indexed no new block for 30 s/);
+  assert.match(said.mock.calls.map(({ arguments: [...all] }) => all.join(" ")).join("\n"), /trying once more:.*indexed no new block for 30 s/s);
 });

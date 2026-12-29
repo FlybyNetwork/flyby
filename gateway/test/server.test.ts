@@ -1229,12 +1229,16 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
     answer({ blockHeight: String(after + 1), transactions: block.map((one) => one.hash), receipts: block.map(({ events }) => ({ events })) });
   }).listen(port + 1, "127.0.0.1");
   t.after(() => (engine.closeAllConnections(), engine.close()));
+  const client = {
+    getChainTip: async () => ({ blockHeight: BigInt(blocks.length) }),
+    getEvents: async () => (await sleep(5), { events: [], latestIndexedBlockHeight: BigInt(blocks.length), nextCursor: null }),
+  } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const journal = {
     askChecked: (at: string, body: string, signal?: AbortSignal) => post(at, body, signal),
     exits: (params: { isExit?: boolean }) => ({ count: Number(!!params.isExit), before: undefined, isSigned: async () => true }),
   } as unknown as Journal;
-  t.after(await startServer({ ...options, port, node: `http://127.0.0.1:${port + 1}`, client: logging(() => 0).client, pace, journal, limits: { callsPerSecond: 1e6, faucet: 1 }, ...given }));
+  t.after(await startServer({ ...options, port, node: `http://127.0.0.1:${port + 1}`, client, pace, journal, limits: { callsPerSecond: 1e6, faucet: 1 }, ...given }));
   await shows(async () => isAsked, true);
   const ask = async (from: string, method: string, params: object) =>
     (await fetch(`http://127.0.0.1:${port}/rpc`, { method: "POST", headers: { "x-forwarded-for": from }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).status;

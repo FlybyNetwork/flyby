@@ -75,7 +75,7 @@ export function tally() {
 }
 
 /** Bytes that wait here, so many at most from each place and from all. When those of all are used up, whoever holds the most loses some of
- * theirs, so that a few places cannot keep everyone else out. The operator and its council always have room, and keep it. */
+ * theirs, so that a few places cannot keep everyone else out. The operator and its council always get their share, and keep it. */
 export function shelf(each: number, all: number) {
   const bytes = tally();
   const held = new Map<string, Set<() => void>>();
