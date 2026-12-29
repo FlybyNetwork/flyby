@@ -39,6 +39,13 @@ export function onlyTheirs(address: string) {
   if (!wasSeen(address, LATELY_MS)) throw new Told("This app couldn't check that this account is yours, so nothing was sent. Try again.");
 }
 
+/** An account that isn't on Stellar is made only once its passkey has signed in this app, and nobody pressed anything that could ask for that. */
+class Unproven extends Told {
+  constructor() {
+    super("Your passkey has to confirm first that this account is yours, so nothing was sent. Try again.");
+  }
+}
+
 async function ask<T>(question: Promise<T>) {
   try {
     return await question;
@@ -229,9 +236,9 @@ export async function findPasskey(net: StellarNetwork, name: string, until?: Abo
 }
 
 /** Has the passkey sign once in this app, and rejects if the account isn't its own. `asks` is called just before. */
-async function prove(net: StellarNetwork, name: string, who: Who, asks = () => {}) {
+async function prove(net: StellarNetwork, name: string, who: Who, asks?: () => void) {
   if (provenKey(who)) return;
-  asks();
+  asks?.();
   const { kit } = await openKit(net, name);
   const { credentialId: id, rawResponse } = await ask(kit.authenticatePasskey());
   const key = (await signersOf(rawResponse.response)).find((one) => same(one, bytesOf(who.key!)));
@@ -260,8 +267,9 @@ async function isMade(net: StellarNetwork, who: Who) {
 }
 
 /** A passkey's account, ready to sign. It is made on Stellar if it is not there yet, once however many ask. Whose it is gets looked at
- * each time, as it may have been changed since. Rejects with `NotTheirs` from the first time that Stellar says so, in all apps. */
-export async function ready(net: StellarNetwork, name: string, who: Who) {
+ * each time, as it may have been changed since. Rejects with `NotTheirs` from the first time that Stellar says so, in all apps. The passkey is asked
+ * for a proof only with `asks`, which is called just before and says why, so only a press gives it. */
+export async function ready(net: StellarNetwork, name: string, who: Who, asks?: () => void): Promise<ContractSigner> {
   const { address } = who;
   notRefused(address);
   const before = opened.get(address);
@@ -272,7 +280,11 @@ export async function ready(net: StellarNetwork, name: string, who: Who) {
     opened.set(address, one);
     one.catch(() => opened.delete(address));
   }
-  const signer = await one;
+  const signer = await one.catch(async (e) => {
+    if (!asks || !(e instanceof Unproven)) throw e;
+    await prove(net, name, who, asks);
+    return ready(net, name, who);
+  });
   notRefused(address);
   return signer;
 }
@@ -340,7 +352,7 @@ function payerOn(net: StellarNetwork) {
 /** Makes the account of a passkey on Stellar, which has none at its address. Only for a proven key. */
 async function make(net: StellarNetwork, name: string, who: Who, paid: Promise<void>) {
   const { address, id } = who, key = provenKey(who);
-  if (!key) throw new Error(`No passkey has shown here that ${address} is its own`);
+  if (!key) throw new Unproven();
   const server = openRpc(net);
   const payer = feePayer();
   const { kit, storage } = await openKit(net, name);
@@ -374,10 +386,7 @@ async function make(net: StellarNetwork, name: string, who: Who, paid: Promise<v
 async function open(net: StellarNetwork, name: string, who: Who): Promise<ContractSigner> {
   const { address, id } = who;
   const paid = payerOn(net);
-  if (!(await isMade(net, who))) {
-    await prove(net, name, who);
-    await make(net, name, who, paid);
-  }
+  if (!(await isMade(net, who))) await make(net, name, who, paid);
   await Promise.all([refill(net, address, ENOUGH), paid]);
   localStorage.removeItem(unmade(address));
   return {

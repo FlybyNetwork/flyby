@@ -16,7 +16,7 @@ import { startMoney } from "../../panel.ts";
 import { TooLittle } from "../../account.ts";
 import { nameTag } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
-import { payable } from "../../trust.ts";
+import { CONFIRM, payable } from "../../trust.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
 import { count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, worth, xlmOf } from "./amount.ts";
@@ -837,6 +837,7 @@ async function bring() {
   try {
     const isMine = await player.bring(who, {
       prepare: isNew ? async () => void (await payable(network, who, tokens[0]!.stellar, (text) => go(DEPOSITING, `${text}.`))) : undefined,
+      proves: () => go(DEPOSITING, `${CONFIRM}.`),
       asks: () => go(DEPOSITING, `Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`),
       waits: () => go(DEPOSITING, "Your other tab is at it. If it asks you to approve, do that there."),
       sent: (hash) => {

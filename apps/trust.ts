@@ -146,7 +146,7 @@ export const CONFIRM = "Confirm it with your passkey. Each app now asks for that
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false): Promise<bigint | undefined> {
   if (who.how === "passkey") {
     step(isWithdrawal ? "Looking up your account on Stellar" : "Getting your account on Stellar ready. The first time takes a few seconds");
-    await (isWithdrawal && who.takesPayment ? who.takesPayment(() => step(CONFIRM)) : who.signer());
+    await (isWithdrawal && who.takesPayment ? who.takesPayment(() => step(CONFIRM)) : who.signer(() => step(CONFIRM)));
     return;
   }
   step(`Looking up ${brief(who.address)}`);

@@ -26,6 +26,8 @@ const absent = ({ address, how }: SignedIn): Signer => {
 export interface Steps {
   /** Gets the account that signed in ready. Without it no new deposit is made. */
   prepare?: () => Promise<void>;
+  /** A passkey is asked first whether the account is its own. */
+  proves?: () => void;
   /** The account is asked to approve it now. */
   asks?: () => void;
   /** They have approved it. */
@@ -52,9 +54,9 @@ export interface Bringing {
 
 /** Brings money. The transaction is kept until the session has it. Without `prepare` it only goes on with the one that is kept, once no
  * other tab is at it, and so it does if another tab is when this is called. Returns whether this tab saw one through. */
-export async function bringMore(it: Bringing, { prepare, asks, waits, sent }: Steps = {}): Promise<boolean> {
+export async function bringMore(it: Bringing, { prepare, proves, asks, waits, sent }: Steps = {}): Promise<boolean> {
   const { flyby, me, who, token, deposit } = it;
-  const signer = prepare ? await who.signer() : absent(who);
+  const signer = prepare ? await who.signer(proves) : absent(who);
   let [isFree, isDone] = [false, false];
   await inTurn(deposit.place, async () => {
     isFree = true;

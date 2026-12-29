@@ -9,7 +9,7 @@ import { whyLate } from "./payouts.ts";
 import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
-import { isTrusting, payable } from "./trust.ts";
+import { CONFIRM, isTrusting, payable } from "./trust.ts";
 import { saveWayOut } from "./wayout.ts";
 import { brief, isKnown, isRefused, know } from "./who.ts";
 
@@ -457,6 +457,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     tell("Getting your account on Stellar ready");
     try {
       const isHere = await purse.bring(who, bringing, sum, {
+        proves: () => {
+          stillOpen();
+          tell(CONFIRM);
+        },
         asks: () => {
           stillOpen();
           tell(`Approve ${what} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}`);

@@ -27,7 +27,7 @@ const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
-  isXlm: real.isXlm, inTime: real.inTime, NEEDED_MS: real.NEEDED_MS, tied: real.tied, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
+  isXlm: real.isXlm, inTime: real.inTime, NEEDED_MS: real.NEEDED_MS, CONFIRM: real.CONFIRM, tied: real.tied, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
   payable: async (...how: Parameters<typeof real.payable>) => {
     stellar.asked.push(how[2]);
     await (stellar.ready ? stellar.ready() : real.payable(...how));
@@ -628,9 +628,14 @@ test("nothing goes to an account that is refused after it was looked up, and bef
   assert.match(page.status(), /^Somebody else may be able to spend from your passkey's account/);
 });
 
-test("a passkey's account is made ready again while they type how much to add, once at a time", async () => {
-  let [asked, done] = [0, () => {}];
-  const signer = () => (asked++, new Promise<void>((is) => (done = is)));
+test("a passkey's account is made ready again while they type how much to add, once at a time, and only a press may ask for the passkey", async () => {
+  let [asked, done] = [0, () => {}], isPress = false;
+  const signer = (asks?: () => void) => {
+    assert.equal(!!asks, isPress);
+    asks?.();
+    if (isPress) throw new Told("They said no");
+    return (asked++, new Promise<void>((is) => (done = is)));
+  };
   const page = await open({ who: { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", signer } });
   page.type("money-amount", "1");
   assert.equal(asked, 0, "a withdrawal signs nothing on Stellar");
@@ -648,7 +653,16 @@ test("a passkey's account is made ready again while they type how much to add, o
   await turns();
   (page.go() as unknown as HTMLElement).onpointerenter!({} as never);
   assert.equal(asked, 3, "also right before they press");
+  page.type("money-amount", "12");
   done();
+  await turns();
+  isPress = true;
+  const told: string[] = [], status = dialog()!.all.find((one) => one.className === "money-status")!;
+  let now = status.textContent;
+  Object.defineProperty(status, "textContent", { get: () => now, set: (text: string) => void told.push(now = text) });
+  await go(page);
+  assert(told.some((text) => /^Confirm it with your passkey\. Each app now asks for that once/.test(text)), told.join());
+  assert.equal(page.status(), "They said no");
 });
 
 test("closing the panel stops a withdrawal also while an earlier one is looked up", async (t) => {

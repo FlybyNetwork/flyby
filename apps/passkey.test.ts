@@ -501,10 +501,10 @@ test("an account is made only for a key that its passkey has shown here, whateve
   const who = await findPasskey(net, "App"), lie = { ...who, key: text(theirs.publicKey) };
   forget(who);
   seen.made = undefined;
-  for (const asks of [takesPayment, ready]) {
-    await assert.rejects(asks(net, "App", lie), OTHER);
+  for (const how of [takesPayment, ready]) {
+    await assert.rejects(how(net, "App", lie, () => {}), OTHER);
     answer = await theirs.answers();
-    await assert.rejects(asks(net, "App", who), OTHER);
+    await assert.rejects(how(net, "App", who, () => {}), OTHER);
     answer = await mine.answers();
   }
   assert.deepEqual([seen.sent, saved.size, notesOf(who)], [0, 0, []]);
@@ -517,6 +517,25 @@ test("an account is made only for a key that its passkey has shown here, whateve
   });
   assert.equal(await pays(who), 1);
   assert.deepEqual([seen.sent, [...saved.values()].map(({ publicKey }) => text(publicKey))], [1, [who.key]]);
+});
+
+test("a passkey is asked for a proof only by a press, which says why, also while the page gets the account ready by itself", async () => {
+  const seen = stellar(), mine = await device(), who = await made(mine);
+  forget(who);
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => {
+    seen.sent++;
+    seen.made = mine.signer;
+    return { status: "PENDING" };
+  });
+  // Asked now, it would fail with another error.
+  answer = undefined as never;
+  await assert.rejects(ready(net, "App", who), /^Error: Your passkey has to confirm first that this account is yours, so nothing was sent/);
+  assert.equal(seen.sent, 0);
+  answer = await mine.answers();
+  let asked = 0;
+  const [byItself, pressed] = await Promise.allSettled([ready(net, "App", who), ready(net, "App", who, () => void asked++)]);
+  assert.deepEqual([byItself.status, pressed.status, asked, seen.sent], ["rejected", "fulfilled", 1, 1]);
+  assert.equal((await ready(net, "App", who)).address, who.address);
 });
 
 test("a page that opens asks nobody for a passkey, also if an account is still to be made", async () => {

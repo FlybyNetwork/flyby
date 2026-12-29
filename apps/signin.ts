@@ -17,8 +17,9 @@ import { brief, isKnown, know, offered, refuse, signedIn, site, wasOffered, type
 export interface SignedIn {
   address: string;
   how: "wallet" | "passkey";
-  /** Ready to sign: opens the wallet again, or waits for the passkey's account to be made. */
-  signer(): Promise<StellarSigner | ContractSigner>;
+  /** Ready to sign: opens the wallet again, or waits for the passkey's account to be made. For that the passkey may have to sign first, which
+   * only a press may ask for: it gives `asks`, which is called just before and says why. */
+  signer(asks?: () => void): Promise<StellarSigner | ContractSigner>;
   /** Of a passkey's account: sees to it that what they take out can go there. The passkey signs once in each app for
    * that, and `asks` is called just before. */
   takesPayment?(asks?: () => void): Promise<void>;
@@ -484,7 +485,7 @@ export function startSignIn(options: SignInOptions): SignIn {
   function enter(kept: Who, goesAlong?: boolean) {
     if (!claim(app, kept.address, goesAlong)) return false;
     const { address, how } = kept;
-    who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
+    who = { address, how, signer: async (asks) => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept, asks)) };
     if (how === "passkey") {
       who.takesPayment = async (asks) => takesPayment(await network(), name, kept, asks);
       who.seenLately = async (asks) => seenLately(await network(), name, kept, asks);
