@@ -39,6 +39,10 @@ pub const DRAWN: i32 = 35;
 /// Dots are kept in so many parts, so that a step writes only those that changed.
 const PLOTS: usize = 8;
 const PLOT: usize = DOTS / PLOTS;
+/// With so many still to be paid nobody gets in, so that the queue never holds more than these and one for each seat and the house.
+pub const CROWD: usize = SEATS;
+/// How many a step pays.
+const PAID: usize = 4;
 
 /// The standings keep this many players.
 pub const BEST: usize = 20;
@@ -59,6 +63,7 @@ pub enum OutgrowError {
     /// This game already has its room, or has none yet.
     WrongRoom = 4,
     BadState = 5,
+    /// Somebody else has it, or too many who got out are still to be paid.
     SeatTaken = 6,
     AlreadyIn = 7,
     NothingOwed = 8,
@@ -75,7 +80,7 @@ pub struct Config {
     pub rounds: StellarAddress,
     pub tasks: Address<FlybyTasksClient>,
     pub token: Address<ERC20Client>,
-    /// Gets what lies about if the room goes home with nobody in the arena.
+    /// Gives what is strewn beside the stakes, and gets what lies about if the room goes home with nobody in the arena.
     pub house: ContractAddress,
     /// The house's own players, who get no place in the standings.
     pub bots: Vec<ContractAddress>,
@@ -110,7 +115,7 @@ pub struct Clock {
     /// The last life that began in each seat, and which of them are in the arena, a bit for each.
     pub lives: Vec<u32>,
     pub here: u32,
-    /// Players who are to be paid, and all that is owed.
+    /// Players who are to be paid, each once and the first first, and all that is owed.
     pub queue: Vec<ContractAddress>,
     pub owed: u64,
     /// How much of all that was ever given to the ground has come there.
@@ -405,11 +410,14 @@ impl Outgrow {
         self.owed.at_mut(&player).increase(amount as i128);
         self.hold(OWED, &player, self.owed.at(&player).get());
         clock.owed += amount;
-        clock.queue.push(player);
+        if !clock.queue.contains(&player) {
+            clock.queue.push(player);
+        }
     }
 
-    /// Pays a player what they are owed. If the token refuses, it stays owed.
+    /// Pays a player what they are owed. If the token refuses, it stays owed, and only `collect` tries again.
     fn pay(&mut self, clock: &mut Clock, player: ContractAddress) -> bool {
+        clock.queue.retain(|queued| *queued != player);
         let amount = self.owed.at(&player).get();
         let token = self.config.get().token;
         if amount == 0 || token.client().try_transfer(&player, amount).is_err() {
@@ -582,7 +590,8 @@ impl Outgrow {
             }
             self.settle(&mut clock, &arena, Some(&ground.dots), &seats, outs, &|_| 0);
         }
-        if let Some(player) = clock.queue.pop() {
+        for _ in 0..PAID {
+            let Some(&player) = clock.queue.first() else { break };
             self.pay(&mut clock, player);
         }
         let bytes = pack(&arena, &ground, &seats, clock.here);
@@ -705,6 +714,7 @@ impl Outgrow {
         self.wake();
         ensure((seat as usize) < SEATS, OutgrowError::SeatTaken);
         let clock = self.clock.get();
+        ensure(clock.queue.len() < CROWD, OutgrowError::SeatTaken);
         let sits = |n: u32| self.seat(n).filter(|s| clock.here >> n & 1 == 1 || s.life > clock.lives[n as usize]);
         ensure(sits(seat).is_none(), OutgrowError::SeatTaken);
         let player = get_caller();
@@ -749,11 +759,13 @@ impl Outgrow {
         self.seats.at_mut(&seat).set_exclusive(&mine);
     }
 
-    /// Adds the caller's money to what is strewn as dots, from the next step on. Nobody gets it back but by eating.
+    /// Adds the house's money to what is strewn as dots, from the next step on. Nobody gets it back but by eating.
+    /// Only the house may: a player could eat their own gift for a place in the standings, and each one keeps others from entering in its block.
     pub fn give(&mut self, amount: u64) {
-        self.hold_room();
-        ensure(amount > 0 && amount <= MOST_GIVEN, OutgrowError::BadState);
         let giver = get_caller();
+        ensure(giver == self.config.get().house, OutgrowError::NotAllowed);
+        ensure(amount > 0 && amount <= MOST_GIVEN, OutgrowError::BadState);
+        self.hold_room();
         self.given.set_exclusive(&(self.given() + amount));
         let token = self.config.get().token;
         token.client().transfer_from(&giver, &get_current_address(), amount as i128);
@@ -787,9 +799,7 @@ impl Outgrow {
         } else {
             self.give_back(&mut clock, &seats, n);
         }
-        if let Some(player) = clock.queue.pop() {
-            self.pay(&mut clock, player);
-        }
+        self.pay(&mut clock, player);
         self.clock.set_exclusive(&clock);
     }
 
@@ -839,7 +849,7 @@ impl FlybyApp for Outgrow {
                 self.give_back(&mut clock, &seats, n);
             }
         }
-        while let Some(player) = clock.queue.pop() {
+        while let Some(&player) = clock.queue.first() {
             self.pay(&mut clock, player);
         }
         clock.is_over = true;
@@ -879,3 +889,5 @@ impl Outgrow {
     }
 }
 const _: () = assert!(SEATS * PIECES <= 128 && DOTS <= 256);
+// The engine keeps no value above 4096 bytes. A `Clock` has 52 beside its seats and its queue.
+const _: () = assert!(52 + 4 * SEATS + 32 * (CROWD + SEATS) <= 4096);

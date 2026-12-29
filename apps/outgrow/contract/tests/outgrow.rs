@@ -252,7 +252,9 @@ fn a_full_arena_fits_in_the_memory_of_a_call() {
 
 #[test]
 fn the_largest_way_home_fits_in_a_call_too() {
-    let waiting: Vec<String> = (0..SEATS).map(|n| format!("waiting {n}")).collect();
+    // So many get their stake back that as many are to be paid as can be while somebody still gets in.
+    let back = 7;
+    let waiting: Vec<String> = (0..SEATS + back).map(|n| format!("waiting {n}")).collect();
     let all: Vec<&str> = NAMES.into_iter().chain(waiting.iter().map(|name| name.as_str())).collect();
     let s = Session::open(&all);
     for (n, name) in NAMES.iter().enumerate() {
@@ -274,12 +276,17 @@ fn the_largest_way_home_fits_in_a_call_too() {
     });
     s.assert_whole();
     assert_eq!(Session::outs(&s.tick()).len(), SEATS);
-    for (n, name) in waiting.iter().enumerate() {
+    for (n, name) in waiting[..back].iter().enumerate() {
+        s.enter(name, n as u32).assert_success();
+        s.steer(name, n as u32, 1, Wish { leaves: true, ..Wish::default() }).assert_success();
+    }
+    assert_eq!(Session::outs(&s.tick()).len(), back);
+    for (n, name) in waiting[back..].iter().enumerate() {
         s.enter(name, n as u32).assert_success();
     }
-    // The step that ended the round has paid one, and nobody has been paid since.
+    assert_eq!(s.queue().len(), CROWD - 1);
     let books = s.books();
-    assert!(books.waiting == SEATS as u64 * STAKE && books.owed > 14 * STAKE, "{books:?}");
+    assert!(books.waiting == SEATS as u64 * STAKE && books.owed > (CROWD as u64 - 1) * STAKE, "{books:?}");
     let released = s.release();
     released.assert_success();
     s.pass(10);
@@ -340,7 +347,7 @@ fn costs() {
     s.put(move |_, clock, _| clock.ends = clock.at + 10);
     measure("the end of a round", "operator", step());
     look();
-    measure("one is paid", "operator", step());
+    measure("four are paid", "operator", step());
 }
 
 fn fails(result: TransactResult, with: OutgrowError) {
@@ -387,6 +394,13 @@ impl Session {
 
     fn sitters(&self) -> Vec<Option<Sitter>> {
         self.run("anyone", || game().sitters()).assert_return_as()
+    }
+
+    fn queue(&self) -> Vec<ContractAddress> {
+        let queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let to = queue.clone();
+        self.put(move |_, clock, _| to.lock().unwrap().clone_from(&clock.queue));
+        std::mem::take(&mut queue.lock().unwrap())
     }
 
     fn round(&self) -> (u32, u64, bool) {
@@ -747,6 +761,8 @@ fn a_stake_becomes_a_cell_and_comes_back_three_seconds_after_the_wish() {
 fn what_the_house_gives_comes_up_as_dots() {
     let s = Session::open(&["ann", "house"]);
     fails(s.run("house", || game().give(0)), OutgrowError::BadState);
+    fails(s.run("house", || game().give(MOST_GIVEN + 1)), OutgrowError::BadState);
+    fails(s.run("ann", || game().give(STAKE)), OutgrowError::NotAllowed);
     s.run("house", || game().give(6 * STAKE)).assert_success();
     s.pass(10);
     assert_eq!((s.held("house"), s.books().waiting), (PURSE - 6 * STAKE as i128, 6 * STAKE));
@@ -845,13 +861,13 @@ fn what_lies_about_with_nobody_there_goes_to_the_house() {
 fn no_money_comes_into_a_room_that_goes_home_or_falls_asleep_in_the_same_block() {
     type Call = fn(&Session) -> TransactResult;
     let enters: Call = |s| s.run("bob", || game().enter(1));
-    let gives: Call = |s| s.run("bob", || game().give(STAKE));
+    let gives: Call = |s| s.run("house", || game().give(STAKE));
     let goes_home: Call = |s| s.release();
     let falls_asleep: Call = |s| s.run("operator", || FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM));
     for comes in [enters, gives] {
         for goes in [goes_home, falls_asleep] {
             for is_first in [true, false] {
-                let s = Session::open(&["ann", "bob"]);
+                let s = Session::open(&["ann", "bob", "house"]);
                 // A timer with nobody there, whose next step is its last.
                 s.run("ann", || game().wake()).assert_success();
                 s.pass(BEAT_MS as u64);
@@ -1349,6 +1365,82 @@ fn a_stake_that_waits_can_be_taken_back() {
     s.assert_whole();
 }
 
+/// Forty come and go as fast as they can, ten at a time, while six play.
+#[test]
+fn however_many_come_and_go_every_step_works_and_everyone_is_paid() {
+    let players = &NAMES[..6];
+    let others: Vec<&'static str> = (0..40).map(|n| &*format!("other {n}").leak()).collect();
+    let s = Session::open(&[players, &others].concat());
+    for (n, name) in players.iter().enumerate() {
+        s.enter(name, n as u32).assert_success();
+    }
+    s.tick().assert_success();
+    let (mut most, mut refused) = (0, 0);
+    for round in 1..=80 {
+        // The round ends amid all this, and then those who wait go on.
+        if round == 40 {
+            s.put(|_, clock, _| clock.ends = clock.at + 10);
+        }
+        for (n, name) in others[round % 4 * 10..][..10].iter().enumerate() {
+            let seat = (n + players.len()) as u32;
+            let entered = s.enter(name, seat);
+            if entered.is_success() {
+                s.steer(name, seat, 1, Wish { leaves: true, ..Wish::default() }).assert_success();
+            } else {
+                fails(entered, OutgrowError::SeatTaken);
+                refused += 1;
+            }
+        }
+        let ran = s.tick();
+        ran.assert_success();
+        assert!(round != 40 || Session::outs(&ran).iter().filter(|out| out.why == Why::Over).count() == players.len());
+        most = most.max(s.queue().len());
+        s.assert_whole();
+    }
+    assert!(refused > 0 && (CROWD..CROWD + SEATS).contains(&most), "{refused} refused, {most} to be paid at most");
+    while !s.queue().is_empty() {
+        s.tick().assert_success();
+    }
+    assert_eq!(s.books().owed, 0);
+    assert!(others.iter().all(|name| s.held(name) == PURSE));
+    s.enter("ann", 0).assert_success();
+}
+
+#[test]
+fn whoever_got_out_first_is_paid_first_and_nobody_twice() {
+    let s = Session::open(&NAMES);
+    s.enter("pat", 15).assert_success();
+    s.tick();
+    s.put(|_, clock, _| clock.ends = clock.at + SHUT_MS);
+    let (early, late) = NAMES[..8].split_at(4);
+    let paid = |names: &[&'static str]| names.iter().all(|name| s.held(name) == PURSE);
+    for (n, name) in NAMES[..8].iter().enumerate() {
+        s.enter(name, n as u32).assert_success();
+        s.steer(name, n as u32, 1, Wish { leaves: true, ..Wish::default() }).assert_success();
+    }
+    s.tick();
+    assert!(paid(early) && late.iter().all(|name| s.held(name) == PURSE - STAKE as i128));
+    // Eve has her money at once, and is out of the queue.
+    s.run("pat", || game().collect(&who("eve"))).assert_success();
+    s.pass(5);
+    assert_eq!((s.held("eve"), s.queue()), (PURSE, late[1..].iter().map(|name| who(name)).collect()));
+    // Fay comes again and goes before she is paid.
+    s.enter("fay", 0).assert_success();
+    s.steer("fay", 0, 1, Wish { leaves: true, ..Wish::default() }).assert_success();
+    // In an arena that has stopped, whoever goes is paid at once, however many were before them.
+    s.pass(STOPPED_MS);
+    s.run("pat", || game().leave()).assert_success();
+    s.pass(5);
+    assert!(s.held("pat") > PURSE - STAKE as i128 && s.queue().len() == 3);
+    s.run("fay", || game().leave()).assert_success();
+    s.pass(5);
+    assert_eq!((s.held("fay"), s.queue()), (PURSE, late[2..].iter().map(|name| who(name)).collect()));
+    s.assert_whole();
+    s.tick();
+    assert!(paid(late) && s.queue().is_empty());
+    s.assert_whole();
+}
+
 #[test]
 fn a_stake_that_waits_is_not_given_back_for_silence() {
     let s = Session::open(&["ann", "bob"]);
@@ -1436,7 +1528,8 @@ fn a_payment_that_the_token_refuses_stays_owed() {
     // More than there is, so that it has to refuse.
     s.put(|arena, _, _| arena.pieces[0].worth += STAKE);
     s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
-    assert_eq!(s.kept_for("ann"), STAKE as i128);
+    // As she came, or as she was worth if a second began in between.
+    assert!([STAKE, STAKE - SCATTER].contains(&(s.kept_for("ann") as u64)));
     let out = s.tick_to_out();
     assert_eq!(s.books().owed, out.worth);
     assert_eq!(s.kept_for("ann"), out.worth as i128);
