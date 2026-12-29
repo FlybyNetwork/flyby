@@ -58,6 +58,9 @@ test("every list of the apps has all of them", () => {
   const said = { budget: "a budget", stream: "pay by the second", auction: "sealed-bid auction", predict: "up or down", dice: "dice" } as Record<string, string>;
   const line = /\/docs\/templates\/\): (.*)/.exec(text("site/public/llms.txt"))![1]!;
   assert.deepEqual(line.split(", ").map((one) => templates.find((name) => one.startsWith(said[name]!))), templates, "llms.txt");
+  const [description] = found("site/docs/templates/index.html", /<meta name="description" content="([^"]+)"/g);
+  const told = templates.map((name) => description!.search(new RegExp(said[name]!.replaceAll(" ", "[ -]"))));
+  assert.ok(told[0]! > 0 && told.every((at, i) => !i || at > told[i - 1]!), description);
   const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
   assert.deepEqual(apps.filter((name) => !live.includes(name)), [], "live/compose.yaml");
   const copied = found("Dockerfile", /COPY .*apps\/(\w+)\/package\.json/g);

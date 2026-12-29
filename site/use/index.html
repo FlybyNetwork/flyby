@@ -44,8 +44,8 @@
             <tr><td>0.01%</td><td data-in="Once a ledger">$429 to $859</td><td data-in="Every 250 ms">$361 to $589</td></tr>
             <tr><td>0.02%</td><td data-in="Once a ledger">$230 to $461</td><td data-in="Every 250 ms">$114 to $183</td></tr>
             <tr><td>0.05%</td><td data-in="Once a ledger">$49 to $97</td><td data-in="Every 250 ms">$11 to $17</td></tr>
-            <tr><td>0.1%</td><td data-in="Once a ledger">$12 to $23</td><td data-in="Every 250 ms">$0.90 to $1.47</td></tr>
-            <tr><td>0.2%</td><td data-in="Once a ledger">$2.66 to $5.32</td><td data-in="Every 250 ms">$0</td></tr>
+            <tr><td>0.1%</td><td data-in="Once a ledger">$12 to $23</td><td data-in="Every 250 ms">$1</td></tr>
+            <tr><td>0.2%</td><td data-in="Once a ledger">$3 to $5</td><td data-in="Every 250 ms">$0</td></tr>
           </tbody>
         </table>
         </div>
@@ -55,11 +55,11 @@
         <ul>
           <li><b>Very close to the price</b>, moving more often doesn't have to help. At 0.005% and at 0.01% it can cost the maker more or less, as the offers are renewed more often, and taken more often.</li>
           <li><b>A little further out</b>, from 0.02% to 0.1%, it helps with both kinds of takers. Our own market maker starts at 0.05% while it holds as much in XLM as in dollars.</li>
-          <li><b>Far from the price</b>, at 0.2%, a move each ledger is enough for most: takers traded on an offer three to six times a day.</li>
+          <li><b>Far from the price</b>, at 0.2%, a move each ledger is enough for most: takers traded on an offer 6 to 12 times in all 47 hours.</li>
         </ul>
-        <p>With costs of their own, for example to sell what they bought somewhere else, takers take less. If that's 0.1%, the amounts at 0.05% are $12 to $25 once a ledger, and $0.53 to $0.67 every 250 ms. If it's 0.02%, they are $38 to $75, and $9.84 to $11, and moving more often helps at 0.005% too: $306 to $323, and $370 to $740 once a ledger.</p>
+        <p>With costs of their own, for example to sell what they bought somewhere else, takers take less. If that's 0.1%, the amounts at 0.05% are $12 to $25 once a ledger, and under $1 every 250 ms. If it's 0.02%, they are $38 to $75, and $10 to $11, and moving more often helps at 0.005% too: $306 to $323, and $370 to $740 once a ledger.</p>
         <p>With orders 65 ms quicker than the maker's, takers who trade at the price of its next move take $27 a day at 0.05% every 250 ms, still less than once a ledger. At 0.02% they take $260, which can be more. Stellar's fees for a move of both offers in every ledger are only $0.04 a day.</p>
-        <p>This isn't a maker's profit or loss. It leaves out everyone who trades for other reasons, and it's two days of one coin.</p>
+        <p>This isn't a maker's profit or loss. It leaves out everyone who trades for other reasons, and what the maker's holdings gain or lose afterwards. It's also two days of one coin, and the small figures are rough: $3 to $5 at 0.2% rests on 12 trades at most, $1 at 0.1% on 14, and under $1 with costs of 0.1% on a single one.</p>
         <p>For swaps, for offers that stay for hours, and for whoever quotes a few times a minute, Stellar's own order book is better, as <a href="#choose">nobody has to trust an operator</a>.</p>
         <p>You can try quoting on <a data-app="exchange">Exchange</a>. Its contract moves all your offers in one call without a fee, and matches the orders by public rules, so other market makers can quote beside you. <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/exchange/README.md#join-the-book">Connect yours</a>. One call in a block can change the book, so all who quote and trade there take turns.</p>
         <p>In return, one operator orders the calls, and a cash-out needs its signature. So far that's test money.</p>

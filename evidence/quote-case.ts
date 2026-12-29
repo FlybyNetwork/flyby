@@ -23,7 +23,7 @@ interface Way {
   late?: number;
 }
 
-/** What takers cost the maker in a day, in dollars, if its offers are `edge` from the price and a taker has costs of `cost` elsewhere. */
+/** What takers cost the maker in a day, in dollars, if its offers are `edge` from the price and a taker has costs of `cost` elsewhere, and the trades in the whole record. */
 export function lost({ times, prices }: Record, { every, when, late = 0 }: Way, edge: number, cost: number) {
   /** The place of the last price up to `at`, looked for from `i` on. */
   const until = (at: number, i: number) => {
@@ -55,7 +55,7 @@ export function lost({ times, prices }: Record, { every, when, late = 0 }: Way, 
   }
   const all = byHour.reduce((a, b) => a + b, 0), mean = all / byHour.length;
   const give = Math.sqrt(byHour.reduce((a, b) => a + (b - mean) ** 2, 0)) / byHour.length;
-  return { day: (all / hours) * 24, give: give * 24, trades: (trades / hours) * 24 };
+  return { day: (all / hours) * 24, give: give * 24, trades };
 }
 
 /** Each line of the file has the time and the price since the line before, in ms and 1e-8 dollars, or no price. */
@@ -72,28 +72,30 @@ export function read(): Record {
   return { times, prices };
 }
 
-function main() {
-  const record = read(), { times, prices } = record;
+/** All that quote-case.txt has below the command. */
+export function report() {
+  const record = read(), { times, prices } = record, lines: string[] = [];
   const ledger: Way = { every: LEDGER, when: "end" }, session: Way = { every: ROUND, when: "end" };
   const percent = (n: number, digits = 3) => `${(n * 100).toFixed(digits)}%`;
   const shown = ({ day, give, trades }: ReturnType<typeof lost>, part = 1) =>
     `${(day * part).toFixed(2)} ±${(give * part).toFixed(2)}`.padStart(16) + (trades * part).toFixed(0).padStart(6);
   const line = (first: string, rest: string[]) => [first.padStart(10), ...rest.map((one) => one.padStart(22))].join("|");
 
-  console.log(`${((times.at(-1)! - times[0]!) / HOUR).toFixed(1)} hours of XLM's price. One maker offers $${SIZE} on each side. Dollars lost in a day, and trades in a day`);
+  lines.push(`${((times.at(-1)! - times[0]!) / HOUR).toFixed(1)} hours of XLM's price. One maker offers $${SIZE} on each side. Dollars lost in a day, and trades in all those hours`);
   for (const cost of [0, 0.0002, 0.001]) {
-    console.log(`\nTakers with ${cost ? `costs of ${percent(cost, 2)}` : "no costs"} elsewhere`);
-    console.log(line("offers", ["once a ledger,", "once a ledger,", "every 250 ms,", "every 250 ms,", "every 250 ms,", "every 250 ms,"]));
-    console.log(line("from price", ["takers first in half", "takers always first", "at the next move", "as soon as it pays", "at the best moment", "takers 65 ms quicker"]));
+    lines.push(`\nTakers with ${cost ? `costs of ${percent(cost, 2)}` : "no costs"} elsewhere`);
+    lines.push(line("offers", ["once a ledger,", "once a ledger,", "every 250 ms,", "every 250 ms,", "every 250 ms,", "every 250 ms,"]));
+    lines.push(line("from price", ["takers first in half", "takers always first", "at the next move", "as soon as it pays", "at the best moment", "takers 65 ms quicker"]));
     for (const edge of EDGES) {
       const first = lost(record, ledger, edge, cost);
       const ways: Way[] = [session, { ...session, when: "soon" }, { ...session, when: "best" }, { ...session, late: 65 }];
-      console.log(line(percent(edge), [shown(first, 0.5), shown(first), ...ways.map((way) => shown(lost(record, way, edge, cost)))]));
+      lines.push(line(percent(edge), [shown(first, 0.5), shown(first), ...ways.map((way) => shown(lost(record, way, edge, cost)))]));
     }
   }
 
   const price = prices.findLast((one) => one > 0)!, fees = (86_400_000 / LEDGER) * 2 * FEE;
-  console.log(`\nStellar's fees for ${86_400_000 / LEDGER} moves of two offers: ${fees.toFixed(2)} XLM or $${(fees * price).toFixed(2)} a day. Exchange takes none`);
+  lines.push(`\nStellar's fees for ${86_400_000 / LEDGER} moves of two offers: ${fees.toFixed(2)} XLM or $${(fees * price).toFixed(2)} a day. Exchange takes none`);
+  return `${lines.join("\n")}\n`;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) process.stdout.write(report());

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { lost, read } from "../../evidence/quote-case.ts";
+import { lost, report } from "../../evidence/quote-case.ts";
 
 const text = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const output = text("evidence/quote-case.txt"), page = text("site/use/index.html");
@@ -17,8 +17,9 @@ const rows = new Map(output.split("\nTakers with ").slice(1).flatMap((block) => 
   });
 }));
 const row = (edge: number, cost = 0) => rows.get(`${cost} ${edge}`)!;
-const dollars = (n: number) => `$${n >= 10 ? Math.round(n).toLocaleString("en-US") : n ? n.toFixed(2) : 0}`;
-const between = (a: number, b: number) => (dollars(a) === dollars(b) ? dollars(a) : `${dollars(a)} to ${dollars(b)}`);
+// Cents would be more than two days of prices can tell.
+const dollars = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+const between = (a: number, b: number) => (a > 0 && Math.max(a, b) < 1 ? "under $1" : dollars(a) === dollars(b) ? dollars(a) : `${dollars(a)} to ${dollars(b)}`);
 const ledger = (r: Row) => between(r.half.day, r.always.day), session = (r: Row) => between(r.soon.day, r.end.day);
 /** Whether moving every 250 ms costs less than once a ledger, whichever takers come: if not, it can cost more or less. */
 const helps = (r: Row) => Math.max(r.soon.day, r.end.day) < r.half.day;
@@ -29,7 +30,7 @@ test("what takers cost a maker is right on prices made up by hand", () => {
   const sum = (prices: [at: number, price: number][], way: Parameters<typeof lost>[1], cost = 0) => {
     const record = { times: prices.map(([at]) => at), prices: prices.map(([, price]) => price) };
     const { day, trades } = lost(record, way, 0.002, cost), days = (record.times.at(-1)! - record.times[0]!) / 86_400_000;
-    return [Number((day * days).toFixed(4)), Math.round(trades * days)];
+    return [Number((day * days).toFixed(4)), trades];
   };
   const up: [number, number][] = [[0, 1], [20, 1.004], [40, 1.01], [100, 1.005]];
   assert.deepEqual(sum(up, { every: 100, when: "end" }), [3, 1]);
@@ -49,12 +50,7 @@ test("what takers cost a maker is right on prices made up by hand", () => {
 });
 
 test("the output on file is the script's own", () => {
-  const record = read(), r = row(0.05);
-  const now = (way: Parameters<typeof lost>[1]) => Number(lost(record, way, 0.0005, 0).day.toFixed(2));
-  assert.deepEqual(
-    [now({ every: 5000, when: "end" }), now({ every: 250, when: "end" }), now({ every: 250, when: "soon" }), now({ every: 250, when: "best" }), now({ every: 250, when: "end", late: 65 })],
-    [r.always.day, r.end.day, r.soon.day, r.best.day, r.quicker.day],
-  );
+  assert.equal(output.split("\n$ node evidence/quote-case.ts\n")[1], report());
 });
 
 test("each figure about moving offers stands where it belongs, and nothing else does", () => {
@@ -67,12 +63,13 @@ test("each figure about moving offers stands where it belongs, and nothing else 
       `If it's 0.02%, they are ${ledger(row(0.05, 0.02))}, and ${session(row(0.05, 0.02))}, and moving more often helps at 0.005% too: ${session(row(0.005, 0.02))}, and ${ledger(row(0.005, 0.02))} once a ledger.`,
       `takers who trade at the price of its next move take ${dollars(row(0.05).quicker.day)} a day at 0.05% every 250 ms, still less than once a ledger. At 0.02% they take ${dollars(row(0.02).quicker.day)}, which can be more.`,
       `Stellar's fees for a move of both offers in every ledger are only ${fees} a day.`,
+      `${ledger(row(0.2))} at 0.2% rests on ${row(0.2).always.trades} trades at most, ${session(row(0.1))} at 0.1% on ${Math.max(row(0.1).soon.trades, row(0.1).end.trades)}, and ${session(row(0.05, 0.1))} with costs of 0.1% on a single one.`,
     ]],
     "evidence/README.md": [text("evidence/README.md").split("\n").find((line) => line.includes("(quote-case.txt)"))!, [
       `at 0.05% from XLM's, takers on a newer price who have no costs take ${session(row(0.05))} a day from it if it moves every 250 ms, and ${ledger(row(0.05))} if it moves once a ledger.`,
-      `If they have costs of 0.1%, that's ${session(row(0.05, 0.1))}, and ${ledger(row(0.05, 0.1))}.`,
+      `If they have costs of 0.1%, that's ${session(row(0.05, 0.1))}, from a single trade, and ${ledger(row(0.05, 0.1))}.`,
       `At 0.005% moving more often doesn't have to help: ${session(row(0.005))}, and ${ledger(row(0.005))}.`,
-      `At 0.2% it's ${session(row(0.2))}, and ${ledger(row(0.2))}`,
+      `At 0.2% it's ${session(row(0.2))}, and ${ledger(row(0.2))}, from ${row(0.2).always.trades} trades at most`,
     ]],
   } satisfies Record<string, [string, string[]]>;
   for (const [where, [words, sentences]] of Object.entries(said)) {
@@ -90,7 +87,8 @@ test("what the page concludes about moving offers is what the figures show", () 
     ["At 0.005% and at 0.01% it can cost the maker more or less", canBeEither(row(0.005)) && canBeEither(row(0.01))],
     ["from 0.02% to 0.1%, it helps with both kinds of takers", [0.02, 0.03, 0.05, 0.1].every((edge) => helps(row(edge)))],
     ["The lower figure is for takers who trade as soon as it pays", [0.005, 0.01, 0.02, 0.05, 0.1].every((edge) => row(edge).soon.day < row(edge).end.day)],
-    ["takers traded on an offer three to six times a day", row(0.2).half.trades === 3 && row(0.2).always.trades === 6],
+    ["takers traded on an offer 6 to 12 times in all 47 hours", row(0.2).half.trades === 6 && row(0.2).always.trades === 12],
+    ["with costs of 0.1% on a single one", row(0.05, 0.1).soon.trades === 1 && row(0.05, 0.1).end.trades === 1],
     ["at 0.05% every 250 ms, still less than once a ledger. At 0.02% they", row(0.05).quicker.day < row(0.05).half.day && row(0.02).quicker.day > row(0.02).half.day],
     ["takers take less", [0.02, 0.1].every((cost) => COLUMNS.every((name) => row(0.05, cost)[name].day < row(0.05)[name].day))],
     ["moving more often helps at 0.005% too", helps(row(0.005, 0.02))],
