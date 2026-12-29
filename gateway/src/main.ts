@@ -22,6 +22,7 @@ import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { FEEDS, startSession } from "./session.ts";
 import { THRUPUT } from "./version.ts";
+import { listenFor } from "./within.ts";
 
 const { values } = parseArgs({
   options: {
@@ -46,7 +47,11 @@ if (network !== "local" && network !== "testnet") throw new Error(`Unknown netwo
 const stellar = NETWORKS[network];
 const blockMs = Number(values["block-ms"]);
 
-const log = (event: object) =>
+/** From when the engine is up, as it may take hours to read its blocks back, until all is. It says each time that Stellar doesn't answer. */
+const SILENT_MS = 1_800_000;
+let opening: ReturnType<typeof listenFor> | undefined;
+const log = (event: object) => {
+  opening?.heard();
   console.log(
     new Date().toISOString(),
     JSON.stringify(event, (_, v) => {
@@ -54,6 +59,7 @@ const log = (event: object) =>
       return v instanceof Uint8Array ? toBase58(v) : v;
     }),
   );
+};
 const onError = (e: unknown) => log({ kind: "error", why: e instanceof Error ? e.message : e });
 
 /** What to stop, last started first. */
@@ -118,7 +124,13 @@ const checkRoom = async () => {
 const session = await startSession({
   dir,
   isFull: () => short.full,
-  onEngine: checkRoom,
+  onEngine: () => {
+    opening = listenFor(SILENT_MS, () => {
+      log({ kind: "error", why: "The session was not ready, and said nothing for half an hour" });
+      void shutDown(1);
+    });
+    return checkRoom();
+  },
   stellar,
   hub: values.hub,
   port: Number(values.port) + 1,
@@ -287,4 +299,5 @@ const stopServer = await startServer({
   },
 });
 parts.push(stopServer);
+opening?.done();
 log({ kind: "ready", gateway: `http://${values.host}:${values.port}`, network });

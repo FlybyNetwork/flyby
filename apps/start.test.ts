@@ -302,6 +302,20 @@ ${READY}`),
   assert.doesNotMatch(said(), /Live: the pages/);
 });
 
+test("on a server an app that hangs before it is ready is started again, and then all is up", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "apps/budget/shop/main.ts": `import { appendFileSync, readFileSync } from "node:fs"; appendFileSync("runs", "1"); if (readFileSync("runs", "utf8").length > 1) console.log('{"kind":"ready"}'); setTimeout(() => {}, 60_000);`,
+    "node_modules/vite/bin/vite.js": 'import { mkdirSync } from "node:fs"; mkdirSync(`${process.argv[process.argv.indexOf("--outDir") + 1]}/assets`, { recursive: true });',
+  });
+  const start = join(dir, "start.ts");
+  writeFileSync(start, readFileSync(start, "utf8").replace("LIVE_LIMIT_MS = 3_600_000", "LIVE_LIMIT_MS = 3000"));
+  const { child, until, over, said } = run(dir, "--live", "--apps", "site,budget");
+  await until("Live: the pages");
+  assert.match(said(), /budget was not ready after 0\.05 minutes/);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
 test("an app whose port is taken, one that never gets ready and one without a page are left out, with their programs", { timeout: 60_000 }, async () => {
   const dir = await folder({
     "apps/auction/house/main.ts": 'console.error("Stellar does not answer"); setTimeout(() => {}, 60_000);',
