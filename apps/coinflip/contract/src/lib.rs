@@ -38,15 +38,18 @@ pub const AWAY_MS: u64 = 30_000;
 /// But whoever has had this much time in all, without what the session was away, gets no more.
 pub const MOST_MS: u64 = 3 * OPEN_MS;
 /// The most coins that it ends in a call, which has to fit into a transaction. The others wait for the next one.
-pub const EACH_TICK: usize = 32;
-/// And the most that it looks at. It's more than can land in a second, as a coin that landed keeps its place until its hour is over.
-pub const LOOKS: usize = 500;
-/// And the most of these that get more time. A call can put 250 in one queue.
-pub const AGAIN: usize = 200;
+pub const EACH_TICK: usize = 16;
+/// And the most that it does in all, by what it costs: a look is 1, as a coin that landed keeps its place until its hour is over,
+/// more time for one is 2, and an end 5. A call can also put no more than 250 in one queue.
+pub const WORK: usize = 250;
 /// And the most seconds that it catches up on, after a time in which nothing ran.
 const CATCH_UP: u64 = 1000;
 /// So late, a call has lost many blocks to others that change the same as it. A quiet session makes one block in a second or two.
 const LATE: u64 = 5 * SECOND;
+/// Then it does this part of `WORK`, as it may also have run out of gas.
+const LESS: usize = 4;
+/// And so much later it looks again at a coin that it was late with though there was no other.
+const LATER: u64 = 60 * SECOND;
 /// Later than this, it was dropped.
 const DROPPED: u64 = 10 * SECOND;
 /// Stellar gets the count this often at most, while coins are flipped.
@@ -739,8 +742,9 @@ impl FlybyTick for Coinflip {
         }
         timer.seen = now;
         let until = (*now / SECOND).min(timer.done + CATCH_UP);
-        let (mut over, mut looks, mut again) = (Vec::new(), 0, 0);
-        while timer.done < until && over.len() < EACH_TICK && looks < LOOKS && again < AGAIN {
+        let most = if is_late { WORK / LESS } else { WORK };
+        let (mut over, mut work) = (Vec::new(), 0);
+        while timer.done < until && over.len() < EACH_TICK && work < most {
             let (tag, at) = match self.due.at_mut(&(timer.done + 1)).try_consume() {
                 Ok(coin) => coin,
                 Err(e) if e.is_storage_missing() => {
@@ -749,7 +753,7 @@ impl FlybyTick for Coinflip {
                 }
                 Err(_) => break,
             };
-            looks += 1;
+            work += 1;
             // It may have landed, and its player's next coin be in the air.
             let flip = self.flips.at(&tag).try_get().none_if_missing();
             let Some(flip) = flip.filter(|flip| flip.at == at) else {
@@ -757,20 +761,25 @@ impl FlybyTick for Coinflip {
             };
             match self.ends_at(&flip, &timer) {
                 Some(ends) if now < ends => {
-                    again += 1;
+                    work += 1;
                     self.look_at(&flip, ends);
                 }
-                Some(_) => over.push(flip),
+                Some(_) => {
+                    work += 4;
+                    over.push(flip);
+                }
                 None => {}
             }
         }
         // This call is lost as a whole to one that changes the same in the same block, and runs again in the next one. Late after that,
-        // it goes on with one coin alone, with another in each block or with none, and the rest waits for the next second. So whoever is
-        // held up holds up no others.
-        let turn = shuffled() % (over.len() as u64 + 1);
+        // it goes on with one coin alone, with another in each block or with none, and each of the rest waits for a second of its own.
+        // So a coin that is held up, or that can't end at all, holds up no others.
+        let all = over.len() as u64;
+        let turn = shuffled() % (all + 1);
         for (i, flip) in (0..).zip(over) {
             if is_late && i != turn {
-                self.look_at(&flip, now);
+                let later = if all == 1 { LATER } else { i * SECOND };
+                self.look_at(&flip, TimePoint::new(*now + later));
             } else {
                 self.settle(flip);
             }

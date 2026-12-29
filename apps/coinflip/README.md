@@ -41,7 +41,7 @@ starts an hour. After that hour whoever opened theirs gets both, or the bank if 
 own. If the session was away for more than 30 seconds, the hour starts again, so nobody loses a stake while they couldn't open
 anything. After three hours in which the session was there it's over in any case.
 
-One timer in the contract sees to all these coins, up to 32 a second, so nobody can take the timers that others need. If it was
+One timer in the contract sees to all these coins, up to 16 a second, so nobody can take the timers that others need. If it was
 dropped, the next call starts it again. If it still doesn't come, `give_back` ends the coin once its hour is over.
 
 ## What you have to trust

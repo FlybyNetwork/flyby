@@ -266,7 +266,7 @@ impl World {
     }
 
     /// Goes on by this long with the session there all the time, while `wait` skips it as if it were away. To save time the timer
-    /// only comes every ten seconds, until the last few.
+    /// only comes every five seconds, until the last few.
     fn stay(&self, ms: u64) {
         let end = self.now.get() + ms;
         while self.now.get() < end {
@@ -365,7 +365,7 @@ impl World {
 }
 
 /// How far `stay` goes at a time.
-const STEP_MS: u64 = 10_000;
+const STEP_MS: u64 = 5_000;
 
 fn stranger(n: u64) -> ContractAddress {
     let mut bytes = [9; 32];
@@ -658,7 +658,7 @@ fn the_hour_begins_again_after_the_session_was_away() {
     assert!(w.coin("alice").is_some());
     w.stay(OPEN_MS - beat);
     assert!(w.coin("alice").is_some());
-    // The first look after the last break was ten seconds late.
+    // The first look after the last break was five seconds late.
     w.stay(3 * beat);
     assert!(w.coin("alice").is_none());
     assert_eq!(w.bank(), BANK + 10);
@@ -1358,10 +1358,12 @@ fn the_money_always_adds_up() {
                     }
                 }
                 // The session is away, or there and its timer runs, or doesn't.
-                _ if draw.below(2) == 0 => w.wait([LOST_MS, OPEN_MS][draw.below(2) as usize] / 2),
+                _ if draw.below(2) == 0 => {
+                    w.wait([LOST_MS / 2, OPEN_MS / 2, OPEN_MS][draw.below(3) as usize])
+                }
                 _ => {
-                    for _ in 0..[2, 200][draw.below(2) as usize] {
-                        // The second call is never a late one, which may leave a coin for the next.
+                    for _ in 0..[2, 800][draw.below(2) as usize] {
+                        // None is a late one, which may leave a coin for later.
                         for ms in [STEP_MS - 1500, 1500] {
                             w.wait(ms);
                             let ran = w.tick().unwrap();
@@ -1421,6 +1423,7 @@ fn the_money_always_adds_up() {
         }
         assert_eq!(w.balance("coinflip"), w.bank());
     }
+    assert!(ends_by_timer > 0 && ends_by_hand > 0);
     println!("{ends_by_timer} ended by the timer, {ends_by_hand} by hand");
 }
 
@@ -1467,7 +1470,7 @@ fn more_coins_than_an_app_can_have_timers_hold_up_nobody() {
     let before = w.balance("bob");
     w.stay(OPEN_MS - 1000);
     assert!(w.coin("alice").is_some());
-    for _ in 0..45 {
+    for _ in 0..75 {
         w.wait(1000);
         w.tick().unwrap();
     }
@@ -1687,7 +1690,7 @@ fn a_coin_that_is_held_up_in_every_block_holds_up_no_other() {
     assert!(took.is_some());
     assert_eq!(w.balance("bob"), before + 20);
     assert!(w.coin("bank").is_some());
-    w.stay(5000);
+    w.stay(70_000);
     assert!(w.coin("bank").is_none());
 }
 
@@ -1719,12 +1722,12 @@ fn a_look_at_as_many_stakes_as_the_house_asks_for_fits_into_an_answer() {
     assert!(!look(20).is_success());
 }
 
-/// What the gateway gives a call of a timer. It is `CALL_GAS` in `sdk/src/engine.ts`.
-const MOST_GAS: u64 = 25_000_000;
+/// Well below what the gateway gives a call of a timer, which is `CALL_GAS` in `sdk/src/engine.ts`: 25,000,000.
+const MOST_GAS: u64 = 15_000_000;
 
 /// Coins of strangers whose end somebody asked for. The first `landed` have landed and only kept their places. The `others` are
-/// against somebody else, and with `is_put` all their secrets are put down.
-fn asked_for(landed: usize, others: usize, is_put: bool) -> World {
+/// against somebody else, and `is_put` says for which of them all secrets are put down.
+fn asked_for(landed: usize, others: usize, is_put: fn(u64) -> bool) -> World {
     let w = World::new();
     w.run("carol", || game().fund(5 * BANK * ONE))
         .assert_success();
@@ -1747,7 +1750,7 @@ fn asked_for(landed: usize, others: usize, is_put: bool) -> World {
         w.run("carol", move || game().give_back(&address))
             .assert_success();
         w.wait(1);
-        if is_last && is_put {
+        if is_last && is_put(n) {
             w.run("operator", move || {
                 for (place, name) in [(0, "alice"), (1, "bob")] {
                     random().put(&who("coinflip"), tag(&address), place, secret(name));
@@ -1782,7 +1785,7 @@ fn ends_in_a_call(w: &World, what: &str) -> usize {
 /// `BUILT=1 cargo test -p coinflip a_call_of_the_timer -- --nocapture` measures what was built last.
 #[test]
 fn a_call_of_the_timer_that_gives_stakes_back_fits_into_its_gas() {
-    let w = asked_for(LOOKS - EACH_TICK, EACH_TICK, false);
+    let w = asked_for(WORK - 5 * EACH_TICK, EACH_TICK, |_| false);
     // Not a late one, which would end one coin alone.
     w.stay(OPEN_MS - w.now.get());
     w.wait(4900);
@@ -1793,19 +1796,68 @@ fn a_call_of_the_timer_that_gives_stakes_back_fits_into_its_gas() {
 
 #[test]
 fn a_call_of_the_timer_that_lands_coins_fits_into_its_gas() {
-    let w = asked_for(LOOKS - EACH_TICK, EACH_TICK, true);
+    let w = asked_for(WORK - 5 * EACH_TICK, EACH_TICK, |_| true);
     w.stay(OPEN_MS - w.now.get());
     w.wait(4900);
     assert_eq!(ends_in_a_call(&w, "coins that land"), EACH_TICK);
 }
 
 #[test]
+fn a_call_of_the_timer_that_does_both_fits_into_its_gas() {
+    let w = asked_for(WORK - 5 * EACH_TICK, EACH_TICK, |n| n % 2 == 0);
+    w.stay(OPEN_MS - w.now.get());
+    w.wait(4900);
+    assert_eq!(ends_in_a_call(&w, "half of each"), EACH_TICK);
+}
+
+#[test]
+fn a_call_of_the_timer_that_is_late_fits_into_its_gas_and_the_next_ones_end_the_rest() {
+    let w = asked_for(WORK - 5 * EACH_TICK, EACH_TICK, |_| false);
+    w.stay(OPEN_MS - w.now.get());
+    w.wait(5100);
+    assert!(ends_in_a_call(&w, "a late call") <= 1);
+    for _ in 0..20 {
+        w.wait(1000);
+        ends_in_a_call(&w, "one after it");
+    }
+    assert_eq!(w.balance("coinflip"), w.bank());
+}
+
+/// No call can do that, but one that fails for whatever reason must not meet the same coins for ever.
+#[test]
+fn a_coin_that_can_not_end_holds_up_no_others() {
+    let w = asked_for(0, 500, |_| false);
+    // The random contract no longer knows the first one.
+    w.by(who("coinflip"), || {
+        random().take_back(tag(&stranger(1)));
+    });
+    w.stay(OPEN_MS - w.now.get());
+    let mut calls = 0;
+    while w.balance("coinflip") > w.bank() + 2 {
+        w.wait(1000);
+        w.tick();
+        calls += 1;
+        assert!(calls < 120);
+    }
+    println!("ended after {calls} calls");
+    // Nor any that come later, by more than a few seconds.
+    let before = w.balance("bob");
+    unopened(&w);
+    w.give_back("alice").assert_success();
+    for _ in 0..OPEN_MS / 1000 + 10 {
+        w.wait(1000);
+        w.tick();
+    }
+    assert_eq!(w.balance("bob"), before + 10);
+}
+
+#[test]
 fn a_call_of_the_timer_that_gives_more_time_fits_into_its_gas() {
-    let w = asked_for(0, 260, false);
+    let w = asked_for(0, 260, |_| false);
     w.stay(OPEN_MS - w.now.get() - 60_000);
     w.wait(120_000);
     // More than a call can put in one queue.
-    for _ in 0..2 {
+    for _ in 0..3 {
         assert_eq!(ends_in_a_call(&w, "more time"), 0);
         w.wait(1000);
     }
