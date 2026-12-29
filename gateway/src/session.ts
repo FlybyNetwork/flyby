@@ -206,6 +206,10 @@ export async function startSession(options: SessionOptions) {
     if (tip < saved.progress.block - 1n) {
       throw new Error(`The engine in ${dir} ends at block ${tip}, but this session was read up to ${saved.progress.block - 1n}: its chain is an older copy. Bring back files that were copied while it was stopped`);
     }
+    const { operator } = saved;
+    const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
+    // Before the numbers, as a rest that was paid by hand has used one.
+    if (hasResults && (await patiently(() => openHub(net, saved.hub).standing({ operator }), options.onError)).result.closed) throw new Error(CLOSED);
     const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => {
       const account = await stellar.getAccount(key.publicKey());
       return [account.accountId(), BigInt(account.sequenceNumber())] as const;
@@ -218,7 +222,6 @@ export async function startSession(options: SessionOptions) {
       await numbers.sending(tx);
     });
     await patiently(() => checkVersion(hub), options.onError, (e) => e instanceof WrongHub);
-    const { operator } = saved;
     const known = [keys.signer.publicKey(), ...(saved.council?.members ?? []).map((m) => m.key)];
     const isOurs = async () => {
       const { signers, threshold } = (await patiently(() => hub.operator({ operator }), options.onError)).result.unwrap();
@@ -227,8 +230,6 @@ export async function startSession(options: SessionOptions) {
     if (!(await comesTrue(isOurs, BEHIND_MS))) {
       throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
     }
-    const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
-    if (hasResults && (await patiently(() => hub.standing({ operator }), options.onError)).result.closed) throw new Error(CLOSED);
     const missed = wasOff ? await whatCame({
       hub, operator, client, port: engineAddress(saved.port), progress: saved.progress, patiently: (ask) => patiently(ask, options.onError, lacksCall),
     }).catch((e) => {
