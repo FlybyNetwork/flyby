@@ -16,13 +16,13 @@ import { know, refuse, type Who } from "./who.ts";
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
 /** Stellar: whether it answers, what the player has there, what the hub has paid, and what it says of other accounts. */
-const fresh = () => ({ isDown: false as boolean | "but for locks", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, canLeave: false, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
+const fresh = () => ({ isDown: false as boolean | "but for locks and memos", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, canLeave: false, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
 let stellar = fresh();
 const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
   return give();
 };
-mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: answer(() => stellar.memo), openHub: () => ({ paid: answer(() => ({ result: stellar.paid })), standing: answer(() => ({ simulation: stellar.canLeave ? {} : { error: "HostError" }, result: { closed: false } })) }) } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: async () => { if (stellar.isDown === true) throw new Error("429"); return stellar.memo; }, openHub: () => ({ paid: answer(() => ({ result: stellar.paid })), standing: answer(() => ({ simulation: stellar.canLeave ? {} : { error: "HostError" }, result: { closed: false } })) }) } });
 const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
@@ -290,13 +290,13 @@ test("without an answer from Stellar nothing goes to any account, as it may be l
   assert.deepEqual(page.went.map(({ to }) => to), [me]);
 });
 
-test("dollars go to an account that isn't locked without any other answer from Stellar, and wait for what it lacks", async () => {
+test("dollars go to an account that isn't locked and needs no memo without any other answer from Stellar, and wait for what it lacks", async () => {
   const page = await open({ coins: ["TESTUSD"] });
   page.held.TESTUSD = 100n * TOKEN;
   dialog()!.close();
   await page.money.open();
   await until(() => page.go().ariaDisabled !== "true");
-  stellar.isDown = "but for locks";
+  stellar.isDown = "but for locks and memos";
   page.type("money-amount", "30");
   await go(page);
   assert.deepEqual([page.went, page.status()], [[{ to: me, amount: 30n * TOKEN, symbol: "TESTUSD" }], "$30.00 is on its way to your account."]);
