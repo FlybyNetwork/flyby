@@ -179,5 +179,8 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     assert.ok(Date.now() < until, "it was never called off");
   }
   await shows(async () => [await balances(), await balance(app)], [off.before, 0n]);
-  assert.deepEqual(told.filter(({ kind }) => kind === "opened").map(({ bids, unread }) => [bids, unread]), [[75, 75], [75, 25]]);
+  // Those that go back are in calls of their own, or somebody could read one and quickly open theirs.
+  const calls = told.filter(({ kind }) => kind === "opened").map(({ bids, unread }) => [bids!, unread!] as const);
+  assert.ok(calls.every(([bids, unread]) => !unread || unread === bids), JSON.stringify(calls));
+  assert.deepEqual([0, 1].map((n) => calls.reduce((sum, call) => sum + call[n]!, 0)), [BIDDERS, 100]);
 });
