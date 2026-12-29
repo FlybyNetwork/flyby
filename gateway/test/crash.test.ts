@@ -37,6 +37,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import type { Block } from "../src/journal.ts";
+import { whole } from "../src/member.ts";
 import { XLM_LOW } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
@@ -54,6 +55,18 @@ let since = 0;
 const TRIMS = Number(process.env.TRIMS ?? 0);
 /** Blocks are kept for 36 seconds, and let go in parts of a second and a half. */
 const KEEPS = TRIMS ? ["--keep-hours", "0.01"] : [];
+/** Some blocks as the session gave them before they went, by height. */
+const live = new Map<number, Block>();
+
+/** What the session gives of its blocks from one on. */
+async function givenFrom(height: number) {
+  const ask = async (from: number, call = 0): Promise<Block[]> => {
+    const answer = await fetch(`${URL}/blocks?from=${from}&call=${call}`);
+    assert.equal(answer.status, 200, `block ${from}`);
+    return answer.json();
+  };
+  return whole(await ask(height), ask);
+}
 
 /** Like Docker, starts the gateway again whenever it stops. */
 function launch() {
@@ -174,6 +187,9 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
     await until("old blocks to go", async () => (now = await oldest().catch(() => 0)) > last, 300);
     t.diagnostic(`The oldest block is ${now}`);
     last = now;
+    for (let next = now; next < now + 500; next += 1) {
+      if (!live.has(next)) for (const block of await givenFrom(next)) live.set(block.height, block);
+    }
     await sleep(Math.random() * 3000);
     await kill(i % 2 === 1);
     flyby = await start();
@@ -213,6 +229,13 @@ test("old blocks that went can still be checked, from the first one or from a st
     assert.equal(first!.height, next);
     for (const [i, { height }] of more.entries()) assert.equal(height, next + 1 + i);
     next += 1 + more.length;
+  }
+  const left = new Set(live.keys());
+  assert(left.size > 500);
+  for (const height of left) {
+    for (const block of await givenFrom(height)) {
+      if (left.delete(block.height)) assert.deepEqual(block, live.get(block.height));
+    }
   }
   // Somebody whose page was closed all the while asks what became of a call.
   const flyby = await openFlyby(URL);

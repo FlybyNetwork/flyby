@@ -18,6 +18,8 @@ const APART_MS = 60_000;
 const LATE_MS = 300_000;
 /** Reading begins a few ledgers after the oldest one a server has, as that one is soon forgotten. */
 const SPARE = 10;
+/** At least the time that those took. */
+const SPARE_MS = SPARE * 10_000;
 const AT_ONCE = 4;
 /** With nothing new for this long, somebody's server does not answer. One that follows a session waits longer once it has begun. */
 const STILL_MS = 300_000;
@@ -266,7 +268,7 @@ export class OnStellar {
     let order = this.#count;
     let isWhole = this.#isWhole || this.#isRecent;
     if (this.#isRecent && !Number(page.oldestLedgerCloseTime)) throw new Error("This Stellar server doesn't say how far back it goes. Name another one with --rpc");
-    this.since ??= this.#isRecent ? Number(page.oldestLedgerCloseTime) * 1000 : undefined;
+    this.since ??= this.#isRecent ? Number(page.oldestLedgerCloseTime) * 1000 + SPARE_MS : undefined;
     const isNewest = heardUpTo(page.cursor) >= page.latestLedger;
     for (const { txHash: hash, ledgerClosedAt, topic, value } of page.events) {
       const at = Date.parse(ledgerClosedAt);

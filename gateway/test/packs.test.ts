@@ -47,6 +47,16 @@ test("blocks that were packed come back as they were, long ones and those over a
   for (const none of [1, FROM - 1, FROM + all.length]) assert.deepEqual(await packs.blocks(none), []);
 });
 
+test("a pack ends once it is large, and nothing is lost there", async (t) => {
+  const all = Array.from({ length: 40 }, (_, i) => block(i + 1, [String(i % 10).repeat(300_000)]));
+  const dir = folder(t);
+  const packs = new Packs(dir);
+  // A few at once, or one answer would hold them all.
+  await packs.add(1, 41, (from, count, call) => giving(all)(from, Math.min(count, 3), call));
+  assert.ok(readdirSync(join(dir, "0000000000")).length > 2);
+  assert.deepEqual(await readAll(packs, 1, 41), all);
+});
+
 test("packing goes on after a stop, wherever that was, and packs nothing twice", async (t) => {
   const all = Array.from({ length: 3000 }, (_, i) => block(i + 1, [`0x${i}`]));
   const dir = folder(t);

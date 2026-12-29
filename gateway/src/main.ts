@@ -1,7 +1,7 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--rpc https://…] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
-//   [--cap XLM=5000000] [--take-over <number>] [--app-fees <XLM a day>] [--cash-outs <number a day>] [--keep-hours 12]
+//   [--cap XLM=5000000] [--take-over <number>] [--app-fees <XLM a day>] [--cash-outs <number a day>] [--keep-hours 72]
 
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";

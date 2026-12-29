@@ -52,6 +52,19 @@ test("a session keeps the blocks that it made in the last hours it ran, also ove
   assert.deepEqual(world.errors, []);
 });
 
+test("with more hours than before nothing goes that is younger than that", async (t) => {
+  const { world, start } = session(t);
+  let newest = start();
+  await until(() => newest.oldest() > 50, "nothing went");
+  await newest.stop();
+  const [before, raised] = [newest.oldest(), world.tip];
+  newest = start({ hours: HOURS * 2 });
+  await until(() => newest.oldest() > before, "nothing went later");
+  await newest.stop();
+  assert.ok(newest.oldest() >= raised, `${newest.oldest()} went, and at ${raised} there were more hours`);
+  assert.ok(world.tip >= raised + 240, `after ${world.tip - raised} blocks`);
+});
+
 test("the time before a stop counts, and parts can be longer than a timer", async (t) => {
   const { world, start } = session(t, { lookMs: 10 });
   // Parts of 400 ms, and it never runs that long.

@@ -302,6 +302,14 @@ test("a state that was signed on Stellar has to be the one that the blocks lead 
   assert.match(verdict({ ...unlike, block: 9, time: end, isUnheard: false }).text, /^ALL RIGHT.*1 state signed on Stellar can't be compared/);
 });
 
+test("a witness that began later says that it read from the first ledger it asked for, and not from the oldest", async (t) => {
+  const { seen } = engineSaid(t, []);
+  const on = reader(shows([{ hash: "a", at: FROM + MINUTE, signs: 6 }]), true);
+  await compare(on, seen, FROM + 30 * MINUTE);
+  // Ten ledgers take almost a minute.
+  assert(on.since! >= REGISTERED.at + MINUTE, `${on.since! - REGISTERED.at} ms after the oldest`);
+});
+
 test("what a witness took on trust is in its verdict", () => {
   const { code, text } = verdict({ block: 9, time: FROM, commits: 2, actions: 0, cashOuts: 0, failed: [], open: [], early: [], isUnheard: false, from: { block: 3, time: FROM }, before: 1 });
   assert.equal(code, ENDS.right);

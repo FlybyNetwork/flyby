@@ -1,6 +1,6 @@
 // Runs a member of a session's council, which signs only what it has checked itself.
 // Usage: npm run member -- --session http://127.0.0.1:8787 [--network local|testnet]
-//   [--rpc https://…] [--dir data/member] [--host 127.0.0.1] [--port 8790] [--keep-hours 12] [--recent]
+//   [--rpc https://…] [--dir data/member] [--host 127.0.0.1] [--port 8790] [--keep-hours 72] [--recent]
 // With --recent it begins at the newest state that the session gives, and takes all before that on trust.
 
 import { parseArgs } from "node:util";

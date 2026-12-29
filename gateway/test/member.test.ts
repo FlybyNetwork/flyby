@@ -15,7 +15,7 @@ import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
 import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkOrder, checkRests, keptState, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
 
@@ -92,7 +92,11 @@ test("a state that was signed on Stellar is compared once our engine has come to
   assert.equal(await late.isSigned(4, 5, other), false);
   assert.equal(await late.isSigned(4, 8, stateOf), true);
   assert.equal(await late.isSigned(4, 8, other), false);
-  assert.equal(await late.isSigned(4, 9, async () => null), false);
+  // Of a block that our own engine let go meanwhile nothing can be compared, and that is no reason to stop.
+  const client = { getBlockByHeight: async () => null } as never;
+  await assert.rejects(late.isSigned(4, 9, (block) => keptState(client, block, () => 9)), /does not have block 9/);
+  assert.equal(await late.isSigned(4, 9, (block) => keptState(client, block, () => 10)), false);
+  assert.equal(await late.isSigned(4, 9, other), false);
   // One that starts again before its engine is that far still knows them.
   await heard("again.db");
   signed.length = 0;

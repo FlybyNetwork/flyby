@@ -137,6 +137,14 @@ export function blocksIn(answer: unknown) {
   return answer as Block[];
 }
 
+/** The state after one of our engine's blocks, or null if that block went, so that there is nothing to compare. */
+export async function keptState(client: Parameters<typeof stateAfter>[0], block: number, oldest: () => number) {
+  return stateAfter(client, BigInt(block)).then(hex, (e) => {
+    if (block < oldest()) return null;
+    throw e;
+  });
+}
+
 /** Asks for the rest of a block that came in part. */
 export async function whole(blocks: Block[], ask: (height: number, call: number) => Promise<Block[]>) {
   const [first] = blocks;
@@ -430,7 +438,7 @@ export async function startMember(options: MemberOptions) {
       onError: (e) => options.report({ kind: "error", why: String(e) }),
     });
     const isFirst = (block: number) => block > 1 && block === seen.from;
-    stateOf = async (block) => (isFirst(block) ? seen.state : block > height ? undefined : seen.isAlike ? hex(await stateAfter(client, BigInt(block))) : null);
+    stateOf = async (block) => (isFirst(block) ? seen.state : block > height ? undefined : seen.isAlike ? keptState(client, block, newest!.oldest) : null);
     timeOf = async (block) => {
       if (isFirst(block)) return seen.fromTime;
       const head = await client.getBlockByHeight({ blockHeight: BigInt(block) });
@@ -584,6 +592,8 @@ export async function startMember(options: MemberOptions) {
       const { node, begun } = await startAt(how, state);
       if (seen.from === 1) await begin(begun).catch(async (e) => {
         await node.stop();
+        // Another start asks for a state again.
+        if (e instanceof Disagreement) for (const it of [own, given]) rmSync(it, { recursive: true, force: true });
         throw e;
       });
       return node;

@@ -1970,7 +1970,7 @@ test("blocks that are gone and a state that isn't there are said to be, and a st
   assert.equal((await get("/state", "9.9.1.1")).status, 404);
   const path = join(dir, "0-7.snap");
   options.state = async () => ({ name: "0-7.snap", path });
-  assert.equal((await get("/state", "9.9.1.1")).status, 500);
+  assert.equal((await get("/state", "9.9.1.1")).status, 502);
   const content = randomBytes(300_000);
   writeFileSync(path, content);
   const given = await get("/state", "9.9.1.1");
