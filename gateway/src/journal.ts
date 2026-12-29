@@ -67,8 +67,9 @@ export async function askAll(node: string, calls: Ask[], timeoutMs?: number) {
 }
 
 const NO_ROOM = /is full|ENOSPC|EDQUOT/;
-/** A file that took no signature for this long is taken for broken. */
+/** A file that took no signature for this long, and in so many goes, is taken for broken. */
 const FAILS_MS = 60_000;
+const FAILS = 10;
 
 export class Journal {
   /** Calls given to the engine so far, from anyone. */
@@ -82,8 +83,9 @@ export class Journal {
   #writing: Write[] = [];
   #broken?: unknown;
   #isClosing = false;
-  /** Since when each write failed, and not for want of room. */
+  /** Since when each write failed, and not for want of room, and how many. */
   #failsSince?: number;
+  #fails = 0;
   #network?: string;
 
   /** `onBroken` hears of it once no signature can be kept any more, and so no call be sent, until the program starts again. */
@@ -110,7 +112,8 @@ export class Journal {
       for (const { done, failed } of this.#writing.splice(0)) error ? failed(error) : done();
       // A disk that is full can have room again, and a start would not make any.
       this.#failsSince = error && !NO_ROOM.test(why) ? this.#failsSince ?? performance.now() : undefined;
-      if (this.#failsSince !== undefined && performance.now() - this.#failsSince >= FAILS_MS) return gone(error);
+      this.#fails = this.#failsSince === undefined ? 0 : this.#fails + 1;
+      if (this.#fails >= FAILS && performance.now() - this.#failsSince! >= FAILS_MS) return gone(error);
       this.#write();
     });
     this.#writer.on("error", gone);

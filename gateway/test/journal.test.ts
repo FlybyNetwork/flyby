@@ -169,7 +169,19 @@ test("a journal that takes no more signatures is told of after a minute, and one
   now = 360_000;
   assert.doesNotMatch(await send(), /could not be kept/);
   other.exec("ALTER TABLE signature RENAME TO gone");
-  for (now of [400_000, 460_000, 470_000]) assert.match(await send(), /could not be kept: .*no such table/);
+  const fails = async (from: number, count: number) => {
+    for (now = from; now < from + count; now++) assert.match(await send(), /could not be kept: .*no such table/);
+  };
+  // Two single ones far apart are not yet a broken file, and nor are many at once.
+  await fails(400_000, 1);
+  await fails(500_000, 1);
+  assert.deepEqual(told, []);
+  other.exec("ALTER TABLE gone RENAME TO signature");
+  assert.doesNotMatch(await send(), /could not be kept/);
+  other.exec("ALTER TABLE signature RENAME TO gone");
+  await fails(600_000, 20);
+  assert.deepEqual(told, []);
+  await fails(660_000, 3);
   assert.equal(told.length, 1);
 });
 

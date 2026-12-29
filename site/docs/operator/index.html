@@ -79,7 +79,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
   <section id="restarts">
     <h2>Restarts</h2>
     <ul>
-      <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute. If it's over a minute behind, no commit or cash-out reaches Stellar until it's right. A session doesn't start with a clock over a minute ahead of Stellar's, as its blocks would keep that time for good. A clock that jumps ahead while it runs isn't noticed.</li>
+      <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute. If it's over a minute behind, no commit or cash-out reaches Stellar until it's right. A session doesn't start with a clock over a minute ahead of Stellar's, as its blocks would keep that time for good. If the clock goes over a minute wrong while a session runs, the log says so within about two minutes.</li>
       <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
       <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub, also those of cash-outs that were still waiting. Nothing can bring it back then. If its machine breaks, <a href="#backups">move the folder</a> to another one before. If you'll be off for longer, <a href="#close">end the session</a> first.</li>
