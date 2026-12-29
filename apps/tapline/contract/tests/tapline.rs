@@ -358,6 +358,23 @@ fn missing_prices_return_the_stake() {
     assert_eq!(g.free(), FUND);
 }
 
+#[test]
+fn stakes_come_back_as_their_column_ends_while_no_price_comes_at_all() {
+    let g = Game::new();
+    for ahead in [2, 3] {
+        g.open(ahead);
+        g.tap("alice", ahead, ROW_NOW + 2, 100, 0).assert_success();
+    }
+    for ahead in [2, 3] {
+        g.at((g.column + ahead + 1) * COLUMN * SECOND);
+        g.settle("alice", ahead, ROW_NOW + 2).assert_success();
+        g.close(ahead).assert_success();
+        g.next_block();
+    }
+    assert_eq!(g.balance("alice"), FUND);
+    assert_eq!(g.free(), FUND);
+}
+
 /// Alice's square lies between two prices with a gap in between, Bob's is touched.
 fn over_a_gap(prices: &[(i64, u64)]) -> [i128; 3] {
     let g = Game::new();
