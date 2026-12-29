@@ -22,7 +22,7 @@ import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges, MARKETS } from "./exchanges.ts";
 import { startNames } from "./names.ts";
 import { checkForCouncil, neededBy, neededIn } from "./node.ts";
-import { EACH_SECOND_MS, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
+import { calm, type CalmSource, EACH_SECOND_MS, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
 import { installUntil } from "./install.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
@@ -301,10 +301,10 @@ await lookForJoining();
 const lookingForJoining = setInterval(lookForJoining, 10_000);
 parts.push(() => clearInterval(lookingForJoining));
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
-const posted = new Map<string, PriceSource>();
+const posted = new Map<string, CalmSource>();
 const post = (name: string, from: PriceSource, repeatMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
-  const source = unless(() => off.includes(name), from);
+  const source = calm(unless(() => off.includes(name), from));
   posted.set(name, source);
   noticed(name, source, "not posted, as it is in stopped-feeds.json, its source is silent or no sound second source agrees with it", "posted again");
   parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs));
@@ -423,7 +423,7 @@ const stopServer = await startServer({
     feeds: session.feeds.map((f) => ({
       name: f.name,
       engine: toBase58(f.engine),
-      get unsettled() { return !posted.get(f.name)?.latest() || markets.isUnsettled(f.name.split("/")[0]!) || undefined; },
+      get unsettled() { return (posted.get(f.name)?.latest()?.isUnsettled ?? true) || undefined; },
     })),
     tasks: toBase58(session.tasks),
     random: toBase58(session.random),

@@ -66,7 +66,7 @@ export interface Status {
   council?: { threshold: number; members: { url?: string; key: string }[]; on?: number; refusing?: number };
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
-  /** `unsettled` while there is no price, and while the exchanges it is made from are too few or unusually far apart, and five seconds more. */
+  /** `unsettled` while there is no price, while the exchanges it is made from are too few or unusually far apart, and five seconds more. */
   feeds: { name: string; engine: string; unsettled?: boolean }[];
   /** Accounts of the operator's own programs, tests and bots, only with `/status?accounts`. */
   accounts?: { ours: string[]; bots: string[] };

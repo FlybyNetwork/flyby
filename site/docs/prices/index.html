@@ -39,14 +39,14 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <li><a href="https://stellarindex.io">Stellar Index</a> is our own average of many exchanges, maybe including these.</li>
 <li><a href="https://reflector.network">Reflector</a> is an oracle on Stellar, up to a few minutes behind. Its check is skipped if it has no price from the last 15 minutes.</li>
 <li>We read Binance, OKX, Bybit, Bitget and Gate, each with two markets: spot and futures. Kraken, Bitstamp and Coinbase count with spot, and Hyperliquid, Lighter and Aster with futures. That makes 16 markets.</li>
-<li>Each counts with the price halfway between its best two offers, however large those are. We correct it for that market's usual distance from the others, which is an average of about ten minutes. The level is that of the eight that trade the coin itself, not futures.</li>
-<li>Most of these prices are in USDT. We turn them into dollars by what USDT costs at Kraken, Bitstamp and Coinbase. One of them alone isn't believed.</li>
+<li>Each counts with the price halfway between its best two offers, however large those are. We correct it for that market's usual distance from the others, which is an average of about ten minutes. The level is that of the eight that trade the coin itself. Futures count only while they're within 0.07% of those.</li>
+<li>Most of these prices are in USDT. We tell what that is in dollars from Bitcoin, which Kraken, Bitstamp and Coinbase trade in dollars. It's an average of about ten minutes, and one of the three alone never moves it.</li>
 <li>The two highest and the two lowest are left out, and the price is the average of the rest. So a push on one exchange alone can't take it past what others say, however long it lasts.</li>
-<li>Someone who pushes many exchanges at once can still move it. For XLM that's cheap: about $14 usually moves it by $0.00003 (0.027%) for a moment. Moving Bitcoin by $15 (0.03%) takes about $13,500. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/push.txt">How we counted</a></li>
-<li>A market is left out if it's silent for half a second or unchanged for a minute. With fewer than five, or if the rest are over 0.3% apart, there's no price.</li>
-<li>In <code>/status</code>, a feed has <code>unsettled: true</code> while there is no price, or the rest are over 0.07% apart, and for five seconds after. Prices go on, but whoever watches the exchanges knows more then, so what an app sells on them should pay less.</li>
+<li>Someone who pushes many exchanges at once can still move it. For XLM that's cheap: moving it by $0.00003 (0.027%) for a moment usually costs about $14, with $12,400 at hand. For Bitcoin, $15 (0.03%) costs about $8,100 for a moment. Holding it away for five minutes at two of the three that trade it in dollars costs about $5,300 if nobody trades against that, and moves every coin by 0.03%. We counted that on the order books of 29 December 2026, from 16:44 to 18:15 UTC. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/push.txt">How we counted</a></li>
+<li>A market is left out if it's silent for half a second or unchanged for a minute. What reaches us late counts as old, wherever the exchange says when it sent it. All do but Binance's spot market. With fewer than five markets, fewer than three that trade the coin itself, or the rest over 0.3% apart, there's no price.</li>
+<li>In <code>/status</code>, a feed has <code>unsettled: true</code> while there is no price, the exchanges are over 0.07% apart, or fewer than two of the three that trade in dollars are heard. It stays for five seconds after. Prices go on, but whoever watches the exchanges knows more then, so what an app sells on them should pay less.</li>
 <li>After a start the first price waits until the exchanges are within 0.2% of each other. What it has learned of their distances is kept for a day.</li>
-<li>If USDT suddenly loses 2% of its worth, the price stops or is up to 0.5% off for about four minutes.</li>
+<li>If USDT suddenly loses 0.5% of its worth, there's no price for about 20 minutes, and with 2% for about 70. In the year to 29 December 2026 no hour moved it by even 0.1%, from its first price to its last.</li>
 </ul>
 </section>
 <section id="more">
@@ -57,7 +57,7 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <p>A page finds it by name:</p>
 <pre data-name="Your page"><code>const eth = flyby.status.feeds.find((f) =&gt; f.name === "ETH/USD");</code></pre>
 <ul>
-<li>It's made from the same exchanges as Bitcoin's, as far as they trade the coin. Lighter counts only for BTC, XLM, ETH and SOL. It needs five markets.</li>
+<li>It's made from the same exchanges as Bitcoin's, as far as they trade the coin. Lighter counts only for BTC, XLM, ETH and SOL. It needs five markets, and three of them have to trade the coin itself. With only five or six, one exchange that has two of them can stop the price, but not move it.</li>
 <li>It stops while it's over 10% from Reflector's price. If Reflector has none from the last 15 minutes, or doesn't know the coin, nothing else checks it. Contracts can't see that, so ask your operator before money depends on it.</li>
 <li>Only prices in dollars can be added.</li>
 </ul>

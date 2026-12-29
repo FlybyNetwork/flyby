@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractAddress, Invocation } from "@thruputchain/client";
-import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import type { ContractAddress } from "@thruputchain/client";
+import { FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { gas, type Wallet } from "@flyby/sdk";
 import type { Pace } from "./pace.ts";
 
@@ -26,7 +26,7 @@ const nanoseconds = (ms: number) => BigInt(Math.round(ms)) * 1_000_000n;
 
 export interface PriceSource {
   /** `at` is when the source said it, by this clock. */
-  latest(): { price: number; at: number; /** The source itself warns of it. */ isDoubted?: boolean } | undefined;
+  latest(): { price: number; at: number; /** The source itself warns of it. */ isDoubted?: boolean; /** What it is made from is unusually far apart. */ isUnsettled?: boolean } | undefined;
   stop(): void;
 }
 
@@ -61,23 +61,49 @@ export function careful(source: PriceSource, onError: (error: unknown) => void):
   };
 }
 
+/** What is posted and shown comes from one of these, so that no price goes out without its mark. */
+export interface CalmSource extends PriceSource {
+  latest(): (NonNullable<ReturnType<PriceSource["latest"]>> & { isUnsettled: boolean }) | undefined;
+}
+
+const CALM_MS = 5000;
+/** A price is also unsettled at a start, and for five seconds after it was or there was none, whatever the cause. */
+export function calm(source: PriceSource): CalmSource {
+  let stirred = performance.now();
+  return {
+    ...source,
+    latest: () => {
+      const now = source.latest();
+      if (!now || now.isUnsettled) stirred = performance.now();
+      return now && { ...now, isUnsettled: performance.now() - stirred < CALM_MS };
+    },
+  };
+}
+
+type Push = ReturnType<typeof pushOf>;
+/** The call that posts a price, and says that it is unsettled if so: apps can pay less then. */
+function pushOf(feed: ContractAddress, isUnsettled: boolean, args: { price: bigint; seen: bigint; until: bigint }) {
+  const method = isUnsettled ? FlybyMoments.v0_1.pushApart : FlybyFeed.v0_1.push;
+  return { invocation: method.invocation(feed, gas(), args), method };
+}
+
 /** Sends what is asked for at the same moment as one call, which makes one block, and says when it is in. */
 export function together(wallet: Pick<Wallet, "execute" | "executeCallsAndWait">) {
-  let waiting: Invocation[] = [];
+  let waiting: Push[] = [];
   let sent: Promise<void> | undefined;
   const send = async () => {
     await sleep(JOIN_MS);
     const all = waiting;
     [waiting, sent] = [[], undefined];
     try {
-      await wallet.executeCallsAndWait({ calls: all.map((invocation) => ({ invocation, method: FlybyFeed.v0_1.push })), gasLimit: gas(PUSH_GAS * BigInt(all.length)) });
+      await wallet.executeCallsAndWait({ calls: all, gasLimit: gas(PUSH_GAS * BigInt(all.length)) });
     } catch {
       // One that is refused takes the others with it. A feed refuses a price that a newer one overtook, which is no error.
-      await Promise.all(all.map((invocation) => wallet.execute({ invocation, gasLimit: gas(PUSH_GAS), expiryBlocks: 100n })));
+      await Promise.all(all.map(({ invocation }) => wallet.execute({ invocation, gasLimit: gas(PUSH_GAS), expiryBlocks: 100n })));
     }
   };
-  return (invocation: Invocation) => {
-    waiting.push(invocation);
+  return (push: Push) => {
+    waiting.push(push);
     return (sent ??= send());
   };
 }
@@ -93,7 +119,7 @@ export function postPrices(
   repeatMs = REPEAT_MS,
 ) {
   const { latest } = careful(source, onError);
-  let posted = 0n;
+  let posted = 0n, wasUnsettled = false;
   let at = 0;
   let timer: NodeJS.Timeout;
   const post = async (wakes = false) => {
@@ -106,13 +132,13 @@ export function postPrices(
     // A price that a busy engine held up is worth nothing. But slow blocks are far apart, except at rest, where the
     // price makes its own, and a slow source stands by its last price: that one is good until it is posted again.
     const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(repeatMs, rests ? 0 : 2 * pace.blockMs()));
-    const price = BigInt(Math.round(now.price * PRICE));
-    if (!wakes && performance.now() - at < (price === posted ? repeatMs : LEAST_MS)) return;
-    posted = price;
+    const price = BigInt(Math.round(now.price * PRICE)), isUnsettled = !!now.isUnsettled;
+    if (!wakes && performance.now() - at < (price === posted && isUnsettled === wasUnsettled ? repeatMs : LEAST_MS)) return;
+    [posted, wasUnsettled] = [price, isUnsettled];
     at = performance.now();
-    const invocation = FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: nanoseconds(now.at), until: nanoseconds(until) });
+    const push = pushOf(feed, isUnsettled, { price, seen: nanoseconds(now.at), until: nanoseconds(until) });
     // Only who wakes the session waits for it: the next block's price must not wait for this one's receipt.
-    await (wallet.join && (rests || wakes) ? wallet.join(invocation) : wallet.execute({ invocation, gasLimit: gas(PUSH_GAS), expiryBlocks: 100n })).catch(onError);
+    await (wallet.join && (rests || wakes) ? wallet.join(push) : wallet.execute({ invocation: push.invocation, gasLimit: gas(PUSH_GAS), expiryBlocks: 100n })).catch(onError);
   };
   void post();
   const forget = pace.onWake?.(() => post(true));
