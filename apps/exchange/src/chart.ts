@@ -11,6 +11,8 @@ interface ChartScene {
   /** The player's own. */
   trades: Trade[];
   offers: Offer[];
+  /** The offers are only in this page. */
+  isPractice?: boolean;
   /** The price in the form. */
   named?: number;
   label: (price: number) => string;
@@ -73,7 +75,7 @@ export class Chart {
     this.pane.wake();
   }
 
-  draw({ candles, every, isReading, trades, offers, named, label }: ChartScene) {
+  draw({ candles, every, isReading, trades, offers, isPractice, named, label }: ChartScene) {
     const { pane } = this;
     if (!pane.begin()) return;
     const { pen, colours, width, height } = pane;
@@ -135,7 +137,7 @@ export class Chart {
       pane.line(0, y(offer.price), right, y(offer.price), colours.own, [2, 4]);
       pen.fillStyle = colours.own;
       pen.textAlign = "left";
-      pen.fillText(offer.buy ? "Your offer to buy" : "Your offer to sell", 10, y(offer.price) - 8);
+      pen.fillText(`Your ${isPractice ? "practice " : ""}offer to ${offer.buy ? "buy" : "sell"}`, 10, y(offer.price) - 8);
     }
     for (const t of trades) {
       const at = x(Math.floor(t.at / every) * every);

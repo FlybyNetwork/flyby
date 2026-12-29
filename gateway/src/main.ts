@@ -9,6 +9,7 @@ import { parseArgs } from "node:util";
 import { fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
+import { Callers, listedIn } from "./callers.ts";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { startAlarm } from "./alarm.ts";
@@ -240,6 +241,15 @@ const checkNames = async () => {
 await checkNames().catch(onError);
 const checkingNames = setInterval(() => void checkNames().catch(onError), 10_000);
 parts.push(() => clearInterval(checkingNames));
+const callers = new Callers();
+session.journal.heard = (call, own) => callers.heard(call, own);
+/** Written while the session runs, as apps are set up. One that cannot be read leaves the last list as it was. */
+const checkCallers = async () => {
+  callers.list(await listedIn(join(dir, "accounts")));
+};
+await checkCallers().catch(onError);
+const checkingCallers = setInterval(() => void checkCallers().catch(onError), 10_000);
+parts.push(() => clearInterval(checkingCallers));
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
@@ -254,6 +264,7 @@ const stopServer = await startServer({
   isLow: () => !!short.low,
   isFull: () => short.full,
   names,
+  callers,
   waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), listed),
   onError,
   status: {

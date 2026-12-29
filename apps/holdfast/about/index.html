@@ -85,8 +85,21 @@
         <p>They can stay at the top of a jump for over a second, or beside a container for two and a half, and shoot from there. The contract doesn't check which way someone looks either. On your screen they can have their back to you and still hit you.</p>
         <h3>Dodge the score</h3>
         <p>No player can leave for five seconds after a hit, so nobody gets out of being killed that way. Only our bots may, to make room. But they can fill the seats with players of their own, shoot those, and get into the table on Stellar that way.</p>
+        <h3>Keep the seats</h3>
+        <p>A key costs nothing, so one person with eight of them can take every seat and hold it with players that only stand there. Nobody else gets in until they leave. A page that somebody left open keeps its seat too.</p>
         <h3>And whoever runs the session</h3>
         <p>One operator runs the session and puts the calls in order. It could hold yours back, set the clock wrong or close the dock in the middle of a round. It could also write a wrong table of winners, as nobody else checks this session. <a href="http://localhost:5172/security/">What you trust it with</a>. This is an unaudited prototype on a test network. No money is involved, so the most you can lose is a round. Clear this site's data and you are a new player, as your key lives only in your browser.</p>
+      </section>
+
+      <section>
+        <h2 id="clone">See it from a clone</h2>
+        <p>With <a href="https://github.com/FlybyNetwork/flyby">the repository</a>, Node and Rust, this starts a session of your own and Holdfast on it, at <code>localhost:5181</code>:</p>
+        <pre><code>npm start -- --apps holdfast</code></pre>
+        <p>The dock and everything you do there is as it is here. Plain shapes stand in for the soldiers, the hands and the gun. You need a mouse and a browser with WebGPU. Without WebGPU the start page says which browsers have it, and still plays the recorded match.</p>
+        <p>To see the contract at work without a browser, run this in a second terminal:</p>
+        <pre><code>npm run match</code></pre>
+        <p>If your session runs in Docker, it is <code>docker compose exec flyby npm run match</code>.</p>
+        <p>Eight bots play a round in an arena of their own. It prints their scores as they go, then the winner, how many steps and shots the contract checked and refused, and a link to the transaction that wrote the win to Stellar. A round takes six minutes at most. If two are level at the end, they play another. If you run it again while a round is still open in that arena, they finish that one first.</p>
       </section>
 
       <section>

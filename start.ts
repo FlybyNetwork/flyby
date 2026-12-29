@@ -63,7 +63,7 @@ if (moved !== undefined) {
 
 const why = process.env.FLYBY_ENGINE ? undefined : unfit();
 if (why) {
-  console.error(`${why}. Use Docker there: \`docker compose up\`.`);
+  console.error(`${why}. Use Docker there, with its Compose and Buildx plugins: \`docker compose up\`.`);
   process.exit(1);
 }
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
@@ -451,7 +451,7 @@ if (comes.includes("auction")) await bringFirst(bring(["auction"])[0]!, auctionU
 else await Promise.all(bring(comes).map((one) => one()));
 for (const name of comes) if (lost.has(name)) drop(name);
 say(live ? "Live: the pages are in dist/" : `
-${wanted.filter((name) => !missing.has(name)).map((name) => `${titleOf(name).padEnd(12)}http://localhost:${ports[name as keyof typeof ports]}\n`).join("")}${"Gateway".padEnd(12)}http://127.0.0.1:8787${
+${wanted.filter((name) => !missing.has(name)).map((name) => `${titleOf(name).padEnd(12)}http://localhost:${ports[name as keyof typeof ports]}\n`).join("")}${"Gateway".padEnd(12)}http://127.0.0.1:8787/status${
   missing.size ? `\nLeft out, for the reasons above: ${[...missing].map(titleOf).join(", ")}` : ""}
 Ctrl-C stops everything.`);
 up = true;

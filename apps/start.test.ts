@@ -120,7 +120,7 @@ test("an oracle and an app that cannot be set up are left out in one line each, 
     assert.equal(lines.length, 1, title);
     assert.ok(lines[0]!.includes(`${what} (1): no friendbot.`) && lines[0]!.includes(where!) === (title !== "The oracle"), lines[0]);
   }
-  assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: (?=.*Dice)(?=.*Auction).*\nCtrl-C/);
+  assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http:\/\/127\.0\.0\.1:\d+\/status\nLeft out, for the reasons above: (?=.*Dice)(?=.*Auction).*\nCtrl-C/);
   assert.doesNotMatch(said(), /^(Dice|Auction) +http/m);
   // The oracle is tried again by itself, and only something new is said of that.
   const ofOracle = () => said().split("\n").filter((line) => line.includes("oracle setup failed")).length;

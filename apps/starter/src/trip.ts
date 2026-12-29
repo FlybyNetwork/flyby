@@ -1,11 +1,11 @@
 // One counter's trip: its owner on Stellar, its player on the session.
 
-import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, randomSeed, run, type StellarSigner, until } from "@flyby/sdk";
+import { addressOf, type Flyby, clientOptions, engineAddress, friendbot, gas, openRpc, randomSeed, run, type StellarSigner, until } from "@flyby/sdk";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import { send } from "../../send.ts";
-import { fund, STORAGE } from "../../storage.ts";
+import { fund } from "../../storage.ts";
 
 const { count, increment, countEvery, roll, commit } = Counter.v0_1;
 export const TIMER = { ms: 50n, times: 20n };
@@ -18,9 +18,10 @@ export class Trip {
   readonly owner;
   /** Of its player on the session. */
   readonly key;
+  readonly player;
+  #funded?: Promise<void>;
   #ready?: Promise<void>;
   #user;
-  #player;
   #app;
   #home;
 
@@ -37,12 +38,20 @@ export class Trip {
     this.key = key;
     const { network } = flyby.status;
     this.#user = addressOf(owner);
-    this.#player = flyby.wallet(key);
+    this.player = flyby.wallet(key);
     this.#app = engineAddress(contracts.app);
     this.#home = new StellarCounter({
       ...clientOptions(network, owner),
       contractId: contracts.home,
     });
+  }
+
+  /** Gets the player what a call on the session needs. Stellar has no part in it, so it takes well under a second. */
+  fund() {
+    return (this.#funded ??= fund(this.flyby, this.player.account.address).catch((e) => {
+      this.#funded = undefined;
+      throw e;
+    }));
   }
 
   /** Gets the owner's account and the session key ready, and the counter home. */
@@ -54,9 +63,9 @@ export class Trip {
   }
 
   async #prepare() {
-    const exists = await openRpc(this.flyby.status.network).getAccount(this.#user).then(() => true, () => false);
-    const { address } = this.#player.account;
-    await (exists ? fund(this.flyby, address) : this.flyby.faucet(address, this.#user, STORAGE));
+    const { network } = this.flyby.status;
+    const making = openRpc(network).getAccount(this.#user).then(() => true, () => friendbot(network, this.#user).then(() => false));
+    const [exists] = await Promise.all([making, this.fund()]);
     // Left on the session by an earlier visit, whose key is gone.
     if (exists) await this.bringHome();
   }
@@ -130,7 +139,7 @@ export class Trip {
     await this.flyby.hasRoom();
     const tx = await this.#home.delegate({
       user: this.#user,
-      player: this.#player.account.address,
+      player: this.player.account.address,
     });
     return (await send(tx)).unwrap();
   }
@@ -145,6 +154,6 @@ export class Trip {
   }
 
   #play(invocation: Parameters<typeof run>[1]) {
-    return run(this.#player, invocation);
+    return run(this.player, invocation);
   }
 }

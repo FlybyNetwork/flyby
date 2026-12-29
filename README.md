@@ -38,7 +38,10 @@ This starts a session on Stellar testnet, the site and eleven apps. The terminal
 - **Machine:** 8 GB of memory and well over 10 GB of free disk.
 - **Time:** 3 minutes and 38 seconds on a clean Linux PC, until every page was up ([each step](evidence/first-start.txt)).
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
-- `npm start -- --apps site,tapline` starts only those two. Holdfast needs WebGPU. [More on running it](https://flyby.network/docs/local/)
+- `npm start -- --apps site,tapline` starts only those two. [More on running it](https://flyby.network/docs/local/)
+- **Holdfast:** open http://localhost:5181 in a browser with WebGPU. Without one, its start page still plays a recorded match, and
+  `npm run match` in a second terminal has eight bots play a round on your session. It prints their scores, what the contract refused and
+  a link to the win on Stellar, and ends within minutes.
 
 ### Check our session
 
@@ -257,8 +260,9 @@ npm run check:templates        # an app from every template. Needs what building
 
 ## Contributing
 
-Send pull requests after the tests above. If you change a contract, commit what `npm run contracts` builds: CI checks that you did, but doesn't
-build it again. For a bug, open an issue with your commit and what the gateway printed. A hole that could cost somebody something goes to
+Send pull requests after the tests above. If you change a contract, commit what `npm run contracts` builds. CI builds it again and compares, and
+[wants files from a Mac with an Apple chip](https://flyby.network/docs/templates/#built-files). For a bug, open an issue with your commit and what the gateway printed. A
+hole that could cost somebody something goes to
 [SECURITY.md](SECURITY.md). [Anything can still change](https://flyby.network/docs/project/). There's more in the [docs](https://flyby.network/docs/), and in
 [skill.md](https://flyby.network/skill.md) for a coding agent.
 

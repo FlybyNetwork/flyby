@@ -1,0 +1,60 @@
+# Builds every contract and its bindings again and compares them with the files in the repository.
+# It needs a Mac with an Apple chip, like the one our files are built on: the compiler names functions after the kind of computer too, and orders
+# them by name. On Linux budget, flyby_counter and flyby_oracle come out with the same functions in another order.
+name: contracts
+on:
+  push:
+    paths: &built
+      - contracts/**
+      - engine/**
+      - stellar/**
+      - apps/**
+      - sdk/**
+      - gateway/src/version.ts
+      - package.json
+      - package-lock.json
+      - .github/workflows/contracts.yml
+  pull_request:
+    paths: *built
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  built:
+    # A minute on a Mac costs ten times one on Linux in a private repository, and nothing in a public one.
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      # The versions that contracts/build.sh asks for. The compiler for the session's contracts is in engine/rust-toolchain.toml.
+      - name: Get the tools (if this fails, nothing was checked)
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal --target wasm32v1-none && rustup default 1.99.1
+          mkdir -p .tools/bin && cd .tools
+          get() { curl -sSfL --retry 5 "https://github.com/$1" -o it.tgz && echo "$2  it.tgz" | shasum -a 256 -c && tar -xzf it.tgz; }
+          get stellar/stellar-cli/releases/download/v30.0.1/stellar-cli-30.0.1-aarch64-apple-darwin.tar.gz 53e126c7be4ec096809a44cececdc7dee5131f261f3c8b85bdafb98053556d55
+          get thruputchain/thruput-tools/releases/download/v0.49.1/thruput-v0.49.1-aarch64-apple-darwin.tar.gz cb25bc05dc3c27cb032bd37f090e8e3df8b92cb9625e79f836325aeb5ab301f4
+          mv stellar thruput-*/thruput bin/
+      - name: Get the packages (if this fails, nothing was checked)
+        run: npm ci
+      # Deleted first, so that a file that nothing builds shows up as well.
+      - name: Build every contract again
+        run: |
+          built=$(sh contracts/built.sh)
+          rm -rf $built
+          npm run contracts
+      - name: Compare with the repository
+        id: compare
+        run: |
+          git add -A
+          git diff --cached --no-renames --name-status --exit-code && exit
+          git diff --cached --no-renames --name-only --diff-filter=d -z | git checkout-index -z --stdin --prefix=built/
+          echo "The build gave something else. Delete the files marked D, which nothing builds. Commit the others as this run offers them, under \"built\"."
+          exit 1
+      # Not after a build that stopped halfway.
+      - if: failure() && steps.compare.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with: { name: built, path: built/, if-no-files-found: ignore }

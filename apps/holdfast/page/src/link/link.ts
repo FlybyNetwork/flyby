@@ -4,6 +4,7 @@
 // the two differ the contract is right, and the page is moved, hurt or put back as by a server.
 import { HEAL_MS, looked, WINNERS } from "../../../src/game.ts";
 import { wonRound } from "./firstWin.ts";
+import type { Win } from "./kept.ts";
 import { called, machines } from "./names.ts";
 import type { SimExports } from "../../rules/js/sim-wasm.ts";
 import { playerViews } from "../../rules/js/host.ts";
@@ -78,11 +79,6 @@ export interface Told {
   seats(): void;
   /** All of it was read afresh: what happened since the last news is told by nothing else. */
   connected(): void;
-}
-export interface Win {
-  name: string;
-  /** How many they have with it. */
-  wins: number;
 }
 /** The contract, as the page's own client of it has it. */
 export interface Field {

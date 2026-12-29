@@ -17,6 +17,9 @@ import { playsFor } from "../../../../who.ts";
 import { wonRound } from "../link/firstWin.ts";
 import type { Visit } from "./visit.ts";
 
+const copy = vi.hoisted(() => ({ standIns: false }));
+vi.mock("virtual:packs", () => ({ default: "", packs: [], get standIns() { return copy.standIns; } }));
+
 // The settings page itself needs a real page: here it only notes the store it was opened on.
 const menuStores = vi.hoisted(() => [] as unknown[]);
 vi.mock("./settingsMenu.ts", () => ({
@@ -483,8 +486,9 @@ describe("play loading behind the door", () => {
     d.press();
     expect([d.load.kids, d.play.disabled, d.moved, d.went]).toEqual([[bar], true, [], []]);
     d.door.ready();
-    expect(d.play.disabled).toBe(false);
+    expect([d.play.disabled, d.door.isLeft()]).toEqual([false, false]);
     d.press();
+    expect(d.door.isLeft()).toBe(true);
     expect([d.moved, d.went], "the match gets an entry of its own, for Back").toEqual([[{ holdfast: { play: true, preset: "high" } }], []]);
     await expect(d.door.entered).resolves.toBe(undefined);
     // A second press goes nowhere.
@@ -701,8 +705,11 @@ describe("the film of the game", () => {
     await settle();
     return (document.body as unknown as Node_).all("video").length;
   };
-  it("is there on a phone, and not where the game itself can be played", async () => {
+  it("is there on a phone or where shapes stand in, and not where the game itself can be played", async () => {
     expect(await films()).toBe(0);
+    copy.standIns = true;
+    expect(await films()).toBe(1);
+    copy.standIns = false;
     pointer.fine = false;
     expect(await films()).toBe(1);
   });
