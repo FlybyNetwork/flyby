@@ -180,10 +180,11 @@ test("the hour for somebody's secret is begun once, and the coin looked for agai
   assert.deepEqual([begun.calls, begun.reports], [[], []]);
   assert.ok(begun.saved().down.at <= Date.now() - 3_700_000);
   assert.ok(saved().down.at <= Date.now() - 3_700_000);
-  // Its timer may be dropped, and then the hour has to be begun again.
-  const asked = await house(t, {}, { ...calm, tossed, up: [2], answers, runs: true });
-  assert.deepEqual([asked.calls, asked.reports], [["give back 2"], []]);
-  assert.ok(asked.saved().down.at <= Date.now() - 3_700_000);
+  // The contract's timer ends it. If that doesn't come, the house does.
+  const over = await house(t, {}, { ...calm, tossed, up: [2], answers, hours: { 2: Date.now() - LOST_MS - 5000 }, runs: true });
+  assert.deepEqual([over.calls, over.reports], [["give back 2"], []]);
+  // It was a call that went through, and the coin is still there.
+  assert.ok(over.saved().down.at <= Date.now() - 3_700_000);
 });
 
 test("a house that was away for long looks back to where it was, and a new one only so far", async (t) => {
