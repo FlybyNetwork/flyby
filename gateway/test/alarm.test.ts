@@ -79,18 +79,26 @@ test("what goes wrong is told of within a minute, once, and so is its end", asyn
   t.mock.timers.enable({ apis: ["setInterval"] });
   const said: string[] = [];
   let wrong: string | undefined;
+  let who = "a";
   const { going, stop } = startAlarm(({ kind, why }) => said.push(`${kind}: ${why}`), assert.ifError);
   t.after(stop);
-  going(() => wrong, "paid again");
+  going(() => wrong, "paid again", () => who);
   const minutes = (n: number) => { for (let i = 0; i < n; i++) t.mock.timers.tick(60_000); };
   minutes(5);
   assert.deepEqual(said, []);
   wrong = "nobody is paid";
   minutes(5);
   assert.deepEqual(said, ["warning: nobody is paid"]);
+  // Another number in it is none, but somebody else is, though the first one was never over.
+  wrong = "nobody is paid 2";
+  minutes(5);
+  assert.deepEqual(said.splice(0), ["warning: nobody is paid"]);
+  who = "a,b";
+  minutes(5);
+  assert.deepEqual(said.splice(0), ["warning: nobody is paid 2"]);
   wrong = undefined;
   minutes(5);
-  assert.deepEqual(said, ["warning: nobody is paid", "note: paid again"]);
+  assert.deepEqual(said, ["note: paid again"]);
 });
 
 test("a look that fails is an error like any other, and the next one is made", async (t) => {

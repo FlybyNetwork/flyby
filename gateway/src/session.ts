@@ -501,6 +501,7 @@ export async function startSession(options: SessionOptions) {
         return { ...payments.health(bridge.shut), ...(held && { held }), ...(Object.keys(closed).length && { closed }) };
       },
       link: () => ({ ...bridge.health(), ...(newKeys !== undefined && { newKeys }) }),
+      late: bridge.late,
       /** Pays nobody until told otherwise. What is owed is kept. */
       unpaid: () => payments.unpaid(),
       hold: (yes: boolean) => void (held = yes),

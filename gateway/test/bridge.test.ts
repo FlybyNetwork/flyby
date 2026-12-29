@@ -356,7 +356,7 @@ function open(
     await bridge.stop();
     payments.close();
   };
-  return { events, saved, stop, payments, health: bridge.health, closed: bridge.closed, shut: bridge.shut, clearPaid: bridge.clearPaid };
+  return { events, saved, stop, payments, health: bridge.health, late: bridge.late, closed: bridge.closed, shut: bridge.shut, clearPaid: bridge.clearPaid };
 }
 
 /** Does it again and again until what it returns is called. */
@@ -805,8 +805,9 @@ test("the link's health tells how long one app has waited while others land", as
   const b = open(hub, { bundles: [...acts(hub, "a", ["a"], 1000), ...acts(hub, "b", ["b"], 1)] });
   await clock.sleep(1500);
   const { seconds, longest } = b.health();
+  const late = [1, 2].map(b.late);
   await b.stop();
-  assert.deepEqual([seconds, longest], [0, 2]);
+  assert.deepEqual([seconds, longest, late], [0, 2, [["b"], []]]);
 });
 
 test("an app that is forgotten doesn't make it look as if commits land again", async () => {
@@ -3327,6 +3328,51 @@ test("a stranger with hundreds of silent apps does not flood the engine or hold 
   await until("the good app's", () => b.events.some((e) => e.kind === "arrived" && e.arrival === 7n), 2);
   await b.stop();
   assert.equal(most, 4);
+});
+
+/** Another contract on Stellar for each number. */
+const strangerOf = (i: number) => StrKey.encodeContract(Buffer.concat([Buffer.alloc(28, 9), Buffer.from(Uint32Array.of(i).buffer)]));
+
+test("a record doesn't wait behind all of 100 contracts whose apps never answer", async () => {
+  const some = new Uint8Array(1);
+  const wallet = {
+    executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
+      if (invocation.calldata[0] === 7) return;
+      await clock.sleep(timeoutMs);
+      throw new Error("no answer");
+    },
+  };
+  const offer = (n: number, app: string, arrival = n) => {
+    const engineApp = new Uint8Array(32).fill(9);
+    new DataView(engineApp.buffer).setUint32(0, n);
+    return { arrival: BigInt(arrival), engineApp, app, key: some, state: some, data: some };
+  };
+  const offers = [...Array.from({ length: 2000 }, (_, i) => offer(100 + i, strangerOf(i % 100))), offer(1, app, 7)];
+  const from = clock.now();
+  const b = open(new PretendHub(), { offers }, undefined, wallet);
+  await until("the good app's", () => b.events.some((e) => e.kind === "arrived" && e.arrival === 7n), 600);
+  await b.stop();
+  assert((clock.now() - from) / 1000 < 40, `${(clock.now() - from) / 1000}`);
+});
+
+test("a record is asked for soon beside those of 100 contracts whose apps never answer", async (t) => {
+  t.after(() => mock.restoreAll());
+  mock.method(FlybyPort.v0_1.delegation, "view", async ({ args: { delegation } }: any) =>
+    ({ value: { engine_app: new Uint8Array(32), app: delegation === 99n ? APP : toEngine(strangerOf(Number(delegation) % 100)) } }));
+  let asked: number | undefined;
+  const wallet = {
+    executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
+      if (invocation.calldata.at(-1) === 99) return void (asked ??= clock.now());
+      await clock.sleep(timeoutMs);
+      throw new Error("no answer");
+    },
+  };
+  const from = clock.now();
+  const releases = [...Array.from({ length: 2000 }, (_, i) => BigInt(1000 + i)), 99n];
+  const b = open(new PretendHub(), { releases }, undefined, wallet);
+  await until("the asking", () => asked !== undefined, 600);
+  await b.stop();
+  assert((asked! - from) / 1000 < 25, `${(asked! - from) / 1000}`);
 });
 
 test("an app that took a record late is still offered the next one", async () => {

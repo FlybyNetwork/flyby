@@ -67,11 +67,13 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout$/);
   more = { cashOuts, link: { ...link, seconds: 300, heard: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, no commit has landed on Stellar for five minutes, nothing was heard from Stellar for five minutes$/);
-  more = { cashOuts, link: { ...link, longest: 300, read: 300 } };
-  assert.match(await says(100, [], 0), /^now: .* in use, an app has waited five minutes for a commit to land, what the session sends to Stellar was not read for five minutes$/);
+  more = { cashOuts, link: { ...link, longest: 3600, read: 300 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, what the session sends to Stellar was not read for five minutes$/);
   // The results have seconds of their own, and nothing in them hides what comes after.
   more = { cashOuts, link: { seconds: 0, results: { seconds: 400, failing: 400 }, heard: 1 } };
   assert.match(await says(100, [], 0), /^ok: /);
+  more = { cashOuts, link: { seconds: 900, results: { seconds: 3 }, heard: 1 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, no commit has landed on Stellar for five minutes$/);
   more = { cashOuts, link: { seconds: 0, results: { seconds: 0 }, heard: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, nothing was heard from Stellar for five minutes$/);
   // All that a session can tell, in its order.

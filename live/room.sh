@@ -23,7 +23,6 @@ stuck=
 case $(part cashOuts) in *'"held":true'*) stuck="$stuck, payouts are held as the hub's books have less than the session owes" ;; esac
 late cashOuts seconds && stuck="$stuck, someone has waited five minutes for a payout"
 late link seconds && stuck="$stuck, no commit has landed on Stellar for five minutes"
-late link longest && stuck="$stuck, an app has waited five minutes for a commit to land"
 late link read && stuck="$stuck, what the session sends to Stellar was not read for five minutes"
 late link heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
 seen=$({ cat "$2" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 >= day')

@@ -58,7 +58,8 @@ const ASKING = 32;
 /** How many of them for records that were asked for in vain. Those get longer, and must not take the places of others. */
 const ASKING_AGAIN = 16;
 const OFFERING = 64;
-/** The most records of one contract on Stellar that wait for their apps, and of all. Past its share the next go straight back. */
+/** The most records of one contract on Stellar that wait for their apps, and what all contracts share once they are many. The share is worked
+ * out as a record arrives, so all together can have more. Past it the next go straight back. */
 const MOST_OFFERED = 1000;
 const MOST_OFFERED_ALL = 10_000;
 /** Commits that are on their way to Stellar at once, if there are accounts for as many. */
@@ -258,7 +259,7 @@ export function startBridge(options: BridgeOptions) {
     await Promise.all(loops);
     bridge.saveChanges(true);
   };
-  return { stop, health: () => bridge.health(), closed: () => bridge.closedFor(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
+  return { stop, health: () => bridge.health(), late: (seconds: number) => bridge.late(seconds), closed: () => bridge.closedFor(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
 }
 
 class Bridge {
@@ -822,6 +823,11 @@ class Bridge {
   /** Bundles that wait for no more than their turn. */
   private due(queues = [...this.queues]) {
     return queues.reduce((sum, [app, q]) => sum + this.open(app, q).filter((b) => !isHeld(q, b)).length, 0);
+  }
+
+  /** The apps that have waited so long for a commit of their own to land. */
+  late(seconds: number) {
+    return [...this.queues].flatMap((one) => (this.due([one]) && this.clock.now() - one[1].landedAt >= seconds * 1000 ? one[0] : [])).sort();
   }
 
   health() {
