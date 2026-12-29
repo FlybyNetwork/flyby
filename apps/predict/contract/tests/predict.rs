@@ -1235,21 +1235,47 @@ fn a_call_that_starts_a_bet_is_far_from_the_gas_there_is() {
 
 #[test]
 fn a_call_that_ends_all_it_can_is_far_from_the_gas_there_is() {
-    let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
-    let bets: Vec<Bet> = (0..=AT_ONCE).map(|_| g.place("alice", true, 1)).collect();
-    let bets = g.begin(&bets);
-    g.price(g.end_of(&bets[AT_ONCE]) - 1, 501);
-    let id = bets[0].id;
-    let result = g.run("carol", move || {
-        let before = gas_remaining();
-        FlybyTasksClient::new(&who("tasks")).run(&who("predict"), id);
-        before - gas_remaining()
-    });
-    assert_eq!(settled(&result).len(), 1 + AT_ONCE);
-    let gas = result.assert_return_as::<u64>();
-    println!("{gas} gas for {} ends", 1 + AT_ONCE);
-    // A call has 25 million.
-    assert!(gas < 5_000_000, "{gas}");
+    for another_sends in [false, true] {
+        let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
+        let place = || (0..=AT_ONCE).map(|_| g.place("alice", true, 1)).collect();
+        let mut sender = None;
+        let bets: Vec<Bet> = if another_sends {
+            let first = g.bet("bob", true, 1);
+            g.price(3000, 500);
+            let second = g.bet("bob", true, 1);
+            g.end(&first, 501);
+            // Its timer comes late, so it sends when these end.
+            let over = g.end_of(&second);
+            g.price(over + 9, 501);
+            let bets = place();
+            g.price(over + 49, 501);
+            assert_eq!(told(&g.tick(&second)), []);
+            sender = Some(second);
+            bets
+        } else {
+            place()
+        };
+        let bets = g.begin(&bets);
+        g.price(g.end_of(&bets[AT_ONCE]) - 1, 502);
+        let id = bets[0].id;
+        let result = g.run("carol", move || {
+            let before = gas_remaining();
+            FlybyTasksClient::new(&who("tasks")).run(&who("predict"), id);
+            before - gas_remaining()
+        });
+        assert_eq!(settled(&result).len(), 1 + AT_ONCE);
+        if let Some(sender) = sender {
+            assert_eq!(told(&result), []);
+            assert!(!g.try_tick(&sender).is_success());
+        }
+        let gas = result.assert_return_as::<u64>();
+        println!(
+            "{gas} gas for {} ends, another sends: {another_sends}",
+            1 + AT_ONCE
+        );
+        // A call has 25 million.
+        assert!(gas < 5_000_000, "{gas}");
+    }
 }
 
 #[test]

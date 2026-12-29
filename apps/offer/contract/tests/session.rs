@@ -2,6 +2,7 @@
 
 use ::offer::{Config, OfferClient, OfferError, record::Prices};
 use flyby_engine::*;
+use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -30,8 +31,18 @@ struct Session(TestEnvironmentHandle);
 impl Session {
     fn new() -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        ::offer::register_mock_contract(&env).deploy_contract_to(&who("offer"));
+        if std::env::var("BUILT").is_ok() {
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [("flyby_port", "port"), ("offer", "offer")] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
+        } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            ::offer::register_mock_contract(&env).deploy_contract_to(&who("offer"));
+        }
         let s = Session(env);
         s.run("operator", || {
             port().initialize(&who("operator"));
@@ -179,4 +190,24 @@ fn only_the_offer_on_stellar_lends_here() {
         FlybyAppClient::new(&who("offer")).flyby_receive(1, &HOME, key, state, Data::default())
     });
     refused(forged, OfferError::NotAllowed);
+}
+
+/// `BUILT=1 cargo test -p offer far_from_the_gas -- --nocapture` measures what was built last.
+#[test]
+fn sending_the_prices_is_far_from_the_gas_there_is() {
+    let s = Session::new();
+    s.receive(HOME, at(1, 2).to_state()).assert_success();
+    s.next_block();
+    s.price("seller", at(u32::MAX, u32::MAX)).assert_success();
+    s.next_block();
+    let result = s.run("seller", || {
+        let before = gas_remaining();
+        offer().commit(1);
+        before - gas_remaining()
+    });
+    assert_eq!(sent(&result).0, at(u32::MAX, u32::MAX).to_state());
+    let gas = result.assert_return_as::<u64>();
+    println!("{gas} gas to send the prices");
+    // A call has 25 million.
+    assert!(gas < 5_000_000, "{gas}");
 }
