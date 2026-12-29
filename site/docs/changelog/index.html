@@ -8,6 +8,7 @@
 <h3>Affects your code</h3>
 <ul>
 <li>In the <a href="/docs/templates/predict/">predict</a> template, the contract on Stellar takes a <code>guard</code>, which may be none, and <code>market</code> gives the record itself instead of a result. It's the last record that kept every rule, and it has <code>checked</code>. The session's contract also calls <code>act</code>, so deploy both again.</li>
+<li>In <a data-app="tapline">Tapline</a>'s contracts, the record on Stellar has 152 bytes instead of 136: the lowest and the highest price come after the hash. The contract there also takes the asset and a <code>guard</code>, which may be none. Its <code>Totals</code> have <code>low</code>, <code>high</code> and <code>compared</code>.</li>
 </ul>
 <h3>New</h3>
 <ul>
