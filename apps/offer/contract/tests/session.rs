@@ -125,6 +125,31 @@ fn a_price_cannot_be_lost_to_a_release_in_its_block() {
 }
 
 #[test]
+fn new_prices_in_the_block_of_a_commit_are_not_left_out_of_it() {
+    for prices_first in [true, false] {
+        let s = Session::new();
+        s.receive(HOME, at(1, 2).to_state()).assert_success();
+        s.next_block();
+        let change = || s.price("seller", at(1, 9));
+        let commit = || s.run("seller", || offer().commit(1));
+        if prices_first {
+            change().assert_success();
+            assert!(!commit().is_success());
+            s.next_block();
+        } else {
+            assert_eq!(sent(&commit()), (at(1, 2).to_state(), false));
+            assert!(!change().is_success());
+            s.next_block();
+            change().assert_success();
+            s.next_block();
+        }
+        assert_eq!(sent(&commit()), (at(1, 9).to_state(), false));
+        s.next_block();
+        assert_eq!(s.prices(), Some(at(1, 9)));
+    }
+}
+
+#[test]
 fn only_the_seller_changes_them_and_never_to_zero() {
     let s = Session::new();
     s.receive(HOME, at(1, 2).to_state()).assert_success();

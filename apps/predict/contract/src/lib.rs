@@ -327,6 +327,10 @@ impl Predict {
             return false;
         }
         if now < sent.next && id != sent.by {
+            // That timer may be sending in this very block, without this bet. Then one of the two has to run again.
+            if now >= sent.at + SAVE_MS {
+                self.sent.set_exclusive(&sent);
+            }
             return false;
         }
         if now < sent.at + SAVE_MS {
