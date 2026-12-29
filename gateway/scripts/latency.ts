@@ -16,7 +16,7 @@ import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { connect, deploy, engineAddress, fund, gas, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { startNode } from "../src/node.ts";
+import { engine, startNode } from "../src/node.ts";
 import { startServices } from "../src/services.ts";
 
 interface Part {
@@ -53,6 +53,7 @@ const home = { case: "Contract", value: [fixedBytes(new Uint8Array(32).fill(7), 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const operatorKey = Ed25519Signer.fromSeed(randomBytes(32));
 const node = await startNode({ dir, operator: toBase58(operatorKey.publicKey.ed25519), port: 9612, blockMs });
+console.log(engine());
 try {
   const client = await connect(node.url);
   const operator = openWallet(client, operatorKey);

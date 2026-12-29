@@ -1,8 +1,10 @@
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { delimiter, join, relative, resolve } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, dirname, join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { isDamaged, ourBuild } from "./build.ts";
 import { THRUPUT } from "./version.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -25,21 +27,6 @@ export function unfit({ platform, arch }: { platform: string; arch: string } = p
   return "The engine doesn't run on a Mac with an Intel chip";
 }
 
-const CALLS = '#!/bin/sh\nexec "${0%/*}/';
-/** Makes this folder's engine the one that everything in this repository runs. */
-export function use(folder: string) {
-  mkdirSync(BIN, { recursive: true });
-  const [now, kept, mine] = [join(BIN, "thruput"), join(RELEASE, "thruput"), join(BIN, `thruput.${process.pid}`)];
-  // One that cargo put there took minutes to build.
-  if (existsSync(now) && !existsSync(kept) && !readFileSync(now).subarray(0, CALLS.length).equals(Buffer.from(CALLS))) {
-    mkdirSync(RELEASE, { recursive: true });
-    renameSync(now, kept);
-  }
-  // Not a link: on a Mac the engine would look for its other files beside that.
-  writeFileSync(mine, `${CALLS}${relative(realpathSync(BIN), realpathSync(folder))}/thruput" "$@"\n`, { mode: 0o755 });
-  renameSync(mine, now);
-}
-
 const versionOf = (command: string, env = process.env) => {
   try {
     return execFileSync(command, ["--version"], { env, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -48,27 +35,72 @@ const versionOf = (command: string, env = process.env) => {
   }
 };
 
+const CALLS = '#!/bin/sh\nexec "${0%/*}/';
+/** The folder of the engine that .tools/bin runs, if we chose that. */
+function chosen() {
+  try {
+    const text = readFileSync(join(BIN, "thruput"), "latin1");
+    return text.startsWith(CALLS) ? dirname(join(BIN, text.slice(CALLS.length).split('"')[0]!)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const KEPT = "kept-";
+/** Makes room in .tools/bin. An engine that somebody else put there moves to a folder of its own, with what it came with. */
+function clear() {
+  const now = join(BIN, "thruput");
+  if (!existsSync(now)) return;
+  if (!chosen()) {
+    const hash = createHash("sha256").update(readFileSync(now)).digest("hex").slice(0, 12);
+    const to = join(tools, `${KEPT}${/\d+\.\d+\.\d+/.exec(versionOf(now) ?? "")?.[0] ?? "unknown"}-${hash}`);
+    if (!existsSync(to)) {
+      mkdirSync(to);
+      for (const name of ["hog-devnode", "lib", "contracts", "thruput"]) if (existsSync(join(BIN, name))) renameSync(join(BIN, name), join(to, name));
+    }
+  }
+  rmSync(now, { force: true });
+}
+
+/** Makes this folder's engine the one that everything in this repository runs. */
+export function use(folder: string) {
+  mkdirSync(BIN, { recursive: true });
+  const mine = join(BIN, `thruput.${process.pid}`);
+  // Not a link: on a Mac the engine would look for its other files beside that.
+  writeFileSync(mine, `${CALLS}${relative(realpathSync(BIN), realpathSync(folder))}/thruput" "$@"\n`, { mode: 0o755 });
+  if (!chosen()) clear();
+  renameSync(mine, join(BIN, "thruput"));
+}
+
+/** The folder of the chosen engine if some of its files are lost. It can still say its version then. */
+const lacking = () => {
+  const folder = chosen();
+  return folder && isDamaged(folder) ? folder : undefined;
+};
+
 /** What makes an engine that is here, and fits our contracts, the one that runs. Nothing if there is none. With `release` our own build isn't enough. */
 function here(release: boolean): (() => void) | undefined {
-  const fits = (command: string, path = "") => {
+  const fits = (command: string, path = process.env.PATH) => {
     const found = versionOf(command, { ...process.env, PATH: path });
     return !!found?.includes(` ${THRUPUT} `) && !(release && found.includes("flyby."));
   };
   if (process.env.FLYBY_ENGINE) {
     const named = resolve(process.env.FLYBY_ENGINE);
-    if (fits(join(named, "thruput"), process.env.PATH)) return () => {};
+    if (fits(join(named, "thruput"))) return () => {};
     throw new Error(`FLYBY_ENGINE names ${named}, which has no thruput ${THRUPUT}. Build it again from engine-patches, or start without it.`);
   }
-  if (fits(join(BIN, "thruput"), process.env.PATH)) return () => {};
+  if (!lacking() && fits(join(BIN, "thruput"))) return () => {};
   // Whatever is in .tools/bin would stand in its way.
-  const others = process.env.PATH?.split(delimiter).filter((dir) => dir !== BIN).join(delimiter);
-  if (fits("thruput", others)) return () => rmSync(join(BIN, "thruput"), { force: true });
-  if (fits(join(RELEASE, "thruput"), process.env.PATH)) return () => use(RELEASE);
+  if (fits("thruput", process.env.PATH?.split(delimiter).filter((dir) => dir !== BIN).join(delimiter))) return clear;
+  const others = existsSync(tools) ? readdirSync(tools).filter((name) => name.startsWith(KEPT)).map((name) => join(tools, name)) : [];
+  const kept = [RELEASE, ...others].find((dir) => fits(join(dir, "thruput")));
+  if (kept) return () => use(kept);
 }
 
 /** What installs the engine in .tools, unless one is there. `instead` is another way for somebody without Rust. */
 function installing(say: (text: string) => void, { instead = "", release = false } = {}) {
-  const take = here(release);
+  const take = here(release), damaged = lacking();
+  if (damaged && !release) say(`The engine in ${damaged} lacks some of its files. \`npm start\` alone fetches it again.`);
   if (take) return void take();
   const why = unfit();
   if (why) throw new Error(`${why}. Use Linux or a Mac with an Apple chip.`);
@@ -95,9 +127,13 @@ export function installEngine(say: (text: string) => void, asked?: { instead?: s
   use(RELEASE);
 }
 
-/** The same beside everything else, until `signal` ends it. */
+/** The same beside everything else, until `signal` ends it. If there is no engine at all, it's our build first. */
 export async function installUntil(signal: AbortSignal, say: (text: string) => void) {
   signal.throwIfAborted();
+  if (!process.env.FLYBY_ENGINE && !isInstalled() && !unfit()) {
+    const ours = await ourBuild(tools, say, { signal });
+    if (ours) return use(ours);
+  }
   const how = installing(say);
   if (!how) return;
   const [command, args, options] = how;

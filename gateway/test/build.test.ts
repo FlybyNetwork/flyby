@@ -106,11 +106,11 @@ test("a damaged build is fetched again", async (t) => {
   }
   assert.equal(asked(), 5);
   assert.equal(readdirSync(tools).length, 1);
-  // Nothing goes on with half of it.
+  // What is there stays until there is something better.
   rmSync(join(at!, "hog-devnode"));
   serve((r) => void r.writeHead(404).end());
   assert.equal((await get()).at, undefined);
-  assert.ok(isEmpty(tools));
+  assert.ok(existsSync(join(at!, "thruput")));
 });
 
 test("a slow download goes on for as long as something comes", async (t) => {

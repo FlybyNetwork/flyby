@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo, createServer as createSocketServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -16,6 +16,14 @@ import { unfit } from "../src/install.ts";
 import { THRUPUT } from "../src/version.ts";
 import { registered } from "./registered.ts";
 
+/** Its build.ts names no finished builds, or this one from this address, so that nothing here is really fetched. */
+function noBuilds(dir: string, from = "", sha256 = "") {
+  const build = readFileSync(new URL("../src/build.ts", import.meta.url), "utf8");
+  const made = build.replace(/^const FROM = .*$/m, `const FROM = "${from}";`).replace(/^(export const BUILDS.*= \{)\n[^]*?^\};$/m, sha256 ? `$1 "darwin-arm64": { file: "e.tgz", sha256: "${sha256}", mb: 1 } };\nBUILDS["linux-x64"] = BUILDS["linux-arm64"] = BUILDS["darwin-arm64"]!;` : "$1};");
+  assert.ok(!made.includes("github.com/FlybyNetwork"));
+  writeFileSync(join(dir, "gateway/src/build.ts"), made);
+}
+
 /** A copy of the repository with only these in it, as .tools is looked for beside them. */
 function folder(t: TestContext, ...names: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-install-"));
@@ -23,6 +31,7 @@ function folder(t: TestContext, ...names: string[]) {
   const [src, bin] = [join(dir, "gateway/src"), join(dir, "bin")];
   for (const one of [src, bin]) mkdirSync(one, { recursive: true });
   for (const name of ["install.ts", "version.ts", ...names]) cpSync(new URL(`../src/${name}`, import.meta.url), join(src, name));
+  noBuilds(dir);
   writeFileSync(join(dir, "package.json"), '{"type":"module"}');
   return { dir, bin };
 }
@@ -75,15 +84,38 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
   assert.equal(run("", "release"), "Install Rust first (https://rustup.rs), or not.\n");
   assert.match(runs(), / flyby\.1 /);
   renameSync(`${cargo}.away`, cargo);
-  // One that cargo put into .tools/bin itself is kept, and gone back to without another install.
-  rmSync(join(dir, ".tools/bin/thruput"));
-  writeFileSync(join(dir, ".tools/bin/thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (older)"\n`, { mode: 0o755 });
+  // Whatever we didn't put into .tools/bin is kept, with what it came with, also beside an older release.
+  rmSync(`${release}.away`, { recursive: true });
+  engine(".tools/release/bin", "0.48.0");
+  const inBin = join(dir, ".tools/bin");
+  rmSync(join(inBin, "thruput"));
+  engine(".tools/bin", `${THRUPUT} (cargo's)`);
   run("", "use", ours);
   assert.match(runs(), / flyby\.1 /);
   assert.equal(run("", "release"), "");
-  assert.equal(runs(), `thruput ${THRUPUT} (older)\n`);
-  rmSync(release, { recursive: true });
-  renameSync(`${release}.away`, release);
+  assert.match(runs(), /\(cargo's\)/);
+  rmSync(join(inBin, "thruput"));
+  engine(".tools/bin", `${THRUPUT} (their own) flyby.9`);
+  writeFileSync(join(inBin, "hog-devnode"), "theirs");
+  assert.equal(run("", "release"), "");
+  assert.match(runs(), /\(cargo's\)/);
+  engine("bin", `${THRUPUT} (on the PATH)`);
+  engine(".tools/bin", `${THRUPUT} (another) flyby.8`);
+  assert.equal(run("", "release"), "");
+  assert.ok(!existsSync(join(inBin, "thruput")), "so that the one on the PATH runs");
+  rmSync(join(bin, "thruput"));
+  const kept = readdirSync(join(dir, ".tools")).filter((name) => name.startsWith("kept-"));
+  assert.equal(kept.length, 3);
+  assert.ok(kept.every((name) => new RegExp(`^kept-${THRUPUT}-[0-9a-f]{12}$`).test(name)), String(kept));
+  assert.deepEqual(kept.filter((name) => existsSync(join(dir, ".tools", name, "hog-devnode"))).length, 1);
+  for (const name of [...kept, "release"]) rmSync(join(dir, ".tools", name), { recursive: true });
+
+  // A build that lacks a file is told of, as it can still say its version.
+  engine(".tools/engine-1", `${THRUPUT} (test) flyby.1`);
+  run("", "use", ours);
+  writeFileSync(join(ours, "files.txt"), "5 contracts/first\n");
+  assert.match(run(), /^The engine in .*engine-1 lacks some of its files\. `npm start` alone fetches it again\.\nInstalling Thruput/);
+  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
 
   // One that is gone, or of another version, isn't in the way.
   run("", "use", ours);
@@ -165,11 +197,12 @@ await installUntil(process.argv[2] ? AbortSignal.abort() : stop.signal, console.
     assert.deepEqual(await once(child, "exit"), [code, null]);
     await areGone(pids);
   }
+  const none = "There's no build of the engine with our patches for this system. Going on with Thruput's release.";
   const begins = `Installing Thruput ${THRUPUT}. This takes a few minutes, once.`;
   const stopped = `The install of Thruput ${THRUPUT} was stopped. The same command begins it again`;
   for (const [how, end] of [["exit 101", `Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`], ["kill -INT $$", stopped], ["kill -HUP $$", stopped], ["exit 0", "installed"]] as const) {
     writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || { /bin/mkdir -p .tools/release/bin; ${how}; }\n`, { mode: 0o755 });
-    assert.deepEqual(run(), [begins, end]);
+    assert.deepEqual(run(), [none, begins, end]);
   }
 });
 
@@ -177,6 +210,7 @@ test("a witness or a member that is stopped during the install says so, and leav
   const { dir, bin } = folder(t);
   const root = join(import.meta.dirname, "../..");
   for (const path of ["gateway/src", "apps/ending.ts"]) cpSync(join(root, path), join(dir, path), { recursive: true });
+  noBuilds(dir);
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"));
   const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
   const none = "11111111111111111111111111111111";
@@ -218,4 +252,31 @@ test("without the packages a witness and a member say what to do", (t) => {
   assert.match(stdout, /COULDN'T CHECK: Its packages are missing\. Run `npm ci`/);
   const member = spawnSync(process.execPath, ["gateway/src/member-main.ts", "--session", "http://127.0.0.1:1"], { cwd: dir, encoding: "utf8" });
   assert.deepEqual([member.status, member.stderr], [1, "Its packages are missing. Run `npm ci` in the root folder first\n"]);
+});
+
+test("without an engine and without Rust a gateway, a member and a witness fetch our build, and a stop ends that", async (t) => {
+  const { dir, bin } = folder(t);
+  const packed = join(dir, "packed");
+  mkdirSync(packed);
+  for (const name of ["thruput", "hog-devnode"]) writeFileSync(join(packed, name), `#!/bin/sh\necho "${name} ${THRUPUT} (test) flyby.1"\n`, { mode: 0o755 });
+  const archive = spawnSync("tar", ["-czf", "-", "-C", packed, "."]).stdout;
+  let isSlow = true;
+  const server = createServer((_, response) => void (isSlow ? response.write(archive.subarray(0, 9)) : response.end(archive)));
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  noBuilds(dir, `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, createHash("sha256").update(archive).digest("hex"));
+  writeFileSync(join(dir, "run.ts"), `import { installUntil } from "./gateway/src/install.ts";
+const stop = new AbortController();
+process.on("SIGTERM", () => stop.abort());
+await installUntil(stop.signal, console.log).then(() => console.log("there"), (e) => console.log(e.name));`);
+  const run = async (stopped = false) => {
+    const child = spawn(process.execPath, ["run.ts"], { cwd: dir, stdio: ["ignore", "pipe", "inherit"], env: { PATH: `${bin}:/usr/bin:/bin` } });
+    if (stopped) setTimeout(() => child.kill("SIGTERM"), 1500);
+    return text(child.stdout);
+  };
+  assert.match(await run(true), /^Fetching .*\nAbortError\n$/);
+  isSlow = false;
+  assert.match(await run(), /^Fetching .*\nthere\n$/);
+  assert.equal(await run(), "there\n");
+  assert.match(spawnSync(join(dir, ".tools/bin/thruput"), { encoding: "utf8" }).stdout, / flyby\.1\n$/);
 });

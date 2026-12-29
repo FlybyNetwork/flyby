@@ -193,14 +193,17 @@ async function copyIndex(index: string, to: string) {
   throw new Error(`${index} never stayed the same for long enough to be copied`);
 }
 
+const versionIn = (tools: string) => execFileSync("thruput", ["--version"], { env: { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` }, encoding: "utf8" }).trim();
+/** Which engine runs here, for the records of what was measured with it. */
+export const engine = () => `Engine: ${versionIn(TOOLS)}`;
+
 /** Another version would only fail at the first contract, once the hub is made and paid for.
  * Tells whether it is our own build. */
 export function checkEngine(tools = TOOLS, named = !!process.env.FLYBY_ENGINE) {
   // Without this another one on the PATH would run, and nobody would know.
   const lacks = named && ["thruput", "hog-devnode"].find((name) => !existsSync(join(tools, name)));
   if (lacks) throw new Error(`FLYBY_ENGINE names ${tools}, which has no ${lacks} in it`);
-  const env = { ...process.env, PATH: `${tools}${delimiter}${process.env.PATH}` };
-  const found = execFileSync("thruput", ["--version"], { env, encoding: "utf8" }).trim();
+  const found = versionIn(tools);
   if (!found.includes(` ${THRUPUT} `)) throw new Error(`Flyby needs thruput ${THRUPUT}, and this is ${found}. \`npm start\` in the root folder installs it`);
   return OURS.test(found);
 }

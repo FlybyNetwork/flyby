@@ -11,7 +11,7 @@ Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
 makes a block about every 10 ms while people use it, on our server
-(https://flyby.network/docs/concepts/#pace). `evidence/README.md` has the numbers, also for the engine that `npm start` runs. The record changes in the session, is committed to
+(https://flyby.network/docs/concepts/#pace). `evidence/README.md` has the numbers, also for Thruput's release without our patches. The record changes in the session, is committed to
 Stellar when the app asks, and is released at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 
 A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026.

@@ -37,7 +37,8 @@ This starts a session on Stellar testnet, the site and eleven apps. The terminal
   With only Docker, use `docker compose up`. Its first start [takes longer](https://flyby.network/docs/local/) on a small machine.
 - **Environment variables and keys:** none needed. Testnet's faucet pays for the test accounts.
 - **Machine:** 8 GB of memory and well over 10 GB of free disk.
-- **Time:** 3 minutes and 38 seconds on a clean Linux PC, until every page was up ([each step](evidence/first-start.txt)).
+- **Time:** 3 minutes and 38 seconds on a clean Linux PC, until every page was up ([each step](evidence/first-start.txt)). 86 seconds of
+  that went into building Thruput's release, which isn't needed where there's an engine to fetch.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 - `npm start -- --apps site,tapline` starts only those two. [More on running it](https://flyby.network/docs/local/)
 - **Holdfast:** open http://localhost:5181 in a browser with WebGPU. Without one, its start page still plays a recorded match, and
@@ -180,7 +181,7 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 
 - While people use it, a session makes a new block about every 10 ms on our server ([measured](https://flyby.network/docs/concepts/#pace)).
 - A tap on Tapline from a home took 67 ms at the median ([28 December](evidence/taps.txt)).
-- [All measurements](evidence/README.md#speed), also with 200 users and with `npm start`'s engine.
+- [All measurements](evidence/README.md#speed), also with 200 users and with Thruput's release.
 
 ## Related work
 

@@ -18,6 +18,7 @@ import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together } from "./prices.ts";
+import { installUntil } from "./install.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
@@ -116,6 +117,10 @@ const checkRoom = async () => {
   if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
   if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
 };
+const installing = new AbortController();
+parts.push(() => installing.abort());
+// A stop during it ends this program by itself.
+await installUntil(installing.signal, (what) => log({ kind: "installing", what })).catch((e) => (stopping ? new Promise<never>(() => {}) : Promise.reject(e)));
 const session = await startSession({
   dir,
   isFull: () => short.full,

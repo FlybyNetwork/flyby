@@ -464,6 +464,8 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
   assert.deepEqual([intel, /^The engine doesn't run on a Mac with an Intel chip.*docker compose up/.test(chip)], [1, true], chip);
   const [full, disk] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "1" });
   assert.deepEqual([full, /^Only 1 GB of disk are free.*Make room/.test(disk)], [1, true], disk);
+  const [both, not] = says(["start.ts", "--release"], { FLYBY_ENGINE: "elsewhere" });
+  assert.deepEqual([both, /^--release takes Thruput's release, and FLYBY_ENGINE names .*elsewhere\. Leave one of them out\.$/m.test(not)], [1, true], not);
   // Without another engine on this computer.
   rmSync(join(dir, ".tools"), { recursive: true });
   const [bare, most] = says(["-r", "./disk.cjs", "start.ts", "--release"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });

@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { join } from "node:path";
 import { THRUPUT } from "./version.ts";
@@ -30,6 +30,11 @@ const LIST = "files.txt";
 /** Each file of a build with its size, to see that none is lost. */
 export const listOf = (dir: string) =>
   readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((name) => name !== LIST && statSync(join(dir, name)).isFile()).sort().map((name) => `${statSync(join(dir, name)).size} ${name}\n`).join("");
+/** Whether a file of the build in this folder is lost. */
+export function isDamaged(dir: string) {
+  const [list, has] = [read(join(dir, LIST)), existsSync(dir) ? new Set(listOf(dir).split("\n")) : undefined];
+  return !!list && !!has && !list.trimEnd().split("\n").every((one) => has.has(one));
+}
 /** Has the kernel's version once a whole build didn't run here, or it would be fetched again at every start. */
 const markOf = (dir: string) => `${dir}.fails`;
 const read = (file: string) => {
@@ -44,14 +49,13 @@ const read = (file: string) => {
 export const hasBuild = (tools: string, dir = folderIn(tools)) => !!dir && read(markOf(dir)) !== release();
 
 /** The folder with our build of the engine, fetched once, and again if it's damaged. Nothing if there is none for this system or it can't be had. */
-export async function ourBuild(tools: string, say: (text: string) => void, { from = FROM, build = BUILDS[system()], quietMs = QUIET_MS } = {}) {
+export async function ourBuild(tools: string, say: (text: string) => void, { from = FROM, build = BUILDS[system()], quietMs = QUIET_MS, signal }: { from?: string; build?: (typeof BUILDS)[string]; quietMs?: number; signal?: AbortSignal } = {}) {
   if (!build) return void say("There's no build of the engine with our patches for this system. Going on with Thruput's release.");
   const { file, sha256, mb } = build;
   const dir = folderIn(tools, build)!;
   const works = () => {
     try {
-      const has = new Set(listOf(dir).split("\n"));
-      if (!readFileSync(join(dir, LIST), "utf8").trimEnd().split("\n").every((one) => has.has(one))) return false;
+      if (!read(join(dir, LIST)) || isDamaged(dir)) return false;
       const version = (name: string) => execFileSync(join(dir, name), ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
       version("hog-devnode");
       return version("thruput").includes(` ${THRUPUT} `);
@@ -63,15 +67,13 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
   const mark = markOf(dir);
   const fails = () => void say(`Our build of the engine doesn't run on this computer. Going on without it. To try it once more, delete ${mark}`);
   if (read(mark) === release()) return fails();
-  // Or .tools/bin would go on naming a damaged one.
   const drop = () => rmSync(dir, { recursive: true, force: true });
-  drop();
   say(`Fetching Thruput's engine with our patches (${mb} MB, once). They're in engine-patches. \`npm start -- --release\` takes Thruput's own release.`);
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(new Error("no answer")), quietMs);
   let part: string | undefined;
   try {
-    const answer = await fetch(from + file, { signal: stop.signal });
+    const answer = await fetch(from + file, { signal: signal ? AbortSignal.any([stop.signal, signal]) : stop.signal });
     if (!answer.ok) throw new Error(`${answer.status}`);
     const chunks: Uint8Array[] = [];
     for await (const chunk of answer.body!) {
@@ -92,6 +94,7 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
       renameSync(part, dir);
     }
   } catch (e) {
+    signal?.throwIfAborted();
     say(`It can't be fetched (${stop.signal.aborted ? "no answer" : (e as Error).message}). Going on without it.`);
     return;
   } finally {

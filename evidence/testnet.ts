@@ -1,7 +1,6 @@
 // What the scripts here share that run an operator of their own on Stellar testnet.
 
 import { execFileSync } from "node:child_process";
-import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   Address,
@@ -29,12 +28,6 @@ export const link = (hash: string) => `  https://testnet.steexp.com/tx/${hash}`;
 export const say = (text = "") => console.log(text);
 export const check = (is: boolean, what: string) => {
   if (!is) throw new Error(`Not so: ${what}`);
-};
-
-/** Which engine a gateway, member or witness that a script starts here runs. */
-export const engine = () => {
-  const folder = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : join(import.meta.dirname, "../.tools/bin");
-  return `Engine: ${execFileSync("thruput", ["--version"], { encoding: "utf8", env: { ...process.env, PATH: [folder, process.env.PATH].join(delimiter) } }).trim()}`;
 };
 
 /** Asks again when Stellar or the session does not answer, as these run for long. */

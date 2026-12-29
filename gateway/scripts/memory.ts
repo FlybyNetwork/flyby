@@ -9,7 +9,7 @@ import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { connect, deploy, fund, gas, openWallet, run, TOKEN } from "@flyby/sdk";
 import { FlybyTasks } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { engineCode } from "../src/artifacts.ts";
-import { startNode } from "../src/node.ts";
+import { engine, startNode } from "../src/node.ts";
 import { roomIn } from "../src/space.ts";
 
 const seconds = Number(process.argv[2] ?? 60);
@@ -18,6 +18,7 @@ const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const key = Ed25519Signer.fromSeed(randomBytes(32));
 let gone = "";
 const node = await startNode({ dir, operator: toBase58(key.publicKey.ed25519), port: 9613, blockMs: 50, onExit: (log) => (gone = log) });
+console.log(engine());
 const client = await connect(node.url);
 const me = openWallet(client, key);
 const code = engineCode("tapline");

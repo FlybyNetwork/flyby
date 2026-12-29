@@ -191,3 +191,11 @@ test("the README counts the core's lines and the contracts as they are", () => {
   const contracts = readdirSync(new URL("../contracts/stellar", import.meta.url)).length;
   assert.ok(readme.includes(`all ${contracts} contracts in \`contracts/stellar\``), `${contracts} contracts`);
 });
+
+test("no page takes the engine that npm start fetches for Thruput's release", () => {
+  const inside = (dir: string): string[] => readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true, encoding: "utf8" }).map((name) => `${dir}/${name}`);
+  const pages = ["README.md", "AGENTS.md", "site/public/skill.md", ...inside("site/docs"), ...inside("evidence")].filter((name) => /\.(md|html|txt|ts)$/.test(name));
+  const wrong = /npm start('s engine| (runs|uses|installs) Thruput's)|engine (that|which) npm start (runs|installs|uses)/;
+  assert.ok(pages.length > 40);
+  assert.deepEqual(pages.filter((name) => wrong.test(text(name).replace(/<[^>]*>|`/g, "").replace(/\s+/g, " "))), []);
+});

@@ -40,6 +40,10 @@ const { values } = parseArgs({
   },
 });
 const { network, host, hub, live } = values;
+if (values.release && process.env.FLYBY_ENGINE) {
+  console.error(`--release takes Thruput's release, and FLYBY_ENGINE names the engine in ${process.env.FLYBY_ENGINE}. Leave one of them out.`);
+  process.exit(1);
+}
 /** The apps that a deploy.ts sets up. Their contracts run by themselves, so once they are deployed only their pages are left, and a computer to play with in some of them. */
 const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171", roulette: "5182", coinflip: "5183" };
 /** Where each page is while it is not `live`. */
