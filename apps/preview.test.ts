@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, globSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join, matchesGlob } from "node:path";
 import { test } from "node:test";
 import { build, isFileServingAllowed, resolveConfig, type Rolldown } from "vite";
+import { IGNORED, isKey } from "../sdk/src/project.ts";
 import { license } from "./preview.ts";
 
 const root = join(import.meta.dirname, "..");
@@ -19,6 +22,46 @@ test("no page's server hands out keys, and each is built with the licences of wh
     assert(served("sdk/src/index.ts") && served(`${at}/index.html`), at);
     assert.deepEqual(config.build.license, license, at);
   }
+});
+
+/** What our programs write that holds no key. A new name is either here or kept in. */
+const OPEN = `package tsconfig .package-lock package-lock index schema release match settings session accounts numbers names banned-names ways-out
+  app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
+
+test("a file with keys stays out of git, the image and the dev server, wherever its folder is moved outside public/", async (t) => {
+  const names = new Set<string>();
+  for (const file of globSync(["*.ts", "{apps,evidence,gateway,sdk,site}/**/*.ts"], { cwd: root, exclude: (path) => ["node_modules", "dist", "page", "public", "test"].includes(basename(path)) })) {
+    let text = readFileSync(join(root, file), "utf8");
+    if (file.endsWith(".test.ts") || !/\b(save|load|writeFile(Sync)?|values\.dir)\b/.test(text)) continue;
+    // One within another too.
+    for (let was = ""; was !== text; ) text = (was = text).replace(/\$\{[^{}]*\}/g, "ADDRESS");
+    for (const [, name] of text.matchAll(/["`/]([^"`/\s]+\.(?:json|key))["`]/g)) names.add(name!);
+  }
+  const held = [...names].filter((name) => !OPEN.includes(name));
+  // Tapline's is put together of two names.
+  for (const name of ["house", "opener", "host", "maker", "shop", "app", "agent", "oracle", "ADDRESS"]) assert(held.some((one) => one.startsWith(`${name}-ADDRESS`)), `${name}'s file is not found`);
+  assert(held.includes("keys.json") && held.includes("key.json"));
+  // The shortest that an address can be. The last ones no program of ours writes any more, or yet.
+  const files = [...held.map((name) => name.replaceAll("ADDRESS", "1".repeat(32))), "keeper.json", "host.json", "site.json", "groundhog-faucet.key", "server.pem"].flatMap((name) => (name.endsWith(".json") ? ["", ".new", ".ended"] : [""]).map((more) => `apps/budget/old/${name}${more}`));
+  const project = mkdtempSync(join(tmpdir(), "ignored-"));
+  t.after(() => rmSync(project, { recursive: true }));
+  spawnSync("git", ["init", "-q"], { cwd: project });
+  writeFileSync(join(project, ".gitignore"), IGNORED.join("\n"));
+  const own = ["keyboard.json", "key-bindings.json", "keys.en.json", "keys/index.json", "level-one-of-the-underground-garden-with-water.json"].map((name) => `apps/budget/old/${name}`);
+  const ignored = (cwd: string, some: string[]) => spawnSync("git", ["check-ignore", "--no-index", "--stdin"], { cwd, input: some.join("\n"), encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+  assert.deepEqual(ignored(root, [...files, ...own]), files);
+  // A new project's keys are in data, and all else is its own.
+  const kept = files.map((file) => file.replace("/old/", "/data/dev/"));
+  assert.deepEqual(ignored(project, [...files, ...own, ...kept]), kept);
+  assert.deepEqual([...files, ...own].filter((file) => isKey(basename(file))), files);
+  const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n");
+  const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
+  assert(tracked.length > 500);
+  assert.deepEqual(ignored(root, tracked), [], "git leaves out a file that it has");
+  assert.deepEqual(tracked.filter((file) => lines.some((line) => /json|key/.test(line) && matchesGlob(file, line))), [], "the image lacks a file");
+  assert.deepEqual([...files, ...own].filter((file) => lines.some((line) => matchesGlob(file, line))), files);
+  const config = await resolveConfig({ root: join(root, "apps/budget"), configFile: join(root, "apps/budget/vite.config.ts"), logLevel: "silent" }, "serve");
+  assert.deepEqual([...files, ...own].filter((file) => !isFileServingAllowed(config, `/@fs${join(root, file)}`)), files);
 });
 
 test("what lets people use a wallet or a passkey brings no GPL code along", async () => {

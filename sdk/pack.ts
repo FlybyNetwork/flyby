@@ -5,8 +5,8 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { FILE, fileOf, NAME, REPOSITORY, SDK } from "./src/project.ts";
+import { basename, join } from "node:path";
+import { FILE, fileOf, isKey, NAME, REPOSITORY, SDK } from "./src/project.ts";
 
 const root = join(import.meta.dirname, "..");
 
@@ -52,6 +52,9 @@ export function pack(rev: string) {
     }, null, 2));
     cpSync(join(root, "LICENSE"), join(at, "LICENSE"));
     execFileSync(process.execPath, [join(root, "new.ts"), NAME, "--out", join(at, "template"), "--rev", rev], { stdio: ["ignore", "inherit", "inherit"] });
+    // Everybody gets this file, and git doesn't show one that it leaves out.
+    const key = readdirSync(at, { recursive: true, encoding: "utf8" }).find((file) => isKey(basename(file)));
+    if (key) throw new Error(`${key} may hold keys, so nothing was packed. Move it out of this checkout`);
     const made = execFileSync("npm", ["pack", "--ignore-scripts", "--loglevel", "error", "--pack-destination", at], { cwd: at, encoding: "utf8" }).trim();
     return readFileSync(join(at, made));
   } finally {

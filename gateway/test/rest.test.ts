@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -34,9 +34,12 @@ import { shows } from "./shows.ts";
 
 /** Longer than the minute of unbroken prices that Tapline asks for. */
 const RESTS_MS = 70_000;
+/** In memory where there is room: a slow disk holds up blocks, and with them the prices, and this is about waking. */
+const MEMORY = "/dev/shm";
+const isInMemory = existsSync(MEMORY) && statfsSync(MEMORY).bavail * statfsSync(MEMORY).bsize > 2_000_000_000;
 /** What is promised, which only a computer that does nothing else can be held to: set QUIET=1 there. On a busy one, that the feed
  * never starts over is what counts, as that closes Tapline for a minute. */
-const [WAKES_MS, FRESH_MS, OLDEST_MS] = process.env.QUIET ? [1000, 500, 1200] : [30_000, 3000, 2500];
+const [WAKES_MS, FRESH_MS, OLDEST_MS] = process.env.QUIET ? [1000, 500, 1200] : [30_000, isInMemory ? 500 : 3000, 2500];
 const COLUMN = 5;
 const COLUMNS = 8n;
 const ROWS = 11n;
@@ -54,10 +57,14 @@ async function translated(url: string) {
 }
 
 test("after a long rest the first visitor plays at once, at a price of now, and timers ran on time meanwhile", { timeout: 900_000 }, async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "flyby-rest-"));
-  const ends: (() => unknown)[] = [() => rmSync(dir, { recursive: true, force: true })];
+  const dir = mkdtempSync(join(isInMemory ? MEMORY : tmpdir(), "flyby-rest-"));
+  const ends: (() => unknown)[] = [];
   t.after(async () => {
-    for (const end of ends.reverse()) await end();
+    try {
+      for (const end of ends.reverse()) await end();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
   const signer = Ed25519Signer.fromSeed(randomBytes(32));
   const node = await startNode({ dir, operator: toBase58(signer.publicKey.ed25519), port: 9716, blockMs: 10 });
@@ -154,13 +161,16 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
     let age: number | undefined;
     for (;; await sleep(200)) {
       const [column, row] = [BigInt(Math.floor(Date.now() / 1000 / COLUMN) + 1), (await quote()).price / PAIRS.btc.row - 5n];
-      const { value: board } = await Tapline.v0_1.board.view({ client: reader, address: market, args: { column, columns: COLUMNS, row, rows: ROWS } });
+      // The gateway asks again too, but a machine that takes longer to read a board than to make a block can be refused every time.
+      const { value: board } = await whole(() => Tapline.v0_1.board.view({ client: reader, address: market, args: { column, columns: COLUMNS, row, rows: ROWS } }));
       age ??= await ageOf();
       const pays = board.map(Number), best = pays.indexOf(Math.min(...pays.filter((p) => p > 0)));
-      assert(Date.now() - from < WAKES_MS, "no square is on sale");
+      assert(Date.now() - from < WAKES_MS, `no square is on sale, and the price was ${age} ms old`);
       if (best < 0) continue;
       const square = { column: column + BigInt(best) / ROWS, row: row + (BigInt(best) % ROWS), stake: TOKEN / 10n, least: 0n };
-      await run(player, Tapline.v0_1.tap.invocation(market, gas(), square), Tapline.v0_1.tap);
+      await run(player, Tapline.v0_1.tap.invocation(market, gas(), square), Tapline.v0_1.tap).catch(async (e) => {
+        throw new Error(`${e.message} at a tap. The price was ${age} ms old at the first look, and is ${await ageOf()} just after`, { cause: e });
+      });
       return { took: Date.now() - from, age };
     }
   };

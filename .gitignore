@@ -7,6 +7,15 @@ dist/
 .env.*
 !.env.example
 data/
+# Files with keys, also where their folder was moved: most are named after an address, of 32 letters and digits or more. Older ones are not.
+*-[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]*.json*
+key.json*
+keys.json*
+keeper.json*
+host.json*
+site.json*
+*.key
+*.pem
 test_snapshots/
 *.log
 apps/tapline/public/market.json

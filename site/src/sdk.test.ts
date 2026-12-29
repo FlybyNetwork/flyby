@@ -25,11 +25,16 @@ const REV = "0123456789".repeat(4);
 let packed: Buffer;
 const secret = join(root, "apps/starter/.env.sdk-test");
 writeFileSync(secret, "KEY=1");
+/** As if a folder with keys was moved. */
+const moved = join(root, "apps/starter/before-sdk-test"), held = `app-${"1".repeat(43)}.json`;
+mkdirSync(moved);
+for (const name of [held, "keys.json.new"]) writeFileSync(join(moved, name), "{}");
 try {
   packed = pack(REV);
   execFileSync("tar", ["-xz", "--strip-components", "1", "-C", sdk], { input: packed });
 } finally {
   rmSync(secret);
+  rmSync(moved, { recursive: true });
 }
 const template = join(sdk, "template");
 const about = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
@@ -92,6 +97,22 @@ test("its page goes to the public session, built or not, unless told another", (
   const read = (file: string) => readFileSync(join(template, "apps/yourapp", file), "utf8");
   assert.match(read("src/main.ts"), /VITE_GATEWAY \?\? "https:\/\/session\.flyby\.network"/);
   for (const file of readdirSync(join(template, "apps/yourapp/src"))) assert.doesNotMatch(read(`src/${file}`), /127\.0\.0\.1/, file);
+});
+
+test("files with keys are not in a new project, and one that gets there anyway stops the packing", () => {
+  assert(existsSync(join(template, "apps/yourapp/deploy.ts")) && !existsSync(join(template, "apps/yourapp/before-sdk-test")));
+  assert.doesNotMatch(readFileSync(join(template, "apps/preview.ts"), "utf8"), /keeper|A-Za-z0-9|by name/);
+  assert.match(readFileSync(join(template, "apps/preview.ts"), "utf8"), /\/data\/\*\*`, "\*\*\/keys\.json"\] \} \};/);
+  // This folder is copied whole.
+  for (const name of [held, "keys.json", ".env", "server.pem", "server.crt"]) {
+    const key = join(root, "engine/.cargo", name);
+    writeFileSync(key, "made up");
+    try {
+      assert.throws(() => pack(REV), (e: Error) => e.message.includes(`${name} may hold keys, so nothing was packed`));
+    } finally {
+      rmSync(key);
+    }
+  }
 });
 
 test("a project can't be called like something in it", () => {

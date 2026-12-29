@@ -33,6 +33,7 @@
 <li>If a stream is refused because your network has <a href="/docs/reference/limits/">too many open</a>, <a href="/docs/client/#stream-events"><code>follow</code></a> and <code>watch</code> ask twice a second only for the first ten seconds. Then the pauses grow to 30 seconds, also in a program that runs all day, so its events can come back that much later. <code>flyby.onCrowded</code> tells your page. Our apps with the common bar on top say so there. Holdfast has no bar and doesn't.</li>
 <li><a href="/docs/reference/typescript/"><code>flyby.withdraw</code></a> throws <code>NotTaken</code> if the account has no trustline for the token. Before, the tokens were sent and waited for one. For that, pass <code>{ check: false }</code>.</li>
 <li><a data-app="outgrow">%CELL%</a>'s folder, contracts and settings had its first name, <code>engulf</code>, and now have <code>outgrow</code>. So has the SDK's import, <code>@flyby/sdk/bindings/stellar/outgrow/index.js</code>. If you run it, <a href="/docs/operator/#outgrow">cash out first, then change your settings</a>.</li>
+<li>If your session has a <a href="/docs/council/">council</a>, update the gateway and all its members together. A new member refuses the questions of an older gateway, and an older member those of a new one. A member that has a key no longer starts without its <code>seen.db</code>, which holds what the key signed.</li>
 </ul>
 <h3>New</h3>
 <ul>
@@ -74,7 +75,7 @@
 <ul>
 <li>Players can pick a name, in the menu behind their address. It shows in every app. A gateway keeps them at <a href="/docs/reference/http/#names"><code>/names</code></a>.</li>
 <li><a data-app="roulette">Roulette</a>: one table for everyone, in test dollars.</li>
-<li>A session in use makes a block every 10 ms on a server like ours, even when no call comes in.</li>
+<li>A session in use makes a block about every 10 ms on a server like ours, even when no call comes in.</li>
 <li><a data-app="tapline">Tapline</a> has a new look, shows what others play and turns a square green as soon as it's touched.</li>
 <li>You log in to Tapline with a Stellar wallet, or a passkey made in one tap, before your first bet. Cash-outs go to that account.</li>
 <li>New Tapline markets have taller squares, close a square one second before it starts, and pay a touch at once. They also write their <a href="https://tapline.trade/fair-play/">totals</a> to Stellar within a minute or two of a change. Older ones go on as they were.</li>

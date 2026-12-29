@@ -853,6 +853,66 @@ test("contracts that log without end hold up nobody else's events", async (t) =>
   assert.equal((await open(loud)).status, 200);
 });
 
+test("each follower hears of its own contracts, from the block it was told on", async (t) => {
+  const [loud, shared, other] = [1, 2, 3].map((n) => toBase58(new Uint8Array(32).fill(n) as ContractAddress)) as [string, string, string];
+  // How far the line of `loud` has read, and the one of all the rest.
+  let [ahead, behind, apartFrom] = [100, 5, 0];
+  const logged: [name: string, block: number][] = [];
+  const event = ([name, block]: [string, number]) => ({ event: { address: engineAddress(name), topics: [], data: new Uint8Array() }, blockHeight: BigInt(block), transactionHash: new Uint8Array(32) });
+  const client = {
+    getChainTip: async () => ({ blockHeight: 1n }),
+    getEvents: async ({ filters, start }: { filters: { addresses: ContractAddress[] }[]; start: { anchor: { blockHeight: bigint } } }) => {
+      await sleep(2);
+      const names = filters.flatMap(({ addresses }) => addresses.map((a) => toBase58(a)));
+      const from = Number(start.anchor.blockHeight);
+      // More than one read takes, so it gets a line of its own.
+      if (names.includes(loud) && names.length > 1) return { latestIndexedBlockHeight: 5n, nextCursor: "more", events: [...Array(5000).fill([loud, 2]), [loud, 3]].map(event) };
+      const isApart = names[0] === loud;
+      if (isApart) apartFrom = from;
+      const tip = isApart ? ahead : behind;
+      return { latestIndexedBlockHeight: BigInt(tip), nextCursor: null, events: logged.filter(([name, block]) => names.includes(name) && block >= from && block <= tip).map(event) };
+    },
+  } as unknown as ServerOptions["client"];
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  t.after(await startServer({ ...options, port: 9783, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const until = async (what: string, is: () => boolean) => {
+    for (let i = 0; !is(); i++) {
+      assert(i < 1000, what);
+      await sleep(10);
+    }
+  };
+  const follow = async (...names: string[]) => {
+    const { body } = await fetch(`http://127.0.0.1:9783/events?${names.map((n) => `contract=${n}`).join("&")}`, { signal: stop.signal });
+    const one = { ready: 0, heard: [] as [string, number][] };
+    void (async () => {
+      let rest = "";
+      for await (const text of body!.pipeThrough(new TextDecoderStream())) {
+        const lines = (rest + text).split("\n");
+        rest = lines.pop()!;
+        for (const line of lines) {
+          if (line.startsWith(": ready ")) one.ready = Number(line.slice(8));
+          if (line.startsWith("data: ")) one.heard.push(...JSON.parse(line.slice(6)).filter((e: any) => e.contract !== loud).map((e: any) => [e.contract, e.block]));
+        }
+      }
+    })().catch(() => {});
+    await until("ready", () => one.ready > 0);
+    return one;
+  };
+  const wide = await follow(shared, other);
+  const early = await follow(loud, shared);
+  await until("a line of its own", () => apartFrom > ahead);
+  const late = await follow(loud, shared);
+  assert(early.ready < 60 && late.ready === 100, `${early.ready} and ${late.ready}`);
+  logged.push([shared, 60], [other, 110], [shared, 120]);
+  behind = 130;
+  await until("the events", () => [wide, early, late].every(({ heard }) => heard.some(([, block]) => block === 120)));
+  assert.deepEqual(wide.heard, logged);
+  assert.deepEqual(early.heard, [[shared, 60], [shared, 120]]);
+  assert.deepEqual(late.heard, [[shared, 120]]);
+});
+
 test("contracts that logged a lot once and only a little now leave their lines to others", async (t) => {
   const names = Array.from({ length: 21 }, (_, i) => toBase58(new Uint8Array(32).fill(i + 1) as ContractAddress));
   const popular = names.pop()!;

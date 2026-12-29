@@ -86,15 +86,22 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   await until("XLM", async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: token.engine, args: { addr: from } }))).value >= 2n * all || (await session.giveXlm(from, 2n * all).catch(() => {}), false));
   await run(wallet, ERC20.v0_1.adjustAllowance.invocation(token.engine, gas(), { spender: app, difference: 2n * all }));
   const used: Record<string, bigint> = {};
-  const call = async (name: string, invocation: Parameters<typeof run>[1], method: Parameters<typeof run>[2]) => { used[name] = (await run(wallet, invocation, method)).receipt.gasUsed; };
+  /** When it was sent and when it was done. Its block is from in between. */
+  const call = async (name: string, invocation: Parameters<typeof run>[1], method: Parameters<typeof run>[2]) => {
+    const sent = Date.now();
+    used[name] = (await run(wallet, invocation, method)).receipt.gasUsed;
+    return [sent, Date.now()] as const;
+  };
+  // On a slow machine the calls themselves take a while, so what is due goes by when they ran.
+  const isFor = (paid: bigint, [sent, done]: readonly [number, number], [sentNext, doneNext]: readonly [number, number]) =>
+    assert.ok(paid >= (RATE * BigInt(sentNext - done - 100)) / 1000n && paid <= (RATE * BigInt(doneNext - sent + 100)) / 1000n, `${paid} for ${sentNext - done} to ${doneNext - sent} ms`);
   const stop = (id: bigint, paused: boolean) => call(paused ? "pause" : "go on", pause.invocation(app, gas(), { id, paused }), pause);
-  for (const id of [first, second]) await call("fund", fund.invocation(app, gas(), { id, amount: all }), fund);
+  const [funded, fundedToo] = [await call("fund", fund.invocation(app, gas(), { id: first, amount: all }), fund), await call("fund", fund.invocation(app, gas(), { id: second, amount: all }), fund)];
 
   await sleep(2000);
-  await stop(first, true);
-  await stop(second, true);
+  const [stopped, stoppedToo] = [await stop(first, true), await stop(second, true)];
   const paused = await until("the pause", async () => { const now = (await look(first))!; return now.owed > 0n && now; });
-  assert.ok(paused.owed >= RATE * 2n && paused.owed < RATE * 4n, `${paused.owed}`);
+  isFor(paused.owed, funded, stopped);
   await sleep(1500);
   await stop(first, true);
   // What was earned before the pause can go out during it, and is all there is.
@@ -103,9 +110,9 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   await me.landed(first, worker.publicKey(), () => {});
   const sent = async (to: Keypair) => (await openHub(net, hub.options.contractId).paid({ operator, token: token.stellar, player: Buffer.from(app), to: to.publicKey() })).result;
   assert.equal(await sent(worker), paused.owed);
-  await stop(first, false);
+  const wentOn = await stop(first, false);
   await sleep(1000);
-  await stop(first, true);
+  const stoppedAgain = await stop(first, true);
 
   // The first is ended on Stellar, which takes seconds that nobody is paid for. The second runs out of time.
   (await (await as(one).end({ payer: one.publicKey(), id: 0n })).signAndSend()).result.unwrap();
@@ -113,8 +120,8 @@ test("two streams opened at once pay for the time they were not paused, and Stel
     const now = await look(id);
     return now?.over && now;
   })));
-  assert.ok(ended!.paid >= paused.owed + RATE && ended!.paid < paused.owed + 2n * RATE, `${ended!.paid} after ${paused.owed}`);
-  assert.ok(ranOut!.paid >= RATE * 2n && ranOut!.paid < RATE * 4n, `${ranOut!.paid}`);
+  isFor(ended!.paid - paused.owed, wentOn, stoppedAgain);
+  isFor(ranOut!.paid, fundedToo, stoppedToo);
   await Promise.all([first, second].map((id) => me.landed(id, worker.publicKey(), () => {})));
   assert.equal(await sent(worker), ended!.paid + ranOut!.paid);
   // Stellar counts both together, and each still knows its own.

@@ -1,0 +1,26 @@
+29 December 2026. Our public session on Stellar testnet, 8 cores of an AMD EPYC (Genoa), our engine, with the programs of all eleven apps.
+Counted from the times that its own blocks have. Anybody can count the same again until the session is started anew, and the rate can be
+worked out from the lines below: blocks between the two, by the time between them.
+
+A match of Holdfast with seven of its eight places taken, three by test accounts of ours and four by computer players, for an hour and a half:
+
+$ node evidence/pace-then.ts https://session.flyby.network 2026-12-29T00:10:00Z 2026-12-29T01:40:00Z
+block 841879 at 2026-12-29T00:10:00.004Z
+block 1287548 at 2026-12-29T01:40:00.009Z
+82.5 blocks a second, one every 12.1 ms
+
+The last five minutes before they left, and five minutes with the match empty and a page open that shows the height:
+
+$ node evidence/pace-then.ts https://session.flyby.network 2026-12-29T02:17:30Z 2026-12-29T02:22:30Z
+block 1469578 at 2026-12-29T02:17:30.004Z
+block 1494546 at 2026-12-29T02:22:30.006Z
+83.2 blocks a second, one every 12.0 ms
+
+$ node evidence/pace-then.ts https://session.flyby.network 2026-12-29T02:23:00Z 2026-12-29T02:28:00Z
+block 1497206 at 2026-12-29T02:23:00.001Z
+block 1528824 at 2026-12-29T02:28:00.002Z
+105.4 blocks a second, one every 9.5 ms
+
+From about 90 calls a second on, the calls make the blocks, and the session makes an empty block only after 100 ms without one (BUSY in
+gateway/src/pace.ts).
+A match sends its calls in bunches, so some blocks come later than 10 ms after the one before. We take this to be the reason, and haven't tested it by itself.
