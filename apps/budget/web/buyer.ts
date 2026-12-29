@@ -234,6 +234,14 @@ export class Buyer {
   }
 }
 
+/** What an address sells and for how much, as its shop says. Nothing is signed. */
+export async function offersOf(url: string) {
+  const { status, headers } = await ask(url);
+  if (status !== 402) return { status, about: "", offers: [] };
+  const { resource, accepts } = unpack(headers.get("payment-required")!) as Asked;
+  return { status, about: plain(resource?.description ?? ""), offers: accepts.map(({ amount, asset }) => ({ amount: plain(amount), asset: plain(asset) })) };
+}
+
 /** The number of the error that a contract refused with. Stellar's own message only says that the payment wasn't authorised. */
 function codeOf({ events }: rpc.Api.SimulateTransactionErrorResponse, contract: string) {
   for (const { event: { contractId, body } } of events) {
