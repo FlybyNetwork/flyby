@@ -182,6 +182,8 @@ export class Payer extends Account {
 
   /** Pays everyone, in case the timer did not. */
   async close(id: bigint) {
+    // On a new device whoever opens the page has no session tokens yet. If the faucet has none either, the call says so.
+    await this.prepare().catch(console.warn);
     await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
