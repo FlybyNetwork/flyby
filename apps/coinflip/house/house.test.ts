@@ -35,6 +35,10 @@ interface World {
   due?: number | null;
   /** Why the contract refuses every call. */
   why?: string;
+  /** Whose coin can't be given back. */
+  stuck?: number;
+  /** Whether a deposit never comes to an end. */
+  isSlow?: boolean;
   up?: number[];
   /** Whether the session has let go of what it had on them. */
   isForgotten?: boolean;
@@ -84,7 +88,7 @@ async function house(t: TestContext, left: object, world: World) {
     return view({ ...asked, client: { simulateInvocation: async () => answer } } as never);
   });
   t.mock.method(meet, "invocation", (_at: unknown, _gas: unknown, { stake }: { stake: bigint }) => calls.push(`meet ${stake / TOKEN}`));
-  t.mock.method(giveBack, "invocation", (_at: unknown, _gas: unknown, { player }: { player: Uint8Array }) => calls.push(`give back ${player[0]}`));
+  t.mock.method(giveBack, "invocation", (_at: unknown, _gas: unknown, { player }: { player: Uint8Array }) => (calls.push(`give back ${player[0]}`), player[0]));
   t.mock.method(leave, "invocation", (_at: unknown, _gas: unknown, { heads, stake }: { heads: boolean; stake: bigint }) => {
     calls.push(`leave ${heads ? "heads" : "tails"} ${stake / TOKEN}`);
     if (world.runs) world.seats = world.seats!.filter((seat) => seat.heads !== heads || seat.stake !== stake);
@@ -108,19 +112,22 @@ async function house(t: TestContext, left: object, world: World) {
     },
     status: { random: toBase58(address(5)), tasks: toBase58(address(4)), tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
     // What it sends is seen above.
-    wallet: () => ({ account: { address: address(9) }, executeAndWait: async () => {
-      if (!world.runs) throw world.why ? new NotTaken(world.why) : new Error("sent");
+    wallet: () => ({ account: { address: address(9) }, executeAndWait: async ({ invocation }: { invocation: unknown }) => {
+      if (!world.runs || world.stuck && invocation === world.stuck) throw world.why ? new NotTaken(world.why) : new Error("sent");
       return { receipt: { blockHeight: ++tip } };
     } }),
     balance: async () => world.held,
-    deposit: async () => calls.push("deposit"),
+    deposit: async () => {
+      calls.push("deposit");
+      if (world.isSlow) await new Promise(() => {});
+    },
     faucet: async () => calls.push("faucet"),
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
   const reports: { job?: string; why?: string }[] = [];
   const stop = await startHouse(flyby, APP, file, (event) => reports.push(event));
   t.after(stop);
-  await stop.opened;
+  await (world.isSlow ? t.waitFor(() => assert.ok(calls.includes("save"))) : stop.opened);
   const asks = () => calls.filter((call) => call === "count").length;
   return { get calls() { return calls.filter((call) => call !== "count"); }, asks, reports, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
@@ -196,14 +203,27 @@ test("the hour for somebody's secret is begun once, and the coin looked for agai
   assert.deepEqual(over.saved().down.up, names(2));
 });
 
-test("while the contract's timer is silent its calls show that the session is there, one at a time, so that an hour goes on", async (t) => {
-  const toss = (player: number, ms: number) => ({ player: { address: address(player) }, at: ago(ms) });
-  // The hour of two runs, nobody asked for the end of the third yet, and the last has only just been answered.
-  const tossed = [1, 2, 3, 4].map((player) => toss(player, LOST_MS + 9000)), hours = { 1: Date.now() + 1_000_000, 2: Date.now() + 1_000_000 };
-  const world = { ...calm, tossed, up: [1, 2, 4], answers: { 1: 1, 2: 1, 4: Date.now() }, hours, runs: true };
-  assert.deepEqual((await house(t, {}, world)).calls, []);
-  assert.deepEqual((await house(t, {}, { ...world, due: Date.now() - 9000 })).calls, []);
-  for (const due of [Date.now() - 13_000, null]) assert.deepEqual((await house(t, {}, { ...world, due })).calls, ["give back 1"]);
+test("while the contract's timer is silent its calls show that the session is there, whatever else it does", async (t) => {
+  const tossed = [1, 2].map((player) => ({ player: { address: address(player) }, at: ago(LOST_MS + 9000) }));
+  // The hour of both runs, and it knows them from before.
+  const world = { ...calm, tossed, up: [1, 2], answers: { 1: 1, 2: 1 }, hours: { 1: Date.now() + 1_000_000, 2: Date.now() + 1_000_000 }, runs: true };
+  const left = { down: { app: APP, at: Date.now() - LOST_MS, up: [1, 2].map((player) => toBase58(address(player))) } };
+  assert.deepEqual((await house(t, left, world)).calls, []);
+  assert.deepEqual((await house(t, left, { ...world, due: Date.now() - 9000 })).calls, []);
+  const silent = { ...world, due: Date.now() - 13_000 };
+  assert.deepEqual((await house(t, left, silent)).calls, ["save"]);
+  // A coin from before this program has no such timer, and without a coin in the air no hour runs.
+  assert.deepEqual((await house(t, left, { ...silent, due: null })).calls, []);
+  assert.deepEqual((await house(t, {}, { ...silent, tossed: [] })).calls, []);
+  // A deposit that takes long holds nothing up.
+  assert.deepEqual((await house(t, { ...left, deposit: "xdr" }, { ...silent, banked: 0n, isSlow: true })).calls.sort(), ["deposit", "save"]);
+  // Once the coin has gone home a call for any of those in the air does it, also if another one has just landed.
+  const gone = { ...silent, isOpen: false };
+  assert.deepEqual((await house(t, left, gone)).calls, ["give back 1"]);
+  const stuck = await house(t, left, { ...gone, stuck: 1, why: "NotLost" });
+  assert.deepEqual([stuck.calls, stuck.reports], [["give back 1", "give back 2"], []]);
+  const failing = await house(t, left, { ...silent, runs: false });
+  assert.deepEqual([failing.calls, failing.reports.map(({ job }) => job)], [["save", "give back 1", "give back 2"], ["signs"]]);
 });
 
 test("a call that came after somebody else's is no failure, and any other refusal is", async (t) => {
