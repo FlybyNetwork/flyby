@@ -53,6 +53,12 @@ export declare const Error: {
     5: {
         message: string;
     };
+    /**
+     * A bet ended at a time that has not come yet.
+     */
+    6: {
+        message: string;
+    };
 };
 /**
  * The market as the session last wrote it, if that kept every rule here. Its operator signs it. The rules don't show that each

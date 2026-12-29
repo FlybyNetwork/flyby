@@ -32,6 +32,12 @@ export declare const Error: {
     6: {
         message: string;
     };
+    /**
+     * The prices end at a time that has not come yet.
+     */
+    7: {
+        message: string;
+    };
 };
 /**
  * Of every tap settled since the market was made. Amounts are in the smallest unit of its token.

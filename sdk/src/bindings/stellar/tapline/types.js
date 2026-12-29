@@ -19,5 +19,9 @@ export const Error = {
     /**
      * The lowest or the highest price is too far from the guard's.
      */
-    6: { message: "TooFar" }
+    6: { message: "TooFar" },
+    /**
+     * The prices end at a time that has not come yet.
+     */
+    7: { message: "TooNew" }
 };
