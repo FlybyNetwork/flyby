@@ -1905,6 +1905,11 @@ test("test dollars from an earlier session wait only for a trustline to that ses
   assert.deepEqual([count("Save that session's file"), count("See the account"), count("Remove")], [2, 1, 0]);
   panel.purse.before[0]!.saved();
   tell("storage");
+  // The file has the first one's token, and not the other's, which goes only if that hub has no such way out at all.
+  await until(() => count("Remove") === 1);
+  assert.match(rows(), /Look at the account\. /);
+  panel.purse.before[0]!.canLeave = false;
+  tell("storage");
   await until(() => count("Remove") === 2);
   assert.match(rows(), /Look at the account, and remove this once you know\./);
   stellar.ready = async () => { stellar.room = 1000n * TOKEN; };
