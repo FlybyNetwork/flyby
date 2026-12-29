@@ -8,6 +8,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type Client, clientOptions, friendbot, NETWORKS, openHub, openRpc, toEngine, type Wallet } from "@flyby/sdk";
 import { startBridge } from "../src/bridge.ts";
+import { realClock } from "../src/clock.ts";
 import { Payments } from "../src/payments.ts";
 import { deployHub } from "../src/session.ts";
 import { hubCalls, uploadCode } from "../src/stellar.ts";
@@ -61,8 +62,9 @@ const playing = setInterval(() => {
 
 const landed: { app: string; hash: string }[] = [];
 const troubles = new Map<string, number>();
-const payments = new Payments(":memory:");
+const payments = new Payments(":memory:", undefined, realClock);
 const bridge = startBridge({
+  clock: realClock,
   stellar,
   calls: hubCalls({ stellar, hub, operator, owner, payer, signer, channels: () => channels }),
   client: engine as unknown as Client,

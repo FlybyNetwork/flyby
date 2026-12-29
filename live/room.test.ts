@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { realClock } from "../gateway/src/clock.ts";
 import { startBridge } from "../gateway/src/bridge.ts";
 
 test("the alarm goes by the pace of the last day, and by what is left", async (t) => {
@@ -94,7 +95,7 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   more = { cashOuts, link: { ...link, results: { seconds: 3, failing: 300 } } };
   assert.match(await says(100, [], 0), /^now: .* in use, no results have reached Stellar for five minutes, which closes the operator after a day$/);
   // What it reads of the link is what a gateway says of it.
-  const bridge = startBridge({ client: {}, stellar: {}, calls: {}, tokens: [], progress: { bundles: [], offers: [], releases: [], takenBack: [] }, save() {}, report() {} } as never);
+  const bridge = startBridge({ clock: realClock, client: {}, stellar: {}, calls: {}, tokens: [], progress: { bundles: [], offers: [], releases: [], takenBack: [] }, save() {}, report() {} } as never);
   const its = bridge.health();
   void bridge.stop().catch(() => {});
   const read = [...readFileSync(join(import.meta.dirname, "room.sh"), "utf8").matchAll(/late link\.(\w+) /g)].map(([, field]) => field!);

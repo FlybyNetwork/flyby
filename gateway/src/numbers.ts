@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, rpc, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { type Clock, realClock } from "./clock.ts";
+import type { Clock } from "./clock.ts";
 import { VALID_SECONDS } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
@@ -109,7 +109,7 @@ export class Numbers {
 
   /** `own` and `channels` have the last number that Stellar has seen from each account that there is. Only the owner's can be taken over:
    * nobody else needs the keys of the others, so another copy may have paid. */
-  static open(dir: string, own: Map<string, bigint>, channels: Map<string, bigint>, server: Accounts, owner: Owner, clock: Pick<Clock, "now" | "time"> = realClock) {
+  static open(dir: string, own: Map<string, bigint>, channels: Map<string, bigint>, server: Accounts, owner: Owner, clock: Pick<Clock, "now" | "time">) {
     const saved = lastIn(dir);
     // The set-up writes only the owner's. After that all are here before they send anything, so another copy used one that is not.
     const isSetUp = Object.keys(saved.own).length > 1;

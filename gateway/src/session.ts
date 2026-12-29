@@ -256,6 +256,7 @@ export async function startSession(options: SessionOptions) {
     let waits = waiting.read(saved.progress);
     const missed = wasOff ? await whatCame({
       hub, operator, client, port: engineAddress(saved.port), progress: { ...saved.progress, ...waits }, patiently: (ask) => patiently(ask, options.onError, lacksCall),
+      say: (why) => options.report({ kind: "note", why }),
     }).catch((e) => {
       if (!(e instanceof Unknown)) throw e;
       const from = saved.progress.cursor ? heardUpTo(saved.progress.cursor) + 1 : saved.progress.ledger;
