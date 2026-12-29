@@ -138,7 +138,7 @@ exchanges, checked against two other sources. These are stand-ins:
 
 ## What it uses of Stellar
 
-- **Protocol 30:** all 17 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
+- **Protocol 30:** all 18 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
   [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L13).
 - **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8).
   [The page pays the fees](apps/passkey.ts#L183). [Stellar Wallets Kit](apps/wallet.ts#L9) connects the other wallets.

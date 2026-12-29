@@ -5,15 +5,19 @@ import { BID, openRpc, readOptions, type StellarNetwork } from "@flyby/sdk";
 import { Client as Account } from "@flyby/sdk/bindings/stellar/allowance/index.js";
 import { Address, authorizeInvocation, type Keypair, nativeToScVal, Operation, rpc, scValToNative, Account as Source, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { save } from "../../saved.ts";
-import { type Asked, LEDGER_S, networkOf, type Offer, pack, type Payment, PAYMENT_ID, readTransfer, SCHEME, type Settled, signedIn, unpack, VERSION } from "./x402.ts";
+import { fateOf } from "./fate.ts";
+import { type Asked, LEDGER_S, networkOf, type Offer, pack, type Payment, PAYMENT_ID, readTransfer, SCHEME, type Settled, unpack, VERSION } from "./x402.ts";
 
 /** A signature lasts no longer than this, whatever the shop allows. */
 const LONGEST_S = 300;
-const ASK_MS = 30_000;
-/** So long it asks for an answer that it paid for, at the most. A signature is over well before that. */
-const PATIENCE_MS = 900_000;
-/** The most of an answer that it takes, in bytes. */
-const MOST_BYTES = 1_000_000;
+/** So long the shop has for its offer, and for an answer that it lands a payment for first. */
+const [OFFER_MS, ANSWER_MS] = [30_000, 120_000];
+/** So long it asks for an answer once it's paid, and at the most if nobody says whether it is. By then a signature is over. */
+const [PAID_MS, PATIENCE_MS] = [30_000, (LONGEST_S + 60) * 1000];
+/** After that it no longer asks for an answer that it paid for. Our shop keeps one so long. */
+const GIVE_UP_MS = 7 * 24 * 60 * 60_000;
+/** The most that it reads of an offer, and of an answer that it paid for, in bytes. */
+const [OFFER_BYTES, ANSWER_BYTES] = [1_000_000, 100_000_000];
 /** The transaction needs a sender until the shop puts its own in. Nobody has the key of this one. */
 const NOBODY = StrKey.encodeEd25519PublicKey(new Uint8Array(32));
 
@@ -30,9 +34,7 @@ export interface Signed {
   id: string;
   url: string;
   payment: Payment;
-  /** The ledger it was signed in, and the last one that takes it. */
-  since: number;
-  until: number;
+  at: number;
 }
 
 export interface Kept {
@@ -97,14 +99,17 @@ export class Buyer {
   /** Gets what is at `url`, and pays `most` for it at the most. What was paid there before without an answer comes first, instead of
    * a new payment. Throws `NotPaid` or `Owed` without an answer. */
   async buy(url: string, most: bigint): Promise<Bought> {
-    for (const signed of this.#kept.all()) {
-      if (signed.url !== url || this.#busy.has(signed.id)) continue;
+    const tried = new Set<string>();
+    let owed: unknown;
+    // Read again each time: another purchase may have got its answer meanwhile.
+    for (let signed; (signed = this.#kept.all().find(({ url: at, id }) => at === url && !tried.has(id) && !this.#busy.has(id))); tried.add(signed.id)) {
       try {
-        return await this.#finish(signed);
+        return await this.#finish(signed, most);
       } catch (e) {
-        if (!(e instanceof NotPaid)) throw e;
+        if (!(e instanceof NotPaid)) owed ??= e;
       }
     }
+    if (owed) throw owed;
     const first = await ask(url).catch((e) => {
       throw new NotPaid(`Nothing was paid. ${plain(url)} doesn't answer: ${because(e)}`, { cause: e });
     });
@@ -118,7 +123,7 @@ export class Buyer {
     this.#busy.add(signed.id);
     // Before it's sent: what isn't kept could be paid twice.
     this.#kept.add(signed);
-    return this.#finish(signed);
+    return this.#finish(signed, most);
   }
 
   /** Signs for what the shop asks, if the budget would pay it. Nothing is sent. */
@@ -136,8 +141,8 @@ export class Buyer {
       functionName: "transfer",
       args: [Address.fromString(this.#budget).toScVal(), Address.fromString(offer.payTo).toScVal(), nativeToScVal(BigInt(offer.amount), { type: "i128" })],
     });
-    const { sequence: since } = await this.#server.getLatestLedger();
-    const until = since + Math.ceil(Math.min(offer.maxTimeoutSeconds, LONGEST_S) / LEDGER_S);
+    const { sequence } = await this.#server.getLatestLedger();
+    const until = sequence + Math.ceil(Math.min(offer.maxTimeoutSeconds, LONGEST_S) / LEDGER_S);
     const entry = await authorizeInvocation({
       signer: async (_, payload) => ({ signatureScVal: xdr.ScVal.scvBytes(this.#key.sign(payload)) }),
       validUntilLedgerSeq: until,
@@ -156,7 +161,7 @@ export class Buyer {
     const id = randomUUID();
     const known = asked.extensions?.[PAYMENT_ID];
     return {
-      id, url, since, until,
+      id, url, at: Date.now(),
       payment: {
         x402Version: VERSION,
         resource: asked.resource,
@@ -184,59 +189,47 @@ export class Buyer {
     return ours;
   }
 
-  /** Sends one payment until its answer is here. Stellar takes it once, however often it's sent, so no other is signed before it's sure
-   * that this one can't be paid any more. */
-  async #finish(signed: Signed): Promise<Bought> {
+  /** Sends one payment until its answer is here. Stellar takes it once, however often it's sent, and it's given up only when the
+   * budget says that it wasn't paid and can't be any more. */
+  async #finish(signed: Signed, most: bigint): Promise<Bought> {
     this.#busy.add(signed.id);
     try {
-      const amount = BigInt(signed.payment.accepted.amount);
+      const { accepted, payload } = signed.payment;
+      const amount = BigInt(accepted.amount), transfer = readTransfer(payload.transaction, this.#net);
       const start = Date.now();
-      let why = "";
+      let paidAt: number | undefined;
+      let why = "it doesn't answer";
       for (let wait = 1000; ; wait = Math.min(wait * 2, 5000)) {
-        // Before the shop is asked, so that its last answer is from after the end.
-        const isOver = await this.#server.getLatestLedger().then(({ sequence }) => sequence > signed.until, () => false);
+        // Before the shop is asked, so that its last answer is from after the payment.
+        const fate = await fateOf(this.#net, this.#server, transfer).catch(() => "unknown" as const);
+        if (fate === "over") {
+          this.#kept.drop(signed);
+          throw new NotPaid(`Nothing was paid. The shop says: ${why}`);
+        }
+        if (amount > most && fate !== "paid") {
+          throw new Owed(`A payment of ${amount} that was signed there before can still be made, and you pay ${most} at the most. Ask again in a few minutes`);
+        }
         try {
           const { status, isOk, headers, body } = await ask(signed.url, signed.payment);
           const settled = read(headers.get("payment-response"));
           if (isOk) {
             this.#kept.drop(signed);
-            return { answer: body, amount, ...(settled?.success ? { transaction: plain(settled.transaction) } : {}) };
+            return { answer: body, amount, ...(settled?.success && settled.transaction ? { transaction: plain(settled.transaction) } : {}) };
           }
           why = plain(settled?.errorMessage ?? settled?.errorReason ?? `it answers ${status}`);
         } catch (e) {
           why = because(e);
         }
-        const paid = isOver ? await this.#landed(signed).catch(() => undefined) : undefined;
-        if (paid === false) {
+        if (fate === "paid" && Date.now() - (paidAt ??= Date.now()) > PAID_MS) {
+          if (Date.now() - signed.at < GIVE_UP_MS) throw new Owed(`Paid ${amount}, but there's no answer from the shop: ${why}. Ask again later: it isn't paid twice`);
           this.#kept.drop(signed);
-          throw new NotPaid(`Nothing was paid. The shop says: ${why}`);
+          throw new Owed(`Paid ${amount} a week ago, and the shop never gave an answer: ${why}. It isn't asked for any more`);
         }
-        if (paid) throw new Owed(`Paid ${amount} in ${paid}, but there's no answer from the shop: ${why}. Ask again later: it isn't paid twice`);
-        if (Date.now() - start > PATIENCE_MS) throw new Owed(`Nobody says whether ${amount} was paid: ${why}. Ask again later: it isn't paid twice`);
+        if (Date.now() - start > PATIENCE_MS) throw new Owed(`Stellar doesn't say whether ${amount} was paid: ${why}. Ask again later: it isn't paid twice`);
         await sleep(wait);
       }
     } finally {
       this.#busy.delete(signed.id);
-    }
-  }
-
-  /** The transaction that this payment was made in, or false if there is none. Only once its last ledger is over. */
-  async #landed({ payment, since, until }: Signed) {
-    const { from, to, asset, nonce } = readTransfer(payment.payload.transaction, this.#net);
-    const topics = [[nativeToScVal("transfer", { type: "symbol" }), Address.fromString(from).toScVal(), Address.fromString(to).toScVal()].map((topic) => topic.toXdr("base64")).concat("**")];
-    const asked = { filters: [{ type: "contract" as const, contractIds: [asset], topics }], limit: 100 };
-    let page = await this.#server.getEvents({ ...asked, startLedger: since });
-    // It throws for ledgers that it doesn't have any more, and one that's behind doesn't have them yet.
-    if (page.latestLedger <= until || page.oldestLedger > since) throw new Error("Stellar's server doesn't have those ledgers");
-    for (;;) {
-      for (const { txHash } of page.events.filter(({ ledger }) => ledger <= until)) {
-        const found = await this.#server.getTransaction(txHash);
-        if (found.status !== "SUCCESS") throw new Error("Stellar's server doesn't have that transaction");
-        if (signedIn(found.envelopeXdr.toXdr("base64"), this.#net).some((one) => one.address === from && one.nonce === nonce)) return txHash;
-      }
-      const last = page.events.at(-1);
-      if (page.events.length < asked.limit || last!.ledger > until) return false;
-      page = await this.#server.getEvents({ ...asked, cursor: page.cursor });
     }
   }
 }
@@ -260,12 +253,12 @@ function read(header: string | null) {
 async function ask(url: string, payment?: Payment) {
   // It isn't followed to another address, which would get the payment too.
   const response = await fetch(url, {
-    headers: payment ? { "payment-signature": pack(payment) } : {}, redirect: "manual", signal: AbortSignal.timeout(ASK_MS),
+    headers: payment ? { "payment-signature": pack(payment) } : {}, redirect: "manual", signal: AbortSignal.timeout(payment ? ANSWER_MS : OFFER_MS),
   });
-  const parts: Uint8Array[] = [];
+  const parts: Uint8Array[] = [], most = payment ? ANSWER_BYTES : OFFER_BYTES;
   let size = 0;
   for await (const part of response.body ?? []) {
-    if ((size += part.length) > MOST_BYTES) throw new Error(`its answer is over ${MOST_BYTES} bytes`);
+    if ((size += part.length) > most) throw new Error(`its answer is over ${most} bytes`);
     parts.push(part);
   }
   return { status: response.status, isOk: response.ok, headers: response.headers, body: Buffer.concat(parts) };

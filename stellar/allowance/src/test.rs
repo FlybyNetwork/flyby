@@ -1,9 +1,10 @@
 use super::*;
+use ed25519_dalek::{Signer, SigningKey};
 use soroban_sdk::{
     auth::ContractContext,
-    testutils::{Address as _, Ledger as _},
+    testutils::{storage::Instance as _, Address as _, Ledger as _},
     token::{StellarAssetClient, TokenClient},
-    vec, IntoVal, InvokeError, Symbol, Val,
+    vec, xdr, Bytes, IntoVal, InvokeError, Symbol, Val,
 };
 
 /// The key made from 32 bytes of 1, and its signature of 32 bytes of 7.
@@ -127,6 +128,126 @@ fn holds_what_its_owner_put_in() {
     let allowance = account.allowance();
     assert_eq!((allowance.total, allowance.spent), (1000, 0));
     assert_eq!(allowance.ends, START + 600);
+}
+
+fn lives_for(world: &World, account: &AccountClient) -> u32 {
+    world.chain.as_contract(&account.address, || {
+        world.chain.storage().instance().get_ttl()
+    })
+}
+
+#[test]
+fn outlasts_its_time_on_stellar() {
+    let world = world();
+    // As on Stellar: seven days, for what nobody renews.
+    world
+        .chain
+        .ledger()
+        .set_min_persistent_entry_ttl(7 * 17_280);
+    let to = vec![&world.chain, world.shop.clone()];
+    for time in [30, 600, LONGEST] {
+        let account = world.open_as(to.clone(), 100, time, 1000);
+        assert!(u64::from(lives_for(&world, &account)) * 4 > time);
+    }
+    let account = world.open_as(to.clone(), 100, LONGEST, 1000);
+    // After 20 days with a ledger every 5 seconds, and after 20 with one every 3.
+    let days = 20 * 86_400;
+    for (seconds, ledgers) in [(days, days / 5), (days + 60, days / 3)] {
+        world.after(seconds);
+        world.chain.ledger().set_sequence_number(ledgers as u32);
+        assert_eq!(world.pay(&account, 60), Ok(()));
+        assert!(u64::from(lives_for(&world, &account)) * 4 >= LONGEST - seconds);
+    }
+}
+
+/// A signature can be put in another form by whoever sends it. It's still the one payment.
+#[test]
+fn knows_a_payment_in_any_form() {
+    use xdr::{
+        HashIdPreimage, HashIdPreimageSorobanAuthorizationWithAddress, Int128Parts,
+        InvokeContractArgs, Limits, ScVal, SorobanAddressCredentials,
+        SorobanAddressCredentialsWithDelegates, SorobanAuthorizationEntry,
+        SorobanAuthorizedFunction, SorobanAuthorizedInvocation, SorobanCredentials, VecM, WriteXdr,
+    };
+    let world = world();
+    let account = world.open();
+    let args = InvokeContractArgs {
+        contract_address: (&world.token.address).into(),
+        function_name: "transfer".try_into().unwrap(),
+        args: [
+            ScVal::Address((&account.address).into()),
+            ScVal::Address((&world.shop).into()),
+            ScVal::I128(Int128Parts { hi: 0, lo: 60 }),
+        ]
+        .try_into()
+        .unwrap(),
+    };
+    let root_invocation = SorobanAuthorizedInvocation {
+        function: SorobanAuthorizedFunction::ContractFn(args),
+        sub_invocations: VecM::default(),
+    };
+    let (nonce, until) = (5, world.chain.ledger().sequence() + 10);
+    let signed = HashIdPreimage::SorobanAuthorizationWithAddress(
+        HashIdPreimageSorobanAuthorizationWithAddress {
+            network_id: xdr::Hash(world.chain.ledger().network_id().to_array()),
+            nonce,
+            signature_expiration_ledger: until,
+            address: (&account.address).into(),
+            invocation: root_invocation.clone(),
+        },
+    )
+    .to_xdr(Limits::none())
+    .unwrap();
+    let payload: BytesN<32> = world
+        .chain
+        .crypto()
+        .sha256(&Bytes::from_slice(&world.chain, &signed))
+        .into();
+    let signature = SigningKey::from_bytes(&[1; 32]).sign(&payload.to_array());
+    let credentials = SorobanAddressCredentials {
+        address: (&account.address).into(),
+        nonce,
+        signature_expiration_ledger: until,
+        signature: ScVal::Bytes(signature.to_bytes().to_vec().try_into().unwrap()),
+    };
+    let wrapped = SorobanAddressCredentialsWithDelegates {
+        address_credentials: credentials.clone(),
+        delegates: VecM::default(),
+    };
+    let send = |credentials| {
+        world.chain.set_auths(&[SorobanAuthorizationEntry {
+            credentials,
+            root_invocation: root_invocation.clone(),
+        }]);
+        world
+            .token
+            .try_transfer(&account.address, &world.shop, &60)
+            .is_ok()
+    };
+    assert_eq!(account.paid(&payload), None);
+    assert!(send(SorobanCredentials::AddressWithDelegates(wrapped)));
+    assert!(account.paid(&payload).is_some());
+    assert!(!send(SorobanCredentials::AddressV2(credentials)));
+    assert_eq!(world.token.balance(&world.shop), 60);
+}
+
+#[test]
+fn remembers_each_payment_for_good() {
+    let world = world();
+    let account = world.open();
+    let payload = BytesN::from_array(&world.chain, &[7; 32]);
+    assert_eq!(world.pay(&account, 101), Err(Ok(Error::TooFast)));
+    assert_eq!(account.paid(&payload), None);
+    world.chain.ledger().set_sequence_number(50);
+    assert_eq!(world.pay(&account, 10), Ok(()));
+    assert_eq!(account.paid(&payload), Some(50));
+    assert_eq!(
+        account.paid(&BytesN::from_array(&world.chain, &[8; 32])),
+        None
+    );
+    // Long after Stellar has archived it.
+    world.chain.ledger().set_sequence_number(5_000_000);
+    assert_eq!(account.paid(&payload), Some(50));
 }
 
 #[test]

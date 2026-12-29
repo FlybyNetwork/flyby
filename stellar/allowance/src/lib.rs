@@ -21,6 +21,8 @@ const MOST: i128 = 1 << 96;
 /// Every payment reads them all.
 const MOST_PAYEES: u32 = 20;
 const MINUTE_MS: u64 = 60_000;
+/// About a day more, in ledgers.
+const SPARE: u32 = 17_280;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -61,6 +63,8 @@ pub struct Allowance {
 #[contracttype]
 enum Key {
     Allowance,
+    /// The ledger that took a payment, by what its signature is of.
+    Paid(BytesN<32>),
 }
 
 #[contract]
@@ -105,11 +109,23 @@ impl Account {
             full_at: 0,
         };
         env.storage().instance().set(&Key::Allowance, &allowance);
+        // Stellar archives what nobody renews. Who sends the next payment would pay to bring it back, and may refuse to.
+        // A ledger takes about five seconds, and counts as four to be sure.
+        let ledgers = (time / 4) as u32;
+        env.storage()
+            .instance()
+            .extend_ttl(ledgers, ledgers + SPARE);
         Ok(())
     }
 
     pub fn allowance(env: Env) -> Allowance {
         env.storage().instance().get(&Key::Allowance).unwrap()
+    }
+
+    /// The ledger that took the payment whose signature is of `payload`, or none. This stays, so whoever lost an answer can
+    /// tell at any time whether it was paid.
+    pub fn paid(env: Env, payload: BytesN<32>) -> Option<u32> {
+        env.storage().persistent().get(&Key::Paid(payload))
     }
 
     /// Ends it and sends what is left to the owner, who can do so at any time. Once its time is up anyone can, so
@@ -146,12 +162,20 @@ impl CustomAccountInterface for Account {
         contexts: Vec<Context>,
     ) -> Result<(), Error> {
         let mut allowance = Self::allowance(env.clone());
+        let payload: BytesN<32> = payload.into();
         env.crypto()
-            .ed25519_verify(&allowance.agent, &payload.into(), &signature);
+            .ed25519_verify(&allowance.agent, &payload.clone().into(), &signature);
         for context in contexts.iter() {
             allowance.pay(&env, context)?;
         }
-        env.storage().instance().set(&Key::Allowance, &allowance);
+        let storage = env.storage();
+        storage.instance().set(&Key::Allowance, &allowance);
+        // Costs nothing unless ledgers have come faster than was reckoned at the opening.
+        let ledgers = (allowance.ends.saturating_sub(env.ledger().timestamp()) / 4) as u32;
+        storage.instance().extend_ttl(ledgers, ledgers + SPARE);
+        storage
+            .persistent()
+            .set(&Key::Paid(payload), &env.ledger().sequence());
         Ok(())
     }
 }

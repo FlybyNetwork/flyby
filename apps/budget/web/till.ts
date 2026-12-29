@@ -1,10 +1,11 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import type { RequestListener } from "node:http";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { lateBy, openRpc, sendSurely, type StellarNetwork } from "@flyby/sdk";
-import { Address, type Keypair, Operation, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, type Keypair, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { save } from "../../saved.ts";
+import { fateOf } from "./fate.ts";
 import { type Asked, LEDGER_S, networkOf, type Offer, pack, type Payment, PAYMENT_ID, readTransfer, SCHEME, type Settled, type Transfer, unpack, VERSION } from "./x402.ts";
 
 /** So long a buyer's signature may last. */
@@ -15,6 +16,9 @@ const [MOST_FEE, PLACE_FEE] = [50_000, 1000];
 const AHEAD = 2;
 /** An answer that was paid for is kept so long for whoever lost it. */
 const KEEP_MS = 7 * 24 * 60 * 60_000;
+const TIDY_MS = 60 * 60_000;
+/** Payments that one account may have in hand. It sends one in each ledger, and a signature has to last until its turn. */
+const IN_HAND = 6;
 
 /** What is sold at one address. */
 export interface Goods {
@@ -25,24 +29,26 @@ export interface Goods {
   work: () => Promise<string>;
 }
 
-/** A payment that the shop took on. */
+/** A payment that the shop took on. It's named by what was signed, so whatever else changes in the shop, its answer is found. */
 interface Sale {
   key: string;
-  url: string;
   /** What the buyer calls it. Payments are public on Stellar, and this isn't: it tells the buyer from anyone who saw one. */
   id?: string;
   payment: string;
   payer: string;
-  answer: string;
+  /** What it's paid for: the price can be another one by the time that it lands. */
+  answer?: string;
   at: number;
   /** The shop's transaction, while it isn't known to have landed. */
   sent?: string;
-  /** Its number on Stellar, once it has. */
+  isPaid?: boolean;
+  /** The number of the shop's transaction. None if the payment landed in another one. */
   transaction?: string;
 }
 
 export interface Kept {
   all(): Sale[];
+  get(key: string): Sale | undefined;
   set(sale: Sale): void;
   drop(sale: Sale): void;
 }
@@ -50,11 +56,13 @@ export interface Kept {
 /** Keeps sales in a folder, a file for each. */
 export function inFolder(folder: string): Kept {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const fileOf = ({ key }: Sale) => join(folder, `${key}.json`);
+  const fileOf = (key: string) => join(folder, `${key}.json`);
+  const read = (file: string) => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Sale) : undefined);
   return {
-    all: () => readdirSync(folder).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(join(folder, name), "utf8"))),
-    set: (sale) => save(fileOf(sale), sale),
-    drop: (sale) => rmSync(fileOf(sale), { force: true }),
+    all: () => readdirSync(folder).filter((name) => name.endsWith(".json")).flatMap((name) => read(join(folder, name)) ?? []),
+    get: (key) => read(fileOf(key)),
+    set: (sale) => save(fileOf(sale.key), sale),
+    drop: ({ key }) => rmSync(fileOf(key), { force: true }),
   };
 }
 
@@ -71,63 +79,76 @@ class Refused extends Error {
   }
 }
 
+/** The shop takes no more just now. Nothing was paid, and nothing has to be. */
+class Busy extends Error {}
+
+/** An account that sends payments. Its transactions go one after the other, as their numbers do. */
+interface Sender {
+  key: Keypair;
+  turn: Promise<unknown>;
+  inHand: number;
+}
+
 /** Sells answers for payments by x402 on Stellar. It checks each payment and sends it itself, and pays the fee, as x402's facilitators do. */
 export class Till {
   #net: StellarNetwork;
   #server: rpc.Server;
-  #key: Keypair;
+  #senders: Sender[];
   #to: string;
   #asset: string;
   #goods: Map<string, Goods>;
   #kept: Kept;
-  #sales = new Map<string, Sale>();
+  /** The payment that each identifier belongs to. */
+  #ids = new Map<string, string>();
   /** The payments that are being answered now. */
-  #busy = new Map<string, Promise<Sale>>();
-  /** Its transactions go one after the other, as their numbers do. */
-  #turn: Promise<unknown> = Promise.resolve();
+  #busy = new Map<string, { sale: Sale; work: Promise<Sale> }>();
+  #tidied = -Infinity;
 
-  /** `key` sends the payments, and `to` gets them, which has to be another address. */
-  constructor(net: StellarNetwork, { key, to, asset, goods, kept }: { key: Keypair; to: string; asset: string; goods: Goods[]; kept: Kept }, server = openRpc(net)) {
-    if (to === key.publicKey()) throw new Error("What sends the payments can't be what gets them");
+  /** `keys` send the payments, one in each ledger each, and `to` gets them, which has to be another account. */
+  constructor(net: StellarNetwork, { keys, to, asset, goods, kept }: { keys: Keypair[]; to: string; asset: string; goods: Goods[]; kept: Kept }, server = openRpc(net)) {
+    if (keys.some((key) => to === key.publicKey())) throw new Error("What sends the payments can't be what gets them");
+    // To a contract, a payment now and then costs more than any price here, as it renews what Stellar keeps.
+    if (!StrKey.isValidEd25519PublicKey(to)) throw new Error("The payments have to go to an account, G…");
     this.#net = net;
     this.#server = server;
-    this.#key = key;
+    this.#senders = keys.map((key) => ({ key, turn: Promise.resolve(), inHand: 0 }));
     this.#to = to;
     this.#asset = asset;
     this.#goods = new Map(goods.map((one) => [pathOf(one.url), one]));
     this.#kept = kept;
-    for (const sale of kept.all()) {
-      if (sale.transaction && Date.now() - sale.at > KEEP_MS) kept.drop(sale);
-      else this.#sales.set(sale.key, sale);
-    }
+    this.#tidy();
+    // What was sent before it stopped, whether its buyer comes back or not.
+    for (const sale of kept.all()) if (sale.sent) this.#take(sale).catch((e) => console.warn("Could not finish a sale yet:", e));
   }
 
   listener(): RequestListener {
     return async (request, response) => {
       const say = (status: number, body: string, headers: Record<string, string> = {}) =>
         response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers }).end(body);
-      const goods = this.#goods.get(pathOf(new URL(request.url ?? "/", "http://shop").href));
-      if (!goods) return say(404, JSON.stringify({ error: "Nothing is sold here" }));
-      if (request.method !== "GET") return say(405, JSON.stringify({ error: "Only GET is answered here" }), { allow: "GET" });
       const network = networkOf(this.#net);
+      const goods = this.#goods.get(request.url ?? "");
       try {
         const header = request.headers["payment-signature"];
-        if (!header) {
-          // Nobody is asked to pay for an answer that can't be given now.
-          await goods.work();
-          const asked = this.#asked(goods);
-          return say(402, JSON.stringify(asked), { "payment-required": pack(asked) });
+        if (header && request.method === "GET") {
+          const { answer, payer, transaction = "" } = await this.#sell(goods, String(header));
+          return say(200, answer!, { "payment-response": pack({ success: true, payer, transaction, network }) });
         }
-        const { answer, payer, transaction } = await this.#sell(goods, String(header));
-        say(200, answer, { "payment-response": pack({ success: true, payer, transaction: transaction!, network }) });
+        if (!goods) return say(404, JSON.stringify({ error: "Nothing is sold here" }));
+        if (request.method !== "GET") return say(405, JSON.stringify({ error: "Only GET is answered here" }), { allow: "GET" });
+        // Nobody is asked to pay while it can't be taken, or for an answer that can't be given now.
+        this.#free();
+        await goods.work();
+        const asked = this.#asked(goods);
+        say(402, JSON.stringify(asked), { "payment-required": pack(asked) });
       } catch (e) {
+        if (e instanceof Busy) return say(503, JSON.stringify({ error: e.message }), { "retry-after": "5" });
         if (!(e instanceof Refused)) {
           console.warn("Could not answer:", e);
           return say(500, JSON.stringify({ error: "The shop can't answer now. Send the same payment again: it's taken once" }));
         }
         const settled: Settled = { success: false, errorReason: e.reason, errorMessage: e.message, transaction: e.transaction, network };
-        const asked = this.#asked(goods, e.message);
-        say(e.status, JSON.stringify(asked), { "payment-response": pack(settled), ...(e.status === 402 ? { "payment-required": pack(asked) } : {}) });
+        const asked = goods && e.status === 402 ? this.#asked(goods, e.message) : undefined;
+        say(e.status, JSON.stringify(asked ?? { error: e.message }), { "payment-response": pack(settled), ...(asked ? { "payment-required": pack(asked) } : {}) });
       }
     };
   }
@@ -151,7 +172,7 @@ export class Till {
     };
   }
 
-  async #sell(goods: Goods, header: string): Promise<Sale> {
+  async #sell(goods: Goods | undefined, header: string): Promise<Sale> {
     let payment: Payment;
     try {
       payment = unpack(header) as Payment;
@@ -160,111 +181,151 @@ export class Till {
       throw new Refused("invalid_payload", "The payment isn't JSON in base64", { status: 400 });
     }
     if (payment.x402Version !== VERSION) throw new Refused("invalid_x402_version", "This shop speaks version 2 of x402", { status: 400 });
-    if (!isDeepStrictEqual(payment.accepted, this.#offer(goods))) throw new Refused("invalid_payment_requirements", "That isn't what this shop asks for");
     const id = payment.extensions?.[PAYMENT_ID]?.info?.id;
     if (id !== undefined && (typeof id !== "string" || !/^[\w-]{16,128}$/.test(id))) {
       throw new Refused("invalid_payload", "The payment's identifier has to be 16 to 128 letters, digits, - or _", { status: 400 });
     }
     const transfer = this.#read(payment);
-    const key = `${transfer.from}.${transfer.nonce}`;
+    const { id: key } = transfer;
 
-    const known = this.#sales.get(key);
-    if (known && (id === undefined || known.id !== id || known.url !== goods.url)) {
-      throw new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already");
+    // A payment that it took on before is good for its answer whatever is sold now, and at what price.
+    const known = this.#busy.get(key)?.sale ?? this.#kept.get(key);
+    // One without an identifier can only be asked for again until it's paid: from then on everybody can read it on Stellar.
+    if (known && (known.id !== id || (id === undefined && known.isPaid))) {
+      throw new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already, and one without an identifier is answered once");
     }
-    if (known?.transaction) return known;
-    const { transaction } = payment.payload;
-    if (id !== undefined && [...this.#sales.values()].some((sale) => sale.id === id && (sale.key !== key || sale.payment !== transaction))) {
+    if (known) return known.isPaid ? known : this.#take(known);
+    if (id !== undefined && (this.#ids.get(id) ?? key) !== key) {
       throw new Refused("payment_identifier_conflict", "That identifier belongs to another payment", { status: 409 });
     }
-    const sale: Sale = known ?? { key, url: goods.url, ...(id === undefined ? {} : { id }), payment: transaction, payer: transfer.from, answer: "", at: Date.now() };
-    // At once, so that the same payment sent twice is one sale.
-    this.#sales.set(key, sale);
-    let work = this.#busy.get(key);
-    if (!work) {
-      work = this.#settle(sale, transfer, goods).finally(() => this.#busy.delete(key));
-      this.#busy.set(key, work);
-    }
+    if (!goods) throw new Refused("invalid_payment_requirements", "Nothing is sold here", { status: 404 });
+    this.#fits(payment, transfer, goods);
+    return this.#take({ key, ...(id === undefined ? {} : { id }), payment: payment.payload.transaction, payer: transfer.from, at: Date.now() }, goods);
+  }
+
+  /** Has a payment land once, however many ask for it. */
+  #take(sale: Sale, goods?: Goods): Promise<Sale> {
+    const busy = this.#busy.get(sale.key);
+    if (busy) return busy.work;
+    const sender = this.#free(sale);
+    sender.inHand++;
+    if (sale.id !== undefined) this.#ids.set(sale.id, sale.key);
+    const work = this.#settle(sale, sender, goods).finally(() => {
+      sender.inHand--;
+      this.#busy.delete(sale.key);
+    });
+    this.#busy.set(sale.key, { sale, work });
     return work;
   }
 
-  /** What can be told without asking Stellar. */
-  #read({ accepted, payload }: Payment): Transfer {
-    let transfer: Transfer;
+  /** The account with the least to do, or the one that sent this already. */
+  #free({ sent }: Partial<Sale> = {}) {
+    const by = sent && (TransactionBuilder.fromXdr(sent, this.#net.passphrase) as Transaction).source;
+    const least = this.#senders.reduce((one, other) => (other.inHand < one.inHand ? other : one));
+    if (sent) return this.#senders.find(({ key }) => key.publicKey() === by) ?? least;
+    if (least.inHand >= IN_HAND) throw new Busy("The shop has all the buyers that it can serve in time. Nothing was paid. Ask again in a few seconds");
+    return least;
+  }
+
+  #read({ payload }: Payment): Transfer {
     try {
-      transfer = readTransfer(payload?.transaction, this.#net);
+      return readTransfer(payload?.transaction, this.#net);
     } catch (e) {
       throw new Refused((e as Error).message, "That isn't one signed transfer", { status: 400 });
     }
+  }
+
+  /** Throws if it isn't what the shop asks for now, as far as that can be told without Stellar. */
+  #fits({ accepted }: Payment, { asset, to, from, amount, sources, isSigned }: Transfer, goods: Goods) {
+    if (!isDeepStrictEqual(accepted, this.#offer(goods))) throw new Refused("invalid_payment_requirements", "That isn't what this shop asks for");
     const wrong = (what: string, message: string) => new Refused(`invalid_exact_stellar_payload_${what}`, message);
-    const { asset, to, from, amount, sources, isSigned } = transfer;
-    const ours = this.#key.publicKey();
-    if (sources.includes(ours)) throw wrong("unsafe_tx_or_op_source", "The payment names the shop's own account as its sender");
-    if (from === ours) throw wrong("facilitator_is_payer", "The payment is from the shop's own account");
+    const isOurs = (address: string) => this.#senders.some(({ key }) => key.publicKey() === address);
+    if (sources.some(isOurs)) throw wrong("unsafe_tx_or_op_source", "The payment names the shop's own account as its sender");
+    if (isOurs(from)) throw wrong("facilitator_is_payer", "The payment is from the shop's own account");
     if (asset !== accepted.asset) throw wrong("wrong_asset", "The payment is in another token");
     if (to !== accepted.payTo) throw wrong("wrong_recipient", "The payment is to another address");
     if (amount !== BigInt(accepted.amount)) throw wrong("wrong_amount", "The payment isn't what this costs");
     if (!isSigned) throw wrong("missing_payer_signature", "The payment isn't signed");
-    return transfer;
   }
 
-  /** Has the payment land on Stellar and returns the sale. Nothing is kept of one that surely didn't. */
-  async #settle(sale: Sale, transfer: Transfer, goods: Goods) {
-    try {
-      if (!sale.sent) {
-        // It would only take the turn of one that is good.
-        await this.#check(transfer);
-        // Before it's paid, as there may be none.
-        sale.answer = await goods.work();
-      }
-    } catch (e) {
-      this.#sales.delete(sale.key);
-      throw e;
-    }
-    const landing = this.#turn.then(() => sendSurely(this.#net, () => this.#sign(transfer), {
+  /** Has the payment land on Stellar and returns the sale. What became of it is told by Stellar alone: the shop's own transaction may fail
+   * because somebody else sent the same payment. */
+  async #settle(sale: Sale, sender: Sender, goods?: Goods): Promise<Sale> {
+    const transfer = readTransfer(sale.payment, this.#net);
+    const landing = sender.turn.then(() => sendSurely(this.#net, () => this.#sign(sale, transfer, sender.key, goods), {
       get: () => sale.sent,
       set: (sent) => {
-        if (!sent) return void delete sale.sent;
+        // Before it's sent, so that a shop that stops here still knows what it owes. If it can't be kept, it isn't sent.
+        if (sent) {
+          sale.transaction = Buffer.from(TransactionBuilder.fromXdr(sent, this.#net.passphrase).hash()).toString("hex");
+          this.#kept.set({ ...sale, sent });
+        }
         sale.sent = sent;
-        // Before it's sent, so that a shop that stops here still knows what it owes.
-        this.#kept.set(sale);
       },
     }, this.#server));
-    this.#turn = landing.catch(() => {});
+    sender.turn = landing.catch(() => {});
     try {
       sale.transaction = await landing;
     } catch (e) {
-      // Nobody knows yet: the same payment asks again.
-      if (sale.sent) {
-        const hash = Buffer.from(TransactionBuilder.fromXdr(sale.sent, this.#net.passphrase).hash()).toString("hex");
-        throw new Refused("settlement_pending", "Stellar doesn't say yet whether the payment landed. Send the same one again", { transaction: hash });
+      if (!sale.transaction) {
+        // It was never sent from here, so if it's paid, that was for something else.
+        this.#forget(sale);
+        throw e;
       }
-      this.#sales.delete(sale.key);
-      this.#kept.drop(sale);
-      throw e instanceof Refused ? e : new Refused("settle_exact_stellar_transaction_failed", `The payment didn't land: ${(e as Error).message}`);
+      const fate = await fateOf(this.#net, this.#server, transfer).catch(() => "unknown" as const);
+      if (fate === "over") this.#forget(sale);
+      if (fate === "unknown" || (fate === "waits" && sale.sent)) {
+        throw new Refused("settlement_pending", "Stellar doesn't say yet whether the payment landed. Send the same one again", { status: 503, transaction: sale.transaction });
+      }
+      if (fate !== "paid") {
+        // The answer stays while somebody else may still send the payment.
+        if (fate === "waits") this.#kept.set(sale);
+        throw e instanceof Refused ? e : new Refused("settle_exact_stellar_transaction_failed", `The payment didn't land: ${(e as Error).message}`);
+      }
+      // In whose transaction isn't known.
+      delete sale.transaction;
     }
     delete sale.sent;
+    sale.isPaid = true;
     this.#kept.set(sale);
+    this.#tidy();
     return sale;
   }
 
+  #forget(sale: Sale) {
+    if (sale.id !== undefined && this.#ids.get(sale.id) === sale.key) this.#ids.delete(sale.id);
+    this.#kept.drop(sale);
+  }
+
+  /** Drops the answers that are old, and learns whose the identifiers of the others are. */
+  #tidy() {
+    if (Date.now() - this.#tidied < TIDY_MS) return;
+    this.#tidied = Date.now();
+    for (const sale of this.#kept.all()) {
+      if (Date.now() - sale.at > KEEP_MS && !sale.sent) this.#forget(sale);
+      else if (sale.id !== undefined) this.#ids.set(sale.id, sale.key);
+    }
+  }
+
   /** The payment in a transaction of the shop's own, which pays the fee. */
-  async #sign(transfer: Transfer) {
-    const data = await this.#check(transfer);
-    const tx = new TransactionBuilder(await this.#server.getAccount(this.#key.publicKey()), {
+  async #sign(sale: Sale, transfer: Transfer, key: Keypair, goods?: Goods) {
+    const data = await this.#check(transfer, key);
+    // Before it's paid, as there may be none, and only now, as it had to wait its turn.
+    if (goods) sale.answer = await goods.work();
+    const tx = new TransactionBuilder(await this.#server.getAccount(key.publicKey()), {
       fee: String(PLACE_FEE), networkPassphrase: this.#net.passphrase, sorobanData: data,
     })
       .addOperation(Operation.invokeHostFunction({ func: transfer.call.func, auth: transfer.call.auth }))
       .setTimeout(PAY_S + (await lateBy(this.#server)))
       .build();
-    tx.sign(this.#key);
+    tx.sign(key);
     return tx;
   }
 
   /** Asks Stellar whether the payment would go through now, as this one transfer and nothing else. */
-  async #check({ call, from, to, asset, amount, until }: Transfer) {
+  async #check({ call, from, to, asset, amount, until }: Transfer, key: Keypair) {
     const wrong = (what: string, message: string) => new Refused(`invalid_exact_stellar_${what}`, message);
-    const tx = new TransactionBuilder(await this.#server.getAccount(this.#key.publicKey()), { fee: "100", networkPassphrase: this.#net.passphrase })
+    const tx = new TransactionBuilder(await this.#server.getAccount(key.publicKey()), { fee: "100", networkPassphrase: this.#net.passphrase })
       .addOperation(Operation.invokeHostFunction({ func: call.func, auth: call.auth }))
       .setTimeout(0)
       .build();

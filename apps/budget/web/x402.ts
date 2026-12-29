@@ -2,7 +2,7 @@
 // https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_stellar.md
 
 import { NETWORKS, type StellarNetwork } from "@flyby/sdk";
-import { Address, type Operation, scValToNative, Transaction, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
+import { Address, buildAuthorizationEntryPreimage, type Operation, hash, type rpc, scValToNative, Transaction, xdr } from "@stellar/stellar-sdk";
 
 export const VERSION = 2;
 export const SCHEME = "exact";
@@ -67,7 +67,8 @@ export interface Transfer {
   from: string;
   to: string;
   amount: bigint;
-  /** With `from` it names the payment: Stellar takes each once. */
+  /** What was signed, which names the payment: Stellar takes it once, in whatever transaction. */
+  id: string;
   nonce: bigint;
   /** The last ledger that takes it. */
   until: number;
@@ -106,17 +107,10 @@ export function readTransfer(text: unknown, { passphrase }: Pick<StellarNetwork,
   }
   return {
     asset: Address.fromScAddress(contractAddress).toString(), from, to, amount,
+    id: Buffer.from(hash(buildAuthorizationEntryPreimage(entry, signed.signatureExpirationLedger, passphrase).toXdr())).toString("hex"),
     nonce: BigInt(signed.nonce), until: signed.signatureExpirationLedger, isSigned: signed.signature.type !== "scvVoid",
     sources: [tx.source, ...(call.source ? [call.source] : [])], call,
   };
-}
-
-/** What was signed in a transaction as it's on the ledger, whoever sent it and in whatever call. */
-export function signedIn(envelope: string, { passphrase }: Pick<StellarNetwork, "passphrase">) {
-  return TransactionBuilder.fromXdr(envelope, passphrase).operations.flatMap((one) => (one.type === "invokeHostFunction" ? (one.auth ?? []) : [])).flatMap(({ credentials }) => {
-    const signed = credentialsOf(credentials);
-    return signed ? [{ address: Address.fromScAddress(signed.address).toString(), nonce: BigInt(signed.nonce) }] : [];
-  });
 }
 
 /** Undefined for those that the scheme doesn't take. */

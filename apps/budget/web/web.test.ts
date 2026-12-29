@@ -1,17 +1,25 @@
 import assert from "node:assert/strict";
-import { createServer, type RequestListener } from "node:http";
+import { createServer, request as ask, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, afterEach, beforeEach, mock, test } from "node:test";
-import { Address, authorizeInvocation, Keypair, nativeToScVal, Operation, Account as Source, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, authorizeInvocation, Keypair, nativeToScVal, Operation, Account as Source, Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { budgetsOf, CODE, placeOf } from "./budgets.ts";
 import { Buyer, NotPaid, Owed, type Signed } from "./buyer.ts";
 import { Chain, contractAt, feeBump, memory, NET, TOKEN_AT } from "./chain.ts";
-import { type Kept, Till } from "./till.ts";
+import { fateOf } from "./fate.ts";
+import { inFolder, type Kept, Till } from "./till.ts";
 import { type Asked, pack, type Payment, PAYMENT_ID, readTransfer, type Settled, unpack } from "./x402.ts";
 
 const BUDGET = contractAt(1);
 const PRICE = 100_000n;
+const DAY = 86_400_000;
 const agent = Keypair.random();
-const shopKey = Keypair.random();
+const shopKeys = Array.from({ length: 5 }, () => Keypair.random());
+const [shopKey] = shopKeys as [Keypair];
 const payTo = Keypair.random().publicKey();
 
 let chain: Chain;
@@ -19,12 +27,18 @@ beforeEach(() => {
   chain = new Chain();
   chain.open(BUDGET, { agent, to: [payTo], atOnce: 10n * PRICE, total: 100n * PRICE });
   mock.method(Date, "now", () => chain.ms);
-  // Waiting moves the chain's clock and nothing else. The timers of `fetch` have names, and stay.
+  // Waiting moves the chain's clock and nothing else, to whoever's turn is next. The timers of `fetch` have names, and stay.
   const real = setTimeout;
+  const waiting: { done: () => void; at: number }[] = [];
+  const next = () => {
+    const { done, at } = waiting.splice(waiting.reduce((least, one, i) => (one.at < waiting[least]!.at ? i : least), 0), 1)[0]!;
+    chain.ms = Math.max(chain.ms, at);
+    done();
+  };
   mock.method(globalThis, "setTimeout", (done: () => void, ms: number, ...more: unknown[]) => {
     if (done.name) return real(done, ms, ...(more as []));
-    chain.ms += ms;
-    setImmediate(done);
+    waiting.push({ done, at: chain.ms + ms });
+    real(next, 1);
   });
 });
 afterEach(() => mock.restoreAll());
@@ -44,9 +58,9 @@ async function serve(listener: RequestListener) {
 async function open({ amount = PRICE, to = payTo, kept = memory<any>() as Kept, work = undefined as (() => Promise<string>) | undefined } = {}) {
   const made = { answers: 0 };
   const place = await serve(() => {});
-  const start = (price = amount) => {
-    const goods = [{ url: place.url, amount: price, about: "A price", work: work ?? (async () => `answer ${++made.answers}`) }];
-    const till = new Till(NET, { key: shopKey, to, asset: TOKEN_AT, goods, kept }, chain.server()).listener();
+  const start = (price = amount, { server = chain.server(), keys = [shopKey], store = kept, sells = true } = {}) => {
+    const goods = [{ url: sells ? place.url : `${place.url}/other`, amount: price, about: "A price", work: work ?? (async () => `answer ${++made.answers}`) }];
+    const till = new Till(NET, { keys, to, asset: TOKEN_AT, goods, kept: store }, server).listener();
     place.use(till);
     return till;
   };
@@ -196,7 +210,7 @@ test("a shop that stopped between sending a payment and answering knows it when 
   // It stops once the payment is kept, right after it was sent.
   const server = chain.server();
   const dying = new Till(NET, {
-    key: shopKey, to: payTo, asset: TOKEN_AT, kept: { ...kept, set },
+    keys: [shopKey], to: payTo, asset: TOKEN_AT, kept: { ...kept, set },
     goods: [{ url: shop.url, amount: PRICE, about: "A price", work: async () => "the first answer" }],
   }, { ...server, sendTransaction: async (tx: Transaction) => { await server.sendTransaction(tx); shop.start(); return new Promise(() => {}); } } as never).listener();
   shop.use(dying);
@@ -222,18 +236,18 @@ test("a shop that takes the money and gives no answer isn't paid again, by a new
     response.writeHead(500).end();
   });
   for (let time = 0; time < 2; time++) {
-    await assert.rejects(buyer(kept).buy(shop.url, PRICE), (e: Error) => e instanceof Owed && e.message.includes(chain.paid()[0]!.hash));
+    await assert.rejects(buyer(kept).buy(shop.url, PRICE), (e: Error) => e instanceof Owed && /^Paid 100000, but/.test(e.message));
   }
   assert.deepEqual([chain.paid().length, kept.all().length], [1, 1]);
 });
 
 /** Sends a payment as its shop would, once. */
 let alone = new Set<string>();
-function settleAlone({ payload: { transaction } }: Payment, wrap = (tx: Transaction): Parameters<Chain["send"]>[0] => tx) {
+function settleAlone({ payload: { transaction } }: Payment, wrap = (tx: Transaction): Parameters<Chain["send"]>[0] => tx, by = shopKey) {
   if (alone.has(transaction)) return;
   alone.add(transaction);
-  const { call } = readTransfer(transaction, NET);
-  const tx = new TransactionBuilder(new Source(shopKey.publicKey(), String(chain.numberOf(shopKey.publicKey()))), { fee: "100", networkPassphrase: NET.passphrase })
+  const [call] = new Transaction(transaction, NET.passphrase).operations as [Operation.InvokeHostFunction];
+  const tx = new TransactionBuilder(new Source(by.publicKey(), String(chain.numberOf(by.publicKey()))), { fee: "100", networkPassphrase: NET.passphrase })
     .addOperation(Operation.invokeHostFunction({ func: call.func, auth: call.auth })).setTimeout(0).build();
   chain.send(wrap(tx));
 }
@@ -261,7 +275,7 @@ test("a Stellar server that is behind doesn't make a paid payment look unpaid", 
     response.writeHead(500).end();
   });
   const good = chain.server(), late = chain.server(4);
-  const program = new Buyer(NET, BUDGET, agent, memory<Signed>(), { ...good, getEvents: late.getEvents, getTransaction: late.getTransaction } as never);
+  const program = new Buyer(NET, BUDGET, agent, memory<Signed>(), { ...good, simulateTransaction: late.simulateTransaction } as never);
   await assert.rejects(program.buy(shop.url, PRICE), Owed);
   assert.equal(chain.paid().length, 1);
 });
@@ -325,6 +339,34 @@ test("the same payment sent many times at once is one sale", async () => {
   assert.equal(chain.paid().length, 1);
 });
 
+test("whoever sends a payment under another name while it lands gets nothing for it", async () => {
+  const shop = await open();
+  const payment = await signed(shop.url), server = chain.server();
+  let go = () => {};
+  const gate = new Promise<void>((done) => { go = done; });
+  const isIn = new Promise<void>((done) => shop.start(PRICE, { server: { ...server, simulateTransaction: async (tx: Transaction) => {
+    done();
+    await gate;
+    return server.simulateTransaction(tx);
+  } } as never }));
+  const first = get(shop.url, named(payment, "pay_0123456789abcdef"));
+  await isIn;
+  const other = get(shop.url, named(payment, "pay_somebody_else_1"));
+  setImmediate(() => setImmediate(go));
+  assert.deepEqual([(await first).status, (await other).status], [200, 402]);
+});
+
+test("of an ordinary account's payment Stellar tells for as long as it can be made, and nothing is guessed after that", async () => {
+  const shop = await open();
+  const [paid, not] = await Promise.all([1, 2].map(() => signed(shop.url, { from: Keypair.random().publicKey() })));
+  const fates = () => Promise.all([paid!, not!].map(({ payload }) => fateOf(NET, chain.server(), readTransfer(payload.transaction, NET))));
+  assert.deepEqual(await fates(), ["waits", "waits"]);
+  assert.equal((await get(shop.url, paid!)).status, 200);
+  assert.deepEqual(await fates(), ["paid", "waits"]);
+  chain.ms += 120_000;
+  assert.deepEqual(await fates(), ["unknown", "unknown"]);
+});
+
 test("a client that knows no identifiers can pay too", async () => {
   const shop = await open();
   assert.equal((await get(shop.url, await signed(shop.url))).status, 200);
@@ -374,6 +416,226 @@ test("a shop with nothing to give asks for no money and takes none", async () =>
 });
 
 test("the shop's own account can't also be the one that is paid", () => {
-  assert.throws(() => new Till(NET, { key: shopKey, to: shopKey.publicKey(), asset: TOKEN_AT, goods: [], kept: memory<any>() }, chain.server()));
-  assert.ok(StrKey.isValidContract(BUDGET));
+  for (const to of [shopKey.publicKey(), BUDGET]) {
+    assert.throws(() => new Till(NET, { keys: shopKeys, to, asset: TOKEN_AT, goods: [], kept: memory<any>() }, chain.server()));
+  }
+});
+
+test("a request with no proper path doesn't stop the shop", async () => {
+  const shop = await open();
+  const { hostname, port } = new URL(shop.url);
+  for (const path of ["//", "/\\", "*"]) {
+    const status = await new Promise((done, fail) => ask({ hostname, port, path }, (response) => done(response.resume().statusCode)).on("error", fail).end());
+    assert.equal(status, 404, path);
+  }
+  assert.equal((await get(shop.url)).status, 402);
+});
+
+test("an answer that was paid for is had whatever the shop sells by then, and at what price", async () => {
+  for (const [price, sells] of [[2n * PRICE, true], [PRICE, false]] as const) {
+    const shop = await open(), kept = memory<Signed>();
+    const { payment } = await lose(shop, kept);
+    const answer = await (await get(shop.url, payment)).text();
+    shop.start(price, { sells });
+    assert.equal((await buyer(kept).buy(shop.url, PRICE)).answer.toString(), answer);
+  }
+  assert.equal(chain.paid().length, 2);
+});
+
+test("a payment that is in another form when it lands counts as paid", async () => {
+  const shop = await open(), kept = memory<Signed>();
+  shop.use((request, response) => {
+    const payment = request.headers["payment-signature"];
+    if (!payment) return void shop.till(request, response);
+    settleAlone(rewrapped(unpack(String(payment)) as Payment));
+    response.writeHead(500).end();
+  });
+  for (let time = 0; time < 2; time++) await assert.rejects(buyer(kept).buy(shop.url, PRICE), Owed);
+  assert.deepEqual([chain.paid().length, kept.all().length], [1, 1]);
+});
+
+/** The same signature in the form for accounts that delegate, which Stellar takes as well. */
+function rewrapped(payment: Payment): Payment {
+  const envelope = xdr.TransactionEnvelope.fromXdr(payment.payload.transaction, "base64");
+  const { auth } = (envelope as any).v1.tx.operations[0].body.invokeHostFunctionOp as { auth: xdr.SorobanAuthorizationEntry[] };
+  const { rootInvocation, credentials } = auth[0]!;
+  assert.ok(credentials.type === "sorobanCredentialsAddressV2");
+  const wrapped = new xdr.SorobanAddressCredentialsWithDelegates({ addressCredentials: credentials.addressV2, delegates: [] });
+  auth[0] = new xdr.SorobanAuthorizationEntry({ rootInvocation, credentials: xdr.SorobanCredentials.sorobanCredentialsAddressWithDelegates(wrapped) });
+  return { ...payment, payload: { transaction: envelope.toXdr("base64") } };
+}
+
+test("a client that is told to send its payment again can, without an identifier too, and signs no other one meanwhile", async () => {
+  const shop = await open();
+  const payment = await signed(shop.url);
+  const server = chain.server();
+  let isDown = true;
+  const unless = <A, R>(ask: (of: A) => R) => (of: A) => {
+    if (isDown && chain.paid().length) throw new Error("No answer");
+    return ask(of);
+  };
+  const [getTransaction, simulateTransaction] = [unless((hash: string) => server.getTransaction(hash)), unless((tx: Transaction) => server.simulateTransaction(tx))];
+  shop.start(PRICE, { server: { ...server, getTransaction: async (hash: string) => getTransaction(hash), simulateTransaction: async (tx: Transaction) => simulateTransaction(tx) } as never });
+  const first = await get(shop.url, payment);
+  assert.equal(first.status, 503);
+  assert.equal(first.headers.get("payment-required"), null);
+  assert.deepEqual([settledOf(first).errorReason, settledOf(first).transaction], ["settlement_pending", chain.paid()[0]!.hash]);
+  isDown = false;
+  assert.equal((await get(shop.url, payment)).status, 200);
+  assert.equal((await get(shop.url, payment)).status, 402);
+  assert.equal(chain.paid().length, 1);
+});
+
+test("a payment that was signed before isn't made if it's more than the program pays now", async () => {
+  const shop = await open(), kept = memory<Signed>();
+  await lose(shop, kept);
+  await assert.rejects(buyer(kept).buy(shop.url, 1n), Owed);
+  assert.equal(chain.paid().length, 0);
+  assert.equal((await buyer(kept).buy(shop.url, PRICE)).amount, PRICE);
+});
+
+test("a program that comes back after eight days isn't held up by a payment that was never made", async () => {
+  const shop = await open(), kept = memory<Signed>();
+  await lose(shop, kept);
+  chain.ms += 8 * DAY;
+  await buyer(kept).buy(shop.url, PRICE);
+  assert.deepEqual([chain.paid().length, kept.all().length], [1, 0]);
+});
+
+test("after a week a program gives up an answer that its shop never gave", async () => {
+  const shop = await open(), kept = memory<Signed>();
+  const { payment } = await lose(shop, kept);
+  await get(shop.url, payment);
+  shop.kept.all().forEach(shop.kept.drop);
+  shop.start();
+  await assert.rejects(buyer(kept).buy(shop.url, PRICE), /Ask again later/);
+  chain.ms += 8 * DAY;
+  await assert.rejects(buyer(kept).buy(shop.url, PRICE), (e: Error) => e instanceof Owed && /never gave an answer/.test(e.message));
+  await buyer(kept).buy(shop.url, PRICE);
+  assert.equal(chain.paid().length, 2);
+});
+
+test("two purchases at once don't share an answer that was paid for before", async () => {
+  const shop = await open(), kept = memory<Signed>();
+  const never = await lose(shop, kept), paid = await lose(shop, memory<Signed>());
+  kept.add(paid);
+  await get(shop.url, paid.payment);
+  shop.use((request, response) => {
+    if (request.headers["payment-signature"] === pack(never.payment)) return void response.writeHead(503).end();
+    void shop.till(request, response);
+  });
+  const program = buyer(kept);
+  const all = await Promise.all([1, 2].map(() => program.buy(shop.url, PRICE)));
+  assert.equal(new Set(all.map(({ transaction }) => transaction)).size, 2);
+  assert.deepEqual([chain.paid().length, kept.all().length], [2, 0]);
+});
+
+test("a shop gives its answer for a payment that somebody else sent before it", async () => {
+  const shop = await open();
+  const payment = named(await signed(shop.url), "pay_0123456789abcdef");
+  const server = chain.server();
+  shop.start(PRICE, { server: { ...server, sendTransaction: async (tx: Transaction) => {
+    settleAlone(payment, undefined, shopKeys[1]);
+    chain.ms += 5000;
+    return server.sendTransaction(tx);
+  } } as never });
+  const answer = await get(shop.url, payment);
+  assert.deepEqual([answer.status, settledOf(answer).transaction], [200, ""]);
+  assert.equal(chain.paid().length, 1);
+});
+
+test("a shop that was away for eight days still knows what it was paid for", async () => {
+  const shop = await open(), kept = memory<Signed>();
+  const { payment } = await lose(shop, kept);
+  const server = chain.server();
+  shop.start(PRICE, { server: { ...server, sendTransaction: async (tx: Transaction) => { await server.sendTransaction(tx); return new Promise(() => {}); } } as never });
+  void get(shop.url, payment).catch(() => {});
+  while (!shop.kept.all().length) await new Promise((done) => setImmediate(done));
+  chain.ms += 8 * DAY;
+  assert.equal(chain.paid().length, 1);
+  // By itself, before its buyer comes back.
+  shop.start(2n * PRICE);
+  while (!shop.kept.all()[0]?.isPaid) await new Promise((done) => setImmediate(done));
+  assert.equal((await buyer(kept).buy(shop.url, PRICE)).answer.toString(), "answer 2");
+  assert.equal(chain.paid().length, 1);
+});
+
+test("a shop that can't keep a sale takes no money for it", async () => {
+  const shop = await open();
+  mock.method(console, "warn", () => {});
+  const payment = named(await signed(shop.url), "pay_0123456789abcdef");
+  let isFull = true;
+  shop.start(PRICE, { store: { ...shop.kept, set: (sale) => { if (isFull) throw new Error("No space left"); shop.kept.set(sale); } } });
+  for (let time = 0; time < 2; time++) assert.equal((await get(shop.url, payment)).status, 500);
+  assert.equal(chain.paid().length, 0);
+  isFull = false;
+  assert.equal((await get(shop.url, payment)).status, 200);
+});
+
+test("thirty buyers at once are all served, and one too many is told before it signs", async () => {
+  chain.open(BUDGET, { agent, to: [payTo], atOnce: 100n * PRICE, total: 100n * PRICE });
+  const shop = await open();
+  shop.start(PRICE, { keys: shopKeys });
+  const payments = await Promise.all(Array.from({ length: 30 }, () => signed(shop.url)));
+  const all = payments.map((payment) => get(shop.url, payment));
+  while (!chain.paid().length) await new Promise((done) => setImmediate(done));
+  const answers = await Promise.all(all);
+  assert.deepEqual([...new Set(answers.map(({ status }) => status))], [200]);
+  assert.equal(chain.paid().length, 30);
+
+  // One account has room for six.
+  shop.start(PRICE, { server: { ...chain.server(), simulateTransaction: () => new Promise(() => {}) } as never });
+  const more = await Promise.all(Array.from({ length: 6 }, () => signed(shop.url)));
+  const gone = new AbortController();
+  const waiting = more.map((payment) => fetch(shop.url, { headers: { "payment-signature": pack(payment) }, signal: gone.signal }).catch(() => {}));
+  let status = 402;
+  while (status === 402) ({ status } = await get(shop.url));
+  assert.equal(status, 503);
+  gone.abort();
+  await Promise.all(waiting);
+});
+
+test("two shops with one folder know each other's sales", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "sales-"));
+  try {
+    const shop = await open({ kept: inFolder(folder) });
+    const other = shop.till;
+    shop.start();
+    const payment = named(await signed(shop.url), "pay_0123456789abcdef");
+    const answer = await (await get(shop.url, payment)).text();
+    shop.use(other);
+    assert.equal(await (await get(shop.url, payment)).text(), answer);
+    assert.equal(chain.paid().length, 1);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
+test("a long answer that was paid for arrives", async () => {
+  const shop = await open({ work: async () => "long ".repeat(500_000) });
+  assert.equal((await buyer().buy(shop.url, PRICE)).answer.length, 2_500_000);
+});
+
+test("a shop that goes on for long drops what it sold over a week ago", async () => {
+  const shop = await open();
+  await buyer().buy(shop.url, PRICE);
+  chain.ms += 8 * DAY;
+  await buyer().buy(shop.url, PRICE);
+  assert.equal(shop.kept.all().length, 1);
+});
+
+test("a budget's address follows from its owner's, so one whose opening had no answer is found", async () => {
+  // One that is on testnet.
+  assert.equal(placeOf(NET, "GDTYWDWEKX6MMCAH6NXLQKJHLAZLXZ2CJE2LLDONBLJVXIZ2FEVQTPZH", 0), "CAV6KRMTXJGGDNQ5I2C56HJ7VPEIHLPEAIMUA2BEWMMSAX52ZGRPTPEO");
+  const there = new Set([0, 1, 49, 50].map((n) => placeOf(NET, payTo, n)));
+  const server = { getLedgerEntries: async (...keys: any[]) => {
+    const entries = keys.map((key) => ({ key })).filter(({ key }) => there.has(Address.fromScAddress(key.contractData.contract).toString()));
+    return { latestLedger: 1, entries };
+  } };
+  assert.deepEqual(await budgetsOf(NET, payTo, server as never), { all: [...there], next: 51 });
+  assert.deepEqual(await budgetsOf(NET, shopKey.publicKey(), server as never), { all: [], next: 0 });
+});
+
+test("the code that a budget is opened with is the one in contracts/", () => {
+  assert.equal(CODE, createHash("sha256").update(readFileSync(new URL("../../../contracts/stellar/flyby_allowance.wasm", import.meta.url))).digest("hex"));
 });

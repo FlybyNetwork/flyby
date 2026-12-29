@@ -4,14 +4,14 @@
 
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { friendbot, openFlyby, openRpc, TOKEN } from "@flyby/sdk";
+import { friendbot, openFlyby, openRpc, TOKEN, uploadCode } from "@flyby/sdk";
 import { Asset, Keypair } from "@stellar/stellar-sdk";
 import { exact, PRICE } from "../src/shop.ts";
 import { Buyer, inFolder } from "./buyer.ts";
-import { close, open } from "./open.ts";
+import { close, open } from "./budgets.ts";
 import { livePrice } from "./price.ts";
 import { inFolder as salesIn, Till } from "./till.ts";
 
@@ -35,13 +35,14 @@ const server = createServer((request, response) => void answer(request, response
 await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
 const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/price`;
 const shop = (to: string, amount = PRICE) => new Till(net, {
-  key: sender, to, asset: token, kept: salesIn(join(folder, "shop")), goods: [{ url, amount, about: "Bitcoin's live price in dollars", work: () => livePrice(flyby) }],
+  keys: [sender], to, asset: token, kept: salesIn(join(folder, "shop")), goods: [{ url, amount, about: "Bitcoin's live price in dollars", work: () => livePrice(flyby) }],
 }).listener();
 let answer: RequestListener = shop(till.publicKey());
 
 await Promise.all([owner, sender, till].map((key) => friendbot(net, key.publicKey())));
 say("An owner and a shop have new accounts on Stellar with test XLM");
-const budget = await open(net, owner, { agent: program, token, to: [till.publicKey()], perMinute: LIMIT, time: TIME_S, total: TOTAL });
+await uploadCode(net, owner, readFileSync(new URL("../../../contracts/stellar/flyby_allowance.wasm", import.meta.url)));
+const budget = await open(net, owner.publicKey(), owner, 0, { agent: program.publicKey(), token, to: [till.publicKey()], perMinute: LIMIT, time: TIME_S, total: TOTAL });
 say(`The owner signed a budget: ${exact(TOTAL)} XLM, at most ${exact(LIMIT)} at once, for ${TIME_S / 60} minutes, only to ${till.publicKey()}\n         ${look("contract", budget)}`);
 
 const buyer = new Buyer(net, budget, program, inFolder(join(folder, "program")));
