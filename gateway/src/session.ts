@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Asset, contract, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
+import { Asset, contract, hash, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -11,6 +11,7 @@ import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { Unknown, whatCame } from "./absence.ts";
 import { type BridgeEvent, heardUpTo, type Progress, remembered, startBridge } from "./bridge.ts";
 import {
+  bytes32,
   type Client,
   clientOptions,
   connect,
@@ -29,6 +30,7 @@ import {
   type StellarNetwork,
   toEngine,
   TOKEN,
+  validatorsOf,
   type Wallet,
 } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -46,7 +48,7 @@ import { openBooks } from "./results.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
-import { assetContract, hubCalls, isThere, lacksCall, land, letsLeave, payRent, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, isThere, lacksCall, land, letsLeave, payRent, Refused, tellRandomKey, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
@@ -227,7 +229,9 @@ export async function startSession(options: SessionOptions) {
     if (!(await comesTrue(isOurs, BEHIND_MS))) {
       throw new Error(`The hub has other signing keys for this session than keys.json and session.json in ${dir}, so it would refuse all that is sent. See https://flyby.network/docs/operator/#new-keys`);
     }
-    const missed = wasOff ? await patiently(() => whatCame({ hub, operator, client, port: engineAddress(saved.port), progress: saved.progress }), options.onError, (e) => e instanceof Unknown).catch((e) => {
+    const missed = wasOff ? await whatCame({
+      hub, operator, client, port: engineAddress(saved.port), progress: saved.progress, patiently: (ask) => patiently(ask, options.onError, lacksCall),
+    }).catch((e) => {
       if (!(e instanceof Unknown)) throw e;
       const from = saved.progress.cursor ? heardUpTo(saved.progress.cursor) + 1 : saved.progress.ledger;
       throw new Error(`This session was off for longer than ${net.rpcUrl} keeps events. ${e.message}. Start it once with --rpc and the address of a Stellar server that has the events from ledger ${from} on. Until then keep ${dir}: only its keys can pay out what the hub holds`, { cause: e });
@@ -308,6 +312,8 @@ export async function startSession(options: SessionOptions) {
       onError: options.onError,
     });
     const prover = keys.draws(port);
+    // Before anyone can ask for one: from here on every value is settled.
+    await patiently(async () => tellRandomKey(net, keys.owner, saved.port, await prover.key, (tx) => numbers.sending(tx)), options.onError, (e) => e instanceof Refused, 8);
     const stopServices = await startServices({
       client,
       wallet,
@@ -316,6 +322,7 @@ export async function startSession(options: SessionOptions) {
       port,
       key: await prover.key,
       prove: prover.prove,
+      stellar,
       blockMs: options.blockMs,
       isFull: options.isFull,
       owed: saved.owed,
@@ -479,7 +486,7 @@ export async function startSession(options: SessionOptions) {
       owes: () => payments.owes(),
       cashOuts: () => {
         const closed = bridge.closed();
-        return { ...payments.health(), ...(held && { held }), ...(Object.keys(closed).length && { closed }) };
+        return { ...payments.health(bridge.shut), ...(held && { held }), ...(Object.keys(closed).length && { closed }) };
       },
       link: bridge.health,
       /** Pays nobody until told otherwise. What is owed is kept. */
@@ -635,8 +642,9 @@ async function setUp(
   for (const name of FEEDS) feeds.push(await openFeed(wallet, name));
   const tasks = await deploy(wallet, engineCode("flyby_tasks"), STORAGE);
   const drawn = await draws(port).key;
+  const trusted = { network: bytes32(hash(Buffer.from(net.passphrase))), keys: await validatorsOf(net) };
   const random = await deploy(wallet, engineCode("flyby_random"), STORAGE, (at) =>
-    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn }),
+    FlybyRandom.v0_1.initialize.invocation(at, gas(), { key: drawn, stellar: trusted }),
   );
   const place = new TextEncoder().encode(`operator ${operator} of ${contractId}`);
   const passes = await deploy(wallet, engineCode("flyby_keys"), STORAGE, (at) =>

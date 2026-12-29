@@ -16,10 +16,11 @@ import { Keypair, type rpc, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, fromBase58, hashContract, rv32Contract, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
-import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
+import type { Arrival, ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   type Client, connect, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
 } from "@flyby/sdk";
+import { notedSince } from "./absence.ts";
 import { engineCode } from "./artifacts.ts";
 import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, OTHER_STATE, said, type Sent, UNLIKE, whatIsAsked } from "./council.ts";
@@ -30,7 +31,7 @@ import { hasTable } from "./payments.ts";
 import { bytesOf } from "./space.ts";
 import { sentIn, toStellar } from "./sent.ts";
 import { openBooks, type OpenBooks, stateAfter } from "./results.ts";
-import { bundleMessage, cashOutMessage, lacksCall, type Results, resultsMessage, runsOurs } from "./stellar.ts";
+import { bundleMessage, cashOutMessage, lacksCall, type Results, resultsMessage, runsOurs, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
 import { within } from "./within.ts";
@@ -800,24 +801,17 @@ export async function checkRests(
     // Gone home with a commit, unless Stellar said by then that it was taken back.
     const { latestLedger } = simulation!;
     await hear(latestLedger);
-    if (seen.takenBack(delegation) && !(await cameHome(hub, operator, delegation, latestLedger))) throw new Error(`Record ${delegation} was taken back, which action ${action} rests on`);
+    if (seen.takenBack(delegation) && (await wasTakenBack(hub, operator, delegation, latestLedger)) !== false) throw new Error(`Record ${delegation} was taken back, which action ${action} rests on`);
   };
   for (const some of groups([...needed], AT_ONCE)) await Promise.all(some.map(check));
-}
-
-/** Whether the hub says that a commit brought a record home that was gone by `ledger`. */
-async function cameHome(hub: Pick<ReturnType<typeof openHub>, "taken_back">, operator: number, delegation: bigint, ledger: number) {
-  const { result, simulation } = await hub.taken_back({ operator, delegation }).then((asked) => ({ result: asked.result, simulation: asked.simulation })).catch((e) => {
-    if (!lacksCall(e)) throw e;
-    return { result: true, simulation: undefined };
-  });
-  return !result && simulation!.latestLedger >= ledger;
 }
 
 /** What the hub said came in for this operator, read from Stellar by ourselves. */
 export class Arrivals {
   readonly #seen: Seen;
   readonly #hub: ReturnType<typeof openHub>;
+  /** The hub's notes from the last time they were read, which goes back from the newest one. */
+  #noted = new Map<bigint, Arrival>();
   readonly #operator: number;
   readonly #stellar: rpc.Server;
   readonly #report: (event: object) => void;
@@ -870,11 +864,13 @@ export class Arrivals {
 
   /** What the hub itself has kept of it, or `null` from a hub that keeps nothing. */
   async #kept(arrival: bigint): Promise<Arrived | null | undefined> {
-    const kept = await this.#hub.arrival({ operator: this.#operator, number: arrival }).then((asked) => asked.result).catch((e) => {
-      if (!lacksCall(e)) throw e;
-      return null;
-    });
-    if (!kept) return kept;
+    if (!this.#noted.has(arrival)) {
+      const noted = await notedSince(this.#hub, this.#operator, arrival);
+      if (!noted) return null;
+      this.#noted = noted;
+    }
+    const kept = this.#noted.get(arrival);
+    if (!kept) return;
     if (kept.tag === "Deposit") {
       const [token, player, amount] = kept.values;
       return { name: "Deposited", data: { arrival, token, player, amount } };

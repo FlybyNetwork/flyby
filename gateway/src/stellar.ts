@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BID, errorCode, openRpc, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
+import { BID, errorCode, openRpc, randomKeyName, randomKeyAt, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
 import type { Account, ActionCall, Commit, Client as Hub, SignerChange, Standing, TokenResults } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
@@ -77,6 +77,23 @@ function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
   return submit(openRpc(net), net.passphrase, key, operation);
 }
 
+/** Has the operator's account say which key the session's random values follow from. Said once, it stays. */
+export async function tellRandomKey(net: StellarNetwork, owner: Keypair, port: string, key: Uint8Array, sending: (tx: Transaction) => Promise<void>) {
+  const said = await randomKeyAt(net, owner.publicKey(), port);
+  if (said) {
+    if (!Buffer.from(said.key).equals(key)) throw new Refused(`The account ${owner.publicKey()} names another key for this session's random values on Stellar`);
+    return;
+  }
+  const server = openRpc(net);
+  const tx = new TransactionBuilder(await server.getAccount(owner.publicKey()), { fee: BID, networkPassphrase: net.passphrase })
+    .addOperation(Operation.manageData({ name: randomKeyName(port), value: Buffer.from(key) }))
+    .setTimeout(VALID_SECONDS)
+    .build();
+  tx.sign(owner);
+  await sending(tx);
+  await land(server, tx);
+}
+
 /** Stellar looked at the transaction and will not take it as it is. */
 export class Refused extends Error {
   /** What it cost all the same, in stroops, as one that fails on Stellar is paid for too. */
@@ -86,6 +103,17 @@ export class Refused extends Error {
 /** Whether a contract has no such call, as a hub from before it was added. */
 export const lacksCall = (e: unknown) => String(e).includes("MissingValue");
 
+/** Whether an app took a record back by itself that was gone by `ledger`, or a commit brought it home. Undefined if the hub is too old to say. */
+export async function wasTakenBack(hub: Pick<Hub, "taken_back">, operator: number, delegation: bigint, ledger: number) {
+  try {
+    const { result, simulation } = await hub.taken_back({ operator, delegation });
+    if (simulation!.latestLedger < ledger) throw new Error("Stellar's server is behind");
+    return result;
+  } catch (e) {
+    if (!lacksCall(e)) throw e;
+  }
+}
+
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
 /** The hub does not know yet that the player won this. */
@@ -93,6 +121,8 @@ export const NOT_COUNTED = 33;
 /** All results of a token together would be above zero. */
 export const UNBALANCED = 35;
 export const NO_TRUSTLINE = 13;
+/** The hub's: the app's own contract does not allow a commit. */
+export const AGAINST_RULES = 40;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;
 /** The hub's own: its owner paused payouts, or a day's limit is reached. */
@@ -239,7 +269,7 @@ export interface Landed {
 }
 
 export interface HubCalls {
-  hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options" | "paused" | "limit">;
+  hub: Pick<Hub, "record" | "taken_back" | "sender" | "paid" | "parseEvent" | "spec" | "options" | "paused" | "limit">;
   operator: number;
   /** Both throw `Refused`, or something else when it may work later or has worked unseen. */
   commit(bundle: Bundle, signal?: AbortSignal): Promise<Landed>;
@@ -355,7 +385,13 @@ export function hubCalls(o: {
     ...(o.hasResults && { results }),
     commit: async (bundle, signal) => {
       const signatures = await sign({ bundle }, bundleMessage(hub, operator, bundle), signal);
-      return landed(await send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal));
+      const done = await send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal).catch(async (e) => {
+        if (!(e instanceof Refused && e.message.includes("Error(Auth"))) throw e;
+        const sender = (await hub.sender({ operator })).result.unwrap();
+        // Then it says nothing about the bundle, which would be split and set aside for it.
+        throw sender === o.owner.publicKey() ? e : new Error(`The hub takes commits only from ${sender}, so all of them wait`);
+      });
+      return landed(done);
     },
     cashOut: async (out, signal) => {
       const signatures = await sign({ out }, cashOutMessage(hub, operator, out), signal);

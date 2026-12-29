@@ -20,8 +20,12 @@ import { startSounds } from "./sounds.ts";
 import { atTable, BETS_MS, broughtBy, called, CENT, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
+/** Stellar closes a ledger about every five seconds. A ball that runs for longer than this is said to wait for one. */
+const SLOW_MS = 12_000;
 /** The ball is taken off the wheel so long after it was thrown: shortly before the next one. */
 const LIFTED_MS = 17_000;
+/** But it rests at least this long. */
+const RESTS_MS = 3000;
 const { PriceEvent } = flyby_engine.v0_1;
 
 interface Round extends Laid {
@@ -150,15 +154,22 @@ function draw() {
   document.body.classList.toggle("spins", !isOpen);
   $("whose").hidden = !total(seen.computers);
   const before = isOpen && last?.round === round - 1 ? last : undefined;
+  const ran = isOpen ? rounds.get(round - 1) : undefined;
+  /** The ball of the round before still runs, as it waits for Stellar's next ledger. */
+  const isRunning = !!ran?.isThrown && now < (ran.run ? rests(round - 1) : Infinity);
+  const riding = isRunning ? total(ran.mine) : 0n;
+  const slow = isRunning && !ran.run && now - closes(round - 1) > SLOW_MS;
   $("state").classList.toggle("won", before ? before.isWon : won > staked && !waits);
   $("state").classList.toggle("told", !!before || (hasLanded && !!staked && !waits));
   const [head, more] = isClosed
     ? ["The table is closed", "It opens here by itself once it is back."]
     : isOpen
     ? staked
-      ? [`${dollars(staked)} on the table`, before ? `Last ball ${inLine(called(before.number))}: ${inLine(before.brought)}.` : "Add more, or wait for the ball."]
+      ? [`${dollars(staked)} on the table`, isRunning ? "The ball before is still running." : before ? `Last ball ${inLine(called(before.number))}: ${inLine(before.brought)}.` : "Add more, or wait for the ball."]
       : gift.waits
       ? waiting(gift.waits, money !== undefined && money >= LEAST)
+      : isRunning
+      ? [slow ? "Waiting for Stellar" : "The ball is still running", `${slow ? "Its next ledger is late, and the ball needs it. " : ""}${riding ? `${dollars(riding)} of yours rides on it. ` : ""}Bets are open for the next one.`]
       : before
       ? [called(before.number), `${before.brought}. Bets are open again.`]
       : ["Tap the table to bet", "Undo takes your last chip back until bets close."]
@@ -166,7 +177,7 @@ function draw() {
     ? [hasLanded ? called(number) : "No more bets", `Still asking whether your ${dollars(waits)} was in time.`]
     : hasLanded
     ? [called(number), staked ? `${brought(staked, won)}.` : "The next round is about to open."]
-    : ["No more bets", staked ? `${dollars(staked)} of yours rides on this ball.` : rounds.has(round) && !seen.isThrown ? "Nobody bet, so there is no ball this time." : "Watch the ball, then join the next round."];
+    : ["No more bets", staked ? `${dollars(staked)} of yours rides on this ball. Stellar's next ledger decides where it falls.` : rounds.has(round) && !seen.isThrown ? "Nobody bet, so there is no ball this time." : "Watch the ball, then join the next round."];
   put(state, head);
   put(detail, more);
   follow(isOpen, left);
@@ -275,13 +286,15 @@ requestAnimationFrame(function frame() {
   const t = now - closes(thrown);
   const seen = rounds.get(thrown);
   const run = seen?.run;
-  const isThere = run ? !isStill.matches || t >= run.lands : !!seen?.isThrown && !isOpen && !isStill.matches;
+  const isThere = run ? !isStill.matches || t >= run.lands : !!seen?.isThrown && !isStill.matches;
   const fade = (from: number, to: number) => Math.min(1, Math.max(0, (t - from) / (to - from)));
+  const isRunning = !!seen?.isThrown && !run;
+  const lifted = Math.max(LIFTED_MS, (run?.lands ?? 0) + RESTS_MS);
   const comes = isStill.matches && run ? fade(run.lands, run.lands + 200) : fade(0, 200);
   paint({
     turned: isStill.matches ? 0 : wheelAt(now),
     ball: isThere ? ballAt(t, run) : undefined,
-    shown: comes * (1 - fade(LIFTED_MS, LIFTED_MS + 400)),
+    shown: comes * (1 - (isRunning ? 0 : fade(lifted, lifted + 400))),
     left: isOpen ? left / BETS_MS : undefined,
     won: run?.number,
     glow: run ? fade(run.lands, run.lands + 250) * (1 - fade(run.lands + 2500, run.lands + 3500)) : 0,
@@ -505,7 +518,6 @@ let spun = -1;
 setInterval(() => {
   const now = clock.now();
   const { round, isOpen, into } = roundAt(now);
-  if (isOpen && clock.isTold) look?.saw(round);
   for (const [of, seen] of rounds) {
     if (of < round - 1) rounds.delete(of);
     else if (seen.run && !seen.isTold && now >= rests(of)) {
@@ -515,7 +527,8 @@ setInterval(() => {
   }
   const seen = rounds.get(round);
   // Nothing on the session says that a round began. A ball that does not come is asked for.
-  const isLate = !isOpen && !!seen?.isThrown && !seen.run && now - closes(round) > 1000 && performance.now() - asked > 1000;
+  const thrown = isOpen ? round - 1 : round, ball = rounds.get(thrown);
+  const isLate = !!ball?.isThrown && !ball.run && now - closes(thrown) > 1000 && performance.now() - asked > 1000;
   if (me && (round !== current || isLate)) {
     asked = performance.now();
     if (round !== current) void settle();

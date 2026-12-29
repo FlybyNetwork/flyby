@@ -22,7 +22,7 @@
       <section id="operator">
         <h2>One operator</h2>
         <p>
-          It orders the calls and signs the commits. Stellar doesn't check its work, and there are no fraud proofs.
+          It orders the calls and signs the commits. Stellar doesn't check its work, only the rules that an app wrote down, and there are no fraud proofs.
         </p>
         <p>
           A session is one node, with no other validators. It runs <code>thruput node</code>, which its own help calls
@@ -32,7 +32,7 @@
         <table class="plain reach">
           <thead><tr><th>Could a bad operator</th><th><span class="unseen">Answer</span></th><th>Why</th></tr></thead>
           <tbody>
-            <tr><td>Commit a wrong state for your record</td><td><b class="yes">Yes</b></td><td>The hub checks who signed, not your rules</td></tr>
+            <tr><td>Commit a wrong state for your record</td><td><b class="yes">Yes, within the app's rules</b></td><td>The hub checks who signed, and asks the app's contract <a href="#rules">if it has rules</a>. A wrong state that breaks none is taken</td></tr>
             <tr><td>Call your contract's action with any data</td><td><b class="yes">Yes, while it holds a record of your app</b></td><td>Your contract can't tell whether the app asked. If you move to another operator, the old one still can until all your records are back. A council checks that</td></tr>
             <tr><td>Pay deposits out wrongly</td><td><b class="yes">Yes, its own deposits</b></td><td>Never more than was deposited with it, and no more in a day than <a href="/docs/operator/#owner">the limit its owner set</a>, if there is one</td></tr>
             <tr><td>Hold a random value back</td><td><b class="yes">Yes</b></td><td>It sees each value first. An unanswered request stays visible. In Coin flip it also runs the bot you flip against, and could stay silent when that bot would lose. You then get your stake back</td></tr>
@@ -47,6 +47,31 @@
           </tbody>
         </table>
         </div>
+      </section>
+
+      <section id="rules">
+        <h2>What Stellar checks</h2>
+        <p>
+          An app's contract on Stellar can <a href="/docs/stellar/#check">refuse a commit</a> that breaks its rules, even if the operator and
+          its council signed it. Then nothing of it counts, and the record can still be taken back. These apps have rules:
+        </p>
+        <ul>
+          <li><b>The counter</b> and what <code>npm run new</code> makes: a count never goes down. A higher one that nobody tapped passes, and so does a wrong high score, as an action isn't checked.</li>
+          <li><b>Budget</b>: no more than the owner signed for, and only from the program and to the address they named. That each payment was made is the operator's word.</li>
+          <li><b>Stream</b>: no more than the rate allows by then. The record doesn't say who was paid, so Stellar can't check that.</li>
+          <li><b>Auction</b>: a price above zero and at most the seller's top price, and a buyer. It can't tell if a higher bid was left out, if bidding was cut short, or if somebody did bid when it says nobody bought.</li>
+          <li><b>Exchange</b>: the market never owes more than it holds, or holds more than the hub has of that token for everyone. Its trades and its time don't go back, and it's at most two minutes ahead of Stellar's clock. Prices and volume are the operator's word.</li>
+          <li><b>Up or down</b>: it never sets aside more for open bets than it holds. Its counts don't fall, a bet that's there isn't changed, and none ends more than two minutes from now.</li>
+          <li><b>Tapline</b>: open taps never could win more than the market holds, and it holds no more than the hub has of that token for everyone. Its totals and its time don't go back.</li>
+        </ul>
+        <p>
+          For those two, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit. If they're too far off, the contract keeps what it had.
+        </p>
+        <p>
+          The others have no rule yet: Dice, Coin flip, Roulette, %CELL%, Holdfast and the oracle. No rule reaches cash-outs,
+          as the hub pays them from the operator's deposits and not from a record. And an operator can always leave a commit out.
+        </p>
+        <p>We <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/rules.txt">tried it on testnet</a>, with false commits that the operator's own key signed.</p>
       </section>
 
       <section id="council">
@@ -103,12 +128,12 @@
         </ul>
         <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
         <ul>
-          <li>The counter, dice, Roulette, Coin flip, Tapline, Up or down and Exchange keep what they had before. For Exchange that's the market as it was when its record was lent, without the saves since.</li>
-          <li><a href="/docs/templates/budget/">Budget</a> and <a href="/docs/templates/stream/">Stream</a> end, but what was spent or earned stays unknown. That moves no money.</li>
+          <li>The counter, Budget, Stream, the auction, Exchange, Up or down and Tapline don't take such a commit, so what they had before stays.</li>
+          <li>Dice, Roulette and Coin flip keep what they had before.</li>
           <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, or it's empty, they keep what they had before. If it's right, it replaces what they show.</li>
           <li>The <a href="/docs/templates/auction/">auction</a> can't take its lots back at all, as it could pay a seller twice. They wait for the operator.</li>
         </ul>
-        <p>Until your contract has the record back, an empty last commit shows. The standings of %CELL% and Holdfast, and the records of Coin flip, Roulette, Up or down and Exchange, read as empty. The oracle gives no price, and the counter can't be read. After any other commit they can't read, calls to all of these but the oracle fail.</p>
+        <p>Until your contract has the record back, an empty last commit shows. The standings of %CELL% and Holdfast, and the records of Coin flip and Roulette, read as empty. The oracle gives no price. After any other commit they can't read, calls to all of these but the oracle fail.</p>
       </section>
 
       <section id="unfinished">
@@ -117,7 +142,7 @@
           <div><dt>No stakes</dt><dd>A council member who signs something wrong loses nothing.</dd></div>
           <div id="keys"><dt>Stolen and lost keys</dt><dd>An operator can <a href="/docs/operator/#new-keys">replace its own and its members' keys</a>, and the new ones count about a day after it says so on Stellar. That takes the owner's account and as many of the present keys as a payment does, the operator's among them. So whoever can change the keys could already take the deposits. Until the new keys count, the <a href="/status/">status page</a> and the <a href="/explorer/">explorer</a> show the change, for this site's main session. For any other, such as a game's in another region, ask its hub for <a href="/docs/reference/hub/"><code>signer_change</code></a>.</dd></div>
           <div><dt>What new keys don't solve</dt><dd>Without a council, whoever steals the operator's key can take what the day's limit leaves, or every deposit at once if there's none. With the owner's key too, they can put their own in its place, and nobody can stop them. The limit then only gives players time to cash out, and the thief can use it up first. If the operator's own key is lost, or too many members' are, nobody can replace them, and players can only <a href="#money">leave</a>. The owner can hand over to a new key, but not once the old one is lost.</dd></div>
-          <div id="pause"><dt>Pause and daily limit</dt><dd>An operator's owner can stop its deposits and cash-outs for up to about three days, for example when a key is stolen. While it's paused your contract can still take its records back. The pause ends by itself, and the hub then pays for at least as long as it was shut. So a bad owner can shut it half of the time, but never for good. The owner can also limit how much of a token leaves in a day. A tenth of what the hub holds can always go, so everyone gets out in the end, but it can take weeks, and those who ask first are paid first. Around the end of a day up to two limits can leave within hours. Without a limit nothing slows a thief. Neither holds up players who <a href="#money">leave</a> a closed operator. Hubs from before this change have neither. <a href="/docs/operator/#stolen-key">What an operator does about a stolen key</a></dd></div>
+          <div id="pause"><dt>Pause and daily limit</dt><dd>An operator's owner can stop its deposits and cash-outs for up to about three days, for example when a key is stolen. While it's paused your contract can still take its records back. The pause ends by itself, and the hub then pays for at least as long as it was shut. So a bad owner can shut it half of the time, but never for good. The owner can also limit how much of a token leaves in a day. A tenth of what the hub holds can always go, so everyone gets out in the end, but it can take weeks, and those who ask first are paid first. A large cash-out can take a whole day's limit, then waits behind the others. Around the end of a day up to two limits can leave within hours. Without a limit nothing slows a thief. Neither holds up players who <a href="#money">leave</a> a closed operator. Hubs from before this change have neither. <a href="/docs/operator/#stolen-key">What an operator does about a stolen key</a></dd></div>
           <div><dt>No way back from a lost disk</dt><dd>What each user has is only in the session's folder, and in its members' if it has a council. A copy brings it back only if the session has sent Stellar nothing since. An older one is refused, as it would pay cash-outs again. Nothing makes a session again from its keys or from what the members have. So if the disk breaks while the session runs, records can be taken back, and players <a href="#money">leave with what the last results say</a>. <a href="/docs/operator/#backups">What an operator should copy</a></dd></div>
           <div id="one-key"><dt>One key on two sessions</dt><dd>A signed call names the last block it may run in, but not its session. So anyone can copy yours to another of our sessions that hasn't reached that block. If you have native tokens there under the same key, the call can move or spend them. They only pay for storage. Our pages keep one key per browser and app. Test XLM, TESTUSD and our apps have other addresses on each session, so your balances of those, deposits, cash-outs and anything on Stellar aren't affected. The engine can give a new session a network hash of its own, which would end this. Our start command has no option for it yet, and our SDK's <code>connect</code> only knows the one that all sessions share.</dd></div>
           <div><dt>What your wallet shows</dt><dd>An app can have your Stellar account <a href="/docs/keys/#own-account">sign a text that lets a key act for you</a>. The text names the app only by its address, so you can't tell from it which app you let the key into. A bad site could have you sign one for another app, with a key of its own, and then act for you there. Sign such a text only on a site you trust. None of our apps ask for one.</dd></div>

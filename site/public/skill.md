@@ -89,6 +89,15 @@ The hub calls this at the release. Check the caller:
 pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes)
 ```
 
+Better, have Stellar hold the session to your app's rules. Lock with `hub.delegate_checked(…)`, which takes the same arguments, and write:
+
+```rust
+pub fn flyby_check(env: Env, key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error>
+```
+
+The hub calls it before each commit and the release. If it fails, panics or is missing, nothing of that commit counts. Every honest state has
+to pass, also the last one. Don't call the hub from it. It checks only the rules you write down, not that the session worked right.
+
 - Don't let your contract change a locked record.
 - If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
   last committed state. Users take out their tokens by themselves about a day after asking. In your session contract, call the

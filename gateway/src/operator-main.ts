@@ -105,7 +105,8 @@ async function main() {
     case "pause": {
       const hours = whole(given, "For how many hours? 72 at most");
       const until = await send<number>((hub) => hub.pause({ operator, ledgers: hours * LEDGERS_AN_HOUR }));
-      return `No deposits and no cash-outs until ledger ${until}, in about ${hours} hours. Then they go on by themselves`;
+      const { sequence } = await openRpc(net).getLatestLedger();
+      return `No deposits and no cash-outs until ledger ${until}, in about ${Math.round((until - sequence) / LEDGERS_AN_HOUR)} hours. Then they go on by themselves`;
     }
     case "limit": {
       const { symbol, most } = amount();

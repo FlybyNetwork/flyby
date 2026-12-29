@@ -215,6 +215,12 @@ impl Predict {
         self.config.get().token.client()
     }
 
+    /// Says that a player has this much on a bet. While it is open that is the stake: how it ends is still nobody's word.
+    fn hold(&self, bet: u64, player: &ContractAddress, amount: i128) {
+        let token = self.config.get().token;
+        FlybyTokenClient::new(&token).hold_for(bet, player, amount);
+    }
+
     fn open_of(&self, player: &ContractAddress) -> Vec<u64> {
         let open = self.open.at(player).try_get().none_if_missing();
         open.unwrap_or_default()
@@ -291,7 +297,8 @@ impl Predict {
         self.last.set_exclusive(&state(&bytes));
     }
 
-    /// Sends Stellar what it does not have yet, and says whether this bet's timer has to come again for it.
+    /// Sends Stellar what it does not have yet, for the contract there to check it before it takes it over. Says whether this
+    /// bet's timer has to come again for it.
     fn send(&mut self, id: u64) -> bool {
         let Some(market) = self.here() else {
             return false;
@@ -319,7 +326,11 @@ impl Predict {
             by: 0,
             next: 0,
         });
-        self.config.get().port.client().commit(market, last);
+        let Config { port, home, .. } = self.config.get();
+        let data = last.as_slice().try_into().ok();
+        let port = port.client();
+        port.commit(market, last);
+        port.act(market, &home, data.or_throw(PredictError::NotHere));
         false
     }
 
@@ -379,6 +390,7 @@ impl Predict {
         if paid > 0 {
             self.token().transfer(&player, paid);
         }
+        self.hold(id, &player, 0);
         log_event(&SettleEvent {
             player,
             bet,
@@ -470,6 +482,7 @@ impl Predict {
         self.come_again(id);
         self.token()
             .transfer_from(&player, &get_current_address(), amount);
+        self.hold(id, &player, amount);
         log_event(&BetEvent { player, bet });
         bet
     }

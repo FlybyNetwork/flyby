@@ -19,8 +19,9 @@
 <section id="costs">
 <h2>What it costs</h2>
 <ul>
-<li><b>Stellar's fees</b> on testnet: 0.018 to about 0.10 XLM to lock a record, 0.0006 to 0.042 for a commit, 0.0010 to 0.0035 for a release. Nine of ten commits cost under 0.001. The first lock with new contract code also pays to keep that code on Stellar: 2.75 XLM for our counter's. Commits go out once a ledger at most, so one of 0.00064 XLM in every ledger makes about 11 XLM a day.</li>
-<li><b>Who pays them:</b> whoever locks pays for the lock, and the operator pays for commits and releases. On our public session that's us.</li>
+<li><b>Stellar's fees</b> on testnet: 0.027 to 0.029 XLM for a deposit, 0.061 to lock our counter's record and more for larger ones, 0.0006 to 0.042 for a commit, 0.0010 to 0.0035 for a release. Nine of ten commits cost under 0.001. The first lock with new contract code also pays to keep that code on Stellar: 2.75 XLM for our counter's. Commits go out once a ledger at most, so one of 0.00064 XLM in every ledger makes about 11 XLM a day.</li>
+<li><b>Most of a deposit's fee</b> keeps a note of it on the hub, so that a session can catch up after a long absence. The same goes for more than half of our counter's lock. Hubs from before this change keep no such notes: a deposit there costs 0.0011 XLM, and a lock 0.018 to about 0.10.</li>
+<li><b>Who pays them:</b> whoever locks or deposits pays for that, and the operator pays for commits and releases. On our public session that's us.</li>
 <li><b>A server of your own</b>, if you don't want to use ours. Ours has 8 cores. A session keeps about 2&nbsp;GB a day when idle, and far more in use.</li>
 <li><b>Trust:</b> your users trust whoever runs the session, and what they won in the last minutes is lost if that one goes silent. So it isn't for real money.</li>
 </ul>

@@ -122,7 +122,9 @@ export async function refused(what: string, why: string, sender: Keypair, call: 
     const answer = await server.getTransaction(hash);
     return answer.status === "NOT_FOUND" ? undefined : answer;
   }, 150);
-  const event = done.diagnosticEventsXdr?.find(({ event }) => event.body.v0.topics[0] && scValToNative(event.body.v0.topics[0]) === "error");
+  const errors = done.diagnosticEventsXdr?.filter(({ event }) => event.body.v0.topics[0] && scValToNative(event.body.v0.topics[0]) === "error");
+  // An app that refuses a commit fails first, and then the hub in its own words.
+  const event = why === "Refused" ? errors?.at(-1) : errors?.[0];
   const error = event?.event.body.v0.topics[1];
   const { value } = error?.type === "scvError" ? error : {};
   const said = value?.type === "sceContract"

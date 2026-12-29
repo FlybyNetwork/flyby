@@ -29,6 +29,12 @@ export declare const Error: {
     7: {
         message: string;
     };
+    /**
+     * More was spent than the owner signed for, or somebody else was paid.
+     */
+    8: {
+        message: string;
+    };
 };
 /**
  * Struct: Budget
@@ -38,11 +44,6 @@ export interface Budget {
      * The program's key on the session.
      */
     agent: Uint8Array;
-    /**
-     * Whether the session said an amount that these terms don't allow. It comes home all the same: refusing it would
-     * also keep back the other budgets of the same commit.
-     */
-    broke: boolean;
     /**
      * Who puts the first money in on the session, which starts the time.
      */
@@ -66,7 +67,7 @@ export interface Budget {
      */
     session: bigint;
     /**
-     * None while it runs, and if the session never said an amount.
+     * None while it runs, and if the session never said an amount that these terms allow.
      */
     spent: bigint | null;
     /**

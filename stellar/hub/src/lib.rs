@@ -12,7 +12,9 @@
 //! - keep deposits by going silent: a day after anyone asks, it can be closed, and each
 //!   player takes out what the hub counts for them;
 //! - use one signed cash-out twice;
-//! - use a signature on another hub, network or operator.
+//! - use a signature on another hub, network or operator;
+//! - commit what the app's own contract refuses, to a record that was handed over with
+//!   `delegate_checked`.
 //!
 //! What the hub counts for a player is what was deposited for them, plus or minus what the
 //! operator last said they won or lost, less what was paid. All that is won must have been
@@ -30,7 +32,7 @@
 //! none that has lost its own key.
 #![no_std]
 
-use flyby_stellar::{ActionClient, AppClient, Record};
+use flyby_stellar::{ActionClient, AppClient, CheckClient, Record};
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, token::TokenClient,
     xdr::ToXdr, Address, Bytes, BytesN, Env, IntoVal, String, Symbol, Val, Vec,
@@ -92,6 +94,8 @@ pub enum Error {
     NotCounted = 33,
     Overdrawn = 34,
     Unbalanced = 35,
+    /// The app's `flyby_check` did not allow a commit.
+    Refused = 40,
 }
 
 #[contracttype]
@@ -205,6 +209,13 @@ pub struct Commit {
     pub release: bool,
 }
 
+/// A record, and whether its app has to allow each commit. That stays as it is until it is home.
+#[contracttype]
+pub struct Lent {
+    pub record: Record,
+    pub checked: bool,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActionCall {
@@ -316,6 +327,24 @@ pub enum Arrival {
     Record(Address, Bytes, BytesN<32>, BytesN<32>, Bytes),
 }
 
+/// Where the hub keeps what an arrival brought.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Place {
+    pub number: u64,
+    /// The hash of who brought it.
+    pub by: BytesN<32>,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Note {
+    pub number: u64,
+    pub brought: Arrival,
+    /// The arrival before this one, whoever brought it. Its number is 0 if there was none.
+    pub before: Place,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Signature {
@@ -340,7 +369,9 @@ enum Key {
     Limit(u32, Address),
     AppRecords(u32),
     Brought(u32, Address),
-    Arrival(u32, u64),
+    Newest(u32),
+    Note(u32, BytesN<32>),
+    OldNote(u32, u64),
     TakenBack(u32, u64),
     Account(u32, Address, BytesN<32>),
     /// All results of a token together. Never above zero. What is below it was lost to
@@ -681,9 +712,7 @@ impl FlybyHub {
                 return Err(Error::TooEarly);
             }
         }
-        if pause.until - pause.from > MOST_PAUSE {
-            return Err(Error::BadPause);
-        }
+        pause.until = pause.until.min(pause.from + MOST_PAUSE);
         save(&env, &Key::Pause(operator), &pause);
         PayoutsPaused {
             operator,
@@ -788,10 +817,24 @@ impl FlybyHub {
         env.storage().persistent().get(&Key::AppRecords(operator))
     }
 
-    /// What the operator's arrival with this number brought.
-    pub fn arrival(env: Env, operator: u32, number: u64) -> Option<Arrival> {
-        let key = Key::Arrival(operator, number);
-        env.storage().persistent().get(&key)
+    /// The operator's last arrival, from which `arrivals` goes back.
+    pub fn newest(env: Env, operator: u32) -> Option<Place> {
+        env.storage().persistent().get(&Key::Newest(operator))
+    }
+
+    /// What this arrival and up to `most` in all brought, the newest first. `before` of the
+    /// last one says where to go on.
+    pub fn arrivals(env: Env, operator: u32, from: Place, most: u32) -> Vec<Note> {
+        let mut found = Vec::new(&env);
+        let mut place = from;
+        while found.len() < most {
+            let Some(note) = note_at(&env, operator, &place) else {
+                break;
+            };
+            place = note.before.clone();
+            found.push_back(note);
+        }
+        found
     }
 
     // Records
@@ -805,51 +848,26 @@ impl FlybyHub {
         engine_app: BytesN<32>,
         data: Bytes,
     ) -> Result<u64, Error> {
-        app.require_auth();
-        if key.len() > MAX_KEY || state.len() > MAX_STATE || data.len() > MAX_DATA {
-            return Err(Error::TooLarge);
-        }
-        let slot = Key::Record(app.clone(), key.clone());
-        if env.storage().persistent().has(&slot) {
-            return Err(Error::AlreadyDelegated);
-        }
-        count_record(&env, operator, &app)?;
-        let brought = Arrival::Record(
-            app.clone(),
-            key.clone(),
-            engine_app.clone(),
-            env.crypto().sha256(&state).to_bytes(),
-            data.clone(),
-        );
-        let arrival = next_arrival(&env, operator, &brought)?;
-        let record = Record {
-            delegation: arrival,
-            operator,
-            engine_app: engine_app.clone(),
-            commits: 0,
-            state: state.clone(),
-            rollback_from: None,
-        };
-        save(&env, &slot, &record);
-        let mut held = Self::held(env.clone(), operator, app.clone());
-        held.records += 1;
-        save(&env, &Key::Held(operator, app.clone()), &held);
-        Delegated {
-            operator,
-            app,
-            arrival,
-            engine_app,
-            key,
-            state,
-            data,
-        }
-        .publish(&env);
-        Ok(arrival)
+        lend(&env, app, key, state, operator, engine_app, data, false)
+    }
+
+    /// The same, but the app's `flyby_check` has to allow each commit and the release.
+    pub fn delegate_checked(
+        env: Env,
+        app: Address,
+        key: Bytes,
+        state: Bytes,
+        operator: u32,
+        engine_app: BytesN<32>,
+        data: Bytes,
+    ) -> Result<u64, Error> {
+        lend(&env, app, key, state, operator, engine_app, data, true)
     }
 
     /// Applies commits of `app`'s records, then runs the actions that have not
-    /// run yet. The commits land together or not at all. A failed action is
-    /// reported in an event, does not undo them, and has had its turn.
+    /// run yet. The commits land together or not at all, so one that its app
+    /// refuses stops the others and the actions. A failed action is reported in
+    /// an event, does not undo them, and has had its turn.
     ///
     /// Actions may come without commits, but only from an operator that holds
     /// a record of `app`: that is what lets it speak for the app.
@@ -886,7 +904,10 @@ impl FlybyHub {
         check_signatures(&env, &op, bundle.to_xdr(&env), &signatures)?;
 
         for c in commits.iter() {
-            let mut record = load_record(&env, &app, &c.key)?;
+            let Lent {
+                mut record,
+                checked,
+            } = load_record(&env, &app, &c.key)?;
             if record.operator != operator {
                 return Err(Error::WrongOperator);
             }
@@ -897,6 +918,13 @@ impl FlybyHub {
             if c.state.len() > MAX_STATE {
                 return Err(Error::TooLarge);
             }
+            if checked && c.state != record.state {
+                let check = CheckClient::new(&env, &app);
+                match check.try_flyby_check(&c.key, &record.state, &c.state) {
+                    Ok(Ok(())) => {}
+                    _ => return Err(Error::Refused),
+                }
+            }
             let slot = Key::Record(app.clone(), c.key.clone());
             if c.release {
                 give_up(&env, operator, &app, &slot);
@@ -904,7 +932,7 @@ impl FlybyHub {
             } else {
                 record.commits = c.number;
                 record.state = c.state;
-                save(&env, &slot, &record);
+                save(&env, &slot, &Lent { record, checked });
             }
             Committed {
                 operator,
@@ -939,18 +967,23 @@ impl FlybyHub {
 
     pub fn request_undelegation(env: Env, app: Address, key: Bytes) -> Result<u32, Error> {
         app.require_auth();
-        let mut record = load_record(&env, &app, &key)?;
+        let Lent {
+            mut record,
+            checked,
+        } = load_record(&env, &app, &key)?;
         if let Some(ledger) = record.rollback_from {
             return Ok(ledger);
         }
         let rollback_from = env.ledger().sequence() + ROLLBACK_WAIT;
         record.rollback_from = Some(rollback_from);
-        save(&env, &Key::Record(app.clone(), key.clone()), &record);
+        let (operator, delegation) = (record.operator, record.delegation);
+        let slot = Key::Record(app.clone(), key.clone());
+        save(&env, &slot, &Lent { record, checked });
         UndelegationRequested {
-            operator: record.operator,
+            operator,
             app,
             key,
-            delegation: record.delegation,
+            delegation,
             rollback_from,
         }
         .publish(&env);
@@ -959,18 +992,15 @@ impl FlybyHub {
 
     pub fn rollback(env: Env, app: Address, key: Bytes) -> Result<Bytes, Error> {
         app.require_auth();
-        let record = load_record(&env, &app, &key)?;
+        let Lent { record, .. } = load_record(&env, &app, &key)?;
         match record.rollback_from {
             Some(ledger) if env.ledger().sequence() >= ledger => {}
             _ => return Err(Error::TooEarly),
         }
         let slot = Key::Record(app.clone(), key.clone());
         give_up(&env, record.operator, &app, &slot);
-        save(
-            &env,
-            &Key::TakenBack(record.operator, record.delegation),
-            &true,
-        );
+        let slot = Key::TakenBack(record.operator, record.delegation);
+        save(&env, &slot, &());
         RolledBack {
             operator: record.operator,
             app,
@@ -988,7 +1018,12 @@ impl FlybyHub {
     }
 
     pub fn record(env: Env, app: Address, key: Bytes) -> Option<Record> {
-        env.storage().persistent().get(&Key::Record(app, key))
+        load_record(&env, &app, &key).ok().map(|lent| lent.record)
+    }
+
+    /// Whether the app has to allow each commit of this record.
+    pub fn checked(env: Env, app: Address, key: Bytes) -> bool {
+        load_record(&env, &app, &key).is_ok_and(|lent| lent.checked)
     }
 
     pub fn held(env: Env, operator: u32, app: Address) -> Held {
@@ -1028,7 +1063,8 @@ impl FlybyHub {
         }
         check_open(&env, operator)?;
         let brought = Arrival::Deposit(token.clone(), player.clone(), amount);
-        let arrival = next_arrival(&env, operator, &brought)?;
+        let by = (from.clone(), token.clone(), player.clone()).to_xdr(&env);
+        let arrival = next_arrival(&env, operator, by, brought)?;
         pool.deposited += amount;
         save(&env, &Key::Pool(operator, token.clone()), &pool);
         let mut account = Self::account(env.clone(), operator, token.clone(), player.clone());
@@ -1372,7 +1408,61 @@ fn load_operator(env: &Env, id: u32) -> Result<Operator, Error> {
         .ok_or(Error::NoOperator)
 }
 
-fn load_record(env: &Env, app: &Address, key: &Bytes) -> Result<Record, Error> {
+#[allow(clippy::too_many_arguments)]
+fn lend(
+    env: &Env,
+    app: Address,
+    key: Bytes,
+    state: Bytes,
+    operator: u32,
+    engine_app: BytesN<32>,
+    data: Bytes,
+    checked: bool,
+) -> Result<u64, Error> {
+    app.require_auth();
+    if key.len() > MAX_KEY || state.len() > MAX_STATE || data.len() > MAX_DATA {
+        return Err(Error::TooLarge);
+    }
+    let slot = Key::Record(app.clone(), key.clone());
+    if env.storage().persistent().has(&slot) {
+        return Err(Error::AlreadyDelegated);
+    }
+    count_record(env, operator, &app)?;
+    let brought = Arrival::Record(
+        app.clone(),
+        key.clone(),
+        engine_app.clone(),
+        env.crypto().sha256(&state).to_bytes(),
+        data.clone(),
+    );
+    let by = (app.clone(), key.clone()).to_xdr(env);
+    let arrival = next_arrival(env, operator, by, brought)?;
+    let record = Record {
+        delegation: arrival,
+        operator,
+        engine_app: engine_app.clone(),
+        commits: 0,
+        state: state.clone(),
+        rollback_from: None,
+    };
+    save(env, &slot, &Lent { record, checked });
+    let mut held = FlybyHub::held(env.clone(), operator, app.clone());
+    held.records += 1;
+    save(env, &Key::Held(operator, app.clone()), &held);
+    Delegated {
+        operator,
+        app,
+        arrival,
+        engine_app,
+        key,
+        state,
+        data,
+    }
+    .publish(env);
+    Ok(arrival)
+}
+
+fn load_record(env: &Env, app: &Address, key: &Bytes) -> Result<Lent, Error> {
     env.storage()
         .persistent()
         .get(&Key::Record(app.clone(), key.clone()))
@@ -1386,13 +1476,41 @@ fn give_up(env: &Env, operator: u32, app: &Address, record: &Key) {
     save(env, &Key::Held(operator, app.clone()), &held);
 }
 
-fn next_arrival(env: &Env, id: u32, brought: &Arrival) -> Result<u64, Error> {
+/// Counts an arrival and notes what it brought. A transaction can only touch entries that it named
+/// before it was sent, so no key here may follow from the number: another may have taken it since.
+/// So the note is under who brought it, and theirs from before moves to its own number, which stays.
+fn next_arrival(env: &Env, id: u32, by: Bytes, brought: Arrival) -> Result<u64, Error> {
     let mut operator = load_operator(env, id)?;
     load_open(env, id)?;
     operator.arrivals += 1;
+    let number = operator.arrivals;
     save(env, &Key::Operator(id), &operator);
-    save(env, &Key::Arrival(id, operator.arrivals), brought);
-    Ok(operator.arrivals)
+
+    let by = env.crypto().sha256(&by).to_bytes();
+    let slot = Key::Note(id, by.clone());
+    if let Some(old) = env.storage().persistent().get::<_, Note>(&slot) {
+        save(env, &Key::OldNote(id, old.number), &old);
+    }
+    let before = FlybyHub::newest(env.clone(), id).unwrap_or(Place {
+        number: 0,
+        by: BytesN::from_array(env, &[0; 32]),
+    });
+    let note = Note {
+        number,
+        brought,
+        before,
+    };
+    save(env, &slot, &note);
+    save(env, &Key::Newest(id), &Place { number, by });
+    Ok(number)
+}
+
+fn note_at(env: &Env, operator: u32, place: &Place) -> Option<Note> {
+    let notes = env.storage().persistent();
+    let newest: Option<Note> = notes.get(&Key::Note(operator, place.by.clone()));
+    newest
+        .filter(|note| note.number == place.number)
+        .or_else(|| notes.get(&Key::OldNote(operator, place.number)))
 }
 
 fn check_open(env: &Env, operator: u32) -> Result<(), Error> {

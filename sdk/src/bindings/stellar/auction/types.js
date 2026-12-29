@@ -10,5 +10,9 @@ export const Error = {
     3: { message: "NoLot" },
     4: { message: "BadTitle" },
     5: { message: "BadTime" },
-    6: { message: "BadTop" }
+    6: { message: "BadTop" },
+    /**
+     * The price is more than the seller signed as the most, or nothing at all.
+     */
+    7: { message: "BadPrice" }
 };
