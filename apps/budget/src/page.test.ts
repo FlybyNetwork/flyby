@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Told } from "../../money.ts";
-import { mock, test } from "node:test";
+import { after, mock, test } from "node:test";
 import { register } from "node:module";
 import { setImmediate as turn, setTimeout as wait } from "node:timers/promises";
 import { NoAnswer, NotTaken, toEngine, TOKEN } from "@flyby/sdk";
@@ -197,6 +197,8 @@ async function visit(budget: typeof now, kept?: Place, more: Partial<typeof does
   passed += 11_000;
   if (goesOn) sessionStorage.setItem(GOES_ON, goesOn);
   else sessionStorage.removeItem(GOES_ON);
+// The last page stops asking the shop too, or the process never ends.
+after(() => { passed += 11_000; });
   [now, place, refuses, elements, others, programs, ended, sold] = [budget, kept, "", new Map(), {}, [], [], {}];
   sign = () => ({ app, address: toBase58(shop), at: Date.now() + ahead });
   const nothing = async () => {};
