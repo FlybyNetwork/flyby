@@ -71,6 +71,11 @@
           For those two, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit. If they're too far off, the contract keeps what it had.
         </p>
         <p>
+          A true state of Exchange or Tapline can be refused too: if most of what the hub has of a token is in that one market, and somebody takes
+          theirs out and is paid before the state lands. No money depends on it, and the market's next state puts it right. If it was the
+          last one before the record comes home, the contract takes the record back with the state from before.
+        </p>
+        <p>
           The others have no rule yet: Dice, Coin flip, Roulette, %CELL%, Holdfast and the oracle. No rule reaches cash-outs,
           as the hub pays them from the operator's deposits and not from a record. And an operator can always leave a commit out.
         </p>
