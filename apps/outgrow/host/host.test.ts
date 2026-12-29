@@ -70,13 +70,13 @@ test("the hourly limit holds over a new start of the host, and what was refused 
 });
 
 /** A host with an empty arena, a purse and a Stellar that takes each deposit once, however often it is asked. */
-async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[]; wrong: Set<string> }) => Promise<void>, bots: string[] = [], rounds?: string) {
+async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[]; wrong: Set<string>; well: string[] }) => Promise<void>, bots: string[] = [], rounds?: string) {
   const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json"), key = "11".repeat(32);
   writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit, rounds }));
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
   mock.method(globalThis, "fetch", async () => ({ json: async () => ({}) }));
   const at = {
-    purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[], wrong: new Set<string>(),
+    purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[], wrong: new Set<string>(), well: [] as string[],
     kept: () => JSON.parse(readFileSync(file, "utf8")).deposit,
     after: async (ms: number) => {
       calls.length = 0;
@@ -101,7 +101,7 @@ async function withPurse(purse: number, deposit: string | undefined, work: (at: 
   };
   // Its first look at the purse is over before it answers, which takes the time that is made up here.
   let host: Awaited<ReturnType<typeof startHost>> | undefined;
-  const signs = { went: (job: string, well: boolean) => void (well ? at.wrong.delete(job) : at.wrong.add(job)), over: (job: string) => void at.wrong.delete(job), alive() {} };
+  const signs = { went: (job: string, well: boolean) => void (well ? (at.wrong.delete(job), at.well.push(job)) : at.wrong.add(job)), over: (job: string) => void at.wrong.delete(job), alive() {} };
   const starts = startHost(flyby as never, file, ({ job }) => void (job && at.told.push(job)), signs).then((one) => (host = one));
   try {
     while (!host) await at.after(500);
@@ -227,6 +227,24 @@ test("the house gives nothing while nobody knows what became of a deposit", asyn
     assert.deepEqual([at.kept(), await at.after(9000)], ["deposit 1", []]);
     [at.purse, at.fails] = [540, false];
     assert.deepEqual([await at.after(9000), at.kept(), at.sent], [["give"], undefined, ["deposit 1"]]);
+  });
+});
+
+test("a gift that fails goes wrong until one goes through, however often it's tried", async () => {
+  await withPurse(480, undefined, async (at) => {
+    fails = new sdk.NotTaken("no");
+    try {
+      let gifts = 0;
+      for (let i = 0; i < 60; i++) {
+        gifts += (await at.after(1000)).length;
+        assert.equal(at.wrong.has("fill"), gifts > 0);
+      }
+      assert(gifts > 3 && !at.well.includes("fill"), "in between it's never well");
+    } finally {
+      fails = undefined;
+    }
+    await at.after(11_000);
+    assert(!at.wrong.has("fill"));
   });
 });
 

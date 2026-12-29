@@ -173,9 +173,9 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       const { value } = await Outgrow.v0_1.books.view({ client: flyby.client, address: at, args: undefined });
       const inCells = [...(game.frames.at(-1)?.pieces.values() ?? [])].reduce((sum, p) => sum + p.worth, 0);
       const amount = GROUND - (value.arena + value.dots - BigInt(Math.round(inCells)));
-      signs.went("fill", true);
-      if (amount < TOKEN) return;
+      if (amount < TOKEN) return signs.went("fill", true);
       const isGiven = await send("given", amount, GIVEN_HOURLY, () => run(purse, Outgrow.v0_1.give.invocation(at, gas(), { amount }), Outgrow.v0_1.give));
+      signs.went("fill", true);
       if (!isGiven) return report({ kind: "resting", why: "the house has given what it may in an hour" });
       report({ kind: "given", round, amount: Number(amount) / Number(TOKEN) });
     } catch (e) {

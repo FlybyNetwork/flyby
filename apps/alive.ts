@@ -20,6 +20,21 @@ export function signs(log: (event: object) => void, page = "public", served = jo
   /** Since when each goes wrong. */
   const wrong = new Map<string, number>();
   let wrote = -Infinity;
+  function write(said: object) {
+    try {
+      mkdirSync(page, { recursive: true });
+      // The second is there once a live page was built.
+      for (const file of [page, served].filter((folder) => existsSync(folder)).map((folder) => join(folder, "alive.json"))) {
+        writeFileSync(`${file}.new`, JSON.stringify(said));
+        renameSync(`${file}.new`, file);
+      }
+    } catch (e) {
+      // The jobs matter more. The file gets old meanwhile, which is noticed.
+      log({ kind: "retrying", job: "alive", why: String(e) });
+    }
+  }
+  // After an update there is none, and its jobs can take minutes at first. Later starts leave it to get old.
+  if (!existsSync(join(page, "alive.json"))) write({ at: Date.now(), starts: true });
   return {
     went(job, well) {
       if (well) wrong.set(job, Infinity);
@@ -31,17 +46,7 @@ export function signs(log: (event: object) => void, page = "public", served = jo
       const now = Date.now(), at = Math.min(now, ...wrong.values());
       if (!at || now - wrote < EVERY_MS) return;
       wrote = now;
-      try {
-        mkdirSync(page, { recursive: true });
-        // The second is there once a live page was built.
-        for (const file of [page, served].filter((folder) => existsSync(folder)).map((folder) => join(folder, "alive.json"))) {
-          writeFileSync(`${file}.new`, JSON.stringify({ at }));
-          renameSync(`${file}.new`, file);
-        }
-      } catch (e) {
-        // The jobs matter more. The file gets old meanwhile, which is noticed.
-        log({ kind: "retrying", job: "alive", why: String(e) });
-      }
+      write({ at });
     },
   };
 }

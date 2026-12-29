@@ -1,10 +1,19 @@
 /** Waits until the program of an app says that all its jobs went well a moment ago: apps/alive.ts, and Budget's shop in a file of its own. */
 export async function lives(what: string, page: string, file = "alive.json", within = 180_000) {
   for (const end = Date.now() + within; ; await new Promise((done) => setTimeout(done, Math.min(2000, within)))) {
-    const answer = await fetch(`${page}/${file}`, { signal: AbortSignal.timeout(20_000) });
-    const { at = 0 } = answer.ok ? ((await answer.json()) as { at?: number }) : {};
-    if (Date.now() - at < 60_000) return console.log("ok", what, "does its jobs");
-    if (Date.now() > end) throw new Error(`${what}: ${answer.ok ? `the last time that all its jobs went well was ${at ? new Date(at).toISOString() : "before its start"}` : `${page}/${file} answers ${answer.status}`}`);
+    let why = `${page}/${file} gives no answer that says so`;
+    try {
+      const answer = await fetch(`${page}/${file}`, { signal: AbortSignal.timeout(20_000) });
+      if (!answer.ok) why = `${page}/${file} answers ${answer.status}`;
+      else {
+        const { at = 0, starts } = (await answer.json()) as { at?: number; starts?: boolean };
+        if (!starts && Date.now() - at < 60_000) return console.log("ok", what, "does its jobs");
+        why = starts ? `no job of it went well since its start at ${new Date(at).toISOString()}` : `the last time that all its jobs went well was ${at ? new Date(at).toISOString() : "before its start"}`;
+      }
+    } catch {
+      // A page that is being put up, or a connection that broke off.
+    }
+    if (Date.now() > end) throw new Error(`${what}: ${why}`);
   }
 }
 

@@ -30,6 +30,8 @@ interface World {
   hours?: number[];
   up?: number[];
   isOpen?: boolean;
+  /** What its gateway says of the session. */
+  says?: { closing?: boolean; full?: boolean };
   /** Empty pages before the coins. */
   pages?: number;
   /** What it answers, or the bytes of that. */
@@ -74,7 +76,9 @@ async function house(t: TestContext, left: object, world: World) {
   t.mock.method(SeatEvent, "decode", ((stake: bigint) => ({ fields: { stake } })) as never);
   t.mock.method(TossEvent, "filter", () => ({}) as never);
   t.mock.method(TossEvent, "decode", ((flip: object) => ({ fields: { flip } })) as never);
+  t.mock.method(globalThis, "fetch", async () => Response.json(world.says ?? {}));
   const flyby = {
+    url: "http://session",
     client: {
       getChainTip: async () => ({ blockHeight: ++tip }),
       getBalance: async () => ({ rawBalance: 100n * TOKEN }),
@@ -205,4 +209,11 @@ test("a coin from before this program, whose count it can't read, is reported on
     for (let turns = 0; turns < 30; turns++) await new Promise(setImmediate);
   }
   assert.deepEqual([...old.wrong], []);
+});
+
+test("a coin that went home, or a session that is about to end or has no room, gets nothing for its bank, and that's no trouble", async (t) => {
+  for (const world of [{ isOpen: false }, { says: { closing: true } }, { says: { full: true } }]) {
+    const { calls, wrong } = await house(t, {}, { banked: 0n, held: PURSE, ...world });
+    assert.deepEqual([calls, [...wrong]], [[], []]);
+  }
 });

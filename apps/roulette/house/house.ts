@@ -112,6 +112,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   async function fill() {
     const held = await banked();
     if (held >= LOW || (held && !isQuiet)) return;
+    // The table went home, and nobody could take it out again.
+    if (!(await table.view({ ...at, args: undefined })).value) return;
     for (let short = POOL - held; short > 0n; ) {
       const amount = short < PART ? short : PART;
       await draw(owner.account.address, amount);

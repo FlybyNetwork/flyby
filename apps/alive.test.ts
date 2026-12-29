@@ -6,9 +6,10 @@ import { test, type TestContext } from "node:test";
 import { signs } from "./alive.ts";
 
 const START = 1_000_000;
-function program(t: TestContext) {
+function program(t: TestContext, before?: (page: string) => void) {
   t.mock.timers.enable({ apis: ["Date"], now: START });
   const root = mkdtempSync(join(tmpdir(), "alive-"));
+  before?.(join(root, "public"));
   const [page, served, said] = [join(root, "public"), join(root, "dist"), [] as object[]];
   const at = (folder = page) => existsSync(join(folder, "alive.json")) && JSON.parse(readFileSync(join(folder, "alive.json"), "utf8")).at;
   return { ...signs((event) => said.push(event), page, served), page, served, said, at };
@@ -52,6 +53,19 @@ test("a job that goes wrong is seen however seldom it's tried again, until it go
   assert.equal(at(), START + 1_000_000);
 });
 
+test("where no file is yet, as after an update, it says when the program started, and that no job went well by then", (t) => {
+  const { went, alive, page } = program(t);
+  const file = () => JSON.parse(readFileSync(join(page, "alive.json"), "utf8"));
+  assert.deepEqual(file(), { at: START, starts: true });
+  t.mock.timers.tick(20_000);
+  went("bank", false);
+  alive();
+  assert.deepEqual(file(), { at: START, starts: true });
+  went("bank", true);
+  alive();
+  assert.deepEqual(file(), { at: START + 20_000 });
+});
+
 test("jobs that fail one after the other, each for a short time, are no trouble together", (t) => {
   const { went, alive, at } = program(t);
   for (const job of ["one", "two"]) went(job, true);
@@ -66,9 +80,10 @@ test("jobs that fail one after the other, each for a short time, are no trouble 
 });
 
 test("a program that starts again and again with a job that never goes well leaves the file as it was", (t) => {
-  const { went, alive, at, page } = program(t);
-  mkdirSync(page);
-  writeFileSync(join(page, "alive.json"), JSON.stringify({ at: 7 }));
+  const { went, alive, at } = program(t, (page) => {
+    mkdirSync(page);
+    writeFileSync(join(page, "alive.json"), JSON.stringify({ at: 7 }));
+  });
   went("bank", false);
   alive();
   assert.equal(at(), 7);
@@ -78,9 +93,8 @@ test("a program that starts again and again with a job that never goes well leav
 });
 
 test("a file that can't be written stops no program, and is tried again", (t) => {
-  const { alive, at, page, said } = program(t);
-  writeFileSync(page, "");
+  const { alive, at, said } = program(t, (page) => writeFileSync(page, ""));
   alive();
-  assert.deepEqual(said.map((event) => (event as { job: string }).job), ["alive"]);
+  assert.deepEqual(said.map((event) => (event as { job: string }).job), ["alive", "alive"]);
   assert.equal(at(), false);
 });

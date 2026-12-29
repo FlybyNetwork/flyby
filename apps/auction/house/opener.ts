@@ -259,7 +259,8 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
       [hearAt, isAsked, isHearing] = [now + HEAR_MS, false, true];
       jobs.push(hear().then(() => { heardAt = now; signs.went("hear", true); }, (e) => { signs.went("hear", false); failed("hear", e); [hearAt, isAsked] = [performance.now() + LOOK_MS, true]; }).finally(() => { isHearing = false; }));
     }
-    if (!jobs.length) return signs.alive();
+    // Before it heard of the bids once it can't tell whether there is something to do.
+    if (!jobs.length) return heardAt < 0 ? undefined : signs.alive();
     await Promise.all(jobs);
     signs.alive();
     // A restart reads on from here.

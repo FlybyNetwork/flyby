@@ -5,12 +5,12 @@ import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run
 import { Keypair } from "@stellar/stellar-sdk";
 import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
-import { fund as supply } from "../../storage.ts";
+import { fund as supply, isEnding } from "../../storage.ts";
 import { past } from "../../past.ts";
 import { predict, Predict } from "../src/predict.ts";
 import { Predict as Rounds } from "../src/rounds.ts";
 
-const { bank, fund, settle } = Predict.v0_1;
+const { bank, fund, look, settle } = Predict.v0_1;
 const { BetEvent, SettleEvent } = predict.v0_1;
 const { market, result, stakeOf, claim } = Rounds.v0_1;
 /** The bank gets this much when it has less than `LOW` on no bet. The contract puts a tenth of that on one bet at most.
@@ -88,9 +88,12 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   let [told, next] = [0, 0], filling: Promise<void> | undefined;
   const lately = () => (saved.fills ?? []).filter((time) => time > Date.now() - HOUR_MS);
+  const isOpen = async () => (await look.view({ ...at, args: { player: me, after: 0n } })).value.is_open;
   async function fill() {
     await approve();
     await bring();
+    // That can take minutes.
+    if (!(await isOpen())) return;
     // Before it is sent, as it may land without an answer.
     const now = Date.now();
     saved.fills = [...lately(), now];
@@ -111,6 +114,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       throw e.message.includes("unknown selector") ? new Error("This market still has the contract with rounds, whose bets nobody covers any more. Run deploy.ts with --replace", { cause: e }) : e;
     });
     if (free >= LOW) return true;
+    // Nobody can bet against it any more, and no call takes it out again.
+    if (!(await isOpen()) || (await isEnding(flyby))) return true;
     const fills = lately();
     if (fills.length >= MOST) {
       if (told !== fills[0]) report({ kind: "holding back", why: `It filled the bank ${MOST} times in an hour`, until: new Date((told = fills[0]!) + HOUR_MS).toISOString() });

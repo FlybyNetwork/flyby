@@ -7,7 +7,7 @@ import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
 import { isThruputError, toBase58 } from "@thruputchain/client";
 import { past } from "../../past.ts";
-import { fund as supply } from "../../storage.ts";
+import { fund as supply, isEnding } from "../../storage.ts";
 import { Coinflip, coinflip } from "../src/coinflip.ts";
 import { LOST_MS, lostAt, STAKES } from "../src/stakes.ts";
 
@@ -80,11 +80,15 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     store();
   }
 
-  /** Fills the bank if it is low. */
+  /** Fills the bank if it is low, unless nobody can bet against it any more, as no call takes that out again. */
   async function act() {
     if ((await bank.view({ ...at, args: undefined })).value >= LOW) return;
+    const isOpen = async () => (await look.view({ ...at, args: { player: me, stakes: [] } })).value.is_open;
+    if (!(await isOpen()) || (await isEnding(flyby))) return;
     await approve();
     await bring();
+    // That can take minutes.
+    if (!(await isOpen())) return;
     await run(wallet, fund.invocation(at.address, gas(), { amount: PURSE }), fund);
     report({ kind: "stocked", symbol: "XLM" });
   }

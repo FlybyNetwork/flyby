@@ -25,8 +25,8 @@ test("a healthy session at rest passes, as the check wakes its programs, and one
 });
 
 test("a program that did its jobs a moment ago passes, and one that fails, never started or has no such file does not", async (t) => {
-  let at: number | undefined = Date.now() - 50_000;
-  const server = createServer((req, res) => void (req.url === "/alive.json" && at !== undefined ? res.end(JSON.stringify({ at })) : res.writeHead(404).end())).listen(0, "127.0.0.1");
+  let at: number | undefined = Date.now() - 50_000, starts: boolean | undefined, breaks: "gone" | "itself" | undefined;
+  const server = createServer((req, res) => void (breaks ? breaks === "gone" ? req.socket.destroy() : res.end("<!doctype html>") : req.url === "/alive.json" && at !== undefined ? res.end(JSON.stringify({ at, starts })) : res.writeHead(404).end())).listen(0, "127.0.0.1");
   await new Promise((ok) => server.once("listening", ok));
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -37,6 +37,19 @@ test("a program that did its jobs a moment ago passes, and one that fails, never
   await lives("The house", url, undefined, 500);
   at = 0;
   await assert.rejects(lives("The house", url, undefined, 10), /before its start/);
+  // It only just started, and did nothing yet.
+  [at, starts] = [Date.now(), true];
+  await assert.rejects(lives("The house", url, undefined, 10), /no job of it went well since its start/);
+  [at, starts] = [Date.now(), undefined];
+  // The page is being put up.
+  for (const how of ["gone", "itself"] as const) {
+    breaks = how;
+    setTimeout(() => { breaks = undefined; }, 50);
+    await lives("The house", url, undefined, 500);
+  }
+  breaks = "gone";
+  await assert.rejects(lives("The house", url, undefined, 10), /The house: \S+alive\.json gives no answer that says so/);
+  breaks = undefined;
   at = undefined;
   await assert.rejects(lives("The house", url, undefined, 10), /alive\.json answers 404/);
 });

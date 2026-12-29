@@ -36,7 +36,7 @@ function session(t: TestContext) {
   const calls: string[] = [];
   /** When it said that it is there, or that it stops. */
   const signs: [here: boolean, ms: number][] = [];
-  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, noPage: undefined as number | undefined, isAlone: false, isDeaf: false, isSilent: false, hearsNothing: false, behind: 0n, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
+  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, noPage: undefined as number | undefined, isAlone: false, isDeaf: false, isSilent: false, hearsNothing: false, alives: 0, behind: 0n, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
   const { sale, bidders, bidOf, reader, readWith, open, openAll, settle } = Auction.v0_1;
   t.mock.method(names.v0_1.BidEvent, "filter", (of: object) => of);
   t.mock.method(names.v0_1.BidEvent, "decode", (event: unknown) => event);
@@ -122,7 +122,7 @@ function session(t: TestContext) {
   const said: { kind: string; job?: string; unread?: number }[] = [];
   /** Its jobs that go wrong. */
   const wrong = new Set<string>();
-  const jobs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
+  const jobs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive: () => void now.alives++ };
   const start = async () => {
     const stop = await startOpener(flyby, toBase58(APP), { account: {}, executeAndWait } as never, file, (event) => said.push(event as typeof said[0]), () => now.isAlone, jobs);
     t.after(stop);
@@ -625,6 +625,22 @@ test("a lot is found also if nothing comes over the stream, and without an answe
   await twice(act);
   assert.deepEqual(signs, [[true, 50_000]]);
   assert.deepEqual([...wrong], []);
+});
+
+test("it isn't seen to be alive before it heard of the bids once", async (t) => {
+  const { start, now } = session(t);
+  now.hearsNothing = true;
+  const first = start();
+  for (let i = 0; i < 5; i++) {
+    for (let n = 0; n < 50; n++) await new Promise(setImmediate);
+    t.mock.timers.tick(100);
+  }
+  assert.equal(now.alives, 0);
+  now.hearsNothing = false;
+  t.mock.timers.tick(20_000);
+  const { act } = await first;
+  await twice(act);
+  assert(now.alives > 0);
 });
 
 test("after a page without an answer it reads on, and not from the start again", async (t) => {

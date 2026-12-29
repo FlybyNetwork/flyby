@@ -31,8 +31,8 @@ sameCode(deployed, code, () => { isOld = true; });
 if (isOld) {
   leave(app!, ["../public/house.json", "../../../dist/auction/house.json"].map((file) => new URL(file, import.meta.url)));
   log({ kind: "ready", app, note: "A changed auction contract needs --replace. Let the running lots end first. Nobody opens their bids any more, and nobody asks a contract that has a refund call for the money of those that were never opened" });
-  // One that ends would only be started again.
-  setInterval(() => {}, 2 ** 30);
+  // One that ends would only be started again. It has no jobs, so none goes wrong.
+  setInterval(signs(log).alive, 10_000);
   await new Promise(() => {});
 }
 // Whoever deployed the contract.
