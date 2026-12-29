@@ -77,7 +77,13 @@ function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
 }
 
 /** Stellar looked at the transaction and will not take it as it is. */
-export class Refused extends Error {}
+export class Refused extends Error {
+  /** What it cost all the same, in stroops, as one that fails on Stellar is paid for too. */
+  fee = 0n;
+}
+
+/** Whether a contract has no such call, as a hub from before it was added. */
+export const lacksCall = (e: unknown) => String(e).includes("MissingValue");
 
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
@@ -88,6 +94,9 @@ export const OVERDRAWN = 34;
 export const NO_TRUSTLINE = 13;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;
+/** The hub's own: its owner paused payouts, or a day's limit is reached. */
+export const PAUSED = 20;
+export const OVER_LIMIT = 22;
 
 /** Refusals that say nothing about the call itself. */
 const PASSING = new Set([
@@ -138,7 +147,7 @@ async function submit(
   signal?.throwIfAborted();
   await sending?.(ready);
   signal?.throwIfAborted();
-  return (await land(server, ready, { signal })).txHash;
+  return land(server, ready, { signal });
 }
 
 /** Refusals that can also come when the same transaction has landed already. */
@@ -159,7 +168,9 @@ export async function land(
     if (isIn || isUnsure) {
       const found = await server.getTransaction(hash).catch(() => undefined);
       if (found?.status === rpc.Api.GetTransactionStatus.SUCCESS) return found;
-      if (found?.status === rpc.Api.GetTransactionStatus.FAILED) throw new Refused(`Transaction ${hash} failed`);
+      if (found?.status === rpc.Api.GetTransactionStatus.FAILED) {
+        throw Object.assign(new Refused(`Transaction ${hash} failed`), { fee: BigInt(found.resultXdr.feeCharged) });
+      }
       if (found && found.latestLedgerCloseTime > last) break;
       if (isIn) continue;
     }
@@ -220,12 +231,19 @@ export async function isThere(server: Pick<rpc.Server, "getLedgerEntries">, cont
   return entries.length > 0;
 }
 
+/** A call that landed, and what it cost in stroops. */
+export interface Landed {
+  hash: string;
+  fee: bigint;
+}
+
 export interface HubCalls {
-  hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options">;
+  hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options" | "paused" | "limit">;
   operator: number;
   /** Both throw `Refused`, or something else when it may work later or has worked unseen. */
-  commit(bundle: Bundle, signal?: AbortSignal): Promise<string>;
-  cashOut(out: CashOut, signal?: AbortSignal): Promise<string>;
+  commit(bundle: Bundle, signal?: AbortSignal): Promise<Landed>;
+  /** `paid` is what it brought, which the operator's limit can make less than what is due. */
+  cashOut(out: CashOut, signal?: AbortSignal): Promise<Landed & { paid: bigint }>;
   /** Not on a hub from before players could leave by themselves. */
   results?: ResultCalls;
 }
@@ -279,6 +297,7 @@ export function hubCalls(o: {
     });
     return submit(o.stellar, networkPassphrase, key, operation, signal, maxFee, o.sending);
   };
+  const landed = ({ txHash, resultXdr }: rpc.Api.GetSuccessfulTransactionResponse) => ({ hash: txHash, fee: BigInt(resultXdr.feeCharged) });
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
     { signer: 0, signature: o.signer.sign(message) },
     ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
@@ -288,7 +307,7 @@ export function hubCalls(o: {
     post: async (results, signal) => {
       const signatures = await sign({ results }, resultsMessage(hub, operator, results), signal);
       const { number, block, state, tokens } = results;
-      return send(o.payer, call("post_results", { operator, number, block, state, tokens, signatures }), false, signal, MAX_RESULTS_FEE);
+      return landed(await send(o.payer, call("post_results", { operator, number, block, state, tokens, signatures }), false, signal, MAX_RESULTS_FEE)).hash;
     },
     accounts: async (of) => {
       const keys = of.map(({ token, player }) => xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
@@ -310,11 +329,12 @@ export function hubCalls(o: {
     ...(o.hasResults && { results }),
     commit: async (bundle, signal) => {
       const signatures = await sign({ bundle }, bundleMessage(hub, operator, bundle), signal);
-      return send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal);
+      return landed(await send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal));
     },
     cashOut: async (out, signal) => {
       const signatures = await sign({ out }, cashOutMessage(hub, operator, out), signal);
-      return send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
+      const done = await send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
+      return { ...landed(done), paid: scValToNative(done.returnValue!) as bigint };
     },
   };
 }

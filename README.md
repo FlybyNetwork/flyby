@@ -204,8 +204,10 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 - **What the operator can do.** It orders the calls, sets the clock and posts the prices, and there are no fraud proofs. A bad one could commit
   a wrong state or pay deposits out wrongly, but never more of a token than was deposited with it. You can
   [be one yourself](https://flyby.network/docs/operator/).
-- **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys). But if it signs alone, whoever steals its
-  key can take every deposit. If the key or the session's disk is lost, deposits stay in the hub.
+- **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys). Its owner can [pause payouts and
+  limit them by the day](https://flyby.network/docs/operator/#owner). If it signs alone and sets no limit, whoever steals its key can take
+  every deposit. If the key is lost, or the session's disk while it runs, players can [leave](https://flyby.network/leave/)
+  a day later with what the operator last said that they have.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran all four. It only helps if different people do.
 - **Check it yourself.** [One command](https://flyby.network/docs/council/#witness) runs the session's blocks again on your machine, and

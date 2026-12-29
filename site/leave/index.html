@@ -29,15 +29,15 @@
       <section>
         <h2>Your money</h2>
         <form id="leave">
-          <p><label for="file">The file from the app, under Your money, How it works</label><br /><input id="file" type="file" accept="application/json,.json" /></p>
+          <p><label for="file">The file from the app, under Your money, How it works</label><input id="file" type="file" accept="application/json,.json" /></p>
           <p id="due" role="status">The file stays in your browser.</p>
-          <p><label for="to">Your account on Stellar, which starts with G</label><br /><input id="to" autocomplete="off" spellcheck="false" size="58" /></p>
+          <p><label for="to">Your account on Stellar, which starts with G</label><input id="to" autocomplete="off" spellcheck="false" /></p>
           <p><button id="go" class="button" disabled>Ask the operator for a sign of life</button></p>
           <p id="says" role="status"></p>
         </form>
         <p>It also works <a href="https://github.com/FlybyNetwork/flyby/blob/main/examples/leave.ts">from a terminal</a>, without this page.</p>
+        <p class="onward"><a href="/security/">What it covers and what it doesn't</a></p>
       </section>
-      <p class="onward"><a href="/security/">What it covers and what it doesn't</a></p>
     </main>
     <script type="module" src="/src/leave.ts"></script>
   </body>

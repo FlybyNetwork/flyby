@@ -23,10 +23,12 @@ const amount = (sum: bigint) => (Number(sum) / 1e7).toLocaleString("en", { maxim
 
 async function look() {
   const { session, seed } = mine!;
-  const [due, { result: standing }] = await Promise.all([dueTo(session, seed), openHub(session.network, session.hub).standing({ operator: session.operator })]);
+  const [due, { result: standing, simulation }] = await Promise.all([dueTo(session, seed), openHub(session.network, session.hub).standing({ operator: session.operator })]);
   const some = due.filter((d) => d.amount > 0n);
   $("due").textContent = some.length ? `The hub counts ${some.map((d) => `${amount(d.amount)} ${nameOf(d.token)}`).join(" and ")} for you.` : "The hub counts nothing for you.";
-  go.textContent = standing.closed || standing.close_from != null ? "Take my money out" : "Ask the operator for a sign of life";
+  const { closed, close_from: from } = standing;
+  const isWaiting = !closed && from != null && from > simulation!.latestLedger;
+  go.textContent = isWaiting ? "See how long it has left" : closed || from != null ? "Take my money out" : "Ask the operator for a sign of life";
   go.disabled = !some.length;
 }
 

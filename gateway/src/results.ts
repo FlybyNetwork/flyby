@@ -107,7 +107,7 @@ export class Books {
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
       PRAGMA journal_mode = WAL;
-      PRAGMA synchronous = NORMAL;
+      PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS account (
         token TEXT, player TEXT, won TEXT NOT NULL DEFAULT '0', other TEXT NOT NULL DEFAULT '0',
         came INTEGER NOT NULL DEFAULT 0, said TEXT, least TEXT, PRIMARY KEY (token, player)
