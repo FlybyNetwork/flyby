@@ -98,7 +98,8 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
 }
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. Their own money can always
- * leave the session, so for a withdrawal it goes on if Stellar doesn't say whether they need a memo: that was looked up when they signed in too. */
+ * leave the session, so a withdrawal goes on where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account
+ * can't take yet waits at the hub. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false) {
   if (who.how === "passkey") {
     step("Getting your account on Stellar ready. The first time takes a few seconds");
@@ -110,13 +111,17 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
     if (!isWithdrawal) throw e;
     console.warn("Stellar does not say whether the account needs a memo:", e);
   });
-  if (hasMemo) throw new NotTaken("Your address needs a memo, which a cash-out can't carry. Log in with an account of your own, not an exchange's");
+  if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
   if (isXlm(net, token)) {
     // Without an answer it goes on: what is sent to an account that isn't there yet waits for it.
     const isMissing = await entryOf(net, who.address).then((entry) => !entry, (e) => void console.warn("Stellar does not say whether the account is there:", e));
     if (isMissing) await friendbot(net, who.address);
     return;
   }
+  if (isWithdrawal && await isTrusting(net, who.address, token).catch((e) => {
+    console.warn("Stellar does not say whether the trustline is there:", e);
+    return true;
+  })) return;
   const owner = (await who.signer()) as StellarSigner;
   await trust(net, owner, token, () => step("Approve one thing in your wallet: that your account may hold this token"));
 }

@@ -399,7 +399,7 @@ test("the page goes on asking by itself, also for what another tab left, and say
     let ahead = 0;
     const clock = mock.method(Date, "now", () => now + (ahead += 1000));
     Object.assign(world, { isSilent: true, fails: new NoAnswer("no answer") });
-    await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /This page goes on asking/);
+    await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /we can't tell whether it went out\. This page goes on asking while this session runs\. Look at your balance/);
     clock.mock.restore();
     if (isOther) void watching.resume(who);
     world.isSilent = false;
@@ -924,6 +924,36 @@ test("on a page without https money can leave, and one turn within another of an
   }
 });
 
+test("a paid one whose transaction didn't show in time has it looked up once more by the next page, which says nothing of it", async () => {
+  const { flyby, account } = playing(), said: string[] = [];
+  const page = () => new Purse(flyby, "app", account, () => {}, () => said.push("over"));
+  const value = nativeToScVal({ player: Buffer.from(address(2)), to: me, amount: FIFTY, total: FIFTY });
+  // Pages of earlier tests may still look for theirs.
+  const operator = nativeToScVal(flyby.status.operator, { type: "u32" }).toXdr("base64");
+  let isThere = false, asks = 0;
+  mock.method(rpc.Server.prototype, "getEvents", async ({ filters }: { filters: { topics: string[][] }[] }) => {
+    if (filters[0]!.topics[0]![1] === operator) asks++;
+    return { events: isThere ? [{ txHash: "ours", value }] : [] };
+  });
+  const out = { symbol: "XLM", to: me, amount: String(FIFTY), total: String(FIFTY), calls: called(), isPaid: true };
+  const old = { ...out, id: "too long ago", at: Date.now() - 13 * 3_600_000 };
+  for (const one of [{ ...out, id: "a", at: Date.now() - 3_600_000 }, old]) keep(page(), one);
+  const first = page(), look = () => void first.resume(who, (text) => said.push(text));
+  look();
+  look();
+  await settled(() => asks === 5);
+  await rest(60);
+  look();
+  await rest(60);
+  assert.deepEqual([asks, first.outs[0]!.tx], [5, undefined], "each page looks for it once, and not for one that Stellar's servers no longer show");
+  isThere = true;
+  const next = page();
+  void next.resume(who, (text) => said.push(text));
+  await settled(() => next.outs[0]!.tx === "ours");
+  await rest(30);
+  assert.deepEqual([asks, next.outs[1], said], [6, old, []]);
+});
+
 test("whoever closes the panel while an earlier one is looked up has nothing sent, also when the call was to go once more", async () => {
   const { open, world, exits, calls } = playing(), purse = open(), [xlm] = purse.coins;
   let isOpen = true;
@@ -1084,7 +1114,7 @@ test("a deposit whose record is gone once it was sent is never called unsent, an
   it.flyby.deposit = async (...how) => deposit(...how).finally(() => {
     for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
   });
-  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), (e: Error) => e instanceof NoWord && e.message === "No answer yet for your $50.00. This page goes on asking, also if you open it again later.");
+  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), (e: Error) => e instanceof NoWord && e.message === "No answer yet for your $50.00. This page goes on asking while this session runs, also if you open it again later.");
   assert.equal(purse.coming(dollar!), FIFTY);
   // And once more while the page goes on with it by itself.
   await assert.rejects(purse.bring(who, dollar!), NoWord);
@@ -1183,6 +1213,20 @@ test("a tab that waited for another, and then finishes that one's deposit, says 
   approve();
   await lost;
   assert.deepEqual([await second, seen.sent], [FIFTY, [`signed-1-for-${FIFTY}`]]);
+});
+
+test("a tab whose account was slow to answer brings nothing if another one's deposit has no end by then", async () => {
+  const it = playing(), [one, other] = [it.open(), it.open()], [, dollar] = one.coins, { seen, fill } = bringing(it);
+  let ready = () => {};
+  const slow = { ...who, signer: () => new Promise<ReturnType<typeof signer>>((done) => (ready = () => done(signer(me)))) };
+  // Of the same amount, so that it could pass for this one.
+  const second = assert.rejects(other.bring(slow, dollar!, FIFTY, { asks: () => assert.fail("nobody is asked twice") }, fill), /Your \$50\.00 from before is still on its way/);
+  seen.isSilent = true;
+  await assert.rejects(one.bring(who, dollar!, FIFTY, {}, fill), NoWord);
+  seen.isSilent = false;
+  ready();
+  await second;
+  assert.deepEqual([seen.sent.length, other.coming(dollar!)], [1, FIFTY]);
 });
 
 test("a tab that takes another one's deposit over and then gets no answer never says that nothing was sent", async () => {

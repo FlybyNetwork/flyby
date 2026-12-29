@@ -156,14 +156,34 @@ test("XLM is read from the account itself, and one that is not there has none", 
   assert.equal(await heldThere(net, key, XLM), 0n);
 });
 
-test("an account is made only if Stellar says that it isn't there, and without an answer XLM can leave all the same", async () => {
+test("an account is made only if Stellar says that it isn't there, and without an answer all that is theirs can leave the session", async () => {
   const seen = stellar();
   const owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
   for (const status of [503, 429]) {
     mock.method(rpc.Server.prototype, "getLedgerEntries", async () => { throw new Error(`Request failed with status code ${status}`); });
     await payable(net, who, Asset.native().contractId(net.passphrase), () => {}, true);
-    // Dollars need a trustline, and nobody knows whether it is there.
-    await assert.rejects(payable(net, who, token, () => {}, true), /status code/);
+    // Dollars wait at the hub if the trustline is missing after all. Nothing new comes in on a guess.
+    await payable(net, who, token, () => {}, true);
+    mock.method(rpc.Server.prototype, "getLedgerEntries", async ({ type }: xdr.LedgerKey) => {
+      if (type === "trustline") throw new Error(`Request failed with status code ${status}`);
+      return { entries: type === "account" ? [{ val: { value: {} } }] : [] };
+    });
+    await assert.rejects(payable(net, who, token, () => {}), /status code/);
   }
   assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
+});
+
+test("a withdrawal asks for the trustline only if Stellar says that it isn't there, and stops if it doesn't come", async () => {
+  const seen = stellar(), key = Keypair.random(), owner = wallet(seen, key);
+  const by = (signTransaction: StellarSigner["signTransaction"]) => ({ address: owner.address, how: "wallet" as const, signer: async () => ({ ...owner, signTransaction }) });
+  await assert.rejects(payable(net, by(async () => { throw new Error("The user said no"); }), token, () => {}, true), /said no/);
+  assert.equal(seen.sent, 0);
+  const { sendTransaction } = rpc.Server.prototype;
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => ({ status: "ERROR" }));
+  await assert.rejects(payable(net, by(owner.signTransaction), token, () => {}, true));
+  mock.method(rpc.Server.prototype, "sendTransaction", sendTransaction);
+  await payable(net, by(owner.signTransaction), token, () => {}, true);
+  assert.equal(seen.sent, 1);
+  await payable(net, by(async () => assert.fail("it is there")), token, () => {}, true);
+  assert.equal(seen.sent, 1);
 });
