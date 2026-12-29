@@ -89,6 +89,16 @@ main > .shop { padding-left: 1.75rem; overflow: hidden; }
 #said { position: sticky; bottom: 0; z-index: 1; grid-column: 1 / -1; display: flex; align-items: center; gap: 0.75rem; min-height: 4.5rem; margin: 0 calc(-1 * var(--edge)); padding: 0.75rem var(--edge); background: #08090a; border-top: 1px solid var(--line); }
 #notice { margin-right: auto; font-size: 1.0625rem; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
 
+#web { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 1.5rem 3.5rem; padding: 2.5rem var(--edge); border-top: 1px solid var(--line); }
+#web h2 { margin-bottom: 0.5rem; font-size: 1.125rem; }
+#web .fields { grid-template-columns: repeat(3, minmax(0, 1fr)); align-content: start; align-items: end; }
+#web .wide { grid-column: 1 / -1; }
+#web [role="status"] { color: var(--ink); overflow-wrap: anywhere; }
+#web ul { gap: 1.25rem; margin-top: 1rem; padding: 0; list-style: none; }
+#web li { display: grid; justify-items: start; gap: 0.5rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--line); }
+#web li > a { font-family: var(--mono); }
+code { font-family: var(--mono); font-size: 0.8125rem; overflow-wrap: anywhere; }
+
 article { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 2.5rem 3.5rem; padding: 4rem var(--edge); border-top: 1px solid var(--line); }
 article h2 { margin-bottom: 0.5rem; font-size: 1rem; }
 ul, article ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; padding-left: 1.1rem; }

@@ -5,8 +5,8 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, type run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
-import { type contract, Keypair } from "@stellar/stellar-sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, openRpc, type run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { type contract, Keypair, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { load, save, topUp } from "./saved.ts";
 import { isStale } from "./stale.ts";
@@ -52,6 +52,8 @@ export interface App<Home> {
   joined?: (flyby: Flyby, home: string) => Promise<boolean>;
   /** Calls of its contract on the session that bring players' money out. They go on while the session is nearly out of room. */
   waysOut?: { entrypoint: Uint8Array }[];
+  /** Other contracts in contracts/stellar whose code the page opens copies of. */
+  also?: string[];
   /** Tells the contract on Stellar where its records go. */
   join: (home: Home, session: { operator: number; engine_app: Buffer }) => Promise<contract.AssembledTransaction<unknown>>;
 }
@@ -64,7 +66,7 @@ function fail(why: string): never {
   process.exit(1);
 }
 
-export async function launch<Home>({ stellar, engine, Home, initialize, joined, waysOut, join: joinSession }: App<Home>) {
+export async function launch<Home>({ stellar, engine, Home, initialize, joined, waysOut, also = [], join: joinSession }: App<Home>) {
   const { values } = parseArgs({
     options: {
       gateway: { type: "string", default: "http://127.0.0.1:8787" },
@@ -147,6 +149,12 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
     void (await tx.signAndSend()).result;
     saved.joined = true;
     save(file, saved);
+  }
+
+  for (const one of also) {
+    const wasm = readFileSync(new URL(`contracts/stellar/${one}.wasm`, root));
+    const code = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: createHash("sha256").update(wasm).digest() }));
+    if (!(await openRpc(network).getLedgerEntries(code)).entries.length) await uploadCode(network, owner, wasm);
   }
 
   mkdirSync(dirname(values.out), { recursive: true });

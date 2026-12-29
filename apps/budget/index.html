@@ -86,6 +86,35 @@
       </div>
     </main>
 
+    <form id="web" autocomplete="off">
+      <div>
+        <h2>For shops on the web</h2>
+        <p>A program can also pay a web address that asks for money by <a href="https://www.x402.org">x402</a>. This budget is a contract of its own on Stellar. It holds the money, and Stellar checks your limits at every payment, which takes about 5 seconds. You can end it at any time, from any browser that you log in with.</p>
+      </div>
+      <div class="fields">
+        <label class="wide"><span>Address of your program (<code>node apps/budget/web/buy.ts</code> prints it)</span>
+          <input data-web="agent" autocapitalize="off" spellcheck="false" placeholder="G…" />
+        </label>
+        <label class="wide">Address that the shop is paid at
+          <input data-web="to" autocapitalize="off" spellcheck="false" placeholder="G…" />
+        </label>
+        <label>Amount, in XLM <input data-web="amount" type="text" inputmode="decimal" value="5" /></label>
+        <label>Most at once <input data-web="limit" type="text" inputmode="decimal" value="1" /></label>
+        <label>Time
+          <select data-web="days">
+            <option value="1" selected>1 day</option>
+            <option value="7">7 days</option>
+            <option value="30">30 days</option>
+          </select>
+        </label>
+        <button data-web="open" type="button" class="solid wide">Open it on Stellar</button>
+      </div>
+      <div>
+        <p data-web="notice" role="status"></p>
+        <ul data-web="list" aria-label="Your budgets for shops on the web" hidden></ul>
+      </div>
+    </form>
+
     <article role="region" aria-label="How it works">
       <section>
         <h2>The limits</h2>

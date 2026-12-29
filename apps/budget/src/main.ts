@@ -15,6 +15,7 @@ import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
 import { isWaiting, Owner, type Place } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
+import { startWeb } from "./web.ts";
 import { clockOf, exact, Life, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
 const SHOWN = 8;
@@ -645,6 +646,7 @@ link("contract", "contract", contracts.home);
 $("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787"} ${contracts.app} ${location.origin}`;
 
 signIn.onChange(() => void lookFor());
+startWeb($<HTMLFormElement>("web"), { signIn, net: network, token: xlmOnStellar, now: () => clock.now() });
 setInterval(draw, 250);
 void askShop();
 const seeShop = () => { if (!document.hidden || isOn()) void askShop().then(collect); };

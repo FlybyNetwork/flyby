@@ -37,6 +37,7 @@
 </ul>
 <h3>New</h3>
 <ul>
+<li>In the <a href="/docs/templates/budget/#web">budget</a> template, a program can pay web addresses that ask for money by x402. Its budget is then a contract account on Stellar, <code>flyby_allowance</code>, that checks the limits at each payment. There's a small shop to go with it.</li>
 <li>In the apps, “Your money” shows what you have there and on Stellar, and moves it both ways. You can also send it to another address, which is looked up and shown in full before you confirm.</li>
 <li><code>executeAndWait</code> takes <a href="/docs/reference/typescript/#CallWait"><code>onSigned</code></a>, which gets a call's hash before it's sent. Keep it to find out later whether the call ran: read <code>latestIndexedBlockHeight</code> first, then ask for the receipt. No receipt proves nothing unless that height was past the call's <code>blockExpiryHeight</code>. A crash can undo the newest block, so wait for <code>lasting</code> and ask again.</li>
 <li>You can <a href="/docs/quickstart/#your-own-project">use Flyby in a project of your own</a>, without our repository: <code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden</code> makes a new one, <code>npm install</code> with the same address adds the TypeScript SDK to yours, and cargo takes the crates from GitHub.</li>
