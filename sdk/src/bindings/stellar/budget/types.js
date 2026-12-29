@@ -18,5 +18,9 @@ export const Error = {
     /**
      * More was spent than the owner signed for, or somebody else was paid.
      */
-    8: { message: "NotSigned" }
+    8: { message: "NotSigned" },
+    /**
+     * None, too many, or two with the same key.
+     */
+    9: { message: "BadPrograms" }
 };

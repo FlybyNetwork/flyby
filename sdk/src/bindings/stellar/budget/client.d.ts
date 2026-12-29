@@ -1,4 +1,4 @@
-import { Budget } from './types.js';
+import { Program, Budget } from './types.js';
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address } from '@stellar/stellar-sdk';
 export interface Client {
@@ -10,17 +10,24 @@ export interface Client {
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
-     * Lets `agent` pay `to` on the session for `time` seconds, and returns the number that
+     * Lets `programs` pay on the session for `time` seconds, out of one sum, and returns the number that
      * the budget has among its owner's. The money is added there, `total` at most.
      */
     open(args: {
         owner: string | Address;
-        agent: Uint8Array;
-        to: Uint8Array;
-        per_minute: bigint;
+        programs: Array<Program>;
         time: bigint;
         total: bigint;
         from: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
+    /**
+     * Stops one of a budget's programs for good. The others go on, and what this one can't spend any more stays for them. The
+     * session gets that as a record of its own, which comes back at once.
+     */
+    stop(args: {
+        owner: string | Address;
+        id: bigint;
+        agent: Uint8Array;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
     budget(args: {
         owner: string | Address;
@@ -82,6 +89,7 @@ export declare class Client extends ContractClient {
     readonly fromJson: {
         end: (json: string) => AssembledTransaction<Result<number, Error>>;
         open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        stop: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         budget: (json: string) => AssembledTransaction<Result<Budget, Error>>;
         budgets: (json: string) => AssembledTransaction<bigint>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -93,6 +101,7 @@ export declare class Client extends ContractClient {
     readonly fromJSON: {
         end: (json: string) => AssembledTransaction<Result<number, Error>>;
         open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        stop: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         budget: (json: string) => AssembledTransaction<Result<Budget, Error>>;
         budgets: (json: string) => AssembledTransaction<bigint>;
         rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
