@@ -16,8 +16,8 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Its first 100,000 blocks came out the same from a fresh clone, in 30 minutes, with 124 commits, 5 actions and 21 cash-outs. We ran it ourselves | [witness.txt](witness.txt), fourth part | The same command with `--to 100000`, in those seven days | The same PC, with Thruput's release |
 | A witness beside the running session had run 364,127 blocks by the last line we kept, through two restarts of it. The 531 commits, 16 actions and 90 cash-outs by then match. We ran it ourselves, and stopped it after about three quarters of an hour | [witness.txt](witness.txt), fifth part | The same command without `--to` | The same PC, with our patches to the engine and `eatmydata` |
 | A witness runs 57 blocks a second again if it waits for the PC's disk, and 429 if it doesn't, with our patches to the engine | [witness-speed.txt](witness-speed.txt) | The witness prints its speed each minute | The same PC with all 16 threads |
-| A session in use makes a block about every 10 ms on our server | [pace.txt](pace.txt), made by [pace.mjs](pace.mjs) | `node evidence/pace.mjs https://session.flyby.network 10` | Our server, counted from a Mac, 28 December 2026: 104 blocks a second |
-| In a Holdfast match with seven players it made one every 12 ms | [pace-match.txt](pace-match.txt), made by [pace-then.ts](pace-then.ts) | `node evidence/pace-then.ts https://session.flyby.network 2026-12-29T00:10:00Z 2026-12-29T01:40:00Z` | The same server, an hour and a half on 29 December 2026: 82.5 blocks a second. All seven were ours, four of them bots |
+| A session with a page open makes a block about every 10 ms on our server | [pace.txt](pace.txt), made by [pace.mjs](pace.mjs) | `node evidence/pace.mjs https://session.flyby.network 10` | Our server, counted from a Mac, 28 December 2026: 104 blocks a second |
+| In a Holdfast match with seven players it made one every 12 ms | [pace-match.txt](pace-match.txt), made by [pace-then.ts](pace-then.ts) | `node evidence/pace-then.ts https://session.flyby.network 2026-12-29T00:10:00Z 2026-12-29T01:40:00Z`, until that session is started anew | The same server, an hour and a half on 29 December 2026: 82.5 blocks a second. All seven were ours, four of them bots |
 | One call takes 15 ms at the median beside the nine apps we had then | [one-player.txt](one-player.txt) | `node gateway/scripts/crowd.ts http://127.0.0.1:8787 1 1000 1` beside a running session | Our server, 8 cores of an AMD EPYC (Genoa), 27 December 2026 |
 | The [table](#speed) for 1, 50 and 200 users in a fresh session on our server | [engines.txt](engines.txt), made by [engines.sh](engines.sh) | The two commands below. `engines.sh` is what we ran, and it fits only our server | The same, 27 December 2026 |
 | Eight players of Holdfast behind one address, who all run and fire without a pause, have no call refused. An address that sends all it can adds 14 to 49 ms to the others' median | [one-address.txt](one-address.txt), made by [one-address.ts](one-address.ts) | The commands below, with `node evidence/one-address.ts http://127.0.0.1:8787` as the last | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
@@ -131,7 +131,7 @@ the total of an operator's deposits. In a dry run it accepted a wrong count and 
 
 ## Speed
 
-Our public session made 104 blocks a second over ten minutes on 28 December, one every 9.6 ms ([the count](pace.txt)). With seven players in a Holdfast match it made 83, one every 12 ms ([the count](pace-match.txt)).
+With a page open, our public session made 104 blocks a second over ten minutes on 28 December, one every 9.6 ms ([the count](pace.txt)). With seven players in a Holdfast match it made 83, one every 12 ms ([the count](pace-match.txt)).
 With nobody there a session makes one or two.
 
 On the server that runs our apps, with our patches to the engine:

@@ -111,13 +111,6 @@ export function paceText(s: Session) {
   return s.perSecond < 10 ? s.perSecond.toFixed(1) : s.perSecond.toFixed(0);
 }
 
-/** Beside "about every 10 ms": what is measured at this moment, once that is known. */
-export function paceNow(s?: Session) {
-  if (!s?.perSecond) return "";
-  // Five seconds after the last call it slows to ten blocks a second.
-  return s.perSecond < 15 ? " (resting now)" : ` (${(1000 / s.perSecond).toFixed(1)}\u00a0ms now)`;
-}
-
 export const isTestnet = (s: Pick<Status, "network">) => s.network.passphrase.startsWith("Test");
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));

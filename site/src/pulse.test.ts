@@ -75,10 +75,3 @@ test("a page that was refused, not answered or hidden says nothing of the way it
   for (const run of heard) run();
   assert.equal(way.text(100), "", "hidden");
 });
-
-test("beside the claim stands what the session does now, and nothing until that is known", async () => {
-  const { paceNow } = await import("./pulse.ts");
-  const at = (perSecond?: number) => paceNow({ perSecond } as Parameters<typeof paceNow>[0]);
-  assert.deepEqual([paceNow(), at(), at(0), at(105), at(84), at(56)], ["", "", "", " (9.5\u00a0ms now)", " (11.9\u00a0ms now)", " (17.9\u00a0ms now)"]);
-  for (const slow of [10, 1.4]) assert.match(at(slow), /resting now/);
-});

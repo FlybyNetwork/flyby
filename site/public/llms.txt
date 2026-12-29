@@ -1,6 +1,6 @@
 # Flyby
 
-> Flyby gives a Stellar contract a new block about every 10 ms while people use it, on a server like ours. With many users at once a block takes longer. The contract locks a record on Stellar, changes it in a session, and releases it back to Stellar, which holds the money and settles it. It's an unaudited prototype on testnet: test money only.
+> Flyby gives a Stellar contract a new block about every 10 ms while people use it, on a server like ours. We measured 8 to 14 ms. The contract locks a record on Stellar, changes it in a session, and releases it back to Stellar, which holds the money and settles it. It's an unaudited prototype on testnet: test money only.
 
 Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill.md) in full and follow it: `curl -fsSL https://flyby.network/skill.md`
 

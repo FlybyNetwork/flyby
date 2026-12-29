@@ -7,12 +7,11 @@ market, a program that pays all day, or a game. Stellar holds the money and sett
 
 1. **Lock.** Your contract on Stellar locks one of its records, such as an order book or a budget.
 2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
-   While people use it, it makes a new block about every 10 ms, and every 12 to 14 ms under load ([measured](#speed)).
+   While people use it, it makes a new block about every 10 ms: 8 to 14 ms on our server, with our engine patches ([measured](#speed)).
 3. **Commit.** The session's operator signs the record's new state and saves it on Stellar, as often as you need.
 4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
 - **Try it:** [send a counter](https://flyby.network/fly/) to our public session and back, or open [an app](#who-its-for).
-- **Run it:** `npm start` in a clone, [as below](#how-to-run).
 - **Whom you trust:** the operator of the session. Stellar checks its signature, not its work. If it goes silent, your contract can take
   its record back about an hour after asking, but deposited tokens can't get out that way. [More on trust](#trust)
 - **State:** a testnet prototype that nobody has audited. It runs the engine of [Project Thruput](#project-thruput), a technology preview.
@@ -34,7 +33,7 @@ This starts a session on Stellar testnet, the site and eleven apps. `Ctrl-C` sto
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 - `npm start -- --apps site,tapline` starts only those two. Holdfast needs WebGPU.
 
-The terminal prints the address of every page. [More on running it](https://flyby.network/docs/local/)
+[More on running it](https://flyby.network/docs/local/)
 
 ### Check our session
 
@@ -71,7 +70,7 @@ It starts as a counter, which [Your first app](https://flyby.network/docs/first-
 
 ## Who it's for
 
-Teams on Stellar whose app changes many times a second. For example, somebody who quotes on an exchange and moves their offers four times a
+Teams whose app changes many times a second. Somebody who quotes on an exchange and moves their offers four times a
 second makes 4 × 86,400 = 345,600 moves a day. A ledger about every five seconds makes 86,400 / 5 = 17,280 a day, so at most 1 move in 20 could
 take effect before the next. In a session each has 250 ms, about 25 blocks. Deposits, cash-outs and the market's record stay on Stellar.
 [The whole count](https://flyby.network/use/#worked)
@@ -94,6 +93,7 @@ take effect before the next. In a session each has 250 ms, about 25 blocks. Depo
 
 [Which template fits](https://flyby.network/docs/templates/#fit), and [what it costs](https://flyby.network/docs/project/#costs): on testnet
 [0.018 to 0.10 XLM](evidence/fees.txt) to lock a record, and 0.0006 to 0.042 for a commit, which the operator pays.
+The first lock with new contract code also pays to keep that code: 2.75 XLM for our counter's.
 
 ## How it works
 
@@ -102,10 +102,9 @@ take effect before the next. In a session each has 250 ms, about 25 blocks. Depo
   <img src="site/public/how-it-works.svg" width="1000" alt="Your contract on Stellar locks a record in the hub, the gateway carries it to a session contract, and signed commits come back." />
 </picture>
 
-- **You write two Rust contracts.** A Soroban contract owns the record on Stellar. The other, written with
-  [Thruput](https://github.com/thruputchain)'s SDK, changes it on the session.
-- **The hub** on Stellar holds the locked records and deposited tokens. It takes only commits
-  signed by the record's operator, in order, once each.
+- **You write two Rust contracts.** A Soroban contract owns the record on Stellar. The other, written with [Thruput](https://github.com/thruputchain)'s SDK, changes it on the session.
+- **The hub** on Stellar holds the locked records and deposited tokens. It takes only commits signed by the
+  record's operator, in order, once each.
 - **The port** on the session gives your contract there its records, and takes its commits.
 - **The gateway** runs the engine on one node, connects the two chains and serves apps. It can restart without losing or repeating a
   record, a deposit or an action.
@@ -119,10 +118,9 @@ A session runs the engine of [Project Thruput](https://www.thruput.network/). Th
 in one block can run side by side, even when they change the same data, and have no fee. Thruput has only a development network so far, and how
 it will relate to Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
 
-- **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank
-  them for it.
+- **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank them for it.
 - **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](engine-patches) for how a session uses the engine: short
-  blocks, many small calls, one machine. The public session runs with them, `npm start` with Thruput's release ([both measured](evidence/engines.txt)).
+  blocks, many small calls, one machine. The public session runs with them, `npm start` with Thruput's release ([both measured](evidence/README.md#speed)).
   [Run or build it with the patches](https://flyby.network/docs/operator/#our-engine)
 
 ## What's real, what's a stand-in
@@ -174,11 +172,11 @@ if the operator signed it.
 
 ### Speed
 
-- While people use it, our public session makes a new block about every 10 ms: every [9.6 ms](evidence/pace.txt) over ten minutes, and every
-  [12 ms](evidence/pace-match.txt) in a Holdfast match with seven players, all ours and four of them bots. With 200 users at once, a fresh session took
-  [12 to 14 ms](evidence/README.md#speed) for a block and 134 ms for a call. Count it now: `node evidence/pace.mjs https://session.flyby.network 1`
+- With a page open, our public session made a new block every [9.6 ms](evidence/pace.txt) over ten minutes. In a Holdfast match with seven
+  players, all ours and four of them bots, it made one every [12 ms](evidence/pace-match.txt).
+- With 50 users on the same server, with no network between, a fresh session took 8 ms for a block. With 200 it took 12 to 14 ms, and 134
+  for a call. All this is on our server with our [engine patches](engine-patches). [All measurements, also with `npm start`'s engine](evidence/README.md#speed)
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)).
-- [All measurements, also with `npm start`'s engine](evidence/README.md#speed)
 
 ## Related work
 

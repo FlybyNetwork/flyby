@@ -10,7 +10,7 @@ Flyby is an unaudited prototype on Stellar testnet. Use test money only.
 Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
-makes a block about every 10 ms while people use it, on a server like ours. With many users at once a block takes longer:
+makes a block about every 10 ms while people use it, on a server like ours. We measured 8 to 14 ms:
 `evidence/README.md` has the numbers, also for the engine that `npm start` runs. The record changes in the session, is committed to
 Stellar when the app asks, and is released at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 
@@ -194,7 +194,7 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
 ## Mistakes to avoid
 
 - Don't take `blockMs` in `/status` as a measurement. It's the target or, if `onDemand` is true, the least time between
-  two blocks. Measure how fast `block` rises: about 100 a second while calls come and for five seconds after (fewer
+  two blocks. Measure how fast `block` rises: about 70 to 120 a second while calls come and for five seconds after (fewer
   while a council is behind), then about ten, and 1 to 2 after five idle minutes.
 - Open with `{ background: true }` in a program that runs all day, or it keeps the session awake. But never trade or bet
   that way: at rest the market maker's offers and Tapline's squares are gone, and only a call without it brings them back.
