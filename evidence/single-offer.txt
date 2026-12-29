@@ -16,7 +16,7 @@ Lines, with comments and empty ones. "New" are those that differ from the origin
   stellar/tests/lent.rs      193               all
   contract/src/lib.rs        117               38 new
   contract/tests/session.rs  157               69 new
-  src/trip.ts                191               147 new
+  src/trip.ts                192               147 new
   src/main.ts                125               103 new
   index.html                  31               10 new
   deploy.ts                   14               5 new
