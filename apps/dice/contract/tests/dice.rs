@@ -2,7 +2,7 @@ use ::dice::*;
 use core::cell::Cell;
 use flyby_engine::*;
 use flyby_random::prover::{key, prove, value};
-use flyby_random::{opened, seal};
+use flyby_random::seal;
 use thruput_sdk::crypto::sha256;
 use thruput_sdk::*;
 
