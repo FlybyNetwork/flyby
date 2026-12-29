@@ -5,6 +5,7 @@ import { join } from "../../join.ts";
 import { sayDraw } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
+import { shareIsBack } from "../../patient.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
@@ -183,7 +184,8 @@ let funding: Promise<void> | undefined;
 function funded() {
   return funding ??= game.fund().catch((e) => {
     console.warn(e);
-    throw new Told(e instanceof FaucetEmpty ? "The faucet is empty for now. Try again in a minute." : "The session isn't answering. Try again in a moment.");
+    const wait = shareIsBack(e);
+    throw new Told(wait ? `Your network has had its share of test money. There is more in ${wait}.` : e instanceof FaucetEmpty ? "The faucet is empty for now. Try again in a minute." : "The session isn't answering. Try again in a moment.");
   }).finally(() => { funding = undefined; });
 }
 

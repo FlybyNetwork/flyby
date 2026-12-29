@@ -37,6 +37,8 @@ test("whatever Stellar or its faucet did, it is said in words with something to 
     [new Error("The hub refused: OverCap"), /^The session holds as much of this token as it may, so it can't take more/],
     [new Error("StillRolling"), /look at what you have/],
     [new TooLittle(), /too little XLM.*try again/],
+    [new FaucetEmpty("Too many faucet requests from your network, which has had its share for now. Try again in 2 minutes"), /^Your network has had its share.* Try again in 2 minutes\.$/],
+    [new FaucetEmpty("The faucet has no test dollars right now"), /^The test faucet is empty/],
   ] as const;
   for (const [e, means] of said) assert.match(whyNot(e), means);
 });

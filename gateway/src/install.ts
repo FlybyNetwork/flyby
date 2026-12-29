@@ -6,6 +6,19 @@ import { THRUPUT } from "./version.ts";
 
 const root = join(import.meta.dirname, "../..");
 
+/** The bytes that are free on a disk. Some can hold only so many files, and a block is two of about 6 KB. */
+export const freeOf = ({ bavail, bsize, files, ffree }: { bavail: number; bsize: number; files: number; ffree: number }) => Math.min(bavail * bsize, files ? ffree * 6000 : Infinity);
+
+/** Why the engine can't run on this computer, if it can't. It would be built all the same, for minutes. */
+export function unfit({ platform, arch }: { platform: string; arch: string } = process, isApples = () => execFileSync("/usr/sbin/sysctl", ["-n", "hw.optional.arm64"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "1") {
+  if (platform !== "darwin" || arch !== "x64") return;
+  try {
+    // A Node for Intel runs on Apple's chips too.
+    if (isApples()) return;
+  } catch {}
+  return "The engine doesn't run on a Mac with an Intel chip";
+}
+
 /** What installs the engine that fits our contracts in .tools, unless it's there. `instead` is another way for somebody without Rust. */
 function installing(say: (text: string) => void, instead = "") {
   const tools = join(root, ".tools");
@@ -20,9 +33,20 @@ function installing(say: (text: string) => void, instead = "") {
   };
   if (version("thruput")?.includes(` ${THRUPUT} `)) return;
   if (named) throw new Error(`FLYBY_ENGINE names ${named}, which has no thruput ${THRUPUT}. Build it again from engine-patches, or start without it.`);
+  const why = unfit();
+  if (why) throw new Error(`${why}. Use Linux or a Mac with an Apple chip.`);
   if (version("cargo") === undefined) throw new Error(`Install Rust first (https://rustup.rs)${instead}.`);
   say(`Installing Thruput ${THRUPUT}. This takes a few minutes, once.`);
   return ["cargo", ["install", "thruput", "--version", THRUPUT, "--locked", "--root", tools], { env, cwd: root, stdio: "inherit" }] as const;
+}
+
+/** Whether it's there already. */
+export function isInstalled() {
+  try {
+    return !installing(() => {});
+  } catch {
+    return false;
+  }
 }
 
 /** Installs it if it's missing, and nothing else runs meanwhile. */

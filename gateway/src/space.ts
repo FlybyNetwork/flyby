@@ -1,5 +1,6 @@
 import { open, readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
+import { freeOf } from "./install.ts";
 import { ENGINE_MEMORY } from "./node.ts";
 
 /** The history only grows, and the engine stops when the disk is full. */
@@ -82,9 +83,7 @@ export interface Room {
 
 /** What is left for a session in `dir`. */
 export async function roomIn(dir: string, given = ENGINE_MEMORY): Promise<Room & { free: number }> {
-  const { bavail, bsize, files, ffree } = await statfs(dir);
-  // Some disks can hold only so many files. A block is two, and about 12 KB.
-  const free = Math.min(bavail * bsize, files ? ffree * 6000 : Infinity);
+  const free = freeOf(await statfs(dir));
   const freeGb = Math.floor(free / 1e9);
   if (process.platform !== "linux") return { free, freeGb };
   const engine = await readFile(join(dir, "chain", "hog-devnode.pid"), "utf8").catch(() => "");

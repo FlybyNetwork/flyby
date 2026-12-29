@@ -1,7 +1,7 @@
 // Runs start.ts itself, with small programs in place of the engine, the contracts and the pages.
 
 import assert from "node:assert/strict";
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -434,6 +434,34 @@ test("a start that is turned away says nothing about the engine of the session t
   assert.match(said(), /Another gateway is using/);
   assert.doesNotMatch(said(), /still ending/);
   assert.ok(isThere(other.pid!));
+});
+
+test("a Node that can't read the code, a Mac that can't run the engine and a full disk are named at once, before anything is installed", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "mac.cjs": 'Object.defineProperty(process, "platform", { value: "darwin" }); Object.defineProperty(process, "arch", { value: "x64" }); const cp = require("child_process"), real = cp.execFileSync; cp.execFileSync = (file, ...rest) => (file === "/usr/sbin/sysctl" ? "0" : real(file, ...rest)); require("module").syncBuiltinESMExports();',
+    "disk.cjs": 'const fs = require("fs"); fs.statfsSync = () => ({ bavail: Number(process.env.FREE_GB), bsize: 1e9 }); require("module").syncBuiltinESMExports();',
+  });
+  cpSync(new URL("../old-node.cjs", import.meta.url), join(dir, "old-node.cjs"));
+  rmSync(join(dir, "gateway/data"), { recursive: true });
+  const says = (args: string[], env = {}) => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", env: { ...process.env, FLYBY_ENGINE: "", ...env } });
+    return [status, stdout + stderr] as const;
+  };
+  assert.deepEqual(says(["old-node.cjs"]), [0, ""]);
+  const [old, why] = says(["--no-experimental-strip-types", "old-node.cjs"]);
+  assert.deepEqual([old, /^Flyby needs Node 22\.18, 23\.6 or newer, and this is /.test(why)], [1, true]);
+  const [intel, chip] = says(["-r", "./mac.cjs", "start.ts"]);
+  assert.deepEqual([intel, /^The engine doesn't run on a Mac with an Intel chip.*docker compose up/.test(chip)], [1, true], chip);
+  const [full, disk] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "1" });
+  assert.deepEqual([full, /^Only 1 GB of disk are free.*Make room/.test(disk)], [1, true], disk);
+  // Without another engine on this computer.
+  rmSync(join(dir, ".tools"), { recursive: true });
+  const [bare, most] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });
+  assert.deepEqual([bare, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(most)], [1, true], most);
+  rmSync(join(dir, "node_modules"), { recursive: true });
+  const [first, more] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4" });
+  assert.deepEqual([first, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(more)], [1, true], more);
+  assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
 });
 
 test("a start beside a session names it before anything else", { timeout: 60_000 }, async () => {

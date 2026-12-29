@@ -11,7 +11,7 @@ import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
 import type { Pace } from "./pace.ts";
-import { giftsFor, type Room } from "./space.ts";
+import { giftsFor, type Room, shortOf } from "./space.ts";
 import { Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
 import { TORN, VIEW_TRIES } from "./whole.ts";
@@ -52,12 +52,17 @@ const MAX_UNREADY = 200_000_000;
 const WHOLE_MS = 15_000;
 /** A longer body counts as more calls, as it takes longer to read and write out again. */
 export const BYTES_A_CALL = 20_000;
+/** So does a long answer, which only has to be passed on. A page of 200 events is about this long. */
+const ANSWERED_A_CALL = 100_000;
+/** What a read of blocks counts as whose caller left before the end, as nobody knows how far it came. */
+const LEFT_READ = 100;
 const MAX_STREAMS = 1000;
 const MAX_STREAMS_EACH = 250;
 /** Different contracts watched from one place: each 25 cost a query every few milliseconds. */
 const MAX_WATCHED_EACH = 50;
 /** Reads of whole blocks at once, each of which is hundreds of questions to the engine. */
 const MAX_BLOCK_READS = 32;
+/** For a whole range too, or four times this would be all of them. */
 const MAX_BLOCK_READS_EACH = 8;
 /** A question about an unfinished call is held for only this many at once from one place. */
 export const MAX_HELD_EACH = 64;
@@ -113,6 +118,8 @@ const UNFINISHED = /"status":"(pending|retry|recentFailure|unknown)"/;
 /** What the node says of a call that lost to another in its block. It soon forgets
  * such a call, so the gateway sends it again; one signed call never runs twice. */
 const CLASHED = /"status":"(retry|unknown)"/;
+/** And of one that it refused, never saw, or gave up. */
+const NOT_TAKEN = new Set(["unknown", "dropped", "recentFailure"]);
 const RESEND_MS = 20;
 /** How long a call that clashes is tried again, and more bytes than such calls have. */
 const KEEP_MS = 10_000;
@@ -179,7 +186,7 @@ export async function startServer(options: ServerOptions) {
   // With more memory more may come at once, but one address must not fill it within hours.
   const gifts = allowance(Math.min(limits.faucetPerHour, giftsFor("2G")) / 3600, limits.faucetPerHour, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
-  const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST);
+  const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST, here);
   const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const exiting = allowance(EXITS, EXITS_BURST);
   const renames = allowance(RENAMES / 3600, RENAMES);
@@ -189,7 +196,7 @@ export async function startServer(options: ServerOptions) {
   const asked = tally();
   const unready = tally();
   const unread = tally();
-  const lanes = new Map<string, { told: bigint; stop: () => Promise<void> }>();
+  const lanes = new Map<string, { told: bigint; needed: number; close: () => void; stop: () => Promise<void> }>();
   /** Contracts that logged more than can be passed on, and until when they are left alone. */
   const busy = new Map<string, number>();
   const streams = new Set<Stream>();
@@ -257,6 +264,14 @@ export async function startServer(options: ServerOptions) {
       if (!behind) return;
       // They are read together, so one that logs without end would hold up every other.
       const [loudest] = [...Map.groupBy(wire, (e) => e.contract)].reduce((a, b) => (b[1].length > a[1].length ? b : a));
+      if (lanes.size >= MAX_LANES) {
+        // One that would keep up beside the others keeps none from a line. Its followers come back at once, to the shared one.
+        const [name, lane] = [...lanes].reduce((a, b) => (b[1].needed < a[1].needed ? b : a));
+        if (performance.now() > lane.needed + BEHIND_MS) {
+          cutOff(name);
+          lane.close();
+        }
+      }
       if (lanes.size < MAX_LANES) return setApart(loudest, BigInt(wire.at(-1)!.block));
       busy.set(loudest, Date.now() + REST_MS);
       cutOff(loudest);
@@ -265,11 +280,18 @@ export async function startServer(options: ServerOptions) {
   );
 
   function pass(events: ReturnType<typeof toWire>[]) {
+    // Written out once for all who follow the same, as most of a crowd does.
+    const lines = new Map<string, Buffer | undefined>();
     for (const stream of streams) {
       const { since } = stream;
       if (since === undefined) continue;
-      const mine = events.filter((e) => stream.wanted.has(e.contract) && e.block > since);
-      if (mine.length) write(stream.response, `data: ${JSON.stringify(mine)}\n\n`);
+      const key = `${since < events[0]!.block ? "" : since} ${[...stream.wanted.keys()].join()}`;
+      if (!lines.has(key)) {
+        const mine = events.filter((e) => stream.wanted.has(e.contract) && e.block > since);
+        lines.set(key, mine.length ? Buffer.from(`data: ${JSON.stringify(mine)}\n\n`) : undefined);
+      }
+      const line = lines.get(key);
+      if (line) write(stream.response, line);
     }
   }
 
@@ -291,6 +313,8 @@ export async function startServer(options: ServerOptions) {
     };
     const lane = {
       told,
+      needed: performance.now(),
+      close,
       stop: tail(
         client,
         (told) => {
@@ -302,7 +326,8 @@ export async function startServer(options: ServerOptions) {
         (events, behind) => {
           pass(events.map(toWire));
           lane.told = events.at(-1)!.blockHeight;
-          if (!behind) keptUp = performance.now();
+          if (behind) lane.needed = performance.now();
+          else keptUp = performance.now();
           if (performance.now() < keptUp + BEHIND_MS) return;
           cutOff(contract);
           close();
@@ -317,7 +342,7 @@ export async function startServer(options: ServerOptions) {
   function json(who: string, response: ServerResponse, value: unknown) {
     if (hasLeft(response)) return;
     const answer = Buffer.from(typeof value === "string" ? value : JSON.stringify(value));
-    if (unread.of(who) + answer.length > MAX_UNREAD_EACH || (unread.all() + answer.length > MAX_UNREAD && !isKnown(who))) {
+    if (!unread.fits(who, MAX_UNREAD_EACH, answer.length) || (unread.all() + answer.length > MAX_UNREAD && !isKnown(who))) {
       throw new Refusal(503, "Too many answers wait to be read");
     }
     unread.add(who, answer.length);
@@ -372,15 +397,18 @@ export async function startServer(options: ServerOptions) {
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
         return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
-      case "POST /rpc":
+      case "POST /rpc": {
         if (!background) await pace.called();
-        return json(who, response, await forward(who, await read(who, request), response, url.searchParams.has("receipt")));
+        const answer = await forward(who, await read(who, request), response, url.searchParams.has("receipt"));
+        if (typeof answer === "string") calls(who, answer.length / ANSWERED_A_CALL, true);
+        return json(who, response, answer);
+      }
       case "GET /blocks": {
         const from = Number(url.searchParams.get("from"));
         if (!Number.isSafeInteger(from) || from < 1) throw new Refusal(400, "Name the first block with from=");
         const call = Number(url.searchParams.get("call") ?? 0);
         if (!Number.isSafeInteger(call) || call < 0) throw new Refusal(400, "Not a number of a call");
-        if ((readers.all() >= MAX_BLOCK_READS && !isKnown(who)) || readers.of(who) >= MAX_BLOCK_READS_EACH) {
+        if ((readers.all() >= MAX_BLOCK_READS && !isKnown(who)) || readers.of(rangeOf(who)) >= MAX_BLOCK_READS_EACH) {
           throw new Refusal(429, "Too many reads of blocks at once");
         }
         readers.add(who, 1);
@@ -390,7 +418,12 @@ export async function startServer(options: ServerOptions) {
           const blocks = await options.journal.blocks(from, MOST_BLOCKS, call, left.signal);
           // Each is a few questions to the engine, and so is each call in it.
           calls(who, blocks.reduce((sum, block) => sum + 0.1 + block.calls.length / 4, 0), true);
-          return json(who, response, blocks);
+          const answer = JSON.stringify(blocks);
+          calls(who, answer.length / ANSWERED_A_CALL, true);
+          return json(who, response, answer);
+        } catch (e) {
+          if (left.signal.aborted) calls(who, LEFT_READ, true);
+          throw e;
         } finally {
           readers.add(who, -1);
         }
@@ -417,9 +450,13 @@ export async function startServer(options: ServerOptions) {
         };
         const share = xlm === undefined || who === HERE ? 1 : Math.min(1, (await options.xlmLeft().catch((e) => { throw unsent(e); })) / 3 / XLM_EACH);
         // The limit is there for what can be stored, and for Stellar's own faucet.
-        if (!gifts(who, Math.max(tokens ?? GIFT, COUNTED) / GIFT)) throw new Refusal(429, "Too many faucet requests; try again later");
-        // Whoever is past it still gets the rest, and can bring XLM from Stellar.
         const range = rangeOf(who);
+        const size = Math.max(tokens ?? GIFT, COUNTED) / GIFT;
+        if (!gifts(range, size)) {
+          const minutes = Math.ceil(gifts.secondsTo(range, size) / 60);
+          throw new Refusal(429, `Too many faucet requests from your network, which has had its share for now. Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}`);
+        }
+        // Whoever is past it still gets the rest, and can bring XLM from Stellar.
         const more = xlm !== undefined && coins(range, xlm, false, share) ? xlm : undefined;
         // What did not come is not counted. What may have is.
         const giveBack = () => more && coins(range, -more, true);
@@ -453,7 +490,7 @@ export async function startServer(options: ServerOptions) {
     }
   }
 
-  async function body(who: string, request: IncomingMessage): Promise<{ value: Record<string, any>; size: number }> {
+  async function read(who: string, request: IncomingMessage): Promise<Record<string, any>> {
     const parts: Buffer[] = [];
     let size = 0, held = 0;
     try {
@@ -468,29 +505,22 @@ export async function startServer(options: ServerOptions) {
         }
         held += part.length;
         unready.add(who, part.length);
-        if (unready.of(who) > MAX_UNREADY_EACH || unready.all() > MAX_UNREADY) {
+        if (!unready.fits(who, MAX_UNREADY_EACH, 0) || unready.all() > MAX_UNREADY) {
           throw new Refusal(429, "Too many requests are still arriving");
         }
         parts.push(part);
       }
     } finally {
       unready.add(who, -held);
-    }
-    if (size > MAX_BODY) {
+      // Also if it was no good, or its caller left.
       calls(who, size / BYTES_A_CALL, true);
-      throw new Refusal(413, "Too large");
     }
+    if (size > MAX_BODY) throw new Refusal(413, "Too large");
     try {
       const value = JSON.parse(Buffer.concat(parts).toString());
-      if (value && typeof value === "object" && !Array.isArray(value)) return { value, size };
+      if (value && typeof value === "object" && !Array.isArray(value)) return value;
     } catch {}
     throw new Refusal(400, "Expected one JSON object");
-  }
-
-  async function read(who: string, request: IncomingMessage) {
-    const { value, size } = await body(who, request);
-    calls(who, size / BYTES_A_CALL, true);
-    return value;
   }
 
   async function forward(who: string, { id, method, params }: Record<string, unknown>, response: ServerResponse, settle: boolean) {
@@ -500,44 +530,57 @@ export async function startServer(options: ServerOptions) {
     if (method === "sendTransaction") {
       // The operator's own programs settle and pay out.
       if (options.isFull() && !isOurs(who)) {
-        const { count, again, isSigned } = options.journal.exits(params, options.waysOut());
+        const { count, before, isSigned } = options.journal.exits(params, options.waysOut());
         // One it has may have run before the session was full, so it is not turned away as if it never did.
+        const again = before !== undefined && (await hasTaken(before));
         if (!count && !again) return refused(id, `${FULL} takes only cash-outs, and the calls that bring money out of its own apps`);
         // They take room too, and a session that fills up stops for good.
         const tooMany = () => refused(id, "Too many cash-outs for a session with this little room. Try again in half a minute");
         if (!again) {
-          if (!exiting(rangeOf(who), count)) return tooMany();
+          if (!exiting(who, count)) return tooMany();
           // One that nobody signed is turned away below, and takes nothing from the others.
           if ((await isSigned()) && !exiting("all", count / EXITS_FROM_ALL)) return tooMany();
         }
       }
       const size = JSON.stringify(params ?? null).length;
-      if (!bytes(who, options.isLow() ? size * SCARCE : size)) throw new Refusal(429, "Too many bytes of calls");
+      if (!bytes(who, options.isLow() ? size * SCARCE : size)) {
+        const { low } = shortOf(options.room());
+        throw new Refusal(429, `Too many bytes of calls${low ? `. ${low}, so each counts ${SCARCE} times until there is more room` : ""}`);
+      }
     }
-    const settles = settle && method === "sendTransaction" && held.of(who) < mostHeld();
+    const settles = settle && method === "sendTransaction" && held.fits(who, mostHeld());
     const waits = method === "getTransactionStatus" || settles;
-    if (!waits && asked.of(who) >= MAX_ASKED_EACH) throw new Refusal(429, "Too many questions at once");
-    const holdMs = waits && held.of(who) < mostHeld() ? HOLD_MS : 0;
+    if (!waits && !asked.fits(who, MAX_ASKED_EACH)) throw new Refusal(429, "Too many questions at once");
+    const holdMs = waits && held.fits(who, mostHeld()) ? HOLD_MS : 0;
     const left = new AbortController();
     // Nothing more is asked for someone who has left, but what they sent is sent.
     if (method !== "sendTransaction") whenGone(response, () => left.abort());
     const mine = waits ? held : asked;
     mine.add(who, 1);
+    let got = 0;
     try {
       return await within(left.signal, ANSWER_MS, async (signal) => {
-        const text = await answer(id, method, params, holdMs, signal);
+        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; });
         return settles ? await withReceipt(who, id, text, signal) : text;
       });
     } finally {
       mine.add(who, -1);
+      if (left.signal.aborted) calls(who, got / ANSWERED_A_CALL, true);
     }
   }
 
-  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal) {
+  /** Whether the engine took this call and may have run it. One that it refused or gave up never ran, and would now. */
+  async function hasTaken(transactionHash: string) {
+    if (Date.now() < (sent.get(transactionHash)?.until ?? 0)) return true;
+    const { text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTransactionStatus", params: { transactionHash } }), AbortSignal.timeout(ANSWER_MS));
+    return !NOT_TAKEN.has(JSON.parse(text).result.status);
+  }
+
+  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void) {
     const began = Date.now();
     const ask = async (method: string, params: unknown) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
-      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal);
+      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal, heard);
       if (status !== 200) throw new Error(`The engine answered ${status}`);
       return text;
     };
@@ -605,18 +648,25 @@ export async function startServer(options: ServerOptions) {
     const contracts = names.map(parseAddress);
     for (const [contract, until] of busy) if (until < Date.now()) busy.delete(contract);
     if (contracts.some((c) => busy.has(toBase58(c)))) throw new Refusal(429, "That contract logs too much to follow");
-    const of = Map.groupBy(streams, (s) => s.who);
-    const mine = of.get(who) ?? [];
-    const watched = new Set([...mine.flatMap((s) => [...s.wanted.keys()]), ...contracts.map((c) => toBase58(c))]);
-    if (mine.length >= MAX_STREAMS_EACH || watched.size > MAX_WATCHED_EACH) {
+    const range = rangeOf(who);
+    const inRange = [...streams].filter((s) => rangeOf(s.who) === range);
+    const mine = inRange.filter((s) => s.who === who);
+    const watched = (by: Stream[]) => new Set([...by.flatMap((s) => [...s.wanted.keys()]), ...contracts.map((c) => toBase58(c))]).size;
+    if (mine.length >= MAX_STREAMS_EACH || watched(mine) > MAX_WATCHED_EACH || watched(inRange) > MAX_WATCHED_EACH * PLACES) {
       throw new Refusal(429, "Too many streams from one place");
     }
     if (streams.size >= maxStreams) {
-      // Whoever has the most makes room, so that a few places cannot keep everyone else out.
-      const most = [...of.values()].reduce((a, b) => (b.length > a.length ? b : a));
-      if (most.length <= mine.length + 1) throw new Refusal(503, "Too many streams");
-      streams.delete(most[0]!);
-      most[0]!.response.destroy();
+      // Whoever has the most makes room, so that a few places cannot keep everyone else out: an address, or a range that has more than
+      // its four places together. The operator's own programs run the apps for all.
+      const others = [...streams].filter((s) => !isKnown(s.who));
+      const top = (by: Stream[], of: (who: string) => string) => [...Map.groupBy(by, (s) => of(s.who)).values()].reduce((a, b) => (b.length > a.length ? b : a), []);
+      const [one, wide] = [top(others, String), top(others, rangeOf)];
+      const most = wide.length / PLACES > one.length ? top(wide, String) : one;
+      if (!isKnown(who) && Math.max(one.length, wide.length / PLACES) <= Math.max(mine.length + 1, (inRange.length + 1) / PLACES)) throw new Refusal(503, "This session is full: it shows no more pages live right now. Try again in a minute");
+      if (most[0]) {
+        streams.delete(most[0]);
+        most[0].response.destroy();
+      }
     }
     const stream = { who, wanted: new Map(contracts.map((c) => [toBase58(c), c])), response, opened: performance.now() };
     response.writeHead(200, {
@@ -666,7 +716,7 @@ function whenGone(response: ServerResponse, act: () => void) {
   socket.on("close", once);
 }
 
-function write(response: ServerResponse, text: string) {
+function write(response: ServerResponse, text: string | Buffer) {
   response.write(text);
   if (response.writableLength > MAX_BACKLOG) response.destroy();
 }
@@ -722,43 +772,59 @@ function caller(request: IncomingMessage, behindProxy: boolean) {
   return [...start, ...zeros, ...(end ?? [])].slice(0, 4).join(":").toLowerCase();
 }
 
+/** So many places a range of IPv6 addresses counts as, however many it has: anyone can rent one, and a mobile network has one for many phones. */
+const PLACES = 4;
 /** Who holds the address, as anyone can rent a range that shares three parts. */
 const rangeOf = (who: string) => (who.includes(".") ? who : who.split(":").slice(0, 3).join(":"));
 
 /** Lets each caller but the operator and its council do `perSecond` things on average and `most` at once,
  * and all who are `HERE` together some `times` as much. */
 function allowance(perSecond: number, most: number, times = 1) {
-  const left = new Map<string, { count: number; at: number }>();
-  /** Whether it may, for what it costs. What is `done` already is charged whatever is left. With a `share` it may use only that part of its allowance. */
-  return (who: string, cost = 1, done = false, share = 1) => {
+  const left = new Map<string, { count: number; at: number; rate: number }>();
+  let clearAt = 10_000;
+  const now = () => Date.now() / 1000;
+  /** What is left for the caller, and for its range. */
+  const has = (who: string) => [...new Map([[rangeOf(who), PLACES], [who, who === HERE ? times : 1]])].map(([key, rate]) => {
+    const { count, at } = left.get(key) ?? { count: most * rate, at: now() };
+    return { key, rate, have: Math.min(most * rate, count + (now() - at) * perSecond * rate) };
+  });
+  /** Whether it may, for what it costs. What is `done` already is charged whatever is left, but its
+   * debt is the caller's alone, as the others of its range did nothing. With a `share` it may use only that part of its allowance. */
+  const may = (who: string, cost = 1, done = false, share = 1) => {
     if (isKnown(who)) return true;
-    const now = Date.now() / 1000;
-    if (left.size > 10_000) {
-      for (const [key, { count, at }] of left) {
-        if (count + (now - at) * perSecond >= most) left.delete(key);
-      }
+    if (left.size > clearAt) {
+      for (const [key, { count, at, rate }] of left) if (count + (now() - at) * perSecond * rate >= most * rate) left.delete(key);
+      // Or a crowd that is all here lately would be gone through at each call.
+      clearAt = Math.max(10_000, 2 * left.size);
     }
-    const rate = who === HERE ? times : 1;
-    const { count, at } = left.get(who) ?? { count: most * rate, at: now };
-    const have = Math.min(most * rate, count + (now - at) * perSecond * rate);
-    const may = done || have - cost >= most * rate * (1 - share);
-    left.set(who, { count: may ? have - cost : have, at: now });
-    return may;
+    const all = has(who);
+    const yes = done || all.every(({ have, rate }) => have - cost >= most * rate * (1 - share));
+    for (const { key, rate, have } of all) left.set(key, { count: !yes ? have : key === who ? have - cost : Math.max(0, have - cost), at: now(), rate });
+    return yes;
   };
+  return Object.assign(may, {
+    /** How long until it may again. */
+    secondsTo: (who: string, cost: number) => Math.max(...has(who).map(({ have, rate }) => (cost - have) / (perSecond * rate))),
+  });
 }
 
 /** Adds up something that each caller has going on. */
 function tally() {
   const counts = new Map<string, number>();
   let total = 0;
+  const of = (who: string) => counts.get(who) ?? 0;
   return {
-    of: (who: string) => counts.get(who) ?? 0,
+    of,
+    /** Whether `most` for one place leaves room for this many `more` of it. */
+    fits: (who: string, most: number, more = 1) => of(who) + more <= most && of(rangeOf(who)) + more <= most * PLACES,
     all: () => total,
     add(who: string, count: number) {
-      const now = (counts.get(who) ?? 0) + count;
       total += count;
-      if (now) counts.set(who, now);
-      else counts.delete(who);
+      for (const key of new Set([who, rangeOf(who)])) {
+        const now = of(key) + count;
+        if (now) counts.set(key, now);
+        else counts.delete(key);
+      }
     },
   };
 }

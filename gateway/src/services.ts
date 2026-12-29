@@ -34,6 +34,12 @@ const READ_AT_ONCE = 100;
 const MOST_SENDING = 32;
 /** And for all apps: each call holds a connection to the engine, and a machine has a limited number. */
 const MOST_SENDING_ALL = 2000;
+/** And for all that no record ever came to from Stellar, of which there can be any number. */
+const MOST_SENDING_OTHERS = 500;
+/** The last of those are for apps with no call out, so that a few greedy ones keep no other from its turn. */
+const FOR_FIRST = 100;
+/** A call that has not run by then has expired. It is tried again, ever later. */
+const RUN_MS = 3000;
 /** How many values the thread that proves them is given for each 10 ms until it is asked again.
  * The rest wait here for their app's turn. */
 const MOST_PROVING = 4;
@@ -202,6 +208,10 @@ export async function startServices(o: ServiceOptions) {
   let late: number | undefined;
   let behindAt = 0;
   const sending = new Map<string, number>();
+  /** When each app without a record from Stellar last had a call sent. */
+  const served = new Map<string, number>();
+  let serving = 0;
+  let sendingOthers = 0;
 
   async function reload(app: ContractAddress, tag: bigint) {
     const call = { client: o.client, address: o.tasks, args: { app, tag } };
@@ -341,7 +351,9 @@ export async function startServices(o: ServiceOptions) {
 
   async function attempt(job: Job, call: () => Promise<unknown>) {
     const app = toBase58(job.app);
+    const other = Number(!waiting.known.has(app));
     job.sending = true;
+    sendingOthers += other;
     sending.set(app, (sending.get(app) ?? 0) + 1);
     try {
       await call();
@@ -353,6 +365,7 @@ export async function startServices(o: ServiceOptions) {
       return false;
     } finally {
       job.sending = false;
+      sendingOthers -= other;
       const left = sending.get(app)! - 1;
       if (left) sending.set(app, left);
       else sending.delete(app);
@@ -363,7 +376,7 @@ export async function startServices(o: ServiceOptions) {
     const { app, tag } = job;
     const { run: method } = FlybyTasks.v0_1;
     const ok = await attempt(job, () =>
-      run(o.wallet, method.invocation(o.tasks, gas(), { app, tag }), method),
+      run(o.wallet, method.invocation(o.tasks, gas(), { app, tag }), method, RUN_MS),
     );
     const key = keyOf(app, tag);
     if (ok || tasks.get(key) !== job) return;
@@ -377,7 +390,7 @@ export async function startServices(o: ServiceOptions) {
     const { app, tag } = job;
     const { fulfil: method } = FlybyRandom.v0_1;
     const proof = job.proof!;
-    const ok = await attempt(job, () => run(o.wallet, method.invocation(o.random, gas(), { app, tag, proof }), method));
+    const ok = await attempt(job, () => run(o.wallet, method.invocation(o.random, gas(), { app, tag, proof }), method, RUN_MS));
     const key = keyOf(app, tag);
     if ((!ok && job.refusals < MAX_ANSWERS) || requests.get(key) !== job) return;
     waiting.delete(requests, key);
@@ -409,14 +422,32 @@ export async function startServices(o: ServiceOptions) {
     if (lines.size && now - behindAt > CALM_MS) closeLines();
     proveNext(now);
     if (o.isFull?.()) return;
-    const busy = (key: string) => (sending.get(appOf(key)) ?? 0) >= MOST_SENDING;
+    const out = (key: string) => sending.get(appOf(key)) ?? 0;
+    const busy = (key: string) => out(key) >= MOST_SENDING || (!waiting.known.has(appOf(key)) && sendingOthers >= MOST_SENDING_OTHERS - (out(key) ? FOR_FIRST : 0));
     // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
-    const ready = (jobs: Map<string, Job>) => [...jobs].filter(([key, j]) => j.due <= now && !j.sending && !busy(key));
+    const ready = (jobs: Map<string, Job>) => {
+      // Without a copy of the list, as this is done for each block and most of them wait for hours.
+      const found: [string, Job][] = [];
+      for (const [key, j] of jobs) if (j.due <= now && !j.sending && !busy(key)) found.push([key, j]);
+      return found;
+    };
     // The longest wait first, or an app's fast timers would take all of its places.
     const proved = ready(requests).filter(([, j]) => (j as Request).proof);
-    for (const [key, job] of [...ready(tasks), ...proved].sort(([, a], [, b]) => a.due - b.due)) {
+    const longest = [...ready(tasks), ...proved].sort(([, a], [, b]) => a.due - b.due);
+    const isKnown = ([key]: [string, Job]) => waiting.known.has(appOf(key));
+    // Of the others whose app has the fewest calls out and went longest without, or a long backlog would keep the rest waiting.
+    const nths = new Map<string, number>();
+    const others = longest.filter((one) => !isKnown(one)).map((one) => {
+      const app = appOf(one[0]);
+      const nth = nths.get(app) ?? out(one[0]);
+      nths.set(app, nth + 1);
+      return { one, nth, last: served.get(app) ?? 0 };
+    }).sort((a, b) => a.nth - b.nth || a.last - b.last);
+    if (served.size > MOST_ALL) served.clear();
+    for (const [key, job] of [...longest.filter(isKnown), ...others.map(({ one }) => one)]) {
       if (working.size >= MOST_SENDING_ALL) break;
       if (busy(key)) continue;
+      if (!waiting.known.has(appOf(key))) served.set(appOf(key), ++serving);
       const ticking = tasks.get(key);
       if (ticking !== job) work(() => fulfil(job as Request));
       else {

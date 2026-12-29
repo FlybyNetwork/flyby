@@ -1,6 +1,7 @@
 // The first dollars, or a top-up, when the faucet has none to give: says so, and asks again by itself.
 
 import { needsTokens, NotTaken } from "@flyby/sdk";
+import { shareIsBack } from "../../patient.ts";
 
 const FIRST_MS = 15_000;
 const LONGEST_MS = 60_000;
@@ -55,6 +56,8 @@ export function askingAgain(ready: () => Promise<boolean>, came: () => void, now
 export function waiting({ why, seconds }: Wait, hasDollars: boolean): [head: string, more: string] {
   const next = seconds ? `Trying again in ${seconds} s.` : "Trying again now.";
   if (!isShort(why)) return [hasDollars ? "Betting is paused" : "No test dollars yet", `No answer from the table. ${next}`];
+  const share = shareIsBack((why as Error).cause);
+  if (share) return [hasDollars ? "Betting is paused" : "No test dollars yet", `Your network has had its share. There is more in ${share}. ${next}`];
   return hasDollars
     ? ["Betting is paused", `No free top-up right now. ${next}`]
     : ["No test dollars yet", `They have run out for now. ${next}`];

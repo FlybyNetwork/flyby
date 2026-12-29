@@ -168,6 +168,7 @@ const cashOut = (to: string, total: bigint, amount = total): CashOut => ({
 
 const APP = toEngine(StrKey.encodeContract(Buffer.alloc(32, 7)));
 const app = fromEngine(APP);
+const address = (n: number) => toEngine(StrKey.encodeContract(Buffer.alloc(32, n)));
 
 const XLM = { stellar: "xlm", engine: new Uint8Array(32).fill(3) as ContractAddress };
 
@@ -1546,7 +1547,7 @@ function oneRoom(holds: bigint, lets = true) {
   const { receive, defer, refuse } = FlybyPort.v0_1;
   mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next }));
   mock.method(FlybyPort.v0_1.delegation, "view", async ({ args }: any) => ({
-    value: args.delegation === held ? { engine_app: new Uint8Array(32) } : null,
+    value: args.delegation === held ? { engine_app: new Uint8Array(32), app: APP } : null,
   }));
   const is = (call: { entrypoint: Uint8Array }, { entrypoint }: any) => Buffer.from(entrypoint).equals(Buffer.from(call.entrypoint));
   const wallet = {
@@ -1711,7 +1712,7 @@ test("records that wait for their app do not keep others from being asked home",
   t.after(() => mock.restoreAll());
   const stranger = StrKey.encodeContract(Buffer.alloc(32, 8));
   const theirs = Array.from({ length: 40 }, (_, i) => BigInt(i + 1));
-  mock.method(FlybyPort.v0_1.delegation, "view", async () => ({ value: { engine_app: new Uint8Array(32) } }));
+  mock.method(FlybyPort.v0_1.delegation, "view", async () => ({ value: { engine_app: new Uint8Array(32), app: APP } }));
   let asked = false;
   const release = Buffer.from(FlybyApp.v0_1.flybyRelease.entrypoint);
   const wallet = {
@@ -1732,7 +1733,7 @@ test("records that wait for their app do not keep others from being asked home",
 test("an app that never gives its records back does not keep others from being asked", async (t) => {
   t.after(() => mock.restoreAll());
   mock.method(FlybyPort.v0_1.delegation, "view", async ({ args }: any) => ({
-    value: { engine_app: new Uint8Array(32).fill(args.delegation === 99n ? 1 : 2) },
+    value: { engine_app: new Uint8Array(32).fill(args.delegation === 99n ? 1 : 2), app: args.delegation === 99n ? APP : address(8) },
   }));
   let [out, most, asked] = [0, 0, false];
   const wallet = {
@@ -1749,6 +1750,66 @@ test("an app that never gives its records back does not keep others from being a
   await until("the other app's", () => asked, 5);
   await b.stop();
   assert.equal(most, 4);
+});
+
+test("a contract that lends to any number of silent apps holds only its own places, and one in use still gets the time it needs", async (t) => {
+  t.after(() => mock.restoreAll());
+  // Each of the stranger's records is with another app here.
+  mock.method(FlybyPort.v0_1.delegation, "view", async ({ args }: any) => ({
+    value: { engine_app: new Uint8Array(32).fill(Number(args.delegation % 250n) + 1), app: args.delegation < 90n ? APP : address(8) },
+  }));
+  let [out, most] = [0, 0];
+  const released = new Set<number>();
+  const waited: number[] = [];
+  const wallet = {
+    executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
+      const record = invocation.calldata.at(-1);
+      const needs = record === 80 ? 4000 : record < 90 ? 20 : Infinity;
+      if (record === 80) waited.push(timeoutMs);
+      if (needs === Infinity) most = Math.max(most, ++out);
+      await sleep(Math.min(needs, timeoutMs), undefined, { ref: false });
+      if (needs === Infinity) out--;
+      if (needs > timeoutMs) throw new Error("no answer");
+      released.add(record);
+    },
+  };
+  const strangers = Array.from({ length: 150 }, (_, i) => BigInt(100 + i));
+  const crowd = Array.from({ length: 40 }, (_, i) => BigInt(i + 1));
+  const b = open(new PretendHub(), { releases: [...strangers, ...crowd, 80n] }, undefined, wallet);
+  await until("the crowd's", () => crowd.every((record) => released.has(Number(record))), 5);
+  await until("the slow one's", () => released.has(80), 15);
+  await b.stop();
+  assert.equal(most, 4);
+  assert.deepEqual(waited.slice(0, 2), [3000, 6000]);
+});
+
+test("a stream of new apps does not keep one that was here before from Stellar", async () => {
+  const hub = new PretendHub();
+  hub.delay = 10;
+  const engine = new PretendEngine();
+  const order: string[] = [];
+  let strangers = 0;
+  const comes = () => {
+    const name = StrKey.encodeContract(Buffer.concat([Buffer.alloc(28, 9), Buffer.from(Uint32Array.of(strangers++).buffer)]));
+    hub.give(name, 1n);
+    engine.commit([1n], 1n, [], undefined, undefined, toEngine(name));
+  };
+  hub.give(app, 1n);
+  hub.refuses = (b) => {
+    order.push(b.app);
+    // More come than Stellar takes.
+    comes();
+    comes();
+    if (order.filter((a) => a === app).length === 1 && b.app === app) engine.commit([1n], 2n);
+    return false;
+  };
+  engine.commit([1n], 1n);
+  for (let i = 0; i < 20; i++) comes();
+  const b = open(hub, {}, engine);
+  await until("its second", () => order.filter((a) => a === app).length === 2, 15);
+  await b.stop();
+  const [first, second] = order.flatMap((a, i) => (a === app ? [i] : []));
+  assert(second! - first! < 60, `${second! - first!} others went before it`);
 });
 
 test("a stranger with hundreds of silent apps does not flood the engine or hold up an app", async () => {

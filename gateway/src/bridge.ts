@@ -14,7 +14,7 @@ import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/c
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { type Client, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
+import { type Client, fromEngine, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
 import type { Payments } from "./payments.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
 import { type Bundle, type CashOut, type HubCalls, isThere, type Queued, Refused, refusedWith } from "./stellar.ts";
@@ -25,6 +25,9 @@ import { answered } from "./within.ts";
 /** How long an app may take over a record, and how often it is asked. */
 const RECEIVE_MS = 3000;
 const RECEIVE_TRIES = 3;
+/** How long an app may take to let go of a record. It gets twice as long with each try up to this, as one in use can be slow, and
+ * most that take long never answer. */
+const RELEASE_MOST_MS = 20_000;
 /** How long a record handed over again waits for its app to let go of it from before. */
 const LET_GO_MS = 10_000;
 /** Most engine transactions of one app that go into one on Stellar. */
@@ -144,7 +147,7 @@ interface Queue {
   patience: Patience;
   /** Records whose commit Stellar refused, by delegation. */
   held: Map<bigint, Patience>;
-  /** The last try, counted over all queues. */
+  /** The last try, counted over all queues. A new one goes behind those that wait, as anyone can bring any number of them. */
   tried: number;
 }
 
@@ -152,6 +155,8 @@ interface Release {
   /** Of a record that was taken back without us. */
   record?: string;
   patience: Patience;
+  /** How often its app was asked. */
+  tries: number;
   asking: boolean;
   /** When the engine first said it does not hold the record. */
   missing?: number;
@@ -452,7 +457,7 @@ class Bridge {
   private wantBack(delegation: bigint, record?: string) {
     const known = this.releases.get(delegation);
     if (known) known.record ??= record;
-    else this.releases.set(delegation, { record, patience: longPatience(), asking: false });
+    else this.releases.set(delegation, { record, patience: longPatience(), tries: 0, asking: false });
   }
 
   async askReleases() {
@@ -481,8 +486,10 @@ class Bridge {
     if ([...this.offers.values()].some((l) => l.some((o) => o.arrival === delegation))) return;
     if (value) {
       r.missing = undefined;
-      const { engine_app } = value;
-      await this.asking.run(toBase58(engine_app), () => run(wallet, FlybyApp.v0_1.flybyRelease.invocation(engine_app, gas(), args)));
+      const { engine_app, app } = value;
+      const release = FlybyApp.v0_1.flybyRelease.invocation(engine_app, gas(), args);
+      // Its contract on Stellar can name any number of apps here.
+      await this.asking.run(fromEngine(app), () => run(wallet, release, undefined, Math.min(RECEIVE_MS * 2 ** r.tries++, RELEASE_MOST_MS)));
       // Asked again later if the app said yes but kept it.
       r.patience.failed();
       return;
@@ -499,7 +506,7 @@ class Bridge {
   private queue(app: string) {
     let q = this.queues.get(app);
     if (!q) {
-      q = { bundles: [], landed: new Map(), size: 16, patience: patience(), held: new Map(), tried: 0 };
+      q = { bundles: [], landed: new Map(), size: 16, patience: patience(), held: new Map(), tried: this.tries };
       this.queues.set(app, q);
     }
     return q;
