@@ -7,6 +7,8 @@
 //!
 //! Which ledger a step takes follows from its time and from when Stellar's ledgers closed, never from when the keeper
 //! brings one: where the next one could count already, the steps wait for it.
+//! A ledger is known by the signature of one validator, who signs before all agree. So if two were proposed at once, which is
+//! rare, the keeper could bring the one that Stellar didn't take. Anybody can see that later, as Stellar has another one.
 //!
 //! A step has its time from the start, so one that is shown late is the same step. Only when none came for `LATE` is
 //! the time in between without a price, and the steps go on from where they were. The keeper can cause that by stopping,
@@ -50,7 +52,7 @@ const LEDGERS: u64 = KEPT / 4;
 
 /// A ledger counts from this long after it closed, so that it is here by then.
 pub const AFTER_MS: u64 = 2000;
-/// And for this long whatever comes next. Stellar closes no two closer together, and if it did, the later one would wait.
+/// And for this long whatever comes next. Stellar's nodes aim for five seconds between two, and one that is sooner waits.
 /// From then on it counts only up to a next one that is here, so holding that back changes no step.
 pub const LASTS_MS: u64 = 5000;
 /// Two that closed this far apart may have had one between them, so none may follow the other.
@@ -156,6 +158,8 @@ pub struct Chaos {
     stellar: Value<Validators>,
     walk: Value<Walk>,
     gaps: Value<Gaps>,
+    /// Chains that another one followed, by when they started.
+    left: Map<u64, Value<Walk>>,
     seconds: Map<u64, Value<Second>>,
     ledgers: Map<u64, Value<Taken>>,
 }
@@ -275,6 +279,9 @@ impl Chaos {
             .is_none_or(|old| old.shown == old.steps || old.is_silent(now_ms() / STEP_MS));
         ensure(is_over, ChaosError::TooEarly);
         let (slot, taken) = old.as_ref().map_or((0, 0), |old| (old.slot, old.taken));
+        if let Some(old) = old.as_ref().filter(|old| old.shown > 0) {
+            self.left.at_mut(&old.started).set_exclusive(old);
+        }
         self.walk.set_exclusive(&Walk {
             secret: end,
             shown: 0,
@@ -416,6 +423,11 @@ impl Chaos {
 
     pub fn walk(&self) -> Option<Walk> {
         self.walking()
+    }
+
+    /// An earlier chain as it was left, if it made any steps. All secrets that it showed follow from its last one.
+    pub fn left(&self, started: u64) -> Option<Walk> {
+        self.left.at(&started).try_get().none_if_missing()
     }
 
     /// The gaps that ended, and how many steps long they were together.
