@@ -1,5 +1,5 @@
 import { type Flyby, TOKEN } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { budget } from "./budget.ts";
 import { since } from "./since.ts";
 
@@ -12,7 +12,8 @@ export const exact = (amount: bigint) => (Number(amount) / Number(TOKEN)).toLoca
 
 export interface Payment {
   budget: bigint;
-  /** The payer's own number, so another budget may use the same one. */
+  /** Which of its programs paid, and that one's own number for it: another may use the same one. */
+  agent: string;
   order: bigint;
   amount: bigint;
   /** Where it is in the session's history. One transaction can pay more than once. */
@@ -24,7 +25,7 @@ export interface Payment {
 export const payments = (client: Flyby["client"], app: ContractAddress, address: ContractAddress, few: number, { after, blocks }: { after?: bigint; blocks?: bigint } = {}) =>
   since(client, [PayEvent.filter({ addresses: [app], topics: { to: address } })], (event, block): Payment | undefined => {
     const pay = PayEvent.decode(event);
-    return pay ? { budget: pay.topics.budget, order: pay.fields.order, amount: pay.fields.amount, block } : undefined;
+    return pay ? { budget: pay.topics.budget, agent: toBase58(pay.fields.agent), order: pay.fields.order, amount: pay.fields.amount, block } : undefined;
   }, after === undefined ? { few, most: 20 } : { after, blocks });
 
 /** The shop as its program tells of it, and when it last did, by its clock. */
@@ -47,8 +48,8 @@ export class Life {
 /** Whoever has paid for so many that the shop has not answered pays no more until it does. */
 export const MOST_OPEN = 10;
 
-/** One second of Bitcoin's price, in dollars, and the order that paid for it. */
-export interface Bought { order: string; second: number; low: number; high: number }
+/** One second of Bitcoin's price, in dollars, and which program's order paid for it. */
+export interface Bought { by: string; order: string; second: number; low: number; high: number }
 /** What a budget has got from the shop. */
 export interface Sold {
   /** The first and the last second. All between them were sold too, apart from those without a price. */
@@ -72,6 +73,10 @@ export const settled = (sold?: Sold) => BigInt(sold?.paid ?? 0) + BigInt(sold?.m
 /** How many payments these are, at least. */
 export const purchases = (amount: bigint) => Math.max(0, Math.ceil(Number(amount) / Number(PRICE)));
 export const missedOf = (sold?: Sold) => purchases(BigInt(sold?.missed ?? 0));
+
+/** What a budget's programs have paid `shop` together. */
+export const spentAt = (programs: { to: ContractAddress; spent: bigint }[], shop: string) =>
+  programs.reduce((sum, { to, spent }) => (toBase58(to) === shop ? sum + spent : sum), 0n);
 
 /** Reads a file of the shop's. Nothing if there is none: some servers give a page for what they don't have. */
 async function read<T>(url: string): Promise<T | undefined> {

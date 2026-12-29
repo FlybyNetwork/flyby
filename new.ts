@@ -112,10 +112,11 @@ function own(out: string) {
     const lock = join(out, side, "Cargo.lock");
     writeFileSync(lock, readFileSync(lock, "utf8").replace(/\[\[package\]\]\nname = .+\nversion = .+\n(?!source)(?:dependencies = \[[^\]]*\]\n)?\n?/g, ""));
   }
+  // None of the contracts that it names is there, whichever they are.
+  const build = join(out, "contracts/build.sh");
+  writeFileSync(build, readFileSync(build, "utf8").replace(/^  (engine|stellar)="[a-z][a-z ]*"$/gm, '  $1=""'));
   change("../../contracts/build.sh",
     [`$(sed -n 's/^export const THRUPUT = "\\(.*\\)";/\\1/p' gateway/src/version.ts)`, THRUPUT],
-    ['engine="port token counter feed tasks random keys"', 'engine=""'],
-    ['stellar="hub counter guard worth standings"', 'stellar=""'],
     ['if [ $# -eq 0 ]; then cp "$on_stellar/wasm32v1-none/release/flyby_probe.wasm" contracts/stellar/; fi\n', ""],
     ["sdk/src/bindings/tmp", "contracts/tmp"],
     ["sdk/src/bindings/stellar/$name", "apps/$name/src/bindings"],
