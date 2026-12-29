@@ -82,7 +82,7 @@ export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" 
       if (!shops.includes(String(address))) throw new Error("The owner didn't name that address, so nothing was paid");
       const upTo = typed(String(asked));
       if (upTo > most) throw new Error(`The owner allows ${exact(most)} XLM for one purchase, so nothing was paid`);
-      const { answer, amount, transaction } = await buyer.buy(String(address), upTo);
+      const { answer, amount, transaction } = await buyer.buy(String(address), upTo, () => {});
       say(`Paid ${exact(amount)} XLM${transaction ? ` in ${transaction}` : ""}`);
       return { paid: `${exact(amount)} XLM`, from_shop: answer.toString().slice(0, READS) };
     },

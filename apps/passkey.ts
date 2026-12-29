@@ -189,10 +189,17 @@ function feePayer() {
   return fresh;
 }
 
+/** The same one, once it has test money. */
+export async function fundedPayer(net: StellarNetwork) {
+  const payer = feePayer();
+  await openRpc(net).getAccount(payer.publicKey()).catch(() => friendbot(net, payer.publicKey()));
+  return payer;
+}
+
 async function open(net: StellarNetwork, name: string, { address, id, key }: Who): Promise<ContractSigner> {
   const server = openRpc(net);
   const payer = feePayer();
-  const paid = server.getAccount(payer.publicKey()).then(() => {}, () => friendbot(net, payer.publicKey()));
+  const paid = fundedPayer(net).then(() => {});
   const make = async () => {
     const publicKey = bytesOf(key!);
     const signer = await signerOn(net, address);

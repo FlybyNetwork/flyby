@@ -1,27 +1,69 @@
 import { readOptions, type StellarNetwork } from "@flyby/sdk";
 import { Client as Account } from "@flyby/sdk/bindings/stellar/allowance/index.js";
-import { Address, type rpc, StrKey, xdr } from "@stellar/stellar-sdk";
-import type { Transfer } from "./x402.ts";
+import { Address, Contract, FeeBumpTransaction, nativeToScVal, type Operation, rpc, scValToNative, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { CODE } from "./budgets.ts";
+import { signedOf, type Transfer } from "./x402.ts";
 
-/** "waits" can still be paid, and "over" never was and never will be. "unknown" can't be told any more. */
+/** "waits" can still be paid, and "over" never was and never will be. "unknown" was so long ago that Stellar's server doesn't have that
+ * time any more. */
 export type Fate = "paid" | "waits" | "over" | "unknown";
 
-/** What became of a payment, as Stellar has it. Both the buyer and the shop go by this alone, and not by what the other says or by a
- * transaction that they know of: anybody can send a signed payment, in a transaction of any form. */
-export async function fateOf(net: StellarNetwork, server: rpc.Server, { from, nonce, until, id }: Pick<Transfer, "from" | "nonce" | "until" | "id">): Promise<Fate> {
-  const told = StrKey.isValidContract(from) ? await remembered(net, server, from, id) : undefined;
-  if (told) return told.isPaid ? "paid" : told.ledger > until ? "over" : "waits";
-  // Any other account's payments are remembered only by their number, which Stellar drops with the last ledger that takes them.
-  const key = xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
-    contract: Address.fromString(from).toScAddress(), key: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce })), durability: xdr.ContractDataDurability.temporary,
-  }));
-  const { entries, latestLedger } = await server.getLedgerEntries(key);
-  return entries.length ? "paid" : latestLedger > until ? "unknown" : "waits";
+/** The most ledgers before its last one that a payment can land in: a shop takes no signature that lasts for more than a minute, and
+ * a ledger takes a second at least. */
+const LASTS = 65;
+/** Events that Stellar's server gives at once. */
+const PAGE = 1000;
+
+/** What a budget's own contract says of a payment. It remembers each one. The contract has to be known: any other can say anything. */
+export async function budgetSays(net: StellarNetwork, server: rpc.Server, { from, until, id }: Pick<Transfer, "from" | "until" | "id">): Promise<Fate> {
+  const { simulation } = await new Account({ ...readOptions(net), server, contractId: from }).paid({ payload: Buffer.from(id, "hex") });
+  if (!simulation || !("result" in simulation) || !simulation.result) throw new Error("The budget doesn't say whether it paid");
+  return simulation.result.retval.type === "scvU32" ? "paid" : simulation.latestLedger > until ? "over" : "waits";
 }
 
-/** What a budget's contract says of a payment, and as of which ledger. Undefined for a contract of another kind. */
-async function remembered(net: StellarNetwork, server: rpc.Server, budget: string, id: string) {
-  const { simulation } = await new Account({ ...readOptions(net), server, contractId: budget }).paid({ payload: Buffer.from(id, "hex") });
-  if (!simulation || !("result" in simulation) || !simulation.result) return;
-  return { isPaid: simulation.result.retval.type === "scvU32", ledger: simulation.latestLedger };
+/** What Stellar says of a payment from anybody. A shop goes by this alone, and never by what the payer or its contract says. */
+export async function stellarSays(net: StellarNetwork, server: rpc.Server, transfer: Transfer): Promise<{ fate: Fate; transaction?: string }> {
+  if (await isBudget(server, transfer.from)) return { fate: await budgetSays(net, server, transfer) };
+  const { asset, from, to, amount, id, until } = transfer;
+  const topics = [[nativeToScVal("transfer", { type: "symbol" }), Address.fromString(from).toScVal(), Address.fromString(to).toScVal()].map((topic) => topic.toXdr("base64")).concat("*")];
+  const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [asset], topics }];
+  const start = Math.max(until - LASTS, 1);
+  let latest = Infinity;
+  for (let cursor: string | undefined; ;) {
+    const page = await server.getEvents({ filters, limit: PAGE, ...(cursor ? { cursor } : { startLedger: start }) } as rpc.Server.GetEventsRequest).catch(async (e) => {
+      if ((await server.getHealth()).oldestLedger <= start) throw e;
+    });
+    if (!page) return { fate: "unknown" };
+    latest = Math.min(latest, page.latestLedger);
+    for (const { txHash, value } of page.events) {
+      const moved = scValToNative(value) as bigint | { amount: bigint };
+      if ((typeof moved === "bigint" ? moved : moved.amount) !== amount) continue;
+      const tx = await server.getTransaction(txHash);
+      if (tx.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error("Stellar's server doesn't have a transaction that it told of");
+      // The transfer is for one payment only: what a payer signed with it could else count as well.
+      const signed = signaturesIn(tx.envelopeXdr, net, from);
+      if (signed.length === 1 && signed[0] === id) return { fate: "paid", transaction: txHash };
+    }
+    if (page.events.length < PAGE) return { fate: latest > until ? "over" : "waits" };
+    cursor = page.cursor;
+  }
+}
+
+/** Whether an address is a budget: its code is ours, which nobody can change. */
+async function isBudget(server: rpc.Server, address: string) {
+  if (!StrKey.isValidContract(address)) return false;
+  const { entries: [entry] } = await server.getLedgerEntries(new Contract(address).getFootprint());
+  const instance = (entry?.val as (xdr.LedgerEntryData & { contractData?: xdr.ContractDataEntry }) | undefined)?.contractData?.val;
+  const code = instance?.type === "scvContractInstance" ? instance.instance.executable : undefined;
+  return code?.type === "contractExecutableWasm" && Buffer.from(code.wasmHash.toBytes()).toString("hex") === CODE;
+}
+
+/** What `from` signed in a transaction, by what each signature is of. */
+function signaturesIn(envelope: xdr.TransactionEnvelope, { passphrase }: StellarNetwork, from: string) {
+  const tx = TransactionBuilder.fromXdr(envelope.toXdr("base64"), passphrase);
+  const [call] = (tx instanceof FeeBumpTransaction ? tx.innerTransaction : tx).operations;
+  return ((call as Operation.InvokeHostFunction).auth ?? []).flatMap((entry) => {
+    const signed = signedOf(entry, passphrase);
+    return signed?.address === from ? [signed.id] : [];
+  });
 }

@@ -4,9 +4,10 @@ import { able, whyNot } from "../../buttons.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { exact, Told, typed } from "../../money.ts";
 import { pageOf, type SignedIn, type SignIn } from "../../signin.ts";
+import { fundedPayer } from "../../passkey.ts";
 import { heldThere, payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
-import { budgetsOf, close, look, open, type Terms } from "../web/budgets.ts";
+import { budgetsOf, close, keepReady, look, MOST_SHOPS, open, type Terms } from "../web/budgets.ts";
 
 const DAY_S = 86_400;
 /** A browser asks for a passkey only so soon after a press. */
@@ -14,6 +15,8 @@ const PRESS_MS = 2000;
 const FIELDS = "budget-web";
 
 type Standing = Awaited<ReturnType<typeof look>> & { at: string };
+/** So often it asks Stellar again how they stand. */
+const AGAIN_MS = 15_000;
 
 /** What a form asks for, or why it can't be. */
 export function termsOf({ agent, to, amount, limit, days }: Record<"agent" | "to" | "amount" | "limit" | "days", string>, token: string): Terms {
@@ -21,6 +24,7 @@ export function termsOf({ agent, to, amount, limit, days }: Record<"agent" | "to
   if (!isAccount(agent)) throw new Told("Paste your program's address. It starts with G and has 56 letters and digits.");
   const shops = to.split(/[\s,]+/).filter(Boolean);
   if (!shops.length || !shops.every(isAccount)) throw new Told("Paste the address that the shop is paid at. It starts with G and has 56 letters and digits.");
+  if (shops.length > MOST_SHOPS) throw new Told(`A budget can pay ${MOST_SHOPS} shops at most, and these are ${shops.length}.`);
   if (shops.includes(agent)) throw new Told("The shop's address and your program's are the same. The program could then pay itself.");
   const [total, perMinute] = [typed(amount), typed(limit)];
   if (total <= 0n || perMinute <= 0n) throw new Told("Set an amount, and the most at once, above 0.");
@@ -46,7 +50,11 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
   const confirm = ({ how }: SignedIn) => (how === "wallet" ? "Approve it in your wallet." : "Confirm it with your passkey.");
   let isBusy = false;
   /** The budgets of whoever is signed in, and the number for their next one. Undefined until Stellar has said. */
-  let mine: { by: string; all: Standing[]; next: number } | undefined;
+  let mine: { by: string; all: (Standing | { at: string })[]; next: number } | undefined;
+  /** Those that are over and empty, so nothing more comes of them. */
+  const gone = new Set<string>();
+  /** Whether Stellar didn't say which they have. */
+  let isUnknown = false;
 
   function press(button: HTMLButtonElement, doing: string, work: (isLate: () => boolean) => Promise<string>) {
     button.onclick = async () => {
@@ -60,7 +68,7 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
       } catch (e) {
         say(whyNot(e, {}, "That didn't work. Look at your budgets below before you try again."));
         // It may have gone through.
-        void read().catch(console.warn);
+        void read();
       } finally {
         isBusy = false;
         draw();
@@ -72,17 +80,51 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
   async function read() {
     const by = signIn.who?.address;
     if (!by) return void (mine = undefined);
-    const { all, next } = await budgetsOf(net, by);
-    const standing = await Promise.all(all.map(async (at) => ({ ...(await look(net, at)), at })));
-    if (by !== signIn.who?.address) return;
-    mine = { by, all: standing, next };
+    try {
+      const { all, next } = await budgetsOf(net, by);
+      const standing = await Promise.all(all.filter((at) => !gone.has(at)).map(async (at) => {
+        try {
+          return { ...(await look(net, at)), at };
+        } catch (e) {
+          console.warn("Could not see a budget:", e);
+          // One that can't be seen now hides none of the others, nor how it stood before.
+          return (mine?.by === by && mine.all.find((one) => one.at === at)) || { at };
+        }
+      }));
+      if (by !== signIn.who?.address) return;
+      for (const one of standing) if ("left" in one && !one.left && Number((one as Standing).ends) * 1000 < now()) gone.add(one.at);
+      [mine, isUnknown] = [{ by, all: standing, next }, false];
+    } catch (e) {
+      console.warn("Could not look for budgets:", e);
+      if (by !== signIn.who?.address) return;
+      isUnknown = true;
+    }
     draw();
   }
+  /** Has the money of one stay at hand for shops, as `keepReady` says. It works without, for now, so nobody waits for it. */
+  const keeping = new Set<string>();
+  async function keep(one: Standing) {
+    if (keeping.has(one.at) || !one.left || Number(one.ends) * 1000 < now()) return;
+    keeping.add(one.at);
+    try {
+      await keepReady(net, await fundedPayer(net), one.at, one);
+    } catch (e) {
+      keeping.delete(one.at);
+      console.warn("Could not have a budget's money kept at hand yet:", e);
+    }
+  }
 
-  function rowOf({ at, left, total, spent, ends, agent }: Standing) {
+  function rowOf(one: Standing | { at: string }) {
+    const { at } = one;
     const [row, name, state, end] = [document.createElement("li"), document.createElement("a"), document.createElement("span"), document.createElement("button")];
-    const seconds = Number(ends) - now() / 1000;
     Object.assign(name, { href: pageOf(at), target: "_blank", rel: "noopener", textContent: brief(at) });
+    if (!("left" in one)) {
+      state.textContent = "Stellar doesn't say yet what's in it. This page keeps asking.";
+      row.append(name, state);
+      return row;
+    }
+    const { left, total, spent, ends, agent } = one;
+    const seconds = Number(ends) - now() / 1000;
     state.textContent = `${exact(left)} XLM left, ${exact(spent)} of ${exact(total)} spent, ${timeLeft(seconds)}`;
     Object.assign(end, { type: "button", textContent: seconds > 0 ? "End it now" : "Take back what's left" });
     press(end, "Getting it ready", async (isLate) => {
@@ -102,10 +144,19 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
     return row;
   }
 
+  let drawn = "";
   function draw() {
-    const open = mine?.all.filter(({ left }) => left > 0n) ?? [];
-    list.replaceChildren(...open.map(rowOf));
-    list.hidden = !open.length;
+    const open = mine?.all.filter((one) => !("left" in one) || one.left > 0n) ?? [];
+    const stand = [isUnknown, ...open.map((one) => ("left" in one ? [one.at, one.left, one.spent, timeLeft(Number(one.ends) - now() / 1000)] : one.at))].join();
+    // The buttons stay as they are while nothing changes, or a press or the keyboard's place in the page could get lost.
+    if (stand !== drawn) {
+      const rows = open.map(rowOf);
+      if (isUnknown) rows.unshift(Object.assign(document.createElement("li"), { textContent: "This page can't see on Stellar right now what budgets you have. It keeps asking." }));
+      list.replaceChildren(...rows);
+      list.hidden = !rows.length;
+      drawn = stand;
+    }
+    for (const one of open) if ("left" in one) void keep(one);
     for (const button of [opens, ...list.querySelectorAll("button")]) able(button, !isBusy);
   }
 
@@ -113,13 +164,14 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
     const terms = termsOf(Object.fromEntries(Object.entries(fields).map(([name, field]) => [name, field.value.trim()])) as Record<keyof typeof fields, string>, token);
     const who = await signIn.need();
     await payable(net, who, token, say);
-    if (mine?.by !== who.address) await read();
+    if (mine?.by !== who.address || isUnknown) await read();
+    if (mine?.by !== who.address || isUnknown) throw new Told("This page can't see on Stellar right now what budgets you have, so none was opened. Try again in a moment.");
     const has = await heldThere(net, who.address, token);
     if (terms.total > has) throw new Told(`Your account on Stellar has ${exact(has)} XLM. Enter less, or withdraw some to it under "Your money".`);
     const signer = await who.signer();
     if (who.how === "passkey" && isLate()) return `Ready. Press "${opens.textContent}" once more, and your device asks for your passkey.`;
     say(`Opening it on Stellar. ${confirm(who)}`);
-    const at = await open(net, who.address, signer, mine!.next, terms);
+    const at = await open(net, who.address, signer, mine.next, terms);
     await read();
     return `It's open: ${brief(at)}. Give its address to your program, as below.`;
   });
@@ -132,7 +184,10 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
     if (kept[name]) field.value = kept[name];
     field.addEventListener("change", () => sessionStorage.setItem(FIELDS, JSON.stringify(Object.fromEntries(Object.entries(fields).map(([name, { value }]) => [name, value])))));
   }
-  signIn.onChange(() => void read().catch(console.warn));
-  void read().catch(console.warn);
+  signIn.onChange(() => void read());
+  void read();
+  setInterval(() => {
+    if (!document.hidden && !isBusy && (isUnknown || mine?.all.length)) void read();
+  }, AGAIN_MS);
   draw();
 }

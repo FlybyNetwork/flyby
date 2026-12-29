@@ -23,7 +23,7 @@ if (!budget || !StrKey.isValidContract(budget) || !shops.length || !shops.every(
 }
 const data = join(import.meta.dirname, "../data/web-program");
 const key = Keypair.fromSecret(load(join(data, "key.json"), () => ({ secret: Keypair.random().secret() })).secret);
-const buyer = new Buyer(NETWORKS.testnet, budget, key, inFolder(join(data, "payments", budget)));
+const buyer = new Buyer(NETWORKS.testnet, budget, key, inFolder(join(data, "payments")));
 /** A model and a shop may say anything, also what a terminal would obey. */
 const say = (text: string) => console.log(text.replace(/[^\P{C}\n]/gu, "?"));
 say(`The task: ${task}\nThe model: ${model}`);

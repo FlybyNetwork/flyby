@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { lateBy, openRpc, sendSurely, type StellarNetwork } from "@flyby/sdk";
 import { Address, type Keypair, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { save } from "../../saved.ts";
-import { fateOf } from "./fate.ts";
+import { stellarSays } from "./fate.ts";
 import { type Asked, LEDGER_S, networkOf, type Offer, pack, type Payment, PAYMENT_ID, readTransfer, SCHEME, type Settled, type Transfer, unpack, VERSION } from "./x402.ts";
 
 /** So long a buyer's signature may last. */
@@ -42,7 +42,7 @@ interface Sale {
   /** The shop's transaction, while it isn't known to have landed. */
   sent?: string;
   isPaid?: boolean;
-  /** The number of the shop's transaction. None if the payment landed in another one. */
+  /** The number of the shop's transaction, or of the one that the payment landed in. None if only the payer's budget knows. */
   transaction?: string;
 }
 
@@ -189,11 +189,7 @@ export class Till {
     const { id: key } = transfer;
 
     // A payment that it took on before is good for its answer whatever is sold now, and at what price.
-    const known = this.#busy.get(key)?.sale ?? this.#kept.get(key);
-    // One without an identifier can only be asked for again until it's paid: from then on everybody can read it on Stellar.
-    if (known && (known.id !== id || (id === undefined && known.isPaid))) {
-      throw new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already, and one without an identifier is answered once");
-    }
+    const known = this.#taken(this.#busy.get(key)?.sale ?? this.#kept.get(key), id);
     if (known) return known.isPaid ? known : this.#take(known);
     if (id !== undefined && (this.#ids.get(id) ?? key) !== key) {
       throw new Refused("payment_identifier_conflict", "That identifier belongs to another payment", { status: 409 });
@@ -201,6 +197,15 @@ export class Till {
     if (!goods) throw new Refused("invalid_payment_requirements", "Nothing is sold here", { status: 404 });
     this.#fits(payment, transfer, goods);
     return this.#take({ key, ...(id === undefined ? {} : { id }), payment: payment.payload.transaction, payer: transfer.from, at: Date.now() }, goods);
+  }
+
+  /** A payment that was taken on before, if it's the same buyer who asks. Throws if not. */
+  #taken(known: Sale | undefined, id?: string) {
+    // One without an identifier can only be asked for again until it's paid: from then on everybody can read it on Stellar.
+    if (known && (known.id !== id || (id === undefined && known.isPaid))) {
+      throw new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already, and one without an identifier is answered once");
+    }
+    return known;
   }
 
   /** Has a payment land once, however many ask for it. */
@@ -268,22 +273,28 @@ export class Till {
       sale.transaction = await landing;
     } catch (e) {
       if (!sale.transaction) {
-        // It was never sent from here, so if it's paid, that was for something else.
-        this.#forget(sale);
+        // It was never sent from here. If it's paid, that was for something else, or another process with this folder has it.
+        if (sale.id !== undefined && this.#ids.get(sale.id) === sale.key) this.#ids.delete(sale.id);
+        const theirs = this.#taken(this.#kept.get(sale.key), sale.id);
+        if (theirs?.isPaid) return theirs;
+        if (theirs) throw new Refused("settlement_pending", "Another process of this shop has the payment. Send the same one again", { status: 503 });
         throw e;
       }
-      const fate = await fateOf(this.#net, this.#server, transfer).catch(() => "unknown" as const);
-      if (fate === "over") this.#forget(sale);
-      if (fate === "unknown" || (fate === "waits" && sale.sent)) {
+      const { fate, transaction } = await stellarSays(this.#net, this.#server, transfer).catch((e) => {
+        console.warn("Could not see what became of a payment:", e);
+        return { fate: undefined, transaction: undefined };
+      });
+      if (fate === "over" || fate === "unknown") this.#forget(sale);
+      if (!fate || (fate === "waits" && sale.sent)) {
         throw new Refused("settlement_pending", "Stellar doesn't say yet whether the payment landed. Send the same one again", { status: 503, transaction: sale.transaction });
       }
+      if (fate === "unknown") throw new Refused("settle_exact_stellar_transaction_failed", "That payment is so old that Stellar's server can't say whether it landed");
       if (fate !== "paid") {
         // The answer stays while somebody else may still send the payment.
         if (fate === "waits") this.#kept.set(sale);
         throw e instanceof Refused ? e : new Refused("settle_exact_stellar_transaction_failed", `The payment didn't land: ${(e as Error).message}`);
       }
-      // In whose transaction isn't known.
-      delete sale.transaction;
+      sale.transaction = transaction;
     }
     delete sale.sent;
     sale.isPaid = true;
