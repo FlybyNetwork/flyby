@@ -14,7 +14,7 @@
       <li>That no <a href="/docs/random/sealed/#limits">sealed number</a> ended without a secret that had been on Stellar for half an hour.</li>
       <li>The time. A block from over five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
     </ul>
-    <p>If anything differs, it stops signing and says why.</p>
+    <p>If anything differs, it stops signing and says why. Only for a secret that was left out it stops signing for that one contract, so that no app can stop a council for the others.</p>
   </section>
   <section id="start-one">
     <h2>Setup</h2>
@@ -169,7 +169,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>They check every result that they are asked to sign, but don't say if the operator leaves somebody out.</li>
       <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and cash-outs then wait until that one has caught up.</li>
       <li>The operator sees each quick <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
-      <li>Of a <a href="/docs/random/sealed/#limits">sealed number</a> they notice a refused secret only if a request ends without it. They don't notice a roll in Dice that never ends, or a Stellar ledger later than the first.</li>
+      <li>Of a <a href="/docs/random/sealed/#limits">sealed number</a> they notice a refused secret only if a request ends without it, and while their Stellar server still has the payment, for about a week. They don't notice a roll in Dice that never ends, or a Stellar ledger that was kept out.</li>
       <li>The operator can still leave a call out, stop, or release a record when nobody asked. That would call off an <a href="/docs/templates/auction/">auction</a>.</li>
       <li>Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>
     </ul>
