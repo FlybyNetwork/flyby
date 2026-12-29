@@ -12,6 +12,7 @@ import { whenMoved } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
 import { Breaks, LATE, NO_PRICE, RACING, Refusal, REFUSED, secondsLeft, whyPaused, whyShut } from "./breaks.ts";
 import { past } from "../../past.ts";
+import { pauseAfter } from "../../pause.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, type Mark, PAST, payAt, ROWS } from "./chart.ts";
@@ -703,6 +704,8 @@ async function open() {
   let asking = false;
   let answered = 0;
   let failed: unknown;
+  let errors = 0;
+  let nextLook = 0;
   const ask = async () => {
     const isOld = !!$("price").textContent && performance.now() - heard > 3000;
     $("of").textContent = `${pair.name} ${isOld ? "was" : "now"}`;
@@ -718,7 +721,7 @@ async function open() {
       $("trip").textContent = "";
       closed(navigator.onLine ? silent(failed, DOWN) : OFFLINE);
     }
-    if (asking) return;
+    if (asking || performance.now() < nextLook) return;
     asking = true;
     try {
       const column = columnAt(engineNow()) + 1;
@@ -736,8 +739,10 @@ async function open() {
       closed(isOpen ? "" : await whyClosed());
       answered = performance.now();
       failed = undefined;
+      errors = 0;
     } catch (e) {
       failed = e;
+      nextLook = performance.now() + pauseAfter(++errors, 200);
       console.warn(e);
     } finally {
       asking = false;

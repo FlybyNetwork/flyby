@@ -3,6 +3,7 @@ import { type Flyby, NotTaken, openFlyby, refusal, type StellarSigner } from "@f
 import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { Told } from "../../apps/money.ts";
+import { pauseAfter } from "../../apps/pause.ts";
 import { connect as connectWallet, WalletError } from "../../apps/wallet.ts";
 import { whyNot } from "../../apps/why.ts";
 import { hero } from "./hero.ts";
@@ -90,9 +91,11 @@ async function step(waiting: string, work: () => Promise<void>, failed: (e: unkn
 }
 
 async function watchCount(flying: Trip) {
+  let errors = 0;
   while (trip === flying) {
     try {
       const now = document.hidden || $("aboard").inert ? onSessionNow : await flying.here(quiet.client);
+      errors = 0;
       // On its way home the session forgets the count before Stellar has it.
       if (trip === flying && !$("aboard").inert && now !== onSessionNow && now > 0n) {
         onSessionNow = now;
@@ -100,9 +103,10 @@ async function watchCount(flying: Trip) {
         show();
       }
     } catch (e) {
+      errors++;
       console.warn("Could not read the counter:", e);
     }
-    await new Promise((done) => setTimeout(done, 60));
+    await new Promise((done) => setTimeout(done, pauseAfter(errors, 60)));
   }
 }
 
