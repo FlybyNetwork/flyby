@@ -355,7 +355,7 @@ async function page(name: string, cwd: string, port: string, old: boolean) {
   const served = join(root, "dist", basename(cwd)), file = join(root, cwd, "public/app.json");
   const stays = old && live && existsSync(served);
   if (stays && existsSync(file) && !tell(served, file)) {
-    return say(`${name}: the page that is up is for another contract than the one in use now, and this code's page wouldn't fit that one either. So it stays as it was. Run deploy.ts in ${cwd} with --replace, or with --keep-stellar, and start again.`);
+    return say(`${name}: the page that is up is for another contract than the one in use now, and this code's page wouldn't fit that one either. So it stays as it was. Run node deploy.ts ${at.join(" ")} --replace in ${cwd}, or --keep-stellar instead of --replace, and start again.`);
   }
   if (old) {
     say(`${name}: its contracts are from before the ones in this code, and stay in use. ${

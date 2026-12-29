@@ -291,3 +291,29 @@ test("a counter's owner is the same after a reload, and gets it home with a sess
   assert.deepEqual([calls, record, says(), free()], [["rollback"], undefined, "", []]);
   assert.equal(new Set(owners.slice(-3)).size, 1);
 });
+
+test("the offer's page finds the keys that it kept under their first name, and leaves them there", async () => {
+  const [now, first] = [`test-keys ${HOME}`, `offer-test-keys ${HOME}`];
+  localStorage.removeItem(now);
+  const kept = JSON.stringify({ seller: seller.secret(), player: Array(32).fill(1) });
+  localStorage.setItem(first, kept);
+  [answers, record, held, lets] = [true, { delegation: 9n, operator: 3 }, 9n, true];
+  offer = { seller: seller.publicKey(), sell_price: 1000, buy_price: 500 };
+  parts.clear();
+  await import(`./offer/src/main.ts?${opened++}`);
+  await has(...UP);
+  press("home");
+  await has("over", "buy");
+  assert.deepEqual([JSON.parse(localStorage.getItem(now)!), localStorage.getItem(first)], [{ owner: seller.secret(), player: Array(32).fill(1) }, kept]);
+  localStorage.removeItem(first);
+});
+
+test("a second tab goes on with a counter that the first one has lent meanwhile", async () => {
+  [answers, record, held, lets] = [true, undefined, undefined, true];
+  await open("starter");
+  await has("over");
+  record = { delegation: held = 9n, operator: 3 };
+  press("over");
+  await has("add", "commit", "home");
+  assert.deepEqual([calls, record], [[], { delegation: 9n, operator: 3 }]);
+});
