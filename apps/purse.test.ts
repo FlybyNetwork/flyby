@@ -924,6 +924,36 @@ test("on a page without https money can leave, and one turn within another of an
   }
 });
 
+test("a paid one whose transaction didn't show in time has it looked up once more by the next page, which says nothing of it", async () => {
+  const { flyby, account } = playing(), said: string[] = [];
+  const page = () => new Purse(flyby, "app", account, () => {}, () => said.push("over"));
+  const value = nativeToScVal({ player: Buffer.from(address(2)), to: me, amount: FIFTY, total: FIFTY });
+  // Pages of earlier tests may still look for theirs.
+  const operator = nativeToScVal(flyby.status.operator, { type: "u32" }).toXdr("base64");
+  let isThere = false, asks = 0;
+  mock.method(rpc.Server.prototype, "getEvents", async ({ filters }: { filters: { topics: string[][] }[] }) => {
+    if (filters[0]!.topics[0]![1] === operator) asks++;
+    return { events: isThere ? [{ txHash: "ours", value }] : [] };
+  });
+  const out = { symbol: "XLM", to: me, amount: String(FIFTY), total: String(FIFTY), calls: called(), isPaid: true };
+  const old = { ...out, id: "too long ago", at: Date.now() - 13 * 3_600_000 };
+  for (const one of [{ ...out, id: "a", at: Date.now() - 3_600_000 }, old]) keep(page(), one);
+  const first = page(), look = () => void first.resume(who, (text) => said.push(text));
+  look();
+  look();
+  await settled(() => asks === 5);
+  await rest(60);
+  look();
+  await rest(60);
+  assert.deepEqual([asks, first.outs[0]!.tx], [5, undefined], "each page looks for it once, and not for one that Stellar's servers no longer show");
+  isThere = true;
+  const next = page();
+  void next.resume(who, (text) => said.push(text));
+  await settled(() => next.outs[0]!.tx === "ours");
+  await rest(30);
+  assert.deepEqual([asks, next.outs[1], said], [6, old, []]);
+});
+
 test("whoever closes the panel while an earlier one is looked up has nothing sent, also when the call was to go once more", async () => {
   const { open, world, exits, calls } = playing(), purse = open(), [xlm] = purse.coins;
   let isOpen = true;

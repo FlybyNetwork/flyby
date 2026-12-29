@@ -367,6 +367,14 @@ export class Purse {
     this.following.delete(out.id);
   }
 
+  /** Looks once more in each page for the transaction of a paid one, as far back as they are searched. */
+  private async link(out: Out) {
+    if (out.tx || Date.now() - out.at > LEDGERS * LEDGER_MS || this.following.has(out.id)) return;
+    this.following.add(out.id);
+    const tx = await this.paidIn(out, this.coinOf(out.symbol).stellar);
+    if (tx) this.note(out, { tx });
+  }
+
   /** The transaction that paid it. Undefined if Stellar's servers don't show it. */
   private async paidIn({ to, at, total }: Out, token: string) {
     const { network, hub, operator } = this.flyby.status;
@@ -499,7 +507,7 @@ export class Purse {
     this.came = came;
     this.takeOver();
     this.tellEnds();
-    for (const out of this.outs) if (!out.isPaid) void this.follow(out);
+    for (const out of this.outs) void (out.isPaid ? this.link(out) : this.follow(out));
     void this.settleAll();
     await Promise.all(this.coins.map(async (coin) => {
       const { symbol } = coin;
