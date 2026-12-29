@@ -133,8 +133,8 @@ it will relate to Stellar's network [isn't decided](https://www.thruput.network/
 
 ## What's real, what's a stand-in
 
-The hub, the apps' contracts and every transaction are on Stellar's testnet. Prices are real: Bitcoin's from Binance, XLM's from five
-exchanges, checked against two other sources. These are stand-ins:
+The hub, the apps' contracts and every transaction are on Stellar's testnet. Prices are real: each is made
+from eleven exchanges, and checked against two other sources. These are stand-ins:
 
 - **Money:** XLM from testnet's faucet, and test dollars that we issue. We fill the banks of Tapline, Roulette and Up or down.
 - **Players:** we run bots in Outgrow, Holdfast, Roulette, Coin flip and Sealed bids. All offers on Exchange are our own market maker's until others come.
@@ -234,7 +234,7 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
   [start a new session](https://flyby.network/docs/operator/) every two days.
 - **Not built:** private sessions, one session across regions, disputes.
 - **One transaction of commits a ledger** for each operator, for one app at a time. [All limits](https://flyby.network/docs/reference/limits/)
-- **Tapline's odds** [can be beaten](https://tapline.trade/odds/) by someone who sees Binance's prices first. In Holdfast
+- **Tapline's odds** [can be beaten](https://tapline.trade/odds/) by someone who sees the exchanges' prices first. In Holdfast
   [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 
 ## Repository

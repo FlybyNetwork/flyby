@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Flyby prices</title>
-    <meta name="description" content="A price that can change with every block of a session, and a copy on Stellar that any contract there can read. You can watch both live." />
+    <meta name="description" content="A price that can change ten times a second, and a copy on Stellar that any contract there can read. You can watch both live." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Flyby prices" />
-    <meta property="og:description" content="A price that can change with every block of a session, and a copy on Stellar that any contract there can read. You can watch both live." />
+    <meta property="og:description" content="A price that can change ten times a second, and a copy on Stellar that any contract there can read. You can watch both live." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -16,7 +16,7 @@
     <main id="main" class="prices">
       <div class="opening">
         <h1>Prices</h1>
-        <p class="lede">The session's price can change with every block. Contracts on Stellar read a copy, written when the price has moved 0.1% or after 45 seconds.</p>
+        <p class="lede">The session's price can change ten times a second. Contracts on Stellar read a copy, written when the price has moved 0.1% or after 45 seconds.</p>
       </div>
 
       <section class="live" aria-label="Live prices">
@@ -58,7 +58,7 @@
 
       <section>
         <h2>Sources and gaps</h2>
-        <p>Bitcoin's price comes from Binance, and XLM's is an average of five exchanges. A feed stops when they go quiet, or when it's over 1% from <a href="https://stellarindex.io">Stellar Index</a>, our own average, or 10% from <a href="https://reflector.network">Reflector</a>. <a href="/docs/prices/#sources">The full rules</a></p>
+        <p>Each price is made from eleven exchanges, five of them with spot and futures. The two highest and two lowest are left out, and the rest averaged. A feed stops when they go quiet, or when it's over 1% from <a href="https://stellarindex.io">Stellar Index</a>, our own average, or 10% from <a href="https://reflector.network">Reflector</a>. <a href="/docs/prices/#sources">The full rules</a></p>
         <p class="after">A stopped feed keeps its last price, so check the time in your contract.</p>
         <p class="onward">These prices are the operator's word, and no council checks them. Don't let real value depend on them alone: on Stellar, ask the guard. <a href="/security/">What could go wrong</a></p>
       </section>
