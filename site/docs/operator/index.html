@@ -213,11 +213,11 @@ npm run operator -- app-records 1000</code></pre>
     </ul>
     <p>A hub from before this was added has none of it. <code>npm run operator -- show</code> says so. If you go back to a gateway from before it, lift every limit first and wait until it counts: that gateway forgets the rest of a cash-out that was paid in part.</p>
     <h3 id="take-over">If the owner's account was used outside the gateway</h3>
-    <p>The faucet's orders then no longer reach Stellar, and the gateway may refuse to start. Commits and cash-outs go on, from other accounts. The cause could be a second copy of the folder, and two would pay the same cash-outs. Keep the folder, as it says what each user has.</p>
+    <p>The gateway then refuses to start. One that runs notices it the next time it uses that account itself, such as for an order of the faucet's, and commits nothing from then on. Cash-outs go on, from another account. The cause could be a second copy of the folder, and two would pay the same cash-outs. Keep the folder, as it says what each user has.</p>
     <ul>
       <li>If another copy runs, or ran since, stop this one and go on with that copy.</li>
       <li>If you know that none did, and someone sent a transaction with the owner's key, start once with <code>--take-over</code> and the number in the message: <code>npm start -- --take-over 1234567</code>. The number counts for that one time only.</li>
-      <li>If an account that pays cash-outs or sends commits was used too, another copy may have paid some. No option helps then. Go on with that copy.</li>
+      <li>If an account that pays cash-outs or sends commits was used too, another copy may have paid some, so the gateway sends nothing at all any more. No option helps then. Go on with that copy.</li>
     </ul>
   </section>
   <section id="fees">

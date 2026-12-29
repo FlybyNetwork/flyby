@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, rpc, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { VALID_SECONDS } from "./stellar.ts";
@@ -8,6 +9,9 @@ import { load, save } from "./text.ts";
 const PAID = "An account that only this session uses, for cash-outs or commits, was used from outside this folder, so another copy of the folder runs, or ran since. Stop this one and go on with that copy, as this one would pay again whatever that one paid. Delete neither: they say what each user has";
 const USED = (number: bigint) =>
   `The account of this session's owner was used from outside this folder. If another copy of the folder runs, or ran since, stop this one and go on with that copy, as both would pay the same cash-outs. If not, someone sent a transaction with the owner's key. Only then, start this one once with --take-over ${number}. Keep the folder in any case: it says what each user has`;
+
+/** Another copy of the folder is at work, or was. */
+export class AnotherCopy extends Error {}
 
 /** How long a server of Stellar's may be behind another. */
 const LAG_MS = 15_000;
@@ -19,6 +23,19 @@ export interface Last {
   at: number;
 }
 type Server = Pick<rpc.Server, "getTransaction">;
+
+/** Those that send commits have a file of their own: a version from before them writes the other one anew without them. */
+export const numbersIn = (dir: string) => ({ own: join(dir, "numbers.json"), channels: join(dir, "numbers-commits.json") });
+
+/** What a folder last sent from the accounts of the owner and the payer, and from those that send commits. */
+export function lastIn(dir: string) {
+  const read = (file: string): Record<string, Last> => {
+    const saved: Record<string, Last | bigint> = existsSync(file) ? load(file) : {};
+    return Object.fromEntries(Object.entries(saved).map(([account, last]) => [account, typeof last === "bigint" ? { number: last, hashes: [], at: 0 } : last]));
+  };
+  const { own, channels } = numbersIn(dir);
+  return { own: read(own), channels: read(channels) };
+}
 
 /** Whether it was one of ours that used the number. Undefined if Stellar has forgotten, which it does after a day or more. */
 export async function wasOurs({ hashes, at }: Last, server: Server) {
@@ -46,59 +63,76 @@ export async function numbersOf(server: Pick<rpc.Server, "getLedgerEntries">, ac
 }
 
 /** Whether an account's number says that it has sent something. The upper half is the ledger that it was made in. */
-const hasSent = (number: bigint) => (number & 0xffff_ffffn) > 0n;
+export const hasSent = (number: bigint) => (number & 0xffff_ffffn) > 0n;
 
 /** The number of the last transaction each of our accounts on Stellar may have sent, on disk
  * before it is sent. If Stellar knows a later one, this folder is an old copy: its engine
  * still holds tokens that were paid out since, and would pay them again. */
 export class Numbers {
-  readonly #file: string;
-  readonly #last: Record<string, Last>;
+  readonly #dir: string;
+  readonly #last: ReturnType<typeof lastIn>;
+  /** What Stellar had from each at the start. */
+  readonly #used: ReadonlyMap<string, bigint>;
   readonly #server: Server;
   readonly #owner: Owner;
+  /** The account whose number says that another copy is at work. If `last` is ours after all, only a server was behind. */
+  #other?: { account: string; why: AnotherCopy; last?: Last };
 
-  private constructor(file: string, last: Record<string, Last>, server: Server, owner: Owner) {
-    this.#file = file;
+  private constructor(dir: string, last: ReturnType<typeof lastIn>, used: ReadonlyMap<string, bigint>, server: Server, owner: Owner) {
+    this.#dir = dir;
     this.#last = last;
+    this.#used = used;
     this.#server = server;
     this.#owner = owner;
   }
 
-  /** `accounts` and the last number that Stellar has seen from each. Only the owner's can be taken over: the other
-   * one sends only cash-outs and the hub's rent, for which nobody else needs its key, so another copy may have paid. */
-  static open(file: string, accounts: Map<string, bigint>, server: Server, owner: Owner) {
-    const saved: Record<string, Last | bigint> = existsSync(file) ? load(file) : {};
+  /** `own` and `channels` have the last number that Stellar has seen from each account that there is. Only the owner's can be taken over:
+   * nobody else needs the keys of the others, so another copy may have paid. */
+  static open(dir: string, own: Map<string, bigint>, channels: Map<string, bigint>, server: Server, owner: Owner) {
+    const saved = lastIn(dir);
     // The set-up writes only the owner's. After that all are here before they send anything, so another copy used one that is not.
-    const isSetUp = Object.keys(saved).length > 1;
-    if (isSetUp && [...accounts].some(([account, used]) => !(account in saved) && hasSent(used))) throw new Error(PAID);
-    const last: Record<string, Last> = {};
+    const isSetUp = Object.keys(saved.own).length > 1;
+    if (isSetUp && [...channels].some(([account, used]) => !(account in saved.channels) && hasSent(used))) throw new AnotherCopy(PAID);
+    const fresh = (accounts: Map<string, bigint>) => Object.fromEntries([...accounts].map(([account, number]): [string, Last] => [account, { number, hashes: [], at: 0 }]));
     // Also those that are not in use this time.
-    for (const [account, old] of Object.entries({ ...Object.fromEntries(accounts), ...saved })) {
-      last[account] = typeof old === "bigint" ? { number: old, hashes: [], at: 0 } : old;
-    }
-    const seen = accounts.get(owner.account)!;
-    if (seen === owner.takeOver && seen >= last[owner.account]!.number) last[owner.account] = { number: seen, hashes: [], at: 0 };
-    const ahead = [...accounts].filter(([account, used]) => used > last[account]!.number);
-    if (ahead.some(([account]) => account !== owner.account)) throw new Error(PAID);
-    if (ahead[0]) throw new Error(USED(ahead[0][1]));
-    save(file, last);
-    return new Numbers(file, last, server, owner);
+    const last = { own: { ...fresh(own), ...saved.own }, channels: { ...fresh(channels), ...saved.channels } };
+    const seen = own.get(owner.account)!;
+    if (seen === owner.takeOver && seen >= last.own[owner.account]!.number) last.own[owner.account] = { number: seen, hashes: [], at: 0 };
+    if ([...channels].some(([account, used]) => used > last.channels[account]!.number)) throw new AnotherCopy(PAID);
+    const ahead = [...own].filter(([account, used]) => used > last.own[account]!.number);
+    if (ahead.some(([account]) => account !== owner.account)) throw new AnotherCopy(PAID);
+    if (ahead[0]) throw new AnotherCopy(USED(ahead[0][1]));
+    // In this order, as the other one says that the set-up is over.
+    save(numbersIn(dir).channels, last.channels);
+    save(numbersIn(dir).own, last.own);
+    return new Numbers(dir, last, new Map([...own, ...channels]), server, owner);
   }
 
-  /** One more account, with the last number that Stellar has seen from it. */
+  /** One more account that sends commits, with the last number that Stellar has seen from it. */
   add(account: string, used: bigint) {
-    const last = this.#last[account];
-    if (last ? used > last.number : hasSent(used)) throw new Error(PAID);
-    if (last) return;
-    const next = { number: used, hashes: [], at: 0 };
-    save(this.#file, { ...this.#last, [account]: next });
-    this.#last[account] = next;
+    const last = this.#last.channels[account];
+    if (last ? used > last.number : hasSent(used)) throw this.#stop(account, 0n);
+    if (!last) this.#keep("channels", account, { number: used, hashes: [], at: 0 });
+  }
+
+  /** Known only once it is on disk, so that after a failed write the next try writes it. */
+  #keep(which: "own" | "channels", account: string, next: Last) {
+    save(numbersIn(this.#dir)[which], { ...this.#last[which], [account]: next });
+    this.#last[which][account] = next;
+  }
+
+  #stop(account: string, used: bigint, last?: Last) {
+    this.#other = { account, last, why: new AnotherCopy(account === this.#owner.account ? USED(used) : PAID) };
+    return this.#other.why;
   }
 
   /** Waits until what was sent last from each of these has landed or no longer can, and returns the ledger of the last that did. Sent
    * again before that from another account, both would cost a fee. */
   async settled(accounts: string[], signal: AbortSignal) {
-    const settle = async ({ hashes, at }: Last) => {
+    const settle = async (account: string) => {
+      const last = this.#last.own[account] ?? this.#last.channels[account];
+      if (!last) return 0;
+      const { hashes, at, number } = last;
       const over = at + VALID_SECONDS * 1000;
       // Stellar's own clock says when it is over, and ours only if Stellar says nothing.
       for (; !signal.aborted && Date.now() < over + 30_000; await sleep(500, undefined, { signal }).catch(() => {})) {
@@ -106,28 +140,36 @@ export class Numbers {
         for (const one of found) if (one && one.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return one.ledger;
         if (found.every((one) => one && one.latestLedgerCloseTime * 1000 > over)) break;
       }
+      // None of ours landed, but one with its number did.
+      if (this.#used.get(account)! >= number && (await wasOurs(last, this.#server).catch(() => undefined)) === false) this.#stop(account, number, last);
       return 0;
     };
-    const sent = accounts.flatMap((account) => this.#last[account] ?? []);
-    return Math.max(0, ...(await Promise.all(sent.map(settle))));
+    return Math.max(0, ...(await Promise.all(accounts.map(settle))));
+  }
+
+  /** Nothing is sent once any account tells of another copy, as that may have paid what we are about to. Only the owner's says nothing of
+   * payouts, as others may have its key. */
+  async #check(account: string) {
+    const other = this.#other;
+    const isPayer = account !== this.#owner.account && !(account in this.#last.channels);
+    if (!other || (isPayer && other.account === this.#owner.account)) return;
+    if (!other.last || (await wasOurs(other.last, this.#server)) !== true) throw other.why;
+    if (this.#other === other) this.#other = undefined;
   }
 
   async sending(tx: Transaction) {
+    await this.#check(tx.source);
+    const which = tx.source in this.#last.channels ? "channels" : "own";
     const number = BigInt(tx.sequence);
-    const before = this.#last[tx.source]!;
+    const before = this.#last[which][tx.source]!;
     if (number < before.number) return;
-    // Nothing is sent past this, as the other copy may have paid what we are about to.
-    if (number > before.number + 1n || (number > before.number && !(await this.#isOurs(before)))) {
-      throw new Error(tx.source === this.#owner.account ? USED(number - 1n) : PAID);
-    }
+    if (number > before.number + 1n) throw this.#stop(tx.source, number - 1n);
+    if (number > before.number && !(await this.#isOurs(before))) throw this.#stop(tx.source, number - 1n, before);
     // Another of ours may have taken the number meanwhile.
-    const now = this.#last[tx.source]!;
+    const now = this.#last[which][tx.source]!;
     const same = now.number === number ? now.hashes : [];
     if (now.number > number) return;
-    const next = { number, hashes: [...same, Buffer.from(tx.hash()).toString("hex")], at: Date.now() };
-    // Known only once it is on disk, so that after a failed write the next try writes it.
-    save(this.#file, { ...this.#last, [tx.source]: next });
-    this.#last[tx.source] = next;
+    this.#keep(which, tx.source, { number, hashes: [...same, Buffer.from(tx.hash()).toString("hex")], at: Date.now() });
   }
 
   /** Whether nothing says that another copy used the number, at the same moment. */

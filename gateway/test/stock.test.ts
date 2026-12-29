@@ -265,7 +265,7 @@ test("a transaction that Stellar does not take, or that fails, frees the turn at
     // These say that the one before, which nobody answered, has not landed either.
     [{ sent: [lost, refusal("txMalformed")], found: [] }, Refused],
     [{ sent: [lost, { status: "TRY_AGAIN_LATER" }, refusal("txInsufficientBalance")], found: [] }, /txInsufficientBalance/],
-    [{ found: [{ status: "FAILED" }] }, Refused],
+    [{ found: [{ status: "FAILED", resultXdr: { feeCharged: "100" } }] }, Refused],
   ];
   for (const [answers, error] of cases) {
     const { server, tx } = stellar(answers);

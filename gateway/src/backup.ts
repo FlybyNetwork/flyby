@@ -5,8 +5,8 @@ import { dirname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { rpc } from "@stellar/stellar-sdk";
 import { holdFolder, stopLeftover } from "./node.ts";
-import { type Last, wasOurs } from "./numbers.ts";
-import { accountsIn, checkRecords } from "./session.ts";
+import { hasSent, lastIn, numbersIn, numbersOf, wasOurs } from "./numbers.ts";
+import { accountsIn, channelsIn, checkRecords } from "./session.ts";
 import { load, save } from "./text.ts";
 
 /** Written last, so a copy without it was cut short. */
@@ -23,14 +23,14 @@ interface List {
   landed?: string[];
 }
 
-/** What Stellar says of an account: the number of its last transaction, and whether a transaction landed. */
+/** What Stellar says: the number of the last transaction of each account that it has, and whether a transaction landed. No answer is an error. */
 export interface Ledger {
-  lastUsed(account: string): Promise<bigint>;
+  used(accounts: string[]): Promise<Map<string, bigint>>;
   getTransaction: rpc.Server["getTransaction"];
 }
 
 export const ledgerOf = (server: rpc.Server): Ledger => ({
-  lastUsed: async (account) => BigInt((await server.getAccount(account)).sequenceNumber()),
+  used: (accounts) => numbersOf(server, accounts),
   getTransaction: (hash) => server.getTransaction(hash),
 });
 
@@ -65,27 +65,29 @@ async function copyAll(from: string, to: string, files: string[], finish: (part:
   renameSync(part, to);
 }
 
-const lastOf = (dir: string, account: string): Last => {
-  const known = (load(join(dir, "numbers.json")) as Record<string, bigint | Last>)[account]!;
-  return typeof known === "bigint" ? { number: known, hashes: [], at: 0 } : known;
-};
+/** What each account that Stellar has sent last, as the folder has it and as Stellar does. */
+async function compare(dir: string, ledger: Ledger) {
+  const [own, channels] = [accountsIn(dir), channelsIn(dir)];
+  const saved = lastIn(dir);
+  const used = await ledger.used([...own, ...channels]);
+  const gone = own.find((account) => !used.has(account));
+  if (gone) throw new Error(`Stellar has no account ${gone}`);
+  return [...used].map(([account, number]) => ({ account, used: number, last: saved.own[account] ?? saved.channels[account] }));
+}
 
 /** The accounts whose last transaction is known to have landed. It may still be on its way, and then another copy could use its number. */
 async function landedIn(dir: string, ledger: Ledger) {
-  const all = await Promise.all(accountsIn(dir).map(async (account) => {
-    const last = lastOf(dir, account);
-    return (await ledger.lastUsed(account)) === last.number && (await wasOurs(last, ledger)) ? [account] : [];
-  }));
+  const all = await Promise.all((await compare(dir, ledger)).map(async ({ account, used, last }) =>
+    last && used === last.number && (await wasOurs(last, ledger)) ? [account] : []));
   return all.flat();
 }
 
 /** Throws if the accounts have sent anything since the folder was at work. Its engine still holds what was paid out since
  * then, and it would sign other states under numbers that were used. */
 async function checkNewest(dir: string, landed: string[], ledger: Ledger) {
-  for (const account of accountsIn(dir)) {
-    const last = lastOf(dir, account);
-    const used = await ledger.lastUsed(account);
-    const isOurs = used < last.number || (used === last.number && (landed.includes(account) || (await wasOurs(last, ledger))));
+  for (const { account, used, last } of await compare(dir, ledger)) {
+    // One that the folder doesn't know was made since, and anyone can make one.
+    const isOurs = last ? used < last.number || (used === last.number && (landed.includes(account) || (await wasOurs(last, ledger)))) : !hasSent(used);
     if (isOurs) continue;
     if (isOurs === undefined) {
       throw new Error(`Nobody can tell any more whether the session went on after this copy: what it last sent was still on its way when it was copied, and this Stellar server has forgotten it. If it did, the copy would pay some cash-outs again. Name a server that keeps more with --rpc`);
@@ -99,7 +101,7 @@ function checkKind(dir: string) {
     throw new Error(`${dir} belongs to a member of a council. Nobody can tell whether a copy of it is the newest, and an older one could sign twice under one number. So a member that lost its folder starts with an empty one, and the operator puts its new key in place of the old`);
   }
   if (!existsSync(join(dir, "session.json"))) throw new Error(`${dir} has no session in it`);
-  const numbers = join(dir, "numbers.json");
+  const numbers = numbersIn(dir).own;
   const known = existsSync(numbers) ? (load(numbers) as object) : {};
   const { isNew, progress } = load(join(dir, "session.json")) as { isNew?: boolean; progress: { block: bigint } };
   if ((isNew || progress.block === 0n) && accountsIn(dir).some((account) => !(account in known))) {

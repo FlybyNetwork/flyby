@@ -1,16 +1,16 @@
 // Two copies of one session must not both pay. Needs nothing running.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
-import { Numbers } from "../src/numbers.ts";
+import { Numbers, numbersIn } from "../src/numbers.ts";
 import { Payments } from "../src/payments.ts";
 import { checkRecords, startSession } from "../src/session.ts";
-import { save } from "../src/text.ts";
+import { load, save } from "../src/text.ts";
 
 const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
 
@@ -28,10 +28,12 @@ function world(t: TestContext) {
   const tx = (source: string, sequence: number, name = `${source}/${sequence}`) =>
     ({ source, sequence: String(sequence), hash: () => Buffer.from(name) }) as unknown as Transaction;
   const land = (...all: Transaction[]) => all.forEach((one) => landed.add(Buffer.from(one.hash()).toString("hex")));
-  /** G1 is the owner's. */
-  const open = (used: [string, bigint][], file = join(dir, "numbers.json"), takeOver?: bigint) =>
-    Numbers.open(file, new Map(used), server, { account: "G1", takeOver });
-  return { file: join(dir, "numbers.json"), stellar, tx, land, open };
+  /** G1 is the owner's, G2 the payer's, and the rest send commits. */
+  const open = (used: [string, bigint][], from = dir, takeOver?: bigint) => {
+    const [own, channels] = [["G1", "G2"], ["G3", "G4"]].map((names) => new Map(used.filter(([name]) => names.includes(name)))) as [Map<string, bigint>, Map<string, bigint>];
+    return Numbers.open(from, own, channels, server, { account: "G1", takeOver });
+  };
+  return { dir, file: numbersIn(dir).own, stellar, tx, land, open };
 }
 
 test("a session whose accounts another copy uses sends nothing more", async (t) => {
@@ -49,26 +51,26 @@ test("a session whose accounts another copy uses sends nothing more", async (t) 
 });
 
 test("an operator who used the owner's key goes on from the number they were told, and only from that", async (t) => {
-  const { tx, land, open, file } = world(t);
+  const { tx, land, open, dir } = world(t);
   const numbers = open([["G1", 10n], ["G2", 5n]]);
   await numbers.sending(tx("G1", 11));
   land(tx("G1", 11));
   // Something else sent 12.
   await assert.rejects(numbers.sending(tx("G1", 13)), /--take-over 12\b.*Keep the folder/);
   assert.throws(() => open([["G1", 12n]]), /--take-over 12\b.*Keep the folder/);
-  assert.throws(() => open([["G1", 12n]], file, 11n), /--take-over 12\b/);
-  const back = open([["G1", 12n]], file, 12n);
+  assert.throws(() => open([["G1", 12n]], dir, 11n), /--take-over 12\b/);
+  const back = open([["G1", 12n]], dir, 12n);
   await back.sending(tx("G1", 13));
   land(tx("G1", 13));
   // The option may stay in a script: it does not cover the next time.
-  assert.throws(() => open([["G1", 14n]], file, 12n), /--take-over 14\b/);
-  await open([["G1", 13n]], file, 12n).sending(tx("G1", 14));
+  assert.throws(() => open([["G1", 14n]], dir, 12n), /--take-over 14\b/);
+  await open([["G1", 13n]], dir, 12n).sending(tx("G1", 14));
 });
 
 test("nobody can take over where another copy has paid", async (t) => {
-  const { open, file } = world(t);
+  const { open, dir } = world(t);
   open([["G1", 10n], ["G2", 5n]]);
-  for (const owners of [10n, 11n]) assert.throws(() => open([["G1", owners], ["G2", 6n]], file, 6n), (e: Error) => /go on with that copy/.test(e.message) && !/take-over|new session/.test(e.message));
+  for (const owners of [10n, 11n]) assert.throws(() => open([["G1", owners], ["G2", 6n]], dir, 6n), (e: Error) => /go on with that copy/.test(e.message) && !/take-over|new session/.test(e.message));
 });
 
 test("an account that sends commits tells of another copy too, also after a start without it", async (t) => {
@@ -78,6 +80,74 @@ test("an account that sends commits tells of another copy too, also after a star
   land(tx("G3", 6));
   open([["G1", 10n]]);
   assert.throws(() => open([["G1", 10n], ["G3", 7n]]), /go on with that copy/);
+});
+
+/** What a version from before there were accounts for commits leaves of the numbers. */
+const goBack = (dir: string, owners: bigint) => save(numbersIn(dir).own, { G1: { number: owners, hashes: [], at: 0 }, G2: load(numbersIn(dir).own).G2 });
+
+test("a session goes back to a version without accounts for commits, and forward again", async (t) => {
+  const { tx, land, open, dir } = world(t);
+  const made = 9n << 32n;
+  // From before them, and up.
+  save(numbersIn(dir).own, { G1: 10n, G2: 5n });
+  const numbers = open([["G1", 10n], ["G2", 5n], ["G3", made]]);
+  await numbers.sending(tx("G3", Number(made + 1n)));
+  land(tx("G3", Number(made + 1n)));
+  const old = join(dir, "copy");
+  mkdirSync(old);
+  for (const file of ["numbers.json", "numbers-commits.json"]) cpSync(join(dir, file), join(old, file));
+  for (const owners of [11n, 12n]) {
+    goBack(dir, owners);
+    const again = open([["G1", owners], ["G2", 5n], ["G3", made + 1n]]);
+    await again.sending(tx("G3", Number(made + 2n), `${owners}`));
+  }
+  land(tx("G3", Number(made + 2n), "12"));
+  open([["G1", 12n], ["G2", 5n], ["G3", made + 2n]]);
+  // A copy from between is old all the same, whichever version ran after it.
+  assert.throws(() => open([["G1", 10n], ["G2", 5n], ["G3", made + 2n]], old), /go on with that copy/);
+  assert.throws(() => open([["G1", 12n], ["G2", 5n], ["G3", made + 1n]], old), /another copy/);
+});
+
+test("once one account tells of another copy, none sends anything more", async (t) => {
+  const { tx, open } = world(t);
+  const made = 9n << 32n;
+  for (const [n, tell] of ([
+    (numbers) => numbers.sending(tx("G3", Number(made + 2n))),
+    async (numbers) => numbers.add("G4", made + 1n),
+    (numbers) => numbers.sending(tx("G2", 7)),
+  ] as ((numbers: Numbers) => Promise<void>)[]).entries()) {
+    const numbers = open([["G1", 10n], ["G2", 5n], ["G3", made]]);
+    await assert.rejects(tell(numbers), /go on with that copy/);
+    for (const [account, number] of [["G1", 11], ["G2", 6], ["G3", Number(made + 1n)]] as const) await assert.rejects(numbers.sending(tx(account, number)), /go on with that copy/, `${account} after ${n}`);
+  }
+});
+
+test("once something else used the owner's account, commits stop and payouts go on", async (t) => {
+  const { tx, open } = world(t);
+  const made = 9n << 32n;
+  const numbers = open([["G1", 10n], ["G2", 5n], ["G3", made]]);
+  await assert.rejects(numbers.sending(tx("G1", 12)), /--take-over 11\b/);
+  await assert.rejects(numbers.sending(tx("G3", Number(made + 1n))), /--take-over 11\b/);
+  await numbers.sending(tx("G2", 6));
+});
+
+test("a copy whose last number another one took sends nothing from any account after a restart", async (t) => {
+  const { tx, land, open, stellar } = world(t);
+  stellar.now = 2000;
+  const made = 9n << 32n;
+  const before = open([["G1", 10n], ["G2", 5n], ["G3", made], ["G4", made]]);
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  await before.sending(tx("G4", Number(made + 1n), "ours"));
+  const used: [string, bigint][] = [["G1", 10n], ["G2", 5n], ["G3", made], ["G4", made + 1n]];
+  t.mock.timers.setTime(2_000_000);
+  const { signal } = new AbortController();
+  const again = open(used);
+  // Stellar's clock is past the time that it was valid.
+  assert.equal(await again.settled(["G1", "G3", "G4"], signal), 0);
+  await assert.rejects(again.sending(tx("G3", Number(made + 1n))), /go on with that copy/);
+  // A server that was behind has it after all.
+  land(tx("G4", Number(made + 1n), "ours"));
+  await again.sending(tx("G3", Number(made + 1n)));
 });
 
 test("a copy from before an account sent its first commit is old", async (t) => {
@@ -143,8 +213,10 @@ test("a start waits until what was sent before it has landed, or can no longer",
 
 test("of two copies that send at the same moment, the one that lost sends nothing more", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
-  const { tx, land, open, file, stellar } = world(t);
-  const [one, two] = [open([["G1", 10n]]), open([["G1", 10n]], `${file}.copy`)];
+  const { tx, land, open, dir, stellar } = world(t);
+  const copy = join(dir, "copy");
+  mkdirSync(copy);
+  const [one, two] = [open([["G1", 10n]]), open([["G1", 10n]], copy)];
   await one.sending(tx("G1", 11, "one"));
   await two.sending(tx("G1", 11, "two"));
   land(tx("G1", 11, "one"));
@@ -155,7 +227,7 @@ test("of two copies that send at the same moment, the one that lost sends nothin
   t.mock.timers.tick(20_000);
   await refused;
   // Also after a restart.
-  const back = open([["G1", 11n]], `${file}.copy`);
+  const back = open([["G1", 11n]], copy);
   const still = assert.rejects(back.sending(tx("G1", 12, "two at last")), /another copy/);
   while (stellar.asked < 4) await new Promise((done) => setImmediate(done));
   t.mock.timers.tick(20_000);

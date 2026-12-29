@@ -9,7 +9,7 @@ import { randomBytes } from "node:crypto";
 import { restoreCopy, saveCopy } from "../src/backup.ts";
 import { holdFolder } from "../src/node.ts";
 import { Payments } from "../src/payments.ts";
-import { accountsIn } from "../src/session.ts";
+import { accountsIn, channelsIn } from "../src/session.ts";
 import { load, save as write } from "../src/text.ts";
 
 function world(t: TestContext) {
@@ -20,6 +20,7 @@ function world(t: TestContext) {
   write(join(dir, "keys.json"), Object.fromEntries(["owner", "payer", "signer", "engine"].map((name) => [name, randomBytes(32).toString("hex")])));
   write(join(dir, "session.json"), { port: "port", progress: { block: 9n } });
   const [owner, payer] = accountsIn(dir) as [string, string];
+  const channels = channelsIn(dir);
   write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: [], at: 0 }, [payer]: 3n });
   new Payments(join(dir, "payments-port.db")).close();
   writeFileSync(join(dir, "chain/logs/1"), randomBytes(5000));
@@ -30,11 +31,15 @@ function world(t: TestContext) {
   /** What Stellar has of transactions, by their hashes, and since when. */
   const landed = new Set<string>();
   const since = { seconds: 0 };
+  const silent = { is: false };
   const ledger = {
-    lastUsed: async (account: string) => used.get(account)!,
+    used: async (accounts: string[]) => {
+      if (silent.is) throw new Error("no answer");
+      return new Map([...used].filter(([account]) => accounts.includes(account)));
+    },
     getTransaction: async (hash: string) => ({ status: landed.has(hash) ? "SUCCESS" : "NOT_FOUND", oldestLedgerCloseTime: since.seconds }) as never,
   };
-  return { dir, copy, back, owner, payer, used, landed, since, ledger, save: () => saveCopy(dir, copy, ledger), restore: (from = copy, to = back) => restoreCopy(from, to, ledger) };
+  return { dir, copy, back, owner, payer, channels, silent, used, landed, since, ledger, save: () => saveCopy(dir, copy, ledger), restore: (from = copy, to = back) => restoreCopy(from, to, ledger) };
 }
 const read = (...path: string[]) => readFileSync(join(...path)).toString("hex");
 
@@ -64,6 +69,37 @@ test("a copy is refused once either account sent anything after it", async (t) =
   // A server that is behind says less, which is no reason to refuse.
   used.set(owner, 6n);
   await restore();
+});
+
+test("a copy is refused once an account that sends commits sent one after it", async (t) => {
+  const { dir, copy, back, channels: [known, later], used, landed, silent, save, restore } = world(t);
+  const made = 9n << 32n;
+  write(join(dir, "numbers-commits.json"), { [known!]: { number: made + 1n, hashes: ["one"], at: Date.now() } });
+  used.set(known!, made + 1n);
+  landed.add("one");
+  await save();
+  assert((load(join(copy, "copied.json")) as { landed: string[] }).landed.includes(known!));
+  for (const [account, number] of [[known!, made + 2n], [later!, made + 1n]] as const) {
+    const before = used.get(account);
+    used.set(account, number);
+    await assert.rejects(restore(), /too old/);
+    if (before) used.set(account, before);
+    else used.delete(account);
+  }
+  // Anyone can make an account.
+  used.set(later!, made);
+  silent.is = true;
+  await assert.rejects(restore(), /no answer/);
+  assert(!existsSync(back));
+  silent.is = false;
+  await restore();
+});
+
+test("a copy from before there were accounts for commits is refused once one of them sent something", async (t) => {
+  const { channels: [first], used, save, restore } = world(t);
+  await save();
+  used.set(first!, (9n << 32n) + 1n);
+  await assert.rejects(restore(), /too old/);
 });
 
 test("a copy that is damaged, cut short or added to is refused", async (t) => {

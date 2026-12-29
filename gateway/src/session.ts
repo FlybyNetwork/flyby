@@ -40,7 +40,7 @@ import { engineCode, sessionCode } from "./artifacts.ts";
 import { type Council, isCouncil, meetCouncil, place } from "./council.ts";
 import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
-import { Numbers, numbersOf } from "./numbers.ts";
+import { AnotherCopy, Numbers, numbersIn, numbersOf } from "./numbers.ts";
 import { hasTable, Payments } from "./payments.ts";
 import { openBooks } from "./results.ts";
 import { startSaver } from "./saver.ts";
@@ -160,7 +160,7 @@ export async function startSession(options: SessionOptions) {
     keys = loadKeys(dir);
     checkRecords(dir, [keys.owner, keys.payer].map((key) => key.publicKey()));
     // Those of a session that is gone, and that the new one owes nothing. Before there is a chain, or they would seem to be of this one.
-    if (!existsSync(join(dir, "session.json"))) rmSync(join(dir, "numbers.json"), { force: true });
+    if (!existsSync(join(dir, "session.json"))) for (const file of Object.values(numbersIn(dir))) rmSync(file, { force: true });
     node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
   } catch (e) {
     letGo();
@@ -172,7 +172,7 @@ export async function startSession(options: SessionOptions) {
     const client = await connect(node.url, { fetch: journal.fetch });
     const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
     const file = join(dir, "session.json");
-    const numbersFile = join(dir, "numbers.json");
+    const numbersFile = numbersIn(dir).own;
     const isKnown = existsSync(file);
     if (!isKnown) save(file, await setUp(options, keys, wallet, numbersFile));
     const saved: Saved = load(file);
@@ -205,7 +205,7 @@ export async function startSession(options: SessionOptions) {
     const channelNumbers = () => numbersOf(stellar, keys.channels.map((key) => key.publicKey()));
     // They tell of another copy too, so what Stellar has of them must be known.
     const made = await patiently(channelNumbers, options.onError);
-    const numbers = Numbers.open(numbersFile, new Map([...used, ...made]), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
+    const numbers = Numbers.open(dir, new Map(used), made, stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {
@@ -343,7 +343,7 @@ export async function startSession(options: SessionOptions) {
           numbers.add(account, known.get(account) ?? await usedBy(key));
           channels.push(key);
         } catch (e) {
-          options.onError(new Error(`An account that sends commits could not be made, so fewer go at once until it is tried again: ${e instanceof Error ? e.message : e}`));
+          options.onError(e instanceof AnotherCopy ? e : new Error(`An account that sends commits could not be made, so fewer go at once until it is tried again: ${e instanceof Error ? e.message : e}`));
         }
       }));
     };
@@ -704,7 +704,7 @@ function traceOf(dir: string) {
   const payments = readdirSync(dir).find((name) => /^payments-.+\.db$/.test(name));
   if (payments) return payments;
   // A set-up that was cut short has only the owner's number beside its chain. An old session's numbers without a chain are taken over.
-  const numbers = kept(join(dir, "numbers.json"));
+  const numbers = kept(numbersIn(dir).own);
   return existsSync(join(dir, "chain")) && numbers && Object.keys(numbers).length > 1 ? "numbers.json" : undefined;
 }
 
@@ -721,9 +721,10 @@ export function checkRecords(dir: string, accounts: string[]) {
   }
   // Set up and never at work. Older versions did not say that it is new.
   if (saved.isNew || saved.progress.block === 0n) return;
-  const numbers = join(dir, "numbers.json");
+  const { own: numbers, channels } = numbersIn(dir);
   const known = kept(numbers);
   const missing = [
+    ...(existsSync(channels) && !kept(channels) ? [`${channels}, which says what this session last committed,`] : []),
     ...(accounts.every((account) => known?.[account] !== undefined) ? [] : [`${numbers}, which says what this session last sent to Stellar,`]),
     ...(hasTable(paymentsFile(dir, saved), "payment") ? [] : [`${paymentsFile(dir, saved)}, which says who waits for a cash-out,`]),
   ];
@@ -737,6 +738,9 @@ export function accountsIn(dir: string) {
   const { owner, payer } = loadKeys(dir);
   return [owner, payer].map((key) => key.publicKey());
 }
+
+/** Those that send its commits, as far as they are made yet. */
+export const channelsIn = (dir: string) => loadKeys(dir).channels.map((key) => key.publicKey());
 
 /** They send the commits, which the key `owner` signs too. Made from that key, so that a session from before has them as well. */
 export const channelsOf = (owner: string) =>

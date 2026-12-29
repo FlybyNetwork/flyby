@@ -97,6 +97,7 @@ class PretendHub {
         }
         return { result, simulation: { latestLedger: this.behind ? this.behindAt : this.ledger } };
       },
+      held: async ({ app }: any) => ({ result: { records: 0, action: this.last.get(app) ?? 0n }, simulation: { latestLedger: this.behind ? this.behindAt : this.ledger } }),
       taken_back: async ({ delegation }: any) => ({ result: this.takenBack.has(delegation), simulation: { latestLedger: this.ledger } }),
       paid: async ({ to }: any) => ({ result: this.paid.get(to) ?? 0n }),
       // An hour and half an hour until they are over.
@@ -743,6 +744,47 @@ test("nothing is sent before what was on its way at the last stop has landed, no
   assert.deepEqual([hub.ran, since], [["then"], [35]]);
 });
 
+test("an app that had nothing to send has not waited, however many others are busy", async () => {
+  const hub = new PretendHub();
+  hub.calls.atOnce = () => 8;
+  hub.delay = 10_000;
+  const engine = new PretendEngine();
+  hub.give(app, 1n);
+  const busy = Array.from({ length: 9 }, (_, i) => acts(hub, `z${i}`, [`z${i}`], 600)).flat();
+  engine.commit([1n], 1n);
+  const b = open(hub, { bundles: busy }, engine);
+  const has = (n: bigint) => () => hub.records.get(`${app}/1`)!.commits === n;
+  await until("its first", has(1n), 60);
+  await clock.sleep(40_000);
+  engine.commit([1n], 2n);
+  let most = 0;
+  await until("its next", () => (most = Math.max(most, b.health().longest), has(2n)()), 60);
+  await b.stop();
+  assert(b.saved.current!.bundles.length > 8, "the others stopped");
+  assert(most < 30, `it is said to have waited ${most} s`);
+});
+
+for (const isRefused of [false, true]) test(`thousands of ${isRefused ? "refused ones" : "bundles"} that wait are not gone through again and again`, async () => {
+  const hub = new PretendHub();
+  hub.calls.atOnce = () => 8;
+  let read = 0;
+  const bundles = ["a", "b", "c", "d"].flatMap((app) => acts(hub, app, [app], 1000));
+  for (const b of bundles) {
+    const { actions } = b;
+    Object.defineProperty(b, "actions", { enumerable: true, get: () => (read++, actions) });
+  }
+  // Either no answer comes, or a record is set aside with all that waits for it.
+  hub.trouble = () => (isRefused ? undefined : "before");
+  hub.refuses = () => "app trapped";
+  const b = open(hub, { bundles });
+  await until("it to wait", () => (isRefused ? b.health().refused === 4 : b.events.length > 20), 600);
+  read = 0;
+  await clock.sleep(10_000);
+  const seconds = 10;
+  await b.stop();
+  assert(read < 40 * seconds * bundles.length, `each was read ${read / bundles.length / seconds} times a second`);
+});
+
 test("the link's health tells how long one app has waited while others land", async () => {
   const hub = new PretendHub();
   hub.calls.atOnce = () => 8;
@@ -774,6 +816,86 @@ test("a lost reply repeats no action while other records are held", async () => 
   await until("the second", () => hub.records.get(`${app}/3`)!.commits === 2n);
   await b.stop();
   assert.equal(hub.ran.length, 2);
+});
+
+for (const [what, leaves, isSplit] of [["", false, false], [" with the last record of its app", true, false], [" by itself", false, true]] as const) {
+  test(`an action that ran${what} is not sent and paid for again after a lost answer or a stop`, async () => {
+    for (const isStopped of [false, true]) {
+      const hub = new PretendHub();
+      hub.give("a", 1n);
+      const work = bundle("a", 1n, 1n, "once");
+      if (leaves) work.commits[0]!.release = true;
+      const parts = isSplit ? [{ ...work, actions: [] }, { ...work, commits: [] }] : [work];
+      let sent = 0;
+      const { commit } = hub.calls;
+      hub.calls.commit = (...of) => (sent++, commit(...of));
+      if (isSplit) hub.calls.commit = (b) => (sent++, assert.equal(b.commits.length, 0), commit(b));
+      if (isSplit) hub.records.get("a/1")!.commits = 1n;
+      let tries = 0;
+      hub.trouble = () => (tries++ ? undefined : "after");
+      const b = open(hub, { bundles: isSplit ? parts.slice(1) : parts });
+      await until("the lost answer", () => sent === 1);
+      if (isStopped) {
+        await b.stop();
+        const again = open(hub, { bundles: isSplit ? parts.slice(1) : parts });
+        await clock.sleep(5000);
+        await again.stop();
+        assert.deepEqual(again.saved.current?.bundles, []);
+        assert(!again.events.some((e) => e.kind === "stuck"));
+      } else {
+        await clock.sleep(5000);
+        await b.stop();
+        assert.deepEqual(b.saved.current?.bundles, []);
+        assert(!b.events.some((e) => e.kind === "stuck"));
+      }
+      assert.deepEqual(hub.ran, ["once"]);
+      assert.equal(sent, 1, isStopped ? "after a stop" : "after a lost answer");
+    }
+  });
+}
+
+test("an action that a later one passed over is dropped aloud, also if the later one's answer was lost", async () => {
+  const hub = new PretendHub();
+  for (const d of [1n, 2n]) hub.give("a", d);
+  hub.refuses = (b) => b.commits.some((c) => c.delegation === 1n) && "app trapped";
+  const passed = bundle("a", 1n, 1n, "passed over");
+  const later = bundle("a", 2n, 1n, "later");
+  const { commit } = hub.calls;
+  let lost = 0;
+  hub.calls.commit = async (b, ...rest) => {
+    const done = await commit(b, ...rest);
+    if (!lost++) throw new Error("reply lost");
+    return done;
+  };
+  const b = open(hub, { bundles: [passed, later] });
+  await until("the later one", () => hub.ran.length === 1);
+  await clock.sleep(5000);
+  hub.refuses = () => false;
+  await until("the record once its app takes it", () => hub.records.get("a/1")!.commits === 1n, 30);
+  await b.stop();
+  assert.deepEqual(hub.ran, ["later"]);
+  const told = b.events.filter((e) => e.kind === "stuck" && e.what.startsWith("action "));
+  assert.deepEqual(told.map((e) => e.kind === "stuck" && [e.what, e.why]), [[`action ${passed.actions[0]!.number} of a`, "a later one has run"]]);
+});
+
+test("an app that goes by itself is tried on what the one before it left", async () => {
+  const hub = new PretendHub();
+  hub.calls.atOnce = () => 8;
+  const since: [string, number][] = [];
+  const { commit } = hub.calls;
+  hub.calls.commit = async (b, signal, from = 0) => (since.push([b.app, from]), commit(b, signal, from));
+  const engine = new PretendEngine();
+  const from = address(5);
+  for (const one of [app, fromEngine(from)]) hub.give(one, 1n);
+  const b = open(hub, {}, engine);
+  engine.commit([1n], 1n, ["first"]);
+  await until("the first", () => hub.ran.length === 1);
+  const ledger = hub.ledger;
+  await clock.sleep(1000);
+  engine.commit([1n], 1n, [], undefined, undefined, from);
+  await until("the second", () => hub.records.get(`${fromEngine(from)}/1`)!.commits === 1n);
+  await b.stop();
+  assert.deepEqual(since.at(-1), [fromEngine(from), ledger]);
 });
 
 test("a commit that lands while it is being sent again runs its action once", async () => {

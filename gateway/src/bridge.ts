@@ -167,6 +167,8 @@ interface Queue {
   bundles: Queued[];
   /** The last commit of each record on Stellar, as far as we are sure of it. */
   landed: Map<bigint, bigint>;
+  /** The last action that had its turn on Stellar, if we are sure of it. */
+  ran?: bigint;
   /** The ledger that its last commit landed in. */
   ledger: number;
   /** When its last commit landed, or when it last had none to send. */
@@ -264,6 +266,8 @@ class Bridge {
   /** Stellar has begun again without our hub. It stays so, though the new network gets as far as the old one was. */
   private isReset = false;
   private tries = 0;
+  /** When it is next worth looking for something to send, as none of the loops need look again where one found nothing. */
+  private lookAt = 0;
   private readonly costs: Map<string, number>;
   /** The tokens that the hub pays nobody for now, and until when it isn't asked again. */
   private readonly closed = new Map<string, { retry: number; opens: number; why: "paused" | "limit" }>();
@@ -603,6 +607,10 @@ class Bridge {
     const { client, port, tokens, report } = this.o;
     const from = this.read.block;
     const read = await readEvents(client, toStellar(port, tokens), from);
+    // Before more comes in, and not where commits are sent, as that never pauses while enough apps are busy.
+    const idle = [...this.queues].filter(([app, q]) => !this.open(app, q).some((b) => !isHeld(q, b)));
+    for (const [, q] of idle) q.landedAt = this.clock.now();
+    if (idle.length === this.queues.size) this.landedAt = this.clock.now();
     // Going on would skip what its next blocks send, cash-outs included.
     if (read.tip < from - 1n) throw new Error(`The engine is at block ${read.tip}, but was read up to ${from - 1n}: its chain is an older copy`);
     // A kill can undo the newest block after its events were out, but none with one after it.
@@ -610,6 +618,7 @@ class Bridge {
     const events = read.events.filter((e) => e.blockHeight <= upTo);
     if (upTo < from) return;
     const { bundles, exits } = sentIn(events, tokens);
+    if (bundles.length) this.lookAt = 0;
     // First, since it may fail, and then all of these are read again.
     this.o.payments.owe(exits);
     const waiting = new Map([...this.queues].map(([app, q]) => [app, weight(q.bundles)]));
@@ -624,14 +633,13 @@ class Bridge {
       bundle.actions = actions;
       if (!commits.length) continue;
       const queue = this.queue(app);
-      const { bundles: q, held } = queue;
+      const { bundles: q } = queue;
       const acting = actions.length ? q.filter((b) => b.actions.length) : [];
       if (acting.length >= MOST_ACTING || weight(acting) >= share) {
         report({ kind: "stuck", what: `actions of ${app}`, why: "too many are waiting" });
         bundle.actions = [];
       }
-      const isHeld = (b: Queued) => about(b).some((d) => held.has(d));
-      const last = isHeld(bundle) ? undefined : q.findLast((b) => !isHeld(b));
+      const last = isHeld(queue, bundle) ? undefined : q.findLast((b) => !isHeld(queue, b));
       const joined = last && merge([last, bundle]);
       const most = Math.max(MOST_JOINED, last?.commits.length ?? 0, commits.length);
       if (joined && !joined.actions.length && joined.commits.length <= most) {
@@ -654,17 +662,18 @@ class Bridge {
   /** The app whose last try is longest ago, and the contracts whose code it may run. */
   private nextToSend() {
     const out = [...this.queues.values()].filter((q) => q.acting);
-    if (out.length >= this.o.calls.atOnce() || out.some((q) => q.alone)) return;
+    if (out.length >= this.o.calls.atOnce() || out.some((q) => q.alone) || this.clock.now() < this.lookAt) return;
     // Two at once may each change what the other's action was tried on, and Stellar then fails one.
     const taken = new Set(out.flatMap((q) => [...q.acting!]));
     const waiting = [...this.queues].filter(([app, q]) => !q.acting && !q.patience.waiting && this.front(app, q).length);
     for (const [app, q] of waiting.sort(([, a], [, b]) => a.tried - b.tried)) {
       const acting = new Set(this.front(app, q).flatMap(actedOn));
-      if (q.alone && out.length) return;
+      if (q.alone && out.length) break;
       if (q.alone || ![...acting].some((c) => taken.has(c))) return { app, q, acting };
       // Kept for it, or those behind it could go before it for ever.
       for (const c of acting) taken.add(c);
     }
+    this.lookAt = this.clock.now() + 100;
   }
 
   /** What an app's share lets go. Past it a record still goes home, with all that was made before it. One that Stellar
@@ -677,7 +686,13 @@ class Bridge {
 
   /** What an app sends next. */
   private front(app: string, q: Queue) {
-    return this.open(app, q).filter((b) => maySend(q, b)).slice(0, q.size);
+    const front: Queued[] = [];
+    // Thousands can wait behind these.
+    for (const b of this.open(app, q)) {
+      if (front.length === q.size) break;
+      if (maySend(q, b)) front.push(b);
+    }
+    return front;
   }
 
   private cost(app: string, fee: bigint) {
@@ -696,7 +711,7 @@ class Bridge {
 
   /** Bundles that wait for no more than their turn. */
   private due(queues = [...this.queues]) {
-    return queues.reduce((sum, [app, q]) => sum + this.open(app, q).filter((b) => !about(b).some((d) => q.held.has(d))).length, 0);
+    return queues.reduce((sum, [app, q]) => sum + this.open(app, q).filter((b) => !isHeld(q, b)).length, 0);
   }
 
   health() {
@@ -713,8 +728,6 @@ class Bridge {
   }
 
   async sendCommits() {
-    if (!this.due()) this.landedAt = this.clock.now();
-    for (const one of this.queues) if (!this.due([one])) one[1].landedAt = this.clock.now();
     this.since = await this.settled;
     this.landedIn = Math.max(this.landedIn, this.since);
     for (let next; !this.stop.signal.aborted && (next = this.nextToSend()); ) {
@@ -730,10 +743,12 @@ class Bridge {
       } catch (e) {
         if (this.stop.signal.aborted) return;
         q.landed.clear();
+        q.ran = undefined;
         q.patience.failed();
         this.o.report({ kind: "retrying", what: `commits of ${app}`, why: message(e) });
       } finally {
         q.acting = undefined;
+        this.lookAt = 0;
       }
     }
   }
@@ -744,7 +759,8 @@ class Bridge {
   private async sendOne(app: string, q: Queue) {
     const { report } = this.o;
     const news = merge(this.front(app, q)).commits.filter((c) => !q.landed.has(c.delegation));
-    if (news.length) await this.look(app, q, news);
+    const isUnsure = q.ran === undefined && this.front(app, q).some((b) => b.actions.length);
+    if (news.length || isUnsure) await this.look(app, q, news);
     // More may have come in meanwhile, which has to be looked at first, or acts on what another is at.
     const picked = this.front(app, q);
     const upTo = picked.findIndex((b) => b.commits.some((c) => !q.landed.has(c.delegation)) || actedOn(b).some((c) => !q.acting!.has(c)));
@@ -760,8 +776,9 @@ class Bridge {
     // A record may have been taken back meanwhile, or an earlier try have landed
     // after all; look before blaming the bundle.
     const sent = whole.commits.map((c) => q.landed.get(c.delegation));
+    q.ran = undefined;
     await this.look(app, q, whole.commits);
-    if (whole.commits.some((c, i) => q.landed.get(c.delegation) !== sent[i])) return;
+    if (whole.commits.some((c, i) => q.landed.get(c.delegation) !== sent[i]) || whole.actions.some((a) => a.number <= (q.ran ?? 0n))) return;
     // It may have failed only for what the others changed in the same ledger.
     if (q.beside && why.fee) {
       q.alone = true;
@@ -854,7 +871,7 @@ class Bridge {
 
   /** The ledger that a server must have come to, to try this on what is there now. */
   private newest(q: Queue, sent: Queued[]) {
-    if (q.alone) return this.landedIn;
+    if (q.alone || !q.beside) return this.landedIn;
     return Math.max(this.since, q.ledger, ...sent.flatMap(actedOn).map((c) => this.actedIn.get(c) ?? 0));
   }
 
@@ -875,8 +892,11 @@ class Bridge {
         q.held.delete(c.delegation);
         q.landed.set(c.delegation, c.release ? GONE : c.number);
       }
-      const ran = rest.actions.at(-1)?.number ?? 0n;
-      this.dropActions(q, (a) => a.number < ran, "a later one has run");
+      const ran = rest.actions.at(-1)?.number;
+      if (ran) {
+        q.ran = ran;
+        this.dropActions(q, (a) => a.number < ran, "a later one has run");
+      }
       this.settle(q);
       q.refused = undefined;
       q.size = Math.min(Math.max(q.size, sent.length * 2), MOST_AT_ONCE);
@@ -890,15 +910,23 @@ class Bridge {
     }
   }
 
-  /** Asks Stellar where these records are, and drops what it already has. */
+  /** Asks Stellar where these records are, and which actions had their turn if we aren't sure, and drops what it already has. */
   private async look(app: string, q: Queue, commits: Queued["commits"]) {
     const { hub, operator } = this.o.calls;
     let asOf = 0;
+    let least = Math.max(this.since, this.read.ledger, q.ledger);
+    // Before the records, or an action could have run whose commit is not among them yet.
+    if (q.ran === undefined && q.bundles.some((b) => b.actions.length)) {
+      const { result, simulation } = await hub.held({ operator, app });
+      if (simulation!.latestLedger < Math.max(this.since, q.ledger)) throw new Error("Stellar's server is behind");
+      q.ran = result.action;
+      least = Math.max(least, simulation!.latestLedger);
+    }
     for (const some of groups(commits, 10)) {
       const ask = some.map(async ({ key, delegation }) => {
         const { result: record, simulation } = await hub.record({ app, key });
         // One of several servers may not have the record yet that another told us of, or our last commit.
-        if (simulation && simulation.latestLedger < Math.max(this.since, this.read.ledger, q.ledger)) {
+        if (simulation && simulation.latestLedger < least) {
           throw new Error("Stellar's server is behind");
         }
         const ours = record?.delegation === delegation && record.operator === operator;
@@ -932,18 +960,36 @@ class Bridge {
     q.bundles = q.bundles
       .map((b) => (b.commits.every(due) ? b : { ...b, commits: b.commits.filter(due) }))
       .filter(isWork);
+    if (q.ran) this.dropRan(q, q.ran);
     const waiting = new Set(q.bundles.flatMap((b) => b.commits.map((c) => c.delegation)));
     for (const d of q.held.keys()) if (!waiting.has(d)) q.held.delete(d);
     for (const [d, n] of q.landed) if (n === GONE && !waiting.has(d)) q.landed.delete(d);
     this.changed = true;
   }
 
-  private dropActions(q: Queue, which: (a: Queued["actions"][number]) => boolean, why: string) {
+  /** Drops the actions up to this one: they ran, and only the answer was lost. One whose commit still waits did not, and never will. */
+  private dropRan(q: Queue, last: bigint) {
+    const waiting = new Set<bigint>();
+    const [ran, missed] = [new Set<unknown>(), new Set<unknown>()];
+    for (const { commits, actions } of q.bundles) {
+      for (const c of commits) waiting.add(c.delegation);
+      for (const a of actions) {
+        if (a.number > last) continue;
+        if (!waiting.has(a.delegation)) ran.add(a);
+        // Of the others nobody has looked yet.
+        else if (q.landed.has(a.delegation)) missed.add(a);
+      }
+    }
+    this.dropActions(q, (a) => ran.has(a));
+    this.dropActions(q, (a) => missed.has(a), "a later one has run");
+  }
+
+  private dropActions(q: Queue, which: (a: Queued["actions"][number]) => boolean, why?: string) {
     q.bundles = q.bundles
       .map((b) => {
         const dropped = b.actions.filter(which);
         if (!dropped.length) return b;
-        for (const { number } of dropped) {
+        if (why) for (const { number } of dropped) {
           this.o.report({ kind: "stuck", what: `action ${number} of ${b.app}`, why });
         }
         return { ...b, actions: b.actions.filter((a) => !dropped.includes(a)) };
@@ -1139,7 +1185,9 @@ const about = (b: Queued) => [...b.commits, ...b.actions].map((x) => x.delegatio
 /** The contracts on Stellar whose code it runs: each commit asks the app's own, and a release calls it. */
 const actedOn = (b: Queued) => [...b.actions.map((a) => a.contract), ...(b.commits.length ? [b.app] : [])];
 
-const maySend = (q: Queue, b: Queued) => !about(b).some((d) => q.held.get(d)?.patience.waiting || isGivenUp(q, d));
+const isHeld = (q: Queue, b: Queued) => q.held.size > 0 && about(b).some((d) => q.held.has(d));
+
+const maySend = (q: Queue, b: Queued) => !q.held.size || !about(b).some((d) => q.held.get(d)?.patience.waiting || isGivenUp(q, d));
 
 function isGivenUp(q: Queue, delegation: bigint) {
   const against = q.held.get(delegation)?.against;

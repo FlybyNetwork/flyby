@@ -272,7 +272,7 @@ export interface Landed {
 }
 
 export interface HubCalls {
-  hub: Pick<Hub, "record" | "taken_back" | "sender" | "paid" | "parseEvent" | "spec" | "options" | "paused" | "limit">;
+  hub: Pick<Hub, "record" | "held" | "taken_back" | "sender" | "paid" | "parseEvent" | "spec" | "options" | "paused" | "limit">;
   operator: number;
   /** How many commits can be on their way at once. */
   atOnce(): number;
