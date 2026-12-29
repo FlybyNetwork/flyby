@@ -102,6 +102,7 @@ test("its page goes to the public session, built or not, unless told another", (
 test("files with keys are not in a new project, and one that gets there anyway stops the packing", () => {
   assert(existsSync(join(template, "apps/yourapp/deploy.ts")) && !existsSync(join(template, "apps/yourapp/before-sdk-test")));
   assert.doesNotMatch(readFileSync(join(template, "apps/preview.ts"), "utf8"), /keeper|A-Za-z0-9|by name/);
+  assert.match(readFileSync(join(template, "apps/preview.ts"), "utf8"), /\/data\/\*\*`, "\*\*\/keys\.json"\] \} \};/);
   // This folder is copied whole.
   for (const name of [held, "keys.json", ".env", "server.pem", "server.crt"]) {
     const key = join(root, "engine/.cargo", name);
