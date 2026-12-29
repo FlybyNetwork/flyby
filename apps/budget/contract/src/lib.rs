@@ -25,6 +25,8 @@ pub const TIMER: u64 = 0;
 const TICK_MS: u32 = 1000;
 /// The most budgets that it looks after in one call, which has to fit into a transaction. The others wait for the next one.
 pub const EACH_TICK: usize = 32;
+/// The most programs that these may have together. A call never frees memory, and each program takes 200 bytes of it.
+pub const EACH_TICK_PROGRAMS: usize = 160;
 /// And the most seconds that it catches up on, after a time in which nothing ran.
 const CATCH_UP: u64 = 1000;
 /// So late, a call has lost many blocks to others that change the same as it.
@@ -234,16 +236,19 @@ impl Budgets {
     }
 
     /// Ends a budget whose time is up. One that got its money while it waited is looked after once more, at its end. A record that is no
-    /// budget told of a program to stop, and goes home with nothing in it.
-    fn look_after(&mut self, id: u64) {
+    /// budget told of a program to stop, and goes home with nothing in it. Gives how many programs it had to read.
+    fn look_after(&mut self, id: u64) -> usize {
         let Some(budget) = self.budget(id) else {
             let port = self.config.get().port;
-            return port.client().release(id, Default::default());
+            port.client().release(id, Default::default());
+            return 0;
         };
+        let read = budget.programs.len();
         // Someone may have closed it, or the owner ended it.
         if !budget.over && get_block_timepoint() >= budget.ends {
             self.finish(id, budget);
         }
+        read
     }
 
     fn finish(&mut self, id: u64, mut budget: Budget) {
@@ -261,13 +266,15 @@ impl Budgets {
         budget
             .programs
             .sort_by(|one, other| one.agent.as_slice().cmp(other.agent.as_slice()));
-        let mut paid = Vec::with_capacity(MANY * EACH);
-        for program in budget.programs.iter().filter(|program| program.spent > 0) {
+        budget.programs.retain(|program| program.spent > 0);
+        let mut paid = Vec::with_capacity(budget.programs.len() * EACH);
+        for program in &budget.programs {
             paid.extend_from_slice(program.agent.as_slice());
             paid.extend_from_slice(program.to.as_slice());
             paid.extend_from_slice(&program.spent.to_be_bytes());
         }
-        let state = paid.as_slice().try_into().ok();
+        // It takes the bytes as they are. A copy would take the memory of another budget.
+        let state = State::try_from(paid).ok();
         port.client()
             .release(id, state.or_throw(BudgetError::BadTerms));
         log_event(&OverEvent {
@@ -500,11 +507,12 @@ impl FlybyTick for Budgets {
         // waits for the next second. So whoever is held up holds up no others.
         let is_late = *now > *last + LATE;
         let turn = shuffled() % (ids.len() as u64 + 1);
+        let mut room = EACH_TICK_PROGRAMS;
         for (i, id) in (0..).zip(ids) {
-            if is_late && i != turn {
+            if (is_late && i != turn) || room < MANY {
                 self.look_at(id, now);
             } else {
-                self.look_after(id);
+                room -= self.look_after(id);
             }
         }
         self.done.set_exclusive(&(done, now));
