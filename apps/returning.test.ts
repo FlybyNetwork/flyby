@@ -9,6 +9,7 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, nativeToScVal, rpc } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import "./errors.ts";
+import * as signin from "./signin.ts";
 import * as trust from "./trust.ts";
 import { WalletError } from "./wallet.ts";
 import { Exchange, exchange } from "./exchange/src/exchange.ts";
@@ -487,4 +488,60 @@ test("exchange: a press does what its button said, also when somebody signs in o
   submit();
   await wait(100);
   assert.deepEqual([JSON.parse(practised()).offers.length, placed.mock.callCount()], [2, 1]);
+
+  // One that is gone before the list shows it can't be cancelled, and the page doesn't say so.
+  const gone = buttons.findLast((one) => /^Cancel buying/.test(one.ariaLabel))!;
+  await wait(420);
+  gone.onclick();
+  assert.match(element("notice").textContent as string, /^Cancelled/);
+  await wait(420);
+  element("notice").textContent = "It traded.";
+  gone.onclick();
+  assert.deepEqual([element("notice").textContent, JSON.parse(practised()).offers.length], ["It traded.", 1]);
+
+  // The session says nothing more of its book. After four seconds nothing trades with what is left of it.
+  await wait(420);
+  let now = performance.now();
+  t.mock.method(performance, "now", () => now);
+  for (const tick of ticks) tick();
+  await wait(100);
+  for (const one of [Exchange.v0_1.depth, Exchange.v0_1.orders]) t.mock.method(one, "view", () => new Promise(() => {}));
+  now += 4001;
+  const old = practised();
+  submit();
+  assert.deepEqual([practised(), (element("notice").textContent as string).slice(0, 34)], [old, "The order book isn't up to date ri"]);
+  now -= 1;
+  submit();
+  assert.equal(JSON.parse(practised()).offers.length, 2);
+});
+
+test("exchange: whoever signs in to trade with test money finds what they typed, and nothing of it is sent", async (t) => {
+  const { "flyby-signed-in": who, ...keys } = kept.get("exchange") as Record<string, string>;
+  sessionStorage.removeItem("exchange-practice");
+  Object.assign(localStorage, keys);
+  begin();
+  made.balances[XLM] = made.balances[DOLLAR] = 1000n * sdk.TOKEN;
+  t.mock.method(flyby_engine.v0_1.PriceEvent, "decode", ((e: { isPrice?: boolean }) => e.isPrice && { fields: { at: BigInt(Date.now()) * 1_000_000n, price: BigInt(Math.round(10_000 / fromFeed(1))) } }) as never);
+  for (const one of [Exchange.v0_1.depth, Exchange.v0_1.orders]) t.mock.method(one, "view", async () => ({ value: { bids: [], asks: [] } }) as never);
+  const placed = t.mock.method(Trader.prototype, "place", async () => assert.fail("sent"));
+  const wanted: unknown[] = [];
+  // The dialog has tests of its own.
+  t.mock.module("./signin.ts", { namedExports: { ...signin, startSignIn: (options: signin.SignInOptions) => {
+    const real = signin.startSignIn(options);
+    return Object.create(real, { need: { value: async (order: string) => {
+      wanted.push(JSON.parse(order));
+      localStorage.setItem("flyby-signed-in", who!);
+      window.dispatchEvent(new Event("focus"));
+      return real.who;
+    } } });
+  } } });
+  await trade(33);
+  press("higher");
+  element("amount").value = "10";
+  (element("amount").oninput as () => void)();
+  press("real");
+  await wait(200);
+  assert.deepEqual([element("head").textContent, element("notice").textContent], ["Ready to trade", "Press Buy to send your order."]);
+  assert.match(element("send").textContent as string, /^Buy 10 XLM at/);
+  assert.deepEqual([wanted.length, placed.mock.callCount(), sessionStorage.getItem("exchange-practice")], [1, 0, null]);
 });

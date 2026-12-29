@@ -149,7 +149,7 @@ function say(head: string, text: string, { detail = "", time = false } = {}) {
   inView.show();
 }
 
-const inView = follower($("state"), "#send, #deposit, #more, #holds button");
+const inView = follower($("state"), "#send, #deposit, #more, #real, #holds button");
 
 /** Shows an order as sent. The frames count its time. */
 function sending(text: string) {
@@ -819,7 +819,8 @@ function drawMine() {
       if (isPractice) {
         if (isEarly) return;
         cancelledAt = performance.now();
-        practice.cancel(order.id);
+        // It may have traded since the list was drawn, and the page has said that then.
+        if (!practice.cancel(order.id)) return drawMine();
         play("cancelled");
         say("Practice", `Cancelled: ${order.buy ? "buy" : "sell"} ${xlmOf(order.lots)} XLM at ${priceOf(order.price)}. What it held is back.`);
         return drawMine();

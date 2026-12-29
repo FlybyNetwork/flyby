@@ -58,13 +58,15 @@ export class Practice {
     return { lots: order.buy ? xlm : -xlm - open, cost: order.buy ? -dollars - open * order.price : dollars, open, gaveWay: inWay.length > 0 };
   }
 
+  /** Whether it was still there. */
   cancel(id: bigint) {
     const offer = this.offers.find((o) => o.id === id);
-    if (!offer) return;
+    if (!offer) return false;
     this.offers = this.offers.filter((o) => o !== offer);
     if (offer.buy) this.dollars += offer.lots * offer.price;
     else this.lots += offer.lots;
     this.keep();
+    return true;
   }
 
   /** Trades the open offers whose price the other side of the real book has come to since the last look. Returns what traded. */

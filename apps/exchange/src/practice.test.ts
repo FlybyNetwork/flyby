@@ -107,6 +107,11 @@ test("an open offer at a better price than a real trade had takes what it can of
   assert.deepEqual(practice.passed({ buy: true, price: 35_010, lots: 100, at }), [{ buy: false, price: 35_005, lots: 100 }]);
   assert.deepEqual(has(practice), { lots: lots + 700, dollars: dollars + 100 * 35_005, open: [300, 400] });
   assert.deepEqual(has(new Practice()), has(practice));
+  // One that has traded can't be cancelled any more, nor one twice.
+  const [traded, other] = practice.offers.map((o) => o.id);
+  practice.passed({ buy: false, price: 34_000, lots: 300, at });
+  assert.deepEqual([practice.cancel(traded!), has(practice)], [false, { lots: lots + 1000, dollars: dollars + 100 * 35_005, open: [400] }]);
+  assert.deepEqual([practice.cancel(other!), practice.cancel(other!), has(practice)], [true, false, { lots: lots + 1400, dollars: dollars + 100 * 35_005, open: [] }]);
 });
 
 test("the 17th open offer is refused, as by the contract", () => {
