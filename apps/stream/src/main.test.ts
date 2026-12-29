@@ -100,6 +100,8 @@ let isBroken = false;
 const compared: bigint[] = [];
 /** Holds up what is read after a payout. */
 let read = Promise.resolve();
+/** The session has let go of all payouts. */
+let isLongAgo = false;
 mock.module("./payer.ts", { namedExports: {
   START: 100, LONGEST: 100, earned: ({ owed, paid, since, per_second, paused }: typeof stream) => paid + owed + (paused ? 0n : (per_second * (at(0) - since)) / 1_000_000_000n),
   Payer: class {
@@ -110,6 +112,7 @@ mock.module("./payer.ts", { namedExports: {
     landed = async (_id: bigint, to: string, coming: (amount: bigint) => void) => {
       assert.equal(to, worker);
       if (isSilent) throw new Error("Stellar is silent");
+      if (isLongAgo) return;
       coming(unpaid);
       await stellar;
       return 77n;
@@ -540,6 +543,21 @@ test("until Stellar says how much has arrived, the page says that it is asking",
   t.mock.timers.tick(5000);
   await settled();
   assert.deepEqual([part("there").hidden, part("coming").hidden, part("paid").textContent], [false, true, "40"]);
+});
+
+test("payouts from before what the session keeps are not asked about for ever, and the page links to the account that got them", async () => {
+  [place, isLongAgo] = [{ id: 4n, session: 5n }, true];
+  await look();
+  await settled();
+  assert.deepEqual([part("there").hidden, part("coming").hidden, part("gone").hidden, part("where").href], [true, true, false, `see ${worker}`]);
+  isLongAgo = false;
+  await look();
+  await settled();
+  assert.equal(part("gone").hidden, false, "nothing is asked again");
+  place = { id: 5n, session: 6n };
+  await look();
+  await settled();
+  assert.deepEqual([part("there").hidden, part("gone").hidden], [false, true]);
 });
 
 test("after a reload what is in the worker's account is not said to be on its way with the newest payout", async () => {
