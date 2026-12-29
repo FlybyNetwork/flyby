@@ -31,7 +31,8 @@ if [ ! -f "$img" ]; then
   # Made under another name, so that one that was stopped halfway is made again.
   rm -f "$img.new"
   fallocate -l "${GB}G" "$img.new"
-  mkfs.xfs -q -b size=1024 "$img.new"
+  # Without -K it gives the space back, and rmapbt would take 7% of it.
+  mkfs.xfs -q -K -m rmapbt=0 -b size=1024 "$img.new"
   mv "$img.new" "$img"
 fi
 # It stays root's: if the disk is missing at a start, the member can't begin again with an empty folder and a new key.
