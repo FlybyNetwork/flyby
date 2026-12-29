@@ -49,6 +49,8 @@ const MOST_XLM = 1000n * TOKEN;
 export const TIMES = 10n;
 /** So long after that failed it is not tried again. */
 const RENEW_AGAIN_MS = 60_000;
+/** So long it waits for another tab that is at it. */
+const RENEW_WAIT_MS = 10_000;
 
 /** What the faucet gave, or may have given, is not here after all that time. */
 export class Late extends Told {
@@ -210,13 +212,22 @@ export class Account {
    * back there behind this, once half of it is used up, so that play never stops for it, and also where it is far more. */
   async allowed(token = this.coin, start = this.options.start) {
     if (!start) return this.mayTake(token);
-    const [may, held] = await Promise.all([this.mayTake(token), this.flyby.balance(token, this.address, this.since)]);
-    const [most, name] = [start * TIMES > held ? start * TIMES : held, toBase58(token)];
-    // Before the first time, `start` does it.
-    const isOff = may > 0n && (may < (held > most / 2n ? held : most / 2n) || may > 2n * most);
-    if (isOff && Date.now() > (this.renewAt.get(name) ?? 0)) {
+    const name = toBase58(token), read = async () => {
+      const [may, held] = await Promise.all([this.mayTake(token), this.flyby.balance(token, this.address, this.since)]);
+      const most = start * TIMES > held ? start * TIMES : held;
+      // Without money there is nothing to take, and before the first time `start` does it.
+      const isOff = (may > 0n || held > 0n) && (may < (held > most / 2n ? held : most / 2n) || may > 2n * most);
+      return { may, more: isOff ? most - may : 0n };
+    };
+    const { may, more } = await read();
+    if (more && Date.now() > (this.renewAt.get(name) ?? 0)) {
       this.renewAt.set(name, Number.POSITIVE_INFINITY);
-      void this.inTurn(() => this.flyby.approve(this.wallet, token, this.app, most - may)).then(() => this.renewAt.delete(name), (e) => {
+      // Read again, as another tab may have done it: a call only adds or takes away.
+      const renew = async () => {
+        const { more } = await read();
+        if (more) await this.flyby.approve(this.wallet, token, this.app, more);
+      };
+      void this.inTurn(() => inTurn(`${this.options.name}-allowance-${toBase58(this.address)}-${name}`, renew, false, RENEW_WAIT_MS)).then(() => this.renewAt.delete(name), (e) => {
         console.warn("What the app may take stays as it is:", e);
         this.renewAt.set(name, Date.now() + RENEW_AGAIN_MS);
       });

@@ -230,6 +230,29 @@ test("an app may take ten times what a player starts with, or all they hold, and
     await new Promise((done) => setTimeout(done));
     assert.deepEqual(more.splice(0), [...adds], `${had} left, and they hold ${held}`);
   }
+  [may, balances[xlm]] = [0n, 0n];
+  await player.allowed();
+  balances[xlm] = 5000n * TOKEN;
+  await player.allowed();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual(more.splice(0), [5000n], "used up to nothing, all of it");
+});
+
+test("two tabs take what an app may take down once, not twice", async () => {
+  const { flyby, balances } = session();
+  balances[toBase58(address(8))] = 100n * TOKEN;
+  let may = 100_000n * TOKEN;
+  const more: bigint[] = [];
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: may }));
+  flyby.approve = async (_wallet, _token, _app, amount) => {
+    await new Promise((done) => setTimeout(done, 5));
+    more.push(amount / TOKEN);
+    may += amount;
+    return {} as never;
+  };
+  await Promise.all([new Player(flyby), new Player(flyby)].map((tab) => tab.allowed()));
+  await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual([more, may], [[-99_000n], 1000n * TOKEN]);
 });
 
 test("what an app may take is not asked for again at every read while the session refuses it", async () => {
@@ -439,6 +462,19 @@ test("test XLM comes from the session's faucet at once, without Stellar, and lea
   assert.deepEqual(asked.exits, [first]);
 });
 
+test("test money that may be on its way since before holds no gift up while Stellar says nothing, and is kept", async () => {
+  const { flyby, asked, gave, open } = await newcomer();
+  const player = open(), own = player["stellar"].publicKey(), place = `${player["deposits"]}-${own}`;
+  const sent = new TransactionBuilder(new Stellar(own, "1"), { fee: "100", networkPassphrase: flyby.status.network.passphrase, timebounds: { minTime: 0, maxTime: 1 } })
+    .addOperation(Operation.payment({ destination: own, asset: Asset.native(), amount: "1" })).build().toXdr();
+  localStorage.setItem(place, sent);
+  mock.method(rpc.Server.prototype, "getTransaction", async () => { throw new Error("no connection"); });
+  await player.start(none, none);
+  assert.deepEqual([gave, asked.deposits, localStorage.getItem(place)], [[100], [], sent]);
+  localStorage.removeItem(place);
+  mock.restoreAll();
+});
+
 test("a faucet without XLM leaves it to Stellar, and tells so", async () => {
   const { asked, gave, open } = await newcomer(() => false);
   let far = 0;
@@ -462,19 +498,6 @@ test("an account that had its starting money gets no more by itself, once it is 
   await arrival.bring((place, places) => ways.push(`${place} ${places[place]![0]}`));
   assert.deepEqual(ways, ["0 Flyby", "1 Your balance"]);
   balances[toBase58(address(8))] = 0n;
-test("test money that may be on its way since before holds no gift up while Stellar says nothing, and is kept", async () => {
-  const { flyby, asked, gave, open } = await newcomer();
-  const player = open(), own = player["stellar"].publicKey(), place = `${player["deposits"]}-${own}`;
-  const sent = new TransactionBuilder(new Stellar(own, "1"), { fee: "100", networkPassphrase: flyby.status.network.passphrase, timebounds: { minTime: 0, maxTime: 1 } })
-    .addOperation(Operation.payment({ destination: own, asset: Asset.native(), amount: "1" })).build().toXdr();
-  localStorage.setItem(place, sent);
-  mock.method(rpc.Server.prototype, "getTransaction", async () => { throw new Error("no connection"); });
-  await player.start(none, none);
-  assert.deepEqual([gave, asked.deposits, localStorage.getItem(place)], [[100], [], sent]);
-  localStorage.removeItem(place);
-  mock.restoreAll();
-});
-
   assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
   assert.equal(gave.length, 1);
 });
