@@ -3,6 +3,10 @@ use flyby_engine::*;
 use flyby_token::ERC20Client;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
+
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
 const PAYER: StellarAddress = StellarAddress::Account([2; 32]);
@@ -40,6 +44,7 @@ struct World {
     env: TestEnvironmentHandle,
     /// In milliseconds, on a whole second.
     start: u64,
+    said: Holds,
 }
 
 impl World {
@@ -50,7 +55,11 @@ impl World {
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         ::stream::register_mock_contract(&env).deploy_contract_to(&who("streams"));
-        let mut w = World { env, start: 0 };
+        let mut w = World {
+            env,
+            start: 0,
+            said: Holds::default(),
+        };
         w.run("operator", || {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
@@ -92,12 +101,23 @@ impl World {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     fn at(&self, ms: u64) {
         self.env
             .advance_block_at(TimePoint::new((self.start + ms) * 1_000_000));
+    }
+
+    /// What the contract says it has for whoever earns it, and for the payer.
+    fn kept(&self) -> [i128; 2] {
+        [TO, PAYER].map(|address| {
+            let account = self.run("operator", move || address.stand_in());
+            let account = account.assert_return_as();
+            self.said.of(who("token"), who("streams"), account)
+        })
     }
 
     fn held(&self) -> i128 {
@@ -198,6 +218,40 @@ fn pay_builds_up_by_the_moment_and_goes_only_to_who_earns_it() {
     assert_eq!(paid(&w.collect()), [(TO, RATE * 5 / 2)]);
     w.at(4001);
     assert_eq!(w.held(), FUNDS - 4 * RATE);
+}
+
+/// Without the operator, that much is theirs on Stellar.
+#[test]
+fn what_was_earned_counts_for_who_earned_it_every_minute() {
+    let w = World::new();
+    w.receive(ID + 1, HOME, RATE, 150_000).assert_success();
+    w.at(1);
+    let fund = || streams().fund(ID + 1, 90 * RATE);
+    w.run("payer", fund).assert_success();
+    w.at(2);
+    w.run("operator", || {
+        FlybyAppClient::new(&who("streams")).flyby_release(ID)
+    })
+    .assert_success();
+    assert_eq!(w.kept(), [0, 90 * RATE]);
+    let tick = || FlybyTasksClient::new(&who("tasks")).run(&who("streams"), ID + 1);
+    let mut before = 0;
+    for step in 1..=3 {
+        w.at(step * 50_002 + 1);
+        let ticked = w.run("operator", tick);
+        ticked.assert_success();
+        let [earned, left] = w.kept();
+        if step == 3 {
+            // It ends then, and has paid both.
+            assert_eq!(paid(&ticked).len(), 1);
+            assert_eq!((earned, left), (0, 0));
+        } else {
+            assert_eq!(earned, (step as i128 * 50_002 * RATE / 1000).min(90 * RATE));
+            assert!(earned > before);
+            assert_eq!(earned + left, 90 * RATE);
+        }
+        before = earned;
+    }
 }
 
 #[test]
@@ -483,6 +537,7 @@ fn in_any_order_of_calls_the_pay_is_the_time_that_ran_at_the_rate() {
         // Only the other stream's money is left.
         let other = w.stream();
         assert_eq!(w.held(), other.left + other.owed);
+        assert_eq!(w.kept(), [other.owed, other.left]);
     }
 }
 
@@ -573,6 +628,7 @@ fn no_order_of_calls_makes_or_loses_money() {
         w.at(ms + 1);
         let stream = w.stream();
         assert_eq!(w.held(), stream.left + stream.owed);
+        assert_eq!(w.kept(), [stream.owed, stream.left]);
         assert_eq!((stream.paid, w.held() + out), (out, funded));
         assert!(out + stream.owed <= RATE * (ms as i128 + 1) / 1000);
     }
@@ -580,7 +636,7 @@ fn no_order_of_calls_makes_or_loses_money() {
     let end = paid(&w.run("anyone", || streams().close(ID)));
     assert_eq!(out + end.iter().map(|p| p.1).sum::<i128>(), funded);
     w.at(ENDS + 1);
-    assert_eq!(w.held(), 0);
+    assert_eq!((w.held(), w.kept()), (0, [0; 2]));
 }
 
 #[test]
@@ -589,7 +645,7 @@ fn all_that_was_promised_is_paid_however_long_the_signing_took() {
     w.receive(ID + 1, HOME, RATE, 40_000).assert_success();
     w.at(15_000);
     let add = |amount| w.run("payer", move || streams().fund(ID + 1, amount));
-    add(40 * RATE).assert_success();
+    add(90 * RATE).assert_success();
     // More money brings no more time, and what cannot be earned in it goes back.
     w.at(20_000);
     add(RATE).assert_success();
@@ -599,7 +655,7 @@ fn all_that_was_promised_is_paid_however_long_the_signing_took() {
     w.at(55_001);
     assert_eq!(
         paid(&w.run("operator", tick)),
-        [(TO, 40 * RATE), (PAYER, RATE)]
+        [(TO, 90 * RATE), (PAYER, RATE)]
     );
 }
 
@@ -620,7 +676,7 @@ fn only_the_one_who_opened_it_starts_its_time() {
     let add = |name, amount| w.run(name, move || streams().fund(next, amount));
     fails(add("anyone", 1), StreamError::NotAllowed);
     w.at(20_000);
-    add("payer", 40 * RATE).assert_success();
+    add("payer", 90 * RATE).assert_success();
     // By then more brings no more time, so it may come from anyone.
     w.at(21_000);
     add("anyone", 1).assert_success();

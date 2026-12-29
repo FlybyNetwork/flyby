@@ -141,6 +141,12 @@ impl Budgets {
         TimePoint::new(*get_block_timepoint() + time)
     }
 
+    /// Says that what is left of a budget is its owner's.
+    fn hold(&self, id: u64, budget: &Budget) {
+        let token = self.config.get().token;
+        FlybyTokenClient::new(&token).hold_for(id, &budget.owner.stand_in(), budget.left);
+    }
+
     fn finish(&mut self, id: u64, mut budget: Budget) {
         let Budget { owner, spent, .. } = budget;
         let returned = core::mem::take(&mut budget.left);
@@ -150,6 +156,7 @@ impl Budgets {
         let Config { port, token, .. } = self.config.get();
         if returned > 0 {
             FlybyTokenClient::new(&token).exit(&owner, returned);
+            self.hold(id, &budget);
         }
         let state = spent.to_be_bytes()[..].try_into().ok();
         port.client()
@@ -197,6 +204,7 @@ impl Budgets {
         token
             .client()
             .transfer_from(&get_caller(), &get_current_address(), amount);
+        self.hold(id, &budget);
         log_event(&FundEvent {
             budget: id,
             agent: budget.agent,
@@ -227,6 +235,7 @@ impl Budgets {
             .token
             .client()
             .transfer(&budget.to, amount);
+        self.hold(id, &budget);
         log_event(&PayEvent {
             budget: id,
             to: budget.to,

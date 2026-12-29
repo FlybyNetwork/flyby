@@ -3,6 +3,10 @@ use flyby_engine::*;
 use flyby_token::ERC20Client;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
+
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
 const OWNER: StellarAddress = StellarAddress::Account([2; 32]);
@@ -38,6 +42,7 @@ struct World {
     env: TestEnvironmentHandle,
     /// In milliseconds, on a whole second.
     start: u64,
+    said: Holds,
 }
 
 impl World {
@@ -48,7 +53,11 @@ impl World {
         flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
         flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         ::budget::register_mock_contract(&env).deploy_contract_to(&who("budgets"));
-        let mut w = World { env, start: 0 };
+        let mut w = World {
+            env,
+            start: 0,
+            said: Holds::default(),
+        };
         w.run("operator", || {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
@@ -87,7 +96,9 @@ impl World {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     fn at(&self, ms: u64) {
@@ -98,6 +109,13 @@ impl World {
     fn balance(&self, name: &'static str) -> i128 {
         self.run("operator", move || token().get_balance_of(&who(name)))
             .assert_return_as()
+    }
+
+    /// What the contract says it has for the budget's owner.
+    fn kept(&self) -> i128 {
+        let owner = self.run("operator", || OWNER.stand_in());
+        let owner = owner.assert_return_as();
+        self.said.of(who("token"), who("budgets"), owner)
     }
 
     fn receive(
@@ -194,12 +212,13 @@ fn what_is_not_spent_goes_back_to_the_owner() {
     w.pay(50).assert_success();
     w.at(4);
     assert_eq!((w.balance("shop"), w.balance("budgets")), (300, 700));
+    assert_eq!(w.kept(), 700);
     w.at(ENDS + 1);
     let end = w.tick();
     end.assert_success();
     ended(&end, 300, 700);
     w.at(ENDS + 2);
-    assert_eq!(w.balance("budgets"), 0);
+    assert_eq!((w.balance("budgets"), w.kept()), (0, 0));
     let over = w.budget();
     assert_eq!(
         (over.over, over.spent, over.returned, over.left),
