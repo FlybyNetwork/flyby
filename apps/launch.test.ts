@@ -7,7 +7,7 @@ import { mock, test, type TestContext } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import type { App } from "./launch.ts";
-import { address } from "./pretend.ts";
+import { address, toldOf } from "./pretend.ts";
 
 const code = (path: string) => readFileSync(new URL(`../contracts/${path}`, import.meta.url));
 const built = createHash("sha256").update(code("engine/dice.rv32a")).update(code("stellar/flyby_dice.wasm")).digest("hex");
@@ -34,7 +34,7 @@ let ahead = 0;
 const real = Date.now;
 Date.now = () => real() + ahead;
 mock.module("node:timers/promises", { namedExports: { setTimeout: async (ms: number) => void (ahead += ms) } });
-mock.module("@flyby/sdk", { namedExports: { ...sdk, uploadCode: async () => "hash", openRpc: () => ({ getLatestLedger: async () => ({ sequence: 0 }) }), openHub: () => ({ url: async () => ({ result: undefined }), record: async () => (looked(), { result: record }) }), openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, uploadCode: async () => "hash", openRpc: () => ({ getLatestLedger: async () => ({ sequence: 0 }), getContractData: async () => toldOf(createHash("sha256").update(code("stellar/flyby_dice.wasm")).digest("hex")) }), openHub: () => ({ url: async () => ({ result: undefined }), record: async () => (looked(), { result: record }) }), openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {} } });
 /** What players still have in the old contract. */
 let left: string | undefined;
 let hasBets = false, holdsMoney = true;
@@ -69,83 +69,6 @@ async function again(saved: object, result: () => unknown = () => null, ...flags
   }
 }
 
-test("a page is told whether its contracts are older than the ones it would be built for", async () => {
-  const at = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HOME, operator: 1, home: HOME, app: toBase58(address(1)) };
-  assert.deepEqual(await again({ hash: built, joined: true }), at);
-  assert.deepEqual(await again({ hash: "of other code", joined: true }), { ...at, old: true });
-});
-
-test("an app is joined only once Stellar has done it", async () => {
-  const saved: { hash: string; joined?: boolean } = { hash: built };
-  await assert.rejects(again(saved, () => { throw new Error("Transaction failed!"); }), /Transaction failed/);
-  assert.equal(saved.joined, undefined);
-  await again(saved);
-  assert.equal(saved.joined, true);
-});
-
-test("a contract changed after its build never goes out, and one that is out stays in use", async (t) => {
-  stale = true;
-  t.after(() => { stale = false; });
-  const said: string[] = [];
-  t.mock.method(console, "error", (text: string) => void said.push(text));
-  t.mock.method(process, "exit", () => { throw new Error("exit"); });
-  await again({ hash: built, joined: true });
-  for (const [saved, ...flags] of [[{ app: undefined }], [{ hash: built, joined: true }, "--replace"]] as [object, ...string[]][]) {
-    await assert.rejects(again(saved, undefined, ...flags), /^Error: exit$/);
-    assert.equal(said.pop(), "The contracts of dice were changed after they were built. Build them first: npm run contracts -- dice");
-  }
-});
-
-test("a deployment says that it takes a while, and a start with nothing to deploy doesn't", async (t) => {
-  const said: string[] = [];
-  t.mock.method(console, "log", (text: string) => void said.push(text));
-  await again({ hash: built, joined: true });
-  assert.equal(said.filter((line) => line.startsWith("Deploying")).length, 0);
-  await assert.rejects(again({ hash: built, app: undefined }));
-  assert.equal(said.at(-1), "Deploying dice to the session and Stellar, which takes about 20 seconds");
-});
-
-/** Sets an app up on this session that was on another one before, whose hub was `hub`. */
-async function moved(hub: string, joins: unknown[] = []) {
-  const dir = mkdtempSync(join(tmpdir(), "launch-"));
-  const out = join(dir, "app.json");
-  writeFileSync(join(dir, "app-before.json"), JSON.stringify({ stellar: "33".repeat(32), engine: "44".repeat(32), hash: built, home: HOME, app: toBase58(address(1)), funded: true, joined: true }));
-  writeFileSync(out, JSON.stringify({ hub, home: HOME }));
-  const args = process.argv;
-  process.argv = ["node", "deploy.ts", "--dir", dir, "--out", out, "--keep-stellar"];
-  mock.method(process, "exit", () => { throw new Error("exit"); });
-  class Home {}
-  try {
-    await launch({
-      stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}),
-      deploy: () => { throw new Error("a new contract on Stellar"); },
-      join: async (_: Home, to: unknown) => (joins.push(to), { signAndSend: async () => ({ result: null }) }),
-    } as unknown as App<Home>);
-    return { page: JSON.parse(readFileSync(out, "utf8")), saved: JSON.parse(readFileSync(join(dir, `app-${PORT}.json`), "utf8")) };
-  } finally {
-    process.argv = args;
-    mock.restoreAll();
-    rmSync(dir, { recursive: true });
-  }
-}
-
-test("a contract on Stellar stays with --keep-stellar, and is told of the new one on the session", async () => {
-  canDeploy = true;
-  const joins: unknown[] = [];
-  const { page, saved } = await moved(HOME, joins);
-  assert.deepEqual([page.home, page.app], [HOME, toBase58(address(3))]);
-  assert.equal(saved.stellar, "33".repeat(32));
-  assert.notEqual(saved.engine, "44".repeat(32));
-  assert.deepEqual(joins, [{ operator: 1, engine_app: Buffer.from(address(3)) }]);
-  assert.deepEqual(saved.before, [{ hash: built, home: HOME, app: toBase58(address(1)) }]);
-  const replaced = await again({ hash: "of other code", joined: true }, undefined, "--keep-stellar");
-  assert.deepEqual([replaced.home, replaced.app, replaced.old], [HOME, toBase58(address(3)), undefined]);
-});
-
-test("a contract that goes by another hub can't be kept", async () => {
-  await assert.rejects(moved(`C${"B".repeat(55)}`), /exit/);
-});
-
 /** What the setup says, and why it ends. */
 function heard(t: TestContext) {
   const [said, wrong]: [string[], string[]] = [[], []];
@@ -156,7 +79,7 @@ function heard(t: TestContext) {
   t.after(() => { [left, canDeploy, hasBets, holdsMoney, record] = [undefined, false, false, true, undefined]; });
   return { said, wrong };
 }
-type Kept = { hash: string; app?: string; before?: object[]; stopped?: boolean; joined?: boolean };
+type Kept = { hash: string; code?: string; app?: string; before?: object[]; stopped?: boolean; joined?: boolean };
 const OLD = { hash: "of other code", home: HOME, app: toBase58(address(1)) };
 
 test("a contract is replaced only once players have nothing in it, or when told to leave it there, and the old one is written down", async (t) => {
@@ -178,7 +101,7 @@ test("a contract is replaced only once players have nothing in it, or when told 
   assert(said.some((line) => line.startsWith("2 bets are open")));
   left = undefined;
   said.length = 0;
-  Object.assign(saved, { hash: "of newer code" });
+  Object.assign(saved, { hash: "of newer code", code: "of newer code" });
   await again(saved, undefined, "--keep-stellar");
   assert.equal(saved.before?.length, 2);
   assert(!said.some((line) => line.includes("which was just replaced")));

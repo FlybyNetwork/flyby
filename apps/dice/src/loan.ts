@@ -1,13 +1,12 @@
 // A player's record on Stellar, and the ways to get it back, which need nothing of a session.
 
-import { clientOptions, openHub, openRpc, type StellarNetwork } from "@flyby/sdk";
+import { clientOptions, type StellarNetwork } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
 import { inTurn } from "../../account.ts";
+import { recordOf, standing } from "../../lent.ts";
 import { send } from "../../send.ts";
 
-/** About how long a ledger takes. */
-const LEDGER_S = 5;
 export const xdrOf = (address: string) => new Address(address).toScVal().toXdr();
 
 export class Loan {
@@ -39,7 +38,7 @@ export class Loan {
 
   /** What the hub keeps of the score while it is lent, by whichever session. */
   protected async record() {
-    return (await openHub(this.#on.network, this.#on.hub).record({ app: this.#home, key: xdrOf(this.user) })).result;
+    return recordOf(this.#on, this.#home, xdrOf(this.user));
   }
 
   /** Asks the session to give the score back. What was not banked is lost. */
@@ -52,12 +51,8 @@ export class Loan {
     (await this.inTurn(async () => send(await this.stellar.rollback({ user: this.user })))).unwrap();
   }
 
-  /** Whether the score is on loan, and which loan, was asked to come home, whether `takeBack` would work, and if not, in how many
-   * seconds about. */
+  /** How it stands with the loan of the score, and whether `takeBack` would work. */
   async loan() {
-    const record = await this.record();
-    const from = record?.rollback_from;
-    const ledgers = from ? from - (await openRpc(this.#on.network).getLatestLedger()).sequence : 0;
-    return { away: !!record, delegation: record?.delegation, asked: !!from, late: !!from && ledgers <= 0, wait: Math.max(0, ledgers) * LEDGER_S };
+    return standing(this.#on.network, await this.record());
   }
 }

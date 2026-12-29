@@ -6,6 +6,8 @@ export function snippets(html: string) {
       name?: string;
       after?: string;
       instead?: string;
+      /** `new` if the sample makes it. */
+      file?: string;
     }),
     code: plain(code!),
   }));

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { mock, test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import * as sdk from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { address, session } from "./pretend.ts";
+import { address, session, toldOf } from "./pretend.ts";
 
 const root = join(import.meta.dirname, "..");
 const { flyby } = session();
@@ -16,12 +17,14 @@ Object.assign(flyby.status, { account: toBase58(address(3)), feeds: [{ engine: t
 process.env.VITE_GATEWAY = "http://127.0.0.1:1";
 /** Which contract on the session is the newest, and how much XLM is in the only budget of the first. */
 let [newest, left] = [0, 0n];
+/** The hash of the code that Stellar has. */
+let onStellar = "";
 const HOME = "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI";
 Object.assign(flyby, { faucet: async () => {} });
 Object.assign(flyby.client, {
   getBalance: async () => ({ rawBalance: 1000n * sdk.TOKEN }),
   getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
-  getEvents: async ({ filters }: { filters: { addresses: ContractAddress[] }[] }) => ({ events: toBase58(filters[0]!.addresses[0]!) === toBase58(address(21)) ? [{ event: {}, blockHeight: 1n }] : [], nextCursor: null }),
+  getEvents: async ({ filters }: { filters: { addresses: ContractAddress[] }[] }) => ({ events: toBase58(filters[0]!.addresses[0]!) === toBase58(address(21)) ? [{ event: {}, blockHeight: 1n }] : [], nextCursor: null, latestIndexedBlockHeight: 10n ** 12n }),
   readViews: async ({ calls }: { calls: { request: { address: ContractAddress } }[] }) => ({ results: calls.map(({ request }) => {
     const of = toBase58(request.address);
     return { kind: "return", value: of === toBase58(address(21)) ? { over: !left, left } : of === flyby.status.tokens[0]!.engine ? left : 0n };
@@ -34,7 +37,7 @@ class Home {
 
 /** The session and Stellar as above. pretend.ts takes this away after each test. */
 function pretend() {
-  mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, lasting: async () => {}, uploadCode: async () => "hash", deploy: async () => address(20 + ++newest) } });
+  mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, lasting: async () => {}, uploadCode: async (_: unknown, __: unknown, wasm: Buffer) => (onStellar = createHash("sha256").update(wasm).digest("hex"), "hash"), openRpc: () => ({ getContractData: async () => toldOf(onStellar) }), deploy: async () => address(20 + ++newest) } });
   for (const name of ["counter", "budget"]) mock.module(`@flyby/sdk/bindings/stellar/${name}/index.js`, { namedExports: { Client: Home } });
 }
 

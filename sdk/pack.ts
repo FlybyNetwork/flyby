@@ -33,7 +33,8 @@ export function pack(rev: string) {
       "--target", "es2024", "--lib", "es2024,dom,dom.iterable,dom.asynciterable", "--module", "nodenext", "--types", "node",
       "--rootDir", "sdk/src", "--outDir", join(at, "dist"), ...sources,
     ], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
-    cpSync(join(root, bindings, "stellar"), join(at, "dist/bindings/stellar"), { recursive: true });
+    // Without the app that /docs/from-soroban/ has its reader make, as a name that is here is taken.
+    cpSync(join(root, bindings, "stellar"), join(at, "dist/bindings/stellar"), { recursive: true, filter: (path) => basename(path) !== "offer" });
     const { private: _, exports: __, ...about } = JSON.parse(readFileSync(join(root, "sdk/package.json"), "utf8"));
     writeFileSync(join(at, "package.json"), JSON.stringify({
       ...about,

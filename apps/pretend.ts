@@ -1,7 +1,7 @@
 import { afterEach, mock } from "node:test";
 import { addressOf, type CallWait, type ContractSigner, type Flyby, fromEngine, type Kept, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
-import { type Keypair, rpc } from "@stellar/stellar-sdk";
+import { Address, type Keypair, nativeToScVal, rpc, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 
 export const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -121,3 +121,15 @@ export function anything(has: Record<PropertyKey, unknown> = {}): never {
     construct: () => anything(),
   }) as never;
 }
+
+/** Stellar's answer about a contract itself: the hash of its code, and what it keeps for all of its records. */
+export const instance = (wasm: string, storage: { key: xdr.ScVal; val: xdr.ScVal }[] | null = null) => ({ val: { type: "contractData", contractData: { val: { type: "scvContractInstance", instance: {
+  executable: { type: "contractExecutableWasm", wasmHash: { toBytes: () => Buffer.from(wasm, "hex") } }, storage,
+} } } } });
+const [text, id] = [(word: string) => nativeToScVal(word, { type: "symbol" }), (contract: string) => new Address(contract).toScVal()];
+/** Of the single offer's, whose prices are lent through `hub`, or home. */
+export const offerLentTo = (hub?: string) =>
+  instance("", hub ? [{ key: xdr.ScVal.scvVec([text("Lent")]), val: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: text("hub"), val: id(hub) })]) }] : null);
+/** Of one that was told of a session. */
+export const toldOf = (wasm: string, session?: { operator: number; engine_app: Uint8Array }) =>
+  instance(wasm, session ? [{ key: xdr.ScVal.scvVec([text("Session")]), val: xdr.ScVal.scvVec([xdr.ScVal.scvU32(session.operator), xdr.ScVal.scvBytes(session.engine_app)]) }] : null);
