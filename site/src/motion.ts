@@ -144,7 +144,8 @@ const drawings: Record<string, (paper: Paper, t: number) => void> = {
     const passed = t - drawn;
     drawn = t;
     stroke(c, INK, 0.26, [0, low, w, low]);
-    const now = performance.now() + line.skew - LATE;
+    // At Pause it is the moment of the last price, which is the figure below. So it never gets too old.
+    const now = still.isPaused ? line.marks.at(-1)?.at ?? 0 : performance.now() + line.skew - LATE;
     // Nobody asked for a while, as the page was in the background.
     const isOld = !line.isStopped && now - (line.marks.at(-1)?.at ?? 0) > 8000;
     if (!line.isWhole || isOld) return void (shown = 0);
@@ -163,10 +164,10 @@ const drawings: Record<string, (paper: Paper, t: number) => void> = {
     const all = [...past, last].map((m) => m.price);
     const middle = (Math.min(...all) + Math.max(...all)) / 2;
     const half = Math.max(Math.max(...all) - middle, (middle * LEAST) / 2);
-    const near = shown && passed < 1 ? 1 - Math.exp(-passed * 1.6) : 1;
+    const near = shown && passed < 1 && !still.matches ? 1 - Math.exp(-passed * 1.6) : 1;
     lowest += (middle - half - lowest) * near;
     highest += (middle + half - highest) * near;
-    shown = Math.min(1, shown + passed / 0.9 + 0.001);
+    shown = still.matches ? 1 : Math.min(1, shown + passed / 0.9 + 0.001);
     const y = (price: number) => low - 10 - (low - 10 - up) * clamp((price - lowest) / (highest - lowest));
     const down: [number, number, number, number][] = [];
     for (let at = Math.ceil((now - SPAN) / 800) * 800; at < now; at += 800) down.push([x(at), y(price(at)), x(at), low]);

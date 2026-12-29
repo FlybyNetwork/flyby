@@ -12,11 +12,11 @@ export function follower(text: HTMLElement, buttons: string, page: EventTarget =
     // The focus comes back to the button once a dialog closes.
     else if (kind !== "focusin" || !isButton) isFollowed = false;
   }, { capture: true, passive: true });
-  // By the scrollbar, or a key while nothing has the focus. What `show` scrolls ends with the text in view.
+  // By the scrollbar, also that of the panel, or a key while nothing has the focus. What `show` scrolls ends with the text in view.
   page.addEventListener("scroll", () => {
     const { top, bottom } = text.getBoundingClientRect();
     if (isShown && (bottom <= 0 || top >= innerHeight)) isFollowed = false;
-  }, { passive: true });
+  }, { capture: true, passive: true });
   return {
     /** What was pressed before the sign-in took them away is still to be answered, and so is a cancel that failed. */
     begin: () => begin(),

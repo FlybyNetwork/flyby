@@ -27,6 +27,7 @@ const pause = document.getElementById("pause")!;
 pause.onclick = () => {
   still.isPaused = !still.isPaused;
   pause.textContent = still.isPaused ? "Play" : "Pause";
+  pause.className = still.isPaused ? "paused" : "";
 };
 
 const price = document.getElementById("price")!;

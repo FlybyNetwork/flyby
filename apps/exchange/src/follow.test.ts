@@ -5,11 +5,13 @@ import { follower } from "./follow.ts";
 
 const main = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
 
-test("each answer to a press comes into view, until they scroll or press something else", () => {
+test("each answer to a press comes into view, until they scroll or press something else", (t) => {
   const page = new EventTarget();
+  const heard = t.mock.method(page, "addEventListener");
   Object.assign(globalThis, { innerHeight: 600 });
   let shown = 0, top = 700;
   const answer = follower({ scrollIntoView: () => { shown++; top = 500; }, getBoundingClientRect: () => ({ top, bottom: top + 80 }) } as unknown as HTMLElement, "#send", page);
+  for (const { arguments: [kind, , how] } of heard.mock.calls) assert.equal((how as AddEventListenerOptions).capture, true, `${kind} in a part that scrolls by itself doesn't bubble`);
   /** `inside` is what the target is in. */
   const does = (kind: string, ...inside: string[]) => {
     const target = { closest: (of: string) => (of.split(", ").some((one) => inside.includes(one)) ? {} : null) };

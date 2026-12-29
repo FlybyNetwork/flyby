@@ -518,5 +518,5 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition: none !important; animation: none !important; }
-  #still, #pause { display: none; }
+  #still, #pause:not(.paused) { display: none; }
 }
