@@ -15,8 +15,11 @@ import { isStale } from "./stale.ts";
 interface Saved {
   stellar: string;
   engine: string;
-  /** Of the contracts that are deployed. */
+  /** Of both contracts that are deployed, or of the one on the session if the other stayed and is an older one. */
   hash?: string;
+  /** Of each. Files from before have only the first. */
+  code?: string;
+  wasm?: string;
   funded?: boolean;
   home?: string;
   app?: string;
@@ -65,6 +68,8 @@ export type App<Home, More = unknown> = Maker<Home, More> & {
 
 const seed = () => randomBytes(32).toString("hex");
 
+const hashOf = (...parts: Buffer[]) => createHash("sha256").update(Buffer.concat(parts)).digest("hex");
+
 const root = new URL("..", import.meta.url);
 function fail(why: string): never {
   console.error(why);
@@ -96,6 +101,9 @@ export async function launch<Home, More>(given: App<Home, More>) {
   const { network, hub, operator, port, tasks, random, tokens, feeds } = flyby.status;
   const file = join(values.dir, `app-${port}.json`);
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
+  const [both, onSession, onStellar] = [hashOf(code, wasm), hashOf(code), hashOf(wasm)];
+  const known = (it: Saved): Partial<Saved> => (it.hash === both ? { code: onSession, wasm: onStellar } : { code: it.code, wasm: it.wasm });
+  Object.assign(saved, known(saved));
   const keeps = values["keep-stellar"];
   if (keeps && !saved.home) {
     const before = existsSync(values.out) ? JSON.parse(readFileSync(values.out, "utf8")) : fail(`${values.out} says which contract to keep on Stellar, and isn't there`);
@@ -103,7 +111,7 @@ export async function launch<Home, More>(given: App<Home, More>) {
     if (joinSession && before.hub !== hub) fail(`${before.home} on Stellar goes by the hub ${before.hub}, and this session by ${hub}. Without --keep-stellar both contracts are new`);
     const its = readdirSync(values.dir).filter((name) => /^app-\w+\.json$/.test(name)).map((name) => JSON.parse(readFileSync(join(values.dir, name), "utf8")) as Saved).find(({ home }) => home === before.home);
     if (!its) fail(`No file in ${values.dir} has the key of ${before.home}`);
-    Object.assign(saved, { stellar: its.stellar, home: its.home });
+    Object.assign(saved, { stellar: its.stellar, home: its.home, wasm: known(its).wasm });
     save(file, saved);
   }
   if (ours && isStale(root, name)) {
@@ -114,16 +122,23 @@ export async function launch<Home, More>(given: App<Home, More>) {
   const owner = Keypair.fromRawEd25519Seed(Buffer.from(saved.stellar, "hex"));
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
 
-  const hash = createHash("sha256").update(code).update(wasm).digest("hex");
-  const old = saved.hash !== hash && saved.app && `${saved.home} on Stellar and ${saved.app} on the session`;
-  const stays = !!old && !values.replace && !keeps;
-  if (stays) {
+  const isStay = keeps || (!!saved.home && !saved.app && !values.replace);
+  const isNew = saved.code === onSession && (isStay || saved.wasm === onStellar);
+  const old = !isNew && saved.app && `${saved.home} on Stellar and ${saved.app} on the session`;
+  if (old && !values.replace && !keeps) {
     console.log(`The contracts have changed. Still using ${old}, since they may hold what users left there. Add --replace to deploy the new ones, or --keep-stellar for a new one on the session only.`);
-  } else if (saved.hash !== hash) {
+  } else if (!isNew) {
+    // Its record would stay with the old contract on the session, and `join` can't be done again.
+    if (keeps && joined && (await joined(flyby, saved.home!).catch((e: Error) => /^Another session/.test(e.message) || Promise.reject(e)))) {
+      fail(`A record of ${saved.home} is still on a session. Bring it home first: its owner, whose key is in ${file}, calls the function of that contract that asks for it, such as \`close\`. Or deploy both contracts anew with --replace.`);
+    }
     if (old) console.log(`Replacing ${keeps ? `${saved.app} on the session` : old}. What users left there stays there.`);
-    Object.assign(saved, { hash, home: keeps ? saved.home : undefined, app: undefined, joined: undefined });
+    Object.assign(saved, { code: onSession, wasm: keeps ? saved.wasm : onStellar, home: keeps ? saved.home : undefined, app: undefined, joined: undefined });
+    saved.hash = saved.wasm === onStellar ? both : onSession;
     save(file, saved);
   }
+  const isOld = saved.code !== onSession || saved.wasm !== onStellar;
+  if (keeps && isOld) console.log(`The contract on Stellar has changed too, or may have, and ${saved.home} stays. If the new one on the session can't read its records, deploy both with --replace.`);
   if (!saved.app) console.log(`Deploying ${name} to the session${keeps ? "" : " and Stellar"}, which takes about 20 seconds`);
   if (!saved.funded) {
     await flyby.faucet(wallet.account.address, keeps ? undefined : owner.publicKey());
@@ -171,6 +186,6 @@ export async function launch<Home, More>(given: App<Home, More>) {
   }
 
   mkdirSync(dirname(values.out), { recursive: true });
-  writeFileSync(values.out, JSON.stringify({ network, hub, operator, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(stays && { old: true }) }));
+  writeFileSync(values.out, JSON.stringify({ network, hub, operator, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(isOld && { old: true }) }));
   console.log(`Contracts: ${saved.home} on Stellar, ${saved.app} on the session`);
 }
