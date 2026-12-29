@@ -30,6 +30,8 @@ pub enum Error {
 
 /// The newest bets that are kept.
 const KEPT: usize = 10;
+/// Hundredths of the stake that a win pays, as in the session's contract.
+const PAYS: i128 = 195;
 /// The bytes of a bet, and those before the first one.
 const BET: usize = 49;
 const HEAD: usize = 56;
@@ -57,7 +59,7 @@ pub struct Bet {
     /// Bitcoin's price in dollars, with eight decimal places. The end is zero if there was none.
     pub start: u64,
     pub end: u64,
-    /// Twice the stake for a win, nothing for a loss, and the stake for one whose price did not change or was missing.
+    /// `PAYS` hundredths of the stake for a win, nothing for a loss, and the stake for one whose price did not change or was missing.
     pub paid: i128,
 }
 
@@ -321,7 +323,7 @@ fn decode(env: &Env, bytes: &State, checked: Checked) -> Result<Market, Error> {
             paid: if end == 0 || end == start {
                 stake
             } else if (end > start) == up {
-                stake.checked_mul(2).ok_or(Error::BadState)?
+                stake.checked_mul(PAYS).ok_or(Error::BadState)? / 100
             } else {
                 0
             },
