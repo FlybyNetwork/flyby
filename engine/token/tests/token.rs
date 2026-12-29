@@ -405,6 +405,40 @@ fn a_contract_says_only_what_it_holds_itself() {
     assert_eq!((held.id, held.times), (7, 36));
 }
 
+/// Until Stellar has paid it, it is not the contract's any more, which has no key to leave with.
+#[test]
+fn what_a_contract_pays_out_is_its_recipients_at_once() {
+    let b = Bank::new(&[("shop", 100), ("stall", 100)]);
+    let pay_out = |from: &str, to: StellarAddress, amount: i128, fails: bool| {
+        b.run(from, move || {
+            FlybyTokenClient::new(&who("token")).pay_out(&to, amount);
+            ensure(!fails, ERC20Error::BalanceNotZero);
+        })
+    };
+    for amount in [0, -1, 101] {
+        fails(pay_out("shop", A, amount, false), ERC20Error::TooLarge);
+    }
+    // A call that fails afterwards has paid nothing.
+    fails(pay_out("shop", A, 30, true), ERC20Error::BalanceNotZero);
+    b.next_block();
+    b.has(&[("shop", 100), ("stall", 100)]);
+    // All that was ever sent there this way counts together, whoever sent it.
+    for (from, amount, total) in [("shop", 30, 30), ("stall", 20, 50), ("shop", 70, 120)] {
+        let run = pay_out(from, A, amount, false);
+        let stand_in: ContractAddress = b.run("anyone", || A.stand_in()).assert_return_as();
+        assert_eq!(exited(&run), (stand_in, A, amount, total));
+        let moved = run.filter_events::<TransferEvent>(&who("token"));
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].topic(1).unwrap().as_ref(), who(from).as_slice());
+        assert_eq!(moved[0].topic(2).unwrap().as_ref(), stand_in.as_slice());
+        assert_eq!(moved[0].payload().amount, amount);
+        b.next_block();
+    }
+    b.has(&[("shop", 0), ("stall", 80)]);
+    // What it takes out by itself is counted apart.
+    assert_eq!(exited(&b.exit("stall", A, 5)), (who("stall"), A, 5, 5));
+}
+
 /// The hub's tests have the same two.
 #[test]
 fn a_stellar_address_has_the_same_stand_in_as_on_the_hub() {

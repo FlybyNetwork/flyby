@@ -169,9 +169,10 @@ pub struct Results {
     pub operator: u32,
     pub number: u64,
     /// The session's block that they were counted up to, and the hash of all that the
-    /// session's contracts stored after it. Only the event keeps them.
+    /// session's contracts stored after it, if the operator gives one. Only the event keeps
+    /// them.
     pub block: u64,
-    pub state: BytesN<32>,
+    pub state: Option<BytesN<32>>,
     pub tokens: Vec<TokenResults>,
 }
 
@@ -500,7 +501,7 @@ pub struct ResultsPosted {
     pub operator: u32,
     pub number: u64,
     pub block: u64,
-    pub state: BytesN<32>,
+    pub state: Option<BytesN<32>>,
 }
 
 #[contractevent]
@@ -1155,7 +1156,7 @@ impl FlybyHub {
         operator: u32,
         number: u64,
         block: u64,
-        state: BytesN<32>,
+        state: Option<BytesN<32>>,
         tokens: Vec<TokenResults>,
         signatures: Vec<Signature>,
     ) -> Result<(), Error> {

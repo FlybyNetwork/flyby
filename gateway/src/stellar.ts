@@ -49,8 +49,9 @@ export interface Results {
   number: bigint;
   tokens: TokenResults[];
   block: bigint;
-  /** The hash of all that the session's contracts stored after it. */
-  state: Uint8Array;
+  /** The hash of all that the session's contracts stored after it. Not with a council: each new engine makes a first block of its own, so
+   * its members come to another one. */
+  state?: Uint8Array;
 }
 
 /** Puts our build of a contract on Stellar and returns its hash. */
@@ -89,8 +90,8 @@ export const lacksCall = (e: unknown) => String(e).includes("MissingValue");
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
 /** The hub does not know yet that the player won this. */
 export const NOT_COUNTED = 33;
-/** A result would leave a player with less than was paid to them. */
-export const OVERDRAWN = 34;
+/** All results of a token together would be above zero. */
+export const UNBALANCED = 35;
 export const NO_TRUSTLINE = 13;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;
@@ -249,11 +250,13 @@ export interface HubCalls {
 }
 
 export interface ResultCalls {
-  standing(): Promise<Standing>;
+  /** With the ledger that it is from. */
+  standing(): Promise<Standing & { ledger: number }>;
   /** Throws as `commit` does. */
-  post(results: Results, signal?: AbortSignal): Promise<string>;
-  /** What the hub has of each of these, in their order, if anything. */
-  accounts(of: { token: string; player: Uint8Array }[]): Promise<(Account | undefined)[]>;
+  post(results: Results, signal?: AbortSignal): Promise<Landed>;
+  /** What the hub has of each of these, in their order, if anything, as of `ledger` or later. Of those that `isThere` it must have something:
+   * Stellar's server leaves out what nobody touched for a month, and a call still finds it. */
+  accounts(of: { token: string; player: Uint8Array; isThere?: boolean }[], ledger: number): Promise<(Account | undefined)[]>;
 }
 
 /** Whether players can leave this hub without the operator. */
@@ -281,6 +284,8 @@ export function hubCalls(o: {
       functionName: method,
       args: hub.spec.funcArgsToScVals(method, args),
     });
+  // Stellar takes one transaction of an account at a time. In their order, so that a sign of life gets its turn among many cash-outs.
+  let paying: Promise<unknown> = Promise.resolve();
   const send = (key: Keypair, invocation: xdr.InvokeContractArgs, asOwner: boolean, signal?: AbortSignal, maxFee = MAX_FEE) => {
     // A bundle runs code of apps we do not know. Signing for the hub call alone, with
     // nothing below it, means none of them can spend or act in the owner's name.
@@ -295,7 +300,11 @@ export function hubCalls(o: {
       func: xdr.HostFunction.hostFunctionTypeInvokeContract(invocation),
       auth: asOwner ? [entry] : [],
     });
-    return submit(o.stellar, networkPassphrase, key, operation, signal, maxFee, o.sending);
+    const go = () => submit(o.stellar, networkPassphrase, key, operation, signal, maxFee, o.sending);
+    if (key !== o.payer) return go();
+    const mine = paying.then(go);
+    paying = mine.catch(() => {});
+    return mine;
   };
   const landed = ({ txHash, resultXdr }: rpc.Api.GetSuccessfulTransactionResponse) => ({ hash: txHash, fee: BigInt(resultXdr.feeCharged) });
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
@@ -303,13 +312,17 @@ export function hubCalls(o: {
     ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
   ];
   const results: ResultCalls = {
-    standing: async () => (await hub.standing({ operator }, { publicKey: undefined })).result,
-    post: async (results, signal) => {
+    standing: async () => {
+      const { result, simulation } = await hub.standing({ operator }, { publicKey: undefined });
+      return { ...result, ledger: simulation!.latestLedger };
+    },
+    post: async (given, signal) => {
+      const results = o.council ? { ...given, state: undefined } : given;
       const signatures = await sign({ results }, resultsMessage(hub, operator, results), signal);
       const { number, block, state, tokens } = results;
-      return landed(await send(o.payer, call("post_results", { operator, number, block, state, tokens, signatures }), false, signal, MAX_RESULTS_FEE)).hash;
+      return landed(await send(o.payer, call("post_results", { operator, number, block, state, tokens, signatures }), false, signal, MAX_RESULTS_FEE));
     },
-    accounts: async (of) => {
+    accounts: async (of, ledger) => {
       const keys = of.map(({ token, player }) => xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({
         contract: new Address(contractId).toScAddress(),
         key: xdr.ScVal.scvVec([
@@ -317,10 +330,16 @@ export function hubCalls(o: {
         ]),
         durability: xdr.ContractDataDurability.persistent,
       })));
-      const { entries } = await o.stellar.getLedgerEntries(...keys);
+      const { entries, latestLedger } = await o.stellar.getLedgerEntries(...keys);
+      if (latestLedger < ledger) throw new Error("Stellar's server is behind");
       const found = new Map(entries.flatMap((e) =>
         e.val.type === "contractData" ? [[Buffer.from(e.key.toXdr()).toString("hex"), scValToNative(e.val.contractData.val) as Account] as const] : []));
-      return keys.map((key) => found.get(Buffer.from(key.toXdr()).toString("hex")));
+      const all: (Account | undefined)[] = [];
+      for (const [i, { token, player, isThere }] of of.entries()) {
+        const one = found.get(Buffer.from(keys[i]!.toXdr()).toString("hex"));
+        all.push(one ?? (isThere ? (await hub.account({ operator, token, player: Buffer.from(player) }, { publicKey: undefined })).result : undefined));
+      }
+      return all;
     },
   };
   return {

@@ -419,7 +419,7 @@ export interface ResultsPostedEvent {
         operator: number;
         number?: bigint;
         block?: bigint;
-        state?: Uint8Array;
+        state?: Uint8Array | null;
     };
 }
 /**

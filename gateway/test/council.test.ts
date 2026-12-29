@@ -27,7 +27,6 @@ import { ASKED_BY, askedBy, type Claim, askCouncil, isCouncil, meetCouncil, reac
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
-import { stateAfter } from "../src/results.ts";
 import { bundleMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
 import { THRUPUT } from "../src/version.ts";
@@ -289,7 +288,7 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
   assert(existsSync(kept));
 });
 
-test("what a player won from another is on the hub, with the council's signatures, before it is paid", async () => {
+test("what a player won from another is on the hub, with the council's signatures, before it is paid", async (t) => {
   const winner = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
   await fund(session.wallet, winner.account.address, 10n * TOKEN);
   await run(wallet, ERC20.v0_1.transfer.invocation(xlm().engine, gas(), { receiver: winner.account.address, amount: 3n * TOKEN }));
@@ -303,8 +302,7 @@ test("what a player won from another is on the hub, with the council's signature
   const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   const { number } = (await session.hub.standing({ operator: session.operator })).result;
   const block = (await session.client.getChainTip()).blockHeight - 1n;
-  const real = await stateAfter(session.client, block);
-  const post = (result: bigint, state = real) => {
+  const post = (result: bigint, state?: Uint8Array) => {
     const players = [{ player: Buffer.from(winner.account.address), result }];
     const results = { number: number + 1n, tokens: [{ token: xlm().stellar, players }], block, state };
     return askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results));
@@ -312,6 +310,11 @@ test("what a player won from another is on the hub, with the council's signature
   await assert.rejects(post(3n * TOKEN + 1n), /says something else of what .* won/);
   await assert.rejects(post(3n * TOKEN, Buffer.alloc(32, 1)), /another state after block/);
   assert.equal((await post(3n * TOKEN)).length, 2);
+  // An hour later that block says nothing of whether the session goes on.
+  const { now } = Date;
+  const clock = t.mock.method(Date, "now", () => now() + 3_700_000);
+  await assert.rejects(post(3n * TOKEN), /is from too long ago/);
+  clock.mock.restore();
 });
 
 test("a member signs neither more than was cashed out nor another state", async () => {
@@ -482,5 +485,10 @@ test("a deposit the operator makes up is never paid out", async () => {
   (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
   await until("the doubt", () => members.slice(0, 2).every((m) => m.state === "stopped"));
   assert.match(members[0]!.why!, /is not what Stellar says/);
+  // Nor do they help it to stay open.
+  const council = { threshold: 3, members: members.slice(0, 2).map(({ url, key }) => ({ url, key })) };
+  const { number } = (await session.hub.standing({ operator: session.operator })).result;
+  const results = { number: number + 1n, tokens: [], block: (await session.client.getChainTip()).blockHeight - 1n };
+  await assert.rejects(askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results)), /Only 1 of 3 signatures; .*Signs nothing more/);
   assert.equal(await paid(friend, mallory), 0n);
 });
