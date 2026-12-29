@@ -28,8 +28,8 @@ export function changeText(change: SignerChange | undefined, present: Operator, 
     return `ledger ${then.toLocaleString("en")}, about ${time.toLocaleString("en", { day: "numeric", month: "long", hour: "numeric", minute: "2-digit" })}`;
   };
   return ledger < change.from
-    ? `This session's operator has announced new signing keys. They can take over from ${at(change.from)}. If you don't trust the change, cash out before then.`
-    : `This session's operator has announced new signing keys, and they can take over at any moment until ${at(change.from + OPEN)}. If you don't trust the change, cash out now.`;
+    ? `This session's operator has announced new signing keys. They can take over from ${at(change.from)}. If you don't trust the change, withdraw before then.`
+    : `This session's operator has announced new signing keys, and they can take over at any moment until ${at(change.from + OPEN)}. If you don't trust the change, withdraw now.`;
 }
 
 export async function readChange(hub: Pick<Hub, "signer_change" | "operator">, operator: number) {

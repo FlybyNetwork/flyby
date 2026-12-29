@@ -5,7 +5,7 @@ export const SLOW_S = 300;
 /** Refused for a reason that is not known, so many are hardly each account's own fault. */
 const MANY = 10;
 
-/** What the status page says of cash-outs, and whether that is good. `null` is neither. */
+/** What the status page says of withdrawals, and whether that is good. `null` is neither. */
 export function cashOutsNow(cashOuts: Status["cashOuts"]): [good: boolean | null, text: string] {
   const { waiting, seconds, held, failed, noTrustline = 0, tooLittle = 0 } = cashOuts;
   const wait = `${waiting.toLocaleString("en")} waiting`, again = refusedText(cashOuts);
@@ -15,7 +15,7 @@ export function cashOutsNow(cashOuts: Status["cashOuts"]): [good: boolean | null
   return [good, waiting ? `${wait}, the first for ${seconds} s${again}` : again.slice(2) || "None waiting"];
 }
 
-/** What the status page says of cash-outs that Stellar refused. An older gateway does not know why. */
+/** What the status page says of withdrawals that Stellar refused. An older gateway does not know why. */
 export function refusedText({ failed, noTrustline = 0, tooLittle = 0 }: Status["cashOuts"]) {
   if (!failed) return "";
   const count = (n: number) => n.toLocaleString("en");

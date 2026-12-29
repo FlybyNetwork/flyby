@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cashOutsNow, refusedText } from "./refused.ts";
 
-test("cash-outs that Stellar refused are told with the reason, if the gateway knows it", () => {
+test("withdrawals that Stellar refused are told with the reason, if the gateway knows it", () => {
   const text = (failed: number, more = {}) => refusedText({ waiting: 0, seconds: 0, failed, ...more });
   assert.equal(text(0), "");
   assert.equal(text(2), ". 2 refused by Stellar and tried again");
@@ -13,7 +13,7 @@ test("cash-outs that Stellar refused are told with the reason, if the gateway kn
   );
 });
 
-test("the status page is not green while Stellar refuses cash-outs for no known reason, or nobody is paid", () => {
+test("the status page is not green while Stellar refuses withdrawals for no known reason, or nobody is paid", () => {
   const now = (more: object) => cashOutsNow({ waiting: 0, seconds: 0, failed: 0, ...more });
   assert.deepEqual(now({}), [true, "None waiting"]);
   assert.deepEqual(now({ waiting: 2, seconds: 9 }), [true, "2 waiting, the first for 9 s"]);

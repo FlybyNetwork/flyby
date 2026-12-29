@@ -31,5 +31,5 @@ test("a session at rest without prices has a pace, and one that stopped has none
 test("the room on the disk is told in hours, then in days, and not at all in months or unknown", () => {
   const say = (hours: number) => /enough for (.+) if it goes on as in the last hour/.exec(lasts(50, hours))?.[1];
   assert.deepEqual([0, 1, 7, 47, 48, 95, 1440].map(say), ["less than an hour", "about 1 hour", "about 7 hours", "about 47 hours", "about 2 days", "about 3 days", "about 60 days"]);
-  assert.deepEqual([lasts(50, 1441), lasts(50), lasts(1, 0), lasts(1)], ["", "", ...Array(2).fill(", so the session takes only cash-outs")]);
+  assert.deepEqual([lasts(50, 1441), lasts(50), lasts(1, 0), lasts(1)], ["", "", ...Array(2).fill(", so the session takes only withdrawals")]);
 });
