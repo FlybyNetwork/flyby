@@ -102,6 +102,11 @@ function own(out: string) {
   const both = ["Cargo.toml", "Cargo.lock"].flatMap((file) => [`engine/${file}`, `stellar/${file}`]);
   for (const file of [...both, "engine/.cargo", "engine/rust-toolchain.toml", "engine/thruput.toml", "contracts/build.sh", "contracts/sources.sh", "tsconfig.json"]) cpSync(join(root, file), join(out, file), { recursive: true });
   writeFileSync(join(out, "contracts/sources.txt"), "");
+  // One that its page opens copies of has to be the very file whose hash is in its code, and another build could make another.
+  const deploys = readFileSync(join(app, "deploy.ts"), "utf8");
+  for (const file of readdirSync(join(root, "contracts/stellar"))) {
+    if (deploys.includes(`"${file.replace(".wasm", "")}"`)) cpSync(join(root, "contracts/stellar", file), join(out, "contracts/stellar", file));
+  }
   for (const side of ["engine", "stellar"]) {
     const path = join(out, side, "Cargo.toml");
     writeFileSync(path, readFileSync(path, "utf8")
