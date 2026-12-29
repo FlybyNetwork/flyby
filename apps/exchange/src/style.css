@@ -138,6 +138,12 @@ canvas:focus-visible { outline-offset: -2px; }
 aside { grid-area: trade; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--edge-line) transparent; border-left: 1px solid var(--line); display: flex; flex-direction: column; }
 aside > * { padding: 1rem; }
 aside > * + * { border-top: 1px solid var(--line); }
+/* Only this page has practice money, so there is nothing to add or withdraw. */
+[data-money="real"] .practice, [data-money="practice"] :is(#more, #ways) { display: none; }
+#purse .practice { padding: 0.15rem 0.5rem; font-size: 0.75rem; font-weight: 500; color: var(--ink); border: 1px solid var(--edge-line); border-radius: 6px; }
+#practising { display: grid; gap: 0.6rem; font-size: 0.8125rem; line-height: 1.45; }
+#practising b { font-weight: 500; color: var(--ink); }
+#real { min-height: 2.25rem; font-size: 0.8125rem; }
 #ticket { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
 #side { padding: 3px; background: var(--panel); border: 1px solid var(--line); border-radius: 9px; }
 #side button { flex: 1; min-height: 2.5rem; border-radius: 6px; }
@@ -233,7 +239,7 @@ body > footer { flex: none; display: flex; flex-wrap: wrap; align-items: center;
   #trades { overflow-y: auto; }
   #tape { padding-top: 0.6rem; }
   #parts button { min-height: 2.75rem; }
-  #offers button, #ways { min-height: 2.75rem; }
+  #offers button, #ways, #real { min-height: 2.75rem; }
   #kept a { padding-block: 0.6rem; }
   body > footer { padding-block: 0.6rem; }
   body > footer a { display: inline-grid; align-items: center; min-height: 2.75rem; }
