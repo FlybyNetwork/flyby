@@ -29,7 +29,7 @@ import { keepLine } from "./line.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { Memos } from "./memos.ts";
 import { startNewest } from "./newest.ts";
-import { checkForRecent, clearPort, died, ENGINE_MEMORY, holdFolder, KEEPS_ALL, type NodeOptions, startAt, startNode } from "./node.ts";
+import { checkForRecent, clearPort, died, ENGINE_MEMORY, holdFolder, KEEPS_ALL, neededIn, type NodeOptions, startAt, startNode } from "./node.ts";
 import { hasTable } from "./payments.ts";
 import { bytesOf } from "./space.ts";
 import { sentIn, toStellar } from "./sent.ts";
@@ -90,7 +90,7 @@ export interface MemberOptions {
   /** The session's newest block when a witness last looked. */
   tip?: () => number;
   /** Installs the engine if it's missing, once the folder and the ports are free. */
-  install?: (signal: AbortSignal) => Promise<void>;
+  install?: (signal: AbortSignal, least: number) => Promise<void>;
   /** Begins at the newest state that the session gives, and not with its first block. Everything before is then taken on trust. */
   recent?: boolean;
   /** For how many hours of running its own engine keeps each block. Without it, for good. */
@@ -483,7 +483,7 @@ export async function startMember(options: MemberOptions) {
     if (options.install) {
       isStarting = true;
       await clearPort(join(dir, "engine"), options.port + 1, signal);
-      await options.install(signal);
+      await options.install(signal, neededIn(join(dir, "engine"), !!(options.recent || options.keepHours)));
       // Before it fetches a state, which can be large.
       if (options.recent) await checkForRecent();
       isStarting = false;

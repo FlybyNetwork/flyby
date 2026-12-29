@@ -59,7 +59,7 @@ try {
     recent,
     say,
     onCompared: (now) => (compared = now),
-  }, stop.signal, (options) => startMember({ ...options, install: (signal) => installUntil(signal, say) }));
+  }, stop.signal, (options) => startMember({ ...options, install: (signal, least) => installUntil(signal, say, least) }));
 } catch (e) {
   end(/EADDRINUSE|^Port \d+ is taken/.test(words(e)) ? `${words(e)}. Name another one with --port, whose next one is free too` : e);
 }
