@@ -14,6 +14,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, type rpc, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, hashContract, rv32Contract, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
+import { flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
@@ -24,6 +25,7 @@ import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { clearPort, died, holdFolder, startNode } from "./node.ts";
+import { Memos } from "./memos.ts";
 import { hasTable } from "./payments.ts";
 import { sentIn, toStellar } from "./sent.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
@@ -31,6 +33,8 @@ import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
 import { within } from "./within.ts";
 
+/** A secret that is on Stellar for this long, once it could be opened, has to be on the session. */
+const REFUSED_MS = 1_800_000;
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
 const LOOK_MS = 50;
@@ -83,6 +87,7 @@ interface Session {
   /** The hashes of our own contracts then: ours may be built anew, and the session's stay as they are. */
   code?: Record<OurName, string>;
 }
+const { RandomTakenEvent } = random_engine.v0_1;
 const OUR_NAMES = ["flyby_port", "flyby_token", "flyby_tasks", "flyby_random", "flyby_keys"] as const;
 type OurName = (typeof OUR_NAMES)[number];
 
@@ -320,7 +325,12 @@ export async function startMember(options: MemberOptions) {
     let past = seen.past(height);
     let checked = false;
 
-    const wanted = toStellar(port, tokens, thruput_erc20_if.v0_1.events.MintEvent);
+    const random = engineAddress(session.random);
+    const wanted = [...toStellar(port, tokens, thruput_erc20_if.v0_1.events.MintEvent), RandomTakenEvent.filter({ addresses: [random] })];
+    const memos = await patiently(async () => {
+      const { owner } = (await hub.operator({ operator: session.operator })).result.unwrap();
+      return new Memos(openRpc(options.stellar), options.stellar.passphrase, owner);
+    });
     /** Takes over what our engine said up to `height`, after comparing it with Stellar. */
     const take = async () => {
       while (height > seen.height) {
@@ -342,6 +352,8 @@ export async function startMember(options: MemberOptions) {
         checked = true;
       }
       await checkArrivals(events, tokens, (arrival) => stellar.find(arrival, signal));
+      await checkTaken(events.filter((e) => hex(e.event.address) === hex(random)), { read: (since) => patiently(() => memos.read(since)), find: memos.find },
+        async (block) => millis((await client.getBlockByHeight({ blockHeight: block }))!.blockTimepoint));
       // One by one, to know which block said what.
       for (const [height, some] of Map.groupBy(events, (e) => e.blockHeight)) seen.add(Number(height), sentIn(some, tokens));
       seen.add(upTo, { bundles: [], exits: [] });
@@ -630,6 +642,28 @@ export async function checkArrivals(
       hex(sent.key!) === hex(key) && sha256(sent.state!) === hex(state) &&
       (refused || (hex(sent.engine_app!) === hex(engine_app) && sha256(sent.data!) === hex(data)));
     if (!same) throw new Disagreement(`Record ${arrival} is not what Stellar says`);
+  }
+}
+
+/** No bet may end as if its player had kept their secret, while that was on Stellar all along: then the session refused it. */
+export async function checkTaken(events: EngineEvent[], memos: Pick<Memos, "read" | "find">, timeOf: (block: bigint) => Promise<number>) {
+  const taken = [];
+  for (const { event, blockHeight } of events) {
+    const one = RandomTakenEvent.decode(event);
+    const { hashes, secrets, answer } = one?.fields.sealed ?? {};
+    const missing = hashes?.filter((_, i) => !secrets![i]) ?? [];
+    if (!answer || !missing.length) continue;
+    const [from, to] = [Number(answer.at), (await timeOf(blockHeight)) - REFUSED_MS];
+    if (to > from) taken.push({ missing, from, to, blockHeight, app: one!.topics.app });
+  }
+  if (!taken.length) return;
+  await memos.read(Math.min(...taken.map(({ from }) => from)));
+  for (const { missing, from, to, blockHeight, app } of taken) {
+    for (const hash of missing) {
+      const at = memos.find(hash)?.at.find((at) => at >= from && at <= to);
+      if (!at) continue;
+      throw new Disagreement(`Block ${blockHeight} ends a draw of ${toBase58(app)} without a player's secret, which was on Stellar since ${new Date(at).toISOString()}: the memo with the SHA-256 ${hex(hash)}. The session didn't take it. If it was off all that time, this looks the same`);
+    }
   }
 }
 
