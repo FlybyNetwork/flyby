@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
@@ -272,7 +273,7 @@ const stopServer = await startServer({
   isLow: () => !!short.low,
   isFull: () => short.full,
   names,
-  waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), listed),
+  waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), { ...listed, [toBase58(session.random)]: [toBase58(FlybyRandom.v0_1.open.entrypoint)] }),
   onError,
   status: {
     ...where,

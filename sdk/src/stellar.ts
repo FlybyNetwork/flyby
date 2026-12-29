@@ -136,12 +136,14 @@ export async function randomKeyOf({ network, hub, operator, port }: { network: S
 }
 
 /** Puts a secret of a sealed request on Stellar, for a session that doesn't take it: as the memo of the smallest payment to its
- * operator. Any account may send it, so on a test network a new one does. */
-export async function putSecret({ network, hub, operator }: { network: StellarNetwork; hub: string; operator: number }, secret: Uint8Array) {
+ * operator. Any account may send it, so on a test network a new one does. With the same `kept` after a reload it goes on with the
+ * payment from before. */
+export async function putSecret({ network, hub, operator }: { network: StellarNetwork; hub: string; operator: number }, secret: Uint8Array, kept: Kept) {
   const { owner } = (await openHub(network, hub).operator({ operator })).result.unwrap();
-  const from = Keypair.random(), server = openRpc(network);
-  await friendbot(network, from.publicKey());
+  const server = openRpc(network);
   const sign = async () => {
+    const from = Keypair.random();
+    await friendbot(network, from.publicKey());
     const tx = new TransactionBuilder(await server.getAccount(from.publicKey()), { fee: BID, networkPassphrase: network.passphrase })
       .addOperation(Operation.payment({ destination: owner, asset: Asset.native(), amount: "0.0000001" }))
       .addMemo(Memo.hash(Buffer.from(secret)))
@@ -150,7 +152,7 @@ export async function putSecret({ network, hub, operator }: { network: StellarNe
     tx.sign(from);
     return tx;
   };
-  await sendOnce(network, sign, { get: () => undefined, set: () => {} });
+  await sendOnce(network, sign, kept);
 }
 
 /** Without a key it can only read. */

@@ -8,7 +8,7 @@ import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
@@ -18,6 +18,7 @@ import { Journal } from "../src/journal.ts";
 import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 
 const COUNT = 250;
 const place = (n: number) => `${1n << 32n}-${n}`;
@@ -587,4 +588,28 @@ test("a member signs for nothing but what its engine said, in every part", (t) =
   assert(!takes(bundle({ app: "B" })));
   for (const wrong of [{ key: bytes(9) }, { delegation: 8n }, { number: 1n }, { state: bytes(9) }, { release: true }]) assert(!takes(bundle({}, wrong)), Object.keys(wrong)[0]);
   for (const wrong of [{ number: 4n }, { contract: "C2" }, { data: bytes(9) }]) assert(!takes(bundle({}, {}, wrong)), Object.keys(wrong)[0]);
+});
+
+test("a contract in which a secret was refused gets no more signatures, also after a restart, and nobody else loses theirs", (t) => {
+  t.after(() => mock.restoreAll());
+  const root = mkdtempSync(join(tmpdir(), "flyby-refused-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mock.method(flyby_engine.v0_1.ReceiveEvent, "decode", (e: any) => e.received ?? null);
+  const [bad, good] = [3, 4].map((n) => new Uint8Array(32).fill(n) as never);
+  const came = (arrival: bigint, engine_app: unknown) => ({ event: { received: { topics: { arrival }, fields: { engine_app } } }, blockHeight: 1n });
+  let seen = new Seen(join(root, "seen.db"));
+  seen.held([came(7n, bad), came(8n, bad), came(9n, good), { event: {}, blockHeight: 1n }] as never);
+  // Action 1 rests on a commit of record 7, and so on.
+  const said = [7n, 8n, 9n].map((delegation) => ({ delegation, number: 1n, key: Buffer.alloc(1), state: Buffer.alloc(1), release: false }));
+  seen.add(2, { bundles: [{ app: "A", commits: said, actions: [7n, 8n, 9n].map((delegation) => ({ delegation, number: delegation - 6n, contract: "C", data: Buffer.alloc(1) })) }], exits: [] } as never);
+  const bundle = (commits: bigint[], actions: bigint[] = []) => ({ app: "A", commits: commits.map((delegation) => ({ delegation })), actions: actions.map((delegation) => ({ number: delegation - 6n })) }) as never;
+  assert.equal(seen.refusal(bundle([7n, 9n], [8n])), undefined);
+  assert.equal(seen.refusals(), undefined);
+  seen.refuse(bad!, "It left a secret out");
+  seen.refuse(bad!, "And another");
+  seen = new Seen(join(root, "seen.db"));
+  for (const its of [bundle([7n]), bundle([9n, 8n]), bundle([], [7n])]) assert.equal(seen.refusal(its), "It left a secret out");
+  assert.equal(seen.refusals(), "Signs nothing more of 1 of the session's contracts. It left a secret out");
+  // Another contract's records, also of the same app on Stellar.
+  assert.equal(seen.refusal(bundle([9n], [9n])), undefined);
 });

@@ -316,7 +316,7 @@ export async function startSession(options: SessionOptions) {
       key: await prover.key,
       prove: prover.prove,
       stellar,
-      memos: new Memos(stellar, net.passphrase, keys.owner.publicKey()),
+      memos: new Memos(stellar, net.passphrase, async () => (await openHub(net, saved.hub).operator({ operator: saved.operator })).result.unwrap().owner, [keys.owner.publicKey()]),
       blockMs: options.blockMs,
       isFull: options.isFull,
       owed: saved.owed,

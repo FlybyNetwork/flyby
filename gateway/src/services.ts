@@ -44,10 +44,14 @@ const FOR_FIRST = 100;
 const RUN_MS = 3000;
 /** As `AFTER_MS` in engine/random/src/lib.rs: how long after the operator's part a ledger has to close. */
 const AFTER_MS = 1000;
+/** As `WITHIN_MS` there: no later than this after that. */
+const WITHIN_MS = 5000;
 /** Whoever is there opens a secret within a second. After this long it is looked for on Stellar, this often. */
 const PUT_MS = 10_000;
 const MEMOS_MS = 5000;
-/** Requests that wait for a secret, of all apps. Players who left never open theirs. */
+const MOST_READ_MS = 20_000;
+/** Requests that wait for a secret, of all apps. Players who left never open theirs. Past this, an app with more than its share gets
+ * no answer to another. None is forgotten, as the council's members stop once an answered one ends without a secret from Stellar. */
 const MOST_SEALS = 100_000;
 /** How many values the thread that proves them is given for each 10 ms until it is asked again.
  * The rest wait here for their app's turn. */
@@ -154,9 +158,9 @@ class Waiting {
   readonly #ranks = { known: new Ranks(), others: new Ranks() };
   readonly #apps = new Map<string, Set<{ from: Map<string, Job>; key: string }>>();
   readonly #places = new Map<Job, { from: Map<string, Job>; key: string }>();
-  readonly #dropped: (key: string, why: string) => void;
+  readonly #dropped: (key: string, why: string, from: Map<string, any>) => void;
 
-  constructor(known: string[], dropped: (key: string, why: string) => void) {
+  constructor(known: string[], dropped: (key: string, why: string, from: Map<string, any>) => void) {
     for (const app of known) this.known.add(app);
     this.#dropped = dropped;
   }
@@ -175,17 +179,17 @@ class Waiting {
     this.delete(to, key);
     const app = appOf(key);
     const mine = this.#apps.get(app)?.size ?? 0;
-    if (mine >= MOST_EACH) return this.#dropped(key, `its app has ${MOST_EACH} timers and random requests waiting`);
+    if (mine >= MOST_EACH) return this.#dropped(key, `its app has ${MOST_EACH} timers and random requests waiting`, to);
     if (this.#places.size >= MOST_ALL) {
       const crowded = "too many timers and random requests are waiting";
       const comes = this.known.has(app);
       const other = this.#ranks.others.first();
       const { app: from, places } = comes && !other.app ? this.#ranks.known.first() : other;
       const yields = from && ((comes && from === other.app) || places > mine + 1);
-      if (!yields) return this.#dropped(key, crowded);
+      if (!yields) return this.#dropped(key, crowded, to);
       const newest = [...this.#apps.get(from)!].at(-1)!;
       this.delete(newest.from, newest.key);
-      this.#dropped(newest.key, crowded);
+      this.#dropped(newest.key, crowded, newest.from);
     }
     const place = { from: to as Map<string, Job>, key };
     to.set(key, job);
@@ -208,17 +212,21 @@ class Waiting {
 }
 
 export async function startServices(o: ServiceOptions) {
-  const known = await patiently(() => FlybyRandom.v0_1.key.view({ client: o.client, address: o.random, args: undefined }))
-    .catch((cause) => ({ value: undefined, cause }));
-  const validators = known.value && (await patiently(() => FlybyRandom.v0_1.validators.view({ client: o.client, address: o.random, args: undefined }))).value.keys;
-  if (!known.value || !validators || !Buffer.from(known.value).equals(o.key)) {
-    const cause = "cause" in known ? known.cause : undefined;
+  const at = { client: o.client, address: o.random, args: undefined };
+  const { key, validators, cause } = await patiently(async () => ({
+    key: (await FlybyRandom.v0_1.key.view(at)).value, validators: (await FlybyRandom.v0_1.validators.view(at)).value.keys, cause: undefined,
+  })).catch((cause) => ({ key: undefined, validators: undefined, cause }));
+  // An older version kept no list of the requests that wait for secrets.
+  const isOlder = !o.owed.seals && o.owed.block !== "0";
+  if (!key || !validators || !Buffer.from(key).equals(o.key) || isOlder) {
     throw new Error("This session's random contract is not made for our key, so another version of this code opened it. Go back to that one, or move its folder away to start a new session", { cause });
   }
   /** Whose loss was logged lately. */
   const said = new Set<string>();
-  const waiting = new Waiting(o.owed.apps ?? [], (key, why) => {
+  const waiting = new Waiting(o.owed.apps ?? [], (key, why, from) => {
     const app = appOf(key);
+    // It gets no answer, so nobody opens it.
+    if (from === requests) unseal(engineAddress(app), BigInt(key.slice(app.length + 1)));
     if (said.has(app) || said.size >= 100) return;
     said.add(app);
     o.onError(new Error(`Dropped ${key}: ${why}. More of the same app may follow, which is not said for a minute`));
@@ -333,7 +341,8 @@ export async function startServices(o: ServiceOptions) {
         const { tag } = random.fields;
         const key = keyOf(app, tag);
         if (random.name === "RandomSealEvent") {
-          if (random.fields.hashes.length) keepSeal(app, tag);
+          // Without its request it was dropped, and gets no answer.
+          if (random.fields.hashes.length) requests.has(key) && keepSeal(app, tag);
           else waiting.add(ledgers, key, { app, tag, ...idle(), due: Infinity });
           continue;
         }
@@ -372,16 +381,11 @@ export async function startServices(o: ServiceOptions) {
     }
   }
 
-  /** By app, so that one with many loses its own. */
+  /** By app, so that one with many holds up only itself. */
   const seals = new Map<string, Map<bigint, Seal>>();
   let sealed = 0;
   function keepSeal(app: ContractAddress, tag: bigint, wait = PUT_MS) {
     unseal(app, tag);
-    if (sealed >= MOST_SEALS) {
-      const most = [...seals.values()].reduce((a, b) => (b.size > a.size ? b : a));
-      const { app, tag } = most.values().next().value!;
-      unseal(app, tag);
-    }
     const name = toBase58(app), its = seals.get(name) ?? new Map<bigint, Seal>();
     seals.set(name, its.set(tag, { app, tag, due: Date.now() + wait, missing: [] }));
     sealed++;
@@ -392,6 +396,24 @@ export async function startServices(o: ServiceOptions) {
     sealed--;
     dirty = true;
     if (!its.size) seals.delete(name);
+  }
+
+  /** Whether this request has to wait for others of its app to be opened or taken back. */
+  function isTooMany({ app, tag }: Request) {
+    const its = sealed >= MOST_SEALS && seals.get(toBase58(app));
+    return !!its && its.has(tag) && its.size > MOST_SEALS / seals.size;
+  }
+
+  /** Gives apps the numbers whose last secret came from Stellar, one after the other for each: an app can keep such a call from running. */
+  const handing = new Map<string, Promise<void>>();
+  function hand(app: ContractAddress, call: () => Promise<unknown>) {
+    const name = toBase58(app), before = handing.get(name);
+    const now = (async () => {
+      await before;
+      if (!stopping.signal.aborted) await call();
+    })().catch(o.onError).finally(() => handing.get(name) === now && handing.delete(name));
+    handing.set(name, now);
+    work(() => now);
   }
 
   /** Takes in the secrets that players put on Stellar. */
@@ -410,21 +432,28 @@ export async function startServices(o: ServiceOptions) {
     }
     const open = all.filter(({ at }) => at !== undefined);
     if (!open.length) return;
-    await o.memos.read(open.reduce((least, { at }) => Math.min(least, at!), Infinity));
-    for (const seal of open) {
-      for (const { hash, place } of seal.missing) {
+    // For no longer, as Stellar may close no ledgers, and a start and a stop wait for this.
+    await o.memos.read(open.reduce((least, { at }) => Math.min(least, at!), Infinity), AbortSignal.any([stopping.signal, AbortSignal.timeout(MOST_READ_MS)]));
+    const { open: give, put } = FlybyRandom.v0_1;
+    const found = open.flatMap((seal) => {
+      const known = seal.missing.flatMap(({ hash, place }) => {
         const secret = o.memos.find(hash)?.secret as (Uint8Array & { readonly length: 32 }) | undefined;
-        if (!secret) continue;
-        const { open, put } = FlybyRandom.v0_1;
-        const args = { app: seal.app, tag: seal.tag, place, secret };
-        const by = (method: typeof open | typeof put) => run(o.wallet, method.invocation(o.random, gas(), args), method, RUN_MS);
-        // An app can refuse its number, and still the secret counts as given.
-        await by(open).catch((e) => {
-          if (!refusal(e)) throw e;
-          return by(put);
-        }).catch(o.onError);
+        return secret ? [{ app: seal.app, tag: seal.tag, place, secret }] : [];
+      });
+      return known.length ? [{ seal, known }] : [];
+    });
+    for (const some of groups(found, READ_AT_ONCE)) {
+      await Promise.all(some.map(async ({ seal, known }) => {
+        const by = (method: typeof give | typeof put, args: (typeof known)[number]) => () => run(o.wallet, method.invocation(o.random, gas(), args), method, RUN_MS);
+        try {
+          // First without the app, which could refuse its number or hold it up. So the secret counts as given in any case.
+          for (const one of known) await by(put, one)();
+          if (known.length === seal.missing.length) hand(seal.app, by(give, known[0]!));
+        } catch (e) {
+          o.onError(e);
+        }
         Object.assign(seal, { at: undefined, due: now + PUT_MS });
-      }
+      }));
     }
   }
 
@@ -447,7 +476,17 @@ export async function startServices(o: ServiceOptions) {
         const { value } = await FlybyRandom.v0_1.sealed.view({ client: o.client, address: o.random, args: { app, tag } });
         if (!isOurs()) return;
         if (!value && !isAnswered) return waiting.delete(ledgers, key);
-        if (value?.answer) job.ledger = await firstAfter(Number(value.answer.at) + AFTER_MS);
+        if (value?.answer) {
+          const from = Number(value.answer.at) + AFTER_MS;
+          const ledger = await firstAfter(from);
+          if (!isOurs()) return;
+          if (Number(ledger.closed_ms) > from + WITHIN_MS) {
+            waiting.delete(ledgers, key);
+            dirty = true;
+            return o.onError(new Error(`No ledger completes ${key}: the first one after the answer closed too late, or no validator that we know signed it. Its app can take it back`));
+          }
+          job.ledger = ledger;
+        }
         // The event of the answer brings us here again.
         else if (!isAnswered) return;
         // The view was from before the answer that we heard of.
@@ -468,7 +507,7 @@ export async function startServices(o: ServiceOptions) {
     if (!requests.size) turns.clear();
     const found = new Map<string, Request[]>();
     for (const [key, job] of requests) {
-      if (job.proof || job.proving || job.due > now) continue;
+      if (job.proof || job.proving || job.due > now || isTooMany(job)) continue;
       const app = appOf(key);
       const jobs = found.get(app);
       if (!jobs) found.set(app, [job]);
@@ -619,7 +658,8 @@ export async function startServices(o: ServiceOptions) {
   const saver = setInterval(save, 1000);
   const forget = setInterval(() => said.clear(), 60_000);
   const secrets = setInterval(() => {
-    if (!sealed || taking || o.isFull?.()) return;
+    // Also while the session is full, as the time in which a secret counts goes on.
+    if (!sealed || taking) return;
     taking = takeSecrets().catch(o.onError).finally(() => (taking = undefined));
   }, MEMOS_MS);
   let taking: Promise<void> | undefined;

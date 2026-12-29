@@ -48,7 +48,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
     memos,
     blockMs: 2,
     isFull,
-    owed,
+    owed: { seals: [], ...owed },
     save: (now) => saves.push(now),
     onError: () => {},
   });
@@ -538,6 +538,19 @@ test("the first ledger after the answer is brought, also one that closed while n
   assert.equal(calls.length, 1);
 });
 
+test("a request that no ledger can complete is let go without a call", async (t) => {
+  t.after(() => mock.restoreAll());
+  const answered = Date.now() - 60_000;
+  seals({ 1: answered });
+  // The one that counts is of a validator that the session doesn't know, and the next is a moment too late.
+  const all = [ledger(1, answered - 4000), ledger(2, answered + 1001, 7), ledger(3, answered + 6001)];
+  const calls: unknown[] = [];
+  const { starting, saves } = start(t, { ...none, ledgers: [{ app, tag: "1" }] }, [], async ({ invocation }: any) => (calls.push(invocation), {}), 5, undefined, undefined, undefined, all);
+  await starting;
+  await until(() => saves.at(-1)?.ledgers?.length === 0);
+  assert.deepEqual(calls, []);
+});
+
 test("a request that waits for a ledger is known from its events until it is open or taken back", async (t) => {
   t.after(() => mock.restoreAll());
   const answered = Date.now() - 5000;
@@ -595,7 +608,9 @@ test("a secret that a player put on Stellar is taken in, also if its app refuses
   const { starting, saves } = start(t, owed, [], async ({ invocation }: any) => (invocation(), {}), 5, undefined, undefined, undefined, undefined, memos);
   await starting;
   // Before it opens its door, as somebody may say at once that they are missing.
-  assert.deepEqual(calls.sort(), ["open 1 0 1", "open 2 1 2", "put 1 0 1"]);
+  assert.deepEqual(calls.filter((call) => call.startsWith("put")).sort(), ["put 1 0 1", "put 2 1 2"]);
+  await until(() => calls.length === 3);
+  assert.equal(calls[2], "open 1 0 1");
   assert.equal(since[0], answered);
   requests[2] = undefined;
   await until(() => saves.at(-1)?.seals?.length === 1);
@@ -603,14 +618,66 @@ test("a secret that a player put on Stellar is taken in, also if its app refuses
   assert.equal(calls.length, 3, "what is in is not sent again");
 });
 
+/** Random requests that wait for one secret each, all answered a minute ago, and what is called for them. */
+function answered(hashOf: (tag: number) => Uint8Array, call: (name: "open" | "put", tag: bigint) => Promise<void> | void) {
+  const at = BigInt(Date.now() - 60_000), taken = new Set<bigint>(), calls: string[] = [];
+  mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => ({ value: { hashes: [hashOf(Number(tag))], secrets: [taken.has(tag) ? address(1) : null], answer: { at } } }));
+  for (const name of ["open", "put"] as const) mock.method(FlybyRandom.v0_1[name], "invocation", (_to: unknown, _gas: unknown, { app, tag }: any) => async () => {
+    calls.push(`${name} ${app[0]} ${tag}`);
+    await call(name, tag);
+    if (name === "put") taken.add(tag);
+  });
+  mock.method(FlybyRandom.v0_1.fulfil, "invocation", (_to: unknown, _gas: unknown, { app, tag }: any) => async () => void calls.push(`fulfil ${app[0]} ${tag}`));
+  return calls;
+}
+const runs = async ({ invocation }: any) => (await invocation(), {});
+
+test("however many requests an app has waiting for secrets, none is forgotten, and past the limit it gets no more answers", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
+  // The oldest one's secret is on Stellar.
+  const calls = answered((tag) => (tag === 0 ? hash : address(0)), () => {});
+  const memos = { read: async () => {}, find: (one: Uint8Array) => (Buffer.from(one).equals(hash) ? { secret, at: [Date.now() - 50_000] } : undefined) };
+  const other = toBase58(address(6)), seed = "00".repeat(32), last = 100_001;
+  const seals = [...Array.from({ length: last + 1 }, (_, tag) => ({ app, tag: String(tag) })), { app: other, tag: "1" }];
+  // One more of the same app, a quick one of it, and one of another app.
+  const requests = [{ app, tag: String(last) }, { app, tag: "quick" }, { app: other, tag: "1" }].map((one) => ({ ...one, tag: one.tag === "quick" ? "900000" : one.tag, count: "1", seed }));
+  const { starting } = start(t, { ...none, seals, requests }, [], runs, 5, undefined, undefined, undefined, undefined, memos);
+  await starting;
+  assert(calls.includes("put 7 0"));
+  await until(() => calls.includes("fulfil 6 1") && calls.includes("fulfil 7 900000"));
+  await sleep(200);
+  assert(!calls.includes(`fulfil 7 ${last}`));
+});
+
+test("an app that never lets its number in keeps neither its own secrets out nor those of others", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
+  let ends = () => {};
+  // As a call that expires, only longer.
+  const calls = answered(() => hash, (name, tag) => (name === "open" && tag < 100n ? new Promise<void>((_, no) => { ends = () => no(new Error("It expired")); }) : undefined));
+  const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now() - 50_000] }) };
+  const seals = [...Array.from({ length: 5 }, (_, tag) => ({ app, tag: String(tag) })), { app: toBase58(address(6)), tag: "100" }];
+  const { starting, saves } = start(t, { ...none, seals }, [], runs, 5, undefined, undefined, undefined, undefined, memos);
+  await starting;
+  await until(() => calls.includes("open 6 100"));
+  assert.deepEqual(calls.filter((call) => call.startsWith("put")).sort(), ["put 6 100", ...[0, 1, 2, 3, 4].map((tag) => `put 7 ${tag}`)]);
+  assert.deepEqual(calls.filter((call) => call.startsWith("open 7")), ["open 7 0"]);
+  await until(() => saves.at(-1)?.seals?.length === 0);
+  const stopped = (await starting)();
+  ends();
+  await stopped;
+  assert.equal(calls.filter((call) => call.startsWith("open 7")).length, 1);
+});
+
 test("Stellar is asked for secrets only once somebody who was there would have opened theirs", async (t) => {
   t.after(() => mock.restoreAll());
   let looks = 0;
   mock.method(FlybyRandom.v0_1.sealed, "view", async () => { looks++; throw new Error("No answer"); });
-  for (const name of ["RandomSealEvent", "RandomOpenEvent", "RandomTakenEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
+  for (const name of ["RandomRequestEvent", "RandomSealEvent", "RandomOpenEvent", "RandomTakenEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
   const said = (name: string, tag: bigint, more = {}) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), random: { name, topics: { app: address(7) }, fields: { tag, ...more } } } });
-  const ask = (tag: bigint) => said("RandomSealEvent", tag, { hashes: [address(1), address(2)] });
-  const events = [ask(1n), ask(2n), said("RandomOpenEvent", 2n, { value: null }), ask(3n), said("RandomOpenEvent", 3n, { value: address(1) }), ask(4n), said("RandomTakenEvent", 4n)];
+  const ask = (tag: bigint) => [said("RandomRequestEvent", tag, { count: 1n, seed: address(0) }), said("RandomSealEvent", tag, { hashes: [address(1), address(2)] })];
+  const events = [...ask(1n), ...ask(2n), said("RandomOpenEvent", 2n, { value: null }), ...ask(3n), said("RandomOpenEvent", 3n, { value: address(1) }), ...ask(4n), said("RandomTakenEvent", 4n)];
   const { starting, saves } = start(t, none, events);
   await starting;
   await until(() => saves.at(-1)?.seals?.length === 2);
@@ -626,6 +693,12 @@ test("a session whose random contract is not made for our key is not opened", as
   // As an older version left it.
   const owed = { block: "50", tasks: [], requests: [{ app, tag: "9", round: "3" } as any] };
   for (const theirs of [null, 6]) await assert.rejects(start(t, owed, [], undefined, theirs).starting, /random contract/);
+  // One from before the sealed values has our key and knows no validators.
+  const { starting } = start(t, owed);
+  mock.method(FlybyRandom.v0_1.validators, "view", async () => { throw new Error("No such method"); });
+  await assert.rejects(starting, /another version of this code opened it/);
+  // And one from between the two may have some that wait for a secret, of which it says nothing.
+  await assert.rejects(start(t, { ...owed, seals: undefined }).starting, /another version of this code opened it/);
 });
 
 test("anyone can check a random value, and a wrong one is caught", async (t) => {
