@@ -275,7 +275,9 @@ await refused("It sends that to Stellar with its own signature alone", "NotEnoug
 check((await onStellar()) === last - 1n, "Stellar has the count of before");
 
 holding = false;
-const number = await until("the gateway to notice", async () => readFileSync(join(dir, "gateway.log"), "utf8").match(/--take-over (\d+)/)?.[1]);
+await until("the gateway to notice", async () => readFileSync(join(dir, "gateway.log"), "utf8").includes("--take-over"));
+// It may have noticed the first of the wrong transactions, and has to be told the number of the last.
+const number = (await server.getAccount(account.publicKey())).sequenceNumber();
 say("The gateway, held back meanwhile, sees that somebody used its operator's account, and commits nothing until it is started again with --take-over");
 await gateway.stop();
 gateway = open("--take-over", number);

@@ -1,49 +1,53 @@
-Added later: the hub's file named below is the one of commit 4f2a6e8c, from before an operator could replace its keys.
-Commit 738b618e. node evidence/council.ts
-2026-12-28T14:14:11.089Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and all its members
-Hub CDILE6BK3EZ6CNQKI73OG7C4OXGJ6BZANYXQWGKB4RK2IVIF2MODM6YG, new, and byte for byte contracts/stellar/flyby_hub.wasm
+Commit de9d53f7, on a PC under WSL2 with all 16 threads, beside two witnesses of our public sessions at low priority.
+Our engine, and none of the five engines waited for the disk. FLYBY_ENGINE named a folder with a script called thruput in it:
+exec eatmydata <the folder with our engine>/thruput "$@". The members' own programs ran without that, so what they had signed was on the disk.
+
+$ node evidence/council.ts 9881 10
+2026-12-29T01:20:04.289Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and all its members
+Hub CA3MVCQXQYYMCPAFJUVR5RXQPCUDSWMNM3UEM76RRV4NU4ZBTYN3FQWV, new, and byte for byte contracts/stellar/flyby_hub.wasm
 The hub wants 4 signatures from operator 1: its own, and those of any 3 of these 4 members
-  member 1  GB3B5PE6ASW3IYF5RIAPNN3TCAB7ETIGYA7S2NU2OF3FPV6CVAHZZQVU, asks soroban-rpc.testnet.stellar.gateway.fm
-  member 2  GAE2MDB5GQMZQ5BK4DU2VYPPQYSA2JRZDBVCCNUPSDDSHNSNZ5AAOYWF, asks rpc.ankr.com
-  member 3  GA5C7JMJY75T7Q7GAYUUUUSOPWYYKKM3NTN3FW3XT2TDZGOZSD3IXI3V, asks soroban-rpc.testnet.stellar.gateway.fm
-  member 4  GBOWQHYBK6XSBDBZ6OWI27ZEZWZG5JD7JISIXZZUJU4BVGQ47PTKPU3T, asks rpc.ankr.com
-App CA7FJWE7QVGXOG3VL5C2T4KFGTVNJYDT7GLWQM5UVLMTYS2QMYP3UEI4
-Owner of the counter GDOGSKAPKL4RLVUZODUNHCCU6WAIQIBDQZWYVBEPDKC255STKZRYBUTX
-Engine thruput 0.49.1 (commit e68283df), a block every 100 ms at most
+  member 1  GAK3GQW6KTQGBS7YHOS3D3BKXB4UJJ6YM74DCHDK75MPGDW4ZV2ZI5QS, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 2  GBCSP446ZFCFJ6XDO2QF4LC3MDZS5SY47JVB6ZVKMADX2W2PV5Q3PNJN, asks rpc.ankr.com
+  member 3  GAZPBYGTVKYE7WLWPHVT7WCR2RV2TGLGKBY2METGNKMSZAR4IATZHZDR, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 4  GCVR55Y3VAZYCK4OKDNZKAGOWFVEKFH35Y2CEJPYT2WG22QICT2BBVPK, asks rpc.ankr.com
+Before the first commit they had to run what was made while the session opened, which took them 6 s
+App CACNP5R2HREH7DOGDH25AZIQHTU5JAZ2TFR6FDWPJREOYBXJSJ4GEOZC
+Owner of the counter GAYOSS44ZCJZ3EUH25JFRGXJNYZ6IXMUYXRBSUFMELUGO2UURYD4W6JI
+Engine thruput 0.49.1 (commit e68283df) flyby.1, a block every 10 ms at most
 
 It signs what is right
 The owner locks the counter for the session, at 0
-  https://testnet.steexp.com/tx/f612b2cddb02c6ce7c38171edc63fc90e42ae4a4261bdede63a24f11d09ba441
-Five taps, and a commit of 5, signed by the operator and members 1, 2, 3
-  https://testnet.steexp.com/tx/4a94a03cb18643c896f50ab0fd798b119b6c32d1cbba8b5ed5c665eab2875fe4
-20 of 50 deposited XLM are cashed out to a friend, signed by the operator and members 1, 2, 3
-  https://testnet.steexp.com/tx/ed0c0af13f0f28557f68cdae974effa0334a28b9152525c64755d78418087dbe
+  https://testnet.steexp.com/tx/bd718fced52c11330990eaf97a8dcc88d18b305c0f4bb902a02671acc7ae5675
+Five taps, and a commit of 5, signed by the operator and members 2, 3, 4
+  https://testnet.steexp.com/tx/e821c9fe6fb649eeafd291b16f2029df14184e9e4022de29504474f656059637
+20 of 50 deposited XLM are cashed out to a friend, signed by the operator and members 1, 2, 4
+  https://testnet.steexp.com/tx/2f093e08f5a5b27fcef86b4fbbb63e5e1e8cfd9f5bafe01e492f97272934f376
 
 What it costs
-10 commits one after another. A member's answer took 525 ms at the median and 839 at most (40 answers).
-  The members ran 10 blocks a second, and were 8 behind at the end
-  They are asked all at once. From the call to Stellar showing the new count: 5.2 s at the median
-Memory after 3710 blocks:
-  member 1  1198 MB, 1026 of it its engine's
-  member 2  1156 MB, 1026 of it its engine's
-  member 3  1243 MB, 1027 of it its engine's
-  member 4  1190 MB, 1025 of it its engine's
-  the session 1148 MB, 884 of it its engine's
+10 commits one after another. A member's answer took 12 ms at the median and 880 at most (40 answers).
+  The members ran 100 blocks a second, and were 3 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.1 s at the median
+Memory after 8528 blocks:
+  member 1  1360 MB, 1034 of it its engine's
+  member 2  1360 MB, 1034 of it its engine's
+  member 3  1367 MB, 1036 of it its engine's
+  member 4  1367 MB, 1035 of it its engine's
+  the session 1371 MB, 1079 of it its engine's
 
 When members are away
 Member 4 is off. A commit of 16 lands all the same, signed by the operator and members 1, 2, 3
-  https://testnet.steexp.com/tx/1296f349205ce565607c40b1b51042b25aa8ab653d14554389ff9b4a8ce9c090
+  https://testnet.steexp.com/tx/4e1d0951a29ed16e991f434789b19f4f8daa19b1884250b2ad24f254d5089c61
 Member 3 is off too. The session plays on, and counts 18. After 30 s Stellar still has 16
   "Only 3 of 4 signatures"
-Both are back, and 9 s later the commit that waited lands, signed by the operator and members 1, 2, 3
-  https://testnet.steexp.com/tx/1a0adc84504c26a8615ce2fd616dfa2499529e17ade8eda7e5a69d85b080d26a
+Both are back, and 4 s later the commit that waited lands, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/404046165f13d62a19e0e41dec9bec9715159b48be1157971f7d8dfab807a4d8
 
 It refuses what is wrong
 Three more taps and a commit: the session counts 21. The operator asks each member to sign that Stellar should have 1,000,000
-  member 1  refuses: "Our engine says something else of commit 14 of 7"
-  member 2  refuses: "Our engine says something else of commit 14 of 7"
-  member 3  refuses: "Our engine says something else of commit 14 of 7"
-  member 4  refuses: "Our engine says something else of commit 14 of 7"
+  member 1  refuses: "Our engine says something else of commit 14 of 4"
+  member 2  refuses: "Our engine says something else of commit 14 of 4"
+  member 3  refuses: "Our engine says something else of commit 14 of 4"
+  member 4  refuses: "Our engine says something else of commit 14 of 4"
 Asked about the same commit with 21
   member 1  signs
   member 2  signs
@@ -51,28 +55,43 @@ Asked about the same commit with 21
   member 4  signs
 The operator sends the 1,000,000 to Stellar with its own signature alone
   refused: NotEnoughSignatures
-  https://testnet.steexp.com/tx/e25c3b16b4178f6c59850cd31c0d6c92ce821f0f298c082d84457a7af8b9fa96
+  https://testnet.steexp.com/tx/386a0652df78268a221d90b9ba50f381dbb044c8019d1ca16f1b0b217d20abc2
 It sends it again, with three signatures it made itself in the members' names
   refused: Crypto InvalidInput
-  https://testnet.steexp.com/tx/c94a818f8cd143301acd8d81f1271eb2dc9769dee792ed6fac06fc75a483c946
-It asks them to sign that all 153030 XLM deposited with it go to the friend, who is owed nothing
-  member 1  refuses: "Not seen up to block 5828"
-  member 2  refuses: "Not seen up to block 5927"
-  member 3  refuses: "Not seen up to block 6027"
-  member 4  refuses: "Not seen up to block 6122"
+  https://testnet.steexp.com/tx/69eaf245a95de4f419507e68d49baf86859856a3aa08cec3a299080dc9333042
+It asks them to sign that all 108030 XLM deposited with it go to the friend, who is owed nothing
+  member 1  refuses: "Not seen up to block 10594"
+  member 2  refuses: "Not seen up to block 10788"
+  member 3  refuses: "Not seen up to block 10978"
+  member 4  refuses: "Not seen up to block 11166"
 It sends that to Stellar with its own signature alone
   refused: NotEnoughSignatures
-  https://testnet.steexp.com/tx/2cb1845d8ec2a309eae5a6af0e9fd70ff93bb97e625686dccd6b89fa378718c6
+  https://testnet.steexp.com/tx/f17220f57980348c14d366399cd9c47ecd4d73c4ab6f1d31aff4cee63c9da09b
 The gateway, held back meanwhile, sees that somebody used its operator's account, and commits nothing until it is started again with --take-over
-Started again, it asks for the right one, and 21 lands, signed by the operator and members 1, 2, 4
-  https://testnet.steexp.com/tx/d5f5fa728edcb3da1a7c2a6be53e41a2187e59c5faac8bbfa059298defbd3896
+Started again, it asks for the right one, and 21 lands, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/95c1116e978e02418dacd97ebf93a70686147092bc1a6f2c42f470a6f6c69633
 
 It sees a block that was changed
-Member 4 is shown block 6319 with another result. It stops for good, and its page says "Block 6319 comes out differently"
+Member 4 is shown block 11583 with another result. It stops signing, and its page says "Block 11583 comes out differently: its calls make something else than it says"
 
 Home
 The owner asks for the counter, and has it back at 21. The release is signed by the operator and members 1, 2, 3
-  https://testnet.steexp.com/tx/1f7a9f689f313e07200984f76415530ee3573581f6f29dd35dc3e7767e84a1b3
+  https://testnet.steexp.com/tx/10b3b8b6a20b35d57dace5a694bce23a1ab040beb9a09f6fe8868ef12ed1dc2e
 It counts on Stellar again: 22
-  https://testnet.steexp.com/tx/fb04d5110be6bd8ccc459dcbde12483a3df5996c841d5eff9fe59a79b6329ca6
-2026-12-28T14:24:12.785Z
+  https://testnet.steexp.com/tx/b49c55189086ad41fb5a4c475b9d58fd3df855ad97ea28d2f5b85b29c5f1ceb3
+2026-12-29T01:23:48.809Z
+
+
+The same command right afterwards, on the same PC and with the same engine, but it waited for the disk after each block.
+It began at 2026-12-29T01:24:56.922Z, on the hub CDWOBUELCHXNXJAKNPPRNWBM3WSQGHOUWDC34SSQ5R37SGHFKDFG25BT. We stopped it once it had these figures:
+
+What it costs
+10 commits one after another. A member's answer took 1900 ms at the median and 2920 at most (40 answers).
+  The members ran 21 blocks a second, and were 55 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.2 s at the median
+Memory after 3252 blocks:
+  member 1  1274 MB, 1032 of it its engine's
+  member 2  1272 MB, 1032 of it its engine's
+  member 3  1272 MB, 1034 of it its engine's
+  member 4  1278 MB, 1032 of it its engine's
+  the session 1376 MB, 1077 of it its engine's

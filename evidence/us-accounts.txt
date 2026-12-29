@@ -1,6 +1,6 @@
 What six accounts of ours did on our US session, https://session-us.flyby.network, in the night to 29 December 2026
 This is our own play with our own accounts, for three hours, and not visitors. A program of ours drove them, through the public SDK. Apart from the session's own deposits for its faucet, nobody else brought anything to Stellar there. This list is from the hub's own events on Stellar testnet.
-A witness ran all of it again and found it right: witness.txt, part 6.
+A witness ran all of it again and found it right: witness.txt, part 5.
 
 Hub CBAJJFDEHD5UKMS2OSQYJEAX3ERY22BDKKEIDEDFSNYMLMH4HZLX3TW3
 Holdfast's winners' table on Stellar CDEQDULYCJYZFI3QHQF5I47MZSRXYDEVAQEOFMEMXTACZLLWOKNVIXRA

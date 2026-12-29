@@ -31,20 +31,20 @@ Storage rent is in these. The same record can cost ten times as much at one comm
 These are single transactions, not an average. Mainnet's fees can differ.
 
 
-All transactions of the first two hours on our public session's two hubs, in XLM. "9 of 10" cost that or less, and the last column is
-the dearest one. The accounts of whoever sent them were charged this, for the records of all our apps and of a few tests:
+All transactions of the first seven hours on our public session's two hubs, in XLM. "9 of 10" cost that or less, and the last column is
+the dearest one. The accounts of whoever sent them were charged this, for the records of all our apps, of a few tests and of our own play:
 
-$ node evidence/fees.mjs 125
-2026-12-28T22:07:29.794Z, the last 125 minutes at https://session.flyby.network and https://session-us.flyby.network
+$ node evidence/fees.mjs 422
+2026-12-29T03:05:01.496Z, the last 422 minutes at https://session.flyby.network and https://session-us.flyby.network
 
 XLM                           many    least   middle  9 of 10     most
-Lock a record                  162  0.02670  0.02990  0.06257  2.74957  bb4ffc40db4bde4df4accca11c66aac281f4a0628fa72fb71d1632e055c5feae
-Commit                         625  0.00065  0.00069  0.00093  0.04200  57c48981554d201e12dbc3105ad6b2e06a99eb8ed4ccbeb078d072fba831c19a
-Commit, and call a contract     28  0.00097  0.00402  0.01086  0.02181  04e47cfd6af2df1248e44c1e46ea54b2fe1411aed58ae117ffcbd1614a772e34
-Ask for a release               23  0.00075  0.00075  0.00146  0.00146  bf6a43b513b433cf3f95474b0a024acf729e1035277b5ab54aefca963f7bd5bb
-Release                        145  0.00097  0.00161  0.00162  0.00329  0d62b422fb74c9c4ab21435e63cd40fc9b9066dbb873db66a1087f2bf59503cb
-Deposit                         26  0.00091  0.00113  0.01611  0.01624  2233a1ab7df19cd019c3942d079e0425986406aa4f158d132008ff903238ea2c
-Cash out                       142  0.00108  0.00114  0.01627  0.01673  531c793d02228c997cf8f333bbbe2ac9337d6c503e2ccfc984369049894a3fd2
+Lock a record                  519  0.02670  0.03080  0.03267  2.74957  bb4ffc40db4bde4df4accca11c66aac281f4a0628fa72fb71d1632e055c5feae
+Commit                        2035  0.00064  0.00069  0.00082  0.04200  57c48981554d201e12dbc3105ad6b2e06a99eb8ed4ccbeb078d072fba831c19a
+Commit, and call a contract    137  0.00097  0.00097  0.00423  0.02181  04e47cfd6af2df1248e44c1e46ea54b2fe1411aed58ae117ffcbd1614a772e34
+Ask for a release               73  0.00075  0.00075  0.00143  0.00146  bf6a43b513b433cf3f95474b0a024acf729e1035277b5ab54aefca963f7bd5bb
+Release                        493  0.00097  0.00163  0.00167  0.00349  dc781de9b09d9e73aea3472c9f1f7710bf33899e4f88d2c9859a5bc46307dc68
+Deposit                         79  0.00091  0.00113  0.00113  0.01624  2233a1ab7df19cd019c3942d079e0425986406aa4f158d132008ff903238ea2c
+Cash out                       493  0.00108  0.00114  0.00114  0.01774  ad3b2942167231f08a0f82e89775416a3f86fbdffd898c2636d9b38fd0e0eff8
 
 The dearest are rent. A lock keeps its contract, and the contract's code, on Stellar for 30 more days when they have less than half of
 that left. So the first lock after somebody puts new code there pays for the code: 2.75 XLM for our counter's, once. Every other lock

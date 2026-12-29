@@ -1,19 +1,6 @@
-27 December 2026, 17:55 to 18:03 UTC, Apple M1 Max, commit db35e98, rustc 1.99.1. Run in a clone of the repository.
+28 December 2026, 23:59 UTC, to 00:01 on the 29th, commit 69ce9c7a, rustc 1.101.0. Run in a clone of the repository, on a PC with
+an AMD Ryzen 7 9850X3D, up to 4 of its 16 threads, Ubuntu under WSL2.
 
 $ python3 contracts/break-rules.py stellar/hub
-104 changes, 104 here
-NOT CAUGHT stellar/hub/src/lib.rs:297: if url.len() > MAX_URL {  ->  if url.len() >= MAX_URL {
-NOT CAUGHT stellar/hub/src/lib.rs:400: if c.state.len() > MAX_STATE {  ->  if c.state.len() >= MAX_STATE {
-94 caught, 2 not caught, 8 did not build
-
-28 December 2026, 22:27 UTC, the same Mac, commit 9839e4fa. The two that were not caught, and each limit one byte higher, changed by
-hand in stellar/hub/src/lib.rs, with `cargo test -p flyby-hub --locked` in stellar after each. Unchanged, all 40 tests pass.
-
-if url.len() > MAX_URL {  ->  if url.len() >= MAX_URL {
-  test test::an_operators_address_has_200_bytes_and_no_more ... FAILED, 39 passed
-if c.state.len() > MAX_STATE {  ->  if c.state.len() >= MAX_STATE {
-  test test::a_commit_takes_a_state_of_4096_bytes_and_no_more ... FAILED, 39 passed
-if c.state.len() > MAX_STATE {  ->  if c.state.len() > MAX_STATE + 1 {
-  test test::a_commit_takes_a_state_of_4096_bytes_and_no_more ... FAILED, 39 passed
-if url.len() > MAX_URL {  ->  if url.len() > MAX_URL + 1 {
-  test test::an_operators_address_has_200_bytes_and_no_more ... FAILED, 39 passed
+119 changes, 119 here
+109 caught, 0 not caught, 10 did not build

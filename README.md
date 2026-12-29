@@ -166,8 +166,8 @@ byte for byte.
 ### When the operator cheats or disappears
 
 On 28 December 2026 we killed an operator of our own for good, then used its keys to cheat. An hour after asking,
-[the owner took the counter back](https://testnet.steexp.com/tx/8a1a9751dfd3c37581cafa00edaeafcd1e5c0f58852fee935c7cc0bf1a0a131f) without the operator,
-as of the last commit. What came after that is lost. The owner's 30 XLM [are still in the hub](https://testnet.steexp.com/tx/e1e42a42c19193130b59ee241589368c262863a32cc5a94526b9d9b2100bf326).
+[the owner took the counter back](https://testnet.steexp.com/tx/409a361510ab2a438ae41888503812e403f78e719a3c30a687eb3c00d1d869b0) without the operator,
+as of the last commit. What came after that is lost. The owner's 30 XLM [are still in the hub](https://testnet.steexp.com/tx/befd569d7d7c0652717756f4acc07c1b550fab7516a4d360f961ddd05decf441).
 The hub refused [eight wrong calls](evidence/README.md#the-way-out), such as a forged signature. It can't tell a wrong state from a right one
 if the operator signed it.
 
@@ -213,7 +213,7 @@ The most serious limits are here. The [security page](https://flyby.network/secu
   are safe. Without a council, whoever steals the operator's key can still take every deposit. If the operator's key or the session's
   disk is lost, deposits stay in the hub. Nobody can pause cash-outs there. Hubs from before this change keep their keys for good.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
-  testnet [refused a wrong count and a theft](evidence/council.txt), but we ran them all. It only helps if different people do.
+  testnet kept up with a block every 10 ms and [refused a wrong count and a theft](evidence/council.txt), but we ran them all. It only helps if different people do.
 - **Or check it yourself.** `npm run witness -- --session https://session.flyby.network --to 10000` runs the session's first
   10,000 blocks again on your own machine, and compares every commit and cash-out that reached Stellar by then. That took 15 minutes on a PC,
   or 5 with `--dir /dev/shm/witness` on Linux. If you never ran `npm start` in this folder, run `npm ci` first. A larger number checks more. It doesn't stop a wrong one, it
