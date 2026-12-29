@@ -117,7 +117,7 @@ chmod +x .engine/quick/thruput</code></pre>
     </table>
     <h3 id="recent">Begin in the middle</h3>
     <p>A session that has run for weeks has more blocks than you can run again soon. With <code>--recent</code>, a witness or a member begins with the newest
-      state that the session gives, and goes on from its block:</p>
+      state that the session gives, and goes on from its block. It needs <a href="/docs/operator/#our-engine">our engine</a>, <code>flyby.3</code> or newer:</p>
     <pre data-name="In the repository"><code>npm run witness -- --session https://session.flyby.network --recent</code></pre>
     <ul>
       <li><b>Everything before that block is taken on trust.</b> Your engine works out the hash of the whole state and compares it with the one in the session's block.

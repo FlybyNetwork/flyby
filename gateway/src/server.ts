@@ -430,8 +430,13 @@ export async function startServer(options: ServerOptions) {
         whenGone(response, () => left.abort());
         try {
           const oldest = options.oldest();
-          const blocks = from < oldest ? await options.packs.blocks(from, call) : await options.journal.blocks(from, MOST_BLOCKS, call, left.signal);
-          if (from < oldest && !blocks.length) throw new Refusal(410, `Block ${from} is older than this session keeps. The oldest that it has is ${oldest}`);
+          let blocks = from < oldest ? await options.packs.blocks(from, call) : await options.journal.blocks(from, MOST_BLOCKS, call, left.signal).catch((e) => {
+            if (from >= options.oldest()) throw e;
+            return [];
+          });
+          // They went while they were read, so that calls can be missing.
+          if (from >= oldest && from < options.oldest()) blocks = await options.packs.blocks(from, call);
+          if (from < options.oldest() && !blocks.length) throw new Refusal(410, `Block ${from} is older than this session keeps. The oldest that it has is ${options.oldest()}`);
           // Each is a few questions to the engine, and so is each call in it.
           calls(who, blocks.reduce((sum, block) => sum + 0.1 + block.calls.length / 4, 0), true);
           const answer = JSON.stringify(blocks);

@@ -231,14 +231,14 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 ## Repository
 
-**The core is 4,209 lines in four files** (`wc -l`). Read them first:
+**The core is 4,211 lines in four files** (`wc -l`). Read them first:
 
 | File | Lines | What it does |
 |---|---|---|
 | [hub/lib.rs](stellar/hub/src/lib.rs) | 1625 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
 | [bridge.ts](gateway/src/bridge.ts) | 1107 | The bridge: carries records, commits and tokens between the two |
-| [member.ts](gateway/src/member.ts) | 1276 | A council member: runs every block again before it signs |
+| [member.ts](gateway/src/member.ts) | 1278 | A council member: runs every block again before it signs |
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.
 - `apps/` has the apps, the price oracle and what they share, `site/` is flyby.network, and `live/` is how we serve it.

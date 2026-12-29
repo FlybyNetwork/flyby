@@ -16,6 +16,7 @@ import { heardUpTo } from "../src/bridge.ts";
 import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
 import { blocksIn, whole, Arrivals, checkOrder, checkRests, keptState, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
+import { checkEngine, FORGETS } from "../src/node.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
 
@@ -459,6 +460,15 @@ test("nothing that a session says instead of blocks gets past the door", async (
 /** A member whose session does not answer. */
 const waits = (dir: string) => startMember({
   session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
+});
+
+test("without an engine that can begin at a recent state a member says so at once", async (t) => {
+  if (checkEngine() >= FORGETS) return t.skip("This engine can");
+  const dir = join(tmpdir(), "flyby-no-recent");
+  await assert.rejects(startMember({
+    session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, recent: true, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
+  }), /begin at a recent state.*leave out --recent/);
+  assert(!existsSync(dir));
 });
 
 test("a key signs only for the folder that remembers what it signed", async (t) => {

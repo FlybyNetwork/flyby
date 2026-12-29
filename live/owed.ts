@@ -263,7 +263,8 @@ async function check(name: string, address: ContractAddress) {
       return { symbol, held, owes, gift, more, why: more ? loose?.(more) : "" };
     });
     const due = total(owed.flatMap((one, i) => (live[i]!.isDue ? Object.values(one) : [])));
-    const off = says && now.at(-1) !== due ? `says that it owes ${money(now.at(-1))}, and what is open comes to ${money(due)}` : undefined;
+    // It also counts what began in blocks that are gone.
+    const off = says && (cut.has(toBase58(address)) ? now.at(-1) < due : now.at(-1) !== due) ? `says that it owes ${money(now.at(-1))}, and what is open comes to ${money(due)}` : undefined;
     if (tries < 20 && (off || rows.some(({ why }) => why === undefined))) continue;
     return { rows, off, looked: parts.length, live: live.length };
   }

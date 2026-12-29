@@ -22,6 +22,8 @@ export const FORGETS = 3;
 const LET_GO = "This session has let old blocks go, and this engine can't start without them. Name the folder of Flyby's newest build in FLYBY_ENGINE";
 export const KEEPS_ALL = "This engine keeps all blocks. To let old ones go, name the folder of Flyby's newest build in FLYBY_ENGINE";
 
+export const BEGINS = "Only Flyby's newest build of the engine can begin at a recent state. Name its folder in FLYBY_ENGINE, or leave out --recent";
+
 /** What contracts store at the moment has to fit in it. */
 export const ENGINE_MEMORY = process.env.ENGINE_MEMORY || "2G";
 
@@ -149,7 +151,7 @@ export async function startAt(options: NodeOptions, state: { name: string; path:
   };
   if (!begun()) {
     if (!STATE_FILE.test(state.name)) throw new Error(`${state.name} is not a state`);
-    if (checkEngine() < FORGETS) throw new Error(KEEPS_ALL);
+    if (checkEngine() < FORGETS) throw new Error(BEGINS);
     rmSync(join(dir, "chain"), { recursive: true, force: true });
     // It makes the files of its own that a folder needs besides, which are the same for each engine with these accounts.
     await (await launch({ ...options, blockMs: undefined, onExit: undefined, onDemand: false, forgets: true })).stop();

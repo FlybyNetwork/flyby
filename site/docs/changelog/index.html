@@ -12,6 +12,7 @@
 <li>The <a href="/docs/reference/hub/">hub</a>'s <code>cash_out</code> returns what it paid, which <a href="/docs/operator/#owner">a daily limit</a> can make less than what is due. The same signatures bring the rest later. <code>amount</code> in the event <code>CashedOut</code> is what was paid now, and <code>total</code> still what the operator signed.</li>
 <li>On a new hub a deposit costs about 0.03 XLM instead of 0.0011, and locking a record more too: <a href="/docs/project/#costs">the hub keeps a note of each</a>.</li>
 <li>With <a href="/docs/operator/#our-engine">our engine</a> a contract sees what others put into an <code>RCQ</code>, a queue in its storage, from the next block on. If a call made with <code>TryInvoke</code> can't lock what it changes, the whole transaction waits for a later block, and one that would overdraw a balance runs out of time. So does one in which such a call works and is then undone, because the call around it fails. Neither leaves a receipt. So what a block does never depends on which of its calls came first, and <a href="/docs/council/">a council or a witness</a> can run any block again. None of our contracts uses either.</li>
+<li>A new session's first account is now the same in every engine, so an older witness or member can't follow it. Update those first.</li>
 </ul>
 <h3>New</h3>
 <ul>

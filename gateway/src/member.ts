@@ -26,7 +26,7 @@ import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, OTHER_STATE, said, type Sent, UNLIKE, whatIsAsked } from "./council.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { startNewest } from "./newest.ts";
-import { clearPort, died, ENGINE_MEMORY, holdFolder, KEEPS_ALL, type NodeOptions, startAt, startNode } from "./node.ts";
+import { BEGINS, checkEngine, clearPort, died, ENGINE_MEMORY, FORGETS, holdFolder, KEEPS_ALL, type NodeOptions, startAt, startNode } from "./node.ts";
 import { hasTable } from "./payments.ts";
 import { bytesOf } from "./space.ts";
 import { sentIn, toStellar } from "./sent.ts";
@@ -209,6 +209,8 @@ export function takeKey(seen: Pick<Seen, "signer">, key: string, onHub: string[]
 }
 
 export async function startMember(options: MemberOptions) {
+  // Before it fetches a state, which can be large.
+  if (options.recent && checkEngine() < FORGETS) throw new Error(BEGINS);
   const dir = resolve(options.dir);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const letGo = holdFolder(dir, "council member");

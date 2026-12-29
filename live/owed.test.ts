@@ -71,13 +71,14 @@ test("what Roulette says that it owes players has to be what its rounds that are
   const balls = [{ stage: 2n, number: 17n }, { stage: 3n, number: 0n }, { stage: 1n, number: 0n }];
   const { ball, bank, betsOf, owed } = Roulette.v0_1;
   const of = (view: { viewRequest(o: never): object }) => view.viewRequest({ address: address(1), args: { round: 1n, player: address(2) } } as never) as { method: object };
+  let isCut = false;
   /** Nothing is as a table from before it counted that. */
   let says: bigint | undefined;
   Object.assign(flyby.status, { account: toBase58(address(3)) });
   Object.assign(flyby.client, {
     getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
     getEvents: async ({ filters }: { filters: { addresses: ContractAddress[] }[] }) =>
-      ({ events: toBase58(filters[0]!.addresses[0]!) === app ? bets.map(({ round }) => ({ event: round, blockHeight: 1n })) : [], nextCursor: null }),
+      ({ ...(isCut && { oldestIndexedBlockHeight: 900n }), events: toBase58(filters[0]!.addresses[0]!) === app ? bets.map(({ round }) => ({ event: round, blockHeight: 1n })) : [], nextCursor: null }),
     readViews: async ({ calls }: { calls: { request: { address: ContractAddress; calldata: Uint8Array }; method: object }[] }) => ({ results: calls.map(({ request, method }) => {
       const its = bets.findIndex(({ round }) => String(request.calldata) === String((ball.viewRequest({ address: address(1), args: { round } })).request.calldata)
         || String(request.calldata) === String(betsOf.viewRequest({ address: address(1), args: { round, player: address(2) } }).request.calldata));
@@ -106,6 +107,13 @@ test("what Roulette says that it owes players has to be what its rounds that are
   says = 2n * 10_000_000n;
   await assert.rejects(import(`./owed.ts?${says}`), { message: "1 count wrongly what they owe" });
   assert.match(said.find((line) => line.startsWith("OFF"))!, /^OFF roulette .* says that it owes 2\.0000000, and what is open comes to 38\.0000000$/);
+  // It also owes for rounds whose events are gone.
+  isCut = true;
+  said.length = 0;
+  says = 50n * 10_000_000n;
+  await assert.rejects(import(`./owed.ts?${says}`), { message: "1 may owe more than the session can still tell" });
+  says = 3n * 10_000_000n;
+  await assert.rejects(import(`./owed.ts?${says}`), { message: "1 count wrongly what they owe, 1 may owe more than the session can still tell" });
 });
 
 test("what Up or down owes is twice every open bet, and what the contract before it owes are its stakes", async (t) => {
