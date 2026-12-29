@@ -1,8 +1,7 @@
 // Computer players play one whole round, and what the contract said to their calls is counted.
 
-import { readFileSync, writeFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { engineAddress, type Flyby, refusal } from "@flyby/sdk";
+import { engineAddress, type Flyby, NotTaken, refusal } from "@flyby/sdk";
 import { defaultName } from "../../default-name.ts";
 import { play } from "../page/bots/play.ts";
 import { landed } from "../page/src/link/kept.ts";
@@ -18,7 +17,7 @@ const SILENT_MS = 75_000;
 const LATE_MS = 60_000;
 
 export interface Tally { taken: number; refused: Map<string, number> }
-const none = () => ({ steps: { taken: 0, refused: new Map() } as Tally, shots: { taken: 0, refused: new Map() } as Tally, unanswered: 0 });
+const none = () => ({ steps: { taken: 0, refused: new Map() } as Tally, shots: { taken: 0, refused: new Map() } as Tally, notTaken: 0, unanswered: 0 });
 
 export const clock = (ms: number) => {
   const seconds = Math.max(0, Math.round(ms / 1000));
@@ -43,6 +42,7 @@ function checked(what: "steps" | "shots", { taken, refused }: Tally) {
 export const summary = ({ winner, said, scores }: Awaited<ReturnType<typeof playRound>>) => [
   listed(scores), "", `${defaultName(winner)} won.`, ...checked("steps", said.steps), ...checked("shots", said.shots),
   ...(said.steps.refused.size || said.shots.refused.size ? ["A refused step or shot changes nothing in the match."] : []),
+  ...(said.notTaken ? [`${number(said.notTaken)} more were turned away before they reached the contract.`] : []),
   ...(said.unanswered ? [`${number(said.unanswered)} more got no answer in time.`] : []),
 ].join("\n");
 
@@ -53,23 +53,6 @@ export async function winOnStellar(flyby: Flyby, app: string, home: string, name
     const tx = wins && (await landed(flyby, home, { name, wins }, () => false));
     if (tx) return tx;
     await sleep(1000);
-  }
-}
-
-/** Whether this process is the only one that has the bots, whose id the file keeps. One that was killed has them no more. */
-export function hold(file: string) {
-  try {
-    writeFileSync(file, String(process.pid), { flag: "wx" });
-    return true;
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-  }
-  try {
-    process.kill(parseInt(readFileSync(file, "utf8")), 0);
-    return false;
-  } catch {
-    writeFileSync(file, String(process.pid));
-    return true;
   }
 }
 
@@ -100,7 +83,7 @@ export async function playRound(flyby: Flyby, app: string, keys: string[], say: 
       } catch (e) {
         const { message } = e as Error;
         if (refusal(e)) mine[kind].refused.set(message, (mine[kind].refused.get(message) ?? 0) + 1);
-        else mine.unanswered++;
+        else mine[e instanceof NotTaken ? "notTaken" : "unanswered"]++;
         throw e;
       }
     }

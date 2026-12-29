@@ -17,7 +17,7 @@
     "preexample": "node old-node.cjs",
     "example": "node examples/counter.ts",
     "prematch": "node old-node.cjs",
-    "match": "node apps/holdfast/host/match.ts",
+    "match": "node --disable-warning=ExperimentalWarning apps/holdfast/host/match.ts",
     "contracts": "contracts/build.sh",
     "check": "tsc && tsc -p apps/holdfast/page",
     "check:tutorial": "node site/first-app.check.ts",

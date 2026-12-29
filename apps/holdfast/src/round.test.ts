@@ -1,8 +1,4 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { beforeEach, mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
@@ -44,7 +40,7 @@ let table: () => { name: string; wins: number }[];
 mock.module(new URL("game.ts", import.meta.url).href, { namedExports: { ...game, best: async () => ({ winners: table() }) } });
 mock.method(game.Shooter.prototype, "step", () => answer());
 mock.method(game.Shooter.prototype, "fire", () => answer());
-const { hold, playRound, summary, winOnStellar } = await import("../host/round.ts");
+const { playRound, summary, winOnStellar } = await import("../host/round.ts");
 
 /** The contract opens a round 8 seconds before it starts, with nobody's kills in it. */
 const open = (number: number, left = 6 * MINUTE + 8000) => {
@@ -153,16 +149,6 @@ test("the bots get a minute to end a round, also one that was over long before t
   assert.match(String(await done()), /did not end the round/);
 });
 
-test("the bots are held by one run at a time, and by none that was killed", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "held-")), file = join(dir, "match.pid");
-  t.after(() => rmSync(dir, { recursive: true }));
-  assert(hold(file));
-  assert(!hold(file));
-  writeFileSync(file, String(spawnSync(process.execPath, ["-e", ""]).pid));
-  assert(hold(file));
-  assert(!hold(file));
-});
-
 test("the summary counts what became of the calls, and says in words why some were refused", async () => {
   const { done } = await begin();
   const says = async (what: "step" | "fire", why?: string, refused = true) => {
@@ -174,6 +160,10 @@ test("the summary counts what became of the calls, and says in words why some we
   for (const why of [undefined, undefined, "BadStep"]) await says("step", why);
   for (const why of [undefined, "NotReady", "Down", "Down"]) await says("fire", why);
   await says("fire", "timeout", false);
+  for (const block of [7, 8]) {
+    answer = async () => { throw new sdk.NotTaken(`expired at block ${block}`); };
+    await assert.rejects(players[0]!.step(0, 0, [], 0, 0, 0, 0));
+  }
   arena.kills = [20, 4];
   on.round(ana, 1, true);
   assert.deepEqual(summary((await done()) as Awaited<ReturnType<typeof playRound>>).split("\n").slice(3), [
@@ -183,6 +173,7 @@ test("the summary counts what became of the calls, and says in words why some we
     "  2 came from a player who had just been killed",
     "  1 came faster than the gun fires, or while it was empty or reloading",
     "A refused step or shot changes nothing in the match.",
+    "2 more were turned away before they reached the contract.",
     "1 more got no answer in time.",
   ]);
 });
