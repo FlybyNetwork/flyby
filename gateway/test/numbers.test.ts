@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
+import { realClock } from "../src/clock.ts";
 import { Numbers, numbersIn } from "../src/numbers.ts";
 import { Journal } from "../src/journal.ts";
 import { Payments } from "../src/payments.ts";
@@ -36,7 +37,7 @@ function world(t: TestContext) {
   /** G1 is the owner's, G2 the payer's, and the rest send commits. */
   const open = (used: [string, bigint][], from = dir, takeOver?: bigint) => {
     const [own, channels] = [["G1", "G2"], ["G3", "G4"]].map((names) => new Map(used.filter(([name]) => names.includes(name)))) as [Map<string, bigint>, Map<string, bigint>];
-    return Numbers.open(from, own, channels, server, { account: "G1", takeOver });
+    return Numbers.open(from, own, channels, server, { account: "G1", takeOver }, realClock);
   };
   return { dir, file: numbersIn(dir).own, stellar, tx, land, forget, open };
 }

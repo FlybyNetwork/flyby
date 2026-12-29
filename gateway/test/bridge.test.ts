@@ -579,6 +579,31 @@ test("as many apps commit at once as there are accounts, and each one after the 
   for (const app of apps) assert.deepEqual(hub.ran.filter((name) => name.startsWith(app)), Array.from({ length: 100 }, (_, n) => `${app}${n}`));
 });
 
+for (const lost of ["after", "late"] as const) test(`eight apps commit side by side in their own order, though ${lost === "after" ? "one answer never comes" : "one lands only when it is tried again"}`, async () => {
+  const hub = new PretendHub();
+  hub.delay = 50;
+  hub.calls.atOnce = () => 8;
+  const seen = watch(hub);
+  let sent = 0;
+  hub.trouble = () => (++sent === 5 ? lost : undefined);
+  const apps = ["a", "b", "c", "d", "e", "f", "g", "h"];
+  const bundles = apps.flatMap((app) => {
+    hub.give(app, 1n);
+    // More than go into one, and the last lets the record go home.
+    const all = Array.from({ length: 100 }, (_, n) => bundle(app, 1n, BigInt(n + 1), `${app}${n}`));
+    all.at(-1)!.commits[0]!.release = true;
+    return all;
+  });
+  const b = open(hub, { bundles });
+  await until("all of them", () => hub.records.size === 0);
+  await b.stop();
+  assert.deepEqual(seen[7]!.map((s) => s.app).sort(), apps);
+  assert.equal(Math.max(...seen.map((s) => s.length)), 8);
+  for (const s of seen) assert.equal(new Set(s.map((b) => b.app)).size, s.length);
+  for (const app of apps) assert.deepEqual(hub.ran.filter((name) => name.startsWith(app)), Array.from({ length: 100 }, (_, n) => `${app}${n}`));
+  assert.equal(b.saved.current!.bundles.length, 0);
+});
+
 test("two apps whose actions call one contract take turns, and others go beside them", async () => {
   const hub = new PretendHub();
   hub.delay = 50;

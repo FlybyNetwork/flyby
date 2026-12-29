@@ -4,7 +4,7 @@ import { copyFile, readdir, stat } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { rpc } from "@stellar/stellar-sdk";
-import { type Clock, realClock } from "./clock.ts";
+import { stopwatch } from "./clock.ts";
 import { holdFolder, stopLeftover } from "./node.ts";
 import { checkChannels, hasSent, lastIn, numbersIn, numbersOf, wasOurs } from "./numbers.ts";
 import { accountsIn, channelsIn, checkRecords, paymentsFile, type Saved } from "./session.ts";
@@ -83,7 +83,7 @@ async function compare(dir: string, ledger: Ledger) {
 
 /** The accounts whose last transaction landed, and why that isn't known of all of them. One that is still on its way is waited for: once
  * Stellar has forgotten it, nobody could tell whether another copy used its number. */
-async function landedIn(dir: string, ledger: Ledger, clock: Clock) {
+async function landedIn(dir: string, ledger: Ledger, clock: typeof stopwatch) {
   const channels = channelsIn(dir);
   const landed = new Set<string>();
   for (const end = clock.now() + SETTLED_MS; ; await clock.sleep(1000)) {
@@ -95,7 +95,12 @@ async function landedIn(dir: string, ledger: Ledger, clock: Clock) {
     await Promise.all(known.map(async ({ account, used, last }) => {
       if (last ? used === last.number && landed.has(account) : !hasSent(used)) return;
       isBehind ||= !last || used > last.number;
-      if (last && used < last.number) return void (isOnItsWay ||= clock.time() < last.at + SETTLED_MS);
+      if (last && used < last.number) {
+        const answers = await Promise.all(last.hashes.map((hash) => ledger.getTransaction(hash)));
+        // By Stellar's clock, as `at` is, and not by the computer's. One that landed since is seen the next time.
+        if (answers.some((one) => one.status !== "NOT_FOUND" || one.latestLedgerCloseTime * 1000 <= last.at + VALID_SECONDS * 1000)) isOnItsWay = true;
+        return;
+      }
       // One that Stellar has forgotten counts as landed, or no copy of a quiet session would be good. If another copy sent it, and nothing
       // else since, that stays unseen, as it does when the session itself goes on.
       if (last && used === last.number && (await wasOurs(last, ledger)) !== false) return void landed.add(account);
@@ -133,7 +138,7 @@ function checkKind(dir: string) {
 }
 
 /** Copies the folder of a session that is stopped. `unknown` says why Stellar didn't confirm that the folder is the newest, if so. */
-export async function saveCopy(from: string, to: string, ledger: Ledger, clock = realClock) {
+export async function saveCopy(from: string, to: string, ledger: Ledger, clock = stopwatch) {
   const [dir, copy] = [resolve(from), resolve(to)];
   checkKind(dir);
   if (`${copy}${sep}`.startsWith(`${dir}${sep}`)) throw new Error("The copy can't be inside the folder itself");
@@ -144,7 +149,7 @@ export async function saveCopy(from: string, to: string, ledger: Ledger, clock =
     const { landed, unknown } = await landedIn(dir, ledger, clock);
     const files = await filesIn(dir);
     await copyAll(dir, copy, files, async (part) => {
-      const list: List = { at: clock.time(), files: {}, landed };
+      const list: List = { at: Date.now(), files: {}, landed };
       for (const path of files) {
         list.files[path] = await sum(join(part, path));
         if (list.files[path] !== (await sum(join(dir, path)))) throw new Error(`${path} came out differently. Try again`);
@@ -180,7 +185,7 @@ const MOST_TO_GO_BACK = 400_000_000;
 
 /** Writes what waits into the session's file, as a version from before `Waiting` reads it. Such a one doesn't start without, and doesn't
  * see whether the folder is an old copy, as it knows no accounts for commits. Returns how much that is. */
-export async function goBack(dir: string, ledger: Ledger, clock = realClock, most = MOST_TO_GO_BACK) {
+export async function goBack(dir: string, ledger: Ledger, clock = stopwatch, most = MOST_TO_GO_BACK) {
   const file = join(dir, "session.json");
   if (!existsSync(file)) throw new Error(`There is no ${file}. Name the session's folder with --dir`);
   const letGo = holdFolder(dir);

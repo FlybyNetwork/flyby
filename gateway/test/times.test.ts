@@ -6,6 +6,7 @@ import { test } from "node:test";
 /** Where the computer's time of day is right, and how often. It can be set, so a time that is kept in a file or compared with one there is
  * Stellar's (`clock.time()`), and a wait goes by `performance.now()`. */
 const RIGHT: Record<string, [times: number, what: string]> = {
+  "backup.ts": [1, "when a copy was made, only shown"],
   "callers.ts": [5, "when each was here, only in memory and told as it is"],
   "clock.ts": [1, "the clock of whoever has no ledger to go by"],
   "exchanges.ts": [2, "the age of prices, only in memory"],
