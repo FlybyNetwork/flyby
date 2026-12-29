@@ -146,7 +146,7 @@ const { on, say, draw } = buttons(() => [
     : isEmpty ? (isTheirs() ? "You opened this budget in another browser, and only that one can add its first money. If none comes, it closes. You can end it here." : "Signed. Its time starts once you add the money. If none comes, it closes.")
     : !now?.over ? "" : `The last budget shown here is over. It spent ${exact(now.spent)} XLM. ${
     now.returned ? `The other ${exact(now.returned)} XLM ${returned.get(session!) === "arrived" ? "has arrived in" : "goes back to"} your Stellar account.${
-    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}${broken.has(session!) ? " It spent more than the limits you signed allow. The session broke them, and Stellar has noted that." : ""}`;
+    returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account." : ""}` : ""}${broken.has(session!) ? " The session says that it spent more than the limits you signed allow, and Stellar refuses that." : ""}`;
   $("links").hidden = !now;
   if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
   $("there").hidden = !isElsewhere() || isTheirs();

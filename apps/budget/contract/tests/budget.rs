@@ -195,7 +195,14 @@ fn ended(result: &TransactResult, spent: i128, returned: i128) {
     let commits = result.filter_events::<CommitEvent>(&who("port"));
     assert_eq!(commits.len(), 1);
     assert!(commits[0].payload().release);
-    assert_eq!(commits[0].payload().state.as_slice(), spent.to_be_bytes());
+    let paid = [
+        who("agent").as_slice(),
+        who("shop").as_slice(),
+        &spent.to_be_bytes(),
+    ]
+    .concat();
+    let paid = if spent > 0 { &paid[..] } else { &[] };
+    assert_eq!(commits[0].payload().state.as_slice(), paid);
     let exits = result.filter_events::<ExitEvent>(&who("token"));
     let exits: Vec<_> = exits
         .iter()

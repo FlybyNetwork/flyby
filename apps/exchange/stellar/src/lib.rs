@@ -4,19 +4,31 @@
 
 use flyby_stellar::HubClient;
 use soroban_sdk::{
-    contract, contracterror, contractimpl, contracttype, Address, Bytes, BytesN, Env,
+    contract, contracterror, contractimpl, contracttype, token::TokenClient, Address, Bytes,
+    BytesN, Env,
 };
 
 #[cfg(test)]
 mod test;
 
+/// How far the clocks here and on the session can be apart, in seconds. A ledger's time may be a minute ahead.
+const APART: u64 = 120;
+
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     BadState = 1,
+    /// Its open offers could take back more than it holds.
+    OwesTooMuch = 2,
+    /// It says that it holds more of a token than the hub has for all sessions.
+    NotBacked = 3,
+    /// It has fewer trades than before, or is from an earlier time.
+    GoesBack = 4,
+    /// It is from a time that has not come yet.
+    TooNew = 5,
 }
 
-/// A market as it was at `at`. The operator of its session signs it, and Stellar does not check it. Amounts are in the
+/// A market as it was at `at`. The operator of its session signs it, and Stellar checks only what `check` says. Amounts are in the
 /// smallest units of the two tokens, and a price is what 10,000,000 units of the base token cost in units of the quote
 /// token. What is not known is 0. Times are in Unix seconds. Do not settle anything by the prices or the volume: one person
 /// with two accounts can set them. A new session has a new record elsewhere and this one stays as it was, so check `at`.
@@ -51,6 +63,8 @@ pub struct Market {
 enum Key {
     Hub,
     Owner,
+    /// The token that is traded, and the one it is paid with.
+    Tokens,
     Last,
 }
 
@@ -59,15 +73,16 @@ pub struct Exchange;
 
 #[contractimpl]
 impl Exchange {
-    pub fn __constructor(env: Env, hub: Address, owner: Address) {
+    pub fn __constructor(env: Env, hub: Address, owner: Address, base: Address, quote: Address) {
         env.storage().instance().set(&Key::Hub, &hub);
         env.storage().instance().set(&Key::Owner, &owner);
+        env.storage().instance().set(&Key::Tokens, &(base, quote));
     }
 
     /// Hands the record to a market on a session. The hub refuses one that is away already.
     pub fn open(env: Env, operator: u32, engine_app: BytesN<32>) -> u64 {
         only_owner(&env);
-        hub(&env).delegate(
+        hub(&env).delegate_checked(
             &env.current_contract_address(),
             &record(&env),
             &stored(&env),
@@ -87,7 +102,7 @@ impl Exchange {
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &record(&env));
-        // A session can commit anything. If it is no market, the record stays as it was lent.
+        // It is empty if the market never wrote to it.
         if let Ok(Some(_)) = decode(&state) {
             env.storage().instance().set(&Key::Last, &state);
         }
@@ -97,6 +112,21 @@ impl Exchange {
     pub fn market(env: Env) -> Result<Option<Market>, Error> {
         let lent = hub(&env).record(&env.current_contract_address(), &record(&env));
         decode(&lent.map_or_else(|| stored(&env), |r| r.state))
+    }
+
+    /// The rules that Stellar holds a session to.
+    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        let new = decode(&new)?.ok_or(Error::BadState)?;
+        let hub = hub(&env).address;
+        let tokens: (Address, Address) = env.storage().instance().get(&Key::Tokens).unwrap();
+        let backing = |token| TokenClient::new(&env, token).balance(&hub);
+        let backed = (backing(&tokens.0), backing(&tokens.1));
+        check(
+            &new,
+            decode(&old)?.as_ref(),
+            backed,
+            env.ledger().timestamp(),
+        )
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
@@ -132,6 +162,29 @@ fn only_owner(env: &Env) {
 fn stored(env: &Env) -> Bytes {
     let last = env.storage().instance().get(&Key::Last);
     last.unwrap_or_else(|| Bytes::new(env))
+}
+
+/// `backing` is what the hub really has of the two tokens, for every session. What it has for this one alone only the hub
+/// knows, and Stellar lets no contract call one that is calling it.
+fn check(
+    new: &Market,
+    old: Option<&Market>,
+    (base, quote): (i128, i128),
+    now: u64,
+) -> Result<(), Error> {
+    if new.base_owed > new.base_held || new.quote_owed > new.quote_held {
+        return Err(Error::OwesTooMuch);
+    }
+    if new.base_held > base || new.quote_held > quote {
+        return Err(Error::NotBacked);
+    }
+    if old.is_some_and(|old| new.trades < old.trades || new.at < old.at) {
+        return Err(Error::GoesBack);
+    }
+    if new.at.max(new.last_at) > now + APART {
+        return Err(Error::TooNew);
+    }
+    Ok(())
 }
 
 fn decode(state: &Bytes) -> Result<Option<Market>, Error> {
