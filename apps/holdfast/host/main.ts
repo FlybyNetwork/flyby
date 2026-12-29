@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { ORPHANED } from "../../orphaned.ts";
-import { topUp } from "../../saved.ts";
+import { tellBots, topUp } from "../../saved.ts";
 import { openArena } from "./arena.ts";
 import { startHost } from "./host.ts";
 
@@ -27,6 +27,7 @@ const { stop, ...game } = await openArena(room, (report) => startHost(flyby, roo
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 writeFileSync(new URL("game.json", page), JSON.stringify({ hub: flyby.status.hub, operator: flyby.status.operator, ...game }));
+tellBots(values.dir, "holdfast", game.bots);
 log({ kind: "ready", ...game });
 const fill = () => void topUp(flyby, engineAddress(game.app)).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
 fill();

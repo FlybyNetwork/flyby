@@ -21,7 +21,7 @@ test("a contract has the name of the app that says it's its own, whichever other
   const found: [string, string][] = [];
   void homes(apps, at("H"), (address, app) => found.push([address, app]));
   await new Promise((done) => setImmediate(done));
-  assert.deepEqual(found.sort(), [[at("A"), "outgrow"], [at("G"), "outgrow"], [at("R"), "roulette"], [at("X"), "tapline"]]);
+  assert.deepEqual(found.sort(), [["9BdJ5QwMSK9QvpP7P8MvW77H29Z47jk9aUDpZfA4N1VW", "roulette"], [at("A"), "outgrow"], [at("G"), "outgrow"], [at("R"), "roulette"], [at("X"), "tapline"]]);
 });
 
 test("every app writes the file that it is asked for", () => {

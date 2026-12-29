@@ -25,7 +25,10 @@ if (process.send) {
   const { Journal } = await import(join(folder, "src/journal.ts")) as typeof import("../src/journal.ts");
   const { startPace } = await import(join(folder, "src/pace.ts")) as typeof import("../src/pace.ts");
   const { startServer } = await import(join(folder, "src/server.ts")) as typeof import("../src/server.ts");
-  const journal = new Journal(file, node);
+  // One from before it does not have it.
+  const { Callers } = await import(join(folder, "src/callers.ts")).catch(() => ({ Callers: Object })) as typeof import("../src/callers.ts");
+  const journal = new Journal(file, node), callers = new Callers();
+  journal.heard = (call, own) => callers.heard(call, own);
   await startServer({
     host: "127.0.0.1",
     port: Number(port),
@@ -43,6 +46,7 @@ if (process.send) {
     isFull: () => false,
     waysOut: () => new Map(),
     names: { of: () => ({}), set: async () => "", ban: () => {}, stop: async () => {} },
+    callers,
     faucet: async () => {},
     xlmLeft: async () => 0,
   });

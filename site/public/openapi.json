@@ -3,7 +3,7 @@
   "info": {
     "title": "Flyby gateway",
     "version": "0.1.0",
-    "description": "The five endpoints of a Flyby session. Addresses on Stellar start with C or G; addresses on the session are base58.",
+    "description": "The endpoints of a Flyby session. Addresses on Stellar start with C or G; addresses on the session are base58.",
     "license": {
       "name": "Apache 2.0",
       "identifier": "Apache-2.0"
@@ -21,8 +21,33 @@
         "operationId": "getStatus",
         "summary": "What the session is",
         "parameters": [
-          { "name": "shown", "in": "query", "allowEmptyValue": true, "description": "Someone is looking at a page that shows the block height, so blocks keep coming for five more seconds", "schema": { "type": "string" } },
-          { "name": "open", "in": "query", "allowEmptyValue": true, "description": "Something of yours is at stake, such as an open bet, so the session does not slow to a price a second for five more seconds", "schema": { "type": "string" } }
+          {
+            "name": "shown",
+            "in": "query",
+            "allowEmptyValue": true,
+            "description": "Someone is looking at a page that shows the block height, so blocks keep coming for five more seconds",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "allowEmptyValue": true,
+            "description": "Something of yours is at stake, such as an open bet, so the session does not slow to a price a second for five more seconds",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "accounts",
+            "in": "query",
+            "allowEmptyValue": true,
+            "description": "Adds the accounts of the operator's own programs, tests and bots",
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -274,7 +299,10 @@
           {
             "name": "call",
             "in": "query",
-            "schema": { "type": "integer", "minimum": 0 },
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
             "description": "The call of the first block to go on from, which `more` named"
           }
         ],
@@ -335,6 +363,184 @@
         }
       }
     },
+    "/calls": {
+      "get": {
+        "operationId": "getCalls",
+        "summary": "Who called in the last hour",
+        "responses": {
+          "200": {
+            "description": "Signed calls by who sent them: the operator's own programs, its bots, and every account that is not on the operator's list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "since",
+                    "at",
+                    "ours",
+                    "bots",
+                    "others"
+                  ],
+                  "properties": {
+                    "since": {
+                      "type": "integer",
+                      "description": "How far back the figures go, in milliseconds"
+                    },
+                    "at": {
+                      "type": "integer"
+                    },
+                    "ours": {
+                      "type": "object",
+                      "required": [
+                        "calls",
+                        "accounts",
+                        "newest"
+                      ],
+                      "properties": {
+                        "calls": {
+                          "type": "integer"
+                        },
+                        "accounts": {
+                          "type": "integer",
+                          "description": "How many different ones, up to 20,000 every five minutes"
+                        },
+                        "newest": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "account",
+                              "at",
+                              "tx",
+                              "contracts"
+                            ],
+                            "properties": {
+                              "account": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "integer",
+                                "description": "In milliseconds"
+                              },
+                              "tx": {
+                                "type": "string",
+                                "description": "The call's hash in base58"
+                              },
+                              "contracts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "bots": {
+                      "type": "object",
+                      "required": [
+                        "calls",
+                        "accounts",
+                        "newest"
+                      ],
+                      "properties": {
+                        "calls": {
+                          "type": "integer"
+                        },
+                        "accounts": {
+                          "type": "integer",
+                          "description": "How many different ones, up to 20,000 every five minutes"
+                        },
+                        "newest": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "account",
+                              "at",
+                              "tx",
+                              "contracts"
+                            ],
+                            "properties": {
+                              "account": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "integer",
+                                "description": "In milliseconds"
+                              },
+                              "tx": {
+                                "type": "string",
+                                "description": "The call's hash in base58"
+                              },
+                              "contracts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "others": {
+                      "type": "object",
+                      "required": [
+                        "calls",
+                        "accounts",
+                        "newest"
+                      ],
+                      "properties": {
+                        "calls": {
+                          "type": "integer"
+                        },
+                        "accounts": {
+                          "type": "integer",
+                          "description": "How many different ones, up to 20,000 every five minutes"
+                        },
+                        "newest": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "account",
+                              "at",
+                              "tx",
+                              "contracts"
+                            ],
+                            "properties": {
+                              "account": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "integer",
+                                "description": "In milliseconds"
+                              },
+                              "tx": {
+                                "type": "string",
+                                "description": "The call's hash in base58"
+                              },
+                              "contracts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/faucet": {
       "post": {
         "operationId": "askFaucet",
@@ -381,7 +587,9 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": ["xlm"],
+                  "required": [
+                    "xlm"
+                  ],
                   "properties": {
                     "xlm": {
                       "type": "boolean",
@@ -389,7 +597,9 @@
                     }
                   }
                 },
-                "example": { "xlm": true }
+                "example": {
+                  "xlm": true
+                }
               }
             }
           },
@@ -820,7 +1030,11 @@
           },
           "cashOuts": {
             "type": "object",
-            "required": ["waiting", "seconds", "failed"],
+            "required": [
+              "waiting",
+              "seconds",
+              "failed"
+            ],
             "properties": {
               "waiting": {
                 "type": "integer",
@@ -851,7 +1065,12 @@
           "link": {
             "type": "object",
             "description": "The link to Stellar. Older gateways leave it out",
-            "required": ["waiting", "seconds", "refused", "heard"],
+            "required": [
+              "waiting",
+              "seconds",
+              "refused",
+              "heard"
+            ],
             "properties": {
               "waiting": {
                 "type": "integer",
@@ -872,6 +1091,28 @@
               "reset": {
                 "type": "boolean",
                 "description": "True once Stellar's network has begun again, and the session's hub is gone. Otherwise left out"
+              }
+            }
+          },
+          "accounts": {
+            "type": "object",
+            "description": "Accounts of the operator's own programs, tests and bots, only if asked for",
+            "required": [
+              "ours",
+              "bots"
+            ],
+            "properties": {
+              "ours": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
               }
             }
           }

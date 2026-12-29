@@ -24,6 +24,8 @@ export interface Status {
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
   feeds: { name: string; engine: string }[];
+  /** Accounts of the operator's own programs, tests and bots, only with `/status?accounts`. */
+  accounts?: { ours: string[]; bots: string[] };
   /** Contracts that call an app back: on a timer, and with random values. */
   tasks: string;
   random: string;

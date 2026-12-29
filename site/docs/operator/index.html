@@ -76,6 +76,15 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
       <li id="ways-out">To let money in an app, such as a bet, out of a full session, list the calls for it in <code>ways-out.json</code> in the session's folder: <code>{"&lt;contract&gt;": ["&lt;call&gt;"]}</code>. A call is <code>toBase58(MyApp.v0_1.cancel.entrypoint)</code>. <code>npm start</code> does this for its apps from <code>waysOut</code> in <code>deploy.ts</code>. For yours, copy <code>app</code> and <code>waysOut</code> from <code>public/app.json</code>.</li>
     </ul>
   </section>
+  <section id="accounts">
+    <h2>Your own accounts</h2>
+    <p>The <a href="/explorer/#callers">explorer</a> shows your programs and bots apart from everybody else. It goes by the accounts that your session lists in <a href="/docs/reference/http/#status"><code>/status?accounts</code></a>.</p>
+    <ul>
+      <li>Programs that call from the gateway's own machine are on the list by themselves, unless they send an <code>Origin</code> as a web page does.</li>
+      <li>The bots of our apps are too, if the apps run beside the gateway.</li>
+      <li>Add all others in files that end in <code>.json</code>, in the folder <code>accounts</code> in the session's folder: <code>{"ours": ["&lt;account&gt;"], "bots": ["&lt;account&gt;"]}</code>. That includes the account of a page that you try yourself. The gateway reads them every ten seconds.</li>
+    </ul>
+  </section>
   <section id="restarts">
     <h2>Restarts</h2>
     <ul>

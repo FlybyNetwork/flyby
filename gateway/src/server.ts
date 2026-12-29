@@ -6,6 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Client, engineAddress, NoAnswer, NotTaken, type Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
+import type { Callers } from "./callers.ts";
 import { hashOf, MEMBER, whatIsAsked } from "./council.ts";
 import { type Journal, MOST_BLOCKS, refused, type WaysOut } from "./journal.ts";
 import { type Names, NotNamed } from "./names.ts";
@@ -147,6 +148,7 @@ export interface ServerOptions {
   /** What may still be called then. */
   waysOut: () => WaysOut;
   names: Names;
+  callers: Callers;
   /** Funds an engine account, and a Stellar one if given, and tells whether the XLM came.
    * `own` is a program on this machine, or a member of the council. Without `tokens` it gets the usual gift. */
   faucet: (engine: ContractAddress, stellar: string | undefined, own: boolean, tokens?: number, xlm?: number) => Promise<boolean | void>;
@@ -395,11 +397,11 @@ export async function startServer(options: ServerOptions) {
         if (url.searchParams.has("shown")) pace.shown();
         if (url.searchParams.has("open")) pace.held();
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
-        return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...options.room(), ...(url.searchParams.has("accounts") && { accounts: options.callers.accounts() }), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc": {
         if (!background) await pace.called();
-        const answer = await forward(who, await read(who, request), response, url.searchParams.has("receipt"));
+        const answer = await forward(who, await read(who, request), response, url.searchParams.has("receipt"), isProgram(who, request));
         if (typeof answer === "string") calls(who, answer.length / ANSWERED_A_CALL, true);
         return json(who, response, answer);
       }
@@ -473,6 +475,8 @@ export async function startServer(options: ServerOptions) {
         if (!came) giveBack();
         return json(who, response, { xlm: !!came });
       }
+      case "GET /calls":
+        return json(who, response, options.callers.told());
       case "GET /names": {
         const accounts = (url.searchParams.get("of") ?? "").split(",");
         if (accounts.length > MAX_NAMES) throw new Refusal(400, `Ask for ${MAX_NAMES} names at most`);
@@ -523,7 +527,7 @@ export async function startServer(options: ServerOptions) {
     throw new Refusal(400, "Expected one JSON object");
   }
 
-  async function forward(who: string, { id, method, params }: Record<string, unknown>, response: ServerResponse, settle: boolean) {
+  async function forward(who: string, { id, method, params }: Record<string, unknown>, response: ServerResponse, settle: boolean, own: boolean) {
     if (typeof method !== "string" || !ALLOWED.has(method)) {
       return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
     }
@@ -560,7 +564,7 @@ export async function startServer(options: ServerOptions) {
     let got = 0;
     try {
       return await within(left.signal, ANSWER_MS, async (signal) => {
-        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; });
+        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; }, own);
         return settles ? await withReceipt(who, id, text, signal) : text;
       });
     } finally {
@@ -576,11 +580,11 @@ export async function startServer(options: ServerOptions) {
     return !NOT_TAKEN.has(JSON.parse(text).result.status);
   }
 
-  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void) {
+  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void, own = false) {
     const began = Date.now();
     const ask = async (method: string, params: unknown) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
-      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal, heard);
+      const { status, text } = await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal, heard, own);
       if (status !== 200) throw new Error(`The engine answered ${status}`);
       return text;
     };
@@ -758,6 +762,9 @@ const HERE = "here";
 const isKnown = (who: string) => who === OWN || who.startsWith(KNOWN);
 /** Whether it may be one of the operator's own programs: with no proxy, all on this computer may. */
 const isOurs = (who: string) => isKnown(who) || who === HERE;
+
+/** Whether one of the operator's own programs calls. With no proxy a page on this machine does too, but a browser says where its page is from. */
+const isProgram = (who: string, request: IncomingMessage) => isKnown(who) || (who === HERE && !request.headers.origin);
 
 function caller(request: IncomingMessage, behindProxy: boolean) {
   // One that a proxy we were not told of passed on comes from anywhere.

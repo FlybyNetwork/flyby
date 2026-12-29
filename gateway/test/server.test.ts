@@ -35,6 +35,7 @@ import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type ContractCall, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
 import { ContractType } from "@thruputchain/protocol";
+import { Callers } from "../src/callers.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER } from "../src/council.ts";
 import { type Block, Journal, waysOut } from "../src/journal.ts";
@@ -96,9 +97,11 @@ before(async () => {
     isFull: () => false,
     waysOut: () => new Map(),
     names: startNames(join(dir, "names.json"), (e) => errors.push(e)),
+    callers: new Callers(),
     xlmLeft: async () => 1e6,
     faucet: async (to, _, own, _tokens, xlm) => (askers.push(own ? "own" : "stranger"), await fund(operator, to, 20n * TOKEN), !!xlm && xlm < 1000),
   };
+  journal.heard = (call, own) => options.callers.heard(call, own);
   stop.unshift(await startServer(options));
   flyby = await openFlyby(url);
 });
@@ -146,6 +149,28 @@ test("the status says where the session is and what room it has left", async () 
   assert(block > 0);
   assert.equal(freeGb, 42);
   assert.deepEqual(cashOuts, { waiting: 1, seconds: 5, failed: 2 });
+});
+
+test("each signed call counts for its account: the operator's programs, a listed bot, and everybody else", async () => {
+  const [own, bot, other] = Array.from({ length: 3 }, () => Ed25519Signer.fromSeed(randomBytes(32)));
+  const nameOf = (signer: Ed25519Signer) => toBase58(openWallet(flyby.client, signer).account.address);
+  options.callers.list({ ours: [], bots: [nameOf(bot!)] });
+  for (const [signer, from] of [[own!], [bot!], [other!, "7.7.1.1"]] as [Ed25519Signer, string?][]) {
+    const wallet = openWallet(await connect(`${url}/rpc`, from ? { headers: { "x-forwarded-for": from } } : {}), signer);
+    await fund(operator, wallet.account.address, 20n * TOKEN);
+    await feedOf(wallet);
+  }
+  const told = await (await fetch(`${url}/calls`)).json();
+  const callersIn = (group: "ours" | "bots" | "others") => told[group].newest.map((c: { account: string }) => c.account);
+  assert(callersIn("ours").includes(nameOf(own!)));
+  assert.deepEqual([...new Set(callersIn("bots"))], [nameOf(bot!)]);
+  assert(callersIn("others").includes(nameOf(other!)));
+  assert(!callersIn("others").includes(nameOf(own!)) && !callersIn("others").includes(nameOf(bot!)));
+  const { accounts } = await (await fetch(`${url}/status?accounts`)).json();
+  assert(accounts.ours.includes(nameOf(own!)) && accounts.ours.includes(nameOf(key)));
+  assert.deepEqual(accounts.bots, [nameOf(bot!)]);
+  assert(!JSON.stringify(accounts).includes(nameOf(other!)));
+  assert.equal((await (await fetch(`${url}/status`)).json()).accounts, undefined);
 });
 
 test("the node's developer calls cannot be reached", async () => {
