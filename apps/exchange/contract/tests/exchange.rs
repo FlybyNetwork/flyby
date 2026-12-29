@@ -7,6 +7,9 @@ use thruput_sdk::*;
 #[path = "../../../../engine/testapp/pairs.rs"]
 mod pairs;
 use pairs::every_two_in_one_block;
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
 
 const FUND: i128 = 1_000_000_000_000;
 const LOT: i128 = 100;
@@ -33,6 +36,10 @@ fn app() -> ExchangeClient {
 
 fn port() -> FlybyPortClient {
     FlybyPortClient::new(&who("port"))
+}
+
+fn feed() -> FlybyFeedClient {
+    FlybyFeedClient::new(&who("feed"))
 }
 
 fn link() -> Link {
@@ -71,6 +78,7 @@ impl Fails for TransactResult {
 
 struct Market {
     env: TestEnvironmentHandle,
+    said: Holds,
     names: Vec<&'static str>,
 }
 
@@ -82,6 +90,7 @@ impl Market {
     fn with(names: &[&'static str]) -> Self {
         let env = TestEnvironment::no_cost();
         flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+        flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
         let token = flyby_token::register_mock_contract(&env);
         token.deploy_contract_to(&who("base"));
         token.deploy_contract_to(&who("quote"));
@@ -99,10 +108,12 @@ impl Market {
         }
         let m = Market {
             env,
+            said: Holds::default(),
             names: names.to_vec(),
         };
         m.run("owner", || {
             port().initialize(&who("operator"));
+            feed().initialize(&who("operator"));
             base().initialize(&who("owner"));
             quote().initialize(&who("owner"));
             app().initialize(
@@ -110,6 +121,7 @@ impl Market {
                 &Address::new(who("quote")),
                 LOT as u64,
                 5,
+                &Address::new(who("feed")),
                 &link(),
             );
         })
@@ -136,7 +148,17 @@ impl Market {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("base"), who("quote")]);
+        result
+    }
+
+    /// The feed says that the pair is worth this much, as the book counts it.
+    fn worth(&self, price: u64) {
+        let price = price * 100_000_000 / LOT as u64;
+        let push = move || feed().push(price, 0, u64::MAX);
+        self.run("operator", push).assert_success();
+        self.env.advance_block();
     }
 
     /// Places orders in a block of their own.
@@ -236,6 +258,24 @@ impl Market {
             .sum();
         let asks: i128 = book.asks.iter().map(|o| o.lots as i128 * LOT).sum();
         assert_eq!(self.held("exchange"), (asks, bids));
+        // Everybody's offers are said to be theirs, to the last unit.
+        for name in &self.names {
+            let sum = |side: &[Order], each: fn(&Order) -> i128| -> i128 {
+                let mine = side.iter().filter(|o| o.owner == who(name));
+                mine.map(each).sum()
+            };
+            let theirs = [
+                ("base", sum(&book.asks, |o| o.lots as i128 * LOT)),
+                (
+                    "quote",
+                    sum(&book.bids, |o| o.price as i128 * o.lots as i128),
+                ),
+            ];
+            for (token, amount) in theirs {
+                let said = self.said.of(who(token), who("exchange"), who(name));
+                assert_eq!(said, amount, "{name}, {token}");
+            }
+        }
         let depth: Depth = self.run("anyone", || app().depth()).assert_return_as();
         let now = self.now();
         let live = |o: &&Order| o.until == 0 || now < o.until;
@@ -435,6 +475,7 @@ fn a_full_side_of_equal_orders_keeps_the_best_prices() {
 #[test]
 fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
     let m = Market::new();
+    m.worth(999);
     let large: Vec<_> = (0..5)
         .flat_map(|i| [sell(1000 + i, 50), buy(500 - i, 60)])
         .collect();
@@ -459,7 +500,7 @@ fn a_side_full_of_small_orders_makes_way_for_larger_ones() {
     let before = m.held("dave");
     assert_eq!(m.place("dave", sell(1_000_000, 50)).open, 0);
     assert_eq!(m.held("dave"), before);
-    // A thousandth from the best price, it has to be twice as large.
+    // A thousandth from the feed's price, it has to be twice as large.
     assert_eq!(m.place("dave", sell(1000, 9)).open, 0);
     assert_eq!(m.place("dave", sell(1000, 11)).open, 11);
     assert!(m.check().asks.iter().all(|o| o.id != newest));
@@ -526,6 +567,7 @@ fn an_order_whose_time_is_over_does_not_trade_and_its_owner_gets_it_back() {
 #[test]
 fn large_offers_far_from_the_market_do_not_push_out_those_near_it() {
     let m = Market::with(&["alice", "bob", "carol", "dave", "erin"]);
+    m.worth(1005);
     m.send(
         "alice",
         vec![buy(1000, 5), buy(995, 5), sell(1010, 5), sell(1015, 5)],
@@ -551,10 +593,51 @@ fn large_offers_far_from_the_market_do_not_push_out_those_near_it() {
     assert_eq!(near(&book.asks), [(1010, 5), (1015, 5)]);
 }
 
+/// With nobody on the other side nothing trades with them, however absurd their price.
+#[test]
+fn tiny_orders_at_an_absurd_price_push_nobody_out() {
+    let crowd = ["bob", "carol", "dave", "erin"];
+    // Without a price, with a new one, and with old ones that are a hundredth off.
+    for market in [None, Some(11_430), Some(11_300), Some(11_550)] {
+        let m = Market::with(&["alice", "bob", "carol", "dave", "erin"]);
+        if let Some(price) = market {
+            m.worth(price);
+            m.at(m.now() + 3_600);
+        }
+        for (honest, absurd) in [
+            (
+                sell(11_430, 1_000),
+                [1, 1_000, 5_700, 11_400].map(|price| sell(price, 5)),
+            ),
+            (
+                buy(11_400, 1_000),
+                [100_000, 50_000, 22_860, 11_430].map(|price| buy(price, 5)),
+            ),
+        ] {
+            m.send("alice", vec![honest; MINE], true).assert_success();
+            for tiny in absurd {
+                for name in crowd {
+                    m.send(name, vec![tiny.clone(); MINE / 2], true)
+                        .assert_success();
+                }
+                let book = m.check();
+                let side = [book.asks, book.bids].concat();
+                assert_eq!(side.len(), DEPTH);
+                let hers = side.iter().filter(|o| o.owner == who("alice")).count();
+                assert_eq!(hers, MINE);
+            }
+            for name in crowd.into_iter().chain(["alice"]) {
+                m.send(name, vec![], true).assert_success();
+            }
+        }
+    }
+}
+
 /// Or whoever has a little more than the others could have the side to themselves, at a worse price.
 #[test]
 fn orders_a_little_behind_the_best_price_do_not_push_out_those_at_it() {
     let m = Market::new();
+    m.worth(10_000);
     let near: Vec<_> = (0..5).map(|i| sell(10_000 + 10 * i, 10)).collect();
     m.send("alice", near, false).assert_success();
     for name in ["bob", "carol"] {
@@ -589,6 +672,41 @@ fn a_full_side_gives_up_an_order_whose_time_is_over_first() {
 }
 
 #[test]
+fn one_account_takes_no_more_than_its_share_of_a_full_side_from_others() {
+    let names: Vec<&'static str> = (0..=DEPTH).map(|i| &*format!("p{i}").leak()).collect();
+    let m = Market::with(&names);
+    let until = m.now() + 100;
+    for (i, name) in names[1..].iter().enumerate() {
+        let until = if i == 0 { until } else { 0 };
+        let (ask, bid) = (sell(100, 5), buy(90, 5));
+        m.send(name, vec![NewOrder { until, ..ask }, bid], false)
+            .assert_success();
+    }
+    let strangers = |side: &[Order]| side.iter().filter(|o| o.owner != who(names[0])).count();
+    // Far more than all the others offer together, in one call and again and again.
+    let large = [vec![sell(99, 500); MINE / 2], vec![buy(91, 500); MINE / 2]].concat();
+    for replace in [false, true, true] {
+        m.send(names[0], large.clone(), replace).assert_success();
+        let book = m.check();
+        assert_eq!((book.asks.len(), book.bids.len()), (DEPTH, DEPTH));
+        assert_eq!(strangers(&book.asks), DEPTH - SHARE);
+        assert_eq!(strangers(&book.bids), DEPTH - SHARE);
+    }
+    let one_sided = m.send(names[0], vec![sell(99, 500); MINE], true);
+    assert!(
+        one_sided
+            .filter_events::<PushedOutEvent>(&who("exchange"))
+            .is_empty()
+    );
+    let placed: Vec<Placed> = one_sided.assert_return_as();
+    assert_eq!(placed.iter().filter(|p| p.open > 0).count(), SHARE);
+    // One that is over still makes way for it.
+    m.at(until);
+    m.place(names[0], sell(99, 500));
+    assert_eq!(strangers(&m.check().asks), DEPTH - SHARE - 1);
+}
+
+#[test]
 fn one_order_can_clear_a_full_book_of_strangers() {
     let names: Vec<&'static str> = (0..=2 * DEPTH).map(|i| &*format!("p{i}").leak()).collect();
     let m = Market::with(&names);
@@ -610,7 +728,8 @@ fn it_is_set_up_once_and_only_soundly() {
     let set_up = |quote: &'static str, lot| {
         m.run("mallory", move || {
             let (base, quote) = (Address::new(who("base")), Address::new(who(quote)));
-            app().initialize(&base, &quote, lot, 1, &link());
+            let feed = Address::new(who("feed"));
+            app().initialize(&base, &quote, lot, 1, &feed, &link());
         })
     };
     set_up("quote", 1).fails(ExchangeError::AlreadyInitialized);
@@ -625,6 +744,7 @@ fn it_is_set_up_once_and_only_soundly() {
                 &Address::new(who(quote)),
                 lot,
                 1,
+                &Address::new(who("feed")),
                 &link(),
             );
         });

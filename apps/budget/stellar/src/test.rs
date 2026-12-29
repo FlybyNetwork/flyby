@@ -41,8 +41,8 @@ impl World {
             .open(owner, &self.agent, &self.to, &500, &60, &5000, &self.from)
     }
 
-    /// Opens one, ends it `after` so many seconds with `spent`, and says whether that broke its terms.
-    fn breaks(
+    /// Opens one, ends it `after` so many seconds with `spent`, and says whether Stellar refused that.
+    fn refuses(
         &self,
         (per_minute, time, total): (i128, u64, i128),
         after: u64,
@@ -59,26 +59,44 @@ impl World {
         );
         let now = self.chain.ledger().timestamp();
         self.chain.ledger().set_timestamp(now + after);
-        assert!(self.finish(id, spent));
+        let is_taken = self.finish(id, spent);
         let budget = self.budgets.budget(&self.owner, &id);
-        assert_eq!((budget.over, budget.spent), (true, Some(spent)));
-        budget.broke
+        let expected = is_taken.then_some(spent);
+        assert_eq!((budget.over, budget.spent), (is_taken, expected));
+        !is_taken
+    }
+
+    /// What the session says once `agent` has paid `to` so much, and the same for others after it.
+    fn paid(&self, all: &[(u8, u8, i128)]) -> Bytes {
+        let mut state = Bytes::new(&self.chain);
+        for (agent, to, amount) in all {
+            state.extend_from_array(&[*agent; 32]);
+            state.extend_from_array(&[*to; 32]);
+            state.extend_from_array(&amount.to_be_bytes());
+        }
+        state
     }
 
     fn finish(&self, id: u64, spent: i128) -> bool {
-        let session = self.budgets.budget(&self.owner, &id).session;
-        let (app, key) = (&self.budgets.address, &key(&self.chain, &self.owner, id));
-        let state = Bytes::from_array(&self.chain, &spent.to_be_bytes());
-        self.hub.commit(app, key, session, 1, &state, true, None)
+        match spent {
+            0 => self.finish_as(id, &Bytes::new(&self.chain)),
+            _ => self.finish_as(id, &self.paid(&[(3, 4, spent)])),
+        }
     }
 
-    /// Commits `state` without a release, then takes the budget back.
-    fn roll_back(&self, state: &[u8]) -> Budget {
+    fn finish_as(&self, id: u64, state: &Bytes) -> bool {
+        let session = self.budgets.budget(&self.owner, &id).session;
+        let (app, key) = (&self.budgets.address, &key(&self.chain, &self.owner, id));
+        self.hub.commit(app, key, session, 1, state, true, None)
+    }
+
+    /// Commits `state` without a release, which Stellar takes or not, then takes the budget back.
+    fn roll_back(&self, state: &Bytes, is_taken: bool) -> Budget {
         let id = self.open();
         let session = self.budgets.budget(&self.owner, &id).session;
         let (app, key) = (&self.budgets.address, &key(&self.chain, &self.owner, id));
-        let state = Bytes::from_slice(&self.chain, state);
-        assert!(self.hub.commit(app, key, session, 1, &state, false, None));
+        let sent = self.hub.commit(app, key, session, 1, state, false, None);
+        assert_eq!(sent, is_taken);
         // The hub gives nothing back before its time, whatever the state is.
         let ready = self.budgets.end(&self.owner, &id);
         assert!(self.budgets.try_rollback(&self.owner, &id).is_err());
@@ -108,23 +126,23 @@ fn what_the_session_says_was_spent_is_held_against_the_signed_terms() {
     // 500 at once and 500 more for each minute, however long after its end the session says so.
     for (time, most) in [(1, 508), (59, 991), (60, 1000), (61, 1008), (300, 3000)] {
         for after in [time, time + 5, time + 600, time + 86_400] {
-            assert!(!w.breaks((500, time, 5000), after, most), "{time} {after}");
+            assert!(!w.refuses((500, time, 5000), after, most), "{time} {after}");
             assert!(
-                w.breaks((500, time, 5000), after, most + 1),
+                w.refuses((500, time, 5000), after, most + 1),
                 "{time} {after}"
             );
         }
     }
     // The total holds however slowly it was spent.
-    assert!(!w.breaks((500, 3600, 700), 3600, 700));
-    assert!(w.breaks((500, 3600, 700), 3600, 701));
-    assert!(!w.breaks((500, 60, 700), 60, 0));
+    assert!(!w.refuses((500, 3600, 700), 3600, 700));
+    assert!(w.refuses((500, 3600, 700), 3600, 701));
+    assert!(!w.refuses((500, 60, 700), 60, 0));
     for odd in [-1, i128::MIN, i128::MAX] {
-        assert!(w.breaks((500, 60, 700), 60, odd));
+        assert!(w.refuses((500, 60, 700), 60, odd));
     }
     let terms = (MOST, LONGEST, MOST);
-    assert!(!w.breaks(terms, LONGEST, MOST));
-    assert!(w.breaks(terms, LONGEST, MOST + 1));
+    assert!(!w.refuses(terms, LONGEST, MOST));
+    assert!(w.refuses(terms, LONGEST, MOST + 1));
 }
 
 #[test]
@@ -134,26 +152,44 @@ fn one_that_ends_early_had_less_time_give_or_take_two_minutes_between_the_clocks
     // By the clock here it ran for no time at all, or a few seconds: the session's may be ahead.
     for after in [0, 5, 60, 600] {
         let most = 600 + 10 * (i128::from(after) + 120);
-        assert!(!w.breaks(hour, after, 600 + 10 * i128::from(after)));
-        assert!(!w.breaks(hour, after, most), "{after}");
-        assert!(w.breaks(hour, after, most + 1), "{after}");
+        assert!(!w.refuses(hour, after, 600 + 10 * i128::from(after)));
+        assert!(!w.refuses(hour, after, most), "{after}");
+        assert!(w.refuses(hour, after, most + 1), "{after}");
     }
     // The room for the clocks is never on top of the signed time.
-    assert!(w.breaks((600, 60, 60_000), 60, 1201));
+    assert!(w.refuses((600, 60, 60_000), 60, 1201));
 }
 
 #[test]
-fn one_that_broke_its_terms_keeps_no_other_from_coming_home() {
+fn one_that_breaks_its_terms_stops_no_other_and_can_be_taken_back() {
     let w = world();
     let (honest, another) = (w.open(), w.open());
-    assert!(w.breaks((500, 60, 700), 60, 701));
+    assert!(w.refuses((500, 60, 700), 60, 701));
     assert!(w.finish(honest, 420) && w.finish(another, 0));
-    assert!(!w.budgets.budget(&w.owner, &honest).broke);
-    // Nor does it lock itself in: what the session committed last counts also if the owner takes it back.
-    let budget = w.roll_back(&5001_i128.to_be_bytes());
-    assert_eq!((budget.spent, budget.broke), (Some(5001), true));
-    let budget = w.roll_back(&[]);
-    assert_eq!((budget.spent, budget.broke), (None, false));
+    let spent = |id| w.budgets.budget(&w.owner, &id).spent;
+    assert_eq!((spent(honest), spent(another)), (Some(420), Some(0)));
+    let budget = w.roll_back(&w.paid(&[(3, 4, 5001)]), false);
+    assert_eq!((budget.over, budget.spent), (true, None));
+}
+
+#[test]
+fn only_the_program_and_the_account_that_the_owner_named_can_be_in_it() {
+    let w = world();
+    let id = w.open();
+    for other in [
+        &[(3, 5, 1)][..],
+        &[(5, 4, 1)],
+        &[(4, 3, 1)],
+        &[(3, 4, 1), (3, 5, 1)],
+        &[(2, 4, 1), (3, 4, 1)],
+        // Nor can one be named twice to get past its limit, or for nothing.
+        &[(3, 4, 300), (3, 4, 300)],
+        &[(3, 4, 0)],
+        &[(3, 4, -1)],
+    ] {
+        assert!(!w.finish_as(id, &w.paid(other)));
+    }
+    assert!(w.finish(id, 420));
 }
 
 #[test]
@@ -185,28 +221,24 @@ fn a_silent_session_cannot_keep_a_budget_open() {
 }
 
 #[test]
-fn a_last_commit_that_cannot_be_read_ends_a_budget_with_what_was_spent_unknown() {
+fn a_state_that_cannot_be_read_is_refused() {
     let w = world();
-    for bad in [&[7; 15][..], &[7; 17], &[7]] {
-        let budget = w.roll_back(bad);
+    let good = w.paid(&[(3, 4, 420)]);
+    for bad in [
+        good.slice(..79),
+        good.slice(1..),
+        Bytes::from_array(&w.chain, &[7; 16]),
+    ] {
+        let budget = w.roll_back(&bad, false);
         assert_eq!((budget.over, budget.spent), (true, None));
+        let id = w.open();
+        assert!(!w.finish_as(id, &bad));
+        assert!(!w.budgets.budget(&w.owner, &id).over);
+        assert!(w.finish(id, 420));
     }
-    // One that can be read still counts.
-    let budget = w.roll_back(&420_i128.to_be_bytes());
+    // One that was taken counts, also if the owner then takes the budget back.
+    let budget = w.roll_back(&good, true);
     assert_eq!((budget.over, budget.spent), (true, Some(420)));
-}
-
-#[test]
-fn a_release_that_cannot_be_read_is_refused() {
-    let w = world();
-    let id = w.open();
-    let (app, key) = (&w.budgets.address, &key(&w.chain, &w.owner, id));
-    let session = w.budgets.budget(&w.owner, &id).session;
-    let bad = Bytes::from_array(&w.chain, &[7; 15]);
-    assert!(!w.hub.commit(app, key, session, 1, &bad, true, None));
-    assert!(!w.budgets.budget(&w.owner, &id).over);
-    assert!(w.finish(id, 420));
-    assert_eq!(w.budgets.budget(&w.owner, &id).spent, Some(420));
 }
 
 #[test]

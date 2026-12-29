@@ -1,19 +1,20 @@
 // Runs a Flyby session and its public gateway.
-// Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
-//   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
-//   [--cap XLM=5000000] [--take-over <number>]
+// Usage: npm start -- [--network local|testnet] [--rpc https://…] [--dir data/local] [--hub C...]
+//   [--feed ETH/USD=ethusdt[,alone]] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
+//   [--cap XLM=5000000] [--take-over <number>] [--app-fees <XLM a day>] [--cash-outs <number a day>]
 
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
 import { Callers, listedIn } from "./callers.ts";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
 import { startAlarm } from "./alarm.ts";
-import { backed, checked, stellarIndex } from "./index-price.ts";
+import { backed, checked, seconded, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
@@ -27,6 +28,7 @@ import { THRUPUT } from "./version.ts";
 const { values } = parseArgs({
   options: {
     network: { type: "string", default: "local" },
+    rpc: { type: "string" },
     dir: { type: "string" },
     hub: { type: "string" },
     host: { type: "string", default: "127.0.0.1" },
@@ -40,12 +42,16 @@ const { values } = parseArgs({
     closing: { type: "boolean", default: false },
     cap: { type: "string", multiple: true, default: [] },
     "take-over": { type: "string" },
+    "app-fees": { type: "string" },
+    "cash-outs": { type: "string" },
   },
 });
 const { network } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
-const stellar = NETWORKS[network];
+const stellar = { ...NETWORKS[network], ...(values.rpc && { rpcUrl: values.rpc }) };
 const blockMs = Number(values["block-ms"]);
+/** Of one XLM. */
+const STROOPS = 10_000_000n;
 
 const log = (event: object) =>
   console.log(
@@ -75,13 +81,15 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => vo
 if (await fetch(`http://127.0.0.1:${values.port}/status`, { signal: AbortSignal.timeout(3000) }).then(() => true, (e) => e.name === "TimeoutError")) {
   throw new Error(`Something already answers on port ${values.port}`);
 }
-/** More prices: what each is called, and its pair on Binance. */
+/** More prices: what each is called, its pair on Binance, and whether that is believed alone. */
 const extra = values.feed.map((given) => {
-  const [, name, symbol] = /^([A-Z0-9]+\/[A-Z]+)=([a-z0-9]+)$/.exec(given) ?? [];
-  if (!name || !symbol) throw new Error(`Write a feed as ETH/USD=ethusdt, not ${given}`);
+  const [, name, symbol, alone] = /^([A-Z0-9]+\/[A-Z]+)=([a-z0-9]+)(,alone)?$/.exec(given) ?? [];
+  if (!name || !symbol) throw new Error(`Write a feed as ETH/USD=ethusdt or ETH/USD=ethusdt,alone, not ${given}`);
   // Two sources would post to one feed, and the second is checked less.
   if (FEEDS.includes(name)) throw new Error(`Every session has ${name} already`);
-  return { name, symbol };
+  // Reflector has prices in dollars only.
+  if (!alone && !name.endsWith("/USD")) throw new Error(`Only prices in dollars can be compared with a second source. To post Binance's word alone, write ${given},alone`);
+  return { name, symbol, isAlone: !!alone };
 });
 const caps = new Map(values.cap.map((given) => {
   const [, symbol, most] = /^([A-Z]+)=(\d{1,15})$/.exec(given) ?? [];
@@ -90,6 +98,12 @@ const caps = new Map(values.cap.map((given) => {
 }));
 const takeOver = values["take-over"];
 if (takeOver !== undefined && !/^\d+$/.test(takeOver)) throw new Error("Give --take-over the number from the message");
+const perDay = (name: "app-fees" | "cash-outs") => {
+  const given = values[name];
+  if (given !== undefined && !/^[1-9]\d{0,8}$/.test(given)) throw new Error(`Give --${name} a whole number from 1`);
+  return given === undefined ? undefined : Number(given);
+};
+const [appFees, cashOuts] = [perDay("app-fees"), perDay("cash-outs")];
 const urls = values.council?.split(",").filter(Boolean) ?? [];
 // Unless told otherwise, the fewest the hub takes.
 const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;
@@ -130,11 +144,17 @@ const session = await startSession({
   closing: values.closing,
   caps,
   takeOver: takeOver ? BigInt(takeOver) : undefined,
+  appFees: appFees === undefined ? undefined : BigInt(appFees) * STROOPS,
+  cashOuts,
   holdFirst: true,
   report: log,
   onError,
   onExit: (why) => {
     log({ kind: "error", why: `The engine stopped: ${why}` });
+    void shutDown(1);
+  },
+  onClosed: (why) => {
+    log({ kind: "error", why });
     void shutDown(1);
   },
 });
@@ -173,6 +193,10 @@ going(() => {
   return failed > noTrustline + tooLittle ? "Stellar refuses cash-outs, and not for a missing trustline or account" : undefined;
 }, "Stellar refuses no more cash-outs but for a missing trustline or account");
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
+going(() => {
+  const { failing = 0 } = session.link().results ?? {};
+  return failing >= SLOW ? "No results have reached Stellar for five minutes. If somebody asks for a sign of life, the operator is closed after a day of that" : undefined;
+}, "Results reach Stellar again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
@@ -195,11 +219,10 @@ const agreed = (name: string, quick: PriceSource, asset: string, code: string) =
 post("BTC/USD", agreed("BTC/USD", binance("btcusdt"), "crypto:BTC", "BTC"));
 // Every price is history kept on disk, so the others are only as quick as most apps need.
 post("XLM/USD", agreed("XLM/USD", exchanges("XLM"), "native", "XLM"), EACH_SECOND_MS, 100);
-for (const { name, symbol } of extra) {
+for (const { name, symbol, isAlone } of extra) {
   const [of, inside] = name.split("/") as [string, string];
-  // Reflector has prices in dollars only.
   const live = binance(symbol);
-  post(name, inside === "USD" ? checked(live, noticed(name, reflector(of)), FAR) : live, EACH_SECOND_MS, 100);
+  post(name, inside === "USD" ? seconded(live, noticed(name, reflector(of)), FAR, isAlone) : live, EACH_SECOND_MS, 100);
 }
 const where = {
   network: stellar,
@@ -265,10 +288,12 @@ const stopServer = await startServer({
   isFull: () => short.full,
   names,
   callers,
-  waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), listed),
+  waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), { ...listed, [toBase58(session.random)]: [toBase58(FlybyRandom.v0_1.open.entrypoint)] }),
   onError,
   status: {
     ...where,
+    // Not the one of --rpc, which may have a key in it or be out of others' reach.
+    network: NETWORKS[network],
     engine: THRUPUT,
     account: session.account,
     networkHash: session.networkHash,

@@ -368,7 +368,7 @@ async function launch({ dir, operator, port, networkHash, blockMs, onDemand, stu
 }
 
 /** A gateway that was killed leaves its node running, which holds the port and the data. */
-async function stopLeftover(chain: string) {
+export async function stopLeftover(chain: string) {
   const running = () => {
     try {
       const pattern = `--data-dir ${chain.replace(/[^\w/ -]/g, "\\$&")}( |$)`;

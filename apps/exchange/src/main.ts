@@ -1169,10 +1169,12 @@ async function open() {
           }
           continue;
         }
-        const change = BookEvent.decode(e) ?? PushedOutEvent.decode(e);
+        const pushed = PushedOutEvent.decode(e);
+        const change = BookEvent.decode(e) ?? pushed;
         if (!change) continue;
         book = true;
         if (change.topics.owner.join() !== me) continue;
+        if (pushed) say("Offer pushed out", `The book was full, and your offer of ${xlmOf(Number(pushed.fields.lots))} XLM made way for a larger one. Its money is back.`);
         player.changed(BigInt(e.block));
         own = true;
       }

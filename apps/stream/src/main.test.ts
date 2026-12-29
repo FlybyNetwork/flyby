@@ -41,8 +41,13 @@ Object.assign(globalThis, {
     querySelectorAll: (of: string) => (of.startsWith("button[id]") ? BUTTONS.map((id) => Object.assign(part(id), { id })) : []),
   },
   location: { search: "", origin: "https://stream.test", pathname: "/" },
-  requestAnimationFrame: (draw: () => void) => void frames.push(draw), setInterval() {}, matchMedia: () => ({ matches: false }),
+  requestAnimationFrame: (draw: () => void) => void frames.push(draw), matchMedia: () => ({ matches: false }),
 });
+/** What the page does four times a second. */
+let beats = () => {};
+globalThis.setInterval = ((beat: () => void, ms: number) => { if (ms === 250) beats = beat; }) as never;
+/** Whether a price has told the page's clock the time. */
+let isTold = false;
 
 /** The clocks stand still, so a slow machine earns no more. */
 const [today, timer] = [Date.now(), performance.now()];
@@ -96,7 +101,7 @@ const compared: bigint[] = [];
 /** Holds up what is read after a payout. */
 let read = Promise.resolve();
 mock.module("./payer.ts", { namedExports: {
-  START: 100, LONGEST: 100, earned: ({ owed, paid, since, per_second, paused }: typeof stream) => paid + owed + (paused ? 0n : (per_second * (at(0) - since)) / 1_000_000_000n),
+  START: 100, LEAST: TOKEN / 10n, LONGEST: 100, earned: ({ owed, paid, since, per_second, paused }: typeof stream) => paid + owed + (paused ? 0n : (per_second * (at(0) - since)) / 1_000_000_000n),
   Payer: class {
     get place() { return place; }
     get put() { return put; }
@@ -124,7 +129,10 @@ mock.module("./payer.ts", { namedExports: {
       did.push("prepare");
       if (isFull) throw new NotTaken("This session has nearly run out of room, so until its operator makes room it gives nothing away");
     };
-    close = async () => {};
+    close = async (id: bigint) => {
+      did.push(`close ${id}`);
+      stream = { ...stream, over: true };
+    };
     broke = async ({ session }: { session: bigint }) => (compared.push(session), isBroken);
     end = async () => {
       did.push("end");
@@ -178,7 +186,7 @@ const flyby = {
   },
 };
 mock.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app: "11111111111111111111111111111111", home: "CHOMEOFSTREAMS" } }) } });
-mock.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date.now, heard() {} }) } });
+mock.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date.now, heard() {}, get isTold() { return isTold; } }) } });
 mock.module("../../past.ts", { namedExports: { past: async () => [] } });
 mock.module("../../signin.ts", { namedExports: {
   NotSignedIn: class extends Error {}, EXPLORER: "https://explorer.test", pageOf: (address: string) => `see ${address}`,
@@ -474,7 +482,7 @@ test("a session that paid more than was signed is named, once Stellar says so", 
     stream = { ...stream, over: true, left: 0n, owed: 0n, paid: 40n * TOKEN };
     await look();
     await settled();
-    assert.equal(part("state").textContent, is ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : "");
+    assert.equal(part("state").textContent, is ? "The session says that more was paid than you signed for, and Stellar refuses that." : "");
   }
   isBroken = false;
   // Another tab opens one while this page reads the last.
@@ -637,6 +645,12 @@ test("a comma in the rate is a decimal comma or refused, and never left out, and
     assert.match(part("notice").textContent, says);
     assert.deepEqual(did, []);
   }
+  // The contract takes no less to start with.
+  assert.equal(await fill("0.0099999", "10"), "Start paying 0.09 XLM");
+  part("open").press();
+  await settled();
+  assert.match(part("notice").textContent, /0\.1 XLM at least/);
+  assert.deepEqual(did, []);
   mine = 5n * TOKEN;
   await fill("1", "10");
 });
@@ -933,6 +947,24 @@ test("whoever is paid sees it with the link alone, takes the money out, and sees
   await settled();
   assert.equal(part("notice").textContent, "This stream is over.", "they cannot start one");
   isOver = false;
+});
+
+test("a stream whose timer never comes is closed by the page of whoever earns it, once it knows the time", async () => {
+  parts.clear();
+  Object.assign(location, { search: "?stream=1-7-CHOMEOFS" });
+  const before = stream;
+  [stream, did.length] = [{ ...stream, over: false, ends: at(-10) }, 0];
+  await import("./main.ts?late" as string);
+  await settled();
+  beats();
+  await settled();
+  assert.deepEqual(did, [], "the clock here may be wrong");
+  isTold = true;
+  beats();
+  beats();
+  await settled();
+  assert.deepEqual([did, part("close").hidden], [["close 7"], true]);
+  [stream, isTold] = [before, false];
 });
 
 test("a rate and a payout that are less than 0.01 XLM are shown in full", async () => {

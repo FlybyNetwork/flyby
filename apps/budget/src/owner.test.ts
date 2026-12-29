@@ -187,7 +187,7 @@ function opening(me: Owner, asked: { args: unknown[] }[], meanwhile: (agent: Uin
       retval = map({
         agent: bytes(agent!), from: bytes(from!), to: bytes(to!), operator: nativeToScVal(operator, { type: "u32" }), over: nativeToScVal(false), owner: nativeToScVal(account, { type: "address" }),
         per_minute: nativeToScVal(5n, { type: "i128" }), session: nativeToScVal(70n, { type: "u64" }), spent: nativeToScVal(null), time: nativeToScVal(40n, { type: "u64" }),
-        total: nativeToScVal(9n, { type: "i128" }), opened: nativeToScVal(1n, { type: "u64" }), broke: nativeToScVal(false),
+        total: nativeToScVal(9n, { type: "i128" }), opened: nativeToScVal(1n, { type: "u64" }),
       });
     }
     return { _parsed: true, id: "1", latestLedger: 1, events: [], minResourceFee: "1", transactionData: new SorobanDataBuilder().setReadWrite([written]), result: { auth: [], retval } };
@@ -303,4 +303,16 @@ test("if the session no longer tells how it ended, the wait for the rest ends to
   receipt = {};
   assert.equal(await new Owner(flyby, { home, app: toBase58(address(1)) }).returned(5n, { over_in: 9n }), false);
   assert.equal(asked, 1);
+});
+
+test("whoever closes a budget on a new device first gets what the call costs, and one whose faucet is empty still tries", async (t) => {
+  const { flyby } = session(), did: string[] = [];
+  const me = new Owner(flyby, { home, app: toBase58(address(1)) });
+  t.mock.method(console, "warn", () => {});
+  Object.assign(me, { call: async () => void did.push("close") });
+  Object.assign(flyby, { faucet: async () => void did.push("faucet") });
+  await me.close(7n);
+  Object.assign(flyby, { faucet: async () => { throw new Error("Too many faucet requests"); } });
+  await me.close(7n);
+  assert.deepEqual(did, ["faucet", "close", "close"]);
 });

@@ -29,6 +29,8 @@ pub enum Error {
     NoStream = 3,
     BadRate = 4,
     BadTime = 5,
+    /// More was earned than the payer signed for.
+    NotSigned = 6,
 }
 
 #[contracttype]
@@ -42,18 +44,15 @@ pub struct Stream {
     pub time: u64,
     /// When these terms were signed, by the ledger's clock.
     pub opened: u64,
-    /// Who puts the first money in on the session, which starts the time.
+    /// The only one who adds money on the session. The first starts the time.
     pub from: BytesN<32>,
     /// Whose session it went to. Another one uses the same numbers for its own.
     pub operator: u32,
     /// The stream's number on that session.
     pub session: u64,
     pub over: bool,
-    /// All that was earned. None while it runs, and if the session never said an amount.
+    /// All that was earned. None while it runs, and if the session never said an amount that these terms allow.
     pub earned: Option<i128>,
-    /// Whether the session said an amount that these terms don't allow. It comes home all the same: refusing it would
-    /// also keep back the other streams of the same commit.
-    pub broke: bool,
 }
 
 #[contracttype]
@@ -118,7 +117,7 @@ impl Streams {
         data.push_back(paying.len() as u8);
         data.append(&paying);
         data.append(&to.clone().to_xdr(&env));
-        let session = hub(&env).delegate(
+        let session = hub(&env).delegate_checked(
             &env.current_contract_address(),
             &key(&env, &payer, id),
             &Bytes::new(&env),
@@ -137,7 +136,6 @@ impl Streams {
             session,
             over: false,
             earned: None,
-            broke: false,
         };
         let place = Key::Stream(payer, id);
         env.storage().persistent().set(&place, &stream);
@@ -159,9 +157,7 @@ impl Streams {
         payer.require_auth();
         let key = key(&env, &payer, id);
         let state = hub(&env).rollback(&env.current_contract_address(), &key);
-        // A session can commit anything. If it is no amount, what was earned stays unknown.
-        close(&env, payer.clone(), id, &state)
-            .or_else(|_| close(&env, payer, id, &Bytes::new(&env)))
+        close(&env, id, Self::stream(env.clone(), payer, id)?, &state)
     }
 
     /// How many streams a payer has opened. The next one gets this number.
@@ -175,10 +171,16 @@ impl Streams {
         stream.ok_or(Error::NoStream)
     }
 
+    /// The rule that Stellar holds a session to: a stream never pays faster than its payer signed.
+    pub fn flyby_check(env: Env, key: Bytes, _old: Bytes, new: Bytes) -> Result<(), Error> {
+        let (_, stream) = named(&env, &key)?;
+        earned(&env, &stream, &new).map(|_| ())
+    }
+
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
-        let (payer, id) = <(Address, u64)>::from_xdr(&env, &key).map_err(|_| Error::BadState)?;
-        close(&env, payer, id, &state)
+        let (id, stream) = named(&env, &key)?;
+        close(&env, id, stream, &state)
     }
 }
 
@@ -194,6 +196,12 @@ fn key(env: &Env, payer: &Address, id: u64) -> Bytes {
     (payer.clone(), id).to_xdr(env)
 }
 
+/// The stream that a key of the hub stands for, and its number.
+fn named(env: &Env, key: &Bytes) -> Result<(u64, Stream), Error> {
+    let (payer, id) = <(Address, u64)>::from_xdr(env, key).map_err(|_| Error::BadState)?;
+    Ok((id, Streams::stream(env.clone(), payer, id)?))
+}
+
 /// The most that a stream's terms let someone earn by now. Over its whole time that is exact by the session's clock. One
 /// that ends early is timed by the clock here.
 fn most(env: &Env, stream: &Stream) -> i128 {
@@ -201,17 +209,22 @@ fn most(env: &Env, stream: &Stream) -> i128 {
     stream.per_second * i128::from(stream.time.min(since + APART))
 }
 
-/// `state` is what was earned, or nothing if the stream comes back as it went.
-fn close(env: &Env, payer: Address, id: u64, state: &Bytes) -> Result<(), Error> {
-    let mut stream = Streams::stream(env.clone(), payer.clone(), id)?;
-    stream.over = true;
-    if !state.is_empty() {
-        let earned: BytesN<16> = state.clone().try_into().map_err(|_| Error::BadState)?;
-        let earned = i128::from_be_bytes(earned.to_array());
-        stream.broke = earned < 0 || earned > most(env, &stream);
-        stream.earned = Some(earned);
+/// What `state` says was earned, if the terms allow it. None if it says nothing.
+fn earned(env: &Env, stream: &Stream, state: &Bytes) -> Result<Option<i128>, Error> {
+    if state.is_empty() {
+        return Ok(None);
     }
-    let place = Key::Stream(payer, id);
+    let earned: BytesN<16> = state.try_into().map_err(|_| Error::BadState)?;
+    let earned = i128::from_be_bytes(earned.to_array());
+    if earned < 0 || earned > most(env, stream) {
+        return Err(Error::NotSigned);
+    }
+    Ok(Some(earned))
+}
+
+fn close(env: &Env, id: u64, mut stream: Stream, state: &Bytes) -> Result<(), Error> {
+    (stream.over, stream.earned) = (true, earned(env, &stream, state)?);
+    let place = Key::Stream(stream.payer.clone(), id);
     env.storage().persistent().set(&place, &stream);
     Ok(())
 }

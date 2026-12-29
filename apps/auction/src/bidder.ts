@@ -18,7 +18,9 @@ export const START = 100;
 /** The lowest top price, as in contract/src/lib.rs. */
 export const LEAST = TOKEN;
 /** How long bids are opened, as in contract/src/lib.rs. If the session is away then, it starts again. */
-const OPENING_MS = 15_000;
+export const OPENING_MS = 30_000;
+/** This part of the lowest price is lost with a bid that our program finds to be none, as in contract/src/lib.rs. */
+export const FORFEIT = 10n;
 /** With bids among them that it cannot read, our program opens none for this long at most, so that their pages can open those. */
 const HOLD_MS = 4000;
 /** A page has at least this long to open a bid that our program cannot read, as when the key was lost. */
@@ -100,7 +102,8 @@ interface Bids {
   all: ContractAddress[];
   sealed: Map<string, Uint8Array>;
   amounts: Map<string, bigint>;
-  back: Set<string>;
+  /** With what the seller kept of it. */
+  back: Map<string, bigint>;
 }
 
 /** The timer goes with the answer, or tests with many bids would wait for all of them. */
@@ -157,7 +160,7 @@ export class Bidder extends Account {
       const who = String(bidder);
       const isMine = who === String(this.address);
       const address = toBase58(bidder);
-      return { address, name: isMine ? "You" : bots.includes(address) ? "Our bot" : "", isMine, seal: sealed.get(who), amount: amounts.get(who), isBack: back.has(who) };
+      return { address, name: isMine ? "You" : bots.includes(address) ? "Our bot" : "", isMine, seal: sealed.get(who), amount: amounts.get(who), isBack: back.has(who), kept: back.get(who) ?? 0n };
     });
   }
 
@@ -165,7 +168,7 @@ export class Bidder extends Account {
     const { client } = this.flyby;
     const wasOver = this.#over.has(auction);
     const all = await everyone((page) => bidders.view({ client, address: this.app, args: { auction, page } }), this.#known.get(auction));
-    const [sealed, amounts, back] = [new Map<string, Uint8Array>(), new Map<string, bigint>(), new Set<string>()];
+    const [sealed, amounts, back] = [new Map<string, Uint8Array>(), new Map<string, bigint>(), new Map<string, bigint>()];
     const found = { all, sealed, amounts, back };
     if (!all.length) return found;
     this.#known.set(auction, all);
@@ -175,7 +178,7 @@ export class Bidder extends Account {
       const [bid, open, refused] = [BidEvent.decode(event), OpenEvent.decode(event), RefuseEvent.decode(event)];
       if (bid) sealed.set(String(bid.fields.bidder), bid.fields.seal);
       if (open) amounts.set(String(open.fields.bidder), open.fields.amount);
-      if (refused) back.add(String(refused.fields.bidder));
+      if (refused) back.set(String(refused.fields.bidder), refused.fields.kept);
       return true;
     }, () => sealed.size >= all.length);
     // Each bid is opened or given back by then. An event that is still on its way is looked for again, one from too far back is not.
@@ -202,9 +205,9 @@ export class Bidder extends Account {
     return (await bidders.view({ client: this.flyby.client, address: this.app, args: { auction, page: BigInt(PAGES - 1) } })).value.length === BIDDERS;
   }
 
-  async sell(seller: Owner, title: string, top: bigint, timeMs: number) {
+  async sell(seller: Owner, { title, least, top, length }: { title: string; least: bigint; top: bigint; length: number }) {
     await this.flyby.hasRoom();
-    const id = (await this.#send(seller, (home) => home.open({ seller: seller.address, title, top, time_ms: timeMs }))).unwrap();
+    const id = (await this.#send(seller, (home) => home.open({ seller: seller.address, title, least, top, time_ms: length }))).unwrap();
     this.#remember(id);
     return id;
   }

@@ -1,10 +1,15 @@
 use flyby_engine::*;
-use flyby_random::prover::{key, prove, value};
+use flyby_random::prover::{key, ledger, prove, stellar, value};
+use flyby_random::{closed, seal};
 use flyby_token::ERC20Client;
 use roulette::*;
 use thruput_sdk::crypto::sha256;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
+
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const DOLLARS: StellarAddress = StellarAddress::Contract([8; 32]);
@@ -33,10 +38,25 @@ fn game() -> RouletteClient {
     RouletteClient::new(&who("roulette"))
 }
 
-/// What the operator with this key can answer to the table's request for `round`, and where the ball lands with it.
-fn draw(secret: u64, round: u64) -> (Proof, u32) {
-    let proof = prove(secret, &who("roulette"), round, 1, &[0; 32]);
-    (proof, number(&value(&proof)))
+fn random() -> FlybyRandomClient {
+    FlybyRandomClient::new(&who("random"))
+}
+
+const SECRET: u64 = 1234;
+const VALIDATOR: u8 = 7;
+
+/// What lands the ball of a round: the operator's part, and the number that the ledger is to give.
+type Fall = (Proof, u32);
+
+/// A ledger that closes then and lands the ball on this number.
+fn ledger_for(proof: &Proof, wanted: u32, closed_ms: u64) -> Ledger {
+    let ledgers = (0..5000u16).map(|n| {
+        let mut transactions = [0; 32];
+        transactions[..2].copy_from_slice(&n.to_be_bytes());
+        ledger(VALIDATOR, transactions, closed_ms)
+    });
+    let lands = |ledger: &Ledger| number(&closed(&value(proof), ledger)) == wanted;
+    ledgers.into_iter().find(lands).unwrap()
 }
 
 struct Table {
@@ -44,7 +64,9 @@ struct Table {
     /// When round `first` begins, in nanoseconds.
     start: u64,
     first: u64,
-    secret: u64,
+    /// What the first round's ledger gives.
+    number: u32,
+    said: Holds,
 }
 
 impl Table {
@@ -57,34 +79,41 @@ impl Table {
         Self::landing(17, bank)
     }
 
-    /// With a key of the operator's whose number for the first round is this one.
+    /// With ledgers that give this number for the first round.
     fn landing(number: u32, bank: i128) -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
-        flyby_random::register_mock_contract(&env).deploy_contract_to(&who("random"));
         if std::env::var("BUILT").is_ok() {
-            // What is shipped, for `costs`.
-            let built = concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../contracts/engine/roulette.rv32a"
-            );
-            let contract = load_rv32_contract(built);
-            env.setup_create_contract(&contract);
-            env.setup_create_deployment(&who("roulette"), &contract);
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_tasks", "tasks"),
+                ("flyby_random", "random"),
+                ("roulette", "roulette"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
         } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+            flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
+            flyby_random::register_mock_contract(&env).deploy_contract_to(&who("random"));
             roulette::register_mock_contract(&env).deploy_contract_to(&who("roulette"));
         }
         let mut t = Table {
             env,
             start: 0,
             first: 0,
-            secret: 0,
+            number,
+            said: Holds::default(),
         };
         t.run("operator", || {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
+            random().initialize(key(SECRET), &stellar(VALIDATOR));
             game().initialize(&Config {
                 port: Address::new(who("port")),
                 home: HOME,
@@ -108,14 +137,6 @@ impl Table {
         let round = ROUND_MS * 1_000_000;
         t.first = *now / round + 1;
         t.start = t.first * round;
-        let first = t.first;
-        t.secret = t
-            .run("operator", move || {
-                let secret = (1..5000u64).find(|secret| draw(*secret, first).1 == number);
-                FlybyRandomClient::new(&who("random")).initialize(key(secret.unwrap()));
-                secret.unwrap()
-            })
-            .assert_return_as();
         t.at(0);
         t.env.set_block_time_step(Some(TimeSpan::new(1_000_000)));
         t.receive(ID, HOME).assert_success();
@@ -146,7 +167,9 @@ impl Table {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     /// Goes to this long after the first round began.
@@ -221,15 +244,19 @@ impl Table {
         self.env.advance_block();
     }
 
-    /// The operator's answer for a round, and the number in it: there before any bet.
-    fn draw(&self, round: u64) -> (Proof, u32) {
-        let secret = self.secret;
-        self.run("operator", move || draw(secret, round))
-            .assert_return_as()
+    /// What lands the ball of a round, and the number that this gives: any for the later ones.
+    fn draw(&self, round: u64) -> (Fall, u32) {
+        let first = (round == self.first).then_some(self.number);
+        self.run("operator", move || {
+            let proof = prove(SECRET, &who("roulette"), round, 1, &seal(&[0; 32], &[]));
+            let wanted = first.unwrap_or_else(|| number(&value(&proof)));
+            ((proof, wanted), wanted)
+        })
+        .assert_return_as()
     }
 
     /// Closes the bets of the first round, and has the ball thrown.
-    fn close(&self) -> Proof {
+    fn close(&self) -> Fall {
         self.at(BETS_MS + 1);
         self.tick(self.first).assert_success();
         self.env.advance_block();
@@ -242,16 +269,38 @@ impl Table {
         })
     }
 
-    fn land(&self, proof: Proof) -> TransactResult {
-        self.land_in(self.first, proof)
+    fn land(&self, fall: Fall) -> TransactResult {
+        self.land_in(self.first, fall)
     }
 
-    fn land_in(&self, round: u64, proof: Proof) -> TransactResult {
-        let landed = self.run("operator", move || {
-            FlybyRandomClient::new(&who("random")).fulfil(&who("roulette"), round, &proof)
+    fn answer(&self, round: u64, proof: Proof) -> TransactResult {
+        let answered = self.run("operator", move || {
+            random().fulfil(&who("roulette"), round, &proof)
+        });
+        self.env.advance_block();
+        answered
+    }
+
+    /// Brings the first ledger after an answer that came just now.
+    fn bring(&self, round: u64, (proof, wanted): Fall) -> TransactResult {
+        let landed = self.run("anyone", move || {
+            let now = *get_block_timepoint() / 1_000_000;
+            let ledger = ledger_for(&proof, wanted, now + 3000);
+            random().bring(&who("roulette"), round, &ledger)
         });
         self.env.advance_block();
         landed
+    }
+
+    fn land_in(&self, round: u64, fall: Fall) -> TransactResult {
+        self.answer(round, fall.0).assert_success();
+        self.bring(round, fall)
+    }
+
+    fn void(&self, round: u64) -> TransactResult {
+        let ended = self.run("bob", move || game().void(round));
+        self.env.advance_block();
+        ended
     }
 
     fn collect(&self, name: &str, spots: &'static [u32]) -> TransactResult {
@@ -261,8 +310,15 @@ impl Table {
         collected
     }
 
+    /// What the table says it has for all players, in the smallest unit.
+    fn kept(&self) -> i128 {
+        let of = |name| self.said.of(who("token"), who("roulette"), who(name));
+        PLAYERS.into_iter().map(of).sum()
+    }
+
     /// Once everybody has collected, the contract holds the bank and nothing else.
     fn assert_settled(&self) {
+        assert_eq!(self.kept(), 0);
         assert_eq!(self.held("roulette"), self.bank());
         assert_eq!(self.owed(), 0);
     }
@@ -660,7 +716,13 @@ fn plays_at_random(seed: u64, bank: i128) {
             let aside = bank - t.bank();
             assert_eq!(t.held("roulette"), t.bank() + aside + staked + left);
             assert_eq!(t.owed(), left);
+            assert_eq!(t.kept(), staked + left);
             let own = PLAYERS.map(|name| t.bets_of(name, round));
+            // With nothing left of the rounds before, each has their own open bets and no more.
+            if left == 0 {
+                let kept = PLAYERS.map(|name| t.said.of(who("token"), who("roulette"), who(name)));
+                assert_eq!(kept, own.clone().map(|bets| bets.iter().sum::<i128>()));
+            }
             for (spot, pot) in pots.iter().enumerate() {
                 assert_eq!(*pot, own.iter().map(|bets| bets[spot]).sum::<i128>());
             }
@@ -707,10 +769,20 @@ fn plays_at_random(seed: u64, bank: i128) {
                 "round {n}"
             );
         }
+        // What won counts before anybody collects it, and what lost no longer does.
+        assert_eq!(t.kept(), t.owed());
         let last = n == ROUNDS - 1;
         for name in PLAYERS {
             // One of them stays away for some rounds, and all come in the end.
             for round in t.first..=round {
+                // Some of what is left is cleared by others.
+                if last && any(2) == 0 {
+                    let left = Left {
+                        player: who(name),
+                        spots: (0..SPOTS).collect(),
+                    };
+                    t.run("bob", move || game().clear(round, &vec![left]));
+                }
                 if last || (round == t.first + n && name != PLAYERS[n as usize % 3]) {
                     t.run(name, move || game().collect(round, &(0..SPOTS).collect()));
                 }
@@ -718,7 +790,7 @@ fn plays_at_random(seed: u64, bank: i128) {
         }
         t.env.advance_block();
         left = t.held("roulette") - t.bank();
-        assert_eq!(t.owed(), left);
+        assert_eq!((t.owed(), t.kept()), (left, left));
         if last {
             t.assert_settled();
         }
@@ -785,8 +857,12 @@ fn nothing_is_taken_back_once_bets_are_closed() {
     let closed = |spot| fails(t.take_back("alice", spot, ONE), RouletteError::Closed);
     t.bet("alice", 17, 10);
     t.bet("alice", RED, 10);
-    t.at(BETS_MS - 10);
+    t.at(BETS_MS - FIRM_MS - 10);
     t.take_back("alice", 17, ONE).assert_success();
+    t.at(BETS_MS - FIRM_MS);
+    closed(17);
+    // While others can still bet.
+    t.bet("bob", 17, 1);
     t.at(BETS_MS);
     closed(17);
     let proof = t.close();
@@ -799,6 +875,99 @@ fn nothing_is_taken_back_once_bets_are_closed() {
     closed(17);
     t.collect("alice", &[17, RED]).assert_success();
     assert_eq!(t.held("alice"), (10_000 - 19 + 9 * 36) * ONE);
+    t.collect("bob", &[17]).assert_success();
+    t.assert_settled();
+}
+
+#[test]
+fn whoever_fills_a_spot_to_keep_others_off_leaves_them_time_or_plays() {
+    // With room for one player with the most.
+    let t = Table::with_bank(5000);
+    let full = || {
+        fails(
+            t.try_bet("alice", t.first, 17, ONE),
+            RouletteError::SpotFull,
+        )
+    };
+    t.bet("bob", 17, 50);
+    full();
+    t.at(BETS_MS - FIRM_MS - 5);
+    t.take_back("bob", 17, 50 * ONE).assert_success();
+    t.bet("alice", 17, 20);
+    t.bet("bob", 17, 30);
+    t.at(BETS_MS - FIRM_MS);
+    full();
+    fails(t.take_back("bob", 17, 30 * ONE), RouletteError::Closed);
+}
+
+/// The table pays for the storage of bets, and whoever lost has no reason to come back.
+#[test]
+fn anyone_can_clear_a_round_that_is_over_and_its_players_are_paid() {
+    let t = Table::new();
+    let round = t.first;
+    t.bet("alice", 17, 10);
+    t.bet("alice", 3, 5);
+    t.bet("bob", RED, 7);
+    let clear = |t: &Table, left: &[(&str, &[u32])]| {
+        let left: Vec<Left> = left
+            .iter()
+            .map(|(name, spots)| Left {
+                player: who(name),
+                spots: spots.to_vec(),
+            })
+            .collect();
+        let cleared = t.run("mallory", move || game().clear(round, &left));
+        t.env.advance_block();
+        cleared
+    };
+    let all: &[(&str, &[u32])] = &[("alice", &[3, 17]), ("bob", &[RED, 0])];
+    let fall = t.close();
+    t.land(fall).assert_success();
+    // Their own pages come first.
+    t.at(BETS_MS + CLEAR_MS - 5);
+    fails(clear(&t, all), RouletteError::NotNow);
+    t.at(BETS_MS + CLEAR_MS);
+    // Nobody is paid twice for a spot that is named twice, or for a player who is.
+    clear(&t, &[("alice", &[3, 3]), ("bob", &[RED]), ("bob", &[RED])]).assert_success();
+    assert_eq!(t.held("alice"), (10_000 - 15) * ONE);
+    clear(&t, all).assert_success();
+    assert_eq!(t.held("alice"), (10_000 - 15 + 360) * ONE);
+    assert_eq!(t.held("bob"), (10_000 - 7) * ONE);
+    assert_eq!(t.held("mallory"), 0);
+    for name in ["alice", "bob"] {
+        assert_eq!(t.bets_of(name, round), [0; SPOTS as usize]);
+        fails(
+            t.collect(name, &[3, 17, RED]),
+            RouletteError::NothingToCollect,
+        );
+    }
+    fails(clear(&t, all), RouletteError::NothingToCollect);
+    t.assert_settled();
+}
+
+#[test]
+fn a_round_whose_ball_can_still_land_is_not_cleared() {
+    let t = Table::new();
+    let round = t.first;
+    t.bet("alice", 17, 10);
+    let clear = move || {
+        let left = Left {
+            player: who("alice"),
+            spots: vec![17],
+        };
+        game().clear(round, &vec![left])
+    };
+    let fall = t.close();
+    t.at(BETS_MS + CLEAR_MS + 5);
+    fails(t.run("bob", clear), RouletteError::NotNow);
+    t.answer(round, fall.0).assert_success();
+    fails(t.run("bob", clear), RouletteError::NotNow);
+    // If it never does, the bets go back.
+    t.at(BETS_MS + CLEAR_MS + LAND_MS + LOST_MS);
+    t.void(round).assert_success();
+    t.run("bob", clear).assert_success();
+    t.env.advance_block();
+    assert_eq!(t.held("alice"), 10_000 * ONE);
     t.assert_settled();
 }
 
@@ -983,7 +1152,8 @@ fn nothing_that_is_bet_moves_the_number() {
         let thrown = t.tick(t.first);
         let asked = thrown.filter_events::<RandomRequestEvent>(&who("random"));
         let asked = asked[0].payload();
-        assert_eq!((asked.count, asked.seed), (1, [0; 32]));
+        let seed: [u8; 32] = t.run("operator", || seal(&[0; 32], &[])).assert_return_as();
+        assert_eq!((asked.count, asked.seed), (1, seed));
         t.env.advance_block();
         let landed = t.land(t.draw(t.first).0);
         let balls = landed.filter_events::<BallEvent>(&who("roulette"));
@@ -1020,14 +1190,15 @@ fn costs() {
     t.at(BETS_MS + 1);
     let throw = move || FlybyTasksClient::new(&who("tasks")).run(&who("roulette"), round);
     measure("throwing the ball", "operator", Box::new(throw));
-    let (proof, _) = t.draw(round);
-    let random =
-        move || FlybyRandomClient::new(&who("random")).fulfil(&who("roulette"), round, &proof);
-    measure(
-        "landing it, with the check of its proof",
-        "operator",
-        Box::new(random),
-    );
+    let ((proof, wanted), _) = t.draw(round);
+    let answer = move || random().fulfil(&who("roulette"), round, &proof);
+    measure("the operator's part", "operator", Box::new(answer));
+    let ledger = t.run("operator", move || {
+        ledger_for(&proof, wanted, *get_block_timepoint() / 1_000_000 + 3000)
+    });
+    let ledger: Ledger = ledger.assert_return_as();
+    let bring = move || random().bring(&who("roulette"), round, &ledger);
+    measure("the ledger, which lands it", "anyone", Box::new(bring));
     let collect = move || game().collect(round, &vec![17]);
     measure("collecting", "alice", Box::new(collect));
     let next = round + 1;
@@ -1101,32 +1272,57 @@ fn gave_all_back(t: &Table) {
 }
 
 #[test]
-fn a_ball_that_never_lands_gives_every_bet_back() {
+fn a_round_without_the_operators_part_gives_every_bet_back() {
     let t = Table::new();
     t.bet("alice", 17, 10);
-    let proof = t.close();
+    let fall = t.close();
     let round = t.first;
-    let void = move || game().void(round);
     t.at(BETS_MS + LOST_MS - 1);
-    fails(t.run("bob", void), RouletteError::NotNow);
+    fails(t.void(round), RouletteError::NotNow);
     t.at(BETS_MS + LOST_MS);
-    t.run("bob", void).assert_success();
-    t.env.advance_block();
-    fails(t.run("bob", void), RouletteError::NotNow);
-    // The value that comes after all changes nothing.
-    t.land(proof).assert_success();
+    t.void(round).assert_success();
+    fails(t.void(round), RouletteError::NotNow);
+    // What comes after all changes nothing.
+    assert!(!t.answer(round, fall.0).is_success());
+    assert!(!t.bring(round, fall).is_success());
     gave_all_back(&t);
 }
 
 #[test]
-fn a_value_that_was_held_back_gives_every_bet_back() {
+fn a_round_with_the_operators_part_can_land_for_an_hour() {
     let t = Table::new();
     t.bet("alice", 17, 10);
-    let proof = t.close();
+    let fall = t.close();
+    let round = t.first;
+    assert!(!t.bring(round, fall).is_success());
+    // It may come late, as nobody can know the number yet.
     t.at(BETS_MS + LOST_MS);
-    // Whoever holds it back also orders the calls, and could put it before the one that voids the round.
-    t.land(proof).assert_success();
+    t.answer(round, fall.0).assert_success();
+    t.at(BETS_MS + LOST_MS + LAND_MS - 2);
+    fails(t.void(round), RouletteError::NotNow);
+    fails(t.collect("alice", &[17]), RouletteError::NotNow);
+    t.at(BETS_MS + LOST_MS + LAND_MS);
+    t.void(round).assert_success();
+    fails(t.void(round), RouletteError::NotNow);
+    assert!(!t.bring(round, fall).is_success());
     gave_all_back(&t);
+}
+
+#[test]
+fn a_ball_lands_once() {
+    let t = Table::new();
+    t.bet("alice", 17, 10);
+    let round = t.first;
+    let fall = t.close();
+    t.land(fall).assert_success();
+    let after = (t.bank(), t.owed());
+    t.at(BETS_MS + LOST_MS + LAND_MS);
+    assert!(!t.answer(round, fall.0).is_success());
+    assert!(!t.bring(round, fall).is_success());
+    fails(t.void(round), RouletteError::NotNow);
+    assert_eq!((t.bank(), t.owed()), after);
+    t.collect("alice", &[17]).assert_success();
+    t.assert_settled();
 }
 
 #[test]
@@ -1181,23 +1377,24 @@ fn stellar_gets_the_latest_numbers() {
     let landed = t.land(proof);
     let commits = landed.filter_events::<CommitEvent>(&who("port"));
     let state = commits[0].payload().state.as_slice().to_vec();
+    let ledger = landed.filter_events::<RandomLedgerEvent>(&who("random"))[0]
+        .payload()
+        .ledger;
     assert_eq!(state.len(), 48 + KEPT + 32 + 32);
     assert_eq!(state[..8], 1u64.to_be_bytes());
     assert_eq!(state[8..16], t.first.to_be_bytes());
     assert_eq!(state[16..32], (10 * ONE).to_be_bytes());
     assert_eq!(state[32..48], (360 * ONE).to_be_bytes());
     assert_eq!(state[48..51], [17, 255, 255]);
-    let (round, secret) = (t.first, t.secret);
+    let round = t.first;
     let digest: [u8; 32] = t
         .run("operator", move || {
             let whole = [
-                b"flyby_roulette/1".as_slice(),
+                b"flyby_roulette/2".as_slice(),
                 who("roulette").as_slice(),
                 &round.to_be_bytes(),
-                &1u64.to_be_bytes(),
-                &[0; 32],
-                &key(secret),
-                &value(&proof),
+                &key(SECRET),
+                &closed(&value(&proof.0), &ledger),
             ]
             .concat();
             *sha256(&whole)
@@ -1232,11 +1429,12 @@ fn stellar_gets_the_bank_and_what_is_owed_whatever_goes_on() {
     let bank = (BANK + 50) * ONE - won;
     assert_eq!(t.assert_counts(&state, 71 * ONE), (bank, won));
     assert!(t.bank() < bank);
+    t.answer(first, one.0).assert_success();
     // The stuck ball lands in the block in which what the other one paid is collected. Both calls see what was before the block, so
     // the amounts are those of a ball that came first.
     t.run("bob", move || game().collect(next, &vec![number]))
         .assert_success();
-    let state = sent(&t.land_in(first, one));
+    let state = sent(&t.bring(first, one));
     let bank = bank + 70 * ONE - 480 * ONE;
     assert_eq!(amounts(&state), (bank, won + 480 * ONE));
     assert_eq!(t.owed(), 480 * ONE);

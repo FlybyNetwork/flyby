@@ -49,14 +49,14 @@ test("a market saves itself on Stellar while people trade, and goes on when its 
   const [base, quote] = [token("XLM"), token("TESTUSD")];
   const owner = Keypair.random();
   await friendbot(net, owner.publicKey());
-  const status = { network: net, hub, operator };
+  const status = { network: net, hub, operator, tokens: session.tokens };
   const flyby = { client, status, hasRoom: async () => {}, record: async (app: string, key: Uint8Array) => (await openHub(net, hub).record({ app, key })).result } as unknown as Parameters<typeof startSaver>[0];
 
   const home = await makeHome(flyby, owner);
   const { initialize, kept, place, cancel, depth } = Exchange.v0_1;
   const link = { port: session.port, home: toEngine(home) };
   const app = await deploy(session.wallet, engineCode("exchange"), 20n * TOKEN, (at) =>
-    initialize.invocation(at, gas(), { base, quote, lot: BigInt(LOT), least: BigInt(LEAST), link }));
+    initialize.invocation(at, gas(), { base, quote, lot: BigInt(LOT), least: BigInt(LEAST), feed: session.feeds[0]!.engine, link }));
   const at = { client, address: app };
   const stop = startSaver(flyby, {
     wallet: session.wallet, app, home, hadIt: false, came: () => {}, report: (e) => console.log(JSON.stringify(e)),

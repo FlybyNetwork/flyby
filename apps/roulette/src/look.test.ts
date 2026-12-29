@@ -2,17 +2,18 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { document, Element, turns } from "../../pretend.page.ts";
 import type { Kept } from "./kept.ts";
+import type { Held } from "./proof.ts";
 
 Object.assign(globalThis, { innerHeight: 1000 });
 const elements: Record<string, Element> = {};
 Object.assign(document, { getElementById: (id: string) => (elements[id] ??= Object.assign(new Element(), { hidden: id === "look", contains: () => false, scrollIntoView() {} })) });
 let kept: Partial<Kept>;
 let older: unknown;
-let is = "only";
+let is: Held = "only";
 const proofs = await import("./proof.ts");
 mock.module("./proof.ts", { namedExports: { ...proofs, openProofs: () => ({
   roundAt: async (i: number, latest: { round: number }) => latest.round - i,
-  prove: async (round: number, number: number) => ({ round, number, digest: "ab", value: "", all: "", is, asked: { after: 1, block: 1 }, answered: { after: 2, block: 2 } }),
+  prove: async (round: number, number: number) => ({ round, number, digest: "ab", value: "", all: "", is, asked: { after: 1, block: 1 }, answered: { after: 2, block: 2 }, landed: { after: 3300, block: 3 }, ledger: { after: 3000, sequence: 77 } }),
 }) } });
 mock.module("./kept.ts", { namedExports: { readKept: async () => kept, readOlder: async () => older } });
 const { startLook } = await import("./look.ts");
@@ -50,7 +51,7 @@ test("the newest number has its commit looked up if the next round is on Stellar
   button.press();
   await turns();
   assert.match(row().textContent, /^The same SHA-256 .*: It is in commit  of ledger 990\.$/);
-  is = "unseen";
+  is = "unread";
   await look.number(0, LATEST);
   row().children[0]!.press();
   await turns();
@@ -58,7 +59,7 @@ test("the newest number has its commit looked up if the next round is on Stellar
 });
 
 test("only a round that is proven is shown as right, and only a proof that fails as wrong", async () => {
-  for (const [held, style] of [["only", "right"], ["unseen", ""], ["open", ""], ["wrong", "wrong"]] as const) {
+  for (const [held, style] of [["only", "right"], ["unread", ""], ["late", ""], ["early", ""], ["open", ""], ["wrong", "wrong"]] as const) {
     is = held;
     // Not the newest, so nothing is read from Stellar.
     await look.number(1, { round: 9, numbers: [3, 7] });

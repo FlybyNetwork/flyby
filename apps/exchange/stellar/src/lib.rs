@@ -10,13 +10,22 @@ use soroban_sdk::{
 #[cfg(test)]
 mod test;
 
+/// How far the clocks here and on the session can be apart, in seconds. A ledger's time may be a minute ahead.
+const APART: u64 = 120;
+
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     BadState = 1,
+    /// Its open offers could take back more than it holds.
+    OwesTooMuch = 2,
+    /// It has fewer trades than before, or is from an earlier time.
+    GoesBack = 4,
+    /// It is from a time that has not come yet.
+    TooNew = 5,
 }
 
-/// A market as it was at `at`. The operator of its session signs it, and Stellar does not check it. Amounts are in the
+/// A market as it was at `at`. The operator of its session signs it, and Stellar checks only what `check` says. Amounts are in the
 /// smallest units of the two tokens, and a price is what 10,000,000 units of the base token cost in units of the quote
 /// token. What is not known is 0. Times are in Unix seconds. Do not settle anything by the prices or the volume: one person
 /// with two accounts can set them. A new session has a new record elsewhere and this one stays as it was, so check `at`.
@@ -67,7 +76,7 @@ impl Exchange {
     /// Hands the record to a market on a session. The hub refuses one that is away already.
     pub fn open(env: Env, operator: u32, engine_app: BytesN<32>) -> u64 {
         only_owner(&env);
-        hub(&env).delegate(
+        hub(&env).delegate_checked(
             &env.current_contract_address(),
             &record(&env),
             &stored(&env),
@@ -87,7 +96,7 @@ impl Exchange {
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &record(&env));
-        // A session can commit anything. If it is no market, the record stays as it was lent.
+        // It is empty if the market never wrote to it.
         if let Ok(Some(_)) = decode(&state) {
             env.storage().instance().set(&Key::Last, &state);
         }
@@ -97,6 +106,15 @@ impl Exchange {
     pub fn market(env: Env) -> Result<Option<Market>, Error> {
         let lent = hub(&env).record(&env.current_contract_address(), &record(&env));
         decode(&lent.map_or_else(|| stored(&env), |r| r.state))
+    }
+
+    /// The rules that Stellar holds a session to, as an honest one never breaks them. What the hub has of the tokens is not among
+    /// them: somebody who took theirs out can be paid before the market says so, and then the record could not come home.
+    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        // Keeps this contract for 30 more days.
+        let _ = hub(&env);
+        let new = decode(&new)?.ok_or(Error::BadState)?;
+        check(&new, decode(&old)?.as_ref(), env.ledger().timestamp())
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
@@ -132,6 +150,19 @@ fn only_owner(env: &Env) {
 fn stored(env: &Env) -> Bytes {
     let last = env.storage().instance().get(&Key::Last);
     last.unwrap_or_else(|| Bytes::new(env))
+}
+
+fn check(new: &Market, old: Option<&Market>, now: u64) -> Result<(), Error> {
+    if new.base_owed > new.base_held || new.quote_owed > new.quote_held {
+        return Err(Error::OwesTooMuch);
+    }
+    if old.is_some_and(|old| new.trades < old.trades || new.at < old.at) {
+        return Err(Error::GoesBack);
+    }
+    if new.at.max(new.last_at) > now + APART {
+        return Err(Error::TooNew);
+    }
+    Ok(())
 }
 
 fn decode(state: &Bytes) -> Result<Option<Market>, Error> {

@@ -72,6 +72,13 @@ Or start from a template, tests included, with `npm run new -- garden --from <na
 [What each does](https://flyby.network/docs/templates/). The counter is in `stellar/counter/src/lib.rs`,
 `engine/counter/src/lib.rs` (for the session) and `examples/counter.ts` (the client).
 
+The counter's record is defined once, in `apps/garden/stellar/src/record.rs` (the templates of `--from` have their own encoding). Both contracts compile that file, and `record!` gives it `to_state` and
+`from_state` with the same bytes on both sides. Fields: whole numbers from `u32` to `i128`, `bool`, `Address`, `BytesN<32>` or another record.
+768 bytes at most, or it doesn't build. Put rules that need no storage there too. To add a field, change this file only, then build the contracts.
+A contract upgraded in place can't read rows stored with the old fields: give the new record a storage key of its own, and make it from the old one where missing.
+
+If the user has a Soroban contract, follow https://flyby.network/docs/from-soroban/ and `apps/offer`.
+
 Exact signatures are in `stellar/hub/src/lib.rs`, `stellar/sdk/src/lib.rs`,
 `engine/sdk/src/lib.rs`, `sdk/src/flyby.ts`, `sdk/src/engine.ts`, `sdk/src/stellar.ts`.
 
@@ -89,9 +96,19 @@ The hub calls this at the release. Check the caller:
 pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes)
 ```
 
+Better, have Stellar hold the session to your app's rules. Lock with `hub.delegate_checked(…)`, which takes the same arguments, and write:
+
+```rust
+pub fn flyby_check(env: Env, key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error>
+```
+
+The hub calls it before each commit and the release. If it fails, panics or is missing, nothing of that commit counts. Every honest state has
+to pass, also the last one. Don't call the hub from it. It checks only the rules you write down, not that the session worked right.
+
 - Don't let your contract change a locked record.
 - If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
-  last committed state.
+  last committed state. Users take out their tokens by themselves about a day after asking. In your session contract, call the
+  token's `hold_for` wherever a user's part of what it holds changes, or that part stays in the hub.
 - Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the counter does.
 - In tests, use `flyby_hub::testutils::TestHub`: the real hub, with an operator whose `commit` signs as a session would.
 
@@ -115,7 +132,7 @@ Then call the port:
 
 Calls in one block all see the state from before it:
 
-- To count, use a `Balance` and `increase`. Any number of those fit in one block.
+- For what is only added to, use a `Balance` and `increase`, or `Sums<Count>` for a whole record of `u32` and `u64`. Any number of those fit in one block.
 - To change a value you've read, use `set_exclusive` or `delete_exclusive`. Of two such calls, one waits for a
   later block and sees what the other did.
 - Use plain `set` only if the old value doesn't matter. Two calls that `set` the same value both succeed, so if both
@@ -146,7 +163,10 @@ after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unles
   still reads as set, so let any call do overdue work and schedule again. [More](https://flyby.network/docs/timers/)
 - Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value once you
   ask, so close the bets first. If players share a value, the operator can also work it out early and steer it with a
-  last bet of its own: say so on your page, or give each player their own value.
+  last bet of its own.
+- For money use a sealed number, which nobody knows early: `request_sealed` with the hash of each player's secret, or
+  `request_ledger` for a number that many share. Set a time limit with `take_back`.
+  [More](https://flyby.network/docs/random/sealed/)
 - Prices: `quote` and `range`, for BTC/USD and XLM/USD
 - Tokens: `exit` to cash out. Without a trustline for the token, or with less than 1 XLM for an account that doesn't exist, the
   payment waits until the account can take it. The client's `withdraw` checks for the trustline first, but not for the 1 XLM.

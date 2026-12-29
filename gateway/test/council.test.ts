@@ -27,7 +27,7 @@ import { ASKED_BY, askedBy, type Claim, askCouncil, isCouncil, meetCouncil, reac
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
-import { bundleMessage, Refused, uploadCode } from "../src/stellar.ts";
+import { bundleMessage, cashOutMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
 import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
@@ -288,6 +288,35 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
   assert(existsSync(kept));
 });
 
+test("what a player won from another is on the hub, with the council's signatures, before it is paid", async (t) => {
+  const winner = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
+  await fund(session.wallet, winner.account.address, 10n * TOKEN);
+  await run(wallet, ERC20.v0_1.transfer.invocation(xlm().engine, gas(), { receiver: winner.account.address, amount: 3n * TOKEN }));
+  await exit(winner, user, 2n * TOKEN);
+  await until("the cash-out", async () => (await paid(user, winner)) === 2n * TOKEN);
+  const account = async (of: Wallet) =>
+    (await session.hub.account({ operator: session.operator, token: xlm().stellar, player: Buffer.from(of.account.address) })).result;
+  assert.deepEqual(await account(winner), { deposited: 0n, paid: 2n * TOKEN, result: 3n * TOKEN });
+  assert.equal((await account(wallet)).result, -3n * TOKEN);
+
+  const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
+  const { number } = (await session.hub.standing({ operator: session.operator })).result;
+  const block = (await session.client.getChainTip()).blockHeight - 1n;
+  const post = (result: bigint, state?: Uint8Array) => {
+    const players = [{ player: Buffer.from(winner.account.address), result }];
+    const results = { number: number + 1n, tokens: [{ token: xlm().stellar, players }], block, state };
+    return askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results));
+  };
+  await assert.rejects(post(3n * TOKEN + 1n), /says something else of what .* won/);
+  await assert.rejects(post(3n * TOKEN, Buffer.alloc(32, 1)), /another state after block/);
+  assert.equal((await post(3n * TOKEN)).length, 2);
+  // An hour later that block says nothing of whether the session goes on.
+  const { now } = Date;
+  const clock = t.mock.method(Date, "now", () => now() + 3_700_000);
+  await assert.rejects(post(3n * TOKEN), /is from too long ago/);
+  clock.mock.restore();
+});
+
 test("a member signs neither more than was cashed out nor another state", async () => {
   const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 23n * TOKEN, amount: TOKEN };
@@ -296,6 +325,25 @@ test("a member signs neither more than was cashed out nor another state", async 
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+});
+
+test("members sign nothing more of a contract that refused a secret, and go on with the others and with cash-outs", async (t) => {
+  const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
+  const { bundle } = log.find((e: any) => e.kind === "committed" && e.bundle.commits.length) as any;
+  const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 20n * TOKEN, amount: 20n * TOKEN };
+  const signed = (claim: Claim) =>
+    askCouncil(council, operator(), claim, "out" in claim ? cashOutMessage(session.hub, session.operator, claim.out) : bundleMessage(session.hub, session.operator, bundle)).then((all) => all.length);
+  const dbs = ["one", "two"].map((name) => new DatabaseSync(join(root, name, "seen.db"), { timeout: 5000 }));
+  const forget = () => dbs.forEach((db) => db.exec("DELETE FROM refused"));
+  t.after(() => (forget(), dbs.forEach((db) => db.close())));
+  const refuse = (contract: Uint8Array) => dbs.forEach((db) => db.prepare("INSERT INTO refused VALUES (?, ?)").run(toBase58(contract as typeof game), "It left a secret out"));
+  refuse(session.tasks);
+  assert.deepEqual([await signed({ bundle }), await signed({ out })], [2, 2]);
+  refuse(game);
+  await assert.rejects(signed({ bundle }), /Only 1 of 3 signatures; .*Signs nothing more of .*It left a secret out/);
+  assert.equal(await signed({ out }), 2);
+  const { state, why } = await (await fetch(members[0]!.url)).json() as { state: string; why: string };
+  assert.deepEqual([state, /^Signs nothing more of 2/.test(why)], ["watching", true]);
 });
 
 test("it takes enough signatures, whoever is missing, and says what the others answered", async (t) => {
@@ -456,5 +504,10 @@ test("a deposit the operator makes up is never paid out", async () => {
   (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
   await until("the doubt", () => members.slice(0, 2).every((m) => m.state === "stopped"));
   assert.match(members[0]!.why!, /is not what Stellar says/);
+  // Nor do they help it to stay open.
+  const council = { threshold: 3, members: members.slice(0, 2).map(({ url, key }) => ({ url, key })) };
+  const { number } = (await session.hub.standing({ operator: session.operator })).result;
+  const results = { number: number + 1n, tokens: [], block: (await session.client.getChainTip()).blockHeight - 1n };
+  await assert.rejects(askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results)), /Only 1 of 3 signatures; .*Signs nothing more/);
   assert.equal(await paid(friend, mallory), 0n);
 });

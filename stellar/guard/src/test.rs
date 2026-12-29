@@ -490,22 +490,27 @@ fn neither_the_order_nor_one_that_is_left_out_changes_the_price() {
 #[test]
 fn takes_ours_and_three_others_at_most() {
     let w = world();
-    let source = |kind| Source {
-        kind,
-        address: w.guard.address.clone(),
-    };
-    let makes = |kinds: &[Kind]| {
+    let makes_of = |sources: &[(Kind, usize)]| {
         let mut list = Vec::new(&w.env);
-        for kind in kinds {
-            list.push_back(source(kind.clone()));
+        for (kind, i) in sources {
+            list.push_back(Source {
+                kind: kind.clone(),
+                address: w.sources[*i].address.clone(),
+            });
         }
         let made = || w.env.register(Guard, (list,));
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(made)).is_ok()
+    };
+    let makes = |kinds: &[Kind]| {
+        let sources: std::vec::Vec<_> = kinds.iter().cloned().zip(0..).collect();
+        makes_of(&sources)
     };
     use Kind::*;
     assert!(makes(&[Flyby, Reflector, RedStone, Chainlink]));
     assert!(!makes(&[Flyby, Flyby, RedStone, Chainlink]));
     assert!(!makes(&[Reflector, Reflector, RedStone, Chainlink]));
+    assert!(makes_of(&[(Reflector, 0), (Reflector, 2), (RedStone, 1)]));
+    assert!(!makes_of(&[(Reflector, 0), (Reflector, 0), (RedStone, 1)]));
 }
 
 #[test]

@@ -6,25 +6,30 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, mock, test } from "node:test";
+import { after, mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, ThruputError } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
-import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
+import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, restAfter, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
+import { Books } from "../src/results.ts";
 import {
   type Bundle,
   type CashOut,
   type HubCalls,
   NO_TRUSTLINE,
   type Queued,
+  OVER_LIMIT,
+  PAUSED,
   Refused,
   TOO_LITTLE,
 } from "../src/stellar.ts";
+import type { EngineEvent } from "../src/tail.ts";
+import { asOpen, PretendResults } from "./pretend-results.ts";
 
 /** Holds to the hub's rules: each commit follows the last, all of a bundle or nothing,
  * an app's actions run in order and once, only while it has a record here, and totals
@@ -54,9 +59,18 @@ class PretendHub {
   delegated: bigint[] = [];
   /** Rollbacks its events are still to tell of, and whether they lag its records. */
   rollbacks: bigint[] = [];
+  /** What it says itself of records that were taken back. */
+  takenBack = new Set<bigint>();
   silent = false;
   /** How long a call takes. */
   delay = 1;
+  /** What a commit costs. */
+  fee = 0n;
+  /** How much its limit still lets go, and whether its owner paused it. */
+  room?: bigint;
+  isLimited = (_token: string) => this.room !== undefined;
+  paused = false;
+  cashOutsAsked = 0;
 
   give(app: string, delegation: bigint) {
     this.records.set(`${app}/${delegation}`, { delegation, commits: 0n });
@@ -72,7 +86,11 @@ class PretendHub {
         this.late = undefined;
         return { result, simulation: { latestLedger: this.behind ? this.behindAt : this.ledger } };
       },
+      taken_back: async ({ delegation }: any) => ({ result: this.takenBack.has(delegation), simulation: { latestLedger: this.ledger } }),
       paid: async ({ to }: any) => ({ result: this.paid.get(to) ?? 0n }),
+      // An hour and half an hour until they are over.
+      paused: async () => ({ result: { until: 20_720 }, simulation: { latestLedger: 20_000 } }),
+      limit: async ({ token }: any) => ({ result: this.isLimited(token) ? { day: 20_360 - 17_280 } : null, simulation: { latestLedger: 20_000 } }),
       spec: { eventTopicFilter: () => [] },
       options: { contractId: "hub" },
       parseEvent: ([name]: string[], delegation: bigint) =>
@@ -80,8 +98,8 @@ class PretendHub {
           ? { name, data: { arrival: delegation, engine_app: new Uint8Array(32), app: "a", key: Buffer.from([Number(delegation)]), state: Buffer.alloc(8), data: Buffer.alloc(0) } }
           : { name, data: { delegation, app: "a", key: Buffer.from([Number(delegation)]) } },
     } as unknown as HubCalls["hub"],
-    commit: (b) =>
-      this.land(() => {
+    commit: async (b) => {
+      await this.land(() => {
         for (const c of b.commits) {
           const record = this.records.get(`${b.app}/${c.key[0]}`);
           if (record?.delegation !== c.delegation || record.commits !== c.after) {
@@ -101,14 +119,28 @@ class PretendHub {
           this.last.set(b.app, a.number);
           this.ran.push(Buffer.from(a.data).toString());
         }
-      }),
-    cashOut: (out) => {
-      this.signed.set(out.to, out.total);
-      return this.land(() => {
-        if (this.refusesPayment(out)) throw new Refused("no trustline");
-        if (out.total <= (this.paid.get(out.to) ?? 0n)) throw new Refused("NothingDue");
-        this.paid.set(out.to, out.total);
       });
+      return { hash: "hash", fee: this.fee };
+    },
+    cashOut: async (out) => {
+      this.cashOutsAsked++;
+      this.signed.set(out.to, out.total);
+      let paid = 0n;
+      await this.land(() => {
+        const before = this.paid.get(out.to) ?? 0n;
+        const refuse = (code: number) => { throw new Refused(`HostError: Error(Contract, #${code})`); };
+        if (this.paused) refuse(PAUSED);
+        if (this.refusesPayment(out)) throw new Refused("no trustline");
+        if (out.total <= before) throw new Refused("NothingDue");
+        if (this.room === 0n) refuse(OVER_LIMIT);
+        paid = out.total - before;
+        if (this.room !== undefined) {
+          if (paid > this.room) paid = this.room;
+          this.room -= paid;
+        }
+        this.paid.set(out.to, before + paid);
+      });
+      return { hash: "hash", fee: 0n, paid };
     },
   };
 
@@ -116,6 +148,7 @@ class PretendHub {
   rollBack(app: string, delegation: bigint) {
     this.records.delete(`${app}/${delegation}`);
     this.rollbacks.push(delegation);
+    this.takenBack.add(delegation);
   }
 
   getEvents = async () => {
@@ -135,7 +168,6 @@ class PretendHub {
     if (trouble === "before") throw new Error("lost on the way");
     change();
     if (trouble === "after") throw new Error("reply lost");
-    return "hash";
   }
 }
 
@@ -175,6 +207,7 @@ const XLM = { stellar: "xlm", engine: new Uint8Array(32).fill(3) as ContractAddr
 /** What the engine tells: one transaction with a commit of each record. */
 class PretendEngine {
   getChainTip = async () => ({});
+  getBlockByHeight = async () => ({ storageHash: new Uint8Array(32) });
   tip = 1n;
   /** No block has followed the last one yet. */
   newest = false;
@@ -192,6 +225,11 @@ class PretendEngine {
     for (const a of actions) {
       add({ action: { topics: { delegation: about }, fields: { app: from, contract: APP, data: Buffer.from(a) } } });
     }
+  }
+
+  release(record: bigint, number: bigint, from = APP) {
+    this.commit([record], number, [], undefined, undefined, from);
+    (this.#events.at(-1) as any).event.commit.fields.release = true;
   }
 
   /** What was cashed out in all, by account. */
@@ -257,6 +295,9 @@ function open(
   held = () => false,
   isFull = () => false,
   tokens: (typeof XLM)[] = [],
+  books?: Books,
+  appFees?: bigint,
+  tip?: bigint,
 ) {
   const payments = new Payments(file);
   const events: BridgeEvent[] = [];
@@ -274,6 +315,7 @@ function open(
   const bridge = startBridge({
     held,
     isFull,
+    appFees,
     stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) },
     client: engine,
     calls: hub.calls,
@@ -282,18 +324,21 @@ function open(
     tokens,
     progress,
     payments,
+    books: books && asOpen(books, () => books.height),
+    tip,
     save: (p: Progress) => {
       if (saved.fails) throw new Error("disk full");
       saved.current = structuredClone(p);
       saved.times++;
     },
     report: (e: BridgeEvent) => events.push(e),
+    onClosed: () => events.push({ kind: "note", why: "closed" }),
   } as unknown as BridgeOptions);
   const stop = async () => {
     await bridge.stop();
     payments.close();
   };
-  return { events, saved, stop, payments, health: bridge.health, clearPaid: bridge.clearPaid };
+  return { events, saved, stop, payments, health: bridge.health, closed: bridge.closed, shut: bridge.shut, clearPaid: bridge.clearPaid };
 }
 
 async function until(what: string, met: () => boolean, seconds = 10) {
@@ -576,6 +621,77 @@ test("an engine whose chain is older than what was read is not read on from", as
   assert.equal(b.saved.current?.block ?? 100n, 100n);
 });
 
+/** As Stellar says it when the app's own contract does not allow a commit. */
+const AGAINST = "HostError: Error(Contract, #40)";
+
+test("a commit that breaks a rule of its app holds up no other, and what came with it never runs", async () => {
+  const hub = new PretendHub();
+  for (const d of [1n, 2n]) hub.give("a", d);
+  hub.give("b", 1n);
+  hub.refuses = (b) => b.app === "a" && b.commits.some((c) => c.delegation === 1n && c.number < 4n) && AGAINST;
+  const bundles = [bundle("a", 1n, 1n, "bad"), together(bundle("a", 1n, 2n, "worse"), bundle("a", 2n, 1n, "good")), bundle("a", 1n, 3n), bundle("b", 1n, 1n, "b1")];
+  const b = open(hub, { bundles });
+  const at = (id: string) => hub.records.get(id)!.commits;
+  await until("the others", () => at("a/2") === 1n && hub.ran.length === 2, 20);
+  assert.deepEqual([hub.ran.toSorted(), at("a/1")], [["b1", "good"], 0n]);
+  assert.deepEqual([b.health().refused, b.health().againstRules, b.health().waiting], [1, 1, 0]);
+  assert(b.events.some((e) => e.kind === "stuck" && /^It breaks a rule of a:/.test(e.why)));
+  await b.stop();
+  // The newest state of the record is all that is left to try.
+  const left = b.saved.current!.bundles;
+  assert.deepEqual([left.length, left[0]!.commits[0]!.number, left[0]!.actions], [1, 3n, []]);
+
+  const again = open(hub, { bundles: [...left, bundle("a", 1n, 4n, "fixed")] });
+  await until("the newer state", () => at("a/1") === 4n && hub.ran.includes("fixed"), 20);
+  assert.deepEqual([again.health().refused, again.health().againstRules], [0, 0]);
+  await again.stop();
+  assert.deepEqual(hub.ran.toSorted(), ["b1", "fixed", "good"]);
+});
+
+test("a commit that breaks a rule is not tried for ever, and a newer one is", async (t) => {
+  const hub = new PretendHub();
+  const engine = new PretendEngine();
+  hub.give(app, 1n);
+  let [ahead, tries] = [0, 0];
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + ahead);
+  hub.refuses = (b) => {
+    if (b.commits[0]!.number >= 5n) return false;
+    tries++;
+    return AGAINST;
+  };
+  const b = open(hub, { bundles: [bundle(app, 1n, 1n)], block: 2n }, engine);
+  const pass = async (met: () => boolean) => {
+    for (let i = 0; !met(); i++) {
+      assert(i < 1000, "It took too long");
+      ahead += 60_000;
+      await sleep(20);
+    }
+  };
+  await pass(() => tries === 10);
+  ahead += 86_400_000;
+  await sleep(1000);
+  assert.equal(tries, 10);
+  assert(b.events.some((e) => e.kind === "stuck" && /not tried again/.test(e.why)));
+  assert.deepEqual([b.health().againstRules, b.health().seconds], [1, 0]);
+  engine.commit([1n], 5n);
+  await pass(() => hub.records.get(`${app}/1`)!.commits === 5n);
+  assert.equal(b.health().refused, 0);
+  await b.stop();
+});
+
+test("a record whose commit broke a rule can be taken back, and is then forgotten", async () => {
+  const hub = new PretendHub();
+  hub.give("a", 1n);
+  hub.refuses = () => AGAINST;
+  const b = open(hub, { bundles: [bundle("a", 1n, 1n, "bad")] });
+  await until("the refusal", () => b.health().againstRules === 1);
+  hub.rollBack("a", 1n);
+  await until("the end of it", () => b.health().refused === 0);
+  await b.stop();
+  assert.deepEqual([b.saved.current!.bundles, hub.ran], [[], []]);
+});
+
 test("the link's health tells a silent Stellar from one app's refused record", async () => {
   const hub = new PretendHub();
   hub.give("a", 1n);
@@ -639,6 +755,257 @@ test("while cash-outs are held none is paid, and none is lost", async () => {
   await b.stop();
 });
 
+test("a payout over the operator's limit comes in parts, and what is left stays owed", async (t) => {
+  const hub = new PretendHub();
+  hub.room = 5n;
+  const file = owing([cashOut("one", 12n)]);
+  let b = open(hub, {}, undefined, {}, file);
+  await until("the first part", () => b.closed().xlm?.why === "limit");
+  assert.equal(hub.paid.get("one"), 5n);
+  assert.deepEqual(waiting(file), ["one"]);
+  assert.equal(b.payments.health().failed, 0, "nobody refused it");
+  // It asks no more until later, though someone else waits too.
+  b.payments.owe([cashOut("two", 1n)]);
+  const asked = hub.cashOutsAsked;
+  await sleep(500);
+  assert.equal(hub.cashOutsAsked, asked);
+  await b.stop();
+  hub.room = 100n;
+  b = open(hub, {}, undefined, {}, file);
+  t.after(() => b.stop());
+  await until("all of it", () => !waiting(file).length);
+  assert.deepEqual([...hub.paid], [["one", 12n], ["two", 1n]]);
+  assert.deepEqual(b.closed(), {});
+});
+
+test("one token's limit holds up no other, and a pause holds up all", async () => {
+  const hub = new PretendHub();
+  hub.isLimited = (token) => token === "xlm";
+  const long = Date.now() - 400_000;
+  hub.refusesPayment = ({ token }) => {
+    if (token === "xlm") throw new Refused(`Error(Contract, #${OVER_LIMIT})`);
+    return false;
+  };
+  const tokens = [XLM, { ...XLM, stellar: "test" }];
+  const file = owing([cashOut("one", 5n), ...["two", "three", "four"].map((to) => ({ ...cashOut(to, 3n), token: "test" }))]);
+  const db = new DatabaseSync(file);
+  db.exec(`UPDATE payment SET since = ${long}`);
+  db.close();
+  const b = open(hub, {}, undefined, {}, file, undefined, undefined, tokens);
+  await until("the others", () => hub.paid.size === 3);
+  // Whoever is told of a payout that hangs isn't told of one that the owner's limit keeps.
+  assert(b.payments.health(b.shut).seconds < 10);
+  assert(b.payments.health().seconds >= 400);
+  assert.deepEqual(Object.keys(b.closed()), ["xlm"]);
+  assert.equal(b.closed().xlm!.why, "limit");
+  assert(Math.abs(b.closed().xlm!.seconds - 1800) < 10);
+  hub.paused = true;
+  b.payments.owe([{ ...cashOut("five", 3n), token: "test" }, { ...cashOut("six", 3n), token: "test" }]);
+  await until("the pause", () => b.closed().test?.why === "paused");
+  assert.equal(b.closed().xlm!.why, "paused");
+  assert(Math.abs(b.closed().xlm!.seconds - 3600) < 10);
+  await b.stop();
+  assert.deepEqual(waiting(file).sort(), ["five", "one", "six"]);
+});
+
+test("a payout over a day's limit takes one day, and the next is for those who wait behind it", async (t) => {
+  const file = owing([]);
+  const payments = new Payments(file);
+  t.after(() => payments.close());
+  payments.owe([cashOut("large", 100n), ...["a", "b", "c"].map((to) => cashOut(to, 2n))]);
+  const limited = new Set(["xlm"]);
+  /** What the hub pays in a day of five, however often it is asked. */
+  const day = () => {
+    const got: string[] = [];
+    for (let room = 5n; room > 0n; ) {
+      const out = payments.next(got.length % 2 === 1, [], limited)!;
+      const paid = out.amount < room ? out.amount : room;
+      room -= paid;
+      got.push(`${out.to} ${paid}`);
+      payments.paid({ ...out, total: out.total - out.amount + paid });
+    }
+    return got;
+  };
+  assert.deepEqual(day(), ["large 5"]);
+  payments.owe([cashOut("large too", 100n)]);
+  assert.deepEqual(day(), ["a 2", "b 2", "c 1"]);
+  // What is left of it is behind those who came before.
+  assert.deepEqual(day(), ["large 5"]);
+});
+
+test("a hub with a limit is known before it refuses anything", async () => {
+  const hub = new PretendHub();
+  hub.room = 5n;
+  const file = owing([cashOut("small", 1n), cashOut("other", 1n), cashOut("large", 100n)]);
+  const b = open(hub, {}, undefined, {}, file, undefined, undefined, [XLM]);
+  await until("the day's end", () => hub.room === 0n);
+  await b.stop();
+  assert.deepEqual([...hub.paid], [["small", 1n], ["other", 1n], ["large", 3n]]);
+});
+
+test("a release that Stellar refuses doesn't open the way for the rest of an app over its share", async () => {
+  const hub = new PretendHub();
+  hub.fee = 40n;
+  const engine = new PretendEngine();
+  const greedy = address(8);
+  for (const d of [1n, 2n]) hub.give(fromEngine(greedy), d);
+  hub.refuses = (b) => b.commits.some((c) => c.release && c.delegation === 2n) && "it panics";
+  const at = (d: bigint) => hub.records.get(`${fromEngine(greedy)}/${d}`)?.commits;
+  const b = open(hub, {}, engine, {}, undefined, undefined, undefined, undefined, undefined, 100n);
+  engine.release(2n, 1n, greedy);
+  await until("it to be set aside", () => b.health().refused === 1);
+  for (let number = 1n; number <= 12n; number++) {
+    engine.commit([1n], number, [`a${number}`], undefined, undefined, greedy);
+    await sleep(100);
+  }
+  await sleep(1500);
+  assert(at(1n)! <= 3n, `commit ${at(1n)} landed`);
+  assert.equal(b.health().over, 1);
+  engine.release(1n, 13n, greedy);
+  await until("the way home of the other", () => at(1n) === undefined);
+  await b.stop();
+  assert.equal(hub.ran.length, 12);
+});
+
+test("one app's commits wait once it has cost its share, and its records still go home", async () => {
+  const hub = new PretendHub();
+  hub.fee = 40n;
+  for (const [app, d] of [["greedy", 1n], ["other", 2n]] as const) hub.give(app, d);
+  const engine = new PretendEngine();
+  const [greedy, other] = [address(8), address(9)];
+  for (const [who, d] of [[greedy, 1n], [other, 2n]] as const) hub.give(fromEngine(who), d);
+  const b = open(hub, {}, engine, {}, undefined, undefined, undefined, undefined, undefined, 100n);
+  const at = (who: typeof greedy, d: bigint) => hub.records.get(`${fromEngine(who)}/${d}`)?.commits;
+  for (const number of [1n, 2n, 3n]) {
+    engine.commit([1n], number, [`a${number}`], undefined, undefined, greedy);
+    await until(`commit ${number}`, () => at(greedy, 1n) === number);
+  }
+  // 120 of its 100.
+  engine.commit([1n], 4n, ["a4"], undefined, undefined, greedy);
+  engine.commit([2n], 1n, ["b1"], undefined, undefined, other);
+  await until("the other app", () => at(other, 2n) === 1n);
+  await sleep(500);
+  assert.equal(at(greedy, 1n), 3n);
+  assert.deepEqual([b.health().over, b.health().waiting], [1, 0]);
+  assert(b.events.some((e) => e.kind === "stuck" && e.what === `commits of ${fromEngine(greedy)}`));
+  await b.stop();
+  // Also after a restart, and nothing is lost when the record goes home.
+  const again = open(hub, b.saved.current!, engine, {}, undefined, undefined, undefined, undefined, undefined, 100n);
+  await sleep(500);
+  assert.equal(at(greedy, 1n), 3n);
+  engine.release(1n, 5n, greedy);
+  await until("the way home", () => at(greedy, 1n) === undefined);
+  await again.stop();
+  assert.deepEqual(hub.ran, ["a1", "a2", "a3", "b1", "a4"]);
+});
+
+/** Someone who takes out one more each time, to one account. */
+function taker(t: TestContext, most?: number) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const file = join(dir, `${files++}.db`);
+  let payments = new Payments(file, most);
+  t.after(() => payments.close());
+  const drain = () => {
+    const paid: string[] = [];
+    for (let out; (out = payments.next(paid.length % 2 === 1)); payments.paid(out)) paid.push(out.to);
+    return paid;
+  };
+  let total = 0n;
+  return {
+    drain,
+    owe: (out: CashOut) => payments.owe([out]),
+    next: () => payments.next(false),
+    paid: (out: CashOut) => payments.paid(out),
+    health: () => payments.health(),
+    unpaid: () => payments.unpaid().get("xlm"),
+    /** How many of so many went at once. */
+    take: (times: number, to = "greedy") => Array.from({ length: times }, () => (payments.owe([cashOut(to, ++total, 1n)]), drain().length)).reduce((a, b) => a + b, 0),
+    again: (most?: number) => {
+      payments.close();
+      payments = new Payments(file, most);
+    },
+  };
+}
+const HOUR = 3_600_000;
+
+test("who cashes out to one account again and again waits after its share of today, and nobody else does", (t) => {
+  const { drain, owe, health, unpaid, take, again } = taker(t, 24);
+  assert.equal(take(30), 24);
+  assert.deepEqual(health(), { waiting: 0, seconds: 0, failed: 0, spaced: 1 });
+  assert.equal(unpaid(), 5n, "it is owed all the same, rounded down");
+  // An app's contract is one holder too, and pays many.
+  for (let i = 0; i < 100; i++) owe(cashOut(`player${i}`, 1n));
+  assert.equal(drain().length, 100);
+  again(24);
+  assert.deepEqual(drain(), []);
+  t.mock.timers.tick(HOUR + 1);
+  assert.deepEqual(drain(), ["greedy"]);
+  assert.equal(health().spaced, undefined);
+});
+
+test("what strangers pay to someone uses up nothing of what their apps pay them", (t) => {
+  const { drain, owe, next, paid, health } = taker(t, 10);
+  let total = 0n;
+  const [stranger, app] = [8, 9].map((n) => new Uint8Array(32).fill(n));
+  const pay = (payer: Uint8Array) => owe({ ...cashOut("seller", ++total, 1n), payer });
+  let went = 0;
+  for (let i = 0; i < 12; i++) {
+    pay(stranger!);
+    went += drain().length;
+  }
+  assert.deepEqual([went, health().spaced], [10, 1]);
+  // It goes at once, and what waits for the same account goes along.
+  pay(app!);
+  assert.deepEqual([drain(), health()], [["seller"], { waiting: 0, seconds: 0, failed: 0 }]);
+  // Also when a stranger pays more while it is on its way.
+  pay(app!);
+  const sent = next()!;
+  pay(stranger!);
+  pay(app!);
+  pay(stranger!);
+  paid(sent);
+  assert.equal(drain().length, 1);
+  pay(app!);
+  const last = next()!;
+  pay(stranger!);
+  paid(last);
+  assert.deepEqual([drain(), health().spaced], [[], 1]);
+  t.mock.timers.tick(24 * HOUR);
+  assert.deepEqual(drain(), ["seller"]);
+});
+
+test("a payout that the hub pays in parts takes one turn", (t) => {
+  const { drain, owe, next, paid, health } = taker(t, 2);
+  owe(cashOut("a", 100n));
+  for (const total of [30n, 60n, 90n]) {
+    paid({ ...next()!, total });
+    assert.deepEqual([health().waiting, health().spaced], [1, undefined]);
+  }
+  paid(next()!);
+  // One more has the second turn, and another none.
+  owe(cashOut("a", 101n, 1n));
+  assert.deepEqual(drain(), ["a"]);
+  owe(cashOut("a", 102n, 1n));
+  assert.deepEqual([drain(), health().spaced], [[], 1]);
+});
+
+test("another number of payouts a day counts at once for those who wait already", (t) => {
+  const { drain, take, health, again } = taker(t, 1);
+  assert.equal(take(5), 1);
+  again(1000);
+  assert.deepEqual(drain(), ["greedy"]);
+  assert.equal(take(500), 500);
+  again(1);
+  assert.equal(take(1), 0);
+  // However low the number, nobody waits for more than a day.
+  t.mock.timers.tick(24 * HOUR + 1);
+  assert.deepEqual(drain(), ["greedy"]);
+  assert.equal(take(1), 0);
+  again();
+  assert.deepEqual(drain(), ["greedy"]);
+  assert.equal(health().spaced, undefined);
+});
+
 /** An account by its number, as the engine's events have real ones. */
 const account = (n: number) => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, n));
 const coins = (n: number) => BigInt(n) * 10n ** 9n;
@@ -657,6 +1024,66 @@ function counted(hub: PretendHub, engine: PretendEngine, file: string) {
   };
   return { ...b, state, count };
 }
+
+test("somebody who sends their own failed payout again has nobody else's held", async () => {
+  const [hub, engine] = [new PretendHub(), new PretendEngine()];
+  const [stranger, other] = [account(1), account(2)];
+  const { cashOut: pay } = hub.calls;
+  hub.calls.cashOut = async (out, signal) => {
+    // It fails on the ledger, with its signatures in plain sight.
+    if (out.to === stranger) throw Object.assign(new Refused("no trustline"), { fee: 100n });
+    return pay(out, signal);
+  };
+  // As it was asked before each time.
+  hub.calls.hub.paid = (async () => ({ result: 0n })) as never;
+  const s = counted(hub, engine, owing([]));
+  s.count();
+  engine.exit(stranger, coins(50));
+  await until("the refusal", () => s.events.some((e) => e.kind === "stuck" && e.what.includes(stranger)));
+  hub.paid.set(stranger, coins(50));
+  for (let i = 0; i < 3; i++) s.count();
+  assert.equal(s.state.held, false);
+  engine.exit(other, coins(1));
+  await until("the other one", () => hub.paid.get(other) === coins(1));
+  // What isn't there is still missed.
+  s.state.stolen = coins(60);
+  for (let i = 0; i < 2; i++) s.count();
+  assert.equal(s.state.held, true);
+  await s.stop();
+});
+
+test("the rest of a payout in parts can be sent by anyone, so it counts for nothing owed", (t) => {
+  const payments = new Payments(owing([cashOut("a", coins(80))]));
+  t.after(() => payments.close());
+  const out = payments.next(false)!;
+  payments.paid({ ...out, total: coins(50) }, out.total);
+  assert.equal(payments.unpaid().size, 0);
+  payments.owe([cashOut("a", coins(90), coins(10))]);
+  assert.equal(Math.round(Number(payments.unpaid().get("xlm")) / 1e9), 10);
+});
+
+test("whoever pays thousands holds up nobody else, also after a restart", (t) => {
+  const file = owing([]);
+  let payments = new Payments(file);
+  t.after(() => payments.close());
+  const [crowd, one] = [8, 9].map((n) => new Uint8Array(32).fill(n));
+  payments.owe(Array.from({ length: 2000 }, (_, i) => ({ ...cashOut(`many${i}`, 9n), payer: crowd })));
+  const drain = (times: number) => Array.from({ length: times }, (_, i) => {
+    const out = payments.next(i % 2 === 1)!;
+    payments.paid(out);
+    return out.to;
+  });
+  drain(20);
+  payments.owe([{ ...cashOut("a", 1n), payer: one }]);
+  assert(drain(8).includes("a"));
+  payments.close();
+  payments = new Payments(file);
+  payments.owe([{ ...cashOut("b", 1n), payer: one }]);
+  assert(drain(8).includes("b"));
+  // And whoever has waited longest goes on being paid.
+  drain(20);
+  assert(!waiting(file).includes("many10"));
+});
 
 test("payouts held for a cash-out that an older version kept though it was paid go on once the hub was asked", async () => {
   const [hub, engine, file] = [new PretendHub(), new PretendEngine(), owing([])];
@@ -783,6 +1210,115 @@ test("a cash-out that is cleared while its payout is on its way is paid once, an
   assert.deepEqual([sent, hub.paid.get("a")], [[50n, 80n], 80n]);
   assert(!b.events.some((e) => e.kind === "stuck"));
   await b.stop();
+});
+
+/** One player lost this to the one who asks for the cash-outs here. */
+function won(amount: bigint) {
+  const books = new Books(join(dir, `results ${files++}.db`), [XLM]);
+  const { MintEvent, TransferEvent } = thruput_erc20_if.v0_1.events as any;
+  MintEvent.decode = (e: any) => (e.topics.from ? null : e);
+  TransferEvent.decode = (e: any) => (e.topics.from ? e : null);
+  const [from, to] = [new Uint8Array(32).fill(1), new Uint8Array(32)];
+  books.add([{ to: from }, { from, to }].map((topics) => ({ event: { address: XLM.engine, topics, fields: { amount } } }) as unknown as EngineEvent), 1n);
+  return books;
+}
+
+test("what a player won is on the hub before it is paid, and results that fail hold up nobody else", async () => {
+  const hub = new PretendHub();
+  const results = (hub.calls.results = new PretendResults());
+  const winner = toBase58(new Uint8Array(32) as ContractAddress);
+  const { cashOut: send } = hub.calls;
+  // The hub knows that "a" deposited theirs.
+  hub.calls.cashOut = async (out, signal) => {
+    if (out.to !== "a" && !results.said.has(`xlm ${winner}`)) throw new Refused("Error(Contract, #33)");
+    return send(out, signal);
+  };
+  let fails = true;
+  const { post } = results;
+  results.post = async (all) => {
+    if (fails) throw new Refused("Unbalanced");
+    return post(all);
+  };
+  const books = won(coins(60));
+  const b = open(hub, {}, undefined, {}, owing([cashOut("b", coins(50)), cashOut("a", coins(5))]), () => false, () => false, [], books);
+  await until("the first", () => hub.paid.get("a") === coins(5));
+  assert.equal(hub.paid.get("b"), undefined);
+  // It is not refused, only late.
+  assert.equal(b.payments.health().failed, 0);
+  fails = false;
+  await until("the second", () => hub.paid.get("b") === coins(50));
+  assert.equal(results.said.get(`xlm ${winner}`), coins(60));
+  assert.equal(b.health().results?.closed, undefined);
+  await b.stop();
+  books.close();
+});
+
+test("the first results after a start have in them all that was done before it", async () => {
+  const hub = new PretendHub();
+  const results = (hub.calls.results = new PretendResults());
+  const engine = new PretendEngine();
+  const books = won(coins(60));
+  books.add([], 5n);
+  const b = open(hub, {}, engine, {}, undefined, undefined, undefined, [], books, undefined, 5n);
+  engine.tip = 4n;
+  await sleep(500);
+  assert.equal(results.posts.length, 0);
+  engine.tip = 5n;
+  await until("the results", () => results.said.size === 2);
+  await b.stop();
+  books.close();
+});
+
+test("somebody else can send only what is signed for, not what was added since", (t) => {
+  const payments = new Payments(owing([cashOut("a", coins(50))]));
+  t.after(() => payments.close());
+  const out = payments.next(false)!;
+  payments.owe([cashOut("a", coins(80), coins(30))]);
+  payments.failed(out, true, 13, true);
+  assert.equal(Math.round(Number(payments.unpaid().get("xlm")) / 1e9), 30);
+});
+
+test("results go to the hub although cash-outs are held", async () => {
+  const hub = new PretendHub();
+  const results = (hub.calls.results = new PretendResults());
+  const books = won(coins(60));
+  const b = open(hub, {}, undefined, {}, owing([cashOut("a", coins(5))]), () => true, () => false, [], books);
+  await until("the results", () => results.said.size === 2);
+  assert.equal(hub.paid.size, 0);
+  await b.stop();
+  books.close();
+});
+
+test("once its operator is closed, nothing goes to Stellar any more, as whoever left has the same money here still", async () => {
+  const hub = new PretendHub();
+  const results = (hub.calls.results = new PretendResults());
+  results.closed = true;
+  const books = won(coins(60));
+  const at = Date.now();
+  const b = open(hub, {}, undefined, {}, owing([]), () => false, () => false, [], books);
+  await until("the closing", () => b.events.some((e) => "why" in e && e.why === "closed"));
+  // What was settled with that money, and what an app sends out of it.
+  b.payments.owe([cashOut("a", coins(5))]);
+  await sleep(500);
+  assert.deepEqual([hub.paid.size, results.posts.length, b.payments.health().waiting], [0, 0, 1]);
+  assert.equal(b.events.filter((e) => "why" in e && e.why === "closed").length, 1);
+  assert(Date.now() - at < 5000);
+  await b.stop();
+  books.close();
+});
+
+test("a paused operator still answers whoever asks for a sign of life", async () => {
+  const hub = new PretendHub();
+  const results = (hub.calls.results = new PretendResults());
+  hub.paused = true;
+  results.close_from = 20_100;
+  const books = won(coins(60));
+  const b = open(hub, {}, undefined, {}, owing([cashOut("a", coins(5))]), undefined, undefined, [XLM], books);
+  await until("the pause", () => b.closed().xlm?.why === "paused");
+  await until("the answer", () => results.close_from === null);
+  assert.equal(hub.paid.size, 0);
+  await b.stop();
+  books.close();
 });
 
 test("what the hub has paid in part leaves the rest owed", async () => {
@@ -1093,8 +1629,9 @@ test("those who wait for a cash-out are owed it, but for one that may have been 
   payments = new Payments(file);
   assert.deepEqual([owed("xlm"), owed("test")], [0, 5]);
   assert.deepEqual(payments.next(false), first);
+  // Nor whether somebody else can send the first try.
   payments.failed(first, true);
-  assert.equal(owed("xlm"), 3);
+  assert.equal(owed("xlm"), 0);
   payments.paid(first);
   assert.deepEqual([...payments.unpaid().keys()], ["test"]);
 });
@@ -1457,6 +1994,24 @@ test("a rollback read late, or before a restart, still stops its record's action
   await again.stop();
   assert.deepEqual(hub.ran, []);
   assert.deepEqual(again.saved.current?.takenBack, []);
+});
+
+test("an action does not run for a record that was taken back while nobody listened", async () => {
+  const hub = new PretendHub();
+  const engine = new PretendEngine();
+  for (const d of [1n, 2n, 3n]) hub.give(app, d);
+  // In the last blocks before the stop, and only the hub still knows of the rollback.
+  engine.commit([1n], 1n, ["pay the winner"]);
+  engine.release(1n, 2n);
+  engine.commit([3n], 1n, ["pay another"]);
+  hub.rollBack(app, 1n);
+  hub.rollbacks = [];
+  const b = open(hub, {}, engine);
+  await until("the other action", () => hub.ran.length > 0);
+  await sleep(300);
+  await b.stop();
+  assert.deepEqual(hub.ran, ["pay another"]);
+  assert.equal(b.events.filter((e) => e.kind === "stuck" && e.why === "its record was taken back").length, 1);
 });
 
 test("an action that waited with its record is dropped aloud once a later one has run", async () => {

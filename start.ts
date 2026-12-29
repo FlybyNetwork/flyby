@@ -33,6 +33,9 @@ const { values } = parseArgs({
     closing: { type: "boolean", default: false },
     cap: { type: "string", multiple: true, default: [] },
     "take-over": { type: "string" },
+    "app-fees": { type: "string" },
+    "cash-outs": { type: "string" },
+    rpc: { type: "string" },
     apps: { type: "string" },
   },
 });
@@ -290,7 +293,7 @@ if (off.size) {
 }
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
-const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : []), ...(values.closing ? ["--closing"] : []), ...values.cap.flatMap((cap) => ["--cap", cap]), ...(values["take-over"] ? ["--take-over", values["take-over"]] : [])];
+const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : []), ...(values.closing ? ["--closing"] : []), ...values.cap.flatMap((cap) => ["--cap", cap]), ...(["take-over", "app-fees", "cash-outs", "rpc"] as const).flatMap((name) => (values[name] ? [`--${name}`, values[name]] : []))];
 if (council) gateway.push("--council", urls.join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"', false, false, `data/${network}`);
@@ -418,6 +421,8 @@ const kept = async (name: string, step: (isAgain: boolean) => Promise<unknown>) 
 const setUp = (name: string, isAgain: boolean) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at], isAgain);
 let auctionRuns = () => {};
 const auctionUp = new Promise<void>((done) => { auctionRuns = done; });
+/** What runs beside the page of a template, by its folder. */
+const programs: Record<string, string> = { auction: "house", predict: "house", roulette: "house", coinflip: "house", budget: "shop", dice: "table" };
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 const parts = {
   site: () => Promise.all([kept("site", setUpSite), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
@@ -433,8 +438,8 @@ const parts = {
   ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, () => bringUp(name, {
     setUp: () => kept(name, (isAgain) => setUp(name, isAgain)).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
     isOld: () => isOld(`apps/${name}/public/app.json`),
-    program: ["auction", "predict", "roulette", "coinflip", "budget"].includes(name)
-      ? (old) => start(name, `apps/${name}`, [name === "budget" ? "shop/main.ts" : "house/main.ts", ...at], '"kind":"ready"', live, old).finally(name === "auction" ? auctionRuns : undefined) : undefined,
+    program: name in programs
+      ? (old) => start(name, `apps/${name}`, [`${programs[name]}/main.ts`, ...at], '"kind":"ready"', live, old).finally(name === "auction" ? auctionRuns : undefined) : undefined,
     page: (old) => page(name, `apps/${name}`, port, old), say, network,
   })])) as Record<keyof typeof templates, () => Promise<void>>),
 };

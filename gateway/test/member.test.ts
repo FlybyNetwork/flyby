@@ -8,16 +8,17 @@ import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
-import { ASKED_BY, askCouncil, type Claim } from "../src/council.ts";
+import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
 import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 
 const COUNT = 250;
 const place = (n: number) => `${1n << 32n}-${n}`;
@@ -179,6 +180,8 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
     options: { contractId: "hub" },
     spec: { eventTopicFilter: () => [] },
     parseEvent: (_: unknown, arrival: bigint) => ({ name: "Deposited", data: { arrival } }),
+    // One from before hubs kept it.
+    newest: async (_: object): Promise<{ result: unknown }> => { throw new Error("HostError: Error(WasmVm, MissingValue)"); },
   };
   const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
   const { signal } = new AbortController();
@@ -191,6 +194,22 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   assert.equal(arrivals.waits, undefined);
   await arrivals.find(12n, signal);
   await assert.rejects(arrivals.find(7n, signal), /Stellar has forgotten/);
+
+  // One that keeps it says it all, also when the first server asked doesn't have it yet.
+  const [app, key, game, player] = [new Uint8Array(1), 2, 3, 4].map((n) => new Uint8Array(32).fill(Number(n)));
+  const state = randomBytes(100);
+  let behind = 2;
+  hub.newest = async () => {
+    if (behind-- > 1) throw new Error("Stellar is away");
+    return { result: behind === 0 ? { number: 6n } : { number: 8n } };
+  };
+  const record8 = { tag: "Record", values: ["C1", key, game, createHash("sha256").update(state).digest(), app] };
+  const notes = [{ number: 8n, brought: record8, before: { number: 7n } }, { number: 7n, brought: { tag: "Deposit", values: ["xlm", player, 9n] }, before: { number: 6n } }, { number: 6n }];
+  Object.assign(hub, { arrivals: async ({ from }: any) => ({ result: notes.filter((n) => n.number <= from.number) }) });
+  assert.deepEqual(await arrivals.find(7n, signal), { name: "Deposited", data: { arrival: 7n, token: "xlm", player, amount: 9n } });
+  const record = await arrivals.find(8n, signal);
+  assert.equal(record.name, "Delegated");
+  assert.equal(record.stateHash, createHash("sha256").update(state).digest("hex"));
 });
 
 test("a block made while others are read is not handed out without the one before it", async (t) => {
@@ -309,7 +328,11 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   const action = { delegation: 7n, number: 40n, contract: app, data: Buffer.alloc(1) };
   seen.add(5, { bundles: [{ app, commits: [commit], actions: [action] }], exits: [] });
   let record: { delegation: bigint; commits: bigint; operator: number } | undefined;
-  const hub = { record: async () => ({ result: record, simulation: { latestLedger: 9 } }) } as never;
+  const back = { result: true, ledger: 9 };
+  const hub = {
+    record: async () => ({ result: record, simulation: { latestLedger: 9 } }),
+    taken_back: async () => ({ result: back.result, simulation: { latestLedger: back.ledger } }),
+  } as never;
   let heard = 0;
   /** What Stellar tells by the time it is asked. */
   let news: { name: string; data: { delegation: bigint } }[] = [];
@@ -339,8 +362,18 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   const alone = { app, commits: [commit], actions: [{ ...action, number: 99n }] };
   await assert.rejects(checkRests(1, alone as never, seen, hub, hear), /rests on no commit/);
 
-  // A server that hasn't come to the ledger that brought the record doesn't know it yet, which isn't the same as gone.
+  // Its event may be gone, and then the hub's own word counts, unless it's from before the record was gone.
   record = undefined;
+  seen.missed();
+  seen.add(6, { bundles: [{ app, commits: [{ ...commit, delegation: 15n }], actions: [{ ...action, delegation: 15n, number: 45n }] }], exits: [] });
+  const long = () => checkRests(1, { app, commits: [], actions: [{ ...action, delegation: 15n, number: 45n }] } as never, seen, hub, hear);
+  await assert.rejects(long(), /was taken back/);
+  Object.assign(back, { result: false, ledger: 8 });
+  await assert.rejects(long(), /server is behind/);
+  back.ledger = 9;
+  await long();
+
+  // A server that hasn't come to the ledger that brought the record doesn't know it yet, which isn't the same as gone.
   seen.arrived([{ name: "Delegated", data: { arrival: 20n } }] as never, String((12n << 32n) - 1n));
   assert.equal(heardUpTo(seen.cursor), 11);
   seen.add(6, { bundles: [{ app, commits: [{ ...commit, delegation: 20n }], actions: [{ ...action, delegation: 20n, number: 50n }] }], exits: [] });
@@ -589,7 +622,7 @@ test("a member signs for nothing but what its engine said, in every part", (t) =
   seen.add(2, { bundles: [{ app: "A", commits: [commit], actions: [action] }], exits: [out] } as never);
   const takes = (claim: object) => {
     try {
-      return seen.supports(claim as Claim);
+      return seen.supports(claim as Sent);
     } catch {
       return false;
     }
@@ -604,4 +637,50 @@ test("a member signs for nothing but what its engine said, in every part", (t) =
   assert(!takes(bundle({ app: "B" })));
   for (const wrong of [{ key: bytes(9) }, { delegation: 8n }, { number: 1n }, { state: bytes(9) }, { release: true }]) assert(!takes(bundle({}, wrong)), Object.keys(wrong)[0]);
   for (const wrong of [{ number: 4n }, { contract: "C2" }, { data: bytes(9) }]) assert(!takes(bundle({}, {}, wrong)), Object.keys(wrong)[0]);
+});
+
+test("a contract in which a secret was refused gets no more signatures, also after a restart, and nobody else loses theirs", (t) => {
+  t.after(() => mock.restoreAll());
+  const root = mkdtempSync(join(tmpdir(), "flyby-refused-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mock.method(flyby_engine.v0_1.ReceiveEvent, "decode", (e: any) => e.received ?? null);
+  const [bad, good] = [3, 4].map((n) => new Uint8Array(32).fill(n) as never);
+  const came = (arrival: bigint, engine_app: unknown) => ({ event: { received: { topics: { arrival }, fields: { engine_app } } }, blockHeight: 1n });
+  let seen = new Seen(join(root, "seen.db"));
+  seen.held([came(7n, bad), came(8n, bad), came(9n, good), { event: {}, blockHeight: 1n }] as never);
+  // Action 1 rests on a commit of record 7, and so on.
+  const said = [7n, 8n, 9n].map((delegation) => ({ delegation, number: 1n, key: Buffer.alloc(1), state: Buffer.alloc(1), release: false }));
+  seen.add(2, { bundles: [{ app: "A", commits: said, actions: [7n, 8n, 9n].map((delegation) => ({ delegation, number: delegation - 6n, contract: "C", data: Buffer.alloc(1) })) }], exits: [] } as never);
+  const bundle = (commits: bigint[], actions: bigint[] = []) => ({ app: "A", commits: commits.map((delegation) => ({ delegation })), actions: actions.map((delegation) => ({ number: delegation - 6n })) }) as never;
+  assert.equal(seen.refusal(bundle([7n, 9n], [8n])), undefined);
+  assert.equal(seen.refusals(), undefined);
+  seen.refuse(bad!, "It left a secret out");
+  seen.refuse(bad!, "And another");
+  seen = new Seen(join(root, "seen.db"));
+  for (const its of [bundle([7n]), bundle([9n, 8n]), bundle([], [7n])]) assert.equal(seen.refusal(its), "It left a secret out");
+  assert.equal(seen.refusals(), "Signs nothing more of 1 of the session's contracts. It left a secret out");
+  // Another contract's records, also of the same app on Stellar.
+  assert.equal(seen.refusal(bundle([9n], [9n])), undefined);
+});
+
+test("a refused contract gets no signature for a record that a folder has from an older version either", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-older-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "seen.db");
+  const [bad, good] = [3, 4].map((n) => new Uint8Array(32).fill(n) as never);
+  const older = new Seen(file);
+  older.arrived([[7n, bad], [9n, good]].map(([arrival, engine_app]) => ({ name: "Delegated", data: { arrival, engine_app } })) as never, "1");
+  older.close();
+  // It didn't keep to which contract a record went.
+  const db = new DatabaseSync(file);
+  db.exec("DROP TABLE held");
+  db.close();
+  const seen = new Seen(file);
+  const bundle = (delegation: bigint) => ({ app: "A", commits: [{ delegation }], actions: [] }) as never;
+  assert.equal(seen.refusal(bundle(8n)), undefined);
+  seen.refuse(bad!, "It left a secret out");
+  assert.equal(seen.refusal(bundle(7n)), "It left a secret out");
+  assert.equal(seen.refusal(bundle(9n)), undefined);
+  // Stellar had forgotten this one when the folder began, so nobody here knows whose it is.
+  assert.equal(seen.refusal(bundle(8n)), "It left a secret out");
 });

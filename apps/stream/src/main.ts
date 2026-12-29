@@ -8,6 +8,7 @@ import { $, buttons, whyNot } from "../../buttons.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
+import { closer } from "../../late.ts";
 import { exact, Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { past } from "../../past.ts";
@@ -17,7 +18,7 @@ import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../..
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { type Links, linksOf } from "./links.ts";
-import { earned, LONGEST, Payer, START } from "./payer.ts";
+import { earned, LEAST, LONGEST, Payer, START } from "./payer.ts";
 import { stream } from "./stream.ts";
 
 const SHOWN = 6;
@@ -84,7 +85,7 @@ let put = 0n;
 const isUnpaid = () => !!now?.over && !put && !now.paid;
 /** It is over, and what went into it was not seen here. */
 const isUnseen = () => !!now?.over && !put && now.paid > 0n;
-/** Only the browser that opened it can put the first money in, and pause it. */
+/** Only the browser that opened it can add money, and pause it. */
 const isMine = () => !watched && !!now && toBase58(now.from) === toBase58(me.address);
 /** Whether whoever pays is also paid, as if no account is named. A stream that is over stays on show with its own two. */
 const isSelf = () => (now ? fromEngine(now.payer) === fromEngine(now.to) : !value("to").trim());
@@ -131,7 +132,7 @@ const READY = "Ready. Press Approve, and your device asks for your passkey.";
 const REFUSED = {
   TooLittle: "Too little is earned for a payout yet. Wait a few seconds.",
   TooLate: "The stream's time is up. Both sides get paid out now.",
-  NotAllowed: "The first money has to come from the browser that opened the stream.",
+  NotAllowed: "Only the browser that opened the stream can add money or pause it.",
   NotHere: `This stream is over.${watched ? "" : " Start a new one."}`,
   NotOver: "The stream still runs. Try again in a few seconds.",
   BadAmount: "The stream can't take that amount.",
@@ -152,7 +153,7 @@ const { on, say, draw } = buttons(() => [
   $("balance").hidden = !signIn.who || !!watched;
   countUp($("has"), balance, TOKEN, xlm);
   $("state").textContent = !now ? (isEarlier ? (operator ? "This link is from an earlier session." : "This link is damaged. Ask for it again.") : watched && isRead ? "There's no such stream on this session." : "")
-    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : isMine() ? ", also if you leave this page" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : broken.has(now.id) ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : watched ? "It has ended" : "";
+    : isDry ? `Signed. The pay starts once ${isMine() ? "you add the money" : watched ? "the payer adds the money" : "the money is added in the browser that opened it"}` : isPaused ? `Paused${watched ? " by the payer" : isMine() ? ", also if you leave this page" : ""}. It still ends in ${left()} s` : left() > 0 ? `${exact(now.per_second)} XLM a second, for another ${left()} s` : isOpen ? "Its time is up" : isUnpaid() ? "It never started, as no money was put in." : broken.has(now.id) ? "The session says that more was paid than you signed for, and Stellar refuses that." : watched ? "It has ended" : "";
   $("state").classList.toggle("paused", isPaused);
   $("took").textContent = left() <= 0 ? "" : watched || isMine() || isDry ? took : "Only the browser that started it can pause it.";
   if (!watched) {
@@ -392,6 +393,7 @@ async function start() {
   const [rate, time] = [typed(value("rate")), seconds()];
   if (!(time > 0)) throw new Told("Enter for how many seconds it runs, as digits only.");
   if (time > LONGEST) throw new Told(`It can run for ${LONGEST.toLocaleString("en")} seconds at most, just under three days.`);
+  if (rate * BigInt(time) < LEAST) throw new Told(`A stream starts with ${exact(LEAST)} XLM at least. Enter more for each second, or a longer time.`);
   const named = value("to").trim();
   if (named && !isAddress(named)) return NO_ADDRESS;
   if (named === flyby.status.hub) return "That's Flyby's own contract on Stellar, and nobody could take the pay out of it. Enter another address.";
@@ -636,7 +638,9 @@ signIn.onChange(() => {
   void seek();
 });
 void seek();
-setInterval(draw, 250);
+/** Its timer may never come. By a clock that is fast its time would seem up, so this waits for the session's. */
+const closeLate = closer(() => (late() && clock.isTold ? now!.id : undefined), (id) => me.close(id).then(again));
+setInterval(() => { draw(); closeLate(); }, 250);
 $("notice").textContent = "";
 draw();
 count();

@@ -875,7 +875,8 @@
             "type": "object",
             "required": [
               "rpcUrl",
-              "passphrase"
+              "passphrase",
+              "friendbot"
             ],
             "properties": {
               "rpcUrl": {
@@ -886,6 +887,13 @@
               },
               "friendbot": {
                 "type": "string"
+              },
+              "validators": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Whose word counts for a ledger. Left out if it's that of whoever signed the latest ones"
               }
             },
             "description": "The Stellar network it settles on"
@@ -1060,6 +1068,28 @@
                 "type": "integer",
                 "description": "Those of the refused whose account doesn't exist yet, and which are too small to open it. Left out if there are none"
               },
+              "spaced": {
+                "type": "integer",
+                "description": "Cash-outs of holders who have had their share of today. They aren't in failed. Left out if there are none"
+              },
+              "closed": {
+                "type": "object",
+                "description": "The tokens that the hub pays to nobody for now, by their contract on Stellar. Left out if there are none",
+                "additionalProperties": {
+                  "type": "object",
+                  "required": ["why", "seconds"],
+                  "properties": {
+                    "why": {
+                      "enum": ["paused", "limit"],
+                      "description": "The operator's owner has paused all payouts, or the limit of the day is reached"
+                    },
+                    "seconds": {
+                      "type": "integer",
+                      "description": "About how long it stays so"
+                    }
+                  }
+                }
+              },
               "held": {
                 "type": "boolean",
                 "description": "True while nobody is paid, because the hub's books have less than the session owes. Otherwise left out"
@@ -1088,13 +1118,43 @@
                 "type": "integer",
                 "description": "Records whose own contract refuses their commits. They hold up no others"
               },
+              "againstRules": {
+                "type": "integer",
+                "description": "How many of those break a rule that their app has on Stellar. Such a commit is tried for about 17 minutes, and then only a newer one. Older gateways leave it out"
+              },
               "heard": {
                 "type": "integer",
                 "description": "Seconds since the hub's events were last read"
               },
+              "over": {
+                "type": "integer",
+                "description": "Apps whose commits wait, as they have cost their share of today's fees. Left out if there are none"
+              },
               "reset": {
                 "type": "boolean",
                 "description": "True once Stellar's network has begun again, and the session's hub is gone. Otherwise left out"
+              },
+              "results": {
+                "type": "object",
+                "description": "What players won and lost, as posted on Stellar. Left out if the session's hub takes none",
+                "properties": {
+                  "seconds": {
+                    "type": "integer",
+                    "description": "Since the last were posted, if any were since the gateway started"
+                  },
+                  "failing": {
+                    "type": "integer",
+                    "description": "For how many seconds none get to Stellar. Otherwise left out"
+                  },
+                  "closeFrom": {
+                    "type": "integer",
+                    "description": "The ledger from which anyone can close the operator, once somebody has asked for a sign of life"
+                  },
+                  "closed": {
+                    "type": "boolean",
+                    "description": "True once the operator is closed for good. Otherwise left out"
+                  }
+                }
               }
             }
           },

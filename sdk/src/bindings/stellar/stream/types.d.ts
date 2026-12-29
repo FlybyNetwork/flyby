@@ -20,22 +20,23 @@ export declare const Error: {
     5: {
         message: string;
     };
+    /**
+     * More was earned than the payer signed for.
+     */
+    6: {
+        message: string;
+    };
 };
 /**
  * Struct: Stream
  */
 export interface Stream {
     /**
-     * Whether the session said an amount that these terms don't allow. It comes home all the same: refusing it would
-     * also keep back the other streams of the same commit.
-     */
-    broke: boolean;
-    /**
-     * All that was earned. None while it runs, and if the session never said an amount.
+     * All that was earned. None while it runs, and if the session never said an amount that these terms allow.
      */
     earned: bigint | null;
     /**
-     * Who puts the first money in on the session, which starts the time.
+     * The only one who adds money on the session. The first starts the time.
      */
     from: Uint8Array;
     /**

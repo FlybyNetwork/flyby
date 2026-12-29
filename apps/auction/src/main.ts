@@ -12,7 +12,7 @@ import { startMoney } from "../../panel.ts";
 import { ended, unsure } from "../../send.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { Bidder, LEAST, MOST_BIDS, NAME, opensAlone, type Owner } from "./bidder.ts";
+import { Bidder, FORFEIT, LEAST, MOST_BIDS, NAME, opensAlone, type Owner } from "./bidder.ts";
 
 const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
@@ -78,7 +78,7 @@ const isOpen = (l: Lot) => !l.over && l.operator === flyby.status.operator;
 /** The player asked for the form to sell with. */
 let selling = false;
 /** Another one to bid on, once the chosen one is over. */
-let next: { id: bigint; auction: bigint; title: string; top: bigint; ends: bigint } | undefined;
+let next: { id: bigint; auction: bigint; title: string; least: bigint; top: bigint; ends: bigint } | undefined;
 /** What was typed for a lot that closed before the bid was in. The next lot can have it. */
 let missed: bigint | undefined;
 /** Whether there is nothing more for this player to do with the chosen one. */
@@ -146,7 +146,11 @@ const { on, say, draw } = buttons(() => {
   }
   $("title").textContent = open.title.toString();
   $("seller").hidden = open.seller !== house?.seller;
+  $("lowest").textContent = xlm(open.least);
   $("top").textContent = $("aside").textContent = xlm(open.top);
+  $("forfeit").textContent = xlm(open.least / FORFEIT);
+  // Less than a hundredth is not worth a word.
+  $("false").hidden = open.least / FORFEIT < TOKEN / 100n;
   $("phase").textContent = told();
   $("mine").textContent = mine();
   // Stellar has it some seconds after the session.
@@ -187,12 +191,12 @@ function tick() {
     : now === "bidding" ? `${Math.floor(tenths / 600)}:${(tenths % 600 / 10).toFixed(1).padStart(4, "0")}`
     : now === "over" && isBest() ? "You won"
     : price !== undefined ? `${xlm(price)} XLM` : now === "opening" ? "0:00.0" : "Not sold";
-  $("next").textContent = !next ? "Something else is up in a few seconds" : `${missed ? `Seal ${xlm(least(next))} XLM on` : "Bid on"} ${next.title}, ${seconds(next.ends)} s left`;
+  $("next").textContent = !next ? "Something else is up in a few seconds" : `${missed ? `Seal ${xlm(fitting(next))} XLM on` : "Bid on"} ${next.title}, ${seconds(next.ends)} s left`;
   $("clock").classList.toggle("soon", now === "bidding" && tenths < 100);
   $("clock").classList.toggle("won", now === "over" && isBest());
 }
-/** What was typed for the lot before, or the most this one takes, to the last place that is shown. */
-const least = ({ top }: { top: bigint }) => (missed! < top ? missed! : top - (top % (TOKEN / 100n)));
+/** What was typed for the lot before, or else the least or the most that this one takes, to the last place that is shown. */
+const fitting = ({ least, top }: Pick<Lot, "least" | "top">) => (missed! < least ? least : missed! < top ? missed! : top - (top % (TOKEN / 100n)));
 
 /** The most columns there is room for. */
 const COLUMNS = 10;
@@ -234,6 +238,7 @@ function mine() {
     if (isBest()) return "";
     if (own?.amount !== undefined) return `You bid ${xlm(own.amount)} XLM. The ${top} XLM you set aside is back.`;
     // Of a sale from long ago, what became of it may be too far back to look up.
+    if (own?.kept) return `Our program found no real bid in yours, so the seller keeps ${xlm(own.kept)} XLM. The other ${xlm(lot()!.top - own.kept)} XLM you set aside are back.`;
     return `${own?.isBack ? "Your bid wasn't opened. " : ""}The ${top} XLM you set aside is back.`;
   }
   // Once it is open the session has it no more.
@@ -318,9 +323,9 @@ function choose(id: bigint, isTyping = false) {
 
 /** The first other lot that still takes bids. */
 async function another() {
-  for (const { id, title, auction, top } of lots.filter((l) => isOpen(l) && l.id !== chosen).slice(0, 5)) {
+  for (const { id, title, auction, least, top } of lots.filter((l) => isOpen(l) && l.id !== chosen).slice(0, 5)) {
     const { sale, bid } = await me.look(auction);
-    if (sale && !sale.over && !bid && seconds(sale.ends) > 2 && !(await me.isFull(auction))) return { id, auction, top, title: title.toString(), ends: sale.ends };
+    if (sale && !sale.over && !bid && seconds(sale.ends) > 2 && !(await me.isFull(auction))) return { id, auction, least, top, title: title.toString(), ends: sale.ends };
   }
 }
 
@@ -364,7 +369,7 @@ function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof rea
   if (found && id === chosen) {
     // Whoever comes later sees what came of it at once.
     if (looked && !seen.sale?.over && !opened().length && found.bids.some(({ amount }) => amount !== undefined)) opening = { id: id!, at: performance.now() };
-    else if (!looked) suggest(lot()!.top / 2n);
+    else if (!looked) suggest(lot()!.top / 2n > lot()!.least ? lot()!.top / 2n : lot()!.least);
     [seen, looked] = [found, true];
   }
   draw();
@@ -404,7 +409,7 @@ const here = async (money: Promise<void>) => {
   }
 };
 
-const FORM = ["amount", "what", "price", "time"];
+const FORM = ["amount", "what", "lowest-price", "price", "time"];
 /** Offers what was typed for a lot that takes it no more to the next one, if it is an amount. */
 function miss(amount: bigint | undefined, title: string, hasRoom = true) {
   missed = amount;
@@ -426,8 +431,9 @@ function clearWrong() {
   wrong = "";
 }
 /** What was typed as a bid on a lot, if it can be one. */
-const bidOn = ({ top }: Pick<Lot, "top">) => checked(() => {
+const bidOn = ({ least, top }: Pick<Lot, "least" | "top">) => checked(() => {
   const amount = amountIn("amount");
+  if (amount < least) throw new Told(`Bids here start at ${xlm(least)} XLM.`);
   if (amount > top) throw new Told(`Bids here go up to ${xlm(top)} XLM.`);
   return amount;
 });
@@ -436,9 +442,10 @@ const offer = () => checked(() => {
   const [title, length] = [value("what").trim(), Number(value("time"))];
   if (!title) throw new Told("Say what it is first.");
   if (new TextEncoder().encode(title).length > 80) throw new Told("That name is too long.");
-  const top = amountIn("price");
+  const [least, top] = [amountIn("lowest-price"), amountIn("price")];
   if (top < LEAST) throw new Told("The top price has to be 1 XLM or more.");
-  return { title, top, length };
+  if (least > top) throw new Told("The lowest price can't be above the top price.");
+  return { title, least, top, length };
 });
 /** Says what is wrong with what was typed. */
 function isRight(id: string) {
@@ -498,8 +505,8 @@ function offered() {
   } catch {}
 }
 on("sell", "Putting it up for sale on Stellar", async () => {
-  const { title, top, length } = offer();
-  const id = await asSeller((seller) => me.sell(seller, title, top, length));
+  const what = offer();
+  const id = await asSeller((seller) => me.sell(seller, what));
   await stellar().catch(unsure);
   choose(id);
   part(".stage").scrollIntoView();
@@ -544,7 +551,7 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
 }
 on("bid", "Sealing your bid", () => place(lot()!, bidOn(lot()!)));
 on("next", "", async () => {
-  const [to, amount] = [next!, missed && least(next!)];
+  const [to, amount] = [next!, missed && fitting(next!)];
   choose(to.id);
   if (!amount) return "";
   say("Sealing your bid");
@@ -557,7 +564,7 @@ on("cancel", "Asking Stellar to call it off", async () => {
   const sale = await ended(async () => (await me.look(auction)).sale);
   if (!sale) return "Stellar has your request, but the session hasn't acted on it. Until it does, the sale goes on.";
   await again();
-  if (sale.is_off) return "It's called off, and every bidder gets everything back.";
+  if (sale.is_off) return "It's called off, and every bidder gets their money back, less a tenth of the lowest price for a bid that was empty.";
   return `Too late to call it off: ${sale.best ? `it was sold for ${xlm(sale.best.amount)} XLM` : "bidding ended"} first.`;
 });
 
@@ -607,7 +614,7 @@ part(".back").onclick = () => {
   part(".offer").focus();
 };
 for (const id of FORM) $(id).addEventListener("input", clearWrong);
-onlyCloses($("amount"), $("what"), $("price"));
+onlyCloses($("amount"), $("what"), $("lowest-price"), $("price"));
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(tick, 50);

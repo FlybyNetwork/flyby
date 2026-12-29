@@ -18,7 +18,6 @@ register("data:text/javascript,export const load = (url, context, next) => url.e
 let arrive = () => {};
 let pick: (chip: number) => void;
 let [at, isTold] = [closes(8) - 5000, true];
-const saw: number[] = [];
 const bets: unknown[][] = [];
 let options: { stays(): string | undefined; arrival(): Promise<{ isHere(): Promise<boolean> }> };
 let show: (seen: object) => void;
@@ -50,7 +49,7 @@ mock.module("../../buttons.ts", { namedExports: { ...buttons, guesses: () => (gu
 mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {}, coming: () => mine.comingBack }) } });
 mock.module("./draw.ts", { namedExports: { startWheel: () => () => {} } });
 mock.module("./grid.ts", { namedExports: { layTable: () => () => {} } });
-mock.module("./look.ts", { namedExports: { startLook: () => anything({ saw: (round: number) => saw.push(round) }) } });
+mock.module("./look.ts", { namedExports: { startLook: () => anything({}) } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 
 test("the chip that was tapped before the page started over goes down, also if another one is picked while the money comes", async () => {
@@ -60,19 +59,6 @@ test("the chip that was tapped before the page started over goes down, also if a
   arrive();
   await settled();
   assert.deepEqual(bets, [[8, 17, inUnits(5)]]);
-});
-
-test("a round counts as seen open only until its bets close, and once the session told the time", () => {
-  saw.length = 0;
-  tick();
-  at = closes(8);
-  tick();
-  [at, isTold] = [closes(9) - 1, false];
-  tick();
-  assert.deepEqual(saw, [8]);
-  isTold = true;
-  tick();
-  assert.deepEqual(saw, [8, 9]);
 });
 
 test("one whose dollars are on their way back is not new here", async () => {
@@ -157,4 +143,27 @@ test("a win counts once also if this page sees the ball only while it is being c
   mine.owed = [];
   await settled();
   assert.equal(options.stays(), "$36.00");
+});
+
+test("a ball that waits for Stellar into the next round still counts, and its bets are theirs until it rests", async () => {
+  const none = Array(SPOTS).fill(0n), bets = none.with(17, DOLLAR);
+  mine.owed = [];
+  const sees = (round: number, mine: bigint[], ball?: object, before?: object) =>
+    show({ mark: guess.mark, isTold: true, round, funds: { held: 0n }, bets: { all: mine, mine, computers: none }, balls: [[round, ball], [round - 1, before]] });
+  const goTo = async (now: number) => { at = now; tick(); await settled(); };
+  await goTo(closes(40) - 100);
+  sees(40, bets, { stage: 0n });
+  await goTo(closes(40) + 8000);
+  sees(41, none, undefined, { stage: 1n });
+  await goTo(closes(40) + 9000);
+  assert.equal(options.stays(), "$1.00 in bets");
+  mine.owed = [{ round: 40, amount: 36n * DOLLAR, staked: DOLLAR, net: 35n * DOLLAR }];
+  sees(41, none, undefined, { stage: 2n, number: 17 });
+  await goTo(closes(40) + 11_400);
+  assert.equal(options.stays(), "$1.00 in bets", "it still slows down");
+  let done = () => {};
+  mine.collect = () => new Promise<void>((then) => { done = then; });
+  await goTo(closes(40) + 11_600);
+  assert.equal(options.stays(), "$36.00");
+  done();
 });

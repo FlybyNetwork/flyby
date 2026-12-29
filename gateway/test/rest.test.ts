@@ -11,7 +11,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { ERC20 as NativeToken } from "@thruputchain/client/contracts";
 import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
-import { connect, deploy, gas, NETWORKS, openFlyby, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
+import { connect, deploy, gas, NETWORKS, openFlyby, openRpc, openWallet, randomProver, run, TOKEN } from "@flyby/sdk";
 import { Counter, FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
@@ -83,12 +83,12 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
 
   const tasks = await put("flyby_tasks");
   const { key: drawn, prove } = randomProver(randomBytes(32)), key = await drawn;
-  const random = await put("flyby_random", (at) => FlybyRandom.v0_1.initialize.invocation(at, gas(), { key }));
+  const random = await put("flyby_random", (at) => FlybyRandom.v0_1.initialize.invocation(at, gas(), { key, stellar: { network: key, keys: [] } }));
   const home = { case: "Contract", value: [new Uint8Array(32)] } as never;
   const counter = await put("flyby_counter", (at) => Counter.v0_1.initialize.invocation(at, gas(), { config: { port: me, home, tasks, random } }));
   const errors: unknown[] = [];
   const stopServices = await startServices({
-    client, wallet, tasks, random, port: me, key, prove,
+    client, wallet, tasks, random, port: me, key, prove, stellar: openRpc(NETWORKS.local), memos: { read: async () => {}, find: () => undefined },
     blockMs: 10, owed: { block: "0", tasks: [], requests: [] }, save: () => {}, onError: (e) => errors.push(e),
   });
   ends.push(stopServices);

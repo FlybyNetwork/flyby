@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { clientOptions, deploy, friendbot, fund as gasFor, gas, NETWORKS, openFlyby, openHub, run, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, friendbot, fund as gasFor, gas, NETWORKS, openFlyby, openHub, run, standIn, toEngine, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import "../../apps/pretend.ts";
@@ -20,6 +20,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { whole } from "../src/whole.ts";
+import { counted } from "./counted.ts";
 import { shows } from "./shows.ts";
 
 const net = NETWORKS.local;
@@ -107,8 +108,11 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   // What was earned before the pause can go out during it, and is all there is.
   await call("collect", collect.invocation(app, gas(), { id: first }), collect);
   await shows(async () => { const { paid, owed } = (await look(first))!; return [paid, owed]; }, [paused.owed, 0n]);
+  // It is the worker's from then on, whether Stellar has paid it yet or not, and none of it the contract's.
+  const [theirs, ofApp] = await counted(client, token, [standIn(worker.publicKey()), app]);
+  assert.deepEqual([theirs! >= paused.owed, ofApp], [true, 0n]);
   await me.landed(first, worker.publicKey(), () => {});
-  const sent = async (to: Keypair) => (await openHub(net, hub.options.contractId).paid({ operator, token: token.stellar, player: Buffer.from(app), to: to.publicKey() })).result;
+  const sent = async (to: Keypair) => (await openHub(net, hub.options.contractId).paid({ operator, token: token.stellar, player: Buffer.from(standIn(to.publicKey())), to: to.publicKey() })).result;
   assert.equal(await sent(worker), paused.owed);
   const wentOn = await stop(first, false);
   await sleep(1000);
@@ -124,6 +128,8 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   isFor(ranOut!.paid, fundedToo, stoppedToo);
   await Promise.all([first, second].map((id) => me.landed(id, worker.publicKey(), () => {})));
   assert.equal(await sent(worker), ended!.paid + ranOut!.paid);
+  assert.deepEqual(await counted(client, token, [...[worker, one, two].map((who) => standIn(who.publicKey())), app]),
+    [ended!.paid + ranOut!.paid, all - ended!.paid, all - ranOut!.paid, 0n]);
   // Stellar counts both together, and each still knows its own.
   const left: bigint[] = [];
   for (const id of [first, second]) await me.landed(id, worker.publicKey(), (amount) => void left.push(amount));
@@ -131,8 +137,7 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   for (const [who, { paid }] of [[one, ended!], [two, ranOut!]] as const) {
     await until("what was not earned", async () => (await sent(who)) === all - paid);
     await until("the record", async () => {
-      const { over, earned, broke } = (await home.stream({ payer: who.publicKey(), id: 0n })).result.unwrap();
-      assert.equal(broke, false);
+      const { over, earned } = (await home.stream({ payer: who.publicKey(), id: 0n })).result.unwrap();
       return over && earned === paid;
     });
   }

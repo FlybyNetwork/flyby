@@ -35,7 +35,7 @@ export namespace exchange {
 
   export namespace v0_1 {
 
-    export interface Config { "base": __gh_protocol.ContractAddress; "quote": __gh_protocol.ContractAddress; "lot": bigint; "least": bigint; }
+    export interface Config { "base": __gh_protocol.ContractAddress; "quote": __gh_protocol.ContractAddress; "lot": bigint; "least": bigint; "feed": __gh_protocol.ContractAddress; }
 
     export interface Depth { "bids": __gh_codegen.exchange$v0_1$Level[]; "asks": __gh_codegen.exchange$v0_1$Level[]; }
 
@@ -122,6 +122,7 @@ export namespace Exchange {
       quote: __gh_protocol.ContractAddress;
       lot: bigint;
       least: bigint;
+      feed: __gh_protocol.ContractAddress;
       link: __gh_codegen.exchange$v0_1$Link;
     }
     export type InitializeResult = void;
@@ -218,6 +219,7 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("quote"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("lot"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("least"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("feed"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("link"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("exchange"), major: __gh_s("0.1"), module_path: __gh_s("exchange"), declared: __gh_s("Link") }, args: [] } } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
@@ -303,6 +305,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("quote"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("lot"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("least"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("feed"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
         ],
       },
     },
@@ -616,9 +619,14 @@ export const Exchange = {
           type: spec.interfaces[0]!.methods[3]!.args[3]!.ty,
         },
         {
+          abiName: "feed",
+          publicName: "feed",
+          type: spec.interfaces[0]!.methods[3]!.args[4]!.ty,
+        },
+        {
           abiName: "link",
           publicName: "link",
-          type: spec.interfaces[0]!.methods[3]!.args[4]!.ty,
+          type: spec.interfaces[0]!.methods[3]!.args[5]!.ty,
         },
       ],
       returnType: spec.interfaces[0]!.methods[3]!.return_type,

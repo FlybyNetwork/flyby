@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
-import { type Bundle, type CashOut, Refused } from "./stellar.ts";
+import { type Bundle, type CashOut, Refused, type Results } from "./stellar.ts";
 import { isSigned } from "./signature.ts";
 import { toText } from "./text.ts";
 
@@ -14,8 +14,10 @@ export interface Council {
   members: { url: string; key: string }[];
 }
 
+/** What the engine itself sends to Stellar. */
+export type Sent = { bundle: Bundle } | { out: CashOut };
 /** What a member is asked to agree with. */
-export type Claim = { bundle: Bundle } | { out: CashOut };
+export type Claim = Sent | { results: Results };
 
 /** The longest question a member reads. */
 export const MOST_BODY = 1_000_000;
