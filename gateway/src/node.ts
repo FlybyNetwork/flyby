@@ -168,7 +168,8 @@ export async function keepIndex(dir: string) {
   await rm(old!, { recursive: true, force: true });
 }
 
-/** Its large files never change once written, so those are linked. */
+/** Its large files never change once written, so those are linked: its tables, and every log but the newest. The engine
+ * starts another log now and then, and keeps the finished ones for hours. */
 async function copyIndex(index: string, to: string) {
   const files = async () =>
     (await readdir(join(index, DB))).filter((f) => !/^LO(G|CK)/.test(f)).sort();
@@ -177,10 +178,12 @@ async function copyIndex(index: string, to: string) {
     await rm(made, { recursive: true, force: true });
     await mkdir(join(made, DB), { recursive: true });
     const names = await files();
+    const newest = Math.max(...names.filter((f) => f.endsWith(".log")).map((f) => parseInt(f)));
+    const isDone = (name: string) => name.endsWith(".sst") || (name.endsWith(".log") && parseInt(name) < newest);
     try {
       for (const name of names) {
         const [from, at] = [join(index, DB, name), join(made, DB, name)];
-        await (name.endsWith(".sst") ? link(from, at) : copyFile(from, at));
+        await (isDone(name) ? link(from, at) : copyFile(from, at));
       }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
