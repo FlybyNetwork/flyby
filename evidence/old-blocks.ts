@@ -4,6 +4,7 @@
 // With a file it plays on after these minutes until that is there. What comes then takes half an hour and needs a quiet machine.
 // With BEFORE=<folder of an older version, installed> and ENGINE_BEFORE=<folder of its engine> it begins with those, and the first kill is an update.
 // With HOURS=<number> it plays on for so long after that, with a kill every other hour, and a member joins with a recent state.
+// With CALM=1 there are no such kills and no member.
 // KEEP_HOURS=<number> is how long blocks stay, instead of three minutes.
 // Needs a local Stellar network; see NETWORKS.local in the SDK.
 
@@ -21,7 +22,7 @@ import { engineAddress, type Flyby, friendbot, gas, NETWORKS, oldestKept, openFl
 
 const [minutes = 25, crowd = 6, port = 9870] = process.argv.slice(2, 5).map(Number);
 const quiet = process.argv[5];
-const { BEFORE, ENGINE_BEFORE, HOURS = "0", KEEP_HOURS = "0.05", ...env } = process.env;
+const { BEFORE, ENGINE_BEFORE, HOURS = "0", KEEP_HOURS = "0.05", CALM, ...env } = process.env;
 const KEEP = ["--keep-hours", KEEP_HOURS];
 const url = `http://127.0.0.1:${port}`;
 const root = join(import.meta.dirname, "..");
@@ -172,7 +173,7 @@ say("The session says that it has no word of the first cash-out any more, and St
 
 let checked = "";
 for (let hour = 1; hour <= Number(HOURS); hour++) {
-  if (hour === 2) {
+  if (hour === 2 && !CALM) {
     member = spawn(process.execPath, ["gateway/src/member-main.ts", "--session", url, "--dir", atMember, "--port", String(port + 1), "--recent", ...KEEP], { cwd: root, env, stdio: ["ignore", "pipe", "pipe"] });
     for (const out of [member.stdout!, member.stderr!]) out.on("data", (text) => {
       checked = String(text).trim().split("\n").at(-1)!;
@@ -180,7 +181,7 @@ for (let hour = 1; hour <= Number(HOURS); hour++) {
     });
     member.once("exit", (code) => say(`The member stopped with ${code}: ${checked}`));
   }
-  if (hour % 2 === 0) await back("Killed", ...KEEP);
+  if (hour % 2 === 0 && !CALM) await back("Killed", ...KEEP);
   times = [];
   await sleep(3_600_000);
   calls(`Hour ${hour}`);

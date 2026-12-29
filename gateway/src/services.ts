@@ -467,15 +467,18 @@ export async function startServices(o: ServiceOptions) {
   }
 
   let dirty = false;
+  /** How far the arrivals were read, beside `block`. */
+  let met = block;
   let saved = block;
   const save = () => {
     // Blocks without news count too, now and then: none from the saved one on may go.
-    if (!dirty && block - saved < SAVE_AFTER) return;
+    const both = met < block ? met : block;
+    if (!dirty && both - saved < SAVE_AFTER) return;
     dirty = false;
-    saved = block;
+    saved = both;
     const name = (key: string) => ({ app: appOf(key), tag: key.slice(key.indexOf("/") + 1) });
     o.save({
-      block: String(block),
+      block: String(both),
       tasks: [...tasks.keys()].map(name),
       requests: [...requests].map(([key, r]) => ({ ...name(key), count: String(r.count), seed: Buffer.from(r.seed).toString("hex") })),
       ledgers: [...ledgers.keys()].map(name),
@@ -540,7 +543,11 @@ export async function startServices(o: ServiceOptions) {
   const saver = setInterval(save, 1000);
   const forget = setInterval(() => said.clear(), 60_000);
   const arrivals = [ReceiveEvent.filter({ addresses: [o.port] })];
-  const stopMeeting = tail(o.client, () => arrivals, o.blockMs, (events) => {
+  const meetTo = (told: bigint) => {
+    if (told > met) met = told;
+    return arrivals;
+  };
+  const stopMeeting = tail(o.client, meetTo, o.blockMs, (events) => {
     for (const e of events) {
       const app = ReceiveEvent.decode(e.event)?.fields.engine_app;
       if (!app) continue;

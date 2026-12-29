@@ -42,6 +42,27 @@ test("what a budget and a stream owe is counted in XLM, and a contract that can'
   assert.match(said[3]!, /^ok stream .* holds 5\.0000000 XLM, owes 4\.0000000/);
 });
 
+test("a contract whose first events are gone isn't said to hold all that it owes", async (t) => {
+  const app = toBase58(address(2));
+  const { flyby } = session();
+  Object.assign(flyby.status, { account: toBase58(address(3)) });
+  Object.assign(flyby.client, {
+    getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
+    getEvents: async () => ({ events: [], nextCursor: null, oldestIndexedBlockHeight: 900n }),
+    readViews: async ({ calls }: { calls: object[] }) => ({ results: calls.map(() => ({ kind: "return", value: 50_000_000n })) }),
+  });
+  t.mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
+  const said: string[] = [];
+  t.mock.method(console, "log", (...words: unknown[]) => void said.push(words.join(" ")));
+  t.mock.method(process, "exit", () => undefined as never);
+  const { argv } = process;
+  process.env.VITE_GATEWAY = "http://127.0.0.1:1";
+  process.argv = ["node", "owed.ts", `budget=${app}`];
+  t.after(() => { process.argv = argv; });
+  await assert.rejects(import(`./owed.ts?${"old"}`), { message: "1 may owe more than the session can still tell" });
+  assert.match(said.find((line) => line.startsWith("OLD"))!, /^OLD budget .* from before block 900,/);
+});
+
 test("what Roulette says that it owes players has to be what its rounds that are over come to", async (t) => {
   const { flyby } = session();
   const app = toBase58(address(1));

@@ -53,7 +53,7 @@ export function startNewest(o: NewestOptions) {
   const partMs = ((o.hours ?? 0) * 3_600_000) / PARTS;
   const lookMs = Math.min(partMs, o.lookMs ?? LOOK_MS);
   // The marks of shorter parts are younger than they would count as.
-  if (partMs > (kept.partMs ?? partMs)) kept.marks = kept.marks.slice(-1);
+  if (partMs > (kept.partMs ?? partMs)) Object.assign(kept, { marks: kept.marks.slice(-1), due: kept.oldest });
   if (partMs) kept.partMs = partMs;
 
   async function look() {

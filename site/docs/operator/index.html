@@ -75,10 +75,10 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
     <ul>
       <li>The engine drops the events and receipts of older blocks. Only hours in which the session runs count. It always keeps the newest 2,048 blocks, and all that the session itself still has to read.</li>
       <li>The blocks themselves are packed into files in <code>blocks</code>, in the session's folder, so that <a href="/docs/council/#witness">anyone can still run them again</a>. If you move the oldest ones away, <code>/blocks</code> says that they're gone, and a check from the first block is no longer possible.</li>
-      <li><code>oldestBlock</code> in <code>/status</code> is the first block that still has its events and receipts. A page or a program that asks for an older one gets an error, <code>historyUnavailable</code>, and no empty answer.</li>
+      <li><code>oldestBlock</code> in <code>/status</code> is the first block that still has its events and receipts. A page or a program that asks for an older one gets an error, <code>historyUnavailable</code>. One that asks for an old call by its hash finds none, <a href="/docs/reference/http/">which doesn't mean that it never ran</a>.</li>
       <li>Choose more hours than your apps look back, and than a program beside the session may be off. A house that was away for longer doesn't see the bets from then, and leaves them to their players to settle. The shop for budgets looks back three days, and the exchange's market maker to the start of its day.</li>
       <li>Never lose <code>results-….db</code> in the folder. It holds what every player won, counted from the first block. Without it a session that let blocks go can post no results, and somebody can get it <a href="/security/#money">closed</a>. If it's damaged, the gateway puts it aside as <code>results-….db.damaged</code>, unless one is there already. Put it back from a <a href="#backups">backup</a> made within the hours you keep.</li>
-      <li>From then on only an engine that can let blocks go starts this session: ours from its second build on. The gateway refuses any other.</li>
+      <li>From then on only an engine that can let blocks go starts this session: ours from <code>flyby.3</code> on, which <code>thruput --version</code> ends with. The gateway refuses any other.</li>
       <li>To keep everything again, leave the option out. What went doesn't come back.</li>
     </ul>
   </section>
@@ -249,7 +249,7 @@ npm run operator -- app-records 1000</code></pre>
     <p>Whoever still has tokens in a session that has stopped for good needs a day and a saved key to <a href="/security/#money">leave</a>, so give users time to cash out.</p>
     <ol>
       <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session, also after later starts, until you set a limit again with <code>--cap</code>. Each token needs its own <code>--cap</code>, or the hub goes on refusing it. A session that an earlier version closed needs <code>--closing</code> once more. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>. Apps can still lend it records, so ask them to stop.</li>
-      <li>Tell your users to cash out. Money in budgets, streams, bids, bets and offers has to come back first: <code>node live/owed.ts</code> says what each app's contract still owes. The status page shows what the hub still holds.</li>
+      <li>Tell your users to cash out. Money in budgets, streams, bids, bets and offers has to come back first: <code>node live/owed.ts</code> says what each app's contract still owes. With <a href="#old-blocks"><code>--keep-hours</code></a> it finds only what began in the blocks that are left, and says so. So ask your users too. The status page shows what the hub still holds.</li>
       <li>Stop the session once that number stops falling. It won't reach zero, as our apps' own pools and bots leave their test money there.</li>
       <li>Move the folder away and start a new session.</li>
     </ol>

@@ -15,9 +15,10 @@ import { THRUPUT } from "./version.ts";
 /** Where `npm start` installs the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names a folder
  * with our own build of it. */
 const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : join(import.meta.dirname, "../../.tools/bin");
-/** How our own build names itself. It makes blocks on demand, and the second one also lets old blocks go. */
+/** How our own build names itself. It makes blocks on demand. From the second on what a block does never depends on the
+ * order inside it, and from the third on it also lets old blocks go. */
 const OURS = /\bflyby\.(\d+)/;
-const FORGETS = 2;
+const FORGETS = 3;
 const LET_GO = "This session has let old blocks go, and this engine can't start without them. Name the folder of Flyby's newest build in FLYBY_ENGINE";
 export const KEEPS_ALL = "This engine keeps all blocks. To let old ones go, name the folder of Flyby's newest build in FLYBY_ENGINE";
 

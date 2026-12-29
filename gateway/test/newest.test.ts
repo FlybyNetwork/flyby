@@ -65,6 +65,21 @@ test("with more hours than before nothing goes that is younger than that", async
   assert.ok(world.tip >= raised + 240, `after ${world.tip - raised} blocks`);
 });
 
+test("with more hours blocks that were due and still held back stay too", async (t) => {
+  const { world, start } = session(t);
+  world.copied = undefined;
+  let newest = start();
+  await until(() => world.tip > 400, "it never looked");
+  await newest.stop();
+  assert.equal(newest.oldest(), 1);
+  const raised = world.tip;
+  world.copied = Infinity;
+  newest = start({ hours: HOURS * 2 });
+  await until(() => newest.oldest() > 1, "nothing went");
+  await newest.stop();
+  assert.ok(newest.oldest() >= raised, `${newest.oldest()} went, and at ${raised} there were more hours`);
+});
+
 test("the time before a stop counts, and parts can be longer than a timer", async (t) => {
   const { world, start } = session(t, { lookMs: 10 });
   // Parts of 400 ms, and it never runs that long.
