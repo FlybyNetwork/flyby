@@ -119,27 +119,30 @@
                 <tbody id="h-day"></tbody>
               </table>
             </div>
-            <figure class="kept">
+            <figure class="kept" id="h-bars">
               <h3>Kept by the house each day, all boards</h3>
               <div class="plot" id="h-plot" aria-hidden="true"></div>
               <figcaption id="h-says"></figcaption>
             </figure>
-            <details>
-              <summary>Every day in numbers</summary>
-              <div class="table">
-                <table>
-                  <thead><tr><th>Day (UTC)</th><th>Staked</th><th>Paid out</th><th>Kept</th><th>Of $100</th></tr></thead>
-                  <tbody id="h-days"></tbody>
-                </table>
-              </div>
-            </details>
+            <div id="h-days"></div>
+            <template id="h-table">
+              <details>
+                <summary></summary>
+                <div class="table">
+                  <table>
+                    <thead><tr><th>Day (UTC)</th><th>Staked</th><th>Paid out</th><th>Kept</th><th>Of $100</th></tr></thead>
+                    <tbody></tbody>
+                  </table>
+                </div>
+              </details>
+            </template>
           </div>
           <p id="h-note" role="status">Reading what our program noted.</p>
           <ul>
             <li>Some days the house loses. A few large wins can cost it more than all other taps brought in that day.</li>
             <li>“In our tests” is what the pool kept <a href="/odds/#tested">in our tests</a> from taps anywhere on the board. Who picks better squares leaves it less.</li>
-            <li>“Pool now” is what is left if every open tap wins.</li>
-            <li>Our own program notes the market's totals once an hour. If one is missing at the midnight between two days, they are shown as one.</li>
+            <li>“Pool” is what is left if every open tap wins.</li>
+            <li>Our own program notes the market's totals once an hour. If one is missing at the midnight between two days, they are shown as one. If we replace a market, what it did after its last note is missing.</li>
           </ul>
         </div>
       </section>

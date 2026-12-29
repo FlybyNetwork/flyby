@@ -108,6 +108,7 @@ td.n { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space
 }
 
 details { border-block: 1px solid var(--line); }
+details + details { border-top: 0; }
 summary { padding: 0.8rem 0; color: var(--ink); cursor: pointer; }
 details > :last-child { margin-bottom: 1.2rem; }
 details .table { margin-top: 1.2rem; }

@@ -1,7 +1,7 @@
-import { boardsOf, days, FILE, type Flow, type Income, lastDay, type Note, pool, TESTED } from "./income.ts";
+import { type Board, boardsOf, days, FILE, type Flow, type Income, lastDay, type Note, pool, TESTED } from "./income.ts";
 import { PAIRS } from "./market.ts";
 
-const $ = (id: string) => document.getElementById(id)!;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 /** As many days as a phone has room for. */
 const SHOWN = 30;
 
@@ -36,17 +36,25 @@ export function tableOf(notes: Note[], boards = boardsOf(notes)) {
   const [holds, given] = [sum(pools.map((one) => one?.holds)), sum(pools.map((one) => one?.given))];
   return {
     heads: ["Last 24 hours", ...boards.map((name) => PAIRS[name].name), "Together"],
-    since,
+    // The program may have been away since.
+    under: [notes.length ? `until ${on(notes.at(-1)!.at, TIME)}` : "", ...since],
     rows: [
       row("Staked", ({ staked }) => dollars(staked)),
       row("Paid out", ({ paid }) => dollars(paid)),
       row("Kept", ({ kept }) => dollars(kept)),
       row("Kept per $100", ({ kept, staked }) => shareOf(kept, staked)),
       row("In our tests", ({ staked }, i) => (staked ? shown(i < boards.length ? tests[i] : all) : "–")),
-      ["Pool now", ...holds.map((sum) => (sum === undefined ? "–" : `$${Math.floor(sum).toLocaleString("en-US")}`))],
+      ["Pool", ...holds.map((sum) => (sum === undefined ? "–" : `$${Math.floor(sum).toLocaleString("en-US")}`))],
       ["Of what it was given", ...holds.map((sum, i) => (sum && given[i] ? `${((100 * sum) / given[i]).toFixed(1)}%` : "–"))],
     ],
   };
+}
+
+/** When it was noted, and which board is missing now. */
+export function notedOn(notes: Note[]) {
+  const newest = notes.at(-1)!, last = (name: Board) => on(notes.findLast(({ boards }) => boards[name])!.at, TIME);
+  const missing = boardsOf(notes).filter((name) => !newest.boards[name]);
+  return [`Noted on ${on(newest.at, TIME)} UTC.`, ...missing.map((name) => `${PAIRS[name].name} was last noted on ${last(name)} UTC. “Together” and the bars wait for it.`)].join(" ");
 }
 const shown = (sum = NaN) => (Number.isNaN(sum) ? "–" : dollars(sum));
 
@@ -106,20 +114,33 @@ const rowed = (cells: string[]) => {
   return line;
 };
 
+/** All boards together, and each by itself. */
+const tablesOf = (notes: Note[]) => {
+  const boards = boardsOf(notes);
+  return [{ name: "all boards", days: days(notes, boards) }, ...boards.map((name) => ({ name: PAIRS[name].name, days: days(notes, [name]) }))];
+};
+
 async function show() {
   const { notes } = await fetch(`/${FILE}`, { cache: "no-store" }).then((r) => r.json() as Promise<Income>);
-  const { heads, since, rows } = tableOf(notes);
+  if (!notes.length) throw new Error("no notes yet");
+  const { heads, under, rows } = tableOf(notes);
   $("h-heads").replaceChildren(...heads.map((text, i) => {
     const head = element("th", "", text);
-    if (since[i - 1]) head.append(element("small", "", since[i - 1]));
+    if (under[i]) head.append(element("small", "", under[i]));
     return head;
   }));
   $("h-day").replaceChildren(...rows.map(rowed));
-  const all = days(notes);
-  $("h-days").replaceChildren(...all.toReversed().map((flow) => rowed([named(flow), dollars(flow.staked), dollars(flow.paid), dollars(flow.kept), shareOf(flow.kept, flow.staked)])));
+  const tables = tablesOf(notes), [together] = tables;
+  $("h-days").replaceChildren(...tables.filter((one) => one.days.length).map((one) => {
+    const table = $<HTMLTemplateElement>("h-table").content.cloneNode(true) as DocumentFragment;
+    table.querySelector("summary")!.textContent = `Every day in numbers, ${one.name}`;
+    table.querySelector("tbody")!.replaceChildren(...one.days.toReversed().map((flow) => rowed([named(flow), dollars(flow.staked), dollars(flow.paid), dollars(flow.kept), shareOf(flow.kept, flow.staked)])));
+    return table;
+  }));
   $("h-all").hidden = false;
-  draw(all);
-  $("h-note").textContent = `Noted on ${on(notes.at(-1)!.at, TIME)} UTC.`;
+  $("h-bars").hidden = !together!.days.length;
+  if (together!.days.length) draw(together!.days);
+  $("h-note").textContent = notedOn(notes);
 }
 if (typeof document !== "undefined") show().catch((e) => {
   console.warn(e);
