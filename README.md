@@ -63,7 +63,10 @@ It uses our public session. With Rust installed, this and the three commands aft
 [add the SDK to a project you have](https://flyby.network/docs/quickstart/#your-own-project).
 
 It starts as a counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. `--from stream` copies
-[another template](https://flyby.network/docs/templates/). To build contracts you also need:
+[another template](https://flyby.network/docs/templates/). If you have a Soroban contract,
+[lend one of its records](https://flyby.network/docs/from-soroban/), as `apps/offer` does with one of Stellar's examples.
+
+To build contracts you also need:
 
 - `rustup target add wasm32v1-none`
 - the [`stellar` tool](https://developers.stellar.org/docs/tools/cli/install-cli), version 30 or newer. On a Mac, `brew install stellar-cli`. On Linux:
@@ -138,7 +141,7 @@ exchanges, checked against two other sources. These are stand-ins:
 
 ## What it uses of Stellar
 
-- **Protocol 30:** all 17 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
+- **Protocol 30:** all 18 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
   [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L13).
 - **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8).
   [The page pays the fees](apps/passkey.ts#L183). [Stellar Wallets Kit](apps/wallet.ts#L9) connects the other wallets.
@@ -266,3 +269,5 @@ build it again. For a bug, open an issue with your commit and what the gateway p
 
 Apache 2.0, like Thruput, which is installed separately. The patches in `engine-patches` are to its code. In Holdfast, sounds, models and
 fonts from others keep their own licences: [credits.json](apps/holdfast/page/src/play/credits.json) names those that ask for credit.
+The contract in `apps/offer/stellar` is from [Stellar's examples](https://github.com/stellar/soroban-examples), copyright 2022 Stellar Development
+Foundation, under [the same licence](apps/offer/stellar/LICENSE).
