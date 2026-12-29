@@ -492,6 +492,7 @@ function follow(old?: Older) {
   if (old?.flip && !behind) say(`Your ${xlm(old.flip.stake)} XLM are still in the air in an older version of this game. If that coin never lands, they come back.`);
   behind = old?.flip && { app: old.app, flip: old.flip };
   if (behind) reveal(behind.flip, behind.app);
+  if (old?.isOld) say("Your last flip in an older version of this game was longer ago than this session keeps, so we can't tell how it ended. Your balance is right either way.");
   if (!old?.landed) return;
   const { flip, heads } = old.landed;
   const won = me.hasWon(old.landed);

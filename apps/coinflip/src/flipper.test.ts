@@ -305,6 +305,11 @@ test("a coin in the air at one that was replaced is kept until it lands there, a
   log.length = 0;
   now += 5000;
   assert.deepEqual([await me.older(), localStorage.getItem(place)], [undefined, null]);
+  // Nor one whose blocks are gone, and that is told.
+  localStorage.setItem(place, JSON.stringify({ ...sentAt(0), stake: String(TOKEN) }));
+  const { flyby } = me as unknown as { flyby: Flyby }, { getEvents } = flyby.client;
+  Object.assign(flyby.client, { getEvents: async (asked: never) => ({ ...await getEvents(asked), oldestIndexedBlockHeight: 50n }) });
+  assert.deepEqual([await me.older(), localStorage.getItem(place), await me.older()], [{ app: bytes(23), isOld: true }, null, undefined]);
   const back: unknown[] = [];
   t.mock.method(Coinflip.v0_1.giveBack, "invocation", ((app: Uint8Array) => back.push(app[0])) as never);
   Object.assign(me, { wallet: { executeAndWait: async () => ({ receipt: { blockHeight: 1n } }) }, changed() {} });

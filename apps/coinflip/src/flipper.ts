@@ -43,6 +43,8 @@ export interface Older {
   seat?: Waiting;
   flip?: Flip;
   landed?: Landed;
+  /** The session has let go of how it ended. */
+  isOld?: true;
 }
 
 /** One that landed, with what this browser sent for it, if it did, and how long the answer took, if this page saw it. */
@@ -175,10 +177,12 @@ export class Flipper extends Account {
       const seat = there.seats.find(({ player }) => same(player, this.address));
       if (seat) return { app, seat: { heads: seat.heads, stake, app } };
       if (there.flip) this.#flew = { place, flip: there.flip, at: Date.now() };
-      const landed = there.flip ? undefined : await this.landed(sent, app);
+      let isOld = false;
+      const landed = there.flip ? undefined : await this.landed(sent, app, () => { isOld = true; });
       if (!landed && this.#flew?.place === place && Date.now() - this.#flew.at < GONE_MS) return { app, flip: this.#flew.flip };
       localStorage.removeItem(place);
       if (landed) return { app, landed };
+      if (isOld) return { app, isOld };
     }
   }
 

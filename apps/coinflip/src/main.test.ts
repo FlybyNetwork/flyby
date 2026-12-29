@@ -73,7 +73,7 @@ const calls: string[] = [];
 const words: string[] = [];
 let kept: object | undefined;
 /** A stake that waits at a coin that this one replaced. */
-let left: { app: string; seat?: { heads: boolean; stake: bigint; app: string }; flip?: Flip; landed?: object } | undefined;
+let left: { app: string; seat?: { heads: boolean; stake: bigint; app: string }; flip?: Flip; landed?: object; isOld?: true } | undefined;
 /** The first test money is there. */
 let isReady = false;
 /** What the proof of a flip comes to. */
@@ -1169,6 +1169,11 @@ test("a coin in the air at an older version is given back there, and its end is 
     await read.then(page.show);
     assert.match(text("notice"), words);
   }
+  left = { app: "older", isOld: true };
+  const read = page.read();
+  left = undefined;
+  await read.then(page.show);
+  assert.match(text("notice"), /^Your last flip in an older version of this game was longer ago than this session keeps/);
 });
 
 test("a flip that is refused because another tab has a coin in the air shows that one, and the right balance", async () => {
