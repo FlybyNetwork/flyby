@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
-import { ASKED_BY, askCouncil, type Claim } from "../src/council.ts";
+import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
 import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
@@ -540,7 +540,7 @@ test("a member signs for nothing but what its engine said, in every part", (t) =
   seen.add(2, { bundles: [{ app: "A", commits: [commit], actions: [action] }], exits: [out] } as never);
   const takes = (claim: object) => {
     try {
-      return seen.supports(claim as Claim);
+      return seen.supports(claim as Sent);
     } catch {
       return false;
     }

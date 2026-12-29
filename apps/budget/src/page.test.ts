@@ -349,7 +349,7 @@ test("a session that spent more than was signed is named, once Stellar says so",
   isBroken = true;
   await visit(over(), mine);
   await until(() => /noted/.test(text("state")));
-  assert.match(text("state"), /It spent more than the limits you signed allow\. The session broke them, and Stellar has noted that\.$/);
+  assert.match(text("state"), /The session says that it spent more than the limits you signed allow, and Stellar refuses that\.$/);
   isBroken = false;
 });
 

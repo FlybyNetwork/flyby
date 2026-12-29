@@ -91,7 +91,8 @@ pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes)
 
 - Don't let your contract change a locked record.
 - If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
-  last committed state.
+  last committed state. Users take out their tokens by themselves about a day after asking. In your session contract, call the
+  token's `hold_for` wherever a user's part of what it holds changes, or that part stays in the hub.
 - Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the counter does.
 - In tests, use `flyby_hub::testutils::TestHub`: the real hub, with an operator whose `commit` signs as a session would.
 

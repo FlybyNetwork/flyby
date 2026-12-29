@@ -16,9 +16,10 @@ To try it, [send a counter](https://flyby.network/fly/) to our public session an
 It's an unaudited prototype on testnet, on the engine of [Project Thruput](#project-thruput), a technology preview. Its two main limits:
 
 - **One operator signs alone.** On the public session that's us. Stellar checks its signature, not its work.
-- **Deposited tokens can't leave without the operator.** If it goes silent, the contracts of all our apps but
+- **If the operator goes silent, what came last is lost.** Players take out their tokens about a day after asking, as of results it posts
+  every five minutes. The contracts of all our apps but
   [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can take their records back about an hour after asking, as of the last
-  commit. The tokens stay. So don't use it for real money.
+  commit. So don't use it for real money.
 
 [More on trust](#trust), and [what isn't built](#unfinished).
 
@@ -220,7 +221,7 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 - **History is never trimmed:** about 2 GB a day idle ([measured](evidence/at-rest.txt)), far more in use. At full speed,
   [start a new session](https://flyby.network/docs/operator/) every two days.
-- **Not built:** [a way out for deposits](https://flyby.network/security/#way-out), private sessions, one session across regions, disputes.
+- **Not built:** private sessions, one session across regions, disputes.
 - **One transaction of commits a ledger** for each operator, for one app at a time. [All limits](https://flyby.network/docs/reference/limits/)
 - **Tapline's odds** [can be beaten](https://tapline.trade/odds/) by someone who sees Binance's prices first. In Holdfast
   [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).

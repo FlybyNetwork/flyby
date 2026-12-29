@@ -1,7 +1,7 @@
 import { asOf, clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
-import type { Keypair } from "@stellar/stellar-sdk";
+import { Address, type Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Account } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
@@ -74,10 +74,17 @@ export class Payer extends Account {
     return session;
   }
 
-  /** Whether Stellar noted that more was earned than the payer signed for. */
-  broke({ id, payer = this.stellar.publicKey() }: Place) {
+  /** Whether Stellar refuses what the session says was earned, as it's more than the payer signed for. */
+  broke({ id, session, payer = this.stellar.publicKey() }: Place) {
     const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract });
-    return broke(async () => (await home.stream({ payer, id })).result.unwrap());
+    const key = xdr.ScVal.scvVec([new Address(payer).toScVal(), nativeToScVal(id, { type: "u64" })]).toXdr();
+    return broke(async () => (await home.stream({ payer, id })).result.unwrap(), async () => {
+      const { paid } = (await this.look(session))!;
+      const earned = Buffer.alloc(16);
+      earned.writeBigUInt64BE(BigInt.asUintN(64, paid >> 64n));
+      earned.writeBigUInt64BE(BigInt.asUintN(64, paid), 8);
+      return (await home.flyby_check({ key: Buffer.from(key), old: Buffer.alloc(0), new: earned })).result.isOk();
+    });
   }
 
   /** Adds enough to pay from `now`, in milliseconds, until the end. */

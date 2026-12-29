@@ -482,7 +482,7 @@ test("a session that paid more than was signed is named, once Stellar says so", 
     stream = { ...stream, over: true, left: 0n, owed: 0n, paid: 40n * TOKEN };
     await look();
     await settled();
-    assert.equal(part("state").textContent, is ? "More was paid than you signed for. The session broke the terms, and Stellar has noted that." : "");
+    assert.equal(part("state").textContent, is ? "The session says that more was paid than you signed for, and Stellar refuses that." : "");
   }
   isBroken = false;
   // Another tab opens one while this page reads the last.

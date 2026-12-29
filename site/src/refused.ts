@@ -15,6 +15,16 @@ export function cashOutsNow(cashOuts: Status["cashOuts"]): [good: boolean | null
   return [good, waiting ? `${wait}, the first for ${seconds} s${again}` : again.slice(2) || "None waiting"];
 }
 
+/** What the status page says of records whose own app refuses them, or whose changes break a rule that it has on Stellar. */
+export function recordsRefused({ refused, againstRules = 0 }: NonNullable<Status["link"]>) {
+  const records = (n: number) => (n === 1 ? "1 record" : `${n.toLocaleString("en")} records`);
+  const other = refused - againstRules;
+  return [
+    other > 0 && `${records(other)} ${other === 1 ? "is" : "are"} refused by their own app`,
+    againstRules && `The session's changes to ${records(againstRules)} break a rule of their app, so Stellar keeps the last good state`,
+  ].filter(Boolean).map((text) => `. ${text}`).join("");
+}
+
 /** What the status page says of cash-outs that Stellar refused. An older gateway does not know why. */
 export function refusedText({ failed, noTrustline = 0, tooLittle = 0 }: Status["cashOuts"]) {
   if (!failed) return "";

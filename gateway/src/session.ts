@@ -39,10 +39,11 @@ import { Journal } from "./journal.ts";
 import { holdFolder, startNode } from "./node.ts";
 import { Numbers } from "./numbers.ts";
 import { hasTable, Payments } from "./payments.ts";
+import { openBooks } from "./results.ts";
 import { startSaver } from "./saver.ts";
 import { type Owed, startServices } from "./services.ts";
 import { came, startStock } from "./stock.ts";
-import { assetContract, hubCalls, isThere, land, payRent, uploadCode } from "./stellar.ts";
+import { assetContract, hubCalls, isThere, land, letsLeave, payRent, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
@@ -296,13 +297,17 @@ export async function startSession(options: SessionOptions) {
     const payments = new Payments(paymentsFile(dir, saved));
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys });
+    const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
+    // Named like `payments`, but it can be made again from the engine.
+    const books = hasResults ? openBooks(node.url, resultsFile(dir, saved), tokens) : undefined;
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, sending: (tx) => numbers.sending(tx), ...keys });
     /** Stellar takes one transaction of an account at a time. A commit that meets an order of the faucet's is lost, which shows only after a minute. */
     const turns = new Turns(1, 1);
     const bridge = startBridge({
       held: () => held !== false,
       isFull: options.isFull,
       payments,
+      books,
       stellar,
       calls: { ...calls, commit: (bundle, signal) => turns.run("", () => calls.commit(bundle, signal), signal) },
       client,
@@ -394,6 +399,7 @@ export async function startSession(options: SessionOptions) {
       coins?.stop();
       await Promise.all([bridge.stop(), stopServices(), saver.stop()]);
       await prover.stop();
+      await books?.stop();
       payments.close();
       await journal.close();
       await node.stop();
@@ -621,6 +627,7 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
 }
 
 const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
+const resultsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `results-${port}.db`);
 
 /** What a file holds, or nothing if it is missing or was cut short. */
 function kept(file: string) {

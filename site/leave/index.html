@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Leave a silent session</title>
+    <meta name="description" content="Take your money out of a Flyby session whose operator has gone silent, with the file that you saved in the app." />
+    <meta name="theme-color" content="#08090a" />
+    <meta property="og:title" content="Leave a silent session" />
+    <meta property="og:description" content="Take your money out of a Flyby session whose operator has gone silent, with the file that you saved in the app." />
+    <meta property="og:image" content="/og.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <main id="main">
+      <div class="opening">
+        <h1>Leave a silent session</h1>
+        <p class="lede">If an operator has stopped answering, the hub on Stellar can pay you without it. While the app works, use Withdraw there: it's faster, and also has what you won in the last few minutes.</p>
+      </div>
+      <section>
+        <h2>How it goes</h2>
+        <ol class="exit">
+          <li><b>You ask</b><span>The hub notes that somebody asked the operator for a sign of life. Anyone can ask.</span></li>
+          <li><b>A day passes</b><span>If the operator posts results on Stellar within 17,280 ledgers, about a day, it stays open and nothing changes.</span></li>
+          <li><b>You're paid</b><span>If it doesn't, come back here. The operator is closed for good, and the hub pays you what it counts for you.</span></li>
+        </ol>
+      </section>
+      <section>
+        <h2>Your money</h2>
+        <form id="leave">
+          <p><label for="file">The file from the app, under Your money, How it works</label><br /><input id="file" type="file" accept="application/json,.json" /></p>
+          <p id="due" role="status">The file stays in your browser.</p>
+          <p><label for="to">Your account on Stellar, which starts with G</label><br /><input id="to" autocomplete="off" spellcheck="false" size="58" /></p>
+          <p><button id="go" class="button" disabled>Ask the operator for a sign of life</button></p>
+          <p id="says" role="status"></p>
+        </form>
+        <p>It also works <a href="https://github.com/FlybyNetwork/flyby/blob/main/examples/leave.ts">from a terminal</a>, without this page.</p>
+      </section>
+      <p class="onward"><a href="/security/">What it covers and what it doesn't</a></p>
+    </main>
+    <script type="module" src="/src/leave.ts"></script>
+  </body>
+</html>

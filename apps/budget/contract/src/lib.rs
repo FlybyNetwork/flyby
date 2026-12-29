@@ -151,7 +151,13 @@ impl Budgets {
     }
 
     fn finish(&mut self, id: u64, mut budget: Budget) {
-        let Budget { owner, spent, .. } = budget;
+        let Budget {
+            owner,
+            agent,
+            to,
+            spent,
+            ..
+        } = budget;
         let returned = core::mem::take(&mut budget.left);
         (budget.over, budget.returned) = (true, returned);
         budget.over_in = *get_block_height();
@@ -161,7 +167,13 @@ impl Budgets {
             FlybyTokenClient::new(&token).exit(&owner, returned);
             self.hold(id, &budget);
         }
-        let state = spent.to_be_bytes()[..].try_into().ok();
+        // Stellar looks up in the signed terms who paid whom, and how much. Nothing says that nothing was spent.
+        let mut paid = [0; 80];
+        paid[..32].copy_from_slice(agent.as_slice());
+        paid[32..64].copy_from_slice(to.as_slice());
+        paid[64..].copy_from_slice(&spent.to_be_bytes());
+        let paid = if spent > 0 { &paid[..] } else { &[] };
+        let state = paid.try_into().ok();
         port.client()
             .release(id, state.or_throw(BudgetError::BadTerms));
         log_event(&OverEvent {

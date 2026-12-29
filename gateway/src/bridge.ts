@@ -16,8 +16,10 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type Client, fromEngine, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
 import type { Payments } from "./payments.ts";
+import { Posting } from "./posting.ts";
+import { type OpenBooks, stateAfter } from "./results.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
-import { type Bundle, type CashOut, type HubCalls, isThere, type Queued, Refused, refusedWith } from "./stellar.ts";
+import { AGAINST_RULES, type Bundle, type CashOut, type HubCalls, isThere, NOT_COUNTED, type Queued, Refused, refusedWith } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { Turns } from "./turns.ts";
 import { answered } from "./within.ts";
@@ -28,6 +30,8 @@ const RECEIVE_TRIES = 3;
 /** How long an app may take to let go of a record. It gets twice as long with each try up to this, as one in use can be slow, and
  * most that take long never answer. */
 const RELEASE_MOST_MS = 20_000;
+/** Those who wait for a cash-out whose results go along with another's. */
+const MOST_ALONG = 50;
 /** How long a record handed over again waits for its app to let go of it from before. */
 const LET_GO_MS = 10_000;
 /** Most engine transactions of one app that go into one on Stellar. */
@@ -52,6 +56,8 @@ const ASKING = 32;
 const OFFERING = 64;
 /** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
+/** How often a commit is tried that breaks a rule of its app, over about 17 minutes: one about the time can pass later. */
+const RULE_TRIES = 10;
 /** How many cash-outs the hub is asked about at once, how long it may take to answer, and how long it rests after that. Commits and
  * payouts need the same server, so it rests longer after a question that failed, up to the last of these. */
 const ASKED_AT_ONCE = 10;
@@ -114,6 +120,8 @@ export interface BridgeOptions {
   tokens: Token[];
   progress: Progress;
   payments: Payments;
+  /** What players won and lost, which goes to a hub that takes results. */
+  books?: OpenBooks;
   save: (progress: Progress) => void;
   report: (event: BridgeEvent) => void;
 }
@@ -146,9 +154,15 @@ interface Queue {
   refused?: { id: string; times: number };
   patience: Patience;
   /** Records whose commit Stellar refused, by delegation. */
-  held: Map<bigint, Patience>;
+  held: Map<bigint, Hold>;
   /** The last try, counted over all queues. A new one goes behind those that wait, as anyone can bring any number of them. */
   tried: number;
+}
+
+interface Hold {
+  patience: Patience;
+  /** The commit that broke a rule of its app, and how often Stellar said so. */
+  against?: { number: bigint; times: number };
 }
 
 interface Release {
@@ -189,6 +203,7 @@ export function startBridge(options: BridgeOptions) {
     bridge.loop("cash-outs", 100, () => bridge.sendCashOuts()),
     bridge.loop("asking who was paid", 10_000, () => bridge.clearPaid()),
     bridge.loop("releases", 100, () => bridge.askReleases()),
+    bridge.loop("counting results", 1000, () => bridge.countResults()),
     bridge.loop("saving", 1000, async () => bridge.saveChanges()),
   ];
   const stop = async () => {
@@ -202,6 +217,7 @@ export function startBridge(options: BridgeOptions) {
 class Bridge {
   readonly stop = new AbortController();
   private readonly o: BridgeOptions;
+  private readonly posting?: Posting;
   private read: Pick<Progress, "ledger" | "cursor" | "block" | "delegated">;
   private readonly queues = new Map<string, Queue>();
   private readonly releases = new Map<bigint, Release>();
@@ -224,6 +240,9 @@ class Bridge {
 
   constructor(options: BridgeOptions) {
     this.o = options;
+    if (options.books && options.calls.results) {
+      this.posting = new Posting(options.books, options.calls.results, () => this.read.block - 1n, (block) => stateAfter(options.client, block));
+    }
     const { bundles, offers, releases, takenBack, ...read } = options.progress;
     this.read = read;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
@@ -348,7 +367,13 @@ class Bridge {
     } else if (name === "UndelegationRequested" || name === "RolledBack") {
       const taken = name === "RolledBack";
       this.wantBack(data.delegation!, taken ? recordId(data.app!, data.key!) : undefined);
-      if (taken) this.takenBack.add(data.delegation!);
+      if (!taken) return;
+      this.takenBack.add(data.delegation!);
+      // One that is not tried again would never find out.
+      const q = this.queues.get(data.app!);
+      if (!q?.held.get(data.delegation!)?.against) return;
+      q.landed.set(data.delegation!, GONE);
+      this.settle(q);
     }
   }
 
@@ -588,8 +613,9 @@ class Bridge {
   health() {
     const waiting = this.due();
     const ago = (at: number) => Math.round((performance.now() - at) / 1000);
-    const refused = [...this.queues.values()].reduce((sum, q) => sum + q.held.size, 0);
-    return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused, heard: ago(this.heardAt), ...(this.isReset && { reset: true }) };
+    const holds = [...this.queues.values()].flatMap((q) => [...q.held.values()]);
+    const againstRules = holds.filter((h) => h.against).length;
+    return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused: holds.length, againstRules, heard: ago(this.heardAt), ...(this.isReset && { reset: true }), ...(this.posting && { results: this.posting.health() }) };
   }
 
   async sendCommits() {
@@ -631,7 +657,7 @@ class Bridge {
     if (ready.length > 1 || q.refused?.id !== id) q.refused = undefined;
     const times = q.refused?.times ?? 0;
     const whole = merge(ready);
-    const why = await this.tryCommit(app, q, ready, whole);
+    const { why, code } = await this.tryCommit(app, q, ready, whole);
     if (!why) return void (this.landedAt = performance.now());
     // A record may have been taken back meanwhile, or an earlier try have landed
     // after all; look before blaming the bundle.
@@ -642,6 +668,7 @@ class Bridge {
       q.size = Math.ceil(ready.length / 2);
       return;
     }
+    if (code === AGAINST_RULES && bundle.commits.length === 1) return this.breaksRule(app, q, bundle.commits[0]!, why);
     if (times < (bundle.commits.length && bundle.actions.length ? ACTION_TRIES : 1)) {
       q.refused = { id, times: times + 1 };
       return true;
@@ -664,12 +691,27 @@ class Bridge {
       report({ kind: "stuck", what: `action ${bundle.actions[0]!.number} of ${app}`, why });
       return;
     }
-    const { delegation, number } = commit;
-    const hold = q.held.get(delegation) ?? longPatience();
-    hold.failed();
-    q.held.set(delegation, hold);
+    this.hold(q, commit, why);
+  }
+
+  private hold(q: Queue, { delegation, number }: Queued["commits"][number], why: string, against?: Hold["against"]) {
+    const patience = q.held.get(delegation)?.patience ?? longPatience();
+    patience.failed();
+    q.held.set(delegation, { patience, against });
     this.setAside(q);
-    report({ kind: "stuck", what: `commit ${number} of ${delegation}`, why });
+    this.o.report({ kind: "stuck", what: `commit ${number} of ${delegation}`, why });
+  }
+
+  /** The app's own contract on Stellar does not allow what this commit makes of its record. What was sent with it must never run. */
+  private breaksRule(app: string, q: Queue, commit: Queued["commits"][number], why: string) {
+    const { delegation, number } = commit;
+    const newer = q.bundles.findIndex((b) => b.commits.some((c) => c.delegation === delegation && c.number > number));
+    const lost = new Set(q.bundles.slice(0, newer < 0 ? undefined : newer).flatMap((b) => b.actions));
+    this.dropActions(q, (a) => a.delegation === delegation && lost.has(a), "its commit breaks a rule of its app");
+    const last = q.held.get(delegation)?.against;
+    const times = last?.number === number ? last.times + 1 : 1;
+    const until = times < RULE_TRIES ? "" : ". It is not tried again, and its record stays as it is until there is a newer one or its app takes it back";
+    this.hold(q, commit, `It breaks a rule of ${app}${until}: ${why}`, { number, times });
   }
 
   /** Parts held records, and the actions sent with them, from others they share a
@@ -694,10 +736,13 @@ class Bridge {
       const rest = <T extends { delegation: bigint }>(of: T[]) => of.filter((x) => !isHeld(x));
       return { app, commits: rest(b.commits), actions: rest(b.actions) };
     });
-    q.bundles = [...free.filter(isWork), ...commits, ...actions];
+    // Of a record whose commit broke a rule only the newest state is worth a try.
+    const isLast = ({ commits: [c] }: Queued) =>
+      !q.held.get(c!.delegation)!.against || !commits.some((b) => b.commits[0]!.delegation === c!.delegation && b.commits[0]!.number > c!.number);
+    q.bundles = [...free.filter(isWork), ...commits.filter(isLast), ...actions];
   }
 
-  /** Returns why Stellar refused the bundle, or nothing when it landed. */
+  /** Returns why Stellar refused the bundle and with which error, or no reason when it landed. */
   private async tryCommit(app: string, q: Queue, sent: Queued[], { commits, ...rest }: Queued) {
     const after = (c: Queued["commits"][number]) => q.landed.get(c.delegation)!;
     const bundle = { ...rest, commits: commits.map((c) => ({ ...c, after: after(c) })) };
@@ -715,9 +760,9 @@ class Bridge {
       q.size = Math.min(Math.max(q.size, sent.length * 2), MOST_AT_ONCE);
       this.changed = true;
       this.o.report({ kind: "committed", app, bundle, hash });
-      return "";
+      return { why: "", code: 0 };
     } catch (e) {
-      if (e instanceof Refused) return e.message;
+      if (e instanceof Refused) return { why: e.message, code: refusedWith(e) };
       throw e;
     }
   }
@@ -782,9 +827,14 @@ class Bridge {
    * cannot hold up the rest. A refused one goes to the back. */
   async sendCashOuts() {
     const { payments } = this.o;
-    while (!this.stop.signal.aborted && !this.o.held?.()) {
-      const out = payments.next(this.largest);
-      if (!out) return;
+    while (!this.stop.signal.aborted) {
+      // In between, as it is sent from the same account.
+      const hasPosted = await this.postResults();
+      const out = this.o.held?.() || this.stop.signal.aborted ? undefined : payments.next(this.largest);
+      if (!out) {
+        if (hasPosted) continue;
+        return;
+      }
       this.largest = !this.largest;
       try {
         await this.pay(out);
@@ -796,6 +846,18 @@ class Bridge {
       }
       payments.paid(out);
     }
+  }
+
+  private async postResults() {
+    try {
+      return await this.posting?.step(this.stop.signal);
+    } catch (e) {
+      if (!this.stop.signal.aborted) this.o.report({ kind: "retrying", what: "results", why: message(e) });
+    }
+  }
+
+  async countResults() {
+    await this.posting?.count();
   }
 
   /** Asks the hub about all who wait, and takes off what it has paid, whoever sent that: anyone may send a payout that was signed, and
@@ -828,7 +890,15 @@ class Bridge {
     const { calls, report } = this.o;
     const { token, player, to, total } = out;
     try {
-      const hash = await calls.cashOut(out, this.stop.signal);
+      const { signal } = this.stop;
+      const hash = await calls.cashOut(out, signal).catch(async (e) => {
+        if (refusedWith(e) !== NOT_COUNTED || !this.posting) throw e;
+        // A refusal of the results says nothing about this cash-out.
+        await this.posting.include(out, this.o.payments.waiting(MOST_ALONG), signal).catch((why) => {
+          throw new Error(`What this player won is not on the hub yet: ${message(why)}`, { cause: why });
+        });
+        return calls.cashOut(out, signal);
+      });
       report({ kind: "paid", out, hash });
     } catch (e) {
       // It may be paid already, by an earlier try that we did not see land.
@@ -877,7 +947,13 @@ function newestStates(bundles: Queued[]) {
 /** The records that a bundle's commits and actions belong to. */
 const about = (b: Queued) => [...b.commits, ...b.actions].map((x) => x.delegation);
 
-const maySend = (q: Queue, b: Queued) => !about(b).some((d) => q.held.get(d)?.waiting);
+const maySend = (q: Queue, b: Queued) => !about(b).some((d) => q.held.get(d)?.patience.waiting || isGivenUp(q, d));
+
+function isGivenUp(q: Queue, delegation: bigint) {
+  const against = q.held.get(delegation)?.against;
+  if (!against || against.times < RULE_TRIES) return false;
+  return !q.bundles.some((b) => b.commits.some((c) => c.delegation === delegation && c.number > against.number));
+}
 
 const isWork = (b: Queued) => b.commits.length > 0 || b.actions.length > 0;
 
