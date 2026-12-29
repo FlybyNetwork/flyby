@@ -64,6 +64,7 @@ let balance = 100n * 10_000_000n, owed = 0n, refuse: string | undefined, isStopp
 let quiet = 0;
 let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
+let approvals = 0;
 /** Something has arrived on Stellar while the money panel was closed. */
 let arrive!: () => void;
 /** Whether the money panel is open, or still at something. */
@@ -86,7 +87,7 @@ mock.module("./player.ts", { namedExports: { START: 100, Player: class {
   name = ME;
   balance = async () => balance;
   owed = async () => owed;
-  approved = async () => (calls.push("approved"), true);
+  approved = async () => (approvals++, true);
   keptOf = async () => kept;
   end = async () => ended;
   collect = async () => { calls.push("collect"); };
@@ -146,9 +147,9 @@ const isOver = () => !part("panel").hidden && !part("play").disabled && !isHeld;
 
 await import("./main.ts");
 await settled();
-const atStart = calls.splice(0);
+const atStart = approvals;
 
-test("what the game may take is brought back to its limit when the page opens", () => assert(atStart.includes("approved")));
+test("what the game may take is brought back to its limit when the page opens", () => assert.equal(atStart, 1));
 
 test("whoever wants no motion sees the moment before the catch at once", async () => {
   draw();
