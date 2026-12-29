@@ -88,7 +88,12 @@ test("the project in it takes every crate of ours from one commit, and nothing p
     assert.match(readFileSync(join(template, side, "Cargo.lock"), "utf8"), /^source = /m);
     assert.doesNotMatch(readFileSync(join(template, side, "Cargo.toml"), "utf8"), /^exclude/m);
   }
-  assert.equal(JSON.parse(readFileSync(join(template, "package.json"), "utf8")).dependencies["@flyby/sdk"], "https://flyby.network/flyby-sdk-01234567.tgz");
+  const { dependencies, overrides } = JSON.parse(readFileSync(join(template, "package.json"), "utf8"));
+  assert.equal(dependencies["@flyby/sdk"], "https://flyby.network/flyby-sdk-01234567.tgz");
+  // Only this repository leaves out wallets. A project may want them.
+  const ours = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).overrides;
+  for (const name of ["@hot-wallet/sdk", "@reown/appkit", "@walletconnect/sign-client"]) assert.equal(ours[name], "npm:fs@0.0.1-security", name);
+  assert.deepEqual(overrides, { axios: ours.axios });
   const files = readdirSync(sdk, { recursive: true, encoding: "utf8" });
   assert.deepEqual(files.filter((file) => /(^|\/)(\.env|data\/|.*\.(pem|key)$)/.test(file)), []);
 });
