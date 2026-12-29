@@ -104,20 +104,13 @@ export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" 
       if (!shops.includes(String(address))) throw new Error("The owner didn't name that address, so nothing was paid");
       const upTo = typed(String(asked));
       if (upTo > most) throw new Error(`The owner allows ${exact(most)} XLM for one purchase, so nothing was paid`);
-      for (;;) {
-        let isOld = false;
-        const { amount, transaction } = await buyer.buy(String(address), upTo, ({ id, answer, amount }) => {
-          // A program that was stopped right after the note still has the payment. That was for the purchase before, maybe of another task.
-          isOld = bought.some((one) => one.id === id) || kept.all().some((one) => one.id === id && one.task !== task);
-          if (isOld) return;
-          const one = { id, task, at: Date.now(), address: String(address), most: String(asked), paid: `${exact(amount)} XLM`, answer: answer.toString("base64") };
-          kept.add(one);
-          bought.push(one);
-        });
-        if (isOld) continue;
-        say(`Paid ${exact(amount)} XLM${transaction ? ` in ${transaction}` : ""}`);
-        return result(bought.length);
-      }
+      const { id, amount, transaction } = await buyer.buy(String(address), upTo, ({ id, answer, amount }) => {
+        const one = { id, task, at: Date.now(), address: String(address), most: String(asked), paid: `${exact(amount)} XLM`, answer: answer.toString("base64") };
+        kept.add(one);
+        if (!bought.some((other) => other.id === id)) bought.push(one);
+      });
+      say(`Paid ${exact(amount)} XLM${transaction ? ` in ${transaction}` : ""}`);
+      return result(bought.findIndex((one) => one.id === id) + 1);
     },
     read: async ({ purchase, from }) => {
       if (!bought[Number(purchase) - 1]) throw new Error("There is no such purchase");

@@ -167,13 +167,11 @@ export class Program {
           }
           // One that waits is not paid from, so nothing else tells that it is over, or that its owner stopped this program.
           for (const { id, to } of all.values()) if (isElsewhere(to)) all.delete(id);
-          const waiting = [...all.values()].filter(({ id }) => !may(id)).slice(0, LOOKS);
-          await Promise.all(waiting.map(async (one) => {
-            const { id } = one;
+          const waiting = [...all.keys()].filter((id) => !may(id)).slice(0, LOOKS);
+          await Promise.all(waiting.map(async (id) => {
             const budget = await look(this.#flyby, this.#app, id), runs = budget?.over === false;
+            if (runs && partOf(budget, this.address)?.per_minute) return;
             all.delete(id);
-            // To the end, so that the next look is at others.
-            if (runs && partOf(budget, this.address)?.per_minute) return void all.set(id, one);
             told.done(id, runs ? "Stopped" : "NotHere");
           }));
         } catch (e) {

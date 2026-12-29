@@ -153,8 +153,7 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
 
   let drawn = "";
   function draw() {
-    // Another tab can have signed somebody else in.
-    const open = (mine?.by === signIn.who?.address ? mine?.all : undefined)?.filter((one) => !("left" in one) || one.left > 0n || Number(one.ends) * 1000 > now()) ?? [];
+    const open = mine?.all.filter((one) => !("left" in one) || one.left > 0n || Number(one.ends) * 1000 > now()) ?? [];
     const stand = [isUnknown, ...open.map((one) => ("left" in one ? [one.at, one.left, one.spent, timeLeft(Number(one.ends) - now() / 1000)] : one.at))].join();
     // The buttons stay as they are while nothing changes, or a press or the keyboard's place in the page could get lost.
     if (stand !== drawn) {
@@ -193,10 +192,7 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
     if (kept[name]) field.value = kept[name];
     field.addEventListener("change", () => sessionStorage.setItem(FIELDS, JSON.stringify(Object.fromEntries(Object.entries(fields).map(([name, { value }]) => [name, value])))));
   }
-  signIn.onChange(() => {
-    draw();
-    void read();
-  });
+  signIn.onChange(() => void read());
   void read();
   setInterval(() => {
     if (!document.hidden && !isBusy && (isUnknown || mine?.all.length || performance.now() < comesUntil)) void read();
