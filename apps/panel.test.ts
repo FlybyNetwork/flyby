@@ -1401,6 +1401,13 @@ test("the list has what an earlier session left, to be removed by hand, and an a
   assert.match(rows()[0]!, new RegExp(`5 XLM to ${to}: we can't tell whether it went out\\. Look at the account, and remove this once you know\\.`));
   assert.match(rows()[1]!, /7 XLM left for your account\. We haven't seen it arrive yet\./);
   assert.match(rows()[2]!, /^You approved 20 XLM from Stellar in an earlier session, and we can't tell whether it was taken\. Look at your account, and remove this once you know\./);
+  // Its own part, and nothing of what stops this session's.
+  purse.before[0]!.arrived.set("b", 2n * TOKEN);
+  replaced(flyby, { operator: now, cashOuts: { waiting: 1, seconds: 1, failed: 0, closed: { [XLM]: { why: "paused", seconds: 60 } } } as never });
+  panel.close();
+  await shows();
+  await until(() => all().some((text) => text.includes("Payouts are paused")));
+  await until(() => rows().some((text) => / 7 XLM left for your account\. We haven't seen it arrive yet\. 2 XLM of it has arrived\. *$/.test(text)));
   const amount = panel.all.find(({ id }) => id === "money-amount")!;
   amount.value = "5";
   // A page of that session is still open, and finds it.
@@ -1535,4 +1542,16 @@ test("while the hub pays nobody of a coin, the panel says why, until when, and h
   await now();
   assert.match(terms()!, /about 5 seconds/);
   assert.match(row()!, /8 XLM of it has arrived\. *$/);
+});
+
+test("the last press for another address says at once what it waits for", async () => {
+  const page = await open();
+  await press("Send to another address");
+  page.type("money-address", friend);
+  page.type("money-amount", "5");
+  await go(page);
+  page.go().press();
+  assert.equal(page.status(), "Looking up that address");
+  await turns();
+  assert.equal(page.went.length, 1);
 });

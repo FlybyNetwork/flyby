@@ -438,10 +438,7 @@ export class Purse {
           break;
         }
         const part = result - BigInt(out.total) + BigInt(out.amount);
-        if (part > (this.arrived.get(out.id) ?? 0n)) {
-          this.arrived.set(out.id, part);
-          this.changed();
-        }
+        if (part > 0n) this.arrived.set(out.id, part);
       } catch (e) {
         console.warn("Stellar does not say yet whether it has paid:", e);
       }

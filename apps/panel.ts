@@ -262,7 +262,6 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const mine = ++latest;
     void purse.stillHere().then(({ cashOuts }) => {
       closed = cashOuts?.closed ?? {};
-      draws();
       draw();
     }).catch((e) => console.warn("The session does not say whether payouts go on:", e));
     if (!signIn.who) return;
@@ -336,6 +335,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       if (room !== undefined && room < sum) throw new Told(`Your account on Stellar has a limit for this coin, with room for ${amountOf(room, coin.symbol)} more. Withdraw less, or raise the limit in your wallet.`);
     }
     stillOpen();
+    if (!isOwn) tell("Looking up that address");
     // Asked again, as the account may have changed since it was shown.
     if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum });
     stillOpen();

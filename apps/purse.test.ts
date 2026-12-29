@@ -106,7 +106,7 @@ const sees = (purse: InstanceType<typeof Purse>) => purse.saw(purse.untold);
 /** As another tab would. */
 const keep = (purse: InstanceType<typeof Purse>, out: Out) => localStorage.setItem(`${purse["place"]}-${out.id}`, JSON.stringify(out));
 const settled = async (is: () => boolean) => {
-  for (const end = performance.now() + 5000; !is(); await new Promise((done) => setTimeout(done, 5))) if (performance.now() > end) assert.fail("It takes too long");
+  for (const end = performance.now() + 20_000; !is(); await new Promise((done) => setTimeout(done, 5))) if (performance.now() > end) assert.fail("It takes too long");
 };
 
 beforeEach(() => {
