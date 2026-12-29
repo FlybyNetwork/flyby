@@ -28,7 +28,7 @@ import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
 import { stateAfter } from "../src/results.ts";
-import { bundleMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
+import { bundleMessage, cashOutMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
 import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
@@ -327,6 +327,25 @@ test("a member signs neither more than was cashed out nor another state", async 
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+});
+
+test("members sign nothing more of a contract that refused a secret, and go on with the others and with cash-outs", async (t) => {
+  const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
+  const { bundle } = log.find((e: any) => e.kind === "committed" && e.bundle.commits.length) as any;
+  const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 20n * TOKEN, amount: 20n * TOKEN };
+  const signed = (claim: Claim) =>
+    askCouncil(council, operator(), claim, "out" in claim ? cashOutMessage(session.hub, session.operator, claim.out) : bundleMessage(session.hub, session.operator, bundle)).then((all) => all.length);
+  const dbs = ["one", "two"].map((name) => new DatabaseSync(join(root, name, "seen.db"), { timeout: 5000 }));
+  const forget = () => dbs.forEach((db) => db.exec("DELETE FROM refused"));
+  t.after(() => (forget(), dbs.forEach((db) => db.close())));
+  const refuse = (contract: Uint8Array) => dbs.forEach((db) => db.prepare("INSERT INTO refused VALUES (?, ?)").run(toBase58(contract as typeof game), "It left a secret out"));
+  refuse(session.tasks);
+  assert.deepEqual([await signed({ bundle }), await signed({ out })], [2, 2]);
+  refuse(game);
+  await assert.rejects(signed({ bundle }), /Only 1 of 3 signatures; .*Signs nothing more of .*It left a secret out/);
+  assert.equal(await signed({ out }), 2);
+  const { state, why } = await (await fetch(members[0]!.url)).json() as { state: string; why: string };
+  assert.deepEqual([state, /^Signs nothing more of 2/.test(why)], ["watching", true]);
 });
 
 test("it takes enough signatures, whoever is missing, and says what the others answered", async (t) => {

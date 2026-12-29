@@ -449,6 +449,8 @@ export async function witness(options: WitnessOptions, stop: AbortSignal, start 
       if (kind === "begins") say(`It begins with the state of block ${number(block!)}, whose hash is ${state}. Everything before that is taken on trust`);
       if (kind === "retrying") say(`Still trying: ${trouble = [what, why].filter(Boolean).join(": ")}`);
       if (kind === "stuck") ended ??= new Error(why);
+      if (kind === "unchecked") ended ??= new Error(why);
+      if (kind === "refused") ended ??= new Differs(why!);
       if (kind === "disagrees") {
         ended ??= doubt === "garbled" ? new Error(`${why}. Try once more, with an empty folder and over another line`)
           : doubt === "code" ? new Error(`${why}. Take the version of Flyby that the session was opened with`)

@@ -9,7 +9,7 @@ import { Told, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { startSignIn } from "../../signin.ts";
 import { isSure } from "../../why.ts";
-import { away, type Bet, chip, forgotten, lostSight, type Price, RUNS_MS, written } from "./bets.ts";
+import { away, type Bet, chip, forgotten, gain, lostSight, PAYS, type Price, RUNS_MS, written } from "./bets.ts";
 import { Board, isGone } from "./board.ts";
 import { ago, betsOf, readKept, rowsOf } from "./kept.ts";
 import { BetEvent, isFrom, LANDS_MS, Player, SettleEvent, START } from "./player.ts";
@@ -17,7 +17,7 @@ import { Practice } from "./practice.ts";
 import { startSounds } from "./sounds.ts";
 import { type Settled, Table } from "./table.ts";
 
-/** A bet starts at no price that is older, as in contract/src/lib.rs. */
+/** No bet is taken without a price that is newer, as in contract/src/lib.rs. */
 const STALE_MS = 700;
 /** Without a price for this long the page says so, and no bet is said to win. */
 const SILENT_MS = 3000;
@@ -45,7 +45,7 @@ const REFUSED = {
   NotHere: "The market takes no bets right now, so nothing was bet. Try again in a few seconds.",
   NoPrice: "The price was a moment late, so nothing was bet. Press again.",
   TooSmall: "That bet is too small, so nothing was bet.",
-  TooLarge: "That's more than our bank takes on one bet right now, so nothing was bet. Bet less.",
+  TooLarge: "That's more than our bank takes from one player right now, so nothing was bet. Bet less, or wait for a bet to end.",
   SideFull: "Our bank has as much on that side as it takes, so nothing was bet. Try again in ten seconds, or the other side.",
   TooMany: "You have as many bets open as there can be. Wait for one to end.",
 };
@@ -94,7 +94,7 @@ const { on, say, draw } = buttons(() => ["real", "out"], () => {
   $("out").hidden = !isIn();
   $("balance").hidden = false;
   $("unit").textContent = isIn() ? "test XLM" : "points";
-  countUp($("has"), isIn() ? balance : BigInt(practice.points) * TOKEN, TOKEN, xlm);
+  countUp($("has"), isIn() ? balance : (BigInt(Math.round(100 * practice.points)) * TOKEN) / 100n, TOKEN, xlm);
 }, REFUSED);
 
 let timer = 0;
@@ -116,7 +116,7 @@ $("chart").addEventListener("click", (e) => {
 $("chart").addEventListener("keydown", (e) => {
   const picked = board.keyed(e);
   if (picked?.isBet) press(picked.up);
-  else if (picked && e.key.startsWith("Arrow")) heard(`${picked.up ? "Up" : "Down"} pays double. Enter bets ${stake}.`);
+  else if (picked && e.key.startsWith("Arrow")) heard(`${picked.up ? "Up" : "Down"} pays ${PAYS} times your bet. Enter bets ${stake}.`);
 });
 
 function began(up: boolean, on = stake) {
@@ -219,7 +219,7 @@ function ended(bets: readonly (Bet | undefined)[]) {
       localStorage.setItem(ONCE, "1");
     }
     play(how);
-    heard(how === "won" ? `Won ${written(bet.stake)}.` : how === "lost" ? `Lost ${written(bet.stake)}.` : `${bet.why === "No price" ? "There was no price" : "The price is the same"}, so your ${written(bet.stake)} came back.`);
+    heard(how === "won" ? `Won ${written(gain(bet.stake))}.` : how === "lost" ? `Lost ${written(bet.stake)}.` : `${bet.why === "No price" ? "There was no price" : "The price is the same"}, so your ${written(bet.stake)} came back.`);
     latest(bet);
   }
   draw();

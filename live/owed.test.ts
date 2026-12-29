@@ -119,7 +119,7 @@ test("what Roulette says that it owes players has to be what its rounds that are
 test("what Up or down owes is twice every open bet, and what the contract before it owes are its stakes", async (t) => {
   const { flyby } = session();
   const [now, before] = [address(1), address(4)];
-  // One bet ended, and one of five XLM is open. Before it, somebody won 14 XLM and somebody's round isn't over.
+  // One bet ended, and one of five XLM is open. A bet's event comes twice, the second time with its start price. Before it, somebody won 14 XLM and somebody's round isn't over.
   const five = 5n * sdk.TOKEN, bets = [{ id: 11n, stake: 7n * sdk.TOKEN }, { id: 12n, stake: five }];
   const stakes = [{ round: 1n, player: address(5), mine: [7n * sdk.TOKEN, 0n] }, { round: 2n, player: address(6), mine: [0n, five] }];
   let has = 1010n * sdk.TOKEN, says = 2n * five;
@@ -131,7 +131,7 @@ test("what Up or down owes is twice every open bet, and what the contract before
   Object.assign(flyby.client, {
     getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
     getEvents: async ({ filters }: { filters: { addresses: ContractAddress[]; kind?: string }[] }) => ({
-      events: (({ bet: bets, settle: bets.slice(0, 1), stake: stakes } as Record<string, object[]>)[filters[0]!.kind ?? ""] ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null,
+      events: (({ bet: [...bets, ...bets], settle: bets.slice(0, 1), stake: stakes } as Record<string, object[]>)[filters[0]!.kind ?? ""] ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null,
     }),
     readViews: async ({ calls }: { calls: { request: { address: ContractAddress; calldata: Uint8Array }; method: object }[] }) => ({ results: calls.map(({ request, method }) => {
       const isRound = (n: number) => String(request.calldata) === String(stakeOf.viewRequest({ address: before, args: stakes[n]! }).request.calldata)

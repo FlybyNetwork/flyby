@@ -8,6 +8,7 @@ import { $, buttons, whyNot } from "../../buttons.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
+import { closer } from "../../late.ts";
 import { exact, Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { beganAt, past } from "../../past.ts";
@@ -17,7 +18,7 @@ import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../..
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { type Links, linksOf } from "./links.ts";
-import { earned, LONGEST, Payer, START } from "./payer.ts";
+import { earned, LEAST, LONGEST, Payer, START } from "./payer.ts";
 import { stream } from "./stream.ts";
 
 const SHOWN = 6;
@@ -84,7 +85,7 @@ let put = 0n;
 const isUnpaid = () => !!now?.over && !put && !now.paid;
 /** It is over, and what went into it was not seen here. */
 const isUnseen = () => !!now?.over && !put && now.paid > 0n;
-/** Only the browser that opened it can put the first money in, and pause it. */
+/** Only the browser that opened it can add money, and pause it. */
 const isMine = () => !watched && !!now && toBase58(now.from) === toBase58(me.address);
 /** Whether whoever pays is also paid, as if no account is named. A stream that is over stays on show with its own two. */
 const isSelf = () => (now ? fromEngine(now.payer) === fromEngine(now.to) : !value("to").trim());
@@ -410,6 +411,7 @@ async function start() {
   const [rate, time] = [typed(value("rate")), seconds()];
   if (!(time > 0)) throw new Told("Enter for how many seconds it runs, as digits only.");
   if (time > LONGEST) throw new Told(`It can run for ${LONGEST.toLocaleString("en")} seconds at most, just under three days.`);
+  if (rate * BigInt(time) < LEAST) throw new Told(`A stream starts with ${exact(LEAST)} XLM at least. Enter more for each second, or a longer time.`);
   const named = value("to").trim();
   if (named && !isAddress(named)) return NO_ADDRESS;
   if (named === flyby.status.hub) return "That's Flyby's own contract on Stellar, and nobody could take the pay out of it. Enter another address.";
@@ -654,22 +656,9 @@ signIn.onChange(() => {
   void seek();
 });
 void seek();
-/** The streams that this page closed because their timer didn't, or tried to. If that fails, there is a button. */
-const closed = new Set<bigint>();
-async function closeLate() {
-  // By a clock that is fast its time would seem up.
-  if (!late() || !clock.isTold || closed.has(now!.id)) return;
-  const { id } = now!;
-  closed.add(id);
-  try {
-    if (watched) await me.prepare();
-    await me.close(id);
-    await again();
-  } catch (e) {
-    console.warn(e);
-  }
-}
-setInterval(() => { draw(); void closeLate(); }, 250);
+/** Its timer may never come. By a clock that is fast its time would seem up, so this waits for the session's. */
+const closeLate = closer(() => (late() && clock.isTold ? now!.id : undefined), (id) => me.close(id).then(again));
+setInterval(() => { draw(); closeLate(); }, 250);
 $("notice").textContent = "";
 draw();
 count();

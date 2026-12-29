@@ -95,7 +95,10 @@ test("the proof is of this roll, and holds only with the face it had on the sess
   assert.equal((await game.proof(ROLL))!.isLast, false, "another tab has rolled since");
   all[2]!.face = 4;
   assert.equal((await game.proof(ROLL))!.is, "wrong");
-  all.splice(2, 1);
+  // Somebody put the secret down, and the die landed later.
+  [all[2]!.face, all[2]!.block] = [3, 22n];
+  assert.equal((await game.proof(ROLL))!.is, "same");
+  all.splice(2, 2);
   await assert.rejects(game.proof(ROLL), /shows no die for this number/);
   found = undefined;
   assert.equal(await game.proof(ROLL), undefined, "it hasn't landed");

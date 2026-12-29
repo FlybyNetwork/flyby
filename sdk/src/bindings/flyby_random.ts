@@ -16,6 +16,7 @@ const __gh_entrypoints = {
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("f743ba47dbdd21f9")),
       key: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("231e6527c7e64563")),
       open: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("70bd8bb4eb7b0243")),
+      put: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("81eba3153b1a8e0e")),
       request: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("647e9247fa0bcf75")),
       requestLedger: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("2faa7bfd7a402603")),
       requestSealed: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("cea36658bf19e763")),
@@ -139,6 +140,14 @@ export namespace FlybyRandom {
     }
     export type OpenResult = void;
 
+    export interface PutArgs {
+      app: __gh_protocol.ContractAddress;
+      tag: bigint;
+      place: bigint;
+      secret: __gh_client_contract.FixedBytes<32>;
+    }
+    export type PutResult = void;
+
     export interface RequestArgs {
       tag: bigint;
       seed: __gh_client_contract.FixedBytes<32>;
@@ -230,6 +239,17 @@ export const spec: __gh_client_contract.ContractSpec = {
         },
         {
           name: __gh_s("open"),
+          args: [
+            { name: __gh_s("app"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+            { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("place"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
+            { name: __gh_s("secret"), ty: { v: __gh_contract_spec.ContractTypeKind.Array, array: { element: { v: __gh_contract_spec.ContractTypeKind.U8 }, len: 32n } } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
+          effect: __gh_client_contract.ContractMethodEffect.EffectStateChanging,
+        },
+        {
+          name: __gh_s("put"),
           args: [
             { name: __gh_s("app"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("tag"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
@@ -641,6 +661,50 @@ export const FlybyRandom = {
       codecs: __gh_codecs,
     }),
     /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
+    put: __gh_client_contract.defineContractMethod<
+      FlybyRandom.v0_1.PutArgs,
+      FlybyRandom.v0_1.PutResult,
+      FlybyRandom.v0_1.DeclaredException
+    >({
+      interfaceName: "FlybyRandom",
+      interfaceVersion: "0.1.0",
+      abiName: "put",
+      publicName: "put",
+      entrypoint: __gh_entrypoints.FlybyRandom.v0_1.put,
+      effect: spec.interfaces[0]!.methods[5]!.effect,
+      args: [
+        {
+          abiName: "app",
+          publicName: "app",
+          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+        },
+        {
+          abiName: "tag",
+          publicName: "tag",
+          type: spec.interfaces[0]!.methods[5]!.args[1]!.ty,
+        },
+        {
+          abiName: "place",
+          publicName: "place",
+          type: spec.interfaces[0]!.methods[5]!.args[2]!.ty,
+        },
+        {
+          abiName: "secret",
+          publicName: "secret",
+          type: spec.interfaces[0]!.methods[5]!.args[3]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[0]!.methods[5]!.return_type,
+      throws: [
+        {
+          selector: 0x1a9d00dcafc40f66n,
+          name: "RandomError",
+          type: spec.interfaces[0]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    /** Declared effect: stateChanging. Author declaration; not compiler/runtime enforced. */
     request: __gh_client_contract.defineContractMethod<
       FlybyRandom.v0_1.RequestArgs,
       FlybyRandom.v0_1.RequestResult,
@@ -651,20 +715,20 @@ export const FlybyRandom = {
       abiName: "request",
       publicName: "request",
       entrypoint: __gh_entrypoints.FlybyRandom.v0_1.request,
-      effect: spec.interfaces[0]!.methods[5]!.effect,
+      effect: spec.interfaces[0]!.methods[6]!.effect,
       args: [
         {
           abiName: "tag",
           publicName: "tag",
-          type: spec.interfaces[0]!.methods[5]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
         },
         {
           abiName: "seed",
           publicName: "seed",
-          type: spec.interfaces[0]!.methods[5]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[6]!.args[1]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[5]!.return_type,
+      returnType: spec.interfaces[0]!.methods[6]!.return_type,
       throws: [
         {
           selector: 0x1a9d00dcafc40f66n,
@@ -685,20 +749,20 @@ export const FlybyRandom = {
       abiName: "request_ledger",
       publicName: "requestLedger",
       entrypoint: __gh_entrypoints.FlybyRandom.v0_1.requestLedger,
-      effect: spec.interfaces[0]!.methods[6]!.effect,
+      effect: spec.interfaces[0]!.methods[7]!.effect,
       args: [
         {
           abiName: "tag",
           publicName: "tag",
-          type: spec.interfaces[0]!.methods[6]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[7]!.args[0]!.ty,
         },
         {
           abiName: "terms",
           publicName: "terms",
-          type: spec.interfaces[0]!.methods[6]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[7]!.args[1]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[6]!.return_type,
+      returnType: spec.interfaces[0]!.methods[7]!.return_type,
       throws: [
         {
           selector: 0x1a9d00dcafc40f66n,
@@ -719,25 +783,25 @@ export const FlybyRandom = {
       abiName: "request_sealed",
       publicName: "requestSealed",
       entrypoint: __gh_entrypoints.FlybyRandom.v0_1.requestSealed,
-      effect: spec.interfaces[0]!.methods[7]!.effect,
+      effect: spec.interfaces[0]!.methods[8]!.effect,
       args: [
         {
           abiName: "tag",
           publicName: "tag",
-          type: spec.interfaces[0]!.methods[7]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[8]!.args[0]!.ty,
         },
         {
           abiName: "terms",
           publicName: "terms",
-          type: spec.interfaces[0]!.methods[7]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[8]!.args[1]!.ty,
         },
         {
           abiName: "hashes",
           publicName: "hashes",
-          type: spec.interfaces[0]!.methods[7]!.args[2]!.ty,
+          type: spec.interfaces[0]!.methods[8]!.args[2]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[7]!.return_type,
+      returnType: spec.interfaces[0]!.methods[8]!.return_type,
       throws: [
         {
           selector: 0x1a9d00dcafc40f66n,
@@ -758,20 +822,20 @@ export const FlybyRandom = {
       abiName: "sealed",
       publicName: "sealed",
       entrypoint: __gh_entrypoints.FlybyRandom.v0_1.sealed,
-      effect: spec.interfaces[0]!.methods[8]!.effect,
+      effect: spec.interfaces[0]!.methods[9]!.effect,
       args: [
         {
           abiName: "app",
           publicName: "app",
-          type: spec.interfaces[0]!.methods[8]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[9]!.args[0]!.ty,
         },
         {
           abiName: "tag",
           publicName: "tag",
-          type: spec.interfaces[0]!.methods[8]!.args[1]!.ty,
+          type: spec.interfaces[0]!.methods[9]!.args[1]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[8]!.return_type,
+      returnType: spec.interfaces[0]!.methods[9]!.return_type,
       throws: [
         {
           selector: 0x1a9d00dcafc40f66n,
@@ -792,15 +856,15 @@ export const FlybyRandom = {
       abiName: "take_back",
       publicName: "takeBack",
       entrypoint: __gh_entrypoints.FlybyRandom.v0_1.takeBack,
-      effect: spec.interfaces[0]!.methods[9]!.effect,
+      effect: spec.interfaces[0]!.methods[10]!.effect,
       args: [
         {
           abiName: "tag",
           publicName: "tag",
-          type: spec.interfaces[0]!.methods[9]!.args[0]!.ty,
+          type: spec.interfaces[0]!.methods[10]!.args[0]!.ty,
         },
       ],
-      returnType: spec.interfaces[0]!.methods[9]!.return_type,
+      returnType: spec.interfaces[0]!.methods[10]!.return_type,
       throws: [
         {
           selector: 0x1a9d00dcafc40f66n,
@@ -821,10 +885,10 @@ export const FlybyRandom = {
       abiName: "validators",
       publicName: "validators",
       entrypoint: __gh_entrypoints.FlybyRandom.v0_1.validators,
-      effect: spec.interfaces[0]!.methods[10]!.effect,
+      effect: spec.interfaces[0]!.methods[11]!.effect,
       args: [
       ],
-      returnType: spec.interfaces[0]!.methods[10]!.return_type,
+      returnType: spec.interfaces[0]!.methods[11]!.return_type,
       throws: [
         {
           selector: 0x1a9d00dcafc40f66n,

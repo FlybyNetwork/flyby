@@ -17,9 +17,9 @@ It's an unaudited prototype on testnet, on the engine of [Project Thruput](#proj
 
 - **One operator signs alone.** On the public session that's us. Stellar checks its signature, not its work.
 - **If the operator goes silent, what came last is lost.** Players take out their tokens about a day after asking, as of results it posts
-  every five minutes. The contracts of all our apps but
-  [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can take their records back about an hour after asking, as of the last
-  commit. So don't use it for real money.
+  every five minutes. Our apps' contracts can take their
+  records back about an hour after asking, as of the last commit. [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can
+  only once the operator is closed, a day after asking. So don't use it for real money.
 
 [More on trust](#trust), and [what isn't built](#unfinished).
 
@@ -64,7 +64,10 @@ It uses our public session. With Rust installed, this and the three commands aft
 [add the SDK to a project you have](https://flyby.network/docs/quickstart/#your-own-project).
 
 It starts as a counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. `--from stream` copies
-[another template](https://flyby.network/docs/templates/). To build contracts you also need:
+[another template](https://flyby.network/docs/templates/). If you have a Soroban contract,
+[lend one of its records](https://flyby.network/docs/from-soroban/), as `apps/offer` does with one of Stellar's examples.
+
+To build contracts you also need:
 
 - `rustup target add wasm32v1-none`
 - the [`stellar` tool](https://developers.stellar.org/docs/tools/cli/install-cli), version 30 or newer. On a Mac, `brew install stellar-cli`. On Linux:
@@ -89,11 +92,11 @@ Take somebody who quotes on an exchange and moves their offers four times a seco
 | [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked |
 | [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A square stays open until one second before its time starts |
 | Sealed bids | An auction with hidden bids | A program opens the bids |
-| Up or down | Where is Bitcoin in 10 seconds? | A bet starts at the price of the press |
+| Up or down | Where is Bitcoin in 10 seconds? | A bet starts 0.2 seconds after the press |
 | [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Up to forty calls a second from each player, and a contract checks them all |
 | Outgrow | Sixteen cells eat each other | The contract moves everyone 20 times a second |
 | Roulette | One table for everyone | A chip or an Undo counts at once |
-| Coin flip | Double or nothing | The random value comes a few blocks after the stake |
+| Coin flip | Double or nothing | The coin lands two short calls after the stake |
 | Dice | Bank your pot before you roll a one | A roll takes a few blocks |
 
 [Stellar by itself is better](https://flyby.network/use/#choose) for payments, votes, steady pay, longer bets and most trading of real assets.
@@ -139,7 +142,7 @@ exchanges, checked against two other sources. These are stand-ins:
 
 ## What it uses of Stellar
 
-- **Protocol 30:** all 17 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
+- **Protocol 30:** all 18 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
   [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L13).
 - **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8).
   [The page pays the fees](apps/passkey.ts#L183). [Stellar Wallets Kit](apps/wallet.ts#L9) connects the other wallets.
@@ -196,7 +199,7 @@ We found no other project that borrows a record from a contract on Stellar and g
   [the hub](stellar/hub/src/lib.rs#L436) and [the port](engine/port/src/lib.rs#L137) carry the record between two contracts.
 - **The lock.** On Solana the account gets another owner. A Soroban contract's storage
   [can't](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/persisting-data), so the hub keeps the locked copy.
-  [Your contract refuses changes](stellar/counter/src/lib.rs#L55) until the hub [gives it back](stellar/hub/src/lib.rs#L532).
+  [Your contract refuses changes](stellar/counter/src/lib.rs#L58) until the hub [gives it back](stellar/hub/src/lib.rs#L532).
 
 ## Trust
 
@@ -215,7 +218,9 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 - **Check it yourself.** [One command](https://flyby.network/docs/council/#witness) runs the session's blocks again on your machine, and
   compares every commit and cash-out on Stellar. It shows a wrong one afterwards. Start it in the session's first seven days, as Stellar's
   servers keep events for about that long.
-- **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator).
+- **Random values** have a proof, but the operator learns the quick ones first. Nobody knows a
+  [sealed one](https://flyby.network/docs/random/sealed/) early, as in Roulette, Coin flip and Dice. What an operator could still do
+  is [on the security page](https://flyby.network/security/#operator).
 - **The engine:** a session is one node of it, which its own help calls "a local development node". Which engine and code it runs
   [can't be proven](https://flyby.network/docs/operator/#our-engine).
 - **Passkey accounts:** the library behind them hasn't been audited, and our apps may not notice if somebody else can spend from one.
@@ -231,14 +236,14 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 ## Repository
 
-**The core is 4,214 lines in four files** (`wc -l`). Read them first:
+**The core is 4,313 lines in four files** (`wc -l`). Read them first:
 
 | File | Lines | What it does |
 |---|---|---|
-| [hub/lib.rs](stellar/hub/src/lib.rs) | 1625 | The hub: locks records, checks commits, holds deposits |
+| [hub/lib.rs](stellar/hub/src/lib.rs) | 1630 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
-| [bridge.ts](gateway/src/bridge.ts) | 1107 | The bridge: carries records, commits and tokens between the two |
-| [member.ts](gateway/src/member.ts) | 1281 | A council member: runs every block again before it signs |
+| [bridge.ts](gateway/src/bridge.ts) | 1117 | The bridge: carries records, commits and tokens between the two |
+| [member.ts](gateway/src/member.ts) | 1365 | A council member: runs every block again before it signs |
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.
 - `apps/` has the apps, the price oracle and what they share, `site/` is flyby.network, and `live/` is how we serve it.
@@ -271,3 +276,5 @@ build it again. For a bug, open an issue with your commit and what the gateway p
 
 Apache 2.0, like Thruput, which is installed separately. The patches in `engine-patches` are to its code. In Holdfast, sounds, models and
 fonts from others keep their own licences: [credits.json](apps/holdfast/page/src/play/credits.json) names those that ask for credit.
+The contract in `apps/offer/stellar` is from [Stellar's examples](https://github.com/stellar/soroban-examples), copyright 2022 Stellar Development
+Foundation, under [the same licence](apps/offer/stellar/LICENSE).

@@ -56,7 +56,7 @@ test("a market saves itself on Stellar while people trade, and goes on when its 
   const { initialize, kept, place, cancel, depth } = Exchange.v0_1;
   const link = { port: session.port, home: toEngine(home) };
   const app = await deploy(session.wallet, engineCode("exchange"), 20n * TOKEN, (at) =>
-    initialize.invocation(at, gas(), { base, quote, lot: BigInt(LOT), least: BigInt(LEAST), link }));
+    initialize.invocation(at, gas(), { base, quote, lot: BigInt(LOT), least: BigInt(LEAST), feed: session.feeds[0]!.engine, link }));
   const at = { client, address: app };
   const stop = startSaver(flyby, {
     wallet: session.wallet, app, home, hadIt: false, came: () => {}, report: (e) => console.log(JSON.stringify(e)),

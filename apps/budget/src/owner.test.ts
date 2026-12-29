@@ -315,3 +315,15 @@ test("if the session no longer tells how it ended, the wait for the rest ends to
   assert.equal(await new Owner(flyby, { home, app: toBase58(address(1)) }).returned(5n, { over_in: 9n }), false);
   assert.equal(asked, 1);
 });
+
+test("whoever closes a budget on a new device first gets what the call costs, and one whose faucet is empty still tries", async (t) => {
+  const { flyby } = session(), did: string[] = [];
+  const me = new Owner(flyby, { home, app: toBase58(address(1)) });
+  t.mock.method(console, "warn", () => {});
+  Object.assign(me, { call: async () => void did.push("close") });
+  Object.assign(flyby, { faucet: async () => void did.push("faucet") });
+  await me.close(7n);
+  Object.assign(flyby, { faucet: async () => { throw new Error("Too many faucet requests"); } });
+  await me.close(7n);
+  assert.deepEqual(did, ["faucet", "close", "close"]);
+});

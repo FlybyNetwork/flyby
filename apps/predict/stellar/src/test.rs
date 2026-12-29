@@ -177,10 +177,10 @@ fn the_bets_follow_the_session_and_come_home() {
 #[test]
 fn a_bet_shows_what_it_paid() {
     let cases = [
-        (101u64, 1u8, 6i128),
+        (101u64, 1u8, 5i128),
         (101, 0, 0),
         (99, 1, 0),
-        (99, 0, 6),
+        (99, 0, 5),
         (100, 1, 3),
         (100, 0, 3),
         (0, 1, 3),
@@ -205,7 +205,7 @@ fn what_is_no_market_never_takes_its_place() {
         state
     };
     let all = [
-        // A side that there is not, money below zero, and a stake too large to double.
+        // A side that there is not, money below zero, and a stake too large to multiply.
         changed(w.after(6), HEAD + 48, 2),
         changed(w.after(6), 24, 0x80),
         with(&w.after(12), 9, 32, i64::MAX as u64),

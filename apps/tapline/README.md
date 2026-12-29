@@ -23,7 +23,9 @@ running ones are on the [fair play page](https://tapline.trade/fair-play/#live).
 - **Session:** every tap, its odds, its result and its payout.
 - **Stellar:** the test dollars themselves, held by Flyby's hub; each withdrawal; and about once a minute while people play, the
   totals of all settled taps with a hash of the prices.
-- The hub takes no totals that owe more than the market holds, hold more than the hub has for all sessions, or fall. Such a report never
+- The contract also leaves totals aside that hold more than the hub has for all sessions. That can happen to true ones, if somebody took
+  theirs out and was paid first. The next report puts it right.
+- The hub takes no totals that owe more than the market holds, or fall. Such a report never
   lands, so the keeper and the page ask the contract there whether it would take the present ones.
 - The contract takes reports with a gap in their prices, and doesn't say so.
 - The contract leaves a report aside whose lowest or highest price is more than 10% from a

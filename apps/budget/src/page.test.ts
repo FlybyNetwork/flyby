@@ -219,6 +219,13 @@ test("a budget without money that another browser opened can only be ended here"
   assert.deepEqual([part("add").hidden, part("there").hidden, works("end"), text("pace")], [true, true, true, ""]);
 });
 
+test("only the browser that opened a budget offers to add what is missing", async () => {
+  await visit({ ...running(), total: 9n * TOKEN }, mine);
+  assert.deepEqual([part("add").hidden, works("add")], [false, true]);
+  await visit({ ...running(), total: 9n * TOKEN, from: address(5) }, mine);
+  assert.deepEqual([part("add").hidden, works("add")], [true, false]);
+});
+
 test("while Stellar doesn't say if a budget runs, none can be opened, and it is asked again", async () => {
   let asked = 0;
   await visit(undefined, undefined, { find: async () => {
@@ -967,7 +974,11 @@ test("a budget whose timer never comes is closed by the page, once it knows the 
   refuses = "NotOver";
   await beat();
   await beat();
-  assert.deepEqual([closes, works("close"), text("notice")], [[7n, 7n], true, ""], "then it takes a press");
+  assert.deepEqual([closes, works("close"), text("notice")], [[7n, 7n], true, ""], "then it also takes a press");
+  refuses = "";
+  passed += 5000;
+  await beat();
+  assert.deepEqual([closes, works("close")], [[7n, 7n, 7n], false], "and is tried again");
   [isTold, refuses] = [false, ""];
 });
 

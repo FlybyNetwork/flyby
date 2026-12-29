@@ -62,6 +62,9 @@ export interface Client {
      * refuses stops the others and the actions. A failed action is reported in
      * an event, does not undo them, and has had its turn.
      *
+     * None once the operator is closed, as whoever left can have paid for it with money that
+     * they took along. The app takes its records back then.
+     *
      * Actions may come without commits, but only from an operator that holds
      * a record of `app`: that is what lets it speak for the app.
      *
@@ -149,7 +152,8 @@ export interface Client {
      * operator's limit leaves for today, if the hub counts as much for `player`. The same
      * signatures then bring the rest later. If the player won it, the results have to be
      * posted first. It also works once the operator is closed, for what a session contract
-     * sent: that has no key to leave with.
+     * holds: that has no key to leave with, and the hub can't tell it from a player. So by
+     * then an operator has to go by the last results, and not by its session.
      * Anyone may send it: the signatures fix who is paid and how much.
      */
     cash_out(args: {

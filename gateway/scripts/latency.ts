@@ -134,6 +134,7 @@ try {
     key: drawn,
     prove,
     stellar: openRpc(NETWORKS.local),
+    memos: { read: async () => {}, find: () => undefined },
     blockMs,
     owed: { block: String(start), tasks: [], requests: [] },
     save: () => {},

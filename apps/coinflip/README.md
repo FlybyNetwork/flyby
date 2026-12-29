@@ -5,8 +5,8 @@ bot. Play it at https://coinflip.flyby.network. The proof of a flip links to its
 
 ## What the session adds
 
-The random number may only come after the stake, so a fair flip takes two steps. On a session those are a few
-blocks apart, so a player who leaves the winnings on can flip several times in a few seconds. The page shows how many, and how long
+The number may only be known after the stake is down, so a fair flip takes two steps. On a session both are over in well under a
+second, so a player who leaves the winnings on can flip several times in a few seconds. The page shows how many, and how long
 each answer took.
 
 We don't draw with Soroban's `env.prng()`, in the same step as the stake: whoever calls it through their own contract could make the
@@ -18,33 +18,41 @@ transaction fail when they lose, and the player would get no proof to check.
   is always what it owes: the test `the_money_always_adds_up` checks that after every step.
 - `stellar/` keeps the count: flips, heads, what was staked, and one hash of those flips. A coin that
   lands after the game went back to Stellar is still paid, but it is in neither the count nor the hash.
+  A stake that waits for somebody then goes back to whoever put it there: anyone may ask for that, and the house does.
 
 ## One flip
 
-1. The page draws a seed and sends it with the stake (`flip`). The contract takes the stake, and the same from whoever waits
-   or from the bank, and asks for a random value.
-2. The operator answers with the value and a proof. The contract that checks it passes the value on (`flyby_random`).
-   Below 128 in the first byte is heads. Whoever is right gets both stakes.
-3. `CountEvent` tells the flip, its number, the value and the hash before it. The next hash is `link` of these. About once a
+1. The page makes a secret and sends its hash with the stake (`flip`). The contract takes the stake, and the same from whoever
+   waits or from the bank, and asks for a [sealed number](https://flyby.network/docs/random/sealed/).
+2. The operator answers with its part and a proof. It has only the hashes then, one for each player.
+3. Each browser opens its secret. The last one gives the contract the number (`flyby_random`). Below 128 in the first byte is
+   heads. Whoever is right gets both stakes.
+4. `CountEvent` tells the flip, its number, the value and the hash before it. The next hash is `link` of these. About once a
    minute the contract commits the count and the newest hash to Stellar.
-4. "Proof of your last flip" checks the random value, works the hash out again from that flip to the last one Stellar has,
+5. "Proof of your last flip" checks the number, works the hash out again from that flip to the last one Stellar has,
    and compares the two.
 
-The value follows from the operator's key, the seed, and the tag and count that `flyby_random` knows the request by. When the
-page is ready, and again after each flip, it has the session try one without a seed, and keeps the key, the tag and the count
-of that for the next. A press waits for nothing. The proof compares all three, and the side and stake. If another tag or count
-came up, as when the player also flips in another tab, or if the session hadn't answered by the press, the proof says that the
-page can't rule out another value.
+The browser keeps the secret until the coin has landed, and opens it by itself, also after a reload. It reads the operator's key
+from Stellar before the flip, and notes the operator's part before it opens its secret. The proof compares both. If it had no key
+from Stellar by then, it says that it can't rule out another number.
+
+If the operator doesn't answer within a minute, `give_back` returns both stakes. If it did and a secret is missing, `give_back`
+starts an hour. After that hour whoever opened theirs gets both, or the bank if it's the other side. If neither did, each gets their
+own. If the session was away for more than 30 seconds, the hour starts again, so nobody loses a stake while they couldn't open
+anything. After three hours in which the session was there it's over in any case.
+
+One timer in the contract sees to all these coins, up to 32 a second, so nobody can take the timers that others need. If it was
+dropped, the next call starts it again. If it still doesn't come, `give_back` ends the coin once its hour is over.
 
 ## What you have to trust
 
-- The operator learns each number first, and also runs the bot you flip against. If it doesn't answer, both stakes go
-  back after a minute. The bank does not lose then: the gateway drops requests once 1,000 of an app are waiting, so a player
-  could send more flips than get an answer, and would win those. The operator can also drop a
-  flip before the coin goes up.
-- Against a person, both seeds are in the value. The operator could be the other player and try seeds until you lose, or tell
-  whoever joins how the coin will land. So the proof never calls such a flip the only one possible. A seed that is hidden
-  until somebody has joined would prevent it, but whoever waits would have to keep the page open.
+- The operator sees a player's secret as it is opened, and also runs the bot. If the player has won, it could keep the call out, and
+  the bank would get the stake after an hour. The page puts such a secret on Stellar, as the memo of a tiny payment to the operator.
+  An honest session takes it from there. If a dishonest one doesn't, everybody can prove it with
+  [a witness](https://flyby.network/docs/council/#witness), and a council then signs nothing more of this game. The contract can't force it.
+- Against a person, one honest browser is enough: the operator gains nothing if it is the other player.
+- Whoever has the operator's key can choose a secret that wins against the bank. The bank is the operator's own.
+- Only the player's browser has the secret. Whoever closes the page for more than an hour with a coin in the air loses the stake.
 - What is put in the bank stays there. Nobody can take it out, not even whoever put it in, and not when the session ends.
 
 ## Run it

@@ -119,6 +119,26 @@ test("what a contract pays out is its recipient's, and a word for them left stan
   assert.deepEqual([result(ANN), result(address(9)), result(BEN), result(HOUSE), sum()], [usd(-40), usd(30), usd(10), 0n, 0n]);
 });
 
+test("nothing that contracts say takes from what a Stellar address was paid", (t) => {
+  const { add, result } = open(t);
+  let seed = 11;
+  const draw = (sides: number) => (seed = (seed * 48271) % 2147483647) % sides;
+  const [seller, payers] = [address(9), [ANN, BEN, HOUSE]];
+  add(...payers.map((one) => mint(one, usd(1000))));
+  let [paid, more] = [0n, 0];
+  for (let i = 0; i < 1500; i++) {
+    const [one, id, amount] = [payers[draw(3)]!, BigInt(draw(3)), BigInt(draw(30)) * UNIT / 10n];
+    const what = draw(6);
+    if (what === 0 && amount) add(send(one, seller, amount), exit(seller, amount)), (paid += amount);
+    else if (what === 1) add(times(one, id, draw(4)));
+    else if (what === 2) add(send(one, payers[draw(3)]!, amount));
+    else add(hold(one, draw(2) ? seller : payers[draw(3)]!, id, amount));
+    assert(result(seller) >= paid);
+    more += Number(result(seller) > paid);
+  }
+  assert(more > 100 && more < 1500, `${more}`);
+});
+
 test("a word for all under an id counts for what was said before it", (t) => {
   const { add, result } = open(t);
   const all = () => [result(ANN), result(BEN), result(HOUSE)];
@@ -147,6 +167,17 @@ test("many small rows push nobody out", (t) => {
   assert.deepEqual([result(address(6)), result(HOUSE) + result(ANN) + result(address(5)) + result(BEN)], [usd(49), -usd(49)]);
   assert.equal(result(BEN), 0n);
   assert(result(ANN) > 0n);
+});
+
+test("of a contract's rows the largest hundred thousand count", (t) => {
+  const { add, result } = open(t);
+  const rows = Array.from({ length: 100_002 }, (_, i) => hold(HOUSE, i % 2 ? ANN : BEN, BigInt(i), i < 2 ? usd(0.002) : usd(0.003)));
+  add(mint(HOUSE, usd(1000)), ...rows);
+  assert.deepEqual([result(ANN), result(BEN), result(HOUSE)], [usd(150), usd(150), usd(-300)]);
+  // One that goes makes room for the next.
+  add(hold(HOUSE, ANN, 99_999n, 0n));
+  assert.equal(result(ANN) + result(BEN), usd(300) - usd(0.003) + usd(0.002));
+  assert.equal(result(HOUSE), -result(ANN) - result(BEN));
 });
 
 test("what counts for each is the same as if all were worked out anew", (t) => {
@@ -373,6 +404,49 @@ test("someone who was paid too much holds up only as much as that", async (t) =>
   assert.deepEqual(said(), [usd(-29), usd(20), usd(9), 0n]);
 });
 
+test("results that somebody else signed with the same key are put right, also when they came just once", async (t) => {
+  const { books, add, hub, posting, signal, round, isRight, include } = start(t);
+  const thief = address(4);
+  add(mint(ANN, usd(50)), mint(thief, usd(1)), send(ANN, BEN, usd(20)));
+  await round();
+  const forge = () => {
+    hub.said.set(id(thief), usd(30)).set(id(ANN), usd(-50));
+    hub.number++;
+  };
+  forge();
+  await round();
+  isRight();
+  // Between two restarts too, and together with an answer of our own.
+  forge();
+  await round(poster(books, hub));
+  isRight();
+  forge();
+  hub.close_from = 5;
+  await posting.answer(signal);
+  await round();
+  isRight();
+  // In place of ours, which the hub then refuses.
+  add(send(ANN, BEN, usd(1)));
+  const { post } = hub;
+  hub.post = async () => {
+    hub.post = post;
+    forge();
+    throw new Refused("Error(Contract, #32)");
+  };
+  await assert.rejects(include(BEN));
+  await include(BEN);
+  await round();
+  isRight();
+  // Its own signs of life make it ask about nobody.
+  const { asked } = hub;
+  for (let i = 0; i < 2; i++) {
+    hub.close_from = 5;
+    await posting.answer(signal);
+  }
+  await round();
+  assert.equal(hub.asked, asked);
+});
+
 test("what someone brings and loses after an answer got lost is posted in full", async (t) => {
   const { add, hub, posting, signal, round, isRight, include } = start(t);
   add(mint(ANN, usd(10)), mint(BEN, usd(10)), send(ANN, BEN, usd(1)));
@@ -409,6 +483,23 @@ test("a lost answer has only those looked up whom it was about, and a lost file 
   assert.equal(hub.asked, 2 + 452);
   for (const c of file.books.results()) assert.equal(hub.said.get(idOf(c)) ?? 0n, c.result);
   assert.equal([...hub.said.values()].filter((result) => result).length, 152);
+});
+
+test("more accounts than one question may ask about are all looked up after the file is lost", async (t) => {
+  const { hub, books, signal } = start(t);
+  const all = crowd(451);
+  const events = [mint(HOUSE, usd(1000)), ...all.map((one, i) => send(HOUSE, one, usd(1) + BigInt(i)))];
+  const posted = open(t);
+  posted.add(...events);
+  hub.number = 7n;
+  for (const c of posted.books.results()) hub.said.set(idOf(c), c.result);
+  hub.said.delete(id(all[450]!));
+  books.add(events, 1n);
+  hub.asked = 0;
+  const posting = poster(books, hub);
+  while (await posting.step(signal));
+  assert(hub.asked >= 452, `${hub.asked}`);
+  assert.deepEqual(hub.posts.flatMap((p) => p.tokens.flatMap((x) => x.players.map((y) => toBase58(y.player as never)))), [toBase58(all[450]! as never)]);
 });
 
 test("results that are refused for their size go in smaller parts", async (t) => {

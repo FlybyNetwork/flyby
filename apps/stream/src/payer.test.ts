@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
-import { TOKEN, toEngine } from "@flyby/sdk";
+import { standIn, TOKEN, toEngine } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Transaction } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
@@ -150,7 +150,7 @@ type Sent = { to: string; amount: bigint; total: bigint; player?: number } | { c
 function pageOf(t: TestContext, calls: Sent[][], oldest = 1n) {
   const { me } = payer();
   const events = <T>(turn: (sent: Sent) => T | undefined) => (({ events }: { events: Sent[] }) => events.flatMap((one) => turn(one) ?? [])) as never;
-  t.mock.method(flyby_engine.v0_1.ExitEvent, "allFromReceipt", events((one) => ("to" in one ? { topics: { player: address(one.player ?? 1) }, fields: { ...one, to: toEngine(one.to) } } : undefined)));
+  t.mock.method(flyby_engine.v0_1.ExitEvent, "allFromReceipt", events((one) => ("to" in one ? { topics: { player: one.player ? address(one.player) : standIn(one.to) }, fields: { ...one, to: toEngine(one.to) } } : undefined)));
   t.mock.method(types.v0_1.CollectEvent, "allFromReceipt", events((one) => ("collected" in one ? { topics: { stream: one.collected } } : undefined)));
   t.mock.method(types.v0_1.OverEvent, "allFromReceipt", events((one) => ("over" in one ? { topics: { stream: one.over }, fields: one } : undefined)));
   const { flyby } = me as unknown as { flyby: { client: object } };
@@ -266,4 +266,16 @@ test("a press brings more test money when the next stream takes more than is lef
   me.takes = 60n * TOKEN;
   await me.start(none, none);
   assert.deepEqual([made.asked.deposits.length, made.balances[engine]], [1, 140n * TOKEN]);
+});
+
+test("whoever closes a stream on a new device first gets what the call costs, and one whose faucet is empty still tries", async (t) => {
+  const { flyby } = session(), did: string[] = [];
+  const me = new Payer(flyby, { home, app: toBase58(address(1)) });
+  t.mock.method(console, "warn", () => {});
+  Object.assign(me, { call: async () => void did.push("close") });
+  Object.assign(flyby, { faucet: async () => void did.push("faucet") });
+  await me.close(7n);
+  Object.assign(flyby, { faucet: async () => { throw new Error("Too many faucet requests"); } });
+  await me.close(7n);
+  assert.deepEqual(did, ["faucet", "close", "close"]);
 });

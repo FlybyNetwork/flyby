@@ -3,7 +3,7 @@
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { engineAddress } from "@flyby/sdk";
 import { type Change, idOf, MOST, type OnHub, type OpenBooks } from "./results.ts";
-import { Refused, refusedWith, type ResultCalls, UNBALANCED } from "./stellar.ts";
+import { Refused, refusedWith, type ResultCalls, UNBALANCED, WRONG_NUMBER } from "./stellar.ts";
 import { groups } from "./tail.ts";
 
 /** How often. What players won since is lost to them if the operator goes silent. */
@@ -34,6 +34,10 @@ export class Posting {
   #isKnown = false;
   /** The hub counts otherwise than we thought, so all of it is read again. */
   #isOff = false;
+  /** The hub refused a post for its number, so what has that number is not ours. */
+  #isTaken = false;
+  /** The numbers of our own signs of life since the last look. */
+  #answers: bigint[] = [];
   /** Whom the hub has paid more than they had, which takes a stolen key. It refuses their results, and with them everyone else's. */
   #overpaid = new Set<string>();
   /** Accounts in one transaction. Fewer after one that was refused, as that can be for its size or its price. */
@@ -65,6 +69,7 @@ export class Posting {
     if (close_from != null) {
       // Without the state: a member whose engine has another one signs this all the same.
       await this.#calls.post({ number: number + 1n, tokens: [], block: this.#block() }, signal);
+      this.#answers.push(number + 1n);
       this.#state.closeFrom = undefined;
     }
     this.#answerAt = Date.now() + this.#everyMs;
@@ -142,8 +147,9 @@ export class Posting {
     const number = await this.#books.number();
     if (standing.number < number) throw new Error("Stellar's server is behind");
     const sent = await this.#books.sent();
-    // One more can be a post whose answer got lost, or an answer to somebody who asked for a sign of life. After a lost file, it's all.
-    const isAll = this.#isOff || standing.number > number + 1n || (standing.number > number && !number && !sent.length);
+    // One can be a post whose answer got lost. Any other is from whoever else has the key, or from before a file was lost.
+    const unknown = Number(standing.number - number) - this.#answers.filter((n) => n > number && n <= standing.number).length;
+    const isAll = this.#isOff || unknown > (sent.length && !this.#isTaken ? 1 : 0);
     const said: OnHub[] = [];
     const overpaid = new Set<string>();
     const ask = async (some: Change[]) => {
@@ -166,7 +172,8 @@ export class Posting {
     }
     if (said.length || standing.number !== number) await this.#books.told(standing.number, said, isAll);
     this.#overpaid = overpaid;
-    this.#isOff = false;
+    this.#isOff = this.#isTaken = false;
+    this.#answers = this.#answers.filter((n) => n > standing.number);
     this.#isKnown = true;
   }
 
@@ -185,6 +192,7 @@ export class Posting {
       // It may have landed unseen.
       this.#isKnown = false;
       this.#isOff ||= refusedWith(e) === UNBALANCED;
+      this.#isTaken ||= refusedWith(e) === WRONG_NUMBER;
       if (e instanceof Refused) {
         this.#cost += Number(e.fee);
         this.#most = Math.max(1, this.#most >> 1);

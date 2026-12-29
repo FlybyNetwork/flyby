@@ -52,6 +52,11 @@ interface Opened {
   amount: bigint;
   salt: ReturnType<typeof bytes32>;
 }
+/** What a bid can be. */
+interface Terms {
+  least: bigint;
+  top: bigint;
+}
 /** Something that somebody bid on. */
 interface Lot {
   block: bigint;
@@ -132,15 +137,15 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     if (last + LATE < newest) throw new Error("The session's list of events is behind");
   }
 
-  /** What is in a bid. One that its copy does not open comes with an amount of nought, so the contract gives it back. */
-  async function readBid(auction: bigint, top: bigint, { bidder, seal, copy }: { bidder: ContractAddress; seal: Uint8Array; copy: Uint8Array }): Promise<Opened> {
+  /** What is in a bid. One that its copy does not open, or that is none here, comes with an amount of nought, so the contract gives it back. */
+  async function readBid(auction: bigint, { least, top }: Terms, { bidder, seal, copy }: { bidder: ContractAddress; seal: Uint8Array; copy: Uint8Array }): Promise<Opened> {
     const secret = readCopy(key, copy);
-    const isRight = !!secret && secret.amount > 0n && secret.amount <= top && String(await sealOf(auction, bidder, secret)) === String(seal);
+    const isRight = !!secret && secret.amount >= least && secret.amount <= top && String(await sealOf(auction, bidder, secret)) === String(seal);
     return isRight ? { bidder, amount: secret.amount, salt: bytes32(secret.salt) } : { bidder, amount: 0n, salt: bytes32(new Uint8Array(32)) };
   }
   /** Reads the bids that are still sealed, but none twice, and gives how many are missing. An engine that crashed can have undone
    * its last block, so an open one is asked for again. */
-  async function read(auction: bigint, top: bigint, { pages, bids }: Lot) {
+  async function read(auction: bigint, terms: Terms, { pages, bids }: Lot) {
     let missing = 0;
     const all: ContractAddress[] = [];
     for (let i = 0; i < PAGES; i++) {
@@ -158,7 +163,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     await Promise.all(all.filter((bidder) => !bids.has(String(bidder))).map(async (bidder) => {
       try {
         const { value: bid } = await soon(() => bidOf.view({ ...at, args: { auction, bidder } }));
-        if (bid) bids.set(String(bidder), await readBid(auction, top, { bidder, ...bid }));
+        if (bid) bids.set(String(bidder), await readBid(auction, terms, { bidder, ...bid }));
       } catch (e) {
         missing++;
         failed(`bid on ${auction}`, e);
@@ -201,7 +206,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     }
     // What is still sealed goes back by itself now.
     if (now >= sale.closes) return LOOK_MS;
-    const missing = await read(auction, sale.top, lot);
+    const missing = await read(auction, sale, lot);
     // Reading many can take long.
     const then = await time();
     // After that pages open their own, so it goes on without the bids that it got no answer about, and asks for them again later.
@@ -212,9 +217,11 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const unread = bids.filter(({ amount }) => !amount).length;
     const early = Math.min(Number(lot.ended - then) / 1e6 + PAGES_MS + EACH_MS * (unread - 1), left);
     if (bids.length && !bids[0]!.amount && early > 0) return Math.min(early, LOOK_MS);
-    for (let i = 0; i < bids.length; i += AT_ONCE) {
+    // In calls of their own: anyone can read a call before it counts, and open a bid in it that is about to go back.
+    for (let i = 0; i < bids.length; ) {
       if ((await time()) >= sale.closes) return TICK_MS;
-      const turn = bids.slice(i, i + AT_ONCE);
+      const turn = bids.slice(i, Math.min(i + AT_ONCE, i < unread ? unread : bids.length));
+      i += turn.length;
       // It passes over those that their pages opened meanwhile.
       await run(wallet, openAll.invocation(at.address, gas(), { auction, bids: turn }), openAll, CALL_MS);
       for (const { bidder } of turn) lot.bids.delete(String(bidder));

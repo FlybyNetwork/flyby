@@ -9,8 +9,8 @@
 //! then on every spot has room for so many tokens of its own. So the tokens held always cover the bank and every bet that is
 //! not collected yet.
 //!
-//! A bet takes room on its spot from the others until it is taken back. So many accounts together can fill a spot, take it all
-//! back just before the close, and keep others off it at no risk.
+//! A bet takes room on its spot from the others until it is taken back. In the last seconds nothing can be taken back, so whoever
+//! fills a spot to keep others off it plays for it, or leaves them that time.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -29,6 +29,10 @@ const MS: u64 = 1_000_000;
 pub const ROUND_MS: u64 = 18_000;
 /// It takes bets for this long, and spins for the rest.
 pub const BETS_MS: u64 = 11_000;
+/// In the last of it nothing is taken back.
+pub const FIRM_MS: u64 = 3000;
+/// This long after bets closed anyone can pay and delete what is left of a round that is over. A page does so for its own player at once.
+pub const CLEAR_MS: u64 = 60_000;
 /// If the operator's part is not out this long after bets closed, every bet of the round can go back.
 pub const LOST_MS: u64 = 120_000;
 /// Nor if no ledger was brought this long after it. Anyone can bring one. A short time would let the operator call a round
@@ -114,6 +118,14 @@ pub struct Ball {
 pub struct Bet {
     pub spot: u32,
     pub amount: i128,
+}
+
+/// Whose bets to clear.
+#[contract_type]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Left {
+    pub player: ContractAddress,
+    pub spots: Vec<u32>,
 }
 
 /// What lies on the table in a round.
@@ -369,6 +381,44 @@ impl Roulette {
         .encode()
     }
 
+    /// Pays a player what their bets on these spots won, and deletes them. Tells how many there were.
+    fn settle(&mut self, round: u64, player: &ContractAddress, spots: &[u32]) -> i128 {
+        let ball = self.ball(round).or_throw(RouletteError::NothingToCollect);
+        let token = self.config.get().token;
+        let (mut found, mut due) = (0, 0);
+        for spot in spots {
+            ensure(*spot < SPOTS, RouletteError::NoSuchSpot);
+            let mut bets = self.bets.at_mut(&(round, *spot));
+            let mut bet = bets.at_mut(player);
+            let amount = bet.get();
+            if amount == 0 {
+                continue;
+            }
+            found += 1;
+            bet.delete_exclusive();
+            let won = match ball.stage {
+                Stage::Landed if wins(*spot, ball.number) => amount * pays(*spot),
+                Stage::Landed => 0,
+                Stage::Void => amount,
+                _ => throw(RouletteError::NotNow),
+            };
+            due += won;
+            if won > 0 {
+                FlybyTokenClient::new(&token).hold_for(tag(round, *spot), player, 0);
+            }
+        }
+        if found > 0 {
+            self.leave(round, player, found);
+        }
+        if due > 0 {
+            self.owed
+                .try_decrease(due)
+                .or_throw(RouletteError::NothingToCollect);
+            token.client().transfer(player, due);
+        }
+        found
+    }
+
     /// Notes that a player's bets on so many spots are gone, and tells whether those were the last.
     fn leave(&mut self, round: u64, player: &ContractAddress, gone: i128) -> bool {
         let mut all = self.spots.at_mut(&round);
@@ -613,10 +663,11 @@ impl Roulette {
             .transfer_from(&player, &get_current_address(), staked);
     }
 
-    /// Gives the caller back so much of their own bet on a spot, while bets are open. What is left is nothing or a bet.
+    /// Gives the caller back so much of their own bet on a spot, until `FIRM_MS` before bets close. What is left is nothing or a bet.
     pub fn take_back(&mut self, round: u64, spot: u32, amount: i128) {
         ensure(
-            !Self::is_closed(round) && self.stage(round) == Some(Stage::Waiting),
+            now_ms() + FIRM_MS < round * ROUND_MS + BETS_MS
+                && self.stage(round) == Some(Stage::Waiting),
             RouletteError::Closed,
         );
         ensure(spot < SPOTS, RouletteError::NoSuchSpot);
@@ -675,39 +726,20 @@ impl Roulette {
     /// Pays the caller what their bets on these spots won, and deletes them. Bets that lost can
     /// be deleted too, so that they take up no storage.
     pub fn collect(&mut self, round: u64, spots: &Vec<u32>) {
-        let ball = self.ball(round).or_throw(RouletteError::NothingToCollect);
-        let player = get_caller();
-        let token = self.config.get().token;
-        let (mut found, mut due) = (0, 0);
-        for spot in spots {
-            ensure(*spot < SPOTS, RouletteError::NoSuchSpot);
-            let mut bets = self.bets.at_mut(&(round, *spot));
-            let mut bet = bets.at_mut(&player);
-            let amount = bet.get();
-            if amount == 0 {
-                continue;
-            }
-            found += 1;
-            bet.delete_exclusive();
-            let won = match ball.stage {
-                Stage::Landed if wins(*spot, ball.number) => amount * pays(*spot),
-                Stage::Landed => 0,
-                Stage::Void => amount,
-                _ => throw(RouletteError::NotNow),
-            };
-            due += won;
-            if won > 0 {
-                FlybyTokenClient::new(&token).hold_for(tag(round, *spot), &player, 0);
-            }
+        let found = self.settle(round, &get_caller(), spots);
+        ensure(found > 0, RouletteError::NothingToCollect);
+    }
+
+    /// The same for players who have not done so `CLEAR_MS` after bets closed. Anyone may ask for it, and the players are paid.
+    /// The table pays for the storage of every bet until it is gone.
+    pub fn clear(&mut self, round: u64, left: &Vec<Left>) {
+        let from = round * ROUND_MS + BETS_MS + CLEAR_MS;
+        ensure(now_ms() >= from, RouletteError::NotNow);
+        let mut found = 0;
+        for Left { player, spots } in left {
+            found += self.settle(round, player, spots);
         }
         ensure(found > 0, RouletteError::NothingToCollect);
-        self.leave(round, &player, found);
-        if due > 0 {
-            self.owed
-                .try_decrease(due)
-                .or_throw(RouletteError::NothingToCollect);
-            token.client().transfer(&player, due);
-        }
     }
 }
 

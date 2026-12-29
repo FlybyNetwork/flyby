@@ -18,7 +18,7 @@ export function serverOf(ledgers: ReturnType<typeof ledger>[], asked = { times: 
       asked.times++;
       const from = ledgers.findIndex(({ sequence }) => sequence === startLedger);
       if (from < 0) throw new Error("startLedger must be between the oldest ledger and the latest ledger");
-      return { ledgers: ledgers.slice(from, from + pagination.limit).map((one) => ({ headerXdr: { header: header(one) } })) };
+      return { ledgers: ledgers.slice(from, from + pagination.limit).map((one) => ({ ledgerCloseTime: String(Math.floor(one.closedMs / 1000)), headerXdr: { header: header(one) } })) };
     },
   } as unknown as Pick<rpc.Server, "getLatestLedger" | "getLedgers">;
 }

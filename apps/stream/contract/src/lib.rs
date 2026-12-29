@@ -7,19 +7,34 @@
 //! yet over.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
+
 use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
-use thruput_sdk::storage::{Map, Value};
+use thruput_sdk::storage::{Map, RCQ, Value};
 use thruput_sdk::*;
 
 thruput_sdk::declare_mock_contract!();
 
 const MS: u64 = 1_000_000;
 const SECOND: u64 = 1000 * MS;
-/// The soonest a timer can call.
-const SOON_MS: u64 = 50;
-/// The longest it waits. Each time, whoever earns gets counted what they earned since.
-const BEAT_MS: u64 = 60_000;
+/// How often whoever earns gets counted what they earned since.
+const BEAT: u64 = 60 * SECOND;
+/// One timer ends all streams, as an app can have 1,000 at most and a stranger could take them all. This is its tag.
+pub const TIMER: u64 = 0;
+/// Another counts what was earned, so that many counts at once hold up no end.
+pub const COUNTER: u64 = 1;
+const TICK_MS: u32 = 1000;
+/// The most streams that one looks after in a call, which has to fit into a transaction. The others wait for the next one.
+pub const EACH_TICK: usize = 32;
+/// And the most seconds that one catches up on, after a time in which nothing ran.
+const CATCH_UP: u64 = 1000;
+/// So late, a call has lost many blocks to others that change the same as it.
+const LATE: u64 = SECOND + 500 * MS;
+/// Later than this, it was dropped.
+const DROPPED: u64 = 10 * SECOND;
 /// How long one waits for its first money. Its time starts with that, so waiting takes
 /// nothing off it.
 pub const WAIT: u64 = 600 * SECOND;
@@ -27,7 +42,8 @@ pub const WAIT: u64 = 600 * SECOND;
 const LONGEST: u64 = 3 * 86_400 * SECOND;
 /// Small enough that no sum here can overflow.
 pub const MOST: i128 = 1 << 50;
-/// The smallest payout before the end, 0.1 XLM: each one costs a transaction on Stellar.
+/// The smallest payout before the end, 0.1 XLM: each one costs a transaction on Stellar. And the least that a stream starts
+/// with, as each takes some of the calls every minute.
 pub const LEAST: i128 = 1_000_000;
 
 #[contract_exception]
@@ -142,12 +158,23 @@ pub struct OverEvent {
     pub returned: i128,
 }
 
+/// Another number in each block, that follows no beat. One that did could always leave out the same one.
+fn shuffled() -> u64 {
+    const ODD: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mixed = (*get_block_height() as u64).wrapping_mul(ODD);
+    (mixed ^ (mixed >> 32)).wrapping_mul(ODD) >> 32
+}
+
 #[thruput_sdk::storage]
 #[cfg_attr(feature = "dev", derive(Debug))]
 pub struct Streams {
     config: Value<Config>,
     /// By delegation.
     streams: Map<u64, Value<Stream>>,
+    /// Those that each timer looks after in each second. Any number can be put in the same one in one block.
+    due: Map<(u64, u64), RCQ<u64>>,
+    /// The last second that each is done with, and when it last ran.
+    done: Map<u64, Value<(u64, TimePoint)>>,
 }
 
 impl Streams {
@@ -157,13 +184,28 @@ impl Streams {
         stream
     }
 
-    /// Has the timer come in even steps and end it once `time` is over, and says when that is.
-    fn timer(&self, id: u64, time: u64) -> TimePoint {
-        let time_ms = time / MS;
-        let wait = (time_ms / time_ms.div_ceil(BEAT_MS).max(1) + 1).max(SOON_MS);
+    /// Has a timer look after one at `at`, or up to two seconds later.
+    fn look_at(&mut self, tag: u64, id: u64, at: TimePoint) {
+        let next = *get_block_timepoint() / SECOND + 1;
+        let second = at.div_ceil(SECOND).max(next);
+        self.due.at_mut(&(tag, second)).insert(&id);
+    }
+
+    /// Starts the timers, or starts one again if it was dropped.
+    fn keep_timers(&mut self) {
+        let now = get_block_timepoint();
         let tasks = self.config.get().tasks;
-        tasks.client().schedule(id, wait as u32, u32::MAX);
-        TimePoint::new(*get_block_timepoint() + time)
+        for tag in [TIMER, COUNTER] {
+            let timer = tasks.client().task(&get_current_address(), tag);
+            if timer.is_some_and(|timer| *now <= *timer.due + DROPPED) {
+                continue;
+            }
+            tasks.client().schedule(tag, TICK_MS, u32::MAX);
+            let mut done = self.done.at_mut(&tag);
+            if done.try_get().none_if_missing().is_none() {
+                done.set_exclusive(&(*now / SECOND, now));
+            }
+        }
     }
 
     /// Says whose the money in a stream is: what was earned by `since` belongs to whoever earns it, and the rest to the payer.
@@ -172,6 +214,27 @@ impl Streams {
         // Two numbers, as both can be the same address.
         token.hold_for(2 * id, &stream.payer.stand_in(), stream.left);
         token.hold_for(2 * id + 1, &stream.to.stand_in(), stream.owed);
+    }
+
+    /// Ends a stream whose time is up. One that got its money while it waited is looked after once more, at its end.
+    fn end_if_due(&mut self, id: u64) {
+        // Someone may have closed it, or the payer ended it.
+        let stream = self.stream(id).filter(|stream| !stream.over);
+        if let Some(stream) = stream.filter(|stream| get_block_timepoint() >= stream.ends) {
+            self.finish(id, stream);
+        }
+    }
+
+    /// Counts what one earned that still runs.
+    fn count(&mut self, id: u64) {
+        let now = get_block_timepoint();
+        let stream = self.stream(id).filter(|stream| !stream.over);
+        if let Some(mut stream) = stream.filter(|stream| now < stream.ends) {
+            stream.earn(now);
+            self.streams.at_mut(&id).set_exclusive(&stream);
+            self.hold(id, &stream);
+            self.look_at(COUNTER, id, TimePoint::new(*now + BEAT));
+        }
     }
 
     fn finish(&mut self, id: u64, mut stream: Stream) {
@@ -184,7 +247,7 @@ impl Streams {
         let Config { port, token, .. } = self.config.get();
         for (to, amount) in [(stream.to, owed), (stream.payer, returned)] {
             if amount > 0 {
-                FlybyTokenClient::new(&token).exit(&to, amount);
+                FlybyTokenClient::new(&token).pay_out(&to, amount);
             }
         }
         self.hold(id, &stream);
@@ -222,8 +285,11 @@ impl Streams {
         ensure(now < stream.ends, StreamError::TooLate);
         ensure(amount > 0 && amount <= MOST, StreamError::BadAmount);
         if stream.is_waiting() {
-            stream.ends = self.timer(id, stream.time);
+            ensure(amount >= LEAST, StreamError::BadAmount);
+            stream.ends = TimePoint::new(*now + stream.time);
             stream.since = now;
+            self.look_at(TIMER, id, stream.ends);
+            self.look_at(COUNTER, id, TimePoint::new(*now + BEAT));
         }
         stream.earn(now);
         stream.left += amount;
@@ -249,7 +315,7 @@ impl Streams {
         // Exclusive, so two calls in one block cannot both pay the same money.
         self.streams.at_mut(&id).set_exclusive(&stream);
         let token = self.config.get().token;
-        FlybyTokenClient::new(&token).exit(&stream.to, amount);
+        FlybyTokenClient::new(&token).pay_out(&stream.to, amount);
         self.hold(id, &stream);
         log_event(&CollectEvent { stream: id, amount });
     }
@@ -285,7 +351,6 @@ impl Streams {
         let stream = self.running(id);
         ensure(get_block_timepoint() >= stream.ends, StreamError::NotOver);
         self.finish(id, stream);
-        self.config.get().tasks.client().cancel(id);
     }
 }
 
@@ -317,7 +382,9 @@ impl FlybyApp for Streams {
         let time = u64::from_be_bytes(*time).checked_mul(SECOND);
         let time = time.or_throw(StreamError::BadTerms);
         ensure(time <= LONGEST - WAIT, StreamError::BadTerms);
-        let ends = self.timer(delegation, WAIT);
+        let ends = TimePoint::new(*get_block_timepoint() + WAIT);
+        self.keep_timers();
+        self.look_at(TIMER, delegation, ends);
         self.streams.at_mut(&delegation).set_exclusive(&Stream {
             payer: address(payer),
             to: address(to),
@@ -343,32 +410,40 @@ impl FlybyApp for Streams {
         );
         let stream = self.running(delegation);
         self.finish(delegation, stream);
-        // A timer takes one of the 1,000 places that this contract has.
-        self.config.get().tasks.client().cancel(delegation);
     }
 }
 
 #[contract]
 impl FlybyTick for Streams {
-    fn flyby_tick(&mut self, id: u64) -> bool {
+    fn flyby_tick(&mut self, tag: u64) -> bool {
         ensure(
             self.config.get().tasks == get_caller(),
             StreamError::NotAllowed,
         );
-        // Someone may have closed it, or the payer ended it.
-        let Some(mut stream) = self.stream(id).filter(|stream| !stream.over) else {
-            return false;
-        };
+        // Nothing here may fail, or the timer would be dropped, and with it all that wait for it.
         let now = get_block_timepoint();
-        if now >= stream.ends {
-            self.finish(id, stream);
-            return false;
+        let (mut done, last) = self.done.at(&tag).get();
+        let until = (*now / SECOND).min(done + CATCH_UP);
+        let mut ids = Vec::new();
+        while done < until && ids.len() < EACH_TICK {
+            match self.due.at_mut(&(tag, done + 1)).try_consume() {
+                Ok(id) => ids.push(id),
+                Err(_) => done += 1,
+            }
         }
-        if !stream.is_waiting() {
-            stream.earn(now);
-            self.streams.at_mut(&id).set_exclusive(&stream);
-            self.hold(id, &stream);
+        // This one is lost as a whole to a call that changes the same in the same block, like a payout to the same address, and runs
+        // again in the next block. Late after that, it goes on with one alone, with another in each block or with none, and the rest
+        // waits for the next second. So whoever is held up holds up no others.
+        let is_late = *now > *last + LATE;
+        let turn = shuffled() % (ids.len() as u64 + 1);
+        for (i, id) in (0..).zip(ids) {
+            match tag {
+                _ if is_late && i != turn => self.look_at(tag, id, now),
+                TIMER => self.end_if_due(id),
+                _ => self.count(id),
+            }
         }
+        self.done.at_mut(&tag).set_exclusive(&(done, now));
         true
     }
 }

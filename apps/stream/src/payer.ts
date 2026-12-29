@@ -1,4 +1,4 @@
-import { asOf, clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, run, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { asOf, clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, run, standIn, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import { Address, type Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
@@ -15,6 +15,8 @@ import { stream, Streams } from "./stream.ts";
 const { stream: read, fund, collect, pause, close } = Streams.v0_1;
 const { CollectEvent, OverEvent } = stream.v0_1;
 export const START = 100;
+/** The least that one starts with, as the contract on the session says. */
+export const LEAST = TOKEN / 10n;
 /** The most seconds that a stream can run, as in stellar/src/lib.rs. */
 export const LONGEST = 258_600;
 /** So many are looked up at the same time. */
@@ -135,7 +137,7 @@ export class Payer extends Account {
         if (!payout) continue;
         if (!last) {
           last = payout;
-          paid = (await hub.paid({ operator, token: tokens[0]!.stellar, player: this.app as unknown as Buffer, to })).result;
+          paid = (await hub.paid({ operator, token: tokens[0]!.stellar, player: Buffer.from(standIn(to)), to })).result;
         }
         // Totals run over all streams to this worker, and Stellar pays them in that order.
         const missing = payout.total - paid;
@@ -183,6 +185,8 @@ export class Payer extends Account {
 
   /** Pays everyone, in case the timer did not. */
   async close(id: bigint) {
+    // On a new device whoever opens the page has no session tokens yet. If the faucet has none either, the call says so.
+    await this.prepare().catch(console.warn);
     await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
@@ -234,7 +238,7 @@ export function earned({ left, owed, paid, per_second, since, paused, ends }: st
 type Events = Awaited<ReturnType<Flyby["client"]["waitForTransactionReceipt"]>>["events"];
 interface Payout {
   amount: bigint;
-  /** All that the contract had sent this account by then, for any stream. */
+  /** All that contracts had sent this account by then, for any stream. */
   total: bigint;
   event: Events[number];
 }
@@ -245,7 +249,8 @@ function payoutIn(events: Events, { app, token, id, to }: { app: ContractAddress
   for (const event of events) {
     const one = { events: [event] };
     for (const { topics, fields } of flyby_engine.v0_1.ExitEvent.allFromReceipt(one, { address: token })) {
-      if (toBase58(topics.player) === toBase58(app)) sent.push({ amount: fields.amount, total: fields.total, event, to: fromEngine(fields.to) });
+      const to = fromEngine(fields.to);
+      if (toBase58(topics.player) === toBase58(standIn(to))) sent.push({ amount: fields.amount, total: fields.total, event, to });
     }
     const [over] = OverEvent.allFromReceipt(one, { address: app });
     const [done = over] = CollectEvent.allFromReceipt(one, { address: app });

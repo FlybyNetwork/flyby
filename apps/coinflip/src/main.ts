@@ -549,10 +549,9 @@ function reveal(flip: Flip, app?: ContractAddress) {
   me.open(flip, app).catch((e) => {
     console.warn(e);
     if (landing && idOf(landing) === mine.id) return;
-    if (e instanceof Told) return say(e.message);
-    say("The session hasn't taken your secret yet, and the coin can't land without it. This page tries again.");
-    // The next look tries again.
-    if (opening === mine) opening = undefined;
+    say(e instanceof Told ? e.message : "The session hasn't taken your secret yet, and the coin can't land without it. This page tries again.");
+    // The next look tries again, unless this browser doesn't have the secret.
+    if (opening === mine && (!(e instanceof Told) || e.cause)) opening = undefined;
   });
 }
 setInterval(() => {

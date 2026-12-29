@@ -103,7 +103,7 @@ try {
   }
   await play(`A bet at Binance's price, $${real.toFixed(2)}`);
   off = 1.06;
-  // A bet starts at the newest price.
+  // A bet starts at the next price.
   await sleep(1000);
   await play(`A bet 6% above it, at $${(real * off).toFixed(2)}`);
   off = 1;

@@ -1,9 +1,16 @@
 //! A hub with one operator on it, to test an app against.
 extern crate std;
 
-use crate::{ActionCall, Bundle, Commit, FlybyHub, FlybyHubClient, Signature};
+use crate::{
+    stand_in, Account, ActionCall, Bundle, Commit, FlybyHub, FlybyHubClient, Key, Signature,
+};
 use ed25519_dalek::{Signer, SigningKey};
-use soroban_sdk::{testutils::Address as _, vec, xdr::ToXdr, Address, Bytes, BytesN, Env, Symbol};
+use soroban_sdk::{
+    testutils::{Address as _, Ledger as _},
+    vec,
+    xdr::ToXdr,
+    Address, Bytes, BytesN, Env, Symbol,
+};
 
 pub struct TestHub {
     pub chain: Env,
@@ -23,6 +30,25 @@ impl TestHub {
             hub,
             key,
         }
+    }
+
+    /// As if the operator had posted that contracts of its session paid `to` this much in all.
+    pub fn paid_out(&self, token: &Address, to: &Address, result: i128) {
+        self.chain.as_contract(&self.hub.address, || {
+            let key = Key::Account(self.operator, token.clone(), stand_in(&self.chain, to));
+            let account = Account {
+                result,
+                ..Default::default()
+            };
+            self.chain.storage().persistent().set(&key, &account);
+        });
+    }
+
+    /// Asks the operator for a sign of life, and closes it as none comes.
+    pub fn close(&self) {
+        let from = self.hub.request_closing(&self.operator);
+        self.chain.ledger().set_sequence_number(from);
+        self.hub.close(&self.operator);
     }
 
     /// Commits as the operator would, and returns whether the hub took it.

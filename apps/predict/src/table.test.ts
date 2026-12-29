@@ -20,6 +20,23 @@ test("a press is one bet, whichever comes first: its answer, its event, or a rea
   }
 });
 
+test("the price to beat comes after the press, whatever tells of it first", () => {
+  const early = { ...told(1), start: 0n };
+  const orders: ((table: Table, bet: ReturnType<Table["send"]>) => void)[][] = [
+    [(t, b) => void t.taken(b, early), (t) => t.open(told(1))],
+    [(t) => t.open(early), (t) => t.open(told(1)), (t, b) => void t.taken(b, early)],
+    [(t) => t.open(told(1)), (t) => t.open(early), (t, b) => void t.taken(b, early), (t) => t.open(early)],
+  ];
+  for (const order of orders) {
+    const table = new Table(() => 5), bet = table.send(true, 5, at, 1000);
+    for (const step of order) step(table, bet);
+    assert.deepEqual([states(table), bet.start, bet.waits], [["1 open"], 48_000.12345678, false]);
+  }
+  const table = new Table(() => 5), bet = table.send(true, 5, at, 1000);
+  table.taken(bet, early);
+  assert.deepEqual([bet.start, bet.waits], [48_000, true], "the line stays at the price of the press until then");
+});
+
 test("two presses at once and one from another tab are three", () => {
   const table = new Table(() => 5), [one, two] = [table.send(true, 5, at, 1000), table.send(true, 5, at, 1010)];
   for (const id of [1, 2, 3]) table.open(told(id));

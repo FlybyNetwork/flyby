@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BID, errorCode, openRpc, randomKeyName, randomKeyAt, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
+import { BID, errorCode, lacksCall, openRpc, randomKeyName, randomKeyAt, type StellarNetwork, uploadCode as upload } from "@flyby/sdk";
 import type { Account, ActionCall, Commit, Client as Hub, SignerChange, Standing, TokenResults } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
   Address,
@@ -42,6 +42,8 @@ export interface CashOut {
   total: bigint;
   /** How much of the total is still to be paid, as far as we know. */
   amount: bigint;
+  /** Who sent this part on the engine, if that isn't the player: with `pay_out` that is the receiver, whoever pays them. */
+  payer?: Uint8Array;
 }
 
 /** What players won less what they lost, up to and including the session's `block`. */
@@ -100,8 +102,7 @@ export class Refused extends Error {
   fee = 0n;
 }
 
-/** Whether a contract has no such call, as a hub from before it was added. */
-export const lacksCall = (e: unknown) => String(e).includes("MissingValue");
+export { lacksCall };
 
 /** Whether an app took a record back by itself that was gone by `ledger`, or a commit brought it home. Undefined if the hub is too old to say. */
 export async function wasTakenBack(hub: Pick<Hub, "taken_back">, operator: number, delegation: bigint, ledger: number) {
@@ -117,6 +118,7 @@ export async function wasTakenBack(hub: Pick<Hub, "taken_back">, operator: numbe
 /** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
 export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
 /** The hub does not know yet that the player won this. */
+export const WRONG_NUMBER = 32;
 export const NOT_COUNTED = 33;
 /** All results of a token together would be above zero. */
 export const UNBALANCED = 35;
