@@ -7,7 +7,7 @@ import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, 
 import { type MessageSigner, signKey } from "./keys.ts";
 import { ANSWER_MS, type Reach, reachOf } from "./reach.ts";
 import {
-  addressOf, checkAllowed, checkHub, clientOptions, type ContractSigner, fromEngine, isCall, isLocked, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
+  addressOf, checkAllowed, checkHub, checkPayee, clientOptions, type ContractSigner, fromEngine, isCall, isLocked, type Kept, lacksTrustline, lateBy, needsMemo, openHub, openRpc, sendSurely, signFor, type StellarNetwork,
   type StellarSigner, toEngine,
 } from "./stellar.ts";
 
@@ -425,6 +425,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
      * does not exist waits too, until it exists or this player is owed 1 XLM there. An address that starts with C is not looked at: only pay one
      * whose contract can send the money on, as many can't. For a passkey's account ask `passkeyOf` first. */
     async withdraw(wallet: Wallet, token: ContractAddress, to: string, amount: bigint, { check = true } = {}) {
+      checkPayee(to);
       if (to === status.hub) throw new Error("The hub cannot give back what is cashed out to it");
       if (status.tokens.some(({ stellar }) => stellar === to)) throw new Error("A token's own contract cannot give back what is sent to it");
       const known = check && status.tokens.find((t) => t.engine === toBase58(token));

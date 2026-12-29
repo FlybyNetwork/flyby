@@ -31,14 +31,14 @@ test("money goes only to an account that can send it on, and to a passkey's only
   const kept: Record<string, bigint> = {};
   const left: { to: string; rpc: string }[] = [];
   let fails: sdk.Leaving["failed"] = [];
-  let isOpen = true, isSilent = true, lost = "", waits: Promise<void> | undefined;
+  let isOpen = true, isSilent = true, lost = "", waits: Promise<void> | undefined, slow: Promise<void> | undefined;
   t.mock.module("@flyby/sdk", {
     namedExports: {
       ...sdk,
       friendbot: async () => {},
       openRpc: () => ({ getLedgerEntries: async () => ({ entries: isOpen ? [{ val: { value: {} } }] : [] }) }),
       passkeyOf: () => there(),
-      openHub: () => ({ standing: async () => ({ result: { closed: true, close_from: null }, simulation: { latestLedger: 9 } }) }),
+      openHub: () => ({ standing: async () => (await slow, { result: { closed: true, close_from: null }, simulation: { latestLedger: 9 } }) }),
       dueTo: async (_: sdk.Left, { seed, to }: { seed?: Uint8Array; to?: string }) => [{ token: xlm, amount: (seed ? own : 0n) + ((to && kept[to]) || 0n) }],
       leave: async ({ network }: sdk.Left, { seed, to }: { seed?: Uint8Array; to: string }) => {
         left.push({ to, rpc: network.rpcUrl });
@@ -77,6 +77,17 @@ test("money goes only to an account that can send it on, and to a passkey's only
   await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
   assert.match(due.textContent, /counts nothing for you so far\. Enter your address/);
   assert(go.disabled);
+  // What Stellar says late of the file before is nothing to the one chosen since.
+  let answer = () => {};
+  slow = new Promise((done) => (answer = done));
+  const earlier = choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
+  await sleep(5);
+  await choose("not one of ours");
+  answer();
+  await earlier;
+  assert.equal(due.textContent, "This isn't a file that one of our apps saved.");
+  slow = undefined;
+  await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
 
   // A contract that isn't there, isn't one passkey's, or that nobody hears of. Then one whose passkey isn't the one on this device.
   own = 70_000_000n;

@@ -1722,6 +1722,25 @@ test("what ended in an earlier session goes after a week once it was said, and n
   assert.deepEqual(it.open().all.map(({ id }) => id).sort(), ["asked", "lately", "not said", "on its way"]);
 });
 
+test("Stellar isn't asked any more about a withdrawal that the player took off the list", async () => {
+  const purse = playing().open();
+  keep(purse, { id: "a", symbol: "XLM", to: friend, amount: "5", total: "5", calls: called(), at: Date.now() });
+  stellar.paid = 0n;
+  let isOver = false;
+  void purse["follow"](purse.outs[0]!).then(() => (isOver = true));
+  await rest(5);
+  assert.equal(isOver, false);
+  purse.dismiss("a");
+  await settled(() => isOver);
+});
+
+test("the file that one tab saved is known in the others", () => {
+  const { open } = playing(), [one, other] = [open(), open()];
+  assert.equal(other.hasFile, false);
+  one.saved();
+  assert.deepEqual([one.hasFile, other.hasFile], [true, true]);
+});
+
 test("newer ones push out what has ended, but not what only the file gets out", async () => {
   const { open } = playing(), before = open(), one = { symbol: "XLM", to: me, amount: String(FIFTY), total: "1", calls: called(), isSaid: true, isUntold: false };
   keep(before, { ...one, id: "over", at: 1, isOver: true });

@@ -146,8 +146,7 @@ export class Purse {
   private isBefore: boolean;
   /** Of a session before: whether its hub lets players leave by themselves, which older ones don't. Undefined until Stellar has said so. */
   canLeave?: boolean;
-  /** Whether the player has the file for leaving this session. */
-  hasFile: boolean;
+  private isSaved = false;
   private file: string;
   private lists: string;
 
@@ -165,7 +164,6 @@ export class Purse {
     this.comes = `${name}-in-${whose}`;
     this.file = `${name}-file-${whose}`;
     this.lists = `${name}-tokens-${hub}-${operator}`;
-    this.hasFile = !!localStorage.getItem(this.file);
     this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
     const sessions = Object.keys(localStorage).flatMap((key) => {
       const [, hub, operator, ...whose] = key.startsWith(`${name}-`) ? /^(?:outs|in|more-\d+|back)-(\w+)-(\d+)-(\w+)-(\w+)/.exec(key.slice(name.length + 1)) ?? [] : [];
@@ -222,9 +220,13 @@ export class Purse {
   get isWhole() {
     return this.session.status.tokens.length >= this.coins.length;
   }
+  /** Whether the player has it, saved in any tab. */
+  get hasFile() {
+    return this.isSaved || !!localStorage.getItem(this.file);
+  }
   /** The player has just saved it. */
   saved() {
-    this.hasFile = true;
+    this.isSaved = true;
     try {
       localStorage.setItem(this.file, "saved");
     } catch (e) {
@@ -361,7 +363,10 @@ export class Purse {
   }
   /** The player looked for themselves, and wants no more word of it. */
   dismiss(id: string) {
-    for (const one of [this, ...this.before]) one.drop(id);
+    for (const one of [this, ...this.before]) {
+      one.drop(id);
+      one.following.delete(id);
+    }
     this.open.delete(id);
     this.changed();
   }
@@ -546,7 +551,7 @@ export class Purse {
     this.following.add(out.id);
     const whose = { operator, token, player: this.me.address };
     let isShort = false;
-    for (let tries = 0, isPaid = false; !isPaid && !hasEnd(this.now(out)); tries++) {
+    for (let tries = 0, isPaid = false; !isPaid && this.following.has(out.id) && !hasEnd(this.now(out)); tries++) {
       try {
         const on = openHub(network, hub);
         // Both count everything this player ever sent there.
