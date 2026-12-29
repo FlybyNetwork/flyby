@@ -26,6 +26,8 @@ interface World {
   isOpen?: boolean;
   /** Empty pages before the coins. */
   pages?: number;
+  /** When the session's oldest block began, if it let older ones go. */
+  oldest?: number;
   /** What it answers, or the bytes of that. */
   count?: { flips: bigint; sent: bigint; saved: bigint } | Uint8Array;
 }
@@ -69,8 +71,9 @@ async function house(t: TestContext, left: object, world: World) {
       getEvents: async ({ cursor }: { cursor?: string }) => {
         const page = Number(cursor ?? 0), last = world.pages ?? 1;
         const events = page < last ? [] : (world.tossed ?? []).map((event) => ({ event, blockHeight: 1n }));
-        return { events, nextCursor: page < last ? String(page + 1) : null };
+        return { events, nextCursor: page < last ? String(page + 1) : null, oldestIndexedBlockHeight: world.oldest ? 5n : 1n };
       },
+      getBlockByHeight: async () => ({ blockTimepoint: BigInt(world.oldest!) * 1_000_000n }),
     },
     status: { random: toBase58(address(5)), tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
     // What it sends is seen above.
@@ -80,7 +83,7 @@ async function house(t: TestContext, left: object, world: World) {
     faucet: async () => calls.push("faucet"),
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
-  const reports: { job?: string; why?: string }[] = [];
+  const reports: { job?: string; why?: string; kind?: string }[] = [];
   const stop = await startHouse(flyby, APP, file, (event) => reports.push(event));
   t.after(stop);
   await stop.opened;
@@ -143,6 +146,17 @@ test("a house that was away for long looks back to where it was, and a new one o
   assert.ok(saved().down.at <= Date.now() - 8_000_000);
   // Another coin's place says nothing of this one.
   assert.deepEqual((await house(t, { down: { app: "other", at: Date.now() } }, { ...world, pages: 1 })).calls, ["give back 3", "give back 4"]);
+});
+
+test("a house that was away for longer than the session keeps says from when on it saw no coins", async (t) => {
+  const down = Date.now() - 9_000_000, oldest = Date.now() - 5_000_000;
+  const away = { down: { app: APP, at: down } };
+  const { calls, reports, saved } = await house(t, away, { ...calm, oldest });
+  assert.deepEqual([calls, reports], [[], [{ kind: "unseen", job: "lost", from: down, until: oldest }]]);
+  assert.ok(saved().down.at > oldest);
+  // It was back in time, or was never there before.
+  assert.deepEqual((await house(t, away, { ...calm, oldest: down })).reports, []);
+  assert.deepEqual((await house(t, {}, { ...calm, oldest })).reports, []);
 });
 
 test("Stellar gets the last flips once nobody plays", async (t) => {
