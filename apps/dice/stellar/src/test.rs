@@ -99,7 +99,9 @@ fn a_session_that_commits_nonsense_and_goes_silent_locks_nobody_out() {
     let key = user.clone().to_xdr(&w.chain);
     let nonsense = Bytes::from_array(&w.chain, &[0]);
     let app = &w.dice.address;
-    assert!(w.hub.commit(app, &key, id, 1, &nonsense, false, None));
+    for release in [false, true] {
+        assert!(!w.hub.commit(app, &key, id, 1, &nonsense, release, None));
+    }
     let lent = Score { total: 500, best: 40 };
     assert_eq!(w.dice.score(&user), lent);
     let ready = w.dice.request_undelegation(&user);
@@ -497,4 +499,53 @@ fn only_the_hub_and_the_owner_get_in() {
     assert!(w.dice.try_delegate(&user, &id).is_err());
     assert!(w.dice.try_flyby_undelegate(&key, &data).is_err());
     assert!(w.table().is_empty());
+}
+
+#[test]
+fn a_score_that_falls_is_refused() {
+    let w = world();
+    let user = w.user();
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (50, 20), false);
+    let key = user.clone().to_xdr(&w.chain);
+    for (total, best) in [(49, 20), (50, 19), (60, 19), (49, 21), (0, 0)] {
+        let state = encode(&w.chain, &Score { total, best });
+        for release in [false, true] {
+            let app = &w.dice.address;
+            assert!(!w.hub.commit(app, &key, id, 2, &state, release, None));
+        }
+    }
+    let kept = Score {
+        total: 50,
+        best: 20,
+    };
+    assert_eq!(w.dice.score(&user), kept);
+    w.commit(&user, id, 2, (51, 20), true);
+}
+
+#[test]
+fn an_honest_score_passes_whatever_happened_before() {
+    let w = world();
+    let user = w.user();
+    // A game that ends with nothing banked, and commits of which some never came.
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (0, 0), true);
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (6, 6), false);
+    w.commit(&user, id, 2, (300, 41), false);
+    // Taken back, the next session goes on from what Stellar has.
+    let ready = w.dice.request_undelegation(&user);
+    w.chain.ledger().set_sequence_number(ready);
+    w.dice.rollback(&user);
+    w.dice.set_session(
+        &w.hub.operator,
+        &BytesN::from_array(&w.chain, &[8; 32]),
+    );
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (302, 41), false);
+    w.commit(&user, id, 2, (302, 41), true);
+    // The most that fits stays.
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (u64::MAX, u32::MAX), false);
+    w.commit(&user, id, 2, (u64::MAX, u32::MAX), true);
 }

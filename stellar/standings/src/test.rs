@@ -43,6 +43,21 @@ impl World {
         state
     }
 
+    fn state(&self, standings: &[([u8; 32], u32)]) -> Bytes {
+        let mut state = Bytes::new(&self.chain);
+        for (player, score) in standings {
+            state.extend_from_array(player);
+            state.extend_from_array(&score.to_be_bytes());
+        }
+        state
+    }
+
+    fn ranked(&self, scores: &[u32]) -> Bytes {
+        let players = (1..).map(|n| [n; 32]);
+        let standings: std::vec::Vec<_> = players.zip(scores.iter().copied()).collect();
+        self.state(&standings)
+    }
+
     fn score(&self) -> std::vec::Vec<u32> {
         self.game.standings().iter().map(|w| w.score).collect()
     }
@@ -85,54 +100,99 @@ fn a_silent_session_loses_the_room_but_not_what_it_committed() {
 }
 
 #[test]
-fn a_last_commit_that_cannot_be_read_does_not_keep_the_next_session_out() {
+fn what_is_no_standings_is_refused() {
     let w = world();
+    // One that comes home before anybody won.
+    let room = w.open();
+    assert!(w.commit(room, 1, &Bytes::new(&w.chain), true));
     let room = w.open();
     assert!(w.commit(room, 1, &w.won(4), true));
-    for length in [1, 35, 37] {
+    let mut bad: std::vec::Vec<_> = [0, 1, 35, 37]
+        .map(|length| Bytes::from_slice(&w.chain, &[7; 37][..length]))
+        .into();
+    bad.push(w.ranked(&[9; 21]));
+    for bad in bad {
         let room = w.open();
-        let bad = Bytes::from_slice(&w.chain, &[7; 37][..length]);
-        assert!(w.commit(room, 1, &bad, false));
+        for release in [false, true] {
+            assert!(!w.commit(room, 1, &bad, release));
+        }
         let ready = w.game.close();
         w.chain.ledger().set_sequence_number(ready);
         w.game.rollback();
         assert_eq!(w.score(), [4]);
-        // Both games refuse a room whose state they cannot read, so the next one has to get a good one.
-        let next = w.open();
-        assert_ne!(next, room);
-        let app = &w.game.address;
-        let lent = w.hub.hub.record(app, &super::room(&w.chain)).unwrap();
-        assert_eq!(lent.state, w.won(4));
-        assert!(w.commit(next, 1, &w.won(4), true));
     }
-}
-
-#[test]
-fn an_empty_state_does_not_wipe_the_standings() {
-    let w = world();
     let room = w.open();
     assert!(w.commit(room, 1, &w.won(4), true));
-    let room = w.open();
-    assert!(w.commit(room, 1, &Bytes::new(&w.chain), false));
-    let ready = w.game.close();
-    w.chain.ledger().set_sequence_number(ready);
-    w.game.rollback();
-    assert_eq!(w.score(), [4]);
-    // Nor with a release, which still brings the room home.
-    let room = w.open();
-    assert!(w.commit(room, 1, &Bytes::new(&w.chain), true));
-    assert_eq!(w.score(), [4]);
-    w.open();
 }
 
 #[test]
-fn a_release_that_cannot_be_read_is_refused() {
+fn a_place_that_falls_is_refused() {
     let w = world();
     let room = w.open();
-    let bad = Bytes::from_array(&w.chain, &[7; 35]);
-    assert!(!w.commit(room, 1, &bad, true));
-    assert!(w.commit(room, 1, &w.won(3), true));
-    assert_eq!(w.score(), [3]);
+    assert!(w.commit(room, 1, &w.ranked(&[9, 5, 5]), false));
+    let worse: [&[u32]; 7] = [
+        &[],
+        &[9, 5],
+        &[8, 5, 5],
+        &[9, 5, 4],
+        &[10, 6, 4],
+        &[5, 9, 5],
+        &[9, 5, 5, 6],
+    ];
+    for scores in worse {
+        for release in [false, true] {
+            assert!(!w.commit(room, 2, &w.ranked(scores), release));
+        }
+    }
+    assert_eq!(w.score(), [9, 5, 5]);
+    assert!(w.commit(room, 2, &w.ranked(&[9, 6, 5, 1]), true));
+}
+
+/// Ranks as both games do: a player's score only rises, and into full standings gets who has more than the last.
+fn rank(standings: &mut std::vec::Vec<([u8; 32], u32)>, player: u8, score: u32) {
+    if let Some(known) = standings.iter_mut().find(|w| w.0 == [player; 32]) {
+        known.1 = known.1.max(score);
+    } else if standings.get(19).is_none_or(|last| last.1 < score) {
+        standings.truncate(19);
+        standings.push(([player; 32], score));
+    }
+    standings.sort_by_key(|w| core::cmp::Reverse(w.1));
+}
+
+#[test]
+fn honest_standings_pass_whatever_happened_before() {
+    let w = world();
+    let mut random = 7u32;
+    let mut next = |most: u32| {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (random >> 8) % most
+    };
+    let (mut room, mut number, mut standings) = (w.open(), 0, std::vec![]);
+    for _ in 0..400 {
+        // Some commits never come.
+        for _ in 0..1 + next(3) {
+            let (player, score) = (next(40) as u8, 1 + next(200));
+            rank(&mut standings, player, score);
+        }
+        number += 1;
+        let home = next(20) == 0;
+        assert!(w.commit(room, number, &w.state(&standings), home));
+        if !home && next(20) == 0 {
+            // Taken back.
+            let ready = w.game.close();
+            w.chain.ledger().set_sequence_number(ready);
+            w.game.rollback();
+        } else if !home {
+            continue;
+        }
+        (room, number) = (w.open(), 0);
+        let kept = w.game.standings();
+        standings = kept
+            .iter()
+            .map(|w| (w.player.to_array(), w.score))
+            .collect();
+    }
+    assert_eq!(standings.len(), 20);
 }
 
 #[test]

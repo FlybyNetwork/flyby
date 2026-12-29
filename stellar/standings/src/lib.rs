@@ -12,6 +12,8 @@ mod test;
 
 /// A winner's bytes in the state a session commits: a player, then its score.
 const WIN: u32 = 36;
+/// Both games keep this many players.
+const PLACES: usize = 20;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -19,6 +21,8 @@ pub enum Error {
     /// The room is already away on a session.
     Open = 1,
     BadState = 2,
+    /// They are not best first, or a place has a lower score than before.
+    GoesBack = 3,
 }
 
 #[contracttype]
@@ -54,7 +58,7 @@ impl Standings {
         if hub(&env).record(&app, &room(&env)).is_some() {
             return Err(Error::Open);
         }
-        Ok(hub(&env).delegate(
+        Ok(hub(&env).delegate_checked(
             &app,
             &room(&env),
             &stored(&env),
@@ -74,7 +78,7 @@ impl Standings {
     pub fn rollback(env: Env) {
         only_host(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &room(&env));
-        // A session can commit anything. If it is no standings, those it was lent stay.
+        // `flyby_check` let nothing through that cannot be read.
         let _ = keep(&env, &state);
     }
 
@@ -82,6 +86,18 @@ impl Standings {
     pub fn standings(env: Env) -> Result<Vec<Winner>, Error> {
         let record = hub(&env).record(&env.current_contract_address(), &room(&env));
         decode(&env, &record.map_or_else(|| stored(&env), |r| r.state))
+    }
+
+    /// The rule that Stellar holds a session to: 20 players at most, best first, and no place has a lower score than before.
+    /// A player's own score only rises, and full standings let in only who has more than the last.
+    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        // Keeps this contract for 30 more days.
+        let _ = hub(&env);
+        let (old, new) = (scores(&old)?, scores(&new)?);
+        if !new.is_sorted_by(|a, b| a >= b) || new.iter().zip(&old).any(|(new, old)| new < old) {
+            return Err(Error::GoesBack);
+        }
+        Ok(())
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
@@ -121,6 +137,24 @@ fn keep(env: &Env, state: &Bytes) -> Result<(), Error> {
         env.storage().instance().set(&Key::Standings, state);
     }
     Ok(())
+}
+
+/// By place, and None where nobody is.
+fn scores(state: &Bytes) -> Result<[Option<u32>; PLACES], Error> {
+    let mut bytes = [0; PLACES * WIN as usize];
+    let length = state.len() as usize;
+    if length > bytes.len() || state.len() % WIN != 0 {
+        return Err(Error::BadState);
+    }
+    state.copy_into_slice(&mut bytes[..length]);
+    let mut scores = [None; PLACES];
+    for (score, winner) in scores
+        .iter_mut()
+        .zip(bytes[..length].chunks_exact(WIN as usize))
+    {
+        *score = Some(u32::from_be_bytes(winner[32..].try_into().unwrap()));
+    }
+    Ok(scores)
 }
 
 fn decode(env: &Env, state: &Bytes) -> Result<Vec<Winner>, Error> {

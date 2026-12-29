@@ -25,6 +25,8 @@ pub enum Error {
     NoSession = 3,
     /// Another account has the user's place.
     Kept = 4,
+    /// A score or a best round is less than before.
+    GoesBack = 5,
 }
 
 /// Everything a player banked, and the most they banked in one round.
@@ -84,7 +86,7 @@ impl Dice {
         let session = env.storage().instance().get(&Key::Session);
         let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
         // The hub refuses a score that is away already.
-        Ok(hub(&env).delegate(
+        Ok(hub(&env).delegate_checked(
             &env.current_contract_address(),
             &user.clone().to_xdr(&env),
             &encode(&env, &stored(&env, &user)),
@@ -100,12 +102,11 @@ impl Dice {
         hub(&env).request_undelegation(&env.current_contract_address(), &user.to_xdr(&env))
     }
 
-    /// Takes the score back from a session that did not answer the request. A session can commit
-    /// anything: if it is no score, the one it was lent stays.
+    /// Takes the score back from a session that did not answer the request.
     pub fn rollback(env: Env, user: Address) -> Result<(), Error> {
         user.require_auth();
         let state = hub(&env).rollback(&env.current_contract_address(), &user.clone().to_xdr(&env));
-        store(&env, user, &state).or(Ok(()))
+        store(&env, user, &state)
     }
 
     /// The score on Stellar: the last one banked while on a session.
@@ -145,6 +146,17 @@ impl Dice {
         let user = best_of(&env, &who).map_or(who, |place| place.user);
         let best = Self::score(env.clone(), user.clone())?.best;
         place(&env, user, best);
+        Ok(())
+    }
+
+    /// The rule that Stellar holds a session to: neither a score nor a best round goes down.
+    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        // Keeps this contract for 30 more days.
+        let _ = hub(&env);
+        let (old, new) = (decode(&old)?, decode(&new)?);
+        if new.total < old.total || new.best < old.best {
+            return Err(Error::GoesBack);
+        }
         Ok(())
     }
 

@@ -28,16 +28,22 @@ impl World {
     }
 
     fn table(&self, spins: u64, latest: &[u8]) -> Bytes {
+        self.landed(spins, 98 + spins, [3, 4, 5, 6], latest, spins as u8)
+    }
+
+    /// `amounts` are what was bet and paid, what the bank has, and what it owes.
+    fn landed(&self, spins: u64, round: u64, amounts: [i128; 4], latest: &[u8], hash: u8) -> Bytes {
+        let [staked, paid, bank, owed] = amounts;
         let mut numbers = [255; KEPT];
         numbers[..latest.len()].copy_from_slice(latest);
         let mut state = Bytes::from_array(&self.chain, &spins.to_be_bytes());
-        state.extend_from_array(&100u64.to_be_bytes());
-        state.extend_from_array(&3i128.to_be_bytes());
-        state.extend_from_array(&4i128.to_be_bytes());
+        state.extend_from_array(&round.to_be_bytes());
+        state.extend_from_array(&staked.to_be_bytes());
+        state.extend_from_array(&paid.to_be_bytes());
         state.extend_from_array(&numbers);
-        state.extend_from_array(&[spins as u8; 32]);
-        state.extend_from_array(&5i128.to_be_bytes());
-        state.extend_from_array(&6i128.to_be_bytes());
+        state.extend_from_array(&[hash; 32]);
+        state.extend_from_array(&bank.to_be_bytes());
+        state.extend_from_array(&owed.to_be_bytes());
         state
     }
 
@@ -82,7 +88,7 @@ fn a_silent_session_loses_the_table() {
 }
 
 #[test]
-fn a_state_that_is_no_table_is_not_kept_when_it_is_taken_back() {
+fn what_is_no_table_is_refused() {
     let w = world();
     let id = w.open();
     assert!(w.commit(id, 1, &w.table(6, &[1]), true));
@@ -93,17 +99,14 @@ fn a_state_that_is_no_table_is_not_kept_when_it_is_taken_back() {
         Bytes::new(&w.chain),
     ] {
         let id = w.open();
-        assert!(w.commit(id, 1, &broken, false));
+        for release in [false, true] {
+            assert!(!w.commit(id, 1, &broken, release));
+        }
         let ready = w.game.close();
         w.chain.ledger().set_sequence_number(ready);
         w.game.rollback();
         assert_eq!(w.game.last().unwrap().spins, 6);
     }
-    // One that a session lets go of empty.
-    let id = w.open();
-    assert!(w.commit(id, 1, &Bytes::new(&w.chain), true));
-    assert_eq!(w.game.last().unwrap().spins, 6);
-    w.open();
 }
 
 #[test]
@@ -128,4 +131,53 @@ fn only_the_owner_moves_the_table() {
         .game
         .try_flyby_undelegate(&table(&w.chain), &state)
         .is_err());
+}
+
+#[test]
+fn a_table_that_goes_back_or_changes_its_last_round_is_refused() {
+    let w = world();
+    let id = w.open();
+    let amounts = [3, 4, 5, 6];
+    assert!(w.commit(id, 1, &w.landed(6, 100, amounts, &[7, 1], 6), false));
+    for state in [
+        // Fewer spins, or an older round.
+        w.landed(5, 101, amounts, &[9, 7, 1], 7),
+        w.landed(7, 99, amounts, &[9, 7, 1], 7),
+        // The same round with another bet, payout, number or proof.
+        w.landed(7, 100, [2, 4, 5, 6], &[7, 1], 6),
+        w.landed(7, 100, [3, 5, 5, 6], &[7, 1], 6),
+        w.landed(7, 100, amounts, &[8, 1], 6),
+        w.landed(7, 100, amounts, &[7, 1], 7),
+    ] {
+        for release in [false, true] {
+            assert!(!w.commit(id, 2, &state, release));
+        }
+    }
+    assert_eq!(w.game.last().unwrap().spins, 6);
+    assert!(w.commit(id, 2, &w.landed(7, 101, amounts, &[9, 7, 1], 7), true));
+}
+
+#[test]
+fn an_honest_table_passes_whatever_happened_before() {
+    let w = world();
+    // One that nobody played on goes home as it came.
+    let id = w.open();
+    assert!(w.commit(id, 1, &Bytes::new(&w.chain), true));
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.landed(1, 100, [3, 4, 5, 6], &[7], 1), false));
+    // A ball that lands after that of a later round adds a spin and changes the amounts.
+    assert!(w.commit(id, 2, &w.landed(2, 100, [3, 4, -9, 0], &[7], 1), false));
+    // Of the commits in between, none came.
+    let full = [30; KEPT];
+    assert!(w.commit(id, 3, &w.landed(90, 400, [0, 0, 1, 0], &full, 2), false));
+    // Taken back, the next session goes on from what Stellar has.
+    let ready = w.game.close();
+    w.chain.ledger().set_sequence_number(ready);
+    w.game.rollback();
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.landed(91, 9_000, [1, 0, 70, 0], &full, 3), false));
+    // The last ball's wins were collected before it goes home.
+    assert!(w.commit(id, 2, &w.landed(91, 9_000, [1, 0, 60, 2], &full, 3), true));
+    let id = w.open();
+    assert!(w.commit(id, 1, &w.landed(91, 9_000, [1, 0, 80, 0], &full, 3), true));
 }

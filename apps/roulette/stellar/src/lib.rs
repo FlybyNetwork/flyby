@@ -14,6 +14,8 @@ mod test;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     BadState = 1,
+    /// There are fewer spins than before, or the last round is an older one, or not as it was.
+    GoesBack = 2,
 }
 
 /// How many numbers the table remembers.
@@ -60,7 +62,7 @@ impl Roulette {
     /// Hands the table to a session. The hub refuses one that is away already.
     pub fn open(env: Env, operator: u32, engine_app: BytesN<32>) -> u64 {
         only_owner(&env);
-        hub(&env).delegate(
+        hub(&env).delegate_checked(
             &env.current_contract_address(),
             &table(&env),
             &stored(&env),
@@ -80,7 +82,7 @@ impl Roulette {
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &table(&env));
-        // A session can commit anything. If it is no table, the one it was lent stays.
+        // It is empty if no ball has landed yet.
         if let Ok(Some(_)) = decode(&state) {
             env.storage().instance().set(&Key::Last, &state);
         }
@@ -90,6 +92,28 @@ impl Roulette {
     pub fn last(env: Env) -> Result<Option<Table>, Error> {
         let record = hub(&env).record(&env.current_contract_address(), &table(&env));
         decode(&record.map_or_else(|| stored(&env), |r| r.state))
+    }
+
+    /// The rule that Stellar holds a session to: spins are never fewer, and the last round stays as it was until a newer one.
+    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        // Keeps this contract for 30 more days.
+        let _ = hub(&env);
+        let new = decode(&new)?.ok_or(Error::BadState)?;
+        let Some(old) = decode(&old)? else {
+            return Ok(());
+        };
+        // A ball of an earlier round can land later, and wins are collected.
+        let same = Table {
+            spins: new.spins,
+            bank: new.bank,
+            owed: new.owed,
+            ..old.clone()
+        };
+        if new.spins < old.spins || new.round < old.round || (new.round == old.round && new != same)
+        {
+            return Err(Error::GoesBack);
+        }
+        Ok(())
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {

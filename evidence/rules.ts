@@ -6,9 +6,14 @@ import { randomBytes } from "node:crypto";
 import { Address, Keypair, nativeToScVal, rpc, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, openHub, TOKEN } from "@flyby/sdk";
 import { Client as Budget } from "@flyby/sdk/bindings/stellar/budget/index.js";
+import { Client as Coinflip } from "@flyby/sdk/bindings/stellar/coinflip/index.js";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
+import { Client as Dice } from "@flyby/sdk/bindings/stellar/dice/index.js";
 import { Client as Hub, type Commit } from "@flyby/sdk/bindings/stellar/hub/index.js";
+import { Client as Roulette } from "@flyby/sdk/bindings/stellar/roulette/index.js";
+import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
 import { paid } from "../apps/budget/src/owner.ts";
+import { CELL } from "../apps/cell.ts";
 import { bundleMessage, runsOurs, uploadCode } from "../gateway/src/stellar.ts";
 import { callOf, check, landed, link, net, operationOf, refused, say, server } from "./testnet.ts";
 
@@ -84,6 +89,64 @@ check((await counter.count({ user: owner.publicKey() })).result.unwrap() === 8n 
 say("  The counter is home, at 8");
 
 const xlm = (amount: bigint) => `${Number(amount) / Number(TOKEN)} XLM`;
+/** Numbers as big-endian bytes, each with how many it takes. */
+const bytes = (...parts: [n: bigint | number, size: number][]) =>
+  Buffer.concat(parts.map(([n, size]) => Buffer.from(BigInt(n).toString(16).padStart(size * 2, "0"), "hex")));
+
+say("\nDice, whose rule is that neither a score nor a best round goes down");
+const diceId = (await (await Dice.deploy({ hub: hubId, owner: operatorKey.publicKey() }, { ...by, wasmHash: await uploadCode(net, operatorKey, "flyby_dice") })).signAndSend()).result.options.contractId;
+await (await new Dice({ ...by, contractId: diceId }).set_session({ operator, engine_app: engineApp })).signAndSend();
+const dice = new Dice({ ...clientOptions(net, owner), contractId: diceId });
+const lentScore = await (await dice.delegate({ user: owner.publicKey(), player: randomBytes(32) })).signAndSend();
+const score: Lent = { app: diceId, key: tally.key, delegation: lentScore.result.unwrap() };
+const banked = (all: number, best: number) => bytes([all, 8], [best, 4]);
+const thirty = await takes("A score of 30, with a best round of 12", score, { state: banked(30, 12) });
+await refuses("A score of 29", score, { state: banked(29, 12) }, thirty);
+await refuses("A best round of 11", score, { state: banked(40, 11) }, thirty);
+await takes("A score of 34, as it goes home", score, { state: banked(34, 12), release: true });
+
+/** The room, coin or table of a game, lent to the operator. */
+async function lend(game: { options: { contractId: string }; open(args: { operator: number; engine_app: Buffer }): Promise<{ signAndSend(): Promise<{ result: unknown }> }> }, key: string): Promise<Lent> {
+  await (await game.open({ operator, engine_app: engineApp })).signAndSend();
+  const [app, name] = [game.options.contractId, Buffer.from(key)];
+  check((await hub.checked({ app, key: name })).result, `${key} is asked about its commits`);
+  return { app, key: name, delegation: (await hub.record({ app, key: name })).result!.delegation };
+}
+
+say("\nCoin flip, whose rule is that each change brings more coins and takes no heads, tails or stakes away");
+const coinflip = (await (await Coinflip.deploy({ hub: hubId, owner: operatorKey.publicKey() }, { ...by, wasmHash: await uploadCode(net, operatorKey, "flyby_coinflip") })).signAndSend()).result;
+const coin = await lend(coinflip, "coin");
+const flips = (all: number, heads: number, staked: bigint) => Buffer.concat([bytes([all, 8], [heads, 8], [staked, 16]), randomBytes(32)]);
+const coins = await takes("5 coins, 2 of them heads", coin, { state: flips(5, 2, 10n * TOKEN) });
+await refuses("4 coins", coin, { state: flips(4, 2, 10n * TOKEN) }, coins);
+await refuses("6 coins, 1 of them heads", coin, { state: flips(6, 1, 12n * TOKEN) }, coins);
+await takes("6 coins, 3 of them heads, as the count goes home", coin, { state: flips(6, 3, 12n * TOKEN), release: true });
+
+say("\nRoulette, whose rule is that spins don't get fewer and the last round stays as it was until a newer one");
+const roulette = (await (await Roulette.deploy({ hub: hubId, owner: operatorKey.publicKey() }, { ...by, wasmHash: await uploadCode(net, operatorKey, "flyby_roulette") })).signAndSend()).result;
+const table = await lend(roulette, "table");
+const proof = randomBytes(32);
+const spun = (spins: number, round: number, payout: bigint, numbers: number[]) =>
+  Buffer.concat([bytes([spins, 8], [round, 8], [TOKEN, 16], [payout, 16]), Buffer.alloc(20, 255).fill(Buffer.from(numbers), 0, numbers.length), proof, bytes([500n * TOKEN, 16], [payout, 16])]);
+const landedOn = await takes("2 spins, the last one in round 100 on 17", table, { state: spun(2, 100, 0n, [17, 4]) });
+await refuses("Round 100 again, but on 18", table, { state: spun(3, 100, 0n, [18, 4]) }, landedOn);
+await refuses(`Round 100 again, but with ${xlm(36n * TOKEN)} paid out`, table, { state: spun(2, 100, 36n * TOKEN, [17, 4]) }, landedOn);
+await refuses("1 spin", table, { state: spun(1, 101, 0n, [4]) }, landedOn);
+await takes("Round 101 on 0, as the table goes home", table, { state: spun(3, 101, 0n, [0, 17, 4]), release: true });
+
+say(`\nThe standings of ${CELL} and Holdfast, whose rule is that no place gets a lower score`);
+const standings = (await (await Standings.deploy({ hub: hubId, host: operatorKey.publicKey() }, { ...by, wasmHash: await uploadCode(net, operatorKey, "flyby_standings") })).signAndSend()).result;
+const room = await lend(standings, "room");
+const players = Array.from({ length: 21 }, () => randomBytes(32));
+const ranked = (scores: number[]) => Buffer.concat(scores.map((n, i) => Buffer.concat([players[i]!, bytes([n, 4])])));
+const full = Array.from({ length: 20 }, (_, i) => 40 - i);
+const best = await takes("20 players, with 40 to 21 wins", room, { state: ranked(full) });
+await refuses("The same without the last", room, { state: ranked(full.slice(0, 19)) }, best);
+await refuses("The first with 39 wins", room, { state: ranked([39, ...full.slice(1)]) }, best);
+await refuses("No standings at all", room, { state: Buffer.alloc(0) }, best);
+await takes("The first with 41 wins, as the standings go home", room, { state: ranked([41, ...full.slice(1)]), release: true });
+check((await standings.standings()).result.unwrap().length === 20, "the standings are home");
+
 const [total, perMinute, time] = [6n * TOKEN, TOKEN, 3600n];
 say(`\nA budget. Its owner signs that one program may pay a shop ${xlm(perMinute)} a minute and a second one ${xlm(3n * perMinute)}, and both ${xlm(total)} in all`);
 const budgetCode = await uploadCode(net, operatorKey, "flyby_budget");
