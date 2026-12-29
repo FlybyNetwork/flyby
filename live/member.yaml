@@ -1,5 +1,5 @@
 # A member of ours, on any server. It calls the session by itself, so it needs no address and no open port:
-#   export SESSION=https://session.flyby.network NAME="US server" WHERE="Portland, beside our US session"
+#   export SESSION=https://session.flyby.network NAME="Our US server" WHERE="Portland, USA"
 #   docker compose -p council-eu -f live/member.yaml up -d --build
 # Another -p for each member on the machine: that names its folder, which holds its key.
 # Never two members of one session on the same machine: with four, losing two for good ends the session's payouts.
@@ -10,11 +10,13 @@
 # 2. The session, with all the keys that this printed and those from others: COUNCIL=G…,G…,G…,G… in front of compose.yaml.
 # 3. Each member: up -d --build, as above. The others start theirs. Payouts wait until three sign.
 #
-# An update, of both regions on the same day:
+# An update, on the same day as the session:
 # 1. Tell the others when. On each machine get the new code, and `build` in place of `up -d --build`, so that the next steps are short.
 # 2. Our members, one after the other, each once the one before says "Watching": the same `up -d` again.
 # 3. The session, without COUNCIL. Until it's up too, the new members may refuse the old session. Payouts wait then, and none is lost.
+#    One that is named by its address and still runs an old version signs, but counts as away until it's updated.
 # 4. The status page shows all of ours on, and the next commit goes through. Then the others update theirs, the same day.
+# A version from before members were named by key can't start such a session again, so don't go back to one.
 services:
   member:
     build: { context: .., dockerfile: live/member.Dockerfile }

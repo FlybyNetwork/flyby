@@ -4,9 +4,11 @@
 // To have its key before the session starts: npm run member -- --dir data/member --key
 // To sign for a change of the council that the operator sent you: npm run member -- --dir data/member --approve <line> [--yes]
 
+import { mkdirSync, statfsSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { endAfter } from "../../apps/ending.ts";
-import { importFailed, installUntil } from "./install.ts";
+import { freeOf, importFailed, installUntil } from "./install.ts";
 import { plainly } from "./plainly.ts";
 
 const [{ NETWORKS }, { keyIn, startMember }] = await Promise.all([import("@flyby/sdk"), import("./member.ts")]).catch((e) => {
@@ -51,6 +53,15 @@ for (const text of [name, by, where]) if (text && text.length > 60) throw new Er
 
 const say = plainly((text) => console.log(new Date().toISOString().slice(0, 19).replace("T", " "), text));
 const report = (event: { kind: string }) => (values.json ? console.log(new Date().toISOString(), JSON.stringify(event)) : say(event));
+/** On a full disk its engine would stop in the middle of a block, and be started again and again. */
+const isFull = (need: number) => {
+  const free = freeOf(statfsSync(values.dir)) / 1e9;
+  if (free < need) report({ kind: "full", free: free.toFixed(1), need: ROOM_GB } as { kind: string });
+  return free < need;
+};
+const ROOM_GB = 3;
+mkdirSync(values.dir, { recursive: true, mode: 0o700 });
+while (isFull(ROOM_GB)) await sleep(60_000);
 const member = await startMember({
   session: session.replace(/\/*$/, "/"),
   dir: values.dir,
@@ -69,6 +80,10 @@ report({ kind: "ready", url: member.url, key: member.key, signs: member.report()
 const EVERY_MS = 60_000;
 let was = member.report().block;
 const progress = setInterval(() => {
+  if (isFull(ROOM_GB - 1)) {
+    clearInterval(progress);
+    return void member.stop().finally(() => process.exit(1));
+  }
   const { state, block, signed, signs, why } = member.report();
   report({ kind: "progress", state, block, more: block - was, signed, signs, why } as { kind: string });
   was = block;

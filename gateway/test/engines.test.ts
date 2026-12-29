@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -18,6 +18,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { type Block, Journal } from "../src/journal.ts";
 import { runAgain, whole } from "../src/member.ts";
 import type * as Node from "../src/node.ts";
+import { Race } from "./race/race.ts";
 
 const OURS = process.env.FLYBY_ENGINE;
 type Engine = "stock" | "ours";
@@ -136,3 +137,37 @@ for (const [made, again] of [["ours", "stock"], ["stock", "ours"]] as const)
     const other = { ...blocks.at(-1)!, eventsHash: blocks[0]!.eventsHash === blocks.at(-1)!.eventsHash ? "" : blocks[0]!.eventsHash };
     await assert.rejects(runAgain(copy, second.url, [other], tip), /came out differently/);
   });
+
+test("a contract can't see which of two calls in a block came first, as another engine would see it otherwise", { skip: !OURS && "FLYBY_ENGINE is not set", timeout: 280_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-race-")), ends: (() => unknown)[] = [];
+  t.after(async () => {
+    for (const end of ends.reverse()) await end();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const signer = Ed25519Signer.fromSeed(Buffer.alloc(32, 7)), operator = toBase58(signer.publicKey.ed25519);
+  const { startNode } = await load("ours");
+  const start = async (name: string, port: number, blockMs?: number) => {
+    mkdirSync(join(root, name));
+    const node = await startNode({ dir: join(root, name), operator, port, blockMs });
+    ends.push(node.stop);
+    return node;
+  };
+  const first = await start("first", 9756, 50), second = await start("second", 9758);
+  const journal = new Journal(join(root, "journal.db"), first.url);
+  ends.push(() => journal.close());
+  const client = await connect(first.url, { fetch: journal.fetch }), wallet = openWallet(client, signer);
+  const copy = await connect(second.url), from = Number((await copy.getChainTip()).blockHeight);
+  // Built from the folder beside it, with `thruput build --package race --bindings ts`.
+  const race = await deploy(wallet, readFileSync(new URL("race/race.rv32a", import.meta.url)), 10n * TOKEN);
+  let lane = 0n;
+  for (let round = 0; round < 10; round++) {
+    const lanes = Array.from({ length: 50 }, () => lane++);
+    await Promise.allSettled([Race.v0_1.put, Race.v0_1.take].flatMap((call) => lanes.map((lane) =>
+      wallet.executeAndWait({ gasLimit: gas(50_000_000n), invocation: call.invocation(race, gas(), { lane }) }))));
+  }
+  const tip = Number((await client.getChainTip()).blockHeight), blocks: Block[] = [];
+  const ask = (height: number, call?: number) => journal.blocks(height, tip - height, call);
+  for (const end = Date.now() + 30_000; from + blocks.length + 1 < tip && Date.now() < end; ) blocks.push(...(await whole(await ask(from + 1 + blocks.length), ask)));
+  assert(Math.max(...blocks.map((block) => block.calls.length)) >= 50, "no block had many of them");
+  await runAgain(copy, second.url, blocks);
+});

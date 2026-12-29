@@ -1,7 +1,7 @@
 // Who else signs for a session, by what each member says and signs itself.
 
-import { type CouncilReport, isAtWork, isCouncilReport, type Status } from "@flyby/sdk";
-import { Address, hash, Keypair, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
+import { type CouncilReport, isAtWork, isCouncilReport, openHub, type Status } from "@flyby/sdk";
+import { Address, hash, Keypair, scValToNative, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { ANSWER_MS } from "./pulse.ts";
 
 export interface Seat {
@@ -12,7 +12,13 @@ export interface Seat {
   ago?: number;
   report?: CouncilReport;
 }
-export interface Council { threshold: number; members: Seat[]; joining: Seat[] }
+export interface Council {
+  threshold: number;
+  members: Seat[];
+  joining: Seat[];
+  /** Whether the hub on Stellar has the same keys and threshold. Nothing if it couldn't be read. */
+  isOnHub?: boolean;
+}
 interface Told { key: string; said?: string; by?: string; on: boolean; ago?: number }
 
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -31,29 +37,56 @@ export function seatOf({ key, said, by, on, ago }: Told, { hub, operator }: Pick
   }
 }
 
-export async function readCouncil(gateway: string, status: Pick<Status, "hub" | "operator">): Promise<Council> {
+const HUB_MS = 60_000;
+const onHub = new Map<string, { at: number; is: Promise<boolean | undefined> }>();
+/** The session could name a council of its own making. */
+function isOnHub({ network, hub, operator }: Asked, threshold: number, keys: string[]) {
+  const what = [network.rpcUrl, hub, operator, threshold, ...keys].join();
+  const known = onHub.get(what);
+  if (known && Date.now() < known.at + HUB_MS) return known.is;
+  const late = new Promise<undefined>((done) => void setTimeout(done, ANSWER_MS));
+  const read = openHub(network, hub).operator({ operator }).then(({ result }) => {
+    const there = result.unwrap();
+    const [, ...signers] = there.signers.map((key) => StrKey.encodeEd25519PublicKey(new Uint8Array(key)));
+    return there.threshold === threshold && signers.join() === keys.join();
+  }).catch(() => void onHub.delete(what));
+  const is = Promise.race([read, late]);
+  onHub.set(what, { at: Date.now(), is });
+  return is;
+}
+
+type Asked = Pick<Status, "network" | "hub" | "operator">;
+export async function readCouncil(gateway: string, status: Asked): Promise<Council> {
   const answer = await fetch(`${gateway}/council`, { signal: AbortSignal.timeout(ANSWER_MS) });
   if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
   const { threshold, members, joining } = await answer.json() as { threshold: number; members: Told[]; joining: Told[] };
-  return { threshold, members: members.map((m) => seatOf(m, status)), joining: joining.map((m) => seatOf(m, status)) };
+  return {
+    threshold, members: members.map((m) => seatOf(m, status)), joining: joining.map((m) => seatOf(m, status)),
+    isOnHub: await isOnHub(status, threshold, members.map(({ key }) => key)),
+  };
 }
 
 export const NOBODY = "None. The operator signs alone, and nobody checks it";
 const many = (n: number, of: number) => (n === of ? (n === 1 ? "it" : "all of them") : `${n} of them`);
 
-/** Whether one has to trust the operator all the same, by whose the members are. */
-export function trustText({ threshold, members }: Council) {
+/** Whether one has to trust the operator all the same, by whose the members are. `block` is the session's newest. */
+export function trustText({ threshold, members, isOnHub }: Council, block: number, now = Date.now()) {
+  if (isOnHub === false) return "The hub on Stellar has other keys than the council that the session names, so don't rely on what it says of its members.";
   if (!members.length) return "The operator signs alone, and nobody checks it.";
   const need = threshold - 1;
   const others = members.filter(({ report }) => report && !report.ours).length;
   // One that has never said whose it is counts as the operator's.
   const ours = members.length - others;
-  const idle = members.filter(({ on, report }) => !on || report?.state === "stopped" || report?.state === "stuck").length;
-  const its = `${members.length} ${members.length === 1 ? "member checks" : "members check"} every block, ${idle ? `though ${many(idle, members.length)} can't now, ` : ""}and ${need} ${need === 1 ? "has" : "have"} to sign with the operator. `;
+  const atWork = members.filter((m) => works(m, block, now)).length;
+  const sign = need === 1 ? "has" : "have";
+  const its = (atWork === members.length
+    ? `${atWork === 1 ? "1 member checks" : `${atWork} members check`} every block, and ${need} ${sign} to sign with the operator. `
+    : `${need} of the council's ${members.length} ${members.length === 1 ? "member" : "members"} ${sign} to sign with the operator. ${atWork || "None"} of them ${atWork > 1 ? "are" : "is"} at work now${
+      atWork < need ? ", so nothing is paid or committed until more are" : ""}. `) + (isOnHub ? "" : "Your browser couldn't compare that with the hub on Stellar now. ");
   if (!others) return `${its}The operator runs ${many(ours, ours)} itself. That finds mistakes and stops a break-in on one machine, but not the operator.`;
-  if (ours >= need) return `${its}The operator runs ${many(ours, members.length)}, which is enough without ${others === 1 ? "the other. It can't stop a wrong result, but it'd" : "the others. They can't stop a wrong result, but they'd"} say so here.`;
+  if (ours >= need) return `${its}By their own word, the operator runs ${many(ours, members.length)}, which is enough without ${others === 1 ? "the other. It can't stop a wrong result, but it'd" : "the others. They can't stop a wrong result, but they'd"} say so here.`;
   const least = need - ours;
-  return `${its}The operator runs ${ours ? many(ours, members.length) : "none of them"}, so nothing is paid or committed unless ${least === 1 ? "at least one other" : `at least ${least} others`} got the same result.`;
+  return `${its}By their own word, the operator runs ${ours ? many(ours, members.length) : "none of them"}, so nothing is paid or committed unless ${least === 1 ? "at least one other" : `at least ${least} others`} got the same result.`;
 }
 
 const ago = (seconds: number) => {
@@ -72,15 +105,16 @@ export function seatText({ key, on, ago: heard, report }: Seat, block: number, n
   const whose = report.ours ? `The operator${report.by ? `, ${report.by}` : ""}` : report.by ? `${report.by}, by its own word` : "Not the operator, by its own word";
   const behind = block - report.block;
   const at = `at block ${report.block.toLocaleString("en")}`;
+  const hasRefused = report.refused && now - report.refused.time < 86_400_000 ? `. Its engine got something else than it was asked to sign, ${ago(Math.max(0, Math.round((now - report.refused.time) / 1000)))}: ${report.refused.why}` : "";
   const state = report.state === "stopped" ? `Refuses to sign: ${report.why}`
     : report.state === "stuck" ? `Can sign nothing new: ${report.why}`
     : !on ? `Off${heard === undefined ? "" : `, last heard ${ago(heard)}`}, ${at}`
     : !isDated(report, now) ? `Can't tell: it last spoke at ${new Date(report.time).toISOString().slice(0, 16).replace("T", " ")} UTC by its own clock, ${at}`
     : report.state === "waiting" ? "Starting"
     : report.why ? `Waits ${at}: ${report.why}`
-    : !report.signs ? `Catching up, ${at}`
     : behind >= 1000 ? `Catching up, ${at}, ${behind.toLocaleString("en")} behind`
-    : `On, ${at}`;
+    : !report.signs ? `Caught up, ${at}`
+    : `On, ${at}${hasRefused}`;
   const signed = report.signed ? `${report.signed.what === "results" ? "Results" : `A ${report.signed.what}`}, ${ago(Math.max(0, Math.round((now - report.signed.time) / 1000)))}` : "Nothing yet since it started";
   return [name, whose, report.where ?? "", state, signed];
 }
@@ -97,10 +131,11 @@ export function signersIn(envelope: string, passphrase: string, hub: string): nu
   }
 }
 
+export const AWAY = "This session doesn't answer now, so nobody can see who is at work.";
 /** Puts the present state of the session's council in each `[data-council]` of a page. */
-export async function councilNow(gateway: string, status: Pick<Status, "hub" | "operator">) {
+export async function councilNow(gateway: string, status?: Asked & Pick<Status, "block">) {
   const places = document.querySelectorAll<HTMLElement>("[data-council]");
   if (!places.length) return;
-  const text = trustText(await readCouncil(gateway, status));
+  const text = await (status && readCouncil(gateway, status).then((its) => trustText(its, status.block), () => undefined)) ?? AWAY;
   for (const place of places) place.textContent = text;
 }

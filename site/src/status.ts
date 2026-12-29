@@ -2,7 +2,7 @@
 
 import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { type Council, NOBODY, readCouncil, seatText, trustText, works } from "./council.ts";
+import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, works } from "./council.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
 import { cashOutsNow, recordsRefused, SLOW_S } from "./refused.ts";
@@ -142,7 +142,7 @@ async function council() {
       else {
         const [on, need] = [its.members.filter((m) => works(m, here.block)).length, its.threshold - 1];
         const lost = its.members.find((m) => m.report?.state === "stopped" || m.report?.state === "stuck");
-        show("council", on >= need && !lost, `${on} of ${its.members.length} members at work, ${need} needed${lost ? ". One signs nothing more, see below" : ""}`);
+        its.isOnHub === false ? show("council", false, "The hub on Stellar has other keys, see below") : show("council", on >= need && !lost, `${on} of ${its.members.length} members at work, ${need} needed${lost ? ". One signs nothing more, see below" : ""}`);
       }
       draw(own, here.block, its);
     }).catch(() => {
@@ -170,7 +170,7 @@ function draw(title: string, block = 0, its?: Council) {
   };
   part.replaceChildren();
   add(part, "h2", title ? `Council of the session in ${title === "Europe" ? title : `the ${title}`}` : "Council");
-  add(part, "p", its ? trustText(its) : "This session doesn't answer now, so nobody can see who is at work.");
+  add(part, "p", its ? trustText(its, block) : AWAY);
   const seats = its ? [...its.members, ...its.joining] : [];
   if (its && seats.length) {
     const table = add(add(part, "div"), "table");
@@ -181,7 +181,7 @@ function draw(title: string, block = 0, its?: Council) {
     for (const seat of seats) {
       const row = add(body, "tr");
       for (const text of seatText(seat, block)) add(row, "td", text);
-      if (its.joining.includes(seat)) row.lastElementChild!.textContent = "Joining, it doesn't sign yet";
+      if (its.joining.includes(seat)) row.lastElementChild!.textContent = "Joining, signs nothing yet";
     }
   }
   part.dataset.at = String(regions.findIndex((r) => r.title === title));

@@ -10,7 +10,8 @@ RUN mkdir -p /engine/ours /engine/quick /data && curl -fsSL -o /engine.tgz "$ENG
   && tar -xzf /engine.tgz -C /engine/ours && rm /engine.tgz && ln -s ../ours/hog-devnode /engine/quick/ \
   # The engine can make its blocks again after a power cut, so it needn't wait for the disk. The member's own memory has to.
   && printf '#!/bin/sh\nexec eatmydata /engine/ours/thruput "$@"\n' > /engine/quick/thruput && chmod +x /engine/quick/thruput && chown node:node /data
-ENV FLYBY_ENGINE=/engine/quick NODE_OPTIONS=--disable-warning=ExperimentalWarning
+# As much as our public session's engine may take. It stops if what contracts store outgrows it.
+ENV ENGINE_MEMORY=4G FLYBY_ENGINE=/engine/quick NODE_OPTIONS=--disable-warning=ExperimentalWarning
 WORKDIR /flyby
 COPY package.json package-lock.json old-node.cjs ./
 COPY sdk/package.json sdk/

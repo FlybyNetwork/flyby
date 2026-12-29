@@ -212,9 +212,17 @@ for (const { key } of signers?.members ?? []) {
   going(() => {
     const now = line.report(key);
     if (now && isAtWork(now, newest)) heard = performance.now();
-    if (now?.state === "stopped" || now?.state === "stuck") return `Council member ${name()} signs nothing new: ${now.why}`;
     return performance.now() > heard + SLOW * 1000 ? `Council member ${name()} is ${now ? "too far behind to sign" : "away"}, for five minutes now` : undefined;
   }, `Council member ${key.slice(0, 6)}… is at work again`);
+  // By itself, as it would go unseen of one that was away before.
+  going(() => {
+    const said = line.last(key);
+    return said?.state === "stopped" || said?.state === "stuck" ? `Council member ${name()} signs nothing new: ${said.why}` : undefined;
+  }, `Council member ${key.slice(0, 6)}… signs again`);
+  going(() => {
+    const { refused } = line.last(key) ?? {};
+    return refused && Date.now() - refused.time < SLOW * 1000 ? `Council member ${name()} got something else than it was asked to sign: ${refused.why}` : undefined;
+  }, `Council member ${key.slice(0, 6)}… was asked for nothing else that it didn't get, for five minutes now`);
 }
 /** Whoever a change of the council brings in has to catch up first. */
 let joining: string[] = [];

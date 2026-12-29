@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -21,6 +21,7 @@ import { said } from "../src/council.ts";
 import { MOST_BLOCKS } from "../src/journal.ts";
 import { type Call, openLine } from "../src/line.ts";
 import { startMember } from "../src/member.ts";
+import { asOwner } from "../src/operator.ts";
 import { startSession } from "../src/session.ts";
 import { toText } from "../src/text.ts";
 
@@ -206,8 +207,21 @@ test("a member joins a running session and another leaves, and payments go on", 
   const agreed = told.mock.calls.map((call) => String(call.arguments[0])).filter((text) => /^[\w-]{40,}$/.test(text));
   told.mock.restore();
   assert.equal(agreed.length, 4);
-  const change = await gather(dir, net, agreed);
-  assert.deepEqual(change.accept, []);
+  // The owner's key is no longer on the server. A copy of the change, in a folder with nothing else, is enough to announce it.
+  const [owner, away] = [Keypair.random(), join(root, "away")];
+  const { owner: seedOfOwner } = JSON.parse(readFileSync(join(dir, "keys.json"), "utf8"));
+  const giving = await asOwner(net, id, Keypair.fromRawEd25519Seed(Buffer.from(seedOfOwner, "hex")));
+  await giving.send(giving.hub.offer_owner({ operator, to: owner.publicKey() }));
+  const taking = await asOwner(net, id, owner);
+  await taking.send(taking.hub.accept_owner({ operator }));
+  await assert.rejects(gather(dir, net, agreed), new RegExp(`Only the operator's owner can announce it, ${owner.publicKey()}.*--key`));
+  mkdirSync(away);
+  cpSync(join(dir, "change.json"), join(away, "change.json"));
+  const key = join(root, "owner.json");
+  writeFileSync(key, JSON.stringify({ owner: Buffer.from(owner.rawSecretKey()).toString("hex") }));
+  const { from: announced } = await gather(away, net, [], key);
+  const change = await gather(dir, net, []);
+  assert.deepEqual([change.from, change.accept], [announced, []]);
   await exit(5n * TOKEN);
   await until("a payment without the lost one", async () => (await paid()) === 20n * TOKEN);
   await until("the sixth to catch up", () => line.report(sixth)?.state === "watching" && line.report(sixth)!.block > 20);

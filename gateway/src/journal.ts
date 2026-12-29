@@ -31,6 +31,7 @@ export const MOST_BLOCKS = 100;
 const MOST_CHARACTERS = 4_000_000;
 /** Calls read at first, as each may be a megabyte. */
 const FEW = 10;
+const MORE = 40;
 
 type Ask = [method: string, params: object];
 type Found = { id: number; result?: any; error?: { message: string; data?: { kind?: string } } };
@@ -186,15 +187,19 @@ export class Journal {
     for (const [i, head] of made.entries()) {
       const calls: string[] = [];
       let next = i ? 0 : call;
-      for (let some = FEW; next < lists[i]!.length && size <= MOST_CHARACTERS; some = size < MOST_CHARACTERS / 8 ? some * 4 : FEW) {
+      for (let some = FEW; next < lists[i]!.length && size <= MOST_CHARACTERS; some = size < MOST_CHARACTERS / 8 ? MORE : FEW) {
         signal?.throwIfAborted();
         const part = await this.#signed(lists[i]!.slice(next, next + some), head.blockHeight === "1");
-        size += part.reduce((sum, call) => sum + call.length, 0);
-        calls.push(...part);
-        next += part.length;
+        for (const call of part) {
+          size += call.length;
+          // One goes in any case, or its block could never be read.
+          if (size > MOST_CHARACTERS && (blocks.length || calls.length)) break;
+          calls.push(call);
+          next++;
+        }
       }
       const isWhole = next >= lists[i]!.length;
-      if (blocks.length && (!isWhole || size > MOST_CHARACTERS)) break;
+      if (blocks.length && !isWhole) break;
       const { blockHeight, blockTimepoint: time, txsHash, eventsHash, storageHash } = head;
       blocks.push({ height: Number(blockHeight), time, txsHash, eventsHash, storageHash, calls, ...(isWhole ? {} : { more: next }) });
       if (!isWhole) break;

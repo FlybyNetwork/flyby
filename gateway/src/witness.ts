@@ -6,7 +6,7 @@ import { Address, type rpc, scValToNative, TransactionBuilder, type Transaction,
 import { type openHub, openHub as hubOf, openRpc, type StellarNetwork, type Status } from "@flyby/sdk";
 import { heardUpTo, remembered } from "./bridge.ts";
 import { MOST_BODY, said, type Sent } from "./council.ts";
-import { Contradiction, type Doubt, type Seen, startMember } from "./member.ts";
+import { Contradiction, type Doubt, LATE_MS, type Seen, startMember } from "./member.ts";
 import type { CashOut } from "./stellar.ts";
 import { clock, type Compared, describe, Differs, number, unsettled, words } from "./verdict.ts";
 import { THRUPUT } from "./version.ts";
@@ -15,7 +15,6 @@ import { within } from "./within.ts";
 /** How far the session's clock and Stellar's may be apart. */
 const APART_MS = 60_000;
 /** What no block says by then differs, even if a later one does: else a block could be made up for it afterwards. */
-const LATE_MS = 300_000;
 /** Reading begins a few ledgers after the oldest one a server has, as that one is soon forgotten. */
 const SPARE = 10;
 const AT_ONCE = 4;

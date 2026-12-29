@@ -16,15 +16,18 @@
     </ol>
     <ul>
       <li>It opens no port and needs no address, as it calls the session itself.</li>
-      <li>It takes 1 to 2&nbsp;GB of memory and about a seventh of a processor core at 30 blocks a second. Catching up takes a whole core. The session's history grows by 10 to 24&nbsp;KB a block on an ordinary disk: some 5&nbsp;GB on a quiet day, and 40&nbsp;GB or more on a very busy one. On such a day it downloads about 5&nbsp;GB and sends 2&nbsp;GB.</li>
+      <li>Have 8&nbsp;GB of memory, or 16 on Windows, where Docker gets half of it. It takes 1 to 2&nbsp;GB, and could come to need 5: it stores all that the session's contracts store, and our public session may use as much.</li>
+      <li>It takes about a seventh of a processor core at 30 blocks a second. Catching up takes a whole core. The session's history grows by 10 to 24&nbsp;KB a block on an ordinary disk: some 5&nbsp;GB on a quiet day, and 40&nbsp;GB or more on a very busy one. On such a day it downloads about 5&nbsp;GB and sends 2&nbsp;GB.</li>
       <li>It has no money and no keys of yours. Its own key only signs results that its own engine got too.</li>
       <li>If your computer restarts, it goes on by itself. After a long time off it first has to catch up, and signs nothing until then.</li>
+      <li>With under 2&nbsp;GB of disk free it stops, and says so. It goes on once there are 3.</li>
+      <li>If it's asked to sign what its own engine didn't get, it refuses, says so on the status page, and keeps the question in <code>refused.jsonl</code>. The operator's signature is on it, so it's a proof.</li>
       <li>To update it, run <code>docker rm -f flyby-member</code> and then the first command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
       <li>A session can also start with your member on its council. Then nobody has to add it later. Make its key first, and send it before the session starts. It's the same command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
-      <li>For the session in the US, take <code>https://session-us.flyby.network</code> and another name in all three places. One member watches one session.</li>
+      <li>One member watches one session. Our session in the US has no council.</li>
     </ul>
     <p>Without Docker, in a clone of the repository, with Node 22.18 or newer and Rust:</p>
-    <pre data-name="In the repository"><code>npm ci && npm run member -- --session https://session.flyby.network --network testnet --by "Your name"</code></pre>
+    <pre data-name="In the repository"><code>npm ci && ENGINE_MEMORY=4G npm run member -- --session https://session.flyby.network --network testnet --by "Your name"</code></pre>
     <p>That installs Thruput's release, which is too slow for a busy session on most disks. <a href="#disk">What makes it faster</a></p>
   </section>
   <section id="who">
@@ -40,7 +43,7 @@
         <tr><td>4</td><td>7</td><td>5</td><td>Stop it: two of them have to agree</td><td>2</td></tr>
       </tbody>
     </table>
-    <p>A running session gets from one row to the next by <a href="#change">adding a member</a>. From the second on, commits and cash-outs wait if all the others are off.</p>
+    <p>A running session gets from one row to the next by <a href="#change">adding a member</a>. With two others or more, commits and cash-outs wait if all of them are off.</p>
   </section>
   <section id="what-a-member-checks">
     <h2>Checks</h2>
@@ -48,7 +51,7 @@
       <li>The users' signatures on every call in <a href="/docs/reference/http/#blocks">the blocks</a>, so the operator can't make one up.</li>
       <li>Every record and deposit, against the hub's events on a Stellar server of its own choice.</li>
       <li>That tokens are made only for a deposit on Stellar.</li>
-      <li>That the hub, port, tokens, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. So join with the version the session was opened with, and update later.</li>
+      <li>That the hub, port, tokens, prices, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. So join with the version the session was opened with, and update later.</li>
       <li>That a block it has seen never changes.</li>
       <li>The time. A block from over five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
     </ul>
@@ -75,7 +78,7 @@
     <ul>
       <li>A member watches one session for good, and so does its key. For a new session, start it with an empty folder, and it makes a new key. It doesn't start without <code>seen.db</code>, which holds what the key signed, or with one from another session. A key from elsewhere is only taken in place of one that the hub had and that the operator has <a href="/docs/operator/#new-keys">replaced</a>. Otherwise it could sign for the same deposit twice. For the same reason, never announce a key that signed in another folder, such as an old one that was found again.</li>
       <li>If a member emptied its folder and kept its <code>key.json</code> before 29 December 2026, nobody knows any more what that key signed. Have the operator replace it.</li>
-      <li>Someone new can join at any time, as the hub keeps what came in. They run every block first, which takes longer the older the session is. On <a href="/docs/operator/#new-keys">an older hub</a> that's only possible in a session's first seven days. Before the new keys are accepted, its address has to answer <code>"state": "watching"</code> with a <code>block</code> close to the session's.</li>
+      <li>Someone new can join at any time, as the hub keeps what came in. They run every block first, which takes longer the older the session is. On <a href="/docs/operator/#new-keys">an older hub</a> that's only possible in a session's first seven days. Before the new keys are accepted, the <a href="/status/#councils">status page</a> has to show it as <code>Caught up</code>.</li>
       <li>Keep its folder safe. Without it, a member can't sign again. Never start it from an older copy: it has forgotten what it signed since, could sign another history, and can't notice that by itself.</li>
       <li>Give the gateway an <code>https</code> address. A member can have one too, with <code>--host</code> and <code>--port</code>, and the operator then names that instead of its key. What they ask each other is signed, but it names no time, so whoever reads it on the way could send it again.</li>
       <li>When you update Flyby, update the gateway and all its members together. If their versions differ, a member may answer <code>Only the operator may ask</code>.</li>
@@ -94,7 +97,7 @@
         Say yes only if the operator told you about it in a way you trust. Whoever stole its key could ask too.</li>
       <li>Give the lines to <code>gather</code>. With enough of them it announces the change on the hub, and says from when it counts. From then on <code>propose</code> begins another change only with <code>--instead</code>:
         <pre data-name="The operator, in the repository"><code>node gateway/src/change-main.ts gather eyJ… eyJ…</code></pre></li>
-      <li>A new member runs the session's blocks meanwhile. The status page shows it as joining.</li>
+      <li>A new member runs the session's blocks meanwhile. The status page shows it below the others, and <code>Caught up</code> once it's ready for <code>finish</code>.</li>
       <li>After that day, and within six more, stop the gateway, finish, and start it again without <code>--council</code>:
         <pre data-name="The operator, in the repository"><code>node gateway/src/change-main.ts finish</code></pre>
         It refuses if someone hasn't agreed or a new member hasn't caught up. If it's stopped halfway, run it again.</li>
@@ -185,7 +188,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <li><b>Whether the blocks tell the right time.</b> It prints the time of the last one, and what landed on Stellar after that isn't
         checked yet. If a transaction landed one to five minutes before the block that says it, a clock may be wrong, so that counts as "couldn't check".
         After more than five minutes it counts as a difference, even if a later block does say it. Otherwise an operator could make
-        that block up afterwards. So an honest session whose clock is over five minutes fast ends with 20 too, and the message says so.</li>
+        that block up afterwards. So an honest session whose clock is over five minutes fast ends with 20 too, and the message says so. The same goes for a clock that's over five minutes slow, which shows when a block takes in a deposit that was not on Stellar yet by the block's own time.</li>
       <li><b>Anything about a session of another version.</b> The hub, the contracts and the engine have to be the ones in your copy of the
         repository. If they aren't, it says which one differs and ends with 21. Then take the version that the session was opened with. Older ones
         may not have this command yet.</li>
@@ -219,6 +222,8 @@ chmod +x .engine/quick/thruput</code></pre>
     <ul>
       <li>If one person runs all the members, they don't catch that person lying, only bugs and break-ins.</li>
       <li>Members see that a price was posted, not whether it was right.</li>
+      <li>They check each record by itself. If an app changes two in one call, an operator could commit one and leave the other out. What must never land apart belongs in one record.</li>
+      <li>A block has to come out the same on every engine. With Thruput's release a contract can see which of two calls in the same block came first, and that can differ from one engine to the next. One such call stops every member. So a session with a council needs <a href="/docs/operator/#our-engine">our engine</a>, which lets no contract see it.</li>
       <li>They don't notice a deposit that the operator never lets in. The hub counts it all the same, so its player gets it back once the operator is closed.</li>
       <li>They check every result that they are asked to sign, and sign none ahead of the hub's next, but don't say if the operator leaves somebody out.</li>
       <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and cash-outs then wait until that one has caught up.</li>

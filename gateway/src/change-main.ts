@@ -2,7 +2,7 @@
 // Usage: node gateway/src/change-main.ts propose [--add G…[@https://its.address]] [--drop G…] [--threshold 4] [--instead]
 //        node gateway/src/change-main.ts gather <line that came back> …
 //        node gateway/src/change-main.ts finish        with the gateway stopped, a day later
-// Each takes [--network testnet] [--dir gateway/data/testnet].
+// Each takes [--network testnet] [--dir gateway/data/testnet], and gather [--key owner.json] if the owner's key isn't in that folder.
 
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -17,6 +17,7 @@ const { values, positionals: [step, ...lines] } = parseArgs({
     add: { type: "string", multiple: true, default: [] },
     drop: { type: "string", multiple: true, default: [] },
     threshold: { type: "string" },
+    key: { type: "string" },
     instead: { type: "boolean", default: false },
     anyway: { type: "boolean", default: false },
   },
@@ -34,9 +35,9 @@ if (step === "propose") {
   console.log(`${text}\nTell each of them yourself what this is about, and have them run, in the folder where they start their member:\n  npm run member -- --approve ${line}\nOr with Docker:\n  docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve ${line}`);
   left(rest);
   // One who has to agree to nobody else, such as the only signer.
-  if (!rest.more) await told(await gather(dir, net, []));
+  if (!rest.more) await told(await gather(dir, net, [], values.key));
 } else if (step === "gather") {
-  const now = await gather(dir, net, lines);
+  const now = await gather(dir, net, lines, values.key);
   left(now);
   await told(now);
 } else if (step === "finish") {

@@ -17,12 +17,12 @@
 <ul>
 <li><code>flyby_stellar::guard_price</code> asks a <a href="/docs/prices/#guard">price guard</a>, and <code>is_near</code> compares a session's price with it. Up or down and Tapline use both on Stellar.</li>
 <li><a href="/docs/council/#run">One command</a> runs a council member in Docker. It needs no address and no open port, as it calls the session itself.</li>
-<li><a href="/docs/reference/http/"><code>GET /council</code></a> and <a href="/status/#councils">the status page</a> show each member: its name, who runs it and where, whether it's on, and what it signed last. The <a href="/explorer/">explorer</a> tells who signed a commit.</li>
+<li><a href="/docs/reference/http/"><code>GET /council</code></a> and <a href="/status/#councils">the status page</a> show each member: its name, who runs it and where, whether it's on, what it signed last, and whether it refused anything. The <a href="/explorer/">explorer</a> tells who signed a commit.</li>
 </ul>
 <h3>For operators</h3>
 <ul>
 <li>A gateway from before this day can't start a session again whose members were named by their keys.</li>
-<li>An operator can <a href="/docs/council/#change">add a member or take one off</a> while the session runs, with a day's notice.</li>
+<li>An operator can <a href="/docs/council/#change">add a member or take one off</a> while the session runs, with a day's notice. If the owner's key isn't on the server, <a href="/docs/operator/#owner-key"><code>gather --key</code></a> announces it from elsewhere.</li>
 <li>The operator's owner can <a href="/docs/operator/#owner">pause payouts, limit them and hand over to another key</a>, so the key that owns the operator needn't be on the server.</li>
 <li><a href="/docs/operator/#app-limits">Limits</a> on what each app and each player can cost you.</li>
 <li><a href="/docs/operator/#copy">Copies of a session's folder</a> are made and brought back with a command, which refuses one that is too old.</li>

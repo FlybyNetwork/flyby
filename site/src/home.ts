@@ -79,7 +79,7 @@ async function watchPrice(quiet: Flyby) {
 const start = () =>
   openFlyby(GATEWAY, { background: true }).then(
     (flyby) => {
-      councilNow(GATEWAY, flyby.status).catch(() => {});
+      void councilNow(GATEWAY, flyby.status);
       watchPrice(flyby).catch((e) => {
         console.warn("No price:", e);
         price.textContent = "";

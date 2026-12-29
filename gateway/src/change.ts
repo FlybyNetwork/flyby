@@ -5,10 +5,11 @@ import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { contract, Keypair, StrKey } from "@stellar/stellar-sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { type CouncilReport, friendbot, isAtWork, NETWORKS, openHub, openRpc, type StellarNetwork } from "@flyby/sdk";
 import { type Council, isKey, leastThreshold, place } from "./council.ts";
 import { holdFolder } from "./node.ts";
+import { asOwner } from "./operator.ts";
 import { isSigned } from "./signature.ts";
 import { signersMessage } from "./stellar.ts";
 import { load, save } from "./text.ts";
@@ -168,7 +169,7 @@ function lastWord(dir: string, key: string): { report: CouncilReport; at: number
 }
 
 /** Takes the lines that came back, and announces the change once enough of the present signers agree. */
-export async function gather(dir: string, net: StellarNetwork, lines: string[]) {
+export async function gather(dir: string, net: StellarNetwork, lines: string[], keyFile = join(dir, "keys.json")) {
   const change = openChange(dir);
   const { proposal } = change;
   const { operator } = proposal;
@@ -195,11 +196,13 @@ export async function gather(dir: string, net: StellarNetwork, lines: string[]) 
         if (state === "stuck" || state === "stopped") throw new Error(`${key} can't join, as it signs nothing new: ${why}`);
       }
       const signatures = inOrder(change.approvals, present.signers, "change").slice(0, present.threshold);
-      const { owner } = load(join(dir, "keys.json"));
-      const { signAuthEntry } = contract.basicNodeSigner(secret(owner), net.passphrase);
-      const call = await (await asStranger(net, proposal.hub)).change_signers({ operator, signers: proposal.signers.map(raw), threshold: proposal.threshold, signatures });
-      await call.signAuthEntries({ address: secret(owner).publicKey(), signAuthEntry });
-      change.from = (await call.signAndSend()).result.unwrap();
+      const { owner } = (await reader.operator({ operator })).result.unwrap();
+      const key = existsSync(keyFile) ? secret(load(keyFile).owner) : undefined;
+      if (key?.publicKey() !== owner) {
+        throw new Error(`Enough have agreed, and that is saved. Only the operator's owner can announce it, ${owner}, whose key isn't in ${keyFile}. Name its file with --key. If that is on another machine, copy ${join(dir, FILE)} to an empty folder there, run gather --dir <that folder> --key <its file>, and then gather once more here`);
+      }
+      const signed = await asOwner(net, proposal.hub, key);
+      change.from = await signed.send(signed.hub.change_signers({ operator, signers: proposal.signers.map(raw), threshold: proposal.threshold, signatures }));
     }
     save(join(dir, FILE), change);
   }

@@ -21,6 +21,8 @@ interface Question { header: string; body: string }
 interface Answer { hash: string; signature?: string; error?: string }
 /** `said` is the member's `Report` with its place on the line, and `by` its key's name under that. */
 export interface Call { said: string; by: string; have: string[]; answers: Answer[] }
+/** More than a session ever asks at once. */
+const MOST_ASKED = 20;
 /** What the page of a session shows of a member, for anyone to check with its key. */
 interface Told { said: string; by: string; at: number }
 
@@ -113,6 +115,7 @@ export async function keepLine(options: {
   const doing = new Set<string>();
   let answers: Answer[] = [];
   let ready = new AbortController();
+  signal.addEventListener("abort", () => ready.abort());
   const work = async ({ header, body }: Question) => {
     const hash = hashOf(body);
     if (doing.has(hash)) return;
@@ -136,7 +139,7 @@ export async function keepLine(options: {
     const call: Call = { said: said_, by: askedBy(signer, said_), have: [...doing, ...bring.map(({ hash }) => hash)], answers: bring };
     const mine = ready = new AbortController();
     try {
-      const { status, heard } = await within(AbortSignal.any([signal, mine.signal]), 10_000, async (signal) => {
+      const { status, heard } = await within(mine.signal, 10_000, async (signal) => {
         const response = await fetch(new URL(`council${query}`, session), { method: "POST", headers: { "content-type": "application/json", [MEMBER]: askedBy(signer, query) }, body: JSON.stringify(call), signal });
         return { status: response.status, heard: response.ok ? await said(response, MOST_TOLD) as { start: string; n?: number; ask?: Question[] } : undefined };
       });
@@ -149,14 +152,17 @@ export async function keepLine(options: {
         continue;
       }
       failed = 0;
-      if (heard.ask) {
+      if (Array.isArray(heard.ask)) {
         refused = 0;
         answers = answers.filter((one) => !bring.includes(one));
         tell("on");
-        for (const question of heard.ask) void work(question);
+        // Whatever a gateway sends, it must not end the member.
+        for (const question of heard.ask.slice(0, MOST_ASKED)) {
+          if (typeof question?.header === "string" && typeof question.body === "string") void work(question);
+        }
       } else {
         // The first call after either side started again. More of them in a row mean that another one uses this key.
-        [start, n] = [heard.start, Math.max(n, heard.n ?? 0)];
+        [start, n] = [heard.start, Math.max(n, Number.isSafeInteger(heard.n) ? heard.n! : 0)];
         if (++refused > 1) await sleep(1000, undefined, { signal });
       }
     } catch (e) {

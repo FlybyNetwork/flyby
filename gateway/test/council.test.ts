@@ -23,12 +23,12 @@ import {
   clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN, type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { ASKED_BY, askedBy, type Claim, askCouncil, isCouncil, meetCouncil, reachedBy } from "../src/council.ts";
+import { ASKED_BY, askedBy, type Claim, askCouncil, hashOf, isCouncil, meetCouncil, reachedBy, whatIsAsked } from "../src/council.ts";
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
 import { bundleMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
-import { toText } from "../src/text.ts";
+import { fromText, toText } from "../src/text.ts";
 import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { witness } from "../src/witness.ts";
@@ -231,7 +231,7 @@ test("a witness never finds a session right that alters an answer", async (t) =>
   const [token] = session.tokens;
   const other = toBase58(session.wallet.account.address);
   for (const lie of [
-    { hub: token!.stellar }, { operator: session.operator + 1 }, { account: other }, { port: other }, { tasks: other }, { random: other }, { keys: other },
+    { hub: token!.stellar }, { operator: session.operator + 1 }, { account: other }, { port: other }, { tasks: other }, { random: other }, { keys: other }, { feeds: [{ name: "XLM/USD", engine: other }] },
     { tokens: [{ ...token, engine: other }] }, { tokens: [{ ...token, stellar: session.hub.options.contractId }] },
     { network: NETWORKS.testnet }, { block: rightTo }, { engine: "0.1.0" },
   ]) {
@@ -328,6 +328,12 @@ test("a member signs neither more than was cashed out nor another state", async 
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+  // Each keeps it once, under the operator's signature, and tells the session.
+  const kept = readFileSync(join(root, "one", "refused.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+  assert.equal(kept.length, 1);
+  assert.deepEqual(fromText(kept[0].body), { bundle });
+  assert.equal(await whatIsAsked(kept[0].header, operator().rawPublicKey(), members[0]!.key), hashOf(kept[0].body));
+  assert.match(members[0]!.report().refused!.why, /says something else of commit/);
 });
 
 test("it takes enough signatures, whoever is missing, and says what the others answered", async (t) => {

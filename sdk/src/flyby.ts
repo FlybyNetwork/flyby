@@ -25,6 +25,8 @@ export interface CouncilReport {
   time: number;
   /** What it signed last. */
   signed?: { what: "commit" | "cash-out" | "results"; time: number };
+  /** The last time it was asked to sign something that its own engine did not get. */
+  refused?: { why: string; time: number };
   name?: string;
   /** Who runs it, and where. */
   by?: string;
@@ -38,7 +40,8 @@ const isText = (value: unknown, most: number) => value === undefined || (typeof 
 export function isCouncilReport(value: any): value is CouncilReport {
   return ["waiting", "watching", "stuck", "stopped"].includes(value?.state) && [value.block, value.time].every(Number.isSafeInteger) && typeof value.signs === "boolean"
     && [value.name, value.by, value.where].every((text) => isText(text, 60)) && isText(value.why, 1000)
-    && (value.signed === undefined || (Number.isSafeInteger(value.signed?.time) && ["commit", "cash-out", "results"].includes(value.signed.what)));
+    && (value.signed === undefined || (Number.isSafeInteger(value.signed?.time) && ["commit", "cash-out", "results"].includes(value.signed.what)))
+    && (value.refused === undefined || (Number.isSafeInteger(value.refused?.time) && typeof value.refused.why === "string" && value.refused.why.length <= 1000));
 }
 /** Whether a member can sign what the session has just made. `block` is the session's newest. */
 export const isAtWork = ({ state, signs, block: its }: CouncilReport, block: number) => state === "watching" && signs && its > block - 1000;

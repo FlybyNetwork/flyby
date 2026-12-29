@@ -138,6 +138,23 @@ test("what a member said is worth nothing a second time, or from another key", a
   assert.equal(line.report(keys[0]!)!.block, 7);
 });
 
+test("nothing that a gateway asks can end a member", async (t) => {
+  const asks = [[{}], [null], [{ header: "x" }], [{ header: 1, body: {} }], "all of it", { length: 2 }, Array(1000).fill({ header: "x", body: "y" })];
+  let calls = 0;
+  const server = createServer((request, response) => void request.resume().on("end", () => response.end(JSON.stringify({ start: "x", ask: asks[calls++] ?? [] })))).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => { server.close(); server.closeAllConnections(); });
+  const failed: unknown[] = [];
+  const note = (e: unknown) => void failed.push(e);
+  process.on("unhandledRejection", note);
+  t.after(() => process.off("unhandledRejection", note));
+  const one = member(t, `http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
+  await until("the calls after all of them", () => calls > asks.length + 2, 20_000);
+  assert.deepEqual(failed, []);
+  assert.equal(one.its.asked, 1);
+  await one.stop();
+});
+
 test("a council is named by keys or addresses", async () => {
   const [a, b] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
   const council = await meetCouncil([a, b], 3);

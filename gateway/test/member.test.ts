@@ -8,14 +8,14 @@ import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { contract, Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
 import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkNumber, checkOrder, checkRests, keyIn, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkClock, checkNumber, checkOrder, checkRests, keyIn, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
 
@@ -209,6 +209,54 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   const record = await arrivals.find(8n, signal);
   assert.equal(record.name, "Delegated");
   assert.equal(record.stateHash, createHash("sha256").update(state).digest("hex"));
+});
+
+/** A member's view of a hub with this many deposits, all of which Stellar has forgotten, on a server that fails now and then. */
+function forgotten(t: TestContext, newest: number, answer: (from: number, most: number) => void) {
+  const root = mkdtempSync(join(tmpdir(), "flyby-forgotten-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const place = (n: number) => (n ? { number: BigInt(n) } : null);
+  const hub = {
+    options: { contractId: "hub" },
+    spec: { eventTopicFilter: () => [] },
+    newest: async () => ({ result: place(newest) }),
+    arrivals: async ({ from, most }: { from: { number: bigint }; most: number }) => {
+      const first = Number(from.number);
+      answer(first, most);
+      const notes = Array.from({ length: Math.min(most, first) }, (_, i) => first - i);
+      return { result: notes.map((n) => ({ number: BigInt(n), brought: { tag: "Deposit", values: ["xlm", new Uint8Array(32), BigInt(n)] }, before: place(n - 1) })) };
+    },
+  };
+  const stellar = { getHealth: async () => ({ oldestLedger: 9 }), getEvents: async () => ({ events: [], cursor: "5" }) };
+  return new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {}, 0);
+}
+
+test("a new member of a session with thousands of old deposits gets through all of them, whatever calls fail", { timeout: 60_000 }, async (t) => {
+  let asked = 0;
+  const arrivals = forgotten(t, 5000, () => {
+    if (++asked % 20 === 0) throw new Error("Request failed with status code 429");
+  });
+  const { signal } = new AbortController();
+  for (const n of [1n, 2n, 4999n]) assert.equal((await arrivals.find(n, signal)).data.amount, n);
+  assert(asked < 600, `it asked ${asked} times`);
+});
+
+test("a member says so when Stellar's server doesn't read what is in its archive", { timeout: 60_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pass = setInterval(() => t.mock.timers.tick(1000), 1);
+  t.after(() => clearInterval(pass));
+  // Only the older ones are there, so a newer one is found all the same.
+  const arrivals = forgotten(t, 30, (from, most) => {
+    if (from - most < 20) throw new contract.AssembledTransaction.Errors.ExpiredState("You need to restore some contract state");
+  });
+  const { signal } = new AbortController();
+  assert.equal((await arrivals.find(25n, signal)).data.amount, 25n);
+  await assert.rejects(arrivals.find(20n, signal), /arrival 20 is in its archive.*--rpc/);
+});
+
+test("a witness doesn't take a clock that is minutes late", () => {
+  checkClock(7n, 1_000_000, 3n, 1_300_000);
+  assert.throws(() => checkClock(7n, 1_000_000, 3n, 1_421_000), /Block 7 says it was made 7 minutes before arrival 3 was on Stellar/);
 });
 
 test("a block made while others are read is not handed out without the one before it", async (t) => {
