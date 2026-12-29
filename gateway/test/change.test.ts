@@ -103,7 +103,7 @@ test("a member joins a running session and another leaves, and payments go on", 
   const player = Buffer.from(wallet.account.address);
   await fund(session!.wallet, wallet.account.address, 10n * TOKEN);
   (await (await session!.hub.deposit({ from: user.publicKey(), operator, token: xlm!.stellar, player, amount: 50n * TOKEN }, clientOptions(net, user))).signAndSend()).result.unwrap();
-  await until("the credit", () => log.some((e) => e.kind === "arrived" || e.kind === "credited" || e.kind === "deposited"));
+  await until("the credit", () => log.some((e) => e.kind === "credited" && e.player === toBase58(wallet.account.address)));
   const paid = async () => (await session!.hub.paid({ operator, token: xlm!.stellar, player, to: user.publicKey() })).result;
   const exit = (amount: bigint) => run(openWallet(session!.client, Ed25519Signer.fromSeed(seed)), FlybyToken.v0_1.exit.invocation(xlm!.engine, gas(), { to: toEngine(user.publicKey()), amount }));
   await exit(5n * TOKEN);
@@ -152,7 +152,7 @@ test("a member joins a running session and another leaves, and payments go on", 
   line = openLine(join(dir, "members.json"));
   joining = [];
 
-  // One of the four is off from here on.
+  // One of the four is off from here on, and the other three are enough.
   await Promise.all([members[1]!, members[4]!].map((m) => m.stop()));
   members.splice(4, 1);
   members.splice(1, 1);
@@ -162,9 +162,45 @@ test("a member joins a running session and another leaves, and payments go on", 
   await exit(5n * TOKEN);
   await until("a payment that the new members signed too", async () => (await paid()) === 15n * TOKEN);
   assert(members.every((m) => m.report().signed));
+
+  // The one that is off has lost its folder for good, and another takes its place.
+  rmSync(join(root, "fifth"), { recursive: true });
+  members.push(await watch("sixth", 9692));
+  const { key: sixth } = members.at(-1)!;
+  const { line: again } = await propose(dir, net, { add: [sixth], drop: [keys[4]!] });
+  joining = [sixth];
+  await until("its session", () => existsSync(join(root, "sixth", "session.json")));
+  const told = mock.method(console, "log", () => {});
+  mock.method(console, "error", () => {});
+  for (const name of ["first", "third", "fourth", "sixth"]) assert.equal(await approve(join(root, name), again, true), 0);
+  const agreed = told.mock.calls.map((call) => String(call.arguments[0])).filter((text) => /^[\w-]{40,}$/.test(text));
+  told.mock.restore();
+  assert.equal(agreed.length, 4);
+  const change = await gather(dir, net, agreed);
+  assert.deepEqual(change.accept, []);
+  await exit(5n * TOKEN);
+  await until("a payment without the lost one", async () => (await paid()) === 20n * TOKEN);
+  await until("the sixth to catch up", () => line.report(sixth)?.state === "watching" && line.report(sixth)!.block > 20);
+  await until("the ledger", async () => (await openRpc(net).getLatestLedger()).sequence > change.from!);
+  await session!.stop();
+  session = undefined;
+  line.keep();
+  await finish(dir, net);
+  line = openLine(join(dir, "members.json"));
+  joining = [];
+  await open();
+  assert.deepEqual(new Set(session!.council!.members.map(({ key }) => key)), new Set([keys[0], keys[2], keys[3], sixth]));
+  await until("the sixth to see its key on the hub", () => members.at(-1)!.report().signs);
+  // One of the others is off now, so the sixth has to sign.
+  await members.shift()!.stop();
+  await exit(5n * TOKEN);
+  await until("a payment that the sixth signed", async () => (await paid()) === 25n * TOKEN);
+  assert.equal(members.at(-1)!.report().signed?.what, "cash-out");
+
   // Two off are too many.
-  await members.pop()!.stop();
+  await members.shift()!.stop();
+  const before = log.length;
   await exit(TOKEN);
-  await until("the wait", () => log.some((e) => /Only 3 of 4 signatures/.test(`${e.why} ${e.e}`)));
-  assert.equal(await paid(), 15n * TOKEN);
+  await until("the wait", () => log.slice(before).some((e) => /Only 3 of 4 signatures/.test(`${e.why} ${e.e}`)));
+  assert.equal(await paid(), 25n * TOKEN);
 });
