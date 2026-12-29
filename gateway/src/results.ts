@@ -408,7 +408,7 @@ export async function countTo(books: Books, client: Client, tokens: Token[], hei
   return books.height;
 }
 const COUNT_MS = 500;
-export const COUNT_LOST = "The count of what players won lacks blocks that are gone. It is in results-….db: put that file back from the newest backup";
+export const COUNT_LOST = "The count of what players won lacks blocks that are gone. It is in results-….db: put that file back from the newest backup, without the -wal and -shm files beside it";
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
 
