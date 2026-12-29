@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,7 +13,8 @@ import { Keypair } from "@stellar/stellar-sdk";
 import type { CouncilReport } from "@flyby/sdk";
 import { askCouncil, askedBy, type Claim, hashOf, isCouncil, meetCouncil, reachedBy, said, whatIsAsked } from "../src/council.ts";
 import { type Call, keepLine, type Line, openLine } from "../src/line.ts";
-import { toText } from "../src/text.ts";
+import { Seen } from "../src/member.ts";
+import { fromText, toText } from "../src/text.ts";
 
 const operator = Keypair.random();
 const message = Buffer.from("what is signed");
@@ -39,7 +40,7 @@ async function gateway(t: TestContext, keys: string[], file?: string) {
   return Object.assign(at, { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` });
 }
 
-function member(t: TestContext, session: string, more: { signer?: Keypair; report?: Partial<CouncilReport>; answer?: () => Promise<Buffer | string> } = {}) {
+function member(t: TestContext, session: string, more: { signer?: Keypair; report?: Partial<CouncilReport>; answer?: (body: string) => Promise<Buffer | string> } = {}) {
   const signer = more.signer ?? Keypair.random();
   const stop = new AbortController();
   const heard: string[] = [];
@@ -51,7 +52,7 @@ function member(t: TestContext, session: string, more: { signer?: Keypair; repor
     answer: async (header, body) => {
       its.asked++;
       if (await whatIsAsked(header, operator.rawPublicKey(), signer.publicKey()) !== hashOf(body)) throw new Error("Only the operator may ask");
-      const answer = more.answer ? await more.answer() : Buffer.from(signer.sign(message));
+      const answer = more.answer ? await more.answer(body) : Buffer.from(signer.sign(message));
       return Buffer.from(answer as Buffer).toString("base64");
     },
   });
@@ -176,4 +177,37 @@ test("a council is named by keys or addresses", async () => {
   assert(!isCouncil(council, { urls: [b, a], threshold: 3 }));
   await assert.rejects(meetCouncil([a, a], 3), /the same key/);
   assert(toText(council).length);
+});
+
+test("eight commits asked for at once are each answered by themselves, however large, slow or false", async (t) => {
+  const at = await gateway(t, []);
+  const root = mkdtempSync(join(tmpdir(), "flyby-eight-"));
+  const seen = new Seen(join(root, "seen.db"));
+  t.after(() => { seen.close(); rmSync(root, { recursive: true, force: true }); });
+  const bytes = (n: number, size = 32) => Buffer.alloc(size, n);
+  // All together are more than a member reads at once.
+  const bundles = Array.from({ length: 8 }, (_, i) => ({ app: `A${i}`, commits: [{ key: bytes(i), delegation: BigInt(i), number: 1n, state: bytes(i, 250_000), release: false }], actions: [] }));
+  seen.add(2, { bundles, exits: [] } as never);
+  const claims = bundles.map((bundle, i) => ({ bundle: i === 2 || i === 5 ? { ...bundle, commits: [{ ...bundle.commits[0]!, state: bytes(99, 250_000) }] } : bundle })) as unknown as Claim[];
+  const signer = Keypair.random();
+  const messageOf = (claim: Claim) => Buffer.from(hashOf(toText(claim)));
+  let free = () => {};
+  const isFree = new Promise<void>((done) => { free = done; });
+  const one = member(t, at.url, { signer, answer: async (body) => {
+    const claim = fromText(body) as Claim;
+    if ("bundle" in claim && claim.bundle.app === "A0") await isFree;
+    if (!seen.supports(claim as never)) throw new Error("Not seen yet");
+    return Buffer.from(signer.sign(messageOf(claim)));
+  } });
+  at.keys = [one.key];
+  await on(at.line, one);
+  const began = performance.now();
+  const asked = claims.map((claim) => askCouncil({ threshold: 2, members: [{ key: one.key }] }, operator, claim, messageOf(claim), undefined, at.line)
+    .then((all) => all.length, (e: Error) => e.message));
+  const others = await Promise.all(asked.slice(1));
+  assert.deepEqual(others.map((one) => typeof one === "number" ? one : /something else of commit/.test(one) ? "false" : one), [1, "false", 1, 1, "false", 1, 1]);
+  assert(performance.now() - began < 5000, "the others don't wait for the slow one");
+  free();
+  assert.equal(await asked[0], 1);
+  assert.equal(one.its.asked, 8, "each is asked once");
 });
