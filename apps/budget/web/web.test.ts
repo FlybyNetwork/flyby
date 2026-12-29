@@ -714,6 +714,33 @@ test("of two shops with one folder, one that comes too late with a payment gives
   }
 });
 
+test("of two shops with one folder, one that finishes a sale after the other gave its answer doesn't give it again", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "sales-"));
+  try {
+    const shop = await open({ kept: inFolder(folder) as Shelf });
+    const server = chain.server(), payment = await signed(shop.url);
+    const slow = (wait: Promise<unknown>) => ({ server: { ...server, getTransaction: async (hash: string) => { if (chain.paid().length) await wait; return server.getTransaction(hash); } } as never });
+    let [answers, finishes] = [() => {}, () => {}];
+    const first = shop.start(PRICE, slow(new Promise<void>((done) => { answers = done; })));
+    const answer = get(shop.url, payment);
+    await until(() => [...shop.kept.all()][0]?.sent && chain.paid().length);
+    // The other starts now, and takes up what was sent and not answered.
+    const other = shop.start(PRICE, slow(new Promise<void>((done) => { finishes = done; })));
+    answers();
+    assert.equal((await answer).status, 200);
+    const late = get(shop.url, payment);
+    finishes();
+    assert.equal((await late).status, 402);
+    for (const one of [other, first, shop.start()]) {
+      shop.use(one);
+      assert.equal((await get(shop.url, payment)).status, 402);
+    }
+    assert.equal(chain.paid().length, 1);
+  } finally {
+    rmSync(folder, { recursive: true });
+  }
+});
+
 /** What the same payer signs with the same number for something else. */
 async function twin({ payload }: Payment, to: string, key: Keypair): Promise<Payment> {
   const { call: { auth }, asset, from, amount, until } = readTransfer(payload.transaction, NET);

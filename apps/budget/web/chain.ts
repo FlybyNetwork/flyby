@@ -220,10 +220,10 @@ const transferEvent = (from: string, to: string, amount: bigint) => ({
 
 /** Keeps in memory what the programs keep in files. */
 export function memory<T extends { id?: string; key?: string }>() {
-  const all = new Map<string, string>();
+  const all = new Map<string, string>(), given = new Set<string>();
   const name = (one: T) => one.key ?? one.id!;
   const set = (one: T) => void all.set(name(one), JSON.stringify(one));
-  return { all: () => [...all.values()].map((one) => JSON.parse(one) as T), get: (key: string) => (all.has(key) ? (JSON.parse(all.get(key)!) as T) : undefined), set, add: set, drop: (one: T) => void all.delete(name(one)) };
+  return { all: () => [...all.values()].map((one) => JSON.parse(one) as T), get: (key: string) => (all.has(key) ? (JSON.parse(all.get(key)!) as T) : undefined), set, add: set, drop: (one: T) => void (all.delete(name(one)), given.delete(name(one))), give: (key: string) => !given.has(key) && !!given.add(key), isGiven: (key: string) => given.has(key) };
 }
 
 export const feeBump = (tx: Transaction, payer: Keypair) => {

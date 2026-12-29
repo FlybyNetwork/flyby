@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { RequestListener } from "node:http";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -43,8 +43,6 @@ interface Sale {
   /** The shop's transaction, while it isn't known to have landed. */
   sent?: string;
   isPaid?: boolean;
-  /** The answer to one without `id` went to somebody. */
-  isGiven?: boolean;
   /** The number of the shop's transaction, or of the one that the payment landed in. None if only the payer's budget knows. */
   transaction?: string;
 }
@@ -55,12 +53,16 @@ export interface Kept {
   get(key: string): Sale | undefined;
   set(sale: Sale): void;
   drop(sale: Sale): void;
+  /** Notes for good that the answer to one without `id` went to somebody, and says whether this was the first to note it, among all
+   * processes that share these sales. It's apart from the sale, which each of them writes as it knows it. */
+  give(key: string): boolean;
+  isGiven(key: string): boolean;
 }
 
 /** Keeps sales in a folder, a file for each. */
 export function inFolder(folder: string): Kept {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
-  const fileOf = (key: string) => join(folder, `${key}.json`);
+  const fileOf = (key: string) => join(folder, `${key}.json`), givenOf = (key: string) => join(folder, `${key}.given`);
   const read = (file: string) => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Sale) : undefined);
   return {
     all: function* () {
@@ -71,7 +73,17 @@ export function inFolder(folder: string): Kept {
     },
     get: (key) => read(fileOf(key)),
     set: (sale) => save(fileOf(sale.key), sale),
-    drop: ({ key }) => rmSync(fileOf(key), { force: true }),
+    drop: ({ key }) => [fileOf(key), givenOf(key)].forEach((file) => rmSync(file, { force: true })),
+    give: (key) => {
+      try {
+        writeFileSync(givenOf(key), "", { flag: "wx", mode: 0o600, flush: true });
+        return true;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+        throw e;
+      }
+    },
+    isGiven: (key) => existsSync(givenOf(key)),
   };
 }
 
@@ -87,6 +99,8 @@ class Refused extends Error {
     this.transaction = transaction;
   }
 }
+
+const alreadyUsed = () => new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already, and one without an identifier is answered once");
 
 /** The shop takes no more just now. Nothing was paid, and nothing has to be. */
 class Busy extends Error {}
@@ -147,9 +161,9 @@ export class Till {
         const header = request.headers["payment-signature"];
         if (header && request.method === "GET") {
           const sale = await this.#sell(goods, String(header));
-          const { id, answer, payer, transaction = "" } = sale;
+          const { key, id, answer, payer, transaction = "" } = sale;
           // Unless whoever asked has gone.
-          if (id === undefined && !response.destroyed) this.#kept.set({ ...sale, isGiven: true });
+          if (id === undefined && !response.destroyed && !this.#kept.give(key)) throw alreadyUsed();
           return say(200, answer!, { "payment-response": pack({ success: true, payer, transaction, network }) });
         }
         if (!goods) return say(404, JSON.stringify({ error: "Nothing is sold here" }));
@@ -225,9 +239,7 @@ export class Till {
   /** A payment that was taken on before, if it's the same buyer who asks. Throws if not. */
   #taken(known: Sale | undefined, id?: string) {
     // Everybody can read a payment on Stellar. Without an identifier nothing tells its buyer from them, so its answer is given once.
-    if (known && (known.id !== id || known.isGiven)) {
-      throw new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already, and one without an identifier is answered once");
-    }
+    if (known && (known.id !== id || (id === undefined && this.#kept.isGiven(known.key)))) throw alreadyUsed();
     return known;
   }
 
