@@ -59,7 +59,7 @@ test("bad words are refused, also in disguise", () => {
 });
 
 test("nobody can claim to be us, a wallet or a bot", () => {
-  const claims = ["Flyby", "FLYBY team", "fly by", "F1yby", "Tap-line", "Admin", "4dm1n", "administrator", "0fficial Ash", "Support", "Stellar Dev", "ste11ar", "Freighter", "LOBSTR", "Bot", "b0t 7", "The Computer", "You"];
+  const claims = ["Flyby", "FIyby", "TapIine", "SteIIar", "OfficiaI", "Offıcial", "Fłyby", "FLYBY team", "fly by", "F1yby", "Tap-line", "Admin", "4dm1n", "administrator", "0fficial Ash", "Support", "Stellar Dev", "ste11ar", "Freighter", "LOBSTR", "Bot", "b0t 7", "The Computer", "You"];
   assert.deepEqual(claims.filter((name) => !why(name)), []);
 });
 
@@ -154,5 +154,6 @@ test("only so many are kept: the one chosen longest ago goes first", async () =>
   assert.deepEqual(names.of(["old0", "old1", ash.account]), { old1: "Old 1", [ash.account]: "Ash" });
   assert.equal(JSON.parse(readFileSync(file, "utf8")).length, 20_000);
   assert.equal(likeness("4.S h"), likeness("ash"));
+  assert.equal(likeness("BiIIy"), likeness("Bi11y"));
   assert.deepEqual(errors, []);
 });

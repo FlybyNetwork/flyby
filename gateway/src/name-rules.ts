@@ -61,9 +61,12 @@ const INSIDE = new RegExp([
   ...LISTED.filter((word) => /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]+$/u.test(word)),
 ].join("|"));
 
+/** Many letters look like an l, a capital i above all. */
+const lined = (text: string) => text.replace(/[i1ıł|]/g, "l");
 /** Ours, wallets', and what pages call somebody by. Outgrow's old address, engulf, is still ours. */
-const OURS = /^(?:flyby|tapline|holdfast|outgrow|engulf|stellar|admin|moderator|official|support|freighter|lobstr|xbull)|(?:flyby|tapline|holdfast|outgrow|engulf|stellar|admin|moderator|official|support|freighter|lobstr|xbull)$/;
-const TAKEN = new Set(["bot", "bots", "computer", "computers", "marketmaker", "mod", "staff", "albedo", "you", "nobody"]);
+const OURS = ["flyby", "tapline", "holdfast", "outgrow", "engulf", "stellar", "admin", "moderator", "official", "support", "freighter", "lobstr", "xbull"].map(lined);
+const TAKEN = new Set(["bot", "bots", "computer", "computers", "marketmaker", "mod", "staff", "albedo", "you", "nobody"].map(lined));
+const isTaken = (word: string) => TAKEN.has(word) || OURS.some((ours) => word.startsWith(ours) || word.endsWith(ours));
 
 /** Why nobody may be called that, in a sentence for them. Of a `tidy` name. */
 export function whyNotName(name: string) {
@@ -77,10 +80,10 @@ export function whyNotName(name: string) {
   // Spelled out, as in "a b c". Longer words side by side make too many others by chance.
   const parts = words.some((word) => word.length < 3) ? [...words, joined] : words;
   const isAny = (texts: string[], isBad: (text: string) => boolean) => texts.some((text) => [...readings(text)].some(isBad));
-  if (isAny([...words, joined], (word) => RUDE.has(word) || OURS.test(word) || TAKEN.has(word))
+  if (isAny([...words, joined], (word) => RUDE.has(word) || isTaken(lined(word)))
     || isAny(parts, (word) => INSIDE.test(word))
     || isAny([words.join(" "), ...parts], (text) => isRude.hasMatch(text))) return "That name isn't possible here. Pick another one.";
 }
 
 /** The same for names that look alike. */
-export const likeness = (name: string) => once(latin(plain(tidy(name)).replace(/[ ._-]/g, ""), "l"));
+export const likeness = (name: string) => once(lined(latin(plain(tidy(name)).replace(/[ ._-]/g, ""), "l")));
