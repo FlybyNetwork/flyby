@@ -38,12 +38,12 @@ const REST_MS = 100;
 /** How long a call waits before its sender's balance is looked at, and then between looks. */
 const UNKNOWN_MS = 1000;
 
-/** Whether the gateway only turned a call away because this network asks for too much at once. */
 /** The first block that a session still has the events of, if `e` says that those asked for are from before it. Go on from there, and say
  * that what came in between was not seen. */
 export const oldestKept = (e: unknown) =>
   isThruputError(e, "nativeRpcError") && e.context.data?.kind === "historyUnavailable" ? e.context.data.oldestIndexedBlockHeight : undefined;
 
+/** Whether the gateway only turned a call away because this network asks for too much at once. */
 export const isCrowded = (e: unknown) => isThruputError(e, "httpResponseError") && e.context.status === TOO_MANY;
 
 /** Ends sooner once it is called off. */

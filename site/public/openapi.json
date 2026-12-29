@@ -302,6 +302,75 @@
               }
             }
           },
+          "410": {
+            "description": "The block is older than this session keeps",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many. Wait and try again",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The gateway cannot take more just now",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session did not answer",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/state": {
+      "get": {
+        "operationId": "getState",
+        "summary": "The newest state that the engine wrote down, from which another engine can go on",
+        "responses": {
+          "200": {
+            "description": "One file with all that contracts store",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is none yet",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "429": {
             "description": "Too many. Wait and try again",
             "content": {
@@ -797,6 +866,10 @@
           "closing": {
             "type": "boolean",
             "description": "It is about to end, and takes no more deposits"
+          },
+          "oldestBlock": {
+            "type": "integer",
+            "description": "The events and receipts of older blocks are gone. Left out while the session has them all"
           },
           "block": {
             "type": "integer",
