@@ -969,6 +969,42 @@ test("a request that others push out while its answer is on the way keeps its pl
   land();
 });
 
+test("while the session is full a player's secret is taken in, and the app gets its number once there is room", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
+  const calls = answered(() => hash, () => {});
+  let isFull = true;
+  const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now()] }) };
+  const { starting } = start(t, { ...none, seals: [{ app, tag: "1" }] }, [], runs, 5, undefined, undefined, () => isFull, undefined, memos);
+  await starting;
+  await sleep(12_000);
+  assert.deepEqual(calls, ["put 7 1"]);
+  isFull = false;
+  await until(() => calls.length > 1);
+  assert.deepEqual(calls, ["put 7 1", "open 7 1"]);
+});
+
+test("an app that logs without end as it gets its numbers is slowed down, and no other app is", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
+  const calls = answered(() => hash, () => {});
+  const event = { address: address(98), topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
+  const ran = { loud: 0, other: 0 };
+  const call = async ({ invocation }: any) => {
+    const called = invocation(), [name, by] = calls.at(-1)!.split(" ");
+    await called;
+    const isLoud = by === "98";
+    if (name === "open") ran[isLoud ? "loud" : "other"]++;
+    return { receipt: { events: name === "open" && isLoud ? Array(1000).fill(event) : [] } };
+  };
+  const seals = [98, 99].flatMap((n) => Array.from({ length: 30 }, (_, tag) => ({ app: toBase58(address(n)), tag: String(tag) })));
+  const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now()] }) };
+  await start(t, { ...none, seals }, [], call, 5, undefined, undefined, undefined, undefined, memos).starting;
+  await until(() => ran.other === 30);
+  await sleep(1000);
+  assert(ran.loud >= 5 && ran.loud <= 14, `${ran.loud} megabytes`);
+});
+
 test("Stellar is asked for secrets only once somebody who was there would have opened theirs", async (t) => {
   t.after(() => mock.restoreAll());
   let looks = 0;

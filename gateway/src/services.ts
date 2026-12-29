@@ -286,6 +286,26 @@ export async function startServices(o: ServiceOptions) {
   /** What a call of each app logged of late, so that the next one is sent only if there is room for that in the total. */
   const logs = new Map<string, number>();
   const costOf = (size: number) => (o.isLow?.() ? size * SCARCE : size);
+  // Those with a record have a total of their own, so that no number of others uses it up.
+  const groupOf = (app: string) => (waiting.known.has(app) ? "known" : "others");
+  /** Takes what a call of the app is likely to need, if there is enough for it. */
+  function affords(app: string) {
+    const cost = costOf(CALL_BYTES);
+    if (bytes.secondsTo(app, cost) > 0) return false;
+    // One that logs much waits until there is enough for it, and those that log little go on meanwhile.
+    if (!bytesOfAll(groupOf(app), Math.min(cost + costOf(logs.get(app) ?? 0), BURST_EACH * APPS))) return false;
+    bytes(app, cost, true);
+    return true;
+  }
+  /** Charges the app for what its call left behind. */
+  function charge(app: string, { events }: Awaited<ReturnType<typeof run>>["receipt"]) {
+    // The app's alone to pay, or a few that log much would stop the calls of all.
+    const all = logged(events, ({ address }) => shared.has(toBase58(address)));
+    // Without the event of the timer or request itself, whose entry was there before.
+    const size = all.bytes + Math.max(0, all.entries - ENTRY);
+    bytes(app, costOf(size), true);
+    logs.set(app, Math.max(size, (logs.get(app) ?? 0) / 2));
+  }
 
   async function reload(app: ContractAddress, tag: bigint) {
     const call = { client: o.client, address: o.tasks, args: { app, tag } };
@@ -451,7 +471,7 @@ export async function startServices(o: ServiceOptions) {
   /** Gives apps the numbers whose last secret came from Stellar, one after the other for each: an app can keep such a call from running.
    * One that is lost goes out again after a later look, until the app has its number or refuses it. */
   const handing = new Map<string, Promise<void>>();
-  function hand(seal: Seal, call: () => Promise<unknown>) {
+  function hand(seal: Seal, call: () => ReturnType<typeof run>) {
     if (seal.handing) return;
     seal.handing = true;
     const { app, tag } = seal, name = toBase58(app), before = handing.get(name);
@@ -459,7 +479,9 @@ export async function startServices(o: ServiceOptions) {
       await before;
       if (stopping.signal.aborted) return;
       try {
-        await call();
+        // Its app runs in it, as in a timer's call.
+        if (o.isFull?.() || !affords(name)) return void (seal.due = Date.now() + PUT_MS);
+        charge(name, (await call()).receipt);
       } catch (e) {
         o.onError(e);
         if (!refusal(e)) return void (seal.due = Date.now() + Math.min(PUT_MS * 2 ** seal.losses++, REFUSED_RETRY_MS));
@@ -593,12 +615,7 @@ export async function startServices(o: ServiceOptions) {
     sending.set(app, (sending.get(app) ?? 0) + 1);
     try {
       const { receipt } = await call(other ? POLL_OTHERS_MS : undefined);
-      // The app's alone to pay, or a few that log much would stop the calls of all.
-      const all = logged(receipt.events, ({ address }) => shared.has(toBase58(address)));
-      // Without the event of the timer or request itself, whose entry was there before.
-      const size = all.bytes + Math.max(0, all.entries - ENTRY);
-      bytes(app, costOf(size), true);
-      logs.set(app, Math.max(size, (logs.get(app) ?? 0) / 2));
+      charge(app, receipt);
       job.failures = job.refusals = 0;
       return true;
     } catch (e) {
@@ -696,14 +713,12 @@ export async function startServices(o: ServiceOptions) {
       ? out(key) >= Math.min(MOST_SENDING, (MOST_SENDING_ALL - working.size) / PART)
       : out(key) >= MOST_SENDING || sendingOthers >= MOST_SENDING_OTHERS - (out(key) ? FOR_FIRST : 0));
     const cost = costOf(CALL_BYTES);
-    // Those with a record have a total of their own, so that no number of others uses it up.
-    const groupOf = (key: string) => (isKnown(key) ? "known" : "others");
     const spent = new Set(["known", "others"].filter((group) => bytesOfAll.secondsTo(group, cost) > 0));
     const pays = new Map<string, boolean>();
     /** Whether the app has bytes left for a call. */
     const canPay = (key: string) => {
       const app = appOf(key);
-      const can = pays.get(app) ?? (!spent.has(groupOf(key)) && bytes.secondsTo(app, cost) <= 0);
+      const can = pays.get(app) ?? (!spent.has(groupOf(app)) && bytes.secondsTo(app, cost) <= 0);
       pays.set(app, can);
       return can;
     };
@@ -730,13 +745,11 @@ export async function startServices(o: ServiceOptions) {
     if (logs.size > MOST_ALL) logs.clear();
     for (const { key, app, job } of inTurn) {
       if (working.size >= MOST_SENDING_ALL) break;
-      if (!pays.get(app) || busy(key) || bytes.secondsTo(app, cost) > 0) continue;
-      // One that logs much waits until there is enough for it, and those that log little go on meanwhile.
-      if (!bytesOfAll(groupOf(key), Math.min(cost + costOf(logs.get(app) ?? 0), BURST_EACH * APPS))) {
+      if (!pays.get(app) || busy(key)) continue;
+      if (!affords(app)) {
         pays.set(app, false);
         continue;
       }
-      bytes(app, cost, true);
       served.set(app, ++serving);
       const ticking = tasks.get(key);
       if (ledgers.get(key) === job) work(() => bring(job as Closing));
