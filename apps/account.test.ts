@@ -462,6 +462,19 @@ test("an account that had its starting money gets no more by itself, once it is 
   await arrival.bring((place, places) => ways.push(`${place} ${places[place]![0]}`));
   assert.deepEqual(ways, ["0 Flyby", "1 Your balance"]);
   balances[toBase58(address(8))] = 0n;
+test("test money that may be on its way since before holds no gift up while Stellar says nothing, and is kept", async () => {
+  const { flyby, asked, gave, open } = await newcomer();
+  const player = open(), own = player["stellar"].publicKey(), place = `${player["deposits"]}-${own}`;
+  const sent = new TransactionBuilder(new Stellar(own, "1"), { fee: "100", networkPassphrase: flyby.status.network.passphrase, timebounds: { minTime: 0, maxTime: 1 } })
+    .addOperation(Operation.payment({ destination: own, asset: Asset.native(), amount: "1" })).build().toXdr();
+  localStorage.setItem(place, sent);
+  mock.method(rpc.Server.prototype, "getTransaction", async () => { throw new Error("no connection"); });
+  await player.start(none, none);
+  assert.deepEqual([gave, asked.deposits, localStorage.getItem(place)], [[100], [], sent]);
+  localStorage.removeItem(place);
+  mock.restoreAll();
+});
+
   assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
   assert.equal(gave.length, 1);
 });

@@ -7,7 +7,7 @@ import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
 import { fund, STORAGE } from "./storage.ts";
-import { tied } from "./trust.ts";
+import { inTime, tied } from "./trust.ts";
 import { brief, know, playsFor } from "./who.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
@@ -334,7 +334,11 @@ export class Account {
     const from = wallet ?? this.stellar;
     const account = addressOf(from);
     at(0);
-    await Promise.all([account, this.chosen ?? account].map((one) => this.clearDeposit(one).catch((e) => console.warn("Nobody knows whether a deposit is still on its way:", e))));
+    let isSaid = true;
+    await Promise.all([account, this.chosen ?? account].map((one) => inTime(this.clearDeposit(one)).catch((e) => {
+      isSaid = false;
+      console.warn("Nobody knows whether a deposit is still on its way:", e);
+    })));
     const stellar = openRpc(network);
     // A contract is not listed as an account; a passkey's was made and filled just before.
     const contract = !!wallet && "payer" in wallet;
@@ -345,7 +349,8 @@ export class Account {
       }
     };
     // It can leave only to an account that is there, as that of whoever signed in, and this page's own is made on the long way.
-    if (!wallet && owner() && start <= MOST_XLM && !this.kept(account).get()) {
+    // Test money that may still be on its way waits for Stellar, and the faucet doesn't. It is kept, so it goes on later.
+    if (!wallet && owner() && start <= MOST_XLM && (!isSaid || !this.kept(account).get())) {
       const isHere = (await this.balance()) >= this.least;
       if (isHere) {
         this.had();
