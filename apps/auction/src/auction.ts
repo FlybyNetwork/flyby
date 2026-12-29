@@ -1062,6 +1062,7 @@ export const auction = {
       ],
       fields: [
         { name: "bidder", type: spec.events[3]!.fields[0]!.ty },
+        { name: "kept", type: spec.events[3]!.fields[1]!.ty },
       ],
       codecs: __gh_codecs,
     }),
