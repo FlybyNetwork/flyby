@@ -80,7 +80,7 @@ let signsIn = async () => {};
 let has = 100n * TOKEN;
 const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
-modules.module("../../trust.ts", { namedExports: { payable: async () => {}, tied: () => 0n } });
+modules.module("../../trust.ts", { namedExports: { payable: async () => {}, tied: () => 0n, inTime: (answer: unknown) => answer } });
 /** An account that somebody else can use, too. */
 let refused: string | undefined;
 modules.module("../../passkey.ts", { namedExports: { notRefused: (address?: string) => { if (address && address === refused) throw new Told("Somebody else may be able to spend from it."); } } });

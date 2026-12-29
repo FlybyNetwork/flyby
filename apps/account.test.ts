@@ -230,12 +230,14 @@ test("an app may take ten times what a player starts with, or all they hold, and
     await new Promise((done) => setTimeout(done));
     assert.deepEqual(more.splice(0), [...adds], `${had} left, and they hold ${held}`);
   }
-  [may, balances[xlm]] = [0n, 0n];
-  await player.allowed();
-  balances[xlm] = 5000n * TOKEN;
+  [may, balances[xlm]] = [0n, 5000n * TOKEN];
   await player.allowed();
   await new Promise((done) => setTimeout(done, 5));
-  assert.deepEqual(more.splice(0), [5000n], "used up to nothing, all of it");
+  assert.deepEqual(more.splice(0), [5000n], "used up to exactly nothing");
+  may = 0n;
+  await new Player(flyby).allowed();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual(more, [], "on a page that never saw it, `start` does it, and not both");
 });
 
 test("two tabs take what an app may take down once, not twice", async () => {

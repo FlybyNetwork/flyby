@@ -27,9 +27,9 @@ mock.module("@flyby/sdk", { namedExports: { ...sdk, openHub: () => ({ paid: asyn
   if (stellar.isDown) throw new Error("no answer");
   return { result: stellar.paid };
 } }) } });
-const { tied } = await import("./trust.ts");
+const { inTime, tied } = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
-  tied,
+  inTime, tied,
   isXlm: (_net: unknown, token: string) => token === XLM,
   heldThere: async () => {
     if (stellar.isDown) throw new Error("429");

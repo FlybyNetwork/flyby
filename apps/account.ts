@@ -97,6 +97,8 @@ export class Account {
   /** The tokens that the app is being let take more or less of. */
   /** From when on what the app may take of a token can be brought back again. */
   private renewAt = new Map<string, number>();
+  /** The tokens that this page has seen the app allowed to take. */
+  private wasLet = new Set<string>();
   protected since = 0n;
 
   constructor(flyby: Flyby, app: ContractAddress, options: AccountOptions) {
@@ -215,8 +217,9 @@ export class Account {
     const name = toBase58(token), read = async () => {
       const [may, held] = await Promise.all([this.mayTake(token), this.flyby.balance(token, this.address, this.since)]);
       const most = start * TIMES > held ? start * TIMES : held;
-      // Without money there is nothing to take, and before the first time `start` does it.
-      const isOff = (may > 0n || held > 0n) && (may < (held > most / 2n ? held : most / 2n) || may > 2n * most);
+      // Before the first time, `start` does it.
+      if (may > 0n) this.wasLet.add(name);
+      const isOff = this.wasLet.has(name) && (may < (held > most / 2n ? held : most / 2n) || may > 2n * most);
       return { may, more: isOff ? most - may : 0n };
     };
     const { may, more } = await read();
