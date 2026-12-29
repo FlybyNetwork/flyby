@@ -99,6 +99,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 #brief b { margin-right: 0.6rem; }
 #notice { position: absolute; inset: 0; display: grid; align-items: center; background: var(--panel); color: var(--ink); text-wrap: pretty; opacity: 0; pointer-events: none; transition: opacity 0.18s; }
 #notice.on { opacity: 1; }
+#more { display: none; }
 #past { display: flex; align-items: center; gap: 1.25rem; min-height: 2.75rem; font-size: 0.8125rem; }
 #latest { display: flex; flex-direction: row-reverse; gap: 1.25rem; font-weight: 400; }
 #latest span { transition: opacity 0.25s; }
@@ -125,7 +126,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: 
 #results li > :last-child { text-align: right; }
 .fly { position: fixed; left: 0; top: 0; z-index: 3; font-size: 0.9375rem; font-weight: 600; font-style: normal; color: var(--win); pointer-events: none; white-space: nowrap; }
 
-body > footer { grid-area: foot; display: flex; align-items: center; gap: 1.75rem; padding: 0 var(--right) env(safe-area-inset-bottom) var(--left); border-top: 1px solid var(--line); font-size: 0.75rem; color: var(--faint); white-space: nowrap; overflow: hidden; }
+/* A popover on a phone only, see there. */
+body > footer { grid-area: foot; position: static; width: auto; height: auto; border: 0; background: none; display: flex; align-items: center; gap: 1.75rem; padding: 0 var(--right) env(safe-area-inset-bottom) var(--left); border-top: 1px solid var(--line); font-size: 0.75rem; color: var(--faint); white-space: nowrap; overflow: hidden; }
 body > footer a { color: var(--text); }
 #terms { min-width: 21rem; white-space: normal; line-height: 1.25; }
 #terms a { margin-left: 0.5rem; }
@@ -142,91 +144,125 @@ body > footer a { color: var(--text); }
 @media (max-width: 1099px) { #chain span { display: none; } #latest span:nth-child(n + 3), #balance > span:first-child { display: none; } }
 @media (max-width: 899px) { #changes span:nth-child(2), #speed { display: none; } #per { display: none; } }
 
+/* A phone, either way: what is not for the bet opens from a button of its own. */
+@media (max-width: 639px), (max-height: 480px) {
+  #chain span { display: inline; }
+  #trip, #latest span:nth-child(n + 2) { display: none; }
+  #pairs { gap: 0; }
+  #pairs a { min-width: 2.75rem; }
+  #mute { flex: none; width: 2.75rem; height: 2.75rem; }
+  /* What stands before an old price has no room beside it. */
+  #market.old p { flex-direction: column; align-items: start; justify-content: center; line-height: 1.2; }
+  #market.old #of { margin: 0; font-size: 0.6875rem; }
+  #market.old #way { display: none; }
+  /* A thumb gets 44 px. */
+  #cash { position: relative; }
+  #cash::after { content: ""; position: absolute; inset: -5px; }
+  #dock { display: grid; }
+  #stake, #try { grid-area: stake; }
+  #stakes { flex: 1; height: 3.125rem; }
+  #stakes button { flex: 1; min-width: 0; height: 100%; padding: 0; }
+  #real { flex: 1; min-height: 3.125rem; padding: 0 0.5rem; }
+  #words { grid-area: words; font-size: 0.8125rem; line-height: 1.35; }
+  #start { display: block; }
+  #start b { font-size: inherit; }
+  #late { color: var(--text); }
+  #past { grid-area: past; border: 0; padding: 0 0.25rem; margin-inline: -0.25rem; gap: 0.75rem; }
+  #more { grid-area: more; justify-self: end; display: grid; place-items: center; width: 3.125rem; height: 3.125rem; padding: 0; border-radius: 8px; color: var(--text); }
+  #more svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; }
+  #shut { min-height: 2.75rem; }
+  /* The prices of XLM are long. */
+  #results li { grid-template-columns: auto minmax(0, 1fr) auto 3.7rem; gap: 0.5rem; line-height: 2.75rem; }
+  body > footer {
+    position: fixed; max-width: 24rem; max-height: calc(100dvh - 2rem); margin: auto; padding: 0.5rem 1rem; overflow: auto; white-space: normal; font-size: 0.8125rem;
+    background: var(--panel); border: 1px solid var(--edge); border-radius: 10px; box-shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+  }
+  body > footer:popover-open { display: block; }
+  body > footer:not(:popover-open) { display: none; }
+  #drops label { display: flex; align-items: center; justify-content: space-between; gap: 1rem; color: var(--ink); text-wrap: balance; }
+  #drops select { flex: none; height: 2.75rem; padding: 0 0.5rem; border-radius: 6px; }
+  #terms { min-width: 0; margin-top: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--line); line-height: 1.4; }
+  #keeps { display: block; }
+  #terms a { display: inline-block; min-width: 2.75rem; margin: 0 1rem 0 0; line-height: 2.75rem; }
+  #chain a { display: block; color: var(--text); line-height: 2.75rem; }
+  #on { border-top: 1px solid var(--line); }
+  #on .flyby { justify-content: space-between; }
+}
 /* A phone held upright: the stakes go right across, where a thumb is. */
-@media (max-width: 639px) {
+@media (max-width: 639px) and (min-height: 481px), (max-width: 559px) {
   #players { top: 0; right: 0; left: 0; display: flex; gap: 0.75rem; padding-left: var(--left); font-size: 0.75rem; }
   #players:not(:empty) { background: color-mix(in srgb, var(--paper) 88%, transparent); }
   #players li, #players .more { height: 2rem; padding: 0; background: none; }
   #players .player { line-height: 2rem; }
-  body { --side: 1rem; grid-template-rows: auto 6rem minmax(0, 1fr) 7.25rem calc(7.25rem + env(safe-area-inset-bottom)); }
+  body { --side: 1rem; --low: max(0.75rem, env(safe-area-inset-bottom)); grid-template-rows: auto 6rem minmax(0, 1fr) auto 0; }
   body > header { flex-wrap: wrap; align-content: start; gap: 0 0.5rem; }
   /* Parts the two lines. */
   body > header::after { content: ""; order: 1; flex-basis: 100%; }
-  h1, #mute { height: 3.25rem; align-content: center; align-items: center; }
-  #account { height: 2.75rem; font-size: 0.8125rem; }
-  h1 a { display: grid; align-content: center; height: 100%; }
+  h1, #pairs { height: 3rem; }
+  h1 { align-content: center; }
   h1 [data-apps] svg { position: static; }
-  #pairs { height: 3.25rem; }
+  #pairs { margin-left: 0.5rem; }
   #market, #balance, #cash { order: 2; }
-  #market { min-height: 2.5rem; gap: 1rem; }
-  body:has(#balance:not([hidden])) #changes, body:has(#cash:not([hidden])) #way { display: none; }
-  #pairs { gap: 0; margin-left: 0.5rem; }
-  #pairs a { min-width: 2.75rem; }
+  #market { height: 2.9375rem; }
+  #market #changes, body:has(#cash:not([hidden])) #way { display: none; }
   #balance b { font-size: 1rem; }
-  #cash { min-height: 2.75rem; padding: 0 0.6rem; }
-  #balance[hidden] ~ #cash { margin-left: auto; }
-  #mute { margin-left: auto; }
-  #shut { min-height: 2.75rem; }
-  #mute { width: 2.75rem; }
+  #cash { padding: 0 0.6rem; }
+  /* There is no room for this one beside the name, and no balance yet below it. */
+  #account[data-sign="out"] { order: 2; }
+  #balance[hidden] ~ #cash, #mute, #account[data-sign="out"] { margin-left: auto; }
+  #mute:has(~ [data-sign="out"]) { margin-right: -0.8125rem; }
   #price { font-size: 1.375rem; }
-  #dock { display: grid; grid-template: "words past" 3.25rem "stake stake" auto / minmax(0, 1fr) auto; align-content: start; gap: 0 1rem; }
-  #stake, #try { grid-area: stake; }
-  #real { flex: 1; }
-  #stakes { flex: 1; }
-  #stakes button { flex: 1; height: 2.75rem; }
-  #words { grid-area: words; font-size: 0.8125rem; line-height: 1.35; }
-  #start b { font-size: 0.875rem; }
-  #start { display: block; }
-  #late { margin-top: 0.1rem; color: var(--text); }
-  #brief b, #brief span { display: block; }
-  #past { grid-area: past; border: 0; padding: 0; gap: 0.75rem; }
-  #latest span:nth-child(n + 2) { display: none; }
-  #notice { width: calc(100vw - 2 * var(--side)); z-index: 1; }
-  body > footer { flex-wrap: wrap; align-content: center; gap: 0 1rem; font-size: 0.75rem; }
-  #on .flyby a { line-height: 1.75rem; }
-  #terms { display: flex; align-items: center; min-width: 100%; }
-  #chain { line-height: 1.75rem; }
-  #drops { min-width: 100%; }
-  #drops select { height: 2.5rem; }
-  #terms a { flex: none; display: grid; align-content: center; height: 2.75rem; margin: 0; padding: 0 0.5rem; font-size: 0.75rem; }
-  #terms a:last-child { padding-right: 0; }
-  #trip { display: none; }
-  #history { justify-self: center; align-self: end; }
-  /* The prices of XLM are long. */
-  #results li { grid-template-columns: auto minmax(0, 1fr) auto 3.7rem; gap: 0.5rem; }
+  #dock { grid-template: "words past past" 2.75rem "stake stake more" 3.125rem / minmax(0, 1fr) auto auto; gap: 0; padding-block: 0.25rem var(--low); }
+  #words:has(+ #past[hidden]) { grid-column: 1 / -1; }
+  #past { justify-self: end; margin-left: 0.75rem; }
+  #more { margin-left: 0.5rem; }
+  /* One line, whatever it says: what has no room beside the first words goes below it, out of sight. */
+  #brief { display: flex; flex-wrap: wrap; gap: 0 0.5rem; height: 1lh; overflow: hidden; font-variant-numeric: tabular-nums; }
+  #brief b { max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #try:not([hidden]) ~ #words #late, #try[hidden] ~ #words #start:has(#late:not(:empty)) b { display: none; }
+  /* These are longer, and go over the line and the button beside it. */
+  #notice { inset: -0.25rem auto 0 0; z-index: 1; width: calc(100vw - 2 * var(--side)); line-height: 1.25; }
+  #history { justify-self: center; }
+  body > footer { inset: auto 1rem calc(7.125rem + var(--low)); }
 }
-@media (max-width: 379px) { #chain { display: none; } #pairs { margin-left: 0; } #account { padding: 0 0.5rem; } }
-@media (min-width: 640px) and (max-width: 899px), (max-height: 480px) and (min-width: 560px) { #chain { display: none; } }
+@media (max-width: 379px) {
+  #pairs { margin-left: 0; }
+  #account { padding: 0 0.5rem; }
+  #price { font-size: 1.25rem; }
+  #balance b { font-size: 0.875rem; }
+  #chain span, #results .stake { display: none; }
+  #notice { font-size: 0.75rem; }
+  #results li { grid-template-columns: auto minmax(0, 1fr) 3.7rem; }
+}
+/* "Your money", in one word. A screen reader still says both. */
+@media (max-width: 379px), (max-height: 480px) and (min-width: 560px) and (max-width: 759px) {
+  #cash { font-size: 0; }
+  #cash::before { content: "Money"; content: "Money" / ""; font-size: 0.875rem; }
+}
+@media (min-width: 640px) and (max-width: 899px) and (min-height: 481px) { #chain { display: none; } }
 /* A phone held sideways: all but the board goes to its right. */
 @media (max-height: 480px) and (min-width: 560px) {
-  body { grid-template: "alert alert" auto "head head" 2.75rem "board dock" minmax(0, 1fr) "board foot" auto / minmax(0, 1fr) 12.5rem; }
-  body > header { gap: 1.25rem; }
+  body { grid-template: "alert alert" auto "head head" 2.8125rem "board dock" minmax(0, 1fr) / minmax(0, 1fr) calc(11.25rem + var(--right)); }
+  body > header { gap: 1rem; }
   #price { font-size: 1.125rem; }
-  #changes span:nth-child(n + 2) { display: none; }
-  #cash { min-height: 2rem; }
-  #dock { flex-direction: column; align-items: stretch; justify-content: start; gap: 0.75rem; padding: 0.75rem var(--right) 0 0.75rem; border: 0; border-left: 1px solid var(--line); }
-  #stakes button { flex: 1; min-width: 0; padding: 0; height: 2.75rem; font-size: 0.8125rem; }
-  #try { flex-direction: column; align-items: stretch; gap: 0.4rem; }
+  #changes span:nth-child(n + 2), body:has(#balance:not([hidden])) #changes { display: none; }
+  #dock { grid-template: "stake stake" auto "words words" minmax(0, 1fr) "past more" 3.125rem / minmax(0, 1fr) auto; gap: 0.75rem; padding: 0.75rem var(--right) max(0.75rem, env(safe-area-inset-bottom)) 0.75rem; border: 0; border-left: 1px solid var(--line); }
+  #stakes button { font-size: 0.8125rem; }
+  #try { flex-direction: column; align-items: stretch; gap: 0.5rem; }
   #real { flex: none; }
-  #stakes { flex: 1; }
-  #words { flex: 1; align-items: start; font-size: 0.8125rem; line-height: 1.35; }
-  #start { display: block; }
-  #late { margin-top: 0.1rem; color: var(--text); }
-  #start b { font-size: 0.875rem; }
+  #words { align-items: start; }
+  #late { margin-top: 0.25rem; }
   #brief b, #brief span { display: block; }
   #notice { align-items: start; }
-  #latest span:nth-child(n + 2) { display: none; }
-  #past { justify-content: space-between; }
-  body > footer { background: var(--panel); border: 0; border-left: 1px solid var(--line); padding: 0.4rem var(--right) 0.5rem 0.75rem; white-space: normal; font-size: 0.75rem; line-height: 1.3; display: block; }
-  #terms { min-width: 0; line-height: inherit; }
-  #keeps { display: block; }
-  #drops select { min-height: 2.75rem; }
-  #on .flyby { flex-wrap: wrap; justify-content: start; gap: 0 1rem; }
-  #on .flyby a { line-height: 1.75rem; }
-  #terms a { display: inline-grid; align-content: center; height: 2.75rem; margin: 0 0.75rem 0 0; font-size: 0.75rem; }
-  #shut { min-height: 2.75rem; }
-  #trip { display: none; }
+  #past { justify-self: start; flex-direction: column; justify-content: center; align-items: start; gap: 0; line-height: 1.35; }
+  body > footer { inset: auto calc(12.25rem + var(--right)) max(1rem, env(safe-area-inset-bottom)) auto; max-width: min(24rem, 100vw - 13.25rem - var(--left) - var(--right)); }
 }
+@media (max-height: 480px) and (min-width: 560px) and (max-width: 759px) {
+  body > header { gap: 0.5rem; }
+  #market #changes, h1 [data-apps] svg { display: none; }
+}
+/* The board has the price as well. */
+@media (max-height: 480px) and (min-width: 560px) and (max-width: 639px) { body:has(#balance:not([hidden])) #market { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before { transition-duration: 0.01ms !important; }
 }

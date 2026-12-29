@@ -49,6 +49,8 @@ const put = (element: Element, text: string) => {
 /** `rowOf` names a square by its prices, and `checkOf` is where a result can be checked. */
 export function startPanel(rowOf: (one: Result) => string, checkOf: (one: Result & { end: ReturnType<typeof kindOf> }) => string) {
   let results: Result[] = [];
+  /** One line is all there is for words: a phone held upright, as in "style.css". */
+  const isShort = matchMedia("(max-width: 639px) and (min-height: 481px), (max-width: 559px)");
   const list = $("history");
   const button = $("past");
 
@@ -87,13 +89,14 @@ export function startPanel(rowOf: (one: Result) => string, checkOf: (one: Result
     const next = marks[0];
     if (next) {
       put(first!, `${marks.length} open, up to $${exactly(most)}`);
-      put(second!, next.state === "hit" ? "Touched, being paid" : `${results.length ? "" : "If the line touches it, you win. "}${next.column * COLUMN > now / 1000 ? "Your next square starts " : "Running, "}${countdown(next.column, now)}`);
+      if (isShort.matches) put(second!, next.state === "hit" ? "Being paid" : `${next.column * COLUMN > now / 1000 ? "Next " : ""}${countdown(next.column, now)}`);
+      else put(second!, next.state === "hit" ? "Touched, being paid" : `${results.length ? "" : "If the line touches it, you win. "}${next.column * COLUMN > now / 1000 ? "Your next square starts " : "Running, "}${countdown(next.column, now)}`);
     } else if (late) {
       put(first!, "Your test dollars are late");
       put(second!, late);
     } else {
-      put(first!, isBroke ? "You are out of test dollars" : "Tap a square");
-      put(second!, isBroke ? "Your next tap brings 1,000 more." : others ? `${others} ${others === 1 ? "other plays" : "others play"} here now.` : results.length ? "" : "If the line touches it, you win.");
+      put(first!, isBroke ? (isShort.matches ? "Tap for 1,000 more" : "You are out of test dollars") : "Tap a square");
+      put(second!, isBroke ? (isShort.matches ? "Out of dollars" : "Your next tap brings 1,000 more.") : others ? `${others} ${others === 1 ? "other plays" : "others play"} here now.` : results.length ? "" : "If the line touches it, you win.");
     }
   }
 
