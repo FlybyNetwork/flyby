@@ -15,7 +15,7 @@ import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
 import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkOrder, checkRests, keyIn, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkNumber, checkOrder, checkRests, keyIn, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
 
@@ -591,4 +591,19 @@ test("a member signs for nothing but what its engine said, in every part", (t) =
   assert(!takes(bundle({ app: "B" })));
   for (const wrong of [{ key: bytes(9) }, { delegation: 8n }, { number: 1n }, { state: bytes(9) }, { release: true }]) assert(!takes(bundle({}, wrong)), Object.keys(wrong)[0]);
   for (const wrong of [{ number: 4n }, { contract: "C2" }, { data: bytes(9) }]) assert(!takes(bundle({}, {}, wrong)), Object.keys(wrong)[0]);
+});
+
+test("a member signs results only for the hub's next number", async () => {
+  let number = 4n;
+  let asked = 0;
+  const hub = { standing: async () => (asked++, { result: { number, closed: false } }) };
+  const check = (of: bigint, ms = 0) => checkNumber(hub as never, 1, of, Date.now() + ms);
+  await check(5n);
+  await assert.rejects(check(4n, 60_000), /the number 4 are on Stellar already/);
+  await assert.rejects(check(6n, -1), /The hub takes results 5 next, not 6/);
+  // A server that is behind gets the time to catch up.
+  asked = 0;
+  setTimeout(() => (number = 5n), 200);
+  await check(6n, 60_000);
+  assert.equal(asked, 2);
 });

@@ -308,7 +308,7 @@ export async function startMember(options: MemberOptions) {
   }).catch(() => {});
 
   /** Signs what our own engine comes to at the same block. It counts only as far as it is asked, or an earlier block would be gone. Results
-   * keep an operator from being closed, so a member that no longer agrees signs none, and none of long ago. Those of nobody, which only say
+   * keep an operator from being closed, so a member that no longer agrees signs none, none of long ago, and none for later. Those of nobody, which only say
    * that the session goes on, don't wait for the count. */
   async function agreeOn(results: Results) {
     if (typeof results.block !== "bigint") throw new Error("Results need a block");
@@ -333,6 +333,7 @@ export async function startMember(options: MemberOptions) {
     const made = await timeOf(Number(results.block));
     if (made === undefined || made < Date.now() - OLD_MS) throw new Error(`Block ${results.block} is from too long ago`);
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
+    await checkNumber(hub, operator, results.number, end, signal);
     late();
     return signer.sign(resultsMessage(hub, operator, results));
   }
@@ -723,6 +724,17 @@ export async function checkArrivals(
       hex(sent.key!) === hex(key) && (stateHash ?? sha256(sent.state!)) === hex(state) &&
       (refused || (hex(sent.engine_app!) === hex(engine_app) && sha256(sent.data!) === hex(data)));
     if (!same) throw new Disagreement(`Record ${arrival} is not what Stellar says`);
+  }
+}
+
+/** A signature for a later number would keep, and could answer for the operator long after its members stopped agreeing. */
+export async function checkNumber(hub: Pick<ReturnType<typeof openHub>, "standing">, operator: number, number: bigint, end: number, signal?: AbortSignal) {
+  for (;; await sleep(500, undefined, { signal })) {
+    const next = (await hub.standing({ operator })).result.number + 1n;
+    if (number === next) return;
+    if (number < next) throw new Error(`Results with the number ${number} are on Stellar already`);
+    // Our server may not have the last ones yet.
+    if (Date.now() > end) throw new Error(`The hub takes results ${next} next, not ${number}`);
   }
 }
 

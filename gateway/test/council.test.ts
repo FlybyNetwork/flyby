@@ -302,14 +302,17 @@ test("what a player won from another is on the hub, with the council's signature
   const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   const { number } = (await session.hub.standing({ operator: session.operator })).result;
   const block = (await session.client.getChainTip()).blockHeight - 1n;
-  const post = (result: bigint, state?: Uint8Array) => {
+  const post = (result: bigint, state?: Uint8Array, ahead = 1n) => {
     const players = [{ player: Buffer.from(winner.account.address), result }];
-    const results = { number: number + 1n, tokens: [{ token: xlm().stellar, players }], block, state };
+    const results = { number: number + ahead, tokens: [{ token: xlm().stellar, players }], block, state };
     return askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results));
   };
   await assert.rejects(post(3n * TOKEN + 1n), /says something else of what .* won/);
   await assert.rejects(post(3n * TOKEN, Buffer.alloc(32, 1)), /another state after block/);
   assert.equal((await post(3n * TOKEN)).length, 2);
+  // Signed ahead, they could answer for the operator when its members no longer do.
+  await assert.rejects(post(3n * TOKEN, undefined, 2n), new RegExp(`The hub takes results ${number + 1n} next, not ${number + 2n}`));
+  await assert.rejects(post(3n * TOKEN, undefined, 0n), /are on Stellar already/);
   // An hour later that block says nothing of whether the session goes on.
   const { now } = Date;
   const clock = t.mock.method(Date, "now", () => now() + 3_700_000);

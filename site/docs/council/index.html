@@ -139,7 +139,7 @@ chmod +x .engine/quick/thruput</code></pre>
     <h2>Downtime</h2>
     <p><b>A member can be off for more than seven days.</b> Stellar's servers have then forgotten what it missed, and it asks the hub. On an older hub it can't sign again, and neither can a new one in its place. One that loses <code>seen.db</code> starts again with an empty folder and a new key, which the operator <a href="/docs/operator/#lost-member">puts in place of the old</a>. If enough others are left, the operator can also go on without it.</p>
     <ul>
-      <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, and players can <a href="/security/#money">leave with what the last results say</a> after a day. So have at least four members, <a href="/docs/operator/#lost-member">replace a lost one the same day</a>, and watch <a href="/status/">the status page</a>.</li>
+      <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, and anyone can ask to close the operator, which takes a day. Once it's closed the session is over, and players <a href="/security/#money">leave with what the last results say</a>. So have at least four members, <a href="/docs/operator/#lost-member">replace a lost one the same day</a>, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up. One that refuses, or sends a wrong signature, counts as off too, and the others are enough.</li>
       <li>If a member's engine can't start, it runs every block again from the first. So never give it less memory than before.</li>
       <li>While too few are up, the session goes on but nothing reaches Stellar.</li>
@@ -220,7 +220,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>If one person runs all the members, they don't catch that person lying, only bugs and break-ins.</li>
       <li>Members see that a price was posted, not whether it was right.</li>
       <li>They don't notice a deposit that the operator never lets in. The hub counts it all the same, so its player gets it back once the operator is closed.</li>
-      <li>They check every result that they are asked to sign, but don't say if the operator leaves somebody out.</li>
+      <li>They check every result that they are asked to sign, and sign none ahead of the hub's next, but don't say if the operator leaves somebody out.</li>
       <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and cash-outs then wait until that one has caught up.</li>
       <li>The operator sees each <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
       <li>The operator can still leave a call out, stop, or release a record when nobody asked. That would call off an <a href="/docs/templates/auction/">auction</a>.</li>
