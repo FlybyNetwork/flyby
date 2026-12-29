@@ -44,7 +44,7 @@
 	header {
 		# The pages keep players' keys: no script but our own, nothing loaded or asked but from our own servers and Stellar's, and in nobody else's frame.
 		# live/check.ts looks at this. Only styles may stand in the page.
-		Content-Security-Policy "default-src 'self'; script-src 'self'; connect-src {$TALKS_TO:'self' https:} https://soroban-testnet.stellar.org https://friendbot.stellar.org; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; connect-src {$TALKS_TO:'self' https:} https://soroban-testnet.stellar.org https://friendbot.stellar.org; img-src {$TALKS_TO:'self' https:} data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Content-Type-Options nosniff
 	}
@@ -56,7 +56,7 @@
 	root {$DIST:/dist}/holdfast
 	import page
 	# Its rules are WebAssembly, and its textures are unpacked in workers the page writes.
-	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src {$TALKS_TO:'self' https:} https://soroban-testnet.stellar.org https://friendbot.stellar.org blob: data:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src {$TALKS_TO:'self' https:} https://soroban-testnet.stellar.org https://friendbot.stellar.org blob: data:; img-src {$TALKS_TO:'self' https:} data: blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 
 (member) {
