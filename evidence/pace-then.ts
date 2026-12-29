@@ -9,7 +9,7 @@ const end = (why: string): never => {
 
 const [session, ...asked] = process.argv.slice(2);
 const [from, until] = asked.map((moment) => Date.parse(moment)) as [number, number];
-if (!session || asked.length !== 2 || !(from < until)) end("Usage: node evidence/pace-then.ts <session> <from> <until>, two times as in 2026-12-29T00:10:00Z, the earlier one first");
+if (!session || asked.length !== 2 || !(until - from >= 60_000)) end("Usage: node evidence/pace-then.ts <session> <from> <until>, two times as in 2026-12-29T00:10:00Z, the second at least a minute later");
 
 const { client } = await openFlyby(session!, { background: true });
 const time = async (blockHeight: bigint) => Number((await client.getBlockByHeight({ blockHeight }))!.blockTimepoint / 1_000_000n);

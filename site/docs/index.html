@@ -2,7 +2,7 @@
 <meta name="description" content="Flyby runs part of a Stellar contract on a fast session and settles it back. What it does and where to start." />
 <article>
 <h1>Overview</h1>
-<p class="lede">A Flyby session gives a Stellar contract a new block <a href="/status/">about every 10 ms</a> while people use it, on a server like ours. <a href="/docs/concepts/#pace">We measured 8 to 14&nbsp;ms</a>. Your contract locks a record there and gets it back when it's released.</p>
+<p class="lede">A Flyby session gives a Stellar contract a new block <a href="/docs/concepts/#pace">about every 10 ms</a> while people use it, on our server. Your contract locks a record there and gets it back when it's released.</p>
 <ol class="ways">
 <li><b>Lock</b> Your contract on Stellar locks a record of up to 4&nbsp;KB, such as an order book, a budget or a game. In code this is <code>delegate</code>.</li>
 <li><b>Run</b> A second contract, in Rust with <a href="https://github.com/thruputchain">Thruput</a>'s SDK, changes it on the session. People sign without pop-ups.</li>
@@ -47,7 +47,7 @@
 <li>A commit cost its operator 0.0006 to 0.042 XLM on testnet, nine of ten under 0.001. Locking a record cost 0.018 to 0.10, and <a href="/docs/project/#costs">more the first time with new code</a>.</li>
 <li>Our public session is free. We pay its fees.</li>
 <li>For a session of your own you need a server. See <a href="/docs/operator/">what it needs</a>.</li>
-<li>Not sure it fits? <a href="/use/">See who it's for, and poor fits</a>.</li>
+<li>Not sure it fits? <a href="/use/">See who it's for, and where Stellar by itself is better</a>.</li>
 </ul>
 </section>
 <section id="what-to-trust">

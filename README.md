@@ -6,15 +6,15 @@ Changes on Stellar take effect with a ledger, about every five seconds. Flyby le
 market, a program that pays all day, or a game. Stellar holds the money and settles it.
 
 1. **Lock.** Your contract on Stellar locks one of its records, such as an order book or a budget.
-2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
-   While people use it, it makes a new block about every 10 ms: 8 to 14 ms on our server, with our engine patches ([measured](#speed)).
-3. **Commit.** The session's operator signs the record's new state and saves it on Stellar, as often as you need.
+2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar. While people use it, it makes a
+   new block about every 10 ms on our server ([measured](#speed)).
+3. **Commit.** The session's operator signs the record's new state and saves it on Stellar when you ask, at most once a ledger.
 4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
 - **Try it:** [send a counter](https://flyby.network/fly/) to our public session and back, or open [an app](#who-its-for).
 - **Whom you trust:** the operator of the session. Stellar checks its signature, not its work. If it goes silent, your contract can take
   its record back about an hour after asking, but deposited tokens can't get out that way. [More on trust](#trust)
-- **State:** a testnet prototype that nobody has audited. It runs the engine of [Project Thruput](#project-thruput), a technology preview.
+- **State:** an unaudited prototype on testnet. It runs the engine of [Project Thruput](#project-thruput), a technology preview.
 
 ## How to run
 
@@ -33,7 +33,7 @@ This starts a session on Stellar testnet, the site and eleven apps. `Ctrl-C` sto
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 - `npm start -- --apps site,tapline` starts only those two. Holdfast needs WebGPU.
 
-[More on running it](https://flyby.network/docs/local/)
+The terminal prints the address of every page. [More on running it](https://flyby.network/docs/local/)
 
 ### Check our session
 
@@ -90,6 +90,7 @@ take effect before the next. In a session each has 250 ms, about 25 blocks. Depo
 | Dice | Bank your pot before you roll a one | A roll takes a few blocks and no wallet prompt |
 
 [Stellar by itself is better](https://flyby.network/use/#choose) for payments, votes, steady pay, longer bets and most trading of real assets.
+For a few payments a minute a smart account there is better than Budget: it can have a limit, and you keep the money.
 
 [Which template fits](https://flyby.network/docs/templates/#fit), and [what it costs](https://flyby.network/docs/project/#costs): on testnet
 [0.018 to 0.10 XLM](evidence/fees.txt) to lock a record, and 0.0006 to 0.042 for a commit, which the operator pays.
@@ -109,7 +110,7 @@ The first lock with new contract code also pays to keep that code: 2.75 XLM for 
 - **The gateway** runs the engine on one node, connects the two chains and serves apps. It can restart without losing or repeating a
   record, a deposit or an action.
 - **Regions.** A session runs in one place, and distance adds to every call. We run two, each with a hub of its own: every app is in Europe, and
-  Holdfast is in the US too. Its page picks the one that answers fastest and has room, or you choose. Players in different regions don't meet.
+  Holdfast is in the US too. Players in different regions don't meet.
 
 ## Project Thruput
 
@@ -174,8 +175,8 @@ if the operator signed it.
 
 - With a page open, our public session made a new block every [9.6 ms](evidence/pace.txt) over ten minutes. In a Holdfast match with seven
   players, all ours and four of them bots, it made one every [12 ms](evidence/pace-match.txt).
-- With 50 users on the same server, with no network between, a fresh session took 8 ms for a block. With 200 it took 12 to 14 ms, and 134
-  for a call. All this is on our server with our [engine patches](engine-patches). [All measurements, also with `npm start`'s engine](evidence/README.md#speed)
+- With 50 users on the same server, so without a network, a fresh session took 8 ms for a block. With 200 it took 12 to 14 ms, and 134 for a
+  call. It had 27 of our [28 engine patches](engine-patches). [All measurements, also with `npm start`'s engine](evidence/README.md#speed)
 - A tap on Tapline from a home took 67 ms at the median and 124 ms at worst ([28 December](evidence/taps.txt)).
 
 ## Related work
