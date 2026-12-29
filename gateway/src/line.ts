@@ -2,11 +2,10 @@
 // no address, and its home router can stay shut.
 
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Keypair, StrKey } from "@stellar/stellar-sdk";
 import { type CouncilReport, isCouncilReport } from "@flyby/sdk";
-import { askedBy, hashOf, MEMBER, said, whatIsAsked } from "./council.ts";
+import { askedBy, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { load, save } from "./text.ts";
 import { within } from "./within.ts";
 
@@ -26,13 +25,22 @@ const MOST_ASKED = 20;
 /** What the page of a session shows of a member, for anyone to check with its key. */
 interface Told { said: string; by: string; at: number }
 
+/** Only a page and the alarm go by it, so a session starts without it, or with one that is damaged. */
+function toldIn(file: string) {
+  try {
+    return (Object.entries(load(file)) as [string, Told][]).filter(([, { said }]) => isCouncilReport(JSON.parse(said)));
+  } catch {
+    return [];
+  }
+}
+
 export type Line = ReturnType<typeof openLine>;
 
 /** The gateway's end. What each member said last is kept in `file`, as one that is away can't say who it is. */
 export function openLine(file?: string) {
   /** A call from before the gateway started again, or one sent again by somebody who read it, counts for nothing. */
   const start = randomUUID();
-  const told = new Map<string, Told>(file && existsSync(file) ? Object.entries(load(file)) : []);
+  const told = new Map<string, Told>(file ? toldIn(file) : []);
   const lines = new Map<string, { n: number; at: number; asked: Map<string, { question: Question; done: (answer: Answer) => void }>; wake: () => void }>();
   const of = (key: string) => {
     const line = lines.get(key) ?? { n: 0, at: -Infinity, asked: new Map(), wake: () => {} };
@@ -65,7 +73,12 @@ export function openLine(file?: string) {
       line.at = performance.now();
       told.set(key, { said, by, at: Date.now() });
       for (const answer of answers) line.asked.get(answer?.hash)?.done(answer);
-      const open = () => [...line.asked].filter(([hash]) => !have.includes(hash)).map(([, { question }]) => question);
+      const open = () => {
+        let size = 0;
+        return [...line.asked].filter(([hash]) => !have.includes(hash)).map(([, { question }]) => question)
+          // A member reads only so much at once. The next call, which comes at once, gets the rest.
+          .filter(({ body }) => (size += body.length) <= MOST_BODY || size === body.length);
+      };
       // One call is held at a time: a newer one ends the wait of the one before.
       line.wake();
       if (!open().length) await within(signal, HOLD_MS, (over) => new Promise<void>((done) => {

@@ -37,7 +37,7 @@ import { type ContractAddress, type ContractCall, deserializeSignedTransaction, 
 import { ContractType } from "@thruputchain/protocol";
 import { Callers } from "../src/callers.ts";
 import { engineCode } from "../src/artifacts.ts";
-import { askedBy, MEMBER } from "../src/council.ts";
+import { askedBy, MEMBER, sessionId } from "../src/council.ts";
 import { openLine } from "../src/line.ts";
 import { type Block, Journal, waysOut } from "../src/journal.ts";
 import { startNames } from "../src/names.ts";
@@ -2487,6 +2487,10 @@ test("blocks are told with every call signed, except the newest", async () => {
   assert((await ask(1)).blocks.length <= 100);
   assert.deepEqual((await ask(from + 1_000_000)).blocks, []);
   for (const bad of ["0", "-1", "x", "1.5", ""]) assert.equal((await ask(bad)).status, 400);
+  // A member names its session, so that it never runs another one's blocks.
+  const its = options.status;
+  assert.equal((await ask(`2&of=${sessionId(its)}`)).status, 200);
+  assert.equal((await ask(`2&of=${sessionId({ ...its, operator: its.operator + 1 })}`)).status, 409);
 });
 
 test("blocks that are gone and a state that isn't there are said to be, and a state is given whole", async (t) => {

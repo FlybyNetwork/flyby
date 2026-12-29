@@ -43,7 +43,7 @@ export function plainly(say: (text: string) => void) {
           ? `That may be a different version of Flyby here, or a bad connection. Update it and start it again. If it says the same then, tell the operator, and others too`
           : "Tell others who use this session, and ask its operator what happened. Started again, it checks every block from the first");
       case "stuck": return say(`It can sign nothing new: ${why}`);
-      case "refused": return say(`Refused to sign something that its own engine did not get: ${why}. ${event.lost ? `It could not be kept: ${event.lost}` : "It is kept in refused.jsonl, with the operator's signature"}. Ask the operator about it, and tell others`);
+      case "refused": return say(`Refused to sign something that its own engine did not get: ${why}. ${event.lost ? `It could not be kept: ${event.lost}` : "It is kept with the operator's signature, and --refused shows it"}. Ask the operator about it, and tell others`);
       case "begins": return say(`It begins with the state of block ${event.block}. ${why}`);
       case "feed":
       case "signed":

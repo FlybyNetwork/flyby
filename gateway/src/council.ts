@@ -127,6 +127,9 @@ export async function reachedBy({ threshold, members }: Council, line?: Line) {
 /** Whether a member was asked for something that its own engine didn't get, in the last five minutes. */
 export const refusedLately = (report: CouncilReport | undefined, now = Date.now()) => !!report?.refused && now - report.refused.time < 300_000;
 
+/** Names a session to its gateway, so that it gives no other one's blocks. */
+export const sessionId = ({ hub, operator, port }: { hub: string; operator: number; port: string }) => [hub, operator, port].join(".");
+
 export const place = (url: string) => url.replace(/\/*$/, "/");
 
 /** Members are named by their key if they call the gateway, and else by their address. */

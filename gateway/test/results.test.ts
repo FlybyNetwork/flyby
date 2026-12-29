@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { ThruputError, toBase58 } from "@thruputchain/client";
 import { engineAddress } from "@flyby/sdk";
 import { flyby_engine, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -12,6 +13,7 @@ import { Refused } from "../src/stellar.ts";
 import type { EngineEvent } from "../src/tail.ts";
 import { bothClocks } from "./clocks.ts";
 import { asOpen, PretendResults } from "./pretend-results.ts";
+import { countAlong } from "../src/member.ts";
 
 // Made by hand: how the engine writes them down is for the tests on a real one.
 const kinds = { ...thruput_erc20_if.v0_1.events, ...flyby_engine.v0_1 } as unknown as Record<string, { decode?: (e: any) => unknown }>;
@@ -252,6 +254,33 @@ test("events are read on every page, once each, and only up to the block that is
   assert.equal(won(), 900n);
   // One that isn't made yet is not waited for beyond the time.
   assert.equal(await countTo(books, client as never, TOKENS, 301n, 50), 300n);
+});
+
+test("a member that joins late has counted almost all before it is asked, however many goes that takes", async (t) => {
+  const { books } = open(t);
+  const [EACH, BLOCKS] = [20, 3000];
+  const all = Array.from({ length: EACH * BLOCKS }, (_, i) => ({ ...send(ANN, BEN, 1n), blockHeight: BigInt(1 + Math.floor(i / EACH)) }));
+  const client = {
+    getEvents: async ({ limit, cursor, start }: { limit: number; cursor?: string; start?: { anchor: { blockHeight: bigint } } }) => {
+      const from = cursor ? Number(cursor) : Number(start!.anchor.blockHeight - 1n) * EACH;
+      return { events: all.slice(from, from + limit), latestIndexedBlockHeight: BigInt(BLOCKS), nextCursor: from + limit < all.length ? String(from + limit) : null };
+    },
+  };
+  let goes = 0;
+  const count = (height: bigint) => (goes++, countTo(books, client as never, TOKENS, height, 50));
+  const newest = BigInt(BLOCKS);
+  assert(await count(newest) < newest, "one go is not enough");
+  const stop = new AbortController();
+  let isReady = false;
+  const done = countAlong({ count, upTo: () => BLOCKS - 100, tell: (text) => (isReady = !text), signal: stop.signal });
+  while (!isReady) await sleep(10);
+  assert(goes > 2, `${goes}`);
+  // It stays behind, so that results of a block since then can still be compared.
+  assert.equal(books.height, newest - 100n);
+  assert.equal(await count(newest - 50n), newest - 50n);
+  assert.equal(books.results().find((c) => c.player === toBase58(BEN as never))?.result, BigInt(EACH * (BLOCKS - 50)));
+  stop.abort();
+  await assert.rejects(done, /aborted/);
 });
 
 const change = (player: string, result: bigint, said?: bigint, isNew?: boolean): Change => ({ token: "USD", player, result, said, isNew });

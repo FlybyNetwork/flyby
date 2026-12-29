@@ -87,7 +87,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </section>
 <section id="blocks">
 <h2><code>GET /blocks</code></h2>
-<p>Up to 100 blocks from the one you name, with every call as it was signed. The newest is left out, as a crash can still undo it. A very long block comes alone and in parts: <code>more</code> is the call to go on from, as in <code>/blocks?from=2&amp;call=40</code>. Of a session that <a href="/docs/operator/#old-blocks">lets old blocks go</a> they come from packed files. If those are gone too, the answer is 410, with the oldest block there is.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
+<p>Up to 100 blocks from the one you name, with every call as it was signed. The newest is left out, as a crash can still undo it. A very long block comes alone and in parts: <code>more</code> is the call to go on from, as in <code>/blocks?from=2&amp;call=40</code>. Of a session that <a href="/docs/operator/#old-blocks">lets old blocks go</a> they come from packed files. If those are gone too, the answer is 410, with the oldest block there is. With <code>of=</code> and the session's hub, operator and port from <code>/status</code>, a dot between them, another session at this address answers 409.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
   "height": 2,
   "time": "1798072177437073000",
   "txsHash": "EwFP…t4jJE",

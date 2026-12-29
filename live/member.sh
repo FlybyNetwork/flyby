@@ -4,13 +4,13 @@
 # What follows the -- goes to the member. With only --key it makes the disk and the key, prints the key and starts nothing. In front of sh:
 #   GB=150         the size of its disk, which it never outgrows. Unless told, all that is free but 20 GB. A larger one makes the disk
 #                  that is there grow, with all that is on it
-#   SESSION=…      another session than the public one in Europe
+#   SESSION=…      another session than the public one in Europe, for the first start. After that it stays with the one it watches
 #   NAME=…         another name for its container and its folder
 #   VERSION=…      the version of Flyby that the session was opened with, a tag or a commit, for the first start. Unless told, the newest
 #   IMAGE=…        a file made by docker save, or an image that is on this machine, instead of building one
 # Its blocks are on a disk of their own, a file with XFS in it: each block is two small files, and ext4 takes only so many in a folder.
 set -eu
-NAME=${NAME:-flyby-member} SESSION=${SESSION:-https://session.flyby.network} IMAGE=${IMAGE:-} VERSION=${VERSION:-main}
+NAME=${NAME:-flyby-member} IMAGE=${IMAGE:-} VERSION=${VERSION:-main}
 disk=/srv/$NAME
 img=$disk.img
 no() { echo "$1" >&2; exit 1; }
@@ -63,6 +63,7 @@ if [ -n "${GB:-}" ]; then
   [ "$GB" -eq "$has" ] || echo "Its disk had $has GB, and has $GB now"
 fi
 chown 1000:1000 "$disk"
+[ -f "$disk/session.json" ] || SESSION=${SESSION:-https://session.flyby.network}
 docker volume inspect "$NAME" > /dev/null 2>&1 || docker volume create -d local -o type=none -o o=bind -o "device=$disk" "$NAME" > /dev/null
 [ "$(docker volume inspect -f '{{.Options.device}}' "$NAME")" = "$disk" ] || no "There is a volume $NAME already that is not on $disk. If a member ran in it, its key is there, so don't delete it"
 
@@ -80,7 +81,7 @@ fi
 docker stop -t 60 "$NAME" > /dev/null 2>&1 || true
 docker rm "$NAME" > /dev/null 2>&1 || true
 # Beside a session, that goes first.
-docker run -d --name "$NAME" --init --restart unless-stopped --cpu-shares 512 --oom-score-adj 200 -v "$NAME:/data" "$IMAGE" --session "$SESSION" "$@" > /dev/null
+docker run -d --name "$NAME" --init --restart unless-stopped --cpu-shares 512 --oom-score-adj 200 -v "$NAME:/data" "$IMAGE" ${SESSION:+--session "$SESSION"} "$@" > /dev/null
 df -h --output=avail "$disk" | tail -1 | awk '{ print "Its disk has " $1 "B free" }'
 key=
 for _ in 1 2 3 4 5 6 7 8 9; do

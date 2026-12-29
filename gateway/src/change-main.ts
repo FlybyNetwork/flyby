@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { NETWORKS } from "@flyby/sdk";
 import { finish, gather, propose } from "./change.ts";
+import { checkForCouncil } from "./node.ts";
 
 const { values, positionals: [step, ...lines] } = parseArgs({
   allowPositionals: true,
@@ -30,6 +31,8 @@ const left = ({ more, can, accept }: { more: number; can: string[]; accept: stri
   if (more) console.log(`To announce it, ${more} more of these have to agree:\n  ${can.join("\n  ")}`);
   if (accept.length) console.log(`Before the new keys take over, all of these have to agree:\n  ${accept.join("\n  ")}`);
 };
+// With any other the gateway refuses to start, once the hub has the new keys already.
+if (step === "finish" || (step === "propose" && values.add.length)) await checkForCouncil(network);
 if (step === "propose") {
   const { text, line, ...rest } = await propose(dir, net, { ...values, threshold: values.threshold ? Number(values.threshold) : undefined });
   console.log(`${text}\nTell each of them yourself what this is about, and have them run, in the folder where they start their member:\n  npm run member -- --approve ${line}\nOr with Docker:\n  docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve ${line}`);
@@ -38,6 +41,7 @@ if (step === "propose") {
   if (!rest.more) await told(await gather(dir, net, [], values.key));
 } else if (step === "gather") {
   const now = await gather(dir, net, lines, values.key);
+  if (now.isCancelled) console.log("The hub has cancelled the change. The council stays as it is");
   left(now);
   await told(now);
 } else if (step === "finish") {

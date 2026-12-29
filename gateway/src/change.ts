@@ -61,10 +61,14 @@ export async function joiningIn(dir: string, members: string[]) {
   return change?.council.members.map(({ key }) => key).filter((key) => !members.includes(key)) ?? [];
 }
 
+const isAsNow = (its: { signers: string[]; threshold: number }, present: { signers: string[]; threshold: number }) =>
+  its.signers.join() === present.signers.join() && its.threshold === present.threshold;
+
 /** In plain words what a proposal does. */
 function told({ signers, threshold, names }: Proposal, present: { signers: string[]; threshold: number }) {
   // A line break in a name could hide who leaves from the one who is asked.
   const name = (key: string) => (names[key] ? `${String(names[key]).replace(/\p{C}/gu, "").slice(0, 130)} (${key})` : key);
+  if (isAsNow({ signers, threshold }, present)) return "  the council stays as it is, and the change that was announced is cancelled";
   const list = (what: string, keys: string[]) => keys.map((key) => `  ${what}  ${name(key)}`);
   return [
     ...list("joins ", signers.filter((key) => !present.signers.includes(key))),
@@ -130,7 +134,7 @@ export async function propose(dir: string, net: StellarNetwork, { add, drop, thr
   // Whoever asked for more signatures than the hub does goes on asking for them.
   const isStricter = now.length > 0 && present.threshold > leastThreshold(now.length);
   const wanted = threshold ?? (isStricter && members.length ? Math.min(members.length + 1, Math.max(least, present.threshold)) : least);
-  if (wanted < least || wanted > members.length + 1) throw new Error(`With ${members.length} members, from ${least} to ${members.length + 1} have to sign`);
+  if (!Number.isSafeInteger(wanted) || wanted < least || wanted > members.length + 1) throw new Error(`With ${members.length} members, from ${least} to ${members.length + 1} have to sign`);
   const { signer } = load(join(dir, "keys.json"));
   const own = secret(signer);
   const signers = [own.publicKey(), ...members.map(({ key }) => key)];
@@ -147,9 +151,10 @@ export async function propose(dir: string, net: StellarNetwork, { add, drop, thr
       save(join(dir, FILE), { ...open, council: { threshold: wanted, members } });
       return { text: told(open.proposal, present), line: toLine(open.proposal), ...missing(open, present) };
     }
-    if (from && !isOver && !instead) throw new Error("The hub has announced another change already. Go on with gather and finish, or add --instead to begin again: then everybody has to agree again, and the day starts over");
+    if (from && !isOver && !instead) throw new Error("The hub has announced another change already. Go on with gather and finish, or add --instead to begin again: then everybody has to agree again, and the day starts over. With --instead alone the council stays as it is, and the announced change is cancelled");
   }
-  if (signers.join() === present.signers.join() && wanted === present.threshold) throw new Error("The council is like that already. To change only where a member is asked, stop the gateway and change its url in session.json");
+  // The hub takes the present ones as the word to cancel what was announced.
+  if (isAsNow({ signers, threshold: wanted }, present) && (!instead || last?.from == null)) throw new Error("The council is like that already. To change only where a member is asked, stop the gateway and change its url in session.json");
   const names = Object.fromEntries([...members, ...now].flatMap(({ key }) => {
     const { name, by } = lastWord(dir, key)?.report ?? {};
     return name || by ? [[key, [name, by].filter(Boolean).join(", ")]] : [];
@@ -169,7 +174,7 @@ const missing = ({ proposal, approvals }: Change, present: { signers: string[]; 
   more: Math.max(0, present.threshold - approvals.filter((a) => a.change && present.signers.includes(a.key)).length),
   can: present.signers.filter((key) => !approvals.some((a) => a.key === key && a.change)),
   /** Whose word is missing for the new keys to take over. All of them have to agree. */
-  accept: proposal.signers.filter((key) => !approvals.some((a) => a.key === key && a.accept)),
+  accept: isAsNow(proposal, present) ? [] : proposal.signers.filter((key) => !approvals.some((a) => a.key === key && a.accept)),
 });
 
 /** What a member told this session last, and when, with the time at which the gateway wrote that down. */
@@ -221,10 +226,14 @@ export async function gather(dir: string, net: StellarNetwork, lines: string[], 
       const signed = await asOwner(net, proposal.hub, key);
       change.from = await signed.send(signed.hub.change_signers({ operator, signers: proposal.signers.map(raw), threshold: proposal.threshold, signatures }));
     }
+    if (change.from && isAsNow(proposal, present)) {
+      rmSync(join(dir, FILE));
+      return { from: undefined, latest: 0, more: 0, can: [], accept: [], isCancelled: true };
+    }
     save(join(dir, FILE), change);
   }
   const { sequence: latest } = await openRpc(net).getLatestLedger();
-  return { from: change.from, latest, ...missing(change, present) };
+  return { from: change.from, latest, ...missing(change, present), isCancelled: false };
 }
 
 /** Neither of the gateway's own accounts may send it, or the gateway takes that for another copy of itself. */
@@ -260,6 +269,7 @@ export async function finish(dir: string, net: StellarNetwork, anyway = false) {
       if (sequence < change.from) throw new Error(`The new keys can take over from ledger ${change.from}. It's ${sequence} now, and a ledger takes about five seconds`);
       for (const { key } of council.members.filter((m) => !present.signers.includes(m.key))) {
         const { report, at = 0, written = 0 } = lastWord(dir, key) ?? {};
+        if (!anyway && report?.from) throw new Error(`${key} began with the state of block ${report.from}, so it can't sign results. Have it begin with the first block, or add --anyway`);
         // The gateway wrote that down as it stopped.
         const silent = Math.round((written - at) / 1000);
         if (!anyway && !(report && silent < 60 && isAtWork({ ...report, signs: true }, Number(session.progress.block), session))) {
