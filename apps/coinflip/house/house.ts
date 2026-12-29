@@ -5,7 +5,7 @@ import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN }
 import { Keypair } from "@stellar/stellar-sdk";
 import { load, save } from "../../saved.ts";
 import { isThruputError, toBase58 } from "@thruputchain/client";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { fund as supply } from "../../storage.ts";
 import { Coinflip, coinflip } from "../src/coinflip.ts";
 import { endsAt, LOST_MS, STAKES } from "../src/stakes.ts";
@@ -103,9 +103,18 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   async function giveUp() {
     const began = ({ at }: { at: bigint }) => Number(at / 1_000_000n);
     const late = Date.now() - LOST_MS - SPARE_MS;
+    let oldest = undefined as bigint | undefined;
     const tossed = await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => TossEvent.decode(e)?.fields.flip, (seen) => began(seen.at(-1)!) < down,
-      // A house that was away for long still misses none. A new one leaves the oldest to their players.
-      down ? Infinity : undefined, () => report({ kind: "cut", job: "lost" }));
+      // One that was away looks through all that the session still has since then. A new one leaves the oldest to their players.
+      down ? Infinity : undefined, () => report({ kind: "cut", job: "lost" }), undefined, (block) => { oldest = block; });
+    if (down && oldest !== undefined) {
+      const until = await beganAt(client, oldest);
+      // Both in the session's time, as `down` is. Coins from in between are left to their players.
+      if (until > down) {
+        report({ kind: "unseen", job: "lost", from: down, until });
+        down = until;
+      }
+    }
     const players = new Map(tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => [toBase58(address), address]));
     let next = late, failed: unknown;
     for (const player of players.values()) {

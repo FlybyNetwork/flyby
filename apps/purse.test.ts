@@ -412,6 +412,33 @@ test("one that ran is found by its receipt, also when the block it was made in i
   assert.deepEqual([purse.outs[0]!.isGone, purse.outs[0]!.isBack], [undefined, true]);
 });
 
+test("of two calls, the receipt of the one that ran counts, also when the session keeps no word of the other", async () => {
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 5000n } } } as never);
+  const total = 70n * TOKEN;
+  // The blocks can also go between the question for them and the end of the look.
+  for (const [result, answers] of [["return", 0], ["return", 1], ["abort", 0], ["abort", 1]] as const) {
+    const { open, exits, flyby } = playing(), purse = open(), [xlm] = purse.coins;
+    const out: Out = { id: "a", symbol: "XLM", to: friend, amount: String(FIFTY), calls: [...called(98), ...called(99)], at: Date.now() };
+    keep(purse, out);
+    let asked = 0;
+    Object.assign(flyby.client, {
+      getEvents: async () => {
+        if (asked++ >= answers) throw gone;
+        return { events: [], latestIndexedBlockHeight: 6000n };
+      },
+      getTransactionReceipt: async ({ transactionHash }: { transactionHash: Uint8Array }) => (transactionHash[0] === 99 ? { to: friend, amount: FIFTY, total, block: 3n, execution: { result } } : null),
+    });
+    const went = result === "return";
+    assert.equal(await purse["settle"](out, 0), went ? true : undefined, `${result} ${answers}`);
+    const { isGone, isBack, total: paid } = purse.outs[0]!;
+    // One that was refused says nothing of the other, which may have run.
+    assert.deepEqual([isGone, isBack, paid], went ? [undefined, undefined, String(total)] : [true, undefined, undefined]);
+    if (!went) await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /older than this session keeps\. Look at the account it was for, and remove it/);
+    assert.equal(exits.length, 0);
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  }
+});
+
 test("with blocks so slow that no press lives to see the last one, it is settled all the same", async (t) => {
   const { open, world, exits } = playing(), purse = open(), [xlm] = purse.coins;
   const now = Date.now();

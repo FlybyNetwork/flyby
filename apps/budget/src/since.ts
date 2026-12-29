@@ -31,6 +31,8 @@ export function since<T>(client: Client, filters: Asked["filters"], read: (event
         const oldest = oldestKept(e);
         // It may be the place that is no good any more.
         if (cursor && (oldest !== undefined || e?.context?.kind === "invalidCursor")) [cursor, pages, found] = [null, 0, []];
+        // The next look goes further than this one, whose end may be gone as well.
+        if (oldest !== undefined) until = undefined;
         if (oldest !== undefined && from !== undefined && oldest > from) {
           gone?.(from, oldest);
           from = oldest;

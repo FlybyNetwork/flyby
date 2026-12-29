@@ -10,7 +10,7 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { exact, Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
@@ -326,9 +326,9 @@ async function list() {
       }
       if (of?.id !== now?.id) continue;
       // The line above has a single one.
-      $("payouts").replaceChildren(...(sent.length > 1 ? sent.slice(0, SHOWN) : []).map((amount) => {
+      $("payouts").replaceChildren(...(sent.length > 1 ? sent.slice(0, SHOWN) : []).map((text) => {
         const row = document.createElement("li");
-        row.textContent = `${xlm(amount)} XLM`;
+        row.textContent = text;
         return row;
       }));
     }
@@ -338,24 +338,34 @@ async function list() {
 }
 
 /** Of a stream that is over, which changes no more: its payouts take the whole of the past to find. */
-let final: { id: bigint; paid: bigint; sent: bigint[] } | undefined;
+let final: { id: bigint; paid: bigint; sent: string[] } | undefined;
 
 /** What was sent to the worker so far, newest first. */
-async function payouts({ id, paid, over }: NonNullable<typeof now>) {
+async function payouts({ id, paid, over, ends, time }: NonNullable<typeof now>) {
   if (!paid) return [];
   if (over && final?.id === id && final.paid === paid) return final.sent;
   // What none of them paid went out as it ended.
   const rest = (seen: bigint[]) => paid - seen.reduce((sum, amount) => sum + amount, 0n);
+  const told = (amount: bigint) => `${xlm(amount)} XLM`;
+  let oldest = undefined as bigint | undefined;
   const collected = await past(
     flyby.client,
     [CollectEvent.filter({ addresses: [app], topics: { stream: id } })],
     (event) => CollectEvent.decode(event)?.fields.amount,
     (seen) => rest(seen) <= 0n || (!over && seen.length >= SHOWN),
     Infinity,
+    undefined,
+    undefined,
+    (block) => { oldest = block; },
   );
-  if (!over) return collected;
+  if (!over) return collected.map(told);
   const last = rest(collected);
-  final = { id, paid, sent: last > 0n ? [last, ...collected] : collected };
+  // Its time began with its first money, before any payout.
+  if (oldest !== undefined && last > 0n && (await beganAt(flyby.client, oldest)) > Number((ends - time) / 1_000_000n)) {
+    // Few enough that the long line has room.
+    const newest = collected.slice(0, SHOWN / 2);
+    final = { id, paid, sent: [...newest.map(told), `${told(rest(newest))} in earlier payouts or at the end`] };
+  } else final = { id, paid, sent: (last > 0n ? [last, ...collected] : collected).map(told) };
   return final.sent;
 }
 
