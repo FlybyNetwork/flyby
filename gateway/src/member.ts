@@ -22,7 +22,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
 import { heardUpTo, remembered } from "./bridge.ts";
-import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, type Sent, whatIsAsked } from "./council.ts";
+import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, OTHER_STATE, said, type Sent, UNLIKE, whatIsAsked } from "./council.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { startNewest } from "./newest.ts";
 import { clearPort, died, ENGINE_MEMORY, holdFolder, KEEPS_ALL, type NodeOptions, startAt, startNode } from "./node.ts";
@@ -290,8 +290,8 @@ export async function startMember(options: MemberOptions) {
       }));
     const wrong = await books.wrong(said);
     if (wrong) throw new Contradiction(`Our engine says something else of what ${wrong.player} won`);
-    if (results.state && !seen.isAlike) throw new Error("The session's engine began with another first block than ours, so its states can't be compared");
-    if (results.state && hex(await stateAfter(client, results.block)) !== hex(results.state)) throw new Contradiction(`Our engine has another state after block ${results.block}`);
+    if (results.state && !seen.isAlike) throw new Error(`The session's engine ${UNLIKE}`);
+    if (results.state && hex(await stateAfter(client, results.block)) !== hex(results.state)) throw new Contradiction(`Our engine ${OTHER_STATE} ${results.block}`);
     const made = await timeOf(Number(results.block));
     if (made === undefined || made < Date.now() - OLD_MS) throw new Error(`Block ${results.block} is from too long ago`);
     if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
@@ -543,7 +543,7 @@ export async function startMember(options: MemberOptions) {
     const { time, state } = await blockOf(block);
     if (hex(fromBase58(state, 32)) !== hash) throw new Disagreement(`The state that the session gave is not the one of its block ${block}`, "garbled");
     seen.begin(block, time, hash);
-    options.report({ kind: "begins", block, state });
+    options.report({ kind: "begins", block, state, ...(!options.isWitness && { why: "All before that is taken on trust. This member signs no results of players, as it can't know what they won before" }) });
   }
 
   /** Our engine holds nothing that cannot be made again, so when it will not start, or

@@ -59,6 +59,11 @@ export async function said(answer: Response, most = MOST_ANSWER) {
 }
 
 /** The signatures that are needed besides the operator's, in the order the hub wants them. */
+/** What a member says whose engine came to another state after a block than the session's. */
+export const OTHER_STATE = "has another state after block";
+/** What a member says whose engine can't come to the session's hashes. */
+export const UNLIKE = "began with another first block, so its states can't be compared";
+
 export async function askCouncil(
   { threshold, members }: Council, operator: Keypair, claim: Claim, message: Uint8Array, signal?: AbortSignal,
 ) {
