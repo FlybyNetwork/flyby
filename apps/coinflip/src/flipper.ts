@@ -5,7 +5,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Account } from "../../account.ts";
 import { Told } from "../../money.ts";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { Secrets } from "../../secrets.ts";
 import { fund } from "../../storage.ts";
 import { Coinflip, coinflip } from "./coinflip.ts";
@@ -248,8 +248,10 @@ export class Flipper extends Account {
     return other && toBase58(other.address);
   }
 
-  /** How this player's flip ended, for a page that did not hear of it: this one, or the one that a stake went on. */
-  async landed(one: Sent | Flip, app = this.app): Promise<Landed | undefined> {
+  /** How this player's flip ended, for a page that did not hear of it: this one, or the one that a stake went on. `old` is called if
+   * the session may have let go of that. */
+  async landed(one: Sent | Flip, app = this.app, old = () => {}): Promise<Landed | undefined> {
+    let oldest = undefined as bigint | undefined;
     const isKnown = "player" in one;
     const is = ({ flip }: Landed) => (isKnown ? idOf(flip) === idOf(one) : this.isMine(flip) && this.hashIn(flip) === one.hash);
     const all = await past(this.flyby.client, [LandEvent.filter({ addresses: [app] })], (e, block) => {
@@ -259,8 +261,10 @@ export class Flipper extends Account {
       const oldest = seen.at(-1)!;
       // No coin is in the air for longer, so one that began long before this one landed before it.
       return seen.some(is) || (isKnown ? began(oldest.flip) < began(one) - 2 * OPEN_MS : oldest.block < one.block);
-    });
-    return all.find(is);
+    }, undefined, undefined, undefined, (block) => { oldest = block; });
+    const found = all.find(is);
+    if (!found && oldest !== undefined && (isKnown ? began(one) < await beganAt(this.flyby.client, oldest) : one.block < oldest)) old();
+    return found;
   }
 
   /** The number behind a flip, and what it `is`: wrong also if it lands on the other side, or if the flip is not the one that

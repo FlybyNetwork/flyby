@@ -66,6 +66,8 @@ let isInstant = false;
 let isOpen = true;
 /** The past events do not have the landing. */
 let hide = false;
+/** Nor can they, as the session has let its block go. */
+let isGone = false;
 let landed: object | undefined;
 const calls: string[] = [];
 const words: string[] = [];
@@ -110,7 +112,7 @@ mock.module("./flipper.ts", { namedExports: {
     hasWon = ({ flip, heads, won = heads === null ? null : heads === flip.heads }: { flip: Flip; heads: boolean | null; won?: boolean | null }) => (won === null ? undefined : won === (flip.player.address === ME));
     open = async (flip: Flip, app?: string) => { opened.push(app ?? hex(flip.player.hash)); await opens(); };
     other = (flip: Flip) => (flip.rival ? "GBrival" : undefined);
-    landed = async () => { calls.push("ask"); return hide ? undefined : landed; };
+    landed = async (_one: object, _app?: string, old?: () => void) => { calls.push("ask"); if (isGone) old?.(); return hide || isGone ? undefined : landed; };
     older = async () => left;
     readKey = async () => {};
     note = async (heads: boolean, stake: bigint) => ({ heads, stake, hash: hex(bytes(++secrets)), block: 1, since: Date.now() });
@@ -966,6 +968,25 @@ test("the landing of another coin leaves alone what is known of the last stake",
   page.take([{ land: { flip: { player: { address: ME, hash: bytes(5) }, rival: null, heads: true, stake: X, at: at() }, heads: true } }]);
   await settled();
   assert.equal((kept as { hash: string }).hash, "mine");
+});
+
+test("of a flip that is older than the session keeps the page says that, and links to what Stellar has for good", async (t) => {
+  await calm();
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  [kept, isGone] = [{ heads: true, stake: 5n * X, hash: "old", since: now - 90_000_000 }, true];
+  await page.read().then(page.show);
+  now += 5000;
+  await page.read().then(page.show);
+  isGone = false;
+  assert.equal(text("notice"), "Your last flip is older than this session keeps, so we can't tell how it ended. Your balance is right either way.");
+  await press("flip");
+  await fall(true);
+  proven = Promise.reject(new Told("This one is older than this session keeps, so it can't be checked any more."));
+  await part("#proof").heard.beforetoggle!({ newState: "open" });
+  assert.equal(text("verdict"), "This one is older than this session keeps, so it can't be checked any more. Stellar keeps one hash of all flips. See its contract");
+  await part("#proof").heard.beforetoggle!({ newState: "closed" });
+  proven = undefined;
 });
 
 test("a page that cannot find how a flip ended says so, once", async (t) => {
