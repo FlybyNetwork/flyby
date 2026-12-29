@@ -9,7 +9,7 @@ import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
-import { patient, shareIsBack } from "./patient.ts";
+import { patient, whyNoGift } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
 import { brief, offered, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
 
@@ -603,8 +603,8 @@ export function startSignIn(options: SignInOptions): SignIn {
           isBack = true;
         } catch (e) {
           console.warn(e);
-          const wait = shareIsBack(e);
-          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : wait ? `Your network has had its share of test money. Try again in ${wait}.` : e instanceof FaucetEmpty ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
+          const [why, again] = whyNoGift(e);
+          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : e instanceof FaucetEmpty ? `${why}. Try again ${again}.` : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
         }
       }
       stop();

@@ -1,12 +1,11 @@
-import { FaucetEmpty, needsTokens, NoAnswer, NotTaken } from "@flyby/sdk";
+import { needsTokens } from "@flyby/sdk";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
-import { crowdedOut } from "../../closing.ts";
 import { join } from "../../join.ts";
 import { sayDraw } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
-import { shareIsBack } from "../../patient.ts";
+import { whyNoGift } from "../../patient.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
@@ -180,22 +179,13 @@ function heard(text: string) {
   return "";
 }
 let funding: Promise<void> | undefined;
-function whyUnfunded(e: unknown) {
-  const wait = shareIsBack(e);
-  if (wait) return `Your network has had its share of test money. There is more in ${wait}.`;
-  if (crowdedOut(e)) return "Too many calls come from your network. Try again in a few seconds.";
-  if (e instanceof FaucetEmpty) return "The faucet is empty for now. Try again in a minute.";
-  if (e instanceof NoAnswer) return "The faucet didn't answer. Try again in a moment.";
-  if (!(e instanceof NotTaken)) return "The session isn't answering. Try again in a moment.";
-  if (/run out of room/.test(e.message)) return "The session is nearly full and gives nothing away for now. Try again later.";
-  return `${/Friendbot/.test(e.message) ? "Stellar's test faucet made you no account" : "The faucet gave nothing"}. Try again in a minute.`;
-}
 /** Has this player able to pay for calls. The faucet gives only so much an hour, so it can be empty. A press doesn't wait for more:
  * the ways out are off while one is at work. */
 function funded() {
   return funding ??= game.fund().catch((e) => {
     console.warn(e);
-    throw new Told(whyUnfunded(e));
+    const [why, again] = whyNoGift(e);
+    throw new Told(`${why}. Try again ${again}.`);
   }).finally(() => { funding = undefined; });
 }
 

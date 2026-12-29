@@ -1,4 +1,4 @@
-import { FaucetEmpty, needsTokens } from "@flyby/sdk";
+import { FaucetEmpty, needsTokens, NoAnswer, NotTaken } from "@flyby/sdk";
 import { crowdedOut } from "./closing.ts";
 
 const [TRIES, WAIT_S] = [15, 20];
@@ -21,6 +21,19 @@ export async function together(say: (text: string) => void, ...works: ((say: (te
 /** When the faucet has something for this network again, if it said that others here had it all. */
 export const shareIsBack = (e: unknown) => (e instanceof FaucetEmpty ? /^Too many .*from your network.*Try again in (.*)$/.exec(e.message)?.[1] : undefined);
 
+/** Why the test faucet gave nothing, and when to ask it again. */
+export function whyNoGift(e: unknown): [why: string, again: string] {
+  const wait = shareIsBack(e);
+  if (wait) return ["Your network has had its share of test money", `in ${wait}`];
+  if (crowdedOut(e)) return ["Too many calls come from your network", "in a few seconds"];
+  if (e instanceof FaucetEmpty) return ["The test faucet is empty right now", "in a few minutes"];
+  if (e instanceof NoAnswer) return ["The test faucet didn't answer", "in a moment"];
+  if (!(e instanceof NotTaken)) return ["The session isn't answering", "in a moment"];
+  if (/run out of room/.test(e.message)) return ["The session is nearly full and gives nothing away for now", "later"];
+  if (/Friendbot/.test(e.message)) return ["Stellar's test faucet made you no account", "in a minute"];
+  return ["The test faucet gave nothing", "in a minute"];
+}
+
 /** Does what needs something from the test faucet. While that has nothing for this network, it says so and tries again by itself. */
 export async function patient<T>(work: () => Promise<T>, say: (text: string) => void): Promise<T> {
   for (let i = 1; ; i++) {
@@ -30,10 +43,11 @@ export async function patient<T>(work: () => Promise<T>, say: (text: string) => 
     } catch (e) {
       // Nothing was sent: the faucet refused, or an account it gave nothing to cannot send.
       if (!(e instanceof FaucetEmpty || needsTokens(e))) throw e;
-      const wait = shareIsBack(e);
-      if (i === TRIES && wait) throw e;
-      if (i === TRIES) throw crowdedOut(e) ? e : new FaucetEmpty("The test faucet is still empty", { cause: e });
-      why = wait ? `Your network has had its share of test money. There is more in ${wait}` : crowdedOut(e) ? "Too many calls come from your network" : "The test faucet is empty right now";
+      // Too few tokens is a call's word for a faucet that gave none.
+      const empty = e instanceof FaucetEmpty ? e : new FaucetEmpty("The test faucet is still empty", { cause: e });
+      if (i === TRIES) throw empty;
+      const [what, again] = whyNoGift(empty);
+      why = shareIsBack(e) ? `${what}. There is more ${again}` : what;
     }
     for (let left = WAIT_S; left > 0; left--) {
       say(`${why}. Trying again in ${left} s`);

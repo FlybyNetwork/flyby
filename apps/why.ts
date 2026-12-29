@@ -1,7 +1,7 @@
 import { FaucetEmpty, needsTokens, NoAnswer, NotTaken, refusal } from "@flyby/sdk";
 import { crowdedOut } from "./closing.ts";
 import { Told } from "./money.ts";
-import { shareIsBack } from "./patient.ts";
+import { whyNoGift } from "./patient.ts";
 import { WalletError } from "./wallet.ts";
 
 /** Whether a call to the session that failed changed nothing for sure. */
@@ -39,10 +39,11 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwi
   if (e instanceof WalletError) return ALONE;
   if (Object.hasOwn(refused, text)) return refused[text]!;
   if (refusal(e)) return "The session refused that, so nothing changed. Reload the page to see what you have now.";
-  const wait = shareIsBack(e);
-  if (wait) return `Your network has had its share of test money for now. Try again in ${wait}.`;
   if (crowdedOut(e)) return CROWDED;
-  if (e instanceof FaucetEmpty) return "The test faucet is empty. Try again in a few minutes.";
+  if (e instanceof FaucetEmpty) {
+    const [why, again] = whyNoGift(e);
+    return `${why}. Try again ${again}.`;
+  }
   if (needsTokens(e)) return `Your account has run out of session tokens, which pay for calls. ${e instanceof NotTaken ? "Nothing was sent." : "Look before you try again."}`;
   const isOff = navigator.onLine === false;
   if (isOff && e instanceof NotTaken) return "You're offline, so nothing was sent. Connect and try again.";

@@ -14,21 +14,18 @@ export class Reach {
   readonly #resting = new Set<() => void>();
 
   constructor() {
-    globalThis.addEventListener?.("online", () => this.hurry());
-  }
-
-  /** Lets the next question go at once: somebody waits for it, or the network is back. */
-  hurry() {
-    this.#next = 0;
-    this.#plan();
+    globalThis.addEventListener?.("online", () => {
+      this.#next = 0;
+      this.#plan();
+    });
   }
 
   /** Asks at once, and learns from it. One that the asker called off says nothing. */
   async ask(question: () => Promise<Response>, signal?: AbortSignal | null) {
     try {
       const answer = await question();
-      // What stands before a gateway answers for one that is gone.
-      if (answer.status >= 500) this.#lost(new Error(`status ${answer.status}`));
+      // What stands before a gateway answers so for one that is gone, and a gateway for its engine. Any other refusal is an answer.
+      if (answer.status === 502 || answer.status === 504) this.#lost(new Error(`status ${answer.status}`));
       else this.#heard();
       return answer;
     } catch (e) {

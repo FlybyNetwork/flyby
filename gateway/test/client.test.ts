@@ -212,7 +212,8 @@ test("a page whose stream is refused hears so until it has one, also when a line
   assert.equal(gone, 1, "it was told once, and then taken away");
 });
 
-test("a refused stream is asked for twice a second for ten seconds, and then ever more seldom, until somebody comes back", async (t) => {
+for (const [status, why] of [[429, "Too many streams from one place"], [503, "This session is full: it shows no more pages live right now"]] as const)
+test(`a stream refused with ${status} is asked for twice a second for ten seconds, and then ever more seldom, until somebody comes back`, async (t) => {
   const page = Object.assign(new EventTarget(), { hidden: false }), window = new EventTarget();
   const { url } = await gateway(t, () => {});
   Object.assign(globalThis, { document: page, addEventListener: window.addEventListener.bind(window) });
@@ -226,7 +227,7 @@ test("a refused stream is asked for twice a second for ten seconds, and then eve
     tries.push(now);
     // Neither takes it for another beginning.
     if (now === 13) throw new TypeError("Failed to fetch");
-    return new Response("Too many streams from one place", { status: now === 19 ? 503 : 429 });
+    return now === 19 ? new Response("Service unavailable", { status: 503 }) : new Response(why, { status });
   });
   const told: boolean[] = [];
   flyby.onCrowded((is) => told.push(is));
@@ -250,11 +251,13 @@ test("a refused stream is asked for twice a second for ten seconds, and then eve
   window.dispatchEvent(new Event("online"));
   await until(112);
   assert.deepEqual(tries, [100, 110, 110.5, 111, 111.5, 112], "another network has refused nothing");
-  assert.deepEqual(told, [true], "but there is no stream yet");
+  // The network has nothing to do with a session that is full.
+  const crowd = status === 429 ? [true] : [];
+  assert.deepEqual(told, crowd, "but there is no stream yet");
   stop();
   await until(200);
   assert.equal(tries.length, 6);
-  assert.deepEqual(told, [true, false]);
+  assert.deepEqual(told, crowd.length ? [true, false] : []);
 });
 
 test("one refusal alone is not told", async (t) => {
@@ -373,25 +376,35 @@ test("a read that new blocks overtook, or that came to a crowded gateway, is ask
 });
 
 /** A page as ours are, on a session that can go away: it watches balances and a view, waits for a record, and has loops of its own on a second client. */
-async function leftOpen(t: TestContext, at: string) {
-  const asked: { at: number; to: string }[] = [];
+async function leftOpen(t: TestContext, at: string, tripMs = 0) {
+  const asked: { at: number; to: string; method: string }[] = [];
   const seen = { shown: 0, looked: 0, arrived: false, streams: 0 };
   let isAway = false;
-  const word = (byte: number) => `0x${"00".repeat(31)}${byte.toString(16).padStart(2, "0")}`;
+  /** A session with no room for streams, which answers all else. */
+  let isFull = false;
   t.mock.method(globalThis, "fetch", async (to: string, request?: RequestInit) => {
-    asked.push({ at: performance.now(), to: String(to) });
+    asked.push({ at: performance.now(), to: String(to), method: /"method":"(\w+)/.exec(String(request?.body))?.[1] ?? "" });
+    await sleep(tripMs);
     if (isAway) throw new TypeError("fetch failed");
-    if (String(to).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10, port: toBase58(contract) });
+    if (String(to).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10, port: toBase58(contract), keys: toBase58(contract) });
     if (String(to).includes("/events")) {
+      if (isFull) return new Response("This session is full", { status: 503 });
       seen.streams++;
       return new Response(new ReadableStream({ start: (body) => body.enqueue(new TextEncoder().encode(": ready 1\n")) }));
     }
-    const { id, method } = JSON.parse(String(request!.body));
-    const says: Record<string, object> = {
-      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "getChainTip", "getBalance", "faucet_requestAirdrop"] },
+    const { id, method, params } = JSON.parse(String(request!.body));
+    if (method === "sendTransaction") {
+      const transactionHash = toBase58(hashTransaction(deserializeSignedTransaction(fromHex0x(params.signedTransaction)).tx));
+      const receipt = { transactionHash, blockHeight: "5", execution: { result: "return", returnData: "0x0100" }, events: [], gasUsed: "1" };
+      return Response.json({ jsonrpc: "2.0", id, result: { transactionHash, receipt } });
+    }
+    const says: Record<string, object | null> = {
+      getTransactionStatus: { status: "unknown" },
+      getTransactionReceipt: null,
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "getChainTip", "getBalance", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "simulateInvocation", "faucet_requestAirdrop"] },
       getNetworkInfo: { networkHash: "1".repeat(32) },
       getServerLimits: { maxSimulationGas: "25000000", maxSimulationCalldataBytes: "1000", maxEventsPerPage: 1, maxTransactionsPerPage: 1, maxCursorBytes: "1" },
-      getChainTip: { blockHeight: "5", blockHash: word(1) },
+      getChainTip: { blockHeight: "5", blockHash: "1".repeat(32) },
       getBalance: { address: toBase58(contract), rawBalance: "7", stateBlockHeight: "5" },
     };
     return Response.json({ jsonrpc: "2.0", id, result: says[method] });
@@ -410,7 +423,7 @@ async function leftOpen(t: TestContext, at: string) {
     void until(100, async () => isOver || !!(await held()).value).then(() => (seen.arrived = true));
     t.after(() => (isOver = true, stop()));
   };
-  return { asked, seen, go, flyby, away: (is: boolean) => (isAway = is) };
+  return { asked, seen, go, flyby, away: (is: boolean) => (isAway = is), full: (is: boolean) => (isFull = is) };
 }
 
 test("a page that is left open asks a session that is away ever more seldom, down to about once a second in all", async (t) => {
@@ -427,22 +440,77 @@ test("a page that is left open asks a session that is away ever more seldom, dow
   assert.ok(then <= 11 && last >= 3 && last <= 10, `${first}, then ${then} and ${last} in five seconds each`);
 });
 
-test("one answer after a while lets all of a page's questions go at once, and a call doesn't wait for it", async (t) => {
-  const { asked, seen, go, away, flyby } = await leftOpen(t, "http://back.test");
+test("one answer after a while lets all of a page's questions go at once", async (t) => {
+  const { seen, go, away } = await leftOpen(t, "http://back.test");
   away(true);
   go();
   await sleep(4000);
   assert.deepEqual(seen, { shown: 0, looked: 0, arrived: false, streams: 0 });
   away(false);
-  asked.length = 0;
-  // It fails at this gateway, but it's sent, and what it asks first is not held back.
-  const wallet = flyby.wallet(Keypair.random().rawSecretKey());
-  const pressed = performance.now();
-  void wallet.executeAndWait({ invocation: ERC20.v0_1.transfer.invocation(contract, gas(), { receiver: contract, amount: 1n }), gasLimit: gas(), expiryBlocks: 100n }).catch(() => {});
-  while (!asked.length) await sleep(1);
-  assert.ok(performance.now() - pressed < 200, `asked after ${performance.now() - pressed} ms`);
-  await sleep(700);
+  await sleep(1700);
   assert.ok(seen.shown && seen.looked > 3 && seen.arrived && seen.streams, JSON.stringify(seen));
+});
+
+const pay = ERC20.v0_1.transfer.invocation(contract, gas(), { receiver: contract, amount: 1n });
+
+test("whatever a person starts asks at once, whatever the page asks by itself", async (t) => {
+  const { asked, go, away, full, flyby } = await leftOpen(t, "http://pressed.test");
+  const wallet = flyby.wallet(Keypair.random().rawSecretKey());
+  const presses: [first: string, press: () => Promise<unknown>][] = [
+    ["getChainTip", () => wallet.executeAndWait({ invocation: pay, gasLimit: gas(), expiryBlocks: 100n })],
+    ["getChainTip", () => wallet.execute({ invocation: pay, gasLimit: gas(), expiryBlocks: 100n })],
+    ["getChainTip", () => wallet.executeCallsAndWait({ calls: [ERC20.v0_1.transfer.call({ address: contract, gasLimit: gas(), args: { receiver: contract, amount: 1n } })], gasLimit: gas() })],
+    ["simulateInvocation", () => flyby.allowKey(wallet, contract, Keypair.random())],
+  ];
+  full(true);
+  go();
+  for (const [first, press] of presses) {
+    away(true);
+    await sleep(3000);
+    away(false);
+    asked.length = 0;
+    void press().catch(() => {});
+    await sleep(30);
+    assert.ok(asked.some(({ method }) => method === first), `${first}: ${JSON.stringify(asked)}`);
+  }
+});
+
+test("a session with no room for another stream still takes every call and shows every read", async (t) => {
+  const { full } = await leftOpen(t, "http://full.test", 50);
+  full(true);
+  const pages = await Promise.all(Array.from({ length: 12 }, async (_, i) => {
+    const flyby = await openFlyby(`http://full-${i}.test`);
+    const read = () => flyby.client.getBalance({ address: contract });
+    t.after(flyby.watch({ contracts: [contract], read, show: () => {} }).stop);
+    // Past the time that the newest block is known for, and at any moment of the stream's pauses.
+    await sleep(4000 + 90 * i);
+    const from = performance.now();
+    await read();
+    const took = performance.now() - from;
+    await sleep(300);
+    const sent = await flyby.wallet(Keypair.random().rawSecretKey()).executeAndWait({ invocation: pay, gasLimit: gas(), expiryBlocks: 100n }).then(({ receipt }) => receipt.execution, String);
+    return [sent, took] as const;
+  }));
+  for (const [sent, took] of pages) {
+    assert.equal((sent as { result?: string }).result, "return", String(sent));
+    assert.ok(took < 300, `${took} ms`);
+  }
+});
+
+test("a call that was on its way when the session went keeps its own pace, and is done once it's back", async (t) => {
+  const { asked, go, away, flyby } = await leftOpen(t, "http://sent.test");
+  const wallet = flyby.wallet(Keypair.random().rawSecretKey());
+  go();
+  await sleep(100);
+  const looks = () => asked.filter(({ method }) => method.startsWith("getTransaction") || method === "sendTransaction").length;
+  let hash = "";
+  const done = wallet.executeAndWait({ invocation: pay, gasLimit: gas(), expiryBlocks: 100n }, { pollingIntervalMs: 5, onSigned: (own) => { hash = toBase58(own); away(true); } });
+  while (!hash) await sleep(1);
+  const before = looks();
+  await sleep(1500);
+  assert.ok(looks() - before > 12, `${looks() - before} looks`);
+  away(false);
+  await done;
 });
 
 test("a session that fails at one thing only is not taken for gone", async () => {

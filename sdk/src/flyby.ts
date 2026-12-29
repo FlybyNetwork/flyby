@@ -3,7 +3,7 @@ import { blockHeight, type ContractAddress, Ed25519Signer, fromBase58, toBase58 
 import { FlybyKeys } from "./bindings/flyby_keys.ts";
 import { FlybyPort } from "./bindings/flyby_port.ts";
 import { ERC20, FlybyToken, flyby_engine } from "./bindings/flyby_token.ts";
-import { blocksIn, type Client, connect, FaucetEmpty, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
+import { blocksIn, type Client, connectBoth, FaucetEmpty, gas, isCrowded, NoAnswer, NotTaken, openWallet, run, type Wallet } from "./engine.ts";
 import { type MessageSigner, signKey } from "./keys.ts";
 import { type Reach, reachOf } from "./reach.ts";
 import {
@@ -174,20 +174,21 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   // A page that nobody is at must not keep the engine at full speed.
   const alone = () => background || !!touch && (page!.hidden || Date.now() > touch.at + ALONE_MS);
   // Asked at the same time, as someone far away waits for every trip.
-  const opening = connect(`${url}/rpc?receipt`, {
+  const options = (waits: boolean) => ({
     // Sent as JSON, a browser asks the gateway's leave first, which is a whole trip more, and some do so each time.
     headers: { "Content-Type": "text/plain" },
     // One lost answer must not hold up all that comes after it.
     timeoutMs: ANSWER_MS,
-    fetch: async (rpc, init) => {
-      // A call that someone waits for goes at once.
-      if (!/"method":"(send|faucet)/.test(String(init?.body))) await reach.turn(init?.signal);
+    fetch: async (rpc: RequestInfo | URL, init?: RequestInit) => {
+      if (waits) await reach.turn(init?.signal);
       if (isOff) throw new Error("The session was not opened");
       if (alone()) return reach.ask(() => fetch(`${rpc}&background`, init), init?.signal);
       called = Date.now();
       return reach.ask(() => fetch(rpc, init), init?.signal);
     },
-  }).catch((e) => {
+  });
+  // What a person started asks by a client of its own, which never waits for the page's other questions or fails with them.
+  const opening = connectBoth(`${url}/rpc?receipt`, options(true), options(false)).catch((e) => {
     throw isCrowded(e) ? new NotTaken(CROWDED, { cause: e }) : e;
   });
   opening.catch(() => {});
@@ -199,8 +200,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     isOff = true;
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub}, not the session that was expected`);
   }
-  const client = await opening;
-  const showFrom = readFrom(client);
+  const [client, pressed] = await opening;
+  const shows = [client, pressed].map(readFrom);
+  const showFrom = (block: bigint) => shows.forEach((show) => show(block));
   /** The engine had made no block beyond `height` at `at`, by `clock()`, so a call's expiry counted from there is never past already. */
   let tip = { height: BigInt(status.block), at: asked };
   const heardOf = (height: bigint, at: number) => {
@@ -216,8 +218,8 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
   });
   const hub = openHub(status.network, status.hub);
 
-  const balance = (token: ContractAddress, addr: ContractAddress, since = 0n) =>
-    asOf(since, () => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }));
+  const balance = (token: ContractAddress, addr: ContractAddress, since = 0n, by = client) =>
+    asOf(since, () => ERC20.v0_1.getBalanceOf.view({ client: by, address: token, args: { addr } }));
 
   /** The streams of this page that are refused, as its network has too many open. */
   const crowded = new Set<object>();
@@ -261,7 +263,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
 
   /** Waits until reads show a call. It has landed, so nothing here may fail it. */
   async function shown(token: ContractAddress, sent: Awaited<ReturnType<typeof run>>) {
-    await balance(token, token, sent.receipt.blockHeight).catch(() => {});
+    await balance(token, token, sent.receipt.blockHeight, pressed).catch(() => {});
     return sent;
   }
 
@@ -277,10 +279,9 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     /** A session key: it signs on the engine only and never holds anything on Stellar. */
     wallet(seed: Uint8Array): Wallet {
       const signer = Ed25519Signer.fromSeed(seed);
-      const wallet = openWallet(client, signer, status.blockMs);
+      const wallet = openWallet(pressed, signer, status.blockMs);
       const executeAndWait: Wallet["executeAndWait"] = async (request, wait) => {
         const sent = clock();
-        reach.hurry();
         const done = await wallet.executeAndWait(expiring(request), wait);
         heardOf(done.receipt.blockHeight, sent);
         return done;
@@ -398,10 +399,10 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     async allowKey(wallet: Wallet, app: ContractAddress, owner: Keypair | MessageSigner, seconds = 86_400) {
       const { place, allow } = FlybyKeys.v0_1;
       const address = engineAddress(status.keys);
-      const name = (await place.view({ client, address, args: undefined })).value;
+      const name = (await place.view({ client: pressed, address, args: undefined })).value;
       // The session's clock: an account's newest approval counts, and its devices may disagree on the time.
-      const { blockHeight } = await client.getChainTip();
-      const block = await client.getBlockByHeight({ blockHeight: blockHeight - 1n });
+      const { blockHeight } = await pressed.getChainTip();
+      const block = await pressed.getBlockByHeight({ blockHeight: blockHeight - 1n });
       const issued = Number(BigInt(block!.blockTimepoint) / 1_000_000_000n);
       const signed = await signKey(owner, {
         app, key: wallet.account.address, place: new TextDecoder().decode(name), issued, ends: issued + seconds,
@@ -657,6 +658,8 @@ function follow(
         if (answer.status === 429 && why.startsWith("Too many")) {
           // The first may only be a page before this one that has just closed.
           if (++refusals > 1) crowd(true);
+        } else if (why.startsWith("This session is full")) {
+          refusals++;
         } else if (answer.ok) {
           // Nothing else ends it, as a line that is lost in between.
           refusals = 0;

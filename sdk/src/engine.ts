@@ -68,15 +68,14 @@ class Transport extends HttpTransport {
   #network?: unknown;
   readonly #opening = new Map<string, Promise<unknown>>();
 
-  /** Asks for all of `OPENING` at once, each for whoever wants it first. */
-  open() {
-    for (const method of OPENING) {
-      const answer = this.request(method, {});
+  /** Asks for all of `OPENING` at once, each for whoever wants it first, or takes what another has `asked`. */
+  open(asked = new Map(OPENING.map((method) => [method, this.request(method, {})]))) {
+    for (const [method, answer] of asked) {
       // Whoever wants it hears of a failure.
-      answer.catch(() => {});
+      answer.then((said) => { if (method === "getNetworkInfo") this.#network = said; }, () => {});
       this.#opening.set(method, answer);
     }
-    return this;
+    return asked;
   }
 
   /** Asks again what the gateway had no room for, after a rest, and a read that new blocks overtook
@@ -124,7 +123,15 @@ class Transport extends HttpTransport {
 }
 
 export async function connect(rpcUrl: string, options?: HttpTransportOptions) {
-  return createThruputClient({ cluster: localnet({ rpcUrl }), transport: new Transport(rpcUrl, options).open() });
+  return (await connectBoth(rpcUrl, options))[0];
+}
+
+/** Two clients of one session, which ask what they need first only once. */
+export async function connectBoth(rpcUrl: string, options?: HttpTransportOptions, others = options) {
+  const [one, other] = [new Transport(rpcUrl, options), new Transport(rpcUrl, others)];
+  other.open(one.open());
+  const client = (transport: Transport) => createThruputClient({ cluster: localnet({ rpcUrl }), transport });
+  return Promise.all([client(one), client(other)]);
 }
 
 /** A time counted in blocks of 10 ms, in those of a session that may make them this much sooner. */

@@ -1143,13 +1143,13 @@ test("a press that nobody can pay for ends at once, and the ways out work again"
   [state, lies, isAway] = [undefined, { ...left, score: 9n, best: 9n, turns: 1n, round: 3n, pot: 6n }, true];
   await load("unpaid");
   for (const [e, says] of [
-    [await faucetSaid(t, 424, "The session gave nothing. Ask again"), /^The faucet gave nothing\. Try again in a minute/],
+    [await faucetSaid(t, 424, "The session gave nothing. Ask again"), /^The test faucet gave nothing\. Try again in a minute/],
     [await faucetSaid(t, 424, "Stellar's Friendbot gave no account, so the session gave nothing. Ask again"), /^Stellar's test faucet made you no account/],
-    [await faucetSaid(t, 429, "Too many faucet requests from your network, which has had its share for now. Try again in 5 minutes"), /had its share.*more in 5 minutes/],
+    [await faucetSaid(t, 429, "Too many faucet requests from your network, which has had its share for now. Try again in 5 minutes"), /had its share.*Try again in 5 minutes/],
     [await faucetSaid(t, 429, "Too many calls"), /^Too many calls come from your network/],
     [await faucetSaid(t, 507, "This session has nearly run out of room, so until its operator makes room it gives nothing away"), /nearly full/],
-    [await faucetSaid(t, 502, "The session did not answer"), /^The faucet didn't answer/],
-    [await faucetSaid(t), /^The faucet didn't answer/],
+    [await faucetSaid(t, 502, "The session did not answer"), /^The test faucet didn't answer/],
+    [await faucetSaid(t), /^The test faucet didn't answer/],
     [new FaucetEmpty(), /faucet is empty/],
     // Of a look at what this player holds.
     [new TypeError("Failed to fetch"), /session isn't answering/],

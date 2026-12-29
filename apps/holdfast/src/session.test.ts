@@ -335,7 +335,7 @@ test("a new player whose network has had its share of tokens is told so", async 
   fund = () => {
     throw new sdk.NotTaken("Too many calls");
   };
-  await assert.rejects(play(), /^Error: Too many calls\.$/);
+  await assert.rejects(play(), /^Error: Too many calls come from your network\.$/);
 });
 
 test("a line that is down while a player comes back to life costs them no seat", async () => {
