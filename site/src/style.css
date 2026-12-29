@@ -119,9 +119,12 @@ header.top { position: sticky; top: 1rem; z-index: 5; display: flex; flex-wrap: 
 #way:empty { display: none; }
 .count b { font-size: 1.7rem; font-weight: 500; line-height: 1.35; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
 #controls { display: flex; flex-wrap: wrap; gap: 0.6rem; align-content: start; }
-#controls > :is(h2, #aboard, p) { flex-basis: 100%; }
+#controls > :is(h2, #practice, #aboard, p) { flex-basis: 100%; }
 #controls h2 { font-size: 1.1rem; line-height: 1.45; letter-spacing: -0.01em; margin-bottom: 0.4rem; max-width: 30rem; }
 #aboard { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+/* It is disabled meanwhile, and the practice button takes its place. */
+#controls:has(#practice:not([hidden])) #go { display: none; }
+#practice p { margin-bottom: 0.8rem; font-size: 0.92rem; color: var(--soft); }
 #add { min-width: 7rem; }
 #controls > p { font-size: 0.92rem; color: var(--ink); }
 #controls > p:has(#notice:empty) { display: none; }

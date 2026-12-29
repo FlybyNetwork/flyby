@@ -37,6 +37,10 @@
             <h2>Your counter</h2>
             <button id="go" class="main" type="button" disabled>Start a counter</button>
             <button id="own" type="button" disabled>Start with my own wallet</button>
+            <div id="practice" hidden>
+              <p>Your counter is on its way. Until it's here, count on a practice counter. That one is on Flyby too, but its number never goes to Stellar or into your counter.</p>
+              <button id="try" class="main" type="button">Add 1 for practice</button>
+            </div>
             <div id="aboard" hidden>
               <button id="add" class="main" type="button">Add 1</button>
               <button id="timer" type="button">Add 20 on a timer</button>
@@ -49,6 +53,7 @@
           <div class="count">
             <p><span class="label stellar">On Stellar</span><b id="there">–</b></p>
             <p><span class="label session">On Flyby</span><b id="here">–</b></p>
+            <p id="practised-line" hidden><span class="label">Practice, on Flyby</span><b id="practised">0</b></p>
             <p><span class="label">Time per tap</span><b id="tap">–</b></p>
             <p id="way" title="The quickest of the last five requests that this page made for the session's status"></p>
           </div>

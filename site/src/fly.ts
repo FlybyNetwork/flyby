@@ -1,5 +1,5 @@
 import "./shell.ts";
-import { type Flyby, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
+import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, type StellarSigner } from "@flyby/sdk";
 import { able } from "../../apps/buttons.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { Told } from "../../apps/money.ts";
@@ -10,6 +10,7 @@ import { forget, keep, kept, keptOf, leftBehind, whereIs } from "./kept.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
 import { type Entry, readHub } from "./ledger.ts";
 import { GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText, way } from "./pulse.ts";
+import { Practice } from "./practice.ts";
 import { noticeOn } from "./taps.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
@@ -114,11 +115,53 @@ function play(work: () => Promise<unknown>, done: (ms: number) => void) {
   });
 }
 
+const middle = (all: number[]) => all.toSorted((a, b) => a - b)[all.length >> 1]!;
+
 function added(ms: number) {
   adds.push(ms);
-  perTap = adds.toSorted((a, b) => a - b)[adds.length >> 1]!;
+  perTap = middle(adds);
   log(`Added 1, ${adds.length} time${adds.length > 1 ? "s" : ""}`, `${spent(perTap)} each`, "adds");
   $("tap").textContent = spent(perTap);
+}
+
+/** Something to count on while the visitor's own counter is being locked. Its number is shown and told apart from that one's. */
+let practice: Practice | undefined;
+
+async function practise(flying: Trip) {
+  const now = new Practice(flying.player, engineAddress(flying.flyby.status.tokens[0]!.engine));
+  const taps: number[] = [];
+  practice = now;
+  const draw = () => {
+    if (practice !== now) return;
+    $("practised").textContent = String(now.count);
+    if (taps.length) log("Practice, not on Stellar", `${now.count} in all, ${spent(middle(taps))} each`, "practice-log");
+  };
+  $("try").onclick = () => void play(async () => {
+    const start = performance.now();
+    await now.add();
+    taps.push(performance.now() - start);
+    await now.read(flying.flyby.client);
+    draw();
+  }, () => {});
+  try {
+    await flying.fund();
+    // One that was locked in vain before goes on where it was.
+    await now.read(flying.flyby.client);
+  } catch (e) {
+    // Whatever keeps it from starting keeps the real one too, and is said there.
+    return console.warn("No practice counter:", e);
+  }
+  if (practice !== now) return;
+  draw();
+  $("practice").hidden = $("practised-line").hidden = false;
+}
+
+function endPractice() {
+  if (!practice) return;
+  practice = undefined;
+  $("practice").hidden = $("practised-line").hidden = true;
+  // Taps that are still out were not for the real one.
+  notice.forget();
 }
 
 async function choose() {
@@ -146,6 +189,7 @@ function earlier(flyby: Flyby, contracts: Contracts) {
 }
 
 function aboard(flying: Trip) {
+  endPractice();
   hero.away();
   lastFlight = flying.delegation;
   // Stellar's events may have told of it before the call returned.
@@ -203,6 +247,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
         spare = undefined;
         show();
       }
+      if (!again) void practise(trip);
       // One that is not locked yet is locked with the same account, so Stellar takes only one of two tries.
       const where = await goOn(trip, contracts);
       if (where === "up" || where === "home") return;
@@ -223,6 +268,7 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       $("add").focus({ preventScroll: true });
     },
     (e) => {
+      endPractice();
       hero.stay(false);
       // Nothing was sent, so the next try may be from another account.
       if (e instanceof WalletError) trip = undefined;
@@ -263,6 +309,7 @@ function bringHome(flying: Trip) {
 /** `start` is when its release was asked for, if this page did. */
 function landed(count: bigint, start?: number) {
   onStellar = count;
+  endPractice();
   forget(trip!);
   notice.forget();
   hero.land(String(count));

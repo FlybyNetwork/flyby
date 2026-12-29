@@ -58,7 +58,7 @@ let opened = 0;
 /** Opens the page in a browser that keeps `store`. The first counter it locks has this `number` on the session, and each holds 5 when it's back. */
 async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> | undefined, { number = 7n, isUp = false, ledger = 0 } = {}) {
   const ids = [...readFileSync(new URL("../fly/index.html", import.meta.url), "utf8").matchAll(/ id="([^"]+)"/g)].map(([, id]) => id!);
-  const page = new Map(ids.map((id) => [id, Object.assign(new Part(), { id, hidden: id === "last" || id === "aboard" })]));
+  const page = new Map(ids.map((id) => [id, Object.assign(new Part(), { id, hidden: ["practice", "practised-line", "aboard"].includes(id) })]));
   const find = (part: Part, id: string): Part | undefined => (part.id === id ? part : part.children.map((child) => find(child, id)).find(Boolean));
   const document = { hidden: false, createElement: () => new Part(), getElementById: (id: string) => page.get(id) ?? [...page.values()].map((part) => find(part, id)).find(Boolean) ?? null, addEventListener() {} };
   const storage = { getItem: (k: string) => store?.get(k) ?? null, setItem: (k: string, v: string) => { if (!store) throw new Error("full"); store.set(k, v); }, removeItem: (k: string) => void store?.delete(k) };
@@ -67,7 +67,20 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
   const contracts = { hub: "HUB", operator: 1, home: "HOME", app: "APP" };
   let take!: (entries: object[], ledger?: number) => void;
   let prepares: Promise<void> | undefined;
+  let handOver: Promise<void> | undefined;
+  /** What the practice counter has on the session, for each key. */
+  const practised = new Map<string, bigint>();
+  class Practice {
+    count = 0n;
+    name: string;
+    constructor(player: { name: string }) { this.name = player.name; }
+    async add() { practised.set(this.name, (practised.get(this.name) ?? 0n) + 1n); }
+    async read() { this.count = practised.get(this.name) ?? 0n; }
+  }
   class Trip {
+    flyby = flyby;
+    fund = async () => {};
+    get player() { return { name: this.owner.publicKey() }; }
     delegation?: bigint;
     owner: Keypair;
     key: Uint8Array;
@@ -79,17 +92,18 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
     // The page's watch, which would never end, asks with a client.
     async here(client?: object) { return client ? new Promise<bigint>(() => {}) : 0n; }
     async resume() { if (isUp) this.delegation = number; return isUp; }
-    async handOver() { this.delegation = number++; }
+    async handOver() { await handOver; this.delegation = number++; }
     async bringHome() { return 5n; }
     async isAway() { return true; }
   }
-  const flyby = { client: {}, status: { network: { passphrase: "Test" } }, saw() {}, hasRoom: async () => {} };
+  const flyby = { client: {}, status: { network: { passphrase: "Test" }, tokens: [{ engine: "11111111111111111111111111111111" }] }, saw() {}, hasRoom: async () => {} };
   const beside = (path: string) => new URL(path, import.meta.url).href;
   const mocks = [
     ["@flyby/sdk", { ...sdk, openFlyby: async () => flyby }],
     [beside("./shell.ts"), {}],
     [beside("./hero.ts"), { hero: new Proxy({}, { get: () => () => {} }) }],
     [beside("../../apps/moved.ts"), { whenMoved() {} }],
+    [beside("./practice.ts"), { Practice }],
     [beside("../../apps/starter/src/trip.ts"), { TIMER: {}, Trip }],
     [beside("./ledger.ts"), { readHub: (_: unknown, on: typeof take) => (take = on)([], ledger) }],
     [beside("./entries.ts"), { learnNames: async () => contracts, ownContracts: async () => contracts, nameOf: (e: { called: string }) => e.called, txLink: (tx: string) => Object.assign(new Part(), { text: tx.slice(0, 2), href: tx }) }],
@@ -100,7 +114,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
   await sleep(20);
   const at = (id: string) => page.get(id)!;
   const press = async (id: string) => { at(id).onclick(); await sleep(20); };
-  return { at, press, take, hold: (until: Promise<void>) => (prepares = until) };
+  return { at, press, take, hold: (until: Promise<void>) => (prepares = until), holdLock: (until: Promise<void>) => (handOver = until) };
 }
 
 const tx = (letter: string) => letter.repeat(64);
@@ -147,4 +161,32 @@ test("a counter that came home while the page was closed has no number of ledger
   for (let i = 0; i < 50; i++) await new Promise(setImmediate);
   again.take([RELEASED]);
   assert.match(again.at("log").textContent, /^Back on Stellar with \d\|$/);
+});
+
+test("while the counter is being locked a practice one counts, and neither has anything of the other", async (t) => {
+  const page = await open(t, new Map());
+  const { promise, resolve } = Promise.withResolvers<void>();
+  page.holdLock(promise);
+  await page.press("go");
+  assert.deepEqual(["practice", "practised-line", "aboard"].map((id) => page.at(id).hidden), [false, false, true]);
+  for (let i = 0; i < 3; i++) await page.press("try");
+  assert.equal(page.at("practised").textContent, "3");
+  assert.deepEqual([page.at("there"), page.at("here")].map((at) => at.textContent), ["0", "–"]);
+  resolve();
+  await sleep(20);
+  assert.deepEqual(["practice", "practised-line", "aboard"].map((id) => page.at(id).hidden), [true, true, false]);
+  assert.deepEqual([page.at("there"), page.at("here")].map((at) => at.textContent), ["0", "0"]);
+  assert.match(page.at("log").textContent, /^Your counter reached Flyby\|[^|]*\|Practice, not on Stellar\|3 in all/);
+});
+
+test("a counter that couldn't be locked ends the practice, and one can go on at once with the next try", async (t) => {
+  const page = await open(t, new Map());
+  page.holdLock(Promise.reject(new Error("no")));
+  await page.press("go");
+  assert.equal(page.at("practice").hidden, true);
+  // It first looks for some seconds whether Stellar took the lock after all.
+  await page.press("go");
+  await page.press("try");
+  assert.equal(page.at("practised").textContent, "1");
+  assert.equal(page.at("here").textContent, "–");
 });

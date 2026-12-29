@@ -42,6 +42,8 @@ import { type Block, Journal, waysOut } from "../src/journal.ts";
 import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
+import { STORAGE } from "../../apps/storage.ts";
+import { Practice } from "../../site/src/practice.ts";
 import { startPace } from "../src/pace.ts";
 import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
 import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, type ServerOptions, startServer } from "../src/server.ts";
@@ -701,6 +703,21 @@ test("a full session keeps a phone network's pages, and takes from the few addre
   await sleep(200);
   assert.deepEqual(phones.map((phone) => live.get(phone)), Array(18).fill(1));
   for (let i = 0; i < 4; i++) assert([5, 6].includes(live.get(`8.5.2.${i}`)!), `${live.get(`8.5.2.${i}`)} left`);
+});
+
+test("a practice counter counts every tap, also many at once, with the few tokens a visitor gets, and moves no money", async () => {
+  const token = await deploy(operator, engineCode("flyby_token"), 10n * TOKEN, (at) =>
+    ERC20.v0_1.initialize.invocation(at, gas(), { administrator: operator.account.address }));
+  const wallet = flyby.wallet(randomBytes(32));
+  await fund(operator, wallet.account.address, BigInt(STORAGE) * TOKEN);
+  const practice = new Practice(wallet, token);
+  await practice.read(flyby.client);
+  assert.equal(practice.count, 0n);
+  await practice.add();
+  await Promise.all(Array.from({ length: 30 }, () => practice.add()));
+  await practice.read(flyby.client);
+  assert.equal(practice.count, 31n);
+  assert.equal((await ERC20.v0_1.getBalanceOf.view({ client: flyby.client, address: token, args: { addr: wallet.account.address } })).value, 0n);
 });
 
 test("a session that is full still lets players cash out, and do nothing else", async (t) => {
