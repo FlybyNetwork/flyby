@@ -1,10 +1,11 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { existsSync, opendirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, Ed25519Signer } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
 import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
 import { isAnswered } from "./ports.ts";
@@ -20,6 +21,13 @@ export const KEEPS_ALL = "This engine keeps all blocks. To let old ones go, name
 
 /** What contracts store at the moment has to fit in it. */
 export const ENGINE_MEMORY = process.env.ENGINE_MEMORY || "2G";
+
+/** A new engine makes an account with native tokens for the key in this file, as part of its first block. This key is no secret: every
+ * new folder begins with it, so that everyone who runs a session's blocks comes to the same state. The session takes the tokens out. */
+const FIRST_KEY_FILE = "groundhog-faucet.key";
+const FIRST_SEED = createHash("sha256").update("The first account of every Flyby session").digest();
+export const FIRST_KEY = Ed25519Signer.fromSeed(FIRST_SEED);
+const FIRST_PAIR = Buffer.concat([FIRST_SEED, FIRST_KEY.publicKey.ed25519]);
 
 export interface NodeOptions {
   /** Where the config file and the chain's data live. */
@@ -290,6 +298,13 @@ async function launch({ dir, operator, port, blockMs, onDemand, forgets, stuckMs
   await clearPort(dir, port, signal);
   // It may hold the block that a kill undid.
   rmSync(join(dir, INDEX_NEXT), { recursive: true, force: true });
+  if (!existsSync(join(dir, "chain"))) {
+    const next = join(dir, "chain.next");
+    rmSync(next, { recursive: true, force: true });
+    mkdirSync(next, { mode: 0o700 });
+    writeFileSync(join(next, FIRST_KEY_FILE), FIRST_PAIR, { mode: 0o600 });
+    renameSync(next, join(dir, "chain"));
+  }
   const { last: name, count } = records(dir);
   const last = BigInt(name?.match(/\d+/)?.[0] ?? -1);
   // Nothing else is said until it is done, which looks like a hang.
@@ -377,6 +392,8 @@ async function launch({ dir, operator, port, blockMs, onDemand, forgets, stuckMs
         url,
         onDemand,
         forgets,
+        /** Its chain began with `FIRST_KEY`, whose tokens anyone can spend until they are taken. */
+        hasFirstKey: readFileSync(join(dir, "chain", FIRST_KEY_FILE)).equals(FIRST_PAIR),
         copied: () => (copied.length > 1 ? copied[0] : undefined),
         stop: async () => {
           stopping = true;
@@ -394,7 +411,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, forgets, stuckMs
 }
 
 /** A gateway that was killed leaves its node running, which holds the port and the data. */
-async function stopLeftover(chain: string) {
+export async function stopLeftover(chain: string) {
   const running = () => {
     try {
       const pattern = `--data-dir ${chain.replace(/[^\w/ -]/g, "\\$&")}( |$)`;

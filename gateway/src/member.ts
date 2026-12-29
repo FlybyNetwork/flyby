@@ -22,14 +22,15 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
 import { heardUpTo, remembered } from "./bridge.ts";
-import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
+import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, type Sent, whatIsAsked } from "./council.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { startNewest } from "./newest.ts";
 import { clearPort, died, ENGINE_MEMORY, holdFolder, KEEPS_ALL, type NodeOptions, startAt, startNode } from "./node.ts";
 import { hasTable } from "./payments.ts";
 import { bytesOf } from "./space.ts";
 import { sentIn, toStellar } from "./sent.ts";
-import { bundleMessage, cashOutMessage, runsOurs } from "./stellar.ts";
+import { openBooks, type OpenBooks, stateAfter } from "./results.ts";
+import { bundleMessage, cashOutMessage, lacksCall, type Results, resultsMessage, runsOurs } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
 import { within } from "./within.ts";
@@ -219,11 +220,13 @@ export async function startMember(options: MemberOptions) {
   let at: { block: number; time: number } | undefined;
   /** When a block was made, by the block itself, if our engine has run it. */
   let timeOf = async (_block: number): Promise<number | undefined> => undefined;
+  let stateOf = async (_block: number): Promise<string | undefined | null> => undefined;
   /** Its engine is installed or reads back its own blocks, which can take long. */
   let isStarting = false;
   const sessionFile = join(dir, "session.json");
+  const resultsFile = join(dir, "results.db");
   let { session } = own;
-  let following: { hub: ReturnType<typeof openHub>; stellar: Arrivals; session: Session } | undefined;
+  let following: { client: Client; hub: ReturnType<typeof openHub>; stellar: Arrivals; session: Session; books: OpenBooks } | undefined;
   let node: Awaited<ReturnType<typeof startNode>> | undefined;
   let newest: ReturnType<typeof startNewest> | undefined;
   /** A block that came out differently, until the session has given it again. */
@@ -262,8 +265,36 @@ export async function startMember(options: MemberOptions) {
     server.once("error", failed).listen(options.port, options.host, done);
   });
 
+  /** Signs what our own engine comes to at the same block. It counts only as far as it is asked, or an earlier block would be gone. */
+  async function agreeOn(results: Results) {
+    if (typeof results.block !== "bigint") throw new Error("Results need a block");
+    if (seen.from > 1) throw new Error(`This member began with the state of block ${seen.from}, so it can't know what was won before`);
+    const end = Date.now() + HOLD_MS;
+    const late = () => {
+      if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
+      if (Date.now() > end) throw new Error(`Not counted up to block ${results.block} yet`);
+    };
+    for (; !following || seen.height < results.block; await sleep(20, undefined, { signal })) late();
+    const { client, hub, books, session: { operator } } = following;
+    for (let at; (at = await books.count(results.block)) !== results.block; late()) {
+      if (at > results.block) throw new Error(`Results are counted up to block ${at} already`);
+    }
+    const said = results.tokens.flatMap(({ token, players }) =>
+      players.map(({ player, result }) => {
+        if (hex(player).length !== 64) throw new Error("This is no player");
+        return { token, player: toBase58(player as Uint8Array as ContractAddress), result };
+      }));
+    const wrong = await books.wrong(said);
+    if (wrong) throw new Contradiction(`Our engine says something else of what ${wrong.player} won`);
+    if (!seen.isAlike) throw new Error("The session's engine began with another first block than ours, so its states can't be compared");
+    if (hex(await stateAfter(client, results.block)) !== hex(results.state)) throw new Contradiction(`Our engine has another state after block ${results.block}`);
+    if (seen.signer !== signer.publicKey()) await checkKey(hub, operator);
+    return signer.sign(resultsMessage(hub, operator, results));
+  }
+
   /** Signs once our own engine has said the same. */
   async function agree(claim: Claim) {
+    if ("results" in claim) return agreeOn(claim.results);
     let looked = 0;
     for (const end = Date.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
       if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
@@ -321,7 +352,7 @@ export async function startMember(options: MemberOptions) {
     const stellar = new Arrivals(seen, hub, session.operator, openRpc(options.stellar), options.report, options.isWitness ? WITNESS_REST_MS : undefined);
     isStarting = true;
     const { client, tip } = await startEngine(session).finally(() => (isStarting = false));
-    following = { hub, stellar, session };
+    following = { client, hub, stellar, session, books: openBooks(node!.url, resultsFile, tokens) };
     state = "watching";
     options.report({ kind: "watching", hub: session.hub, operator: session.operator, block: tip });
     // A kill can leave blocks that our engine made and nobody compared yet.
@@ -356,6 +387,8 @@ export async function startMember(options: MemberOptions) {
       seen.add(upTo, { bundles: [], exits: [] });
     };
 
+    let isSigned = seen.from === 1;
+
     const after = (at: number, restMs = 0) => {
       const ask = (from: number, call = 0) => patiently(async () => {
         const query = `?from=${from}&call=${call}`;
@@ -379,16 +412,19 @@ export async function startMember(options: MemberOptions) {
       tip: async () => height,
       unread: () => seen.height,
       copied: node!.copied,
-      // It can have all of them from the session again.
-      pack: async () => {},
+      // It can have the blocks from the session again. By now they are too old to be asked about, so counting them takes nothing away.
+      pack: async (_, to, signal) => void (seen.from === 1 && await following!.books.countBefore(to, signal)),
       forget: async () => {},
       onError: (e) => options.report({ kind: "error", why: String(e) }),
     });
+    const isFirst = (block: number) => block > 1 && block === seen.from;
+    stateOf = async (block) => (isFirst(block) ? seen.state : block > height ? undefined : seen.isAlike ? hex(await stateAfter(client, BigInt(block))) : null);
     timeOf = async (block) => {
+      if (isFirst(block)) return seen.fromTime;
       const head = await client.getBlockByHeight({ blockHeight: BigInt(block) });
       return head ? millis(head.blockTimepoint) : undefined;
     };
-    if (height > 1) at = { block: height, time: height === seen.from ? seen.fromTime : (await timeOf(height))! };
+    if (height > 1) at = { block: height, time: (await timeOf(height))! };
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
       // The next ones are on their way while these run. A witness that has all but the last few waits for more of them.
@@ -411,6 +447,11 @@ export async function startMember(options: MemberOptions) {
           ran = true;
           height = some.at(-1)!.height;
           await take();
+          // A witness compares that itself, and all of it.
+          if (!options.isWitness && await stellar.isSigned(seen.from, height, stateOf) && !isSigned) {
+            isSigned = true;
+            options.report({ kind: "signed", why: "The state it began with led to one that was signed on Stellar" });
+          }
           at = { block: height, time: millis(some.at(-1)!.time) };
         }
       }
@@ -478,8 +519,7 @@ export async function startMember(options: MemberOptions) {
     renameSync(got, to);
   }
 
-  /** The engine has checked that what it was given is the state with this hash. That its block has the same hash is the session's word. */
-  async function begin({ block, hash }: { block: number; hash: string }) {
+  const blockOf = async (block: number) => {
     const [first] = await patiently(async () => {
       const answer = await fetch(new URL(`blocks?from=${block}`, options.session), { signal: AbortSignal.timeout(20_000) });
       if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
@@ -487,9 +527,16 @@ export async function startMember(options: MemberOptions) {
       if (!blocks.length) throw new Error(`The session does not give block ${block} yet`);
       return blocks;
     });
-    if (first!.height !== block || hex(fromBase58(first!.storageHash, 32)) !== hash) throw new Disagreement(`The state that the session gave is not the one of its block ${block}`, "garbled");
-    seen.begin(block, millis(first!.time));
-    options.report({ kind: "begins", block, state: first!.storageHash });
+    if (first!.height !== block) throw new Disagreement(`The session gave block ${first!.height} for block ${block}`, "garbled");
+    return { time: millis(first!.time), state: first!.storageHash };
+  };
+
+  /** The engine has checked that what it was given is the state with this hash. That its block has the same hash is the session's word. */
+  async function begin({ block, hash }: { block: number; hash: string }) {
+    const { time, state } = await blockOf(block);
+    if (hex(fromBase58(state, 32)) !== hash) throw new Disagreement(`The state that the session gave is not the one of its block ${block}`, "garbled");
+    seen.begin(block, time, hash);
+    options.report({ kind: "begins", block, state });
   }
 
   /** Our engine holds nothing that cannot be made again, so when it will not start, or
@@ -503,6 +550,7 @@ export async function startMember(options: MemberOptions) {
     const state = existsSync(given) ? readdirSync(given).map((name) => ({ name, path: join(given, name) }))[0] : undefined;
     if (seen.spoiled) {
       rmSync(own, { recursive: true, force: true });
+      for (const end of ["", "-wal", "-shm"]) rmSync(resultsFile + end, { force: true });
       seen.forget();
     }
     const start = async () => {
@@ -540,7 +588,10 @@ export async function startMember(options: MemberOptions) {
     if (options.keepHours && !node.forgets) throw new Error(KEEPS_ALL);
     seen.spoiled = false;
     const client = await connect(node.url);
-    return { client, tip: Number((await client.getChainTip()).blockHeight) };
+    const tip = Number((await client.getChainTip()).blockHeight);
+    // Of a folder from an older version it isn't known, and its first block may be gone.
+    if (tip === 1) seen.isAlike = hex(await stateAfter(client, 1n)) === hex(fromBase58((await blockOf(1)).state, 32));
+    return { client, tip };
   }
 
   const done = follow().catch((e) => {
@@ -581,6 +632,8 @@ export async function startMember(options: MemberOptions) {
       return doubted ?? following?.stellar.waits;
     },
     timeOf: (block: number) => timeOf(block),
+    /** The hash of all that contracts stored after a block that came out right, or `null` if ours can't be the session's. */
+    stateOf: (block: number) => stateOf(block),
     seen: seen as Pick<Seen, "saidIn" | "hasSaid" | "rest" | "mayBeBefore" | "from" | "fromTime">,
     stop: async () => {
       stop.abort();
@@ -588,6 +641,7 @@ export async function startMember(options: MemberOptions) {
       server.close();
       server.closeAllConnections();
       await newest?.stop();
+      await following?.books.stop();
       await node?.stop();
       seen.close();
       letGo();
@@ -656,11 +710,14 @@ async function checkCode(client: Client, contracts: (readonly [ContractAddress, 
   }
 }
 
+/** What Stellar says of an arrival. Once its event is forgotten, the hub still has the SHA-256 of a record's state. */
+type Arrived = Pick<ContractEvent, "name"> & { data: Partial<Record<string, any>>; stateHash?: string };
+
 /** Each record and deposit has to be the one Stellar sent, and tokens come from nowhere else. */
 export async function checkArrivals(
   events: EngineEvent[],
   tokens: { stellar: string; engine: ContractAddress }[],
-  onStellar: (arrival: bigint) => Promise<ContractEvent>,
+  onStellar: (arrival: bigint) => Promise<Arrived>,
 ) {
   const { ReceiveEvent, CreditEvent } = flyby_engine.v0_1;
   const { MintEvent } = thruput_erc20_if.v0_1.events;
@@ -696,10 +753,10 @@ export async function checkArrivals(
     if (!received) continue;
     const { arrival } = received.topics;
     const { engine_app, app, key, state, data } = received.fields;
-    const { name, data: sent } = await onStellar(arrival);
+    const { name, data: sent, stateHash } = await onStellar(arrival);
     const refused = hex(engine_app) === hex(e.event.address);
     const same = name === "Delegated" && toText(toEngine(sent.app!)) === toText(app) &&
-      hex(sent.key!) === hex(key) && sha256(sent.state!) === hex(state) &&
+      hex(sent.key!) === hex(key) && (stateHash ?? sha256(sent.state!)) === hex(state) &&
       (refused || (hex(sent.engine_app!) === hex(engine_app) && sha256(sent.data!) === hex(data)));
     if (!same) throw new Disagreement(`Record ${arrival} is not what Stellar says`);
   }
@@ -709,9 +766,9 @@ export async function checkArrivals(
  * with it. Or the record could be taken back as it was before what the action pays for. */
 export async function checkRests(
   operator: number,
-  { app, commits, actions }: Extract<Claim, { bundle: unknown }>["bundle"],
+  { app, commits, actions }: Extract<Sent, { bundle: unknown }>["bundle"],
   seen: Pick<Seen, "rest" | "takenBack" | "cursor">,
-  hub: Pick<ReturnType<typeof openHub>, "record">,
+  hub: Pick<ReturnType<typeof openHub>, "record" | "taken_back">,
   hear: (ledger: number) => Promise<void>,
 ) {
   /** The last commit that is needed of each record, so that Stellar is asked once for each. */
@@ -734,10 +791,20 @@ export async function checkRests(
     // One of several servers may not have the record yet that another told us of, which is not the same as gone.
     if (simulation!.latestLedger < heard) throw new Error("Stellar's server is behind");
     // Gone home with a commit, unless Stellar said by then that it was taken back.
-    await hear(simulation!.latestLedger);
-    if (seen.takenBack(delegation)) throw new Error(`Record ${delegation} was taken back, which action ${action} rests on`);
+    const { latestLedger } = simulation!;
+    await hear(latestLedger);
+    if (seen.takenBack(delegation) && !(await cameHome(hub, operator, delegation, latestLedger))) throw new Error(`Record ${delegation} was taken back, which action ${action} rests on`);
   };
   for (const some of groups([...needed], AT_ONCE)) await Promise.all(some.map(check));
+}
+
+/** Whether the hub says that a commit brought a record home that was gone by `ledger`. */
+async function cameHome(hub: Pick<ReturnType<typeof openHub>, "taken_back">, operator: number, delegation: bigint, ledger: number) {
+  const { result, simulation } = await hub.taken_back({ operator, delegation }).then((asked) => ({ result: asked.result, simulation: asked.simulation })).catch((e) => {
+    if (!lacksCall(e)) throw e;
+    return { result: true, simulation: undefined };
+  });
+  return !result && simulation!.latestLedger >= ledger;
 }
 
 /** What the hub said came in for this operator, read from Stellar by ourselves. */
@@ -749,6 +816,8 @@ export class Arrivals {
   readonly #report: (event: object) => void;
   readonly #restMs: number;
   #reading?: Promise<boolean>;
+  /** The hash of the session's state after some blocks, as it was signed on Stellar. */
+  readonly #states = new Map<number, string>();
   /** What the blocks take in and we haven't heard from Stellar, as long as that holds them up. */
   waits?: string;
 
@@ -762,14 +831,20 @@ export class Arrivals {
   }
 
   /** Waits for it as long as it takes: our server may be behind the operator's. */
-  async find(arrival: bigint, signal: AbortSignal): Promise<ContractEvent> {
+  async find(arrival: bigint, signal: AbortSignal): Promise<Arrived> {
     let state = "it was not looked up on Stellar yet";
     for (let tries = 1; ; tries++) {
       const found = this.#seen.arrival(arrival);
       this.waits = found ? undefined : `The next block takes in arrival ${arrival}, and ${state}`;
       if (found) return found;
       // They are read in order, so one with a later one here was gone before we came.
-      if (this.#seen.isPast(arrival)) {
+      const isPast = this.#seen.isPast(arrival);
+      const kept = isPast || tries % 10 === 5 ? await this.#kept(arrival).catch(() => undefined) : undefined;
+      if (kept) {
+        this.waits = undefined;
+        return kept;
+      }
+      if (isPast && kept === null) {
         throw new Missed(`Stellar has forgotten arrival ${arrival}, which came while this member was off. It can sign nothing from then on`);
       }
       let why = state = "Stellar does not show it";
@@ -784,6 +859,36 @@ export class Arrivals {
       }
       signal.throwIfAborted();
     }
+  }
+
+  /** What the hub itself has kept of it, or `null` from a hub that keeps nothing. */
+  async #kept(arrival: bigint): Promise<Arrived | null | undefined> {
+    const kept = await this.#hub.arrival({ operator: this.#operator, number: arrival }).then((asked) => asked.result).catch((e) => {
+      if (!lacksCall(e)) throw e;
+      return null;
+    });
+    if (!kept) return kept;
+    if (kept.tag === "Deposit") {
+      const [token, player, amount] = kept.values;
+      return { name: "Deposited", data: { arrival, token, player, amount } };
+    }
+    const [app, key, engine_app, state, data] = kept.values;
+    return { name: "Delegated", data: { arrival, app, key, engine_app, data }, stateHash: hex(state) };
+  }
+
+  /** Whether our engine came to a state that was signed on Stellar since the last time. It ends with one that it has otherwise. */
+  async isSigned(from: number, upTo: number, stateOf: (block: number) => Promise<string | undefined | null>) {
+    let is = false;
+    for (const [block, state] of this.#states) {
+      if (block > upTo) continue;
+      if (block >= from) {
+        const ours = await stateOf(block);
+        if (ours !== null && ours !== state) throw new Disagreement(`Our engine has another state after block ${block} than the one that was signed on Stellar`);
+        is ||= ours !== null;
+      }
+      this.#states.delete(block);
+    }
+    return is;
   }
 
   /** Reads until everything up to a ledger is known. */
@@ -810,7 +915,7 @@ export class Arrivals {
   }
 
   async #page() {
-    const topics = ["Delegated", "Deposited", "RolledBack"].map((name) =>
+    const topics = ["Delegated", "Deposited", "RolledBack", "ResultsPosted"].map((name) =>
       this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }),
     );
     const filters: rpc.Api.EventFilter[] = [
@@ -828,8 +933,15 @@ export class Arrivals {
           this.#seen.missed();
           return after(oldestLedger);
         })
-      : after((await this.#stellar.getHealth()).oldestLedger));
+      : this.#stellar.getHealth().then(({ oldestLedger }) => {
+          // Of what came before we did, nobody here knows what became.
+          this.#seen.missed();
+          return after(oldestLedger);
+        }));
     const events = page.events.flatMap(({ topic, value }) => this.#hub.parseEvent(topic, value) ?? []);
+    for (const { name, data } of events) {
+      if (name === "ResultsPosted") this.#states.set(Number(data.block), hex(data.state as Uint8Array));
+    }
     this.#seen.arrived(events, page.cursor);
     return page.cursor !== cursor;
   }
@@ -895,8 +1007,24 @@ export class Seen {
     return Number(this.#note("fromTime"));
   }
 
-  begin(block: number, time: number) {
+  /** The hash of the state that it began with. */
+  get state() {
+    return this.#note("state");
+  }
+
+  /** Our engine's first block has the same state as the session's, so all later ones have to as well. */
+  get isAlike() {
+    return this.#note("alike") === "yes";
+  }
+
+  set isAlike(is: boolean) {
+    this.#write("alike", is ? "yes" : "no");
+  }
+
+  begin(block: number, time: number, state: string) {
     this.#together(() => {
+      this.#write("alike", "yes");
+      this.#write("state", state);
       this.#write("from", String(block));
       this.#write("fromTime", String(time));
       this.#write("height", String(block));
@@ -1042,7 +1170,7 @@ export class Seen {
   }
 
   /** Whether our own engine has said all of it. Throws a `Contradiction` if it said something else. */
-  supports(claim: Claim) {
+  supports(claim: Sent) {
     const said = (what: string) =>
       this.#db.prepare("SELECT value FROM said WHERE what = ?").get(what)?.value as string | undefined;
     if ("out" in claim) return BigInt(said(exitId(claim.out)) ?? 0) >= claim.out.total && claim.out.total > 0n;
@@ -1057,7 +1185,7 @@ export class Seen {
 
   /** The first block by which our own engine had said all of it. A cash-out has to be one of the totals it said, as an honest
    * gateway sends no other. A member signs any up to the last, which takes nothing from anybody else. */
-  saidIn(claim: Claim) {
+  saidIn(claim: Sent) {
     if (!this.supports(claim)) return;
     if (this.#note("unmade")) throw new Error("This folder is from an older version, which did not keep all that is needed. Name an empty one with --dir");
     const first = (what: string, total = "") =>
@@ -1067,7 +1195,7 @@ export class Seen {
   }
 
   /** Whether all of a claim that our engine never said can be from before it began, as far as what it said since can tell. */
-  mayBeBefore(claim: Claim) {
+  mayBeBefore(claim: Sent) {
     const { from } = this;
     if (from === 1) return false;
     const said = (what: string) => this.#db.prepare("SELECT value FROM said WHERE what = ?").get(what)?.value as string | undefined;
@@ -1101,8 +1229,8 @@ const exitId = ({ token, player, to }: { token: string; player: Uint8Array; to: 
   `exit ${token} ${hex(player)} ${to}`;
 
 /** What a bundle says, each part under a name of its own. */
-function claims({ app, commits, actions }: Pick<Extract<Claim, { bundle: unknown }>["bundle"], "app" | "actions"> & {
-  commits: Omit<Extract<Claim, { bundle: unknown }>["bundle"]["commits"][number], "after">[];
+function claims({ app, commits, actions }: Pick<Extract<Sent, { bundle: unknown }>["bundle"], "app" | "actions"> & {
+  commits: Omit<Extract<Sent, { bundle: unknown }>["bundle"]["commits"][number], "after">[];
 }): [what: string, value: string][] {
   return [
     ...commits.map(({ delegation, number, key, state, release }): [string, string] => [

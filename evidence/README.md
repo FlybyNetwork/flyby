@@ -102,7 +102,7 @@ the same file as our public session's hub, `contracts/stellar/flyby_hub.wasm`, S
 | [e7cdc5b8…](https://testnet.steexp.com/tx/e7cdc5b8ae3b0e418f8edb92b4a9c6b1421f9e25c7daf9c48babd55f2e286f8c) | The owner asks for its release |
 | [409a3615…](https://testnet.steexp.com/tx/409a361510ab2a438ae41888503812e403f78e719a3c30a687eb3c00d1d869b0) | An hour later the owner takes it back without the operator, at 5. What came after the last commit is lost |
 
-Its owner also had 30 XLM on the session. They're still in the hub, as deposits have no way out without the operator. The hub can't tell a wrong
+Its owner also had 30 XLM on the session. They're still in that hub, which is from before players could leave without the operator. The hub can't tell a wrong
 state from a right one if the operator signed it. Nor does it know who owns what on the session, so an operator could pay everyone's
 deposits to one player.
 

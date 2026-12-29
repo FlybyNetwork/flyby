@@ -5,7 +5,7 @@ import timers from "node:timers/promises";
 import { Address, type rpc, scValToNative, TransactionBuilder, type Transaction, type Operation } from "@stellar/stellar-sdk";
 import { type openHub, openHub as hubOf, openRpc, type StellarNetwork, type Status } from "@flyby/sdk";
 import { heardUpTo, remembered } from "./bridge.ts";
-import { type Claim, MOST_BODY, said } from "./council.ts";
+import { MOST_BODY, said, type Sent } from "./council.ts";
 import { Contradiction, type Doubt, type Seen, startMember } from "./member.ts";
 import type { CashOut } from "./stellar.ts";
 import { clock, type Compared, describe, Differs, number, unsettled, words } from "./verdict.ts";
@@ -30,15 +30,18 @@ const LEDGER_MS = 3000;
 type Stellar = Pick<rpc.Server, "getEvents" | "getHealth" | "getTransaction">;
 type Hub = Pick<ReturnType<typeof openHub>, "spec" | "options" | "parseEvent">;
 interface Engine {
-  seen: Pick<Seen, "saidIn" | "rest" | "mayBeBefore" | "fromTime">;
+  seen: Pick<Seen, "saidIn" | "rest" | "mayBeBefore" | "from" | "fromTime">;
   timeOf(block: number): Promise<number | undefined>;
+  /** The hash of all that contracts stored after a block, or `null` if ours can't be the session's. */
+  stateOf(block: number): Promise<string | undefined | null>;
 }
 interface Landed {
   hash: string;
   at: number;
   /** Its place among all that landed. */
   order: number;
-  claim: Claim;
+  /** With the results of players, the operator signs the hash of the state after a block. */
+  claim: Sent | { signed: { block: number; state: string } };
   /** It was compared, and no block explained it. */
   isOpen?: boolean;
 }
@@ -61,7 +64,7 @@ class Busy extends Error {}
 class Replaced extends Error {}
 
 /** What a transaction committed, as its events do not say which state it was. */
-export function commitIn(tx: Transaction, hub: string, operator: number): Claim {
+export function commitIn(tx: Transaction, hub: string, operator: number): Sent {
   const func = (tx.operations[0] as Operation.InvokeHostFunction).func;
   if (func?.type === "hostFunctionTypeInvokeContract") {
     const { contractAddress, functionName, args } = func.invokeContract;
@@ -81,13 +84,14 @@ export class OnStellar {
   /** What each call of `commit` holds and the hub has not said yet. Its events can be on two pages. */
   readonly #unsaid = new Map<string, Set<string>>();
   /** Those of a page that is not whole yet, so that asking again gets further. */
-  readonly #got = new Map<string, Claim | string>();
+  readonly #got = new Map<string, Sent | string>();
   /** The commits of each delegation, as they landed. */
   readonly #commits = new Map<bigint, { order: number; number: bigint }[]>();
   readonly #matched: Landed[] = [];
   readonly #early: Landed[] = [];
   /** No block says them, and they can be from before the state that the engine began with. */
   readonly #before: Landed[] = [];
+  readonly #unlike: Landed[] = [];
   /** How many actions ran in each transaction. The hub leaves out one that had its turn before. */
   readonly #ran = new Map<string, number>();
   readonly #failed: { at: number; text: string }[] = [];
@@ -163,11 +167,14 @@ export class OnStellar {
     const hashes = (all: Landed[]) => by(all).map(({ hash }) => hash);
     const matched = by(this.#matched);
     const bundles = matched.flatMap(({ claim, hash }) => ("bundle" in claim ? [{ ...claim.bundle, ran: this.#ran.get(hash) ?? 0 }] : []));
+    const signed = matched.flatMap(({ claim, hash }) => ("signed" in claim ? [{ block: claim.signed.block, hash }] : []));
     const sum = (all: number[]) => all.reduce((a, b) => a + b, 0);
     return {
       commits: sum(bundles.map((b) => b.commits.length)),
       actions: sum(bundles.map((b) => b.ran)),
-      cashOuts: matched.length - bundles.length,
+      cashOuts: matched.length - bundles.length - signed.length,
+      ...(signed.length && { signed: signed.reduce((a, b) => (a.block < b.block ? a : b)) }),
+      ...(this.#unlike.length && { unlike: by(this.#unlike).length }),
       ...(this.#before.length && { before: by(this.#before).length }),
       last: matched.reduce<Landed | undefined>((a, b) => (a && a.order > b.order ? a : b), undefined)?.hash,
       failed: by(this.#failed).map(({ text }) => text),
@@ -177,14 +184,23 @@ export class OnStellar {
   }
 
   /** It goes by the time of the block that said it, so it's the same however far the engine is by now. */
-  async #compare({ seen, timeOf }: Engine, time: number, limit: number) {
+  async #compare({ seen, timeOf, stateOf }: Engine, time: number, limit: number) {
     const open: Landed[] = [];
     for (const landed of this.#open) {
-      const block = landed.at > limit ? undefined : this.#saidIn(landed, seen);
+      const { claim } = landed;
+      if ("signed" in claim && landed.at <= limit && claim.signed.block < seen.from) {
+        this.#before.push(landed);
+        continue;
+      }
+      const block = landed.at > limit ? undefined : "signed" in claim ? await signedIn(landed, claim.signed, stateOf) : this.#saidIn(landed, claim, seen);
+      if (block === null) {
+        this.#unlike.push(landed);
+        continue;
+      }
       // An engine that began again may not have come to it yet.
       const made = block && await timeOf(block);
       const wait = (made ?? time) - landed.at;
-      if (landed.at <= limit && wait > LATE_MS && !made && honest(landed, () => seen.mayBeBefore(landed.claim))) {
+      if (landed.at <= limit && wait > LATE_MS && !made && !("signed" in claim) && honest(landed, () => seen.mayBeBefore(claim))) {
         // One that landed long after is named, as an honest operator sends what it has at once.
         landed.isOpen = landed.at > seen.fromTime + LATE_MS;
         (landed.isOpen ? open : this.#before).push(landed);
@@ -204,8 +220,8 @@ export class OnStellar {
     if (!open.length) throw new Error(this.unread);
   }
 
-  #saidIn(landed: Landed, seen: Engine["seen"]) {
-    const { claim, order } = landed;
+  #saidIn(landed: Landed, claim: Sent, seen: Engine["seen"]) {
+    const { order } = landed;
     const block = honest(landed, () => seen.saidIn(claim));
     // As a member does before it signs: else the record could be taken back as it was before what the action pays for.
     const { app, actions } = "bundle" in claim && block !== undefined ? claim.bundle : { app: "", actions: [] };
@@ -224,7 +240,7 @@ export class OnStellar {
     const busy = (e: unknown) => {
       throw new Busy(words(e));
     };
-    const topics = ["OperatorRegistered", "Committed", "ActionRan", "CashedOut"].map((name) => this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }));
+    const topics = ["OperatorRegistered", "Committed", "ActionRan", "CashedOut", "ResultsPosted"].map((name) => this.#hub.spec.eventTopicFilter(name, { operator: this.#operator }));
     const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [contractId], topics }];
     const page = await (async () => this.#stellar.getEvents(cursor
       ? { filters, cursor, limit: 100 }
@@ -237,7 +253,7 @@ export class OnStellar {
     });
     if (!page) return;
     const found: Omit<Landed, "claim">[] = [];
-    const claims = new Map<number, Claim>();
+    const claims = new Map<number, Landed["claim"]>();
     /** All that the hub says of calls of `commit`. */
     const says: { hash: string; what: string; at: number; order: number; ran?: { number: bigint; ok: boolean } }[] = [];
     let unread: { order: number; at: number; why: string } | undefined;
@@ -253,6 +269,7 @@ export class OnStellar {
       if (!isWhole) break;
       if (event?.name === "OperatorRegistered") continue;
       if (event?.name === "CashedOut") claims.set(order, { out: event.data as CashOut });
+      else if (event?.name === "ResultsPosted") claims.set(order, { signed: { block: Number(event.data.block), state: Buffer.from(event.data.state as Uint8Array).toString("hex") } });
       else {
         const isKnown = this.#unsaid.has(hash) || says.some((s) => s.hash === hash);
         if (event?.name === "Committed") says.push({ hash, at, order, what: commitName(event.data as Numbers) });
@@ -316,7 +333,7 @@ export class OnStellar {
   }
 
   /** What a transaction committed, or why that can't be read. */
-  async #ask(hash: string): Promise<Claim | string> {
+  async #ask(hash: string): Promise<Sent | string> {
     const answer = await this.#stellar.getTransaction(hash).catch((e: unknown) => {
       throw new Busy(words(e));
     });
@@ -334,6 +351,13 @@ type Numbers = { delegation: bigint; number: bigint };
 const commitName = (c: Numbers) => `commit ${c.number} of record ${c.delegation}`;
 const actionName = (a: Pick<Numbers, "number">) => `action ${a.number}`;
 
+async function signedIn(landed: Landed, { block, state }: { block: number; state: string }, stateOf: Engine["stateOf"]) {
+  const ours = await stateOf(block);
+  if (ours === null) return null;
+  if (ours !== undefined && ours !== state) throw new Differs(`${tell(landed)}. Our engine has another one, with the hash ${ours}`);
+  return ours === undefined ? undefined : block;
+}
+
 /** Asks our engine's memory about what landed. */
 function honest<T>(landed: Landed, ask: () => T) {
   try {
@@ -345,7 +369,7 @@ function honest<T>(landed: Landed, ask: () => T) {
 }
 
 function tell({ claim, hash, at }: Landed) {
-  const what = "out" in claim
+  const what = "signed" in claim ? `the hash ${claim.signed.state} of the state after block ${number(claim.signed.block)}` : "out" in claim
     ? `a cash-out to ${claim.out.to}, ${claim.out.total} in all`
     : [
       ...claim.bundle.commits.map((c) => `${commitName(c)}, with the state ${Buffer.from(c.state).toString("hex").slice(0, 200) || "(empty)"}`),

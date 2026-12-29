@@ -51,6 +51,17 @@ impl StellarAddress {
         bytes[start.len()..end].copy_from_slice(id);
         bytes[..end].try_into().ok().unwrap()
     }
+
+    /// The account that stands for this address in a session. Nobody has a key to it. What `FlybyToken::hold_for` says for it
+    /// can only be paid to the address itself, on Stellar. The hub's `leave_to` makes the same one.
+    pub fn stand_in(&self) -> ContractAddress {
+        let mut named = [0; 60];
+        named[..16].copy_from_slice(b"flyby_stellar_v1");
+        let address = self.to_stellar();
+        let end = 16 + address.len();
+        named[16..end].copy_from_slice(address.as_slice());
+        ContractAddress::from(*crypto::sha256(&named[..end]))
+    }
 }
 
 #[contract_type]
@@ -236,12 +247,46 @@ pub struct ExitEvent {
     pub total: i128,
 }
 
+/// `holder` now has `amount` of this token for `player` under `id`.
+#[derive(Event, Clone, Debug)]
+pub struct HoldEvent {
+    #[topic]
+    pub holder: ContractAddress,
+    #[topic]
+    pub player: ContractAddress,
+    pub id: u64,
+    pub amount: i128,
+}
+
+/// All that `holder` said under `id` before this counts `times` as much.
+#[derive(Event, Clone, Debug)]
+pub struct HoldTimesEvent {
+    #[topic]
+    pub holder: ContractAddress,
+    pub id: u64,
+    pub times: u32,
+}
+
 /// What a session's token adds to the standard one.
-#[contract(emits(ExitEvent))]
+#[contract(emits(ExitEvent, HoldEvent, HoldTimesEvent))]
 pub trait FlybyToken {
     /// Destroys the caller's tokens here and pays them out on Stellar.
     #[contract(effect = "stateChanging")]
     fn exit(&mut self, to: &StellarAddress, amount: i128);
+
+    /// Says that the calling contract has `amount` of this token for `player`, in place of what it last said of them under
+    /// `id`. That is the contract's own number: of a bet or a lot, or always 0 if it counts all of a player's money together.
+    /// An amount of 0 ends it. Whoever staked something that is still open has their stake. If the operator goes
+    /// silent, that much counts for the player on Stellar, up to what the contract has. Without a word it stays the
+    /// contract's, and nobody can take it out. Call it wherever that changes, in the same call, and let a failure undo that.
+    #[contract(effect = "stateChanging")]
+    fn hold_for(&mut self, id: u64, player: &ContractAddress, amount: i128);
+
+    /// Has all that the calling contract said under `id` so far count `times` as much, for every player: 0 for a bet that
+    /// lost, which is final, or what a bet pays that won. For contracts that keep no list of their players. A later `times`
+    /// takes the place of this one, and what `hold_for` says later counts once.
+    #[contract(effect = "stateChanging")]
+    fn hold_times(&mut self, id: u64, times: u32);
 }
 
 /// Prices carry eight decimal places.

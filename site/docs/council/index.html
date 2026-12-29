@@ -2,7 +2,7 @@
 <meta name="description" content="Let others run every block again, and have Stellar take nothing from an operator that they do not sign as well." />
 <article>
   <h1>A council</h1>
-  <p class="lede">Members run every block again on their own engines, and sign a commit or a cash-out only if theirs came out the same. Stellar takes nothing the operator signs alone.</p>
+  <p class="lede">Members run every block again on their own engines, and sign a commit, a cash-out or results only if theirs came out the same. Stellar takes nothing the operator signs alone.</p>
   <section id="what-a-member-checks">
     <h2>Checks</h2>
     <ul>
@@ -84,7 +84,7 @@ chmod +x .engine/quick/thruput</code></pre>
     <h2>Downtime</h2>
     <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again. A new one in its place would lack the same. If enough others are left, the operator can <a href="/docs/operator/#new-keys">go on without it</a>. The same goes for one that loses <code>seen.db</code>.</p>
     <ul>
-      <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
+      <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, and players can <a href="/security/#money">leave with what the last results say</a> after a day. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up. One that refuses, or sends a wrong signature, counts as off too, and the others are enough.</li>
       <li>If a member's engine can't start, it runs every block again from the first, or from the state it <a href="#recent">began with</a>. So never give it less memory than before.</li>
       <li>While too few are up, the session goes on but nothing reaches Stellar.</li>
@@ -121,10 +121,13 @@ chmod +x .engine/quick/thruput</code></pre>
     <pre data-name="In the repository"><code>npm run witness -- --session https://session.flyby.network --recent</code></pre>
     <ul>
       <li><b>Everything before that block is taken on trust.</b> Your engine works out the hash of the whole state and compares it with the one in the session's block.
-        So the state fits the block. But the operator made both, and nothing on Stellar holds that hash.</li>
-      <li>It prints the block and the hash. Compare the hash with that of somebody who ran every block, or of another member: <code>storageHash</code> in <code>/blocks</code>.</li>
+        So the state fits the block. But the operator made both.</li>
+      <li><b>A later state may stand on Stellar.</b> With the results of players, the hub's event holds a block and the hash of its state, signed by the operator and its council.
+        Your engine has to come to the same one, and the verdict names the transaction. A forged state can't lead there. Results are posted only when somebody's changed, so if nobody played since, none is there yet.</li>
+      <li>It prints the block and the hash. Compare the hash with that of somebody who ran every block, or of another member: it's the <code>storageHash</code> of that block in their engine.
+        In a session that began with an older version than this one, the engines of those who ran every block have other hashes, as each made up a first account of its own.</li>
       <li>What reached Stellar and can be from before that block is counted, and not compared. If it landed more than five minutes after the block, it's named, and the check ends with 21.</li>
-      <li>A member that began so signs only what its own engine has said since.</li>
+      <li>A member that began so signs commits and cash-outs that its own engine has said since. It signs no results, as it can't know what was won before. So have enough members that began with the first block, or no results get to Stellar.</li>
       <li>The engine writes down such a state now and then, and a young session has none yet. Then the command says so.</li>
     </ul>
     <p><b>A witness doesn't stop a wrong commit.</b> It shows it afterwards, to whoever runs one. Only a council stops it. Tokens that were
@@ -177,7 +180,8 @@ chmod +x .engine/quick/thruput</code></pre>
     <ul>
       <li>If one person runs all the members, they don't catch that person lying, only bugs and break-ins.</li>
       <li>Members see that a price was posted, not whether it was right.</li>
-      <li>They don't notice a deposit that the operator never lets in. Its tokens then stay in the hub.</li>
+      <li>They don't notice a deposit that the operator never lets in. The hub counts it all the same, so its player gets it back once the operator is closed.</li>
+      <li>They check every result that they are asked to sign, but don't say if the operator leaves somebody out.</li>
       <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and cash-outs then wait until that one has caught up.</li>
       <li>The operator sees each <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
       <li>The operator can still leave a call out, stop, or release a record when nobody asked. That would call off an <a href="/docs/templates/auction/">auction</a>.</li>

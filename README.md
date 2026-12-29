@@ -16,9 +16,10 @@ To try it, [send a counter](https://flyby.network/fly/) to our public session an
 It's an unaudited prototype on testnet, on the engine of [Project Thruput](#project-thruput), a technology preview. Its two main limits:
 
 - **One operator signs alone.** On the public session that's us. Stellar checks its signature, not its work.
-- **Deposited tokens can't leave without the operator.** If it goes silent, the contracts of all our apps but
+- **If the operator goes silent, what came last is lost.** Players take out their tokens about a day after asking, as of results it posts
+  every five minutes. The contracts of all our apps but
   [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can take their records back about an hour after asking, as of the last
-  commit. The tokens stay. So don't use it for real money.
+  commit. So don't use it for real money.
 
 [More on trust](#trust), and [what isn't built](#unfinished).
 
@@ -121,7 +122,7 @@ block can run side by side, even when they change the same data, and have no fee
 it will relate to Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
 
 - **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank them for it.
-- **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](engine-patches) for how a session uses the engine.
+- **Ours:** the hub, the port, the gateway, the council, our SDKs, and [29 patches](engine-patches) for how a session uses the engine.
   The public session runs [with them](https://flyby.network/docs/operator/#our-engine), `npm start` with Thruput's release.
 
 ## What's real, what's a stand-in
@@ -203,8 +204,10 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 - **What the operator can do.** It orders the calls, sets the clock and posts the prices, and there are no fraud proofs. A bad one could commit
   a wrong state or pay deposits out wrongly, but never more of a token than was deposited with it. You can
   [be one yourself](https://flyby.network/docs/operator/).
-- **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys). But if it signs alone, whoever steals its
-  key can take every deposit. If the key or the session's disk is lost, deposits stay in the hub.
+- **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys). Its owner can [pause payouts and
+  limit them by the day](https://flyby.network/docs/operator/#owner). If it signs alone and sets no limit, whoever steals its key can take
+  every deposit. If the key is lost, or the session's disk while it runs, players can [leave](https://flyby.network/leave/)
+  a day later with what the operator last said that they have.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran all four. It only helps if different people do.
 - **Check it yourself.** [One command](https://flyby.network/docs/council/#witness) runs the session's blocks again on your machine, and
@@ -219,7 +222,7 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 - **All history stays on disk unless you say otherwise:** about 2 GB a day idle ([measured](evidence/at-rest.txt)), far more in use.
   [`--keep-hours`](https://flyby.network/docs/operator/#old-blocks) lets old events and receipts go. It needs our build of the engine.
-- **Not built:** [a way out for deposits](https://flyby.network/security/#way-out), private sessions, one session across regions, disputes.
+- **Not built:** private sessions, one session across regions, disputes.
 - **One transaction of commits a ledger** for each operator, for one app at a time. [All limits](https://flyby.network/docs/reference/limits/)
 - **Tapline's odds** [can be beaten](https://tapline.trade/odds/) by someone who sees Binance's prices first. In Holdfast
   [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).

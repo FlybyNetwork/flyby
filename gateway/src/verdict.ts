@@ -21,6 +21,10 @@ export interface Compared {
   failed: string[];
   /** The state that the check began with, if not with the first block. */
   from?: { block: number; time: number };
+  /** The first block whose state was signed on Stellar as we have it, and the transaction. */
+  signed?: { block: number; hash: string };
+  /** How many signed states can't be compared, as the session's engine began with another first block than ours. */
+  unlike?: number;
   /** How many landed that can be from before it. They were not compared. */
   before?: number;
   /** Transactions that no block explains so far. */
@@ -45,10 +49,12 @@ export const unsettled = ({ open, early }: Pick<Compared, "open" | "early">) => 
   ...(early.length ? [`More than a minute before the block that explains ${early.length === 1 ? "it" : "them"}, so a clock may be wrong: ${names(early)}`] : []),
 ];
 
-export function describe({ block, time, commits, actions, cashOuts, last, failed, from, before, open, early, isUnheard }: Compared) {
+export function describe({ block, time, commits, actions, cashOuts, last, failed, from, signed, unlike, before, open, early, isUnheard }: Compared) {
   return [
     `block ${number(block)}, made at ${clock(time)}. On Stellar ${many(commits, "commit")}, ${many(actions, "action")} and ${many(cashOuts, "cash-out")} match${last ? `, the last in ${last}` : ""}`,
     ...(from ? [`It began with the state that the session gave of block ${number(from.block)}, made at ${clock(from.time)}. All before that is taken on trust, with ${many(before ?? 0, "transaction")} on Stellar that can be from then`] : []),
+    ...(signed ? [`The state after block ${number(signed.block)} is the one that was signed on Stellar in ${signed.hash}`] : from ? ["No state since then was signed on Stellar"] : []),
+    ...(unlike ? [`${many(unlike, "state")} signed on Stellar can't be compared, as the session's engine began with another first block than ours. The blocks themselves were all run and compared`] : []),
     ...(failed.length ? [`${many(failed.length, "action")} of these failed there: ${names(failed)}`] : []),
     ...unsettled({ open, early }),
     ...(isUnheard ? ["The blocks make commits or cash-outs, and none of them is on Stellar. Is this the operator that your app names?"] : []),

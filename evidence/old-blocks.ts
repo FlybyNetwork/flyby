@@ -1,6 +1,7 @@
 // What a session holds on the disk and how long it takes to be back after a kill, with all its blocks and after the old ones went.
 // Meanwhile players send each other money, and time each call. In the end all of it has to be there.
-// Usage: FLYBY_ENGINE=<folder of our engine> node evidence/old-blocks.ts [minutes] [players] [port]
+// Usage: FLYBY_ENGINE=<folder of our engine> node evidence/old-blocks.ts [minutes] [players] [port] [file]
+// With a file it plays on after these minutes until that is there. What comes then takes half an hour and needs a quiet machine.
 // Needs a local Stellar network; see NETWORKS.local in the SDK.
 
 import assert from "node:assert/strict";
@@ -14,7 +15,8 @@ import type { ContractAddress } from "@thruputchain/client";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { engineAddress, type Flyby, gas, openFlyby, run } from "@flyby/sdk";
 
-const [minutes = 25, crowd = 6, port = 9870] = process.argv.slice(2).map(Number);
+const [minutes = 25, crowd = 6, port = 9870] = process.argv.slice(2, 5).map(Number);
+const quiet = process.argv[5];
 /** Blocks of the last three minutes stay. */
 const KEEP = ["--keep-hours", "0.05"];
 const url = `http://127.0.0.1:${port}`;
@@ -65,9 +67,15 @@ let flyby = await open();
 const token = engineAddress(flyby.status.tokens[0]!.engine);
 const seeds = Array.from({ length: crowd }, () => randomBytes(32));
 const addresses = seeds.map((seed) => flyby.wallet(seed).account.address);
-for (const address of addresses) await flyby.faucet(address);
 const { transfer, getBalanceOf } = ERC20.v0_1;
 const balance = async (addr: ContractAddress) => (await getBalanceOf.view({ client: flyby.client, address: token, args: { addr } })).value;
+// A new session's faucet brings its own first.
+for (const address of addresses) {
+  for (const end = Date.now() + 300_000; !(await balance(address)); await sleep(2000)) {
+    if (Date.now() > end) throw new Error("The faucet gives nothing");
+    await flyby.faucet(address);
+  }
+}
 const total = async () => (await Promise.all(addresses.map(balance))).reduce((a, b) => a + b, 0n);
 const had = await total();
 assert(had > 0n);
@@ -108,6 +116,10 @@ for (let i = 0; i < minutes; i += 5) {
   await sleep(Math.min(5, minutes - i) * 60_000);
   calls("Playing");
   await look("With all blocks");
+}
+if (quiet) {
+  while (!existsSync(quiet)) await sleep(1000);
+  await look("At the start of the quiet part");
 }
 await back("Killed, with all blocks");
 times = [];

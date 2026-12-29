@@ -27,7 +27,8 @@ import { ASKED_BY, askedBy, type Claim, askCouncil, isCouncil, meetCouncil, reac
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
-import { bundleMessage, Refused, uploadCode } from "../src/stellar.ts";
+import { stateAfter } from "../src/results.ts";
+import { bundleMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
 import { toText } from "../src/text.ts";
 import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
@@ -249,7 +250,7 @@ test("a witness never finds a session right that alters an answer", async (t) =>
     [(blocks: Block[]) => blocks.filter((b) => b.height !== 40), ENDS.unchecked, /Block 40 is missing/],
     [(blocks: Block[]) => blocks.map((b) => (b.calls.length ? { ...b, calls: [] } : b)), ENDS.unchecked, /Block \d+ comes out differently: the calls .* are not the ones in its own hash/],
     [second((b) => ({ eventsHash: b.storageHash })), ENDS.differs, /Block 2 comes out differently: its calls make something else/],
-    [second((b) => (came++ ? {} : { eventsHash: b.storageHash })), ENDS.unchecked, /Block 2 .* gave another one when it was asked again/],
+    [(blocks: Block[]) => (blocks[0]?.height === 2 && !came++ ? second((b) => ({ eventsHash: b.storageHash }))(blocks) : blocks), ENDS.unchecked, /Block 2 .* gave another one when it was asked again/],
   ] as const) {
     tamper = lie;
     const is = await witnessed("altered/", rightTo);
@@ -286,6 +287,31 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
   await exit(wallet, user, TOKEN);
   await until("the cash-out", async () => (await paid(user)) === 22n * TOKEN);
   assert(existsSync(kept));
+});
+
+test("what a player won from another is on the hub, with the council's signatures, before it is paid", async () => {
+  const winner = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
+  await fund(session.wallet, winner.account.address, 10n * TOKEN);
+  await run(wallet, ERC20.v0_1.transfer.invocation(xlm().engine, gas(), { receiver: winner.account.address, amount: 3n * TOKEN }));
+  await exit(winner, user, 2n * TOKEN);
+  await until("the cash-out", async () => (await paid(user, winner)) === 2n * TOKEN);
+  const account = async (of: Wallet) =>
+    (await session.hub.account({ operator: session.operator, token: xlm().stellar, player: Buffer.from(of.account.address) })).result;
+  assert.deepEqual(await account(winner), { deposited: 0n, paid: 2n * TOKEN, result: 3n * TOKEN });
+  assert.equal((await account(wallet)).result, -3n * TOKEN);
+
+  const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
+  const { number } = (await session.hub.standing({ operator: session.operator })).result;
+  const block = (await session.client.getChainTip()).blockHeight - 1n;
+  const real = await stateAfter(session.client, block);
+  const post = (result: bigint, state = real) => {
+    const players = [{ player: Buffer.from(winner.account.address), result }];
+    const results = { number: number + 1n, tokens: [{ token: xlm().stellar, players }], block, state };
+    return askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results));
+  };
+  await assert.rejects(post(3n * TOKEN + 1n), /says something else of what .* won/);
+  await assert.rejects(post(3n * TOKEN, Buffer.alloc(32, 1)), /another state after block/);
+  assert.equal((await post(3n * TOKEN)).length, 2);
 });
 
 test("a member signs neither more than was cashed out nor another state", async () => {

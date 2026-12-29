@@ -13,7 +13,9 @@ import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
-import { checkEngine, holdFolder, keepIndex, records, startNode } from "../src/node.ts";
+import { stateAfter } from "../src/results.ts";
+import { takeFirst } from "../src/session.ts";
+import { checkEngine, FIRST_KEY, holdFolder, keepIndex, records, startNode } from "../src/node.ts";
 
 test("a second gateway cannot open a folder in use, and one after a kill can", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-lock-"));
@@ -28,6 +30,34 @@ test("a second gateway cannot open a folder in use, and one after a kill can", (
   other();
   writeFileSync(join(dir, "lock.db"), "nonsense".repeat(1000));
   assert.throws(() => holdFolder(dir), /not a database/);
+});
+
+test("two engines of one operator begin with the same state, and the key that everyone knows is left with nothing", { timeout: 280_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-same-"));
+  const nodes: Awaited<ReturnType<typeof startNode>>[] = [];
+  t.after(async () => {
+    await Promise.all(nodes.map((node) => node.stop()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  const key = Ed25519Signer.fromSeed(randomBytes(32));
+  const firsts: string[] = [];
+  for (const [name, port] of [["one", 9658], ["two", 9660]] as const) {
+    mkdirSync(join(root, name));
+    const node = await startNode({ dir: join(root, name), operator: toBase58(key.publicKey.ed25519), port, blockMs: 10 });
+    nodes.push(node);
+    assert(node.hasFirstKey);
+    firsts.push(Buffer.from(await stateAfter(await connect(node.url), 1n)).toString("hex"));
+  }
+  assert.equal(firsts[0], firsts[1]);
+
+  const client = await connect(nodes[0]!.url);
+  const [ours, first] = [openWallet(client, key).account.address, openWallet(client, FIRST_KEY).account.address];
+  const has = async (address: ContractAddress) => (await client.getBalance({ address })).rawBalance;
+  const [mine, theirs] = [await has(ours), await has(first)];
+  assert(theirs > 1000n * TOKEN);
+  await takeFirst(client, ours);
+  assert(await has(first) < TOKEN);
+  assert(await has(ours) > mine + theirs - TOKEN);
 });
 
 test("a call signed on one session runs on another too, until its last block and if its contract is there", { timeout: 280_000 }, async (t) => {

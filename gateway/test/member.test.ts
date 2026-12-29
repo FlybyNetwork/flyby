@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
-import { ASKED_BY, askCouncil, type Claim } from "../src/council.ts";
+import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
 import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
@@ -65,6 +65,36 @@ test("a member finds arrivals on every page, after a restart, and when its place
   forgotten = true;
   await find(third, COUNT);
   assert.deepEqual(asked.slice(3), [11, place(100), 15, place(100), place(200)]);
+});
+
+test("a state that was signed on Stellar is compared once our engine has come to it", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-states-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const signed = [3n, 6n, 9n];
+  const stellar = {
+    getHealth: async () => ({ oldestLedger: 1 }),
+    getEvents: async () => ({ events: signed.map((value) => ({ topic: [], value })), cursor: `${(50n << 32n) - 1n}-0000000000` }),
+  };
+  const hub = {
+    options: { contractId: "hub" },
+    spec: { eventTopicFilter: () => [] },
+    parseEvent: (_: unknown, block: bigint) => ({ name: "ResultsPosted", data: { block, state: Buffer.alloc(32, Number(block)) } }),
+  };
+  const heard = async (name: string) => {
+    const arrivals = new Arrivals(new Seen(join(root, name)), hub as never, 1, stellar as never, () => {});
+    await arrivals.hear(49, AbortSignal.timeout(5000));
+    return arrivals;
+  };
+  const stateOf = async (block: number) => Buffer.alloc(32, block).toString("hex");
+  const other = async () => "00".repeat(32);
+  const late = await heard("late.db");
+  // What was signed before the state it began with says nothing of ours.
+  assert.equal(await late.isSigned(4, 5, other), false);
+  assert.equal(await late.isSigned(4, 8, stateOf), true);
+  assert.equal(await late.isSigned(4, 8, other), false);
+  assert.equal(await late.isSigned(4, 9, async () => null), false);
+  const again = await heard("again.db");
+  await assert.rejects(again.isSigned(7, 9, other), /another state after block 9 than the one that was signed on Stellar/);
 });
 
 test("a Stellar server that is a ledger behind has not forgotten anything", async (t) => {
@@ -179,6 +209,8 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
     options: { contractId: "hub" },
     spec: { eventTopicFilter: () => [] },
     parseEvent: (_: unknown, arrival: bigint) => ({ name: "Deposited", data: { arrival } }),
+    // One from before hubs kept it.
+    arrival: async (_: object): Promise<{ result: unknown }> => { throw new Error("HostError: Error(WasmVm, MissingValue)"); },
   };
   const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
   const { signal } = new AbortController();
@@ -191,6 +223,21 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   assert.equal(arrivals.waits, undefined);
   await arrivals.find(12n, signal);
   await assert.rejects(arrivals.find(7n, signal), /Stellar has forgotten/);
+
+  // One that keeps it says it all, also when the first server asked doesn't have it yet.
+  const [app, key, game, player] = [new Uint8Array(1), 2, 3, 4].map((n) => new Uint8Array(32).fill(Number(n)));
+  const state = randomBytes(100);
+  let behind = 2;
+  hub.arrival = async ({ number }: any) => {
+    if (behind-- > 1) throw new Error("Stellar is away");
+    if (behind === 0) return { result: undefined };
+    const record = { tag: "Record", values: ["C1", key, game, createHash("sha256").update(state).digest(), app] };
+    return { result: number === 7n ? { tag: "Deposit", values: ["xlm", player, 9n] } : record };
+  };
+  assert.deepEqual(await arrivals.find(7n, signal), { name: "Deposited", data: { arrival: 7n, token: "xlm", player, amount: 9n } });
+  const record = await arrivals.find(8n, signal);
+  assert.equal(record.name, "Delegated");
+  assert.equal(record.stateHash, createHash("sha256").update(state).digest("hex"));
 });
 
 test("a block made while others are read is not handed out without the one before it", async (t) => {
@@ -309,7 +356,11 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   const action = { delegation: 7n, number: 40n, contract: app, data: Buffer.alloc(1) };
   seen.add(5, { bundles: [{ app, commits: [commit], actions: [action] }], exits: [] });
   let record: { delegation: bigint; commits: bigint; operator: number } | undefined;
-  const hub = { record: async () => ({ result: record, simulation: { latestLedger: 9 } }) } as never;
+  const back = { result: true, ledger: 9 };
+  const hub = {
+    record: async () => ({ result: record, simulation: { latestLedger: 9 } }),
+    taken_back: async () => ({ result: back.result, simulation: { latestLedger: back.ledger } }),
+  } as never;
   let heard = 0;
   /** What Stellar tells by the time it is asked. */
   let news: { name: string; data: { delegation: bigint } }[] = [];
@@ -339,8 +390,18 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   const alone = { app, commits: [commit], actions: [{ ...action, number: 99n }] };
   await assert.rejects(checkRests(1, alone as never, seen, hub, hear), /rests on no commit/);
 
-  // A server that hasn't come to the ledger that brought the record doesn't know it yet, which isn't the same as gone.
+  // Its event may be gone, and then the hub's own word counts, unless it's from before the record was gone.
   record = undefined;
+  seen.missed();
+  seen.add(6, { bundles: [{ app, commits: [{ ...commit, delegation: 15n }], actions: [{ ...action, delegation: 15n, number: 45n }] }], exits: [] });
+  const long = () => checkRests(1, { app, commits: [], actions: [{ ...action, delegation: 15n, number: 45n }] } as never, seen, hub, hear);
+  await assert.rejects(long(), /was taken back/);
+  Object.assign(back, { result: false, ledger: 8 });
+  await assert.rejects(long(), /was taken back/);
+  back.ledger = 9;
+  await long();
+
+  // A server that hasn't come to the ledger that brought the record doesn't know it yet, which isn't the same as gone.
   seen.arrived([{ name: "Delegated", data: { arrival: 20n } }] as never, String((12n << 32n) - 1n));
   assert.equal(heardUpTo(seen.cursor), 11);
   seen.add(6, { bundles: [{ app, commits: [{ ...commit, delegation: 20n }], actions: [{ ...action, delegation: 20n, number: 50n }] }], exits: [] });
@@ -540,7 +601,7 @@ test("a member signs for nothing but what its engine said, in every part", (t) =
   seen.add(2, { bundles: [{ app: "A", commits: [commit], actions: [action] }], exits: [out] } as never);
   const takes = (claim: object) => {
     try {
-      return seen.supports(claim as Claim);
+      return seen.supports(claim as Sent);
     } catch {
       return false;
     }
