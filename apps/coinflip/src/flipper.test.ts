@@ -97,8 +97,10 @@ test("the end of a coin is asked for only once the contract would see to it", as
   t.mock.method(Coinflip.v0_1.ends, "view", (async () => ({ value: ends })) as never);
   answer = { value: bytes(1), at: BigInt(began + 5000) };
   assert.deepEqual([await tries(LOST_MS + 5000), await tries(LOST_MS + 6500)], [1, 2]);
-  ends = 5n;
-  assert.equal(await tries(10 * LOST_MS), 2);
+  // Unless its timer doesn't come.
+  const over = 65 * LOST_MS;
+  ends = BigInt(began + over) * 1_000_000n;
+  assert.deepEqual([await tries(10 * LOST_MS), await tries(over + LOST_MS), await tries(over + LOST_MS + 1500)], [2, 2, 3]);
 });
 
 test("the hash of a flip is the one that the contract makes", () => {

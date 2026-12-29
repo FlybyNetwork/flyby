@@ -68,20 +68,25 @@ impl World {
     /// The coin is here, the bank has 1,000 XLM, and alice, bob and carol have 10,000 each.
     fn new() -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_random::register_mock_contract(&env).deploy_contract_to(&who("random"));
-        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         if std::env::var("BUILT").is_ok() {
-            // What is shipped, for `costs`.
-            let built = concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../contracts/engine/coinflip.rv32a"
-            );
-            let contract = load_rv32_contract(built);
-            env.setup_create_contract(&contract);
-            env.setup_create_deployment(&who("coinflip"), &contract);
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_random", "random"),
+                ("flyby_tasks", "tasks"),
+                ("coinflip", "coinflip"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
         } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+            flyby_random::register_mock_contract(&env).deploy_contract_to(&who("random"));
+            flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
             coinflip::register_mock_contract(&env).deploy_contract_to(&who("coinflip"));
         }
         let mut w = World {
@@ -249,24 +254,68 @@ impl World {
         result
     }
 
-    /// Runs this player's timer if it is due, as the operator does.
-    fn tick(&self, name: &'static str) -> Option<TransactResult> {
-        let ran = self.run("operator", move || {
-            tasks().run(&who("coinflip"), tag(&who(name)))
-        });
+    /// Runs the timer if it is due, as the operator does.
+    fn tick(&self) -> Option<TransactResult> {
+        let ran = self.run("operator", || tasks().run(&who("coinflip"), TIMER));
         ran.is_success().then_some(ran)
     }
 
-    /// Goes on by this long with the session there all the time, while `wait` skips it as if it were away.
+    fn task(&self, tag: u64) -> Option<Task> {
+        self.run("operator", move || tasks().task(&who("coinflip"), tag))
+            .assert_return_as()
+    }
+
+    fn ends(&self, name: &'static str) -> Option<TimePoint> {
+        self.run("operator", move || game().ends(&who(name)))
+            .assert_return_as()
+    }
+
+    /// Goes on by this long with the session there all the time, while `wait` skips it as if it were away. To save time the timer
+    /// only comes every `STEP_MS`, until the last few.
     fn stay(&self, ms: u64) {
         let end = self.now.get() + ms;
         while self.now.get() < end {
-            self.wait((end - self.now.get()).min(BEAT_MS as u64));
-            for name in ["alice", "bob", "carol"] {
-                self.tick(name);
-            }
+            let left = end - self.now.get();
+            let step = if left > 15_000 {
+                STEP_MS
+            } else {
+                BEAT_MS as u64
+            };
+            self.wait(left.min(step));
+            self.tick();
         }
         self.wait(1);
+    }
+
+    /// Any account by its number, with this much from bob.
+    fn stranger(&self, n: u64, xlm: i128) -> ContractAddress {
+        let address = stranger(n);
+        self.run("bob", move || token().transfer(&address, xlm * ONE))
+            .assert_success();
+        self.env
+            .transact(|tx| {
+                tx.call(&address)
+                    .run(move || token().adjust_allowance(&who("coinflip"), 1000 * ONE))
+            })
+            .assert_success();
+        address
+    }
+
+    /// As `run`, by any account.
+    fn by(&self, address: ContractAddress, f: impl FnOnce() + std::panic::UnwindSafe + 'static) {
+        let ran = self.env.transact(|tx| tx.call(&address).run(f));
+        self.said.hear(&ran, &[who("token")]);
+        ran.assert_success();
+    }
+
+    /// The operator's part for the first coin that this account tossed.
+    fn answer_first(&self, address: ContractAddress) {
+        self.run("operator", move || {
+            let flip = game().look(&address, vec![]).flip.unwrap();
+            let proof = proof(&flip, 1);
+            random().fulfil(&who("coinflip"), flip.tag, &proof);
+        })
+        .assert_success();
     }
 
     /// What the operator can answer for the coin that this player tossed.
@@ -318,6 +367,15 @@ impl World {
     fn land(&self, name: &'static str) -> bool {
         self.finish(name, None).1
     }
+}
+
+/// How far `stay` goes at a time. A call is late after five seconds.
+const STEP_MS: u64 = 4_900;
+
+fn stranger(n: u64) -> ContractAddress {
+    let mut bytes = [9; 32];
+    bytes[..8].copy_from_slice(&n.to_be_bytes());
+    ContractAddress::from(bytes)
 }
 
 fn secret(name: &str) -> [u8; 32] {
@@ -527,7 +585,7 @@ fn an_answer_comes_before_the_secrets_and_leaves_the_stakes_where_they_are() {
 
 #[test]
 fn whoever_does_not_open_loses_after_an_hour() {
-    let beat = BEAT_MS as u64;
+    let beat = STEP_MS;
     let w = World::new();
     w.flip("alice", true, 10, false).assert_success();
     w.answer("alice");
@@ -566,7 +624,7 @@ fn whoever_does_not_open_loses_after_an_hour() {
 /// Or an operator could answer, go away for an hour and have its bank win.
 #[test]
 fn the_hour_begins_again_after_the_session_was_away() {
-    let beat = BEAT_MS as u64;
+    let beat = STEP_MS;
     // How long the session is there after somebody asked for the end, and then away.
     for (there, away) in [
         (0, 2 * OPEN_MS),
@@ -598,14 +656,40 @@ fn the_hour_begins_again_after_the_session_was_away() {
     w.flip("alice", true, 10, false).assert_success();
     w.answer("alice");
     w.give_back("alice").assert_success();
-    for _ in 0..5 {
+    for _ in 0..2 {
         w.stay(OPEN_MS - beat);
         w.wait(AWAY_MS + beat);
     }
     assert!(w.coin("alice").is_some());
-    w.stay(OPEN_MS + 2 * beat);
+    w.stay(OPEN_MS - beat);
+    assert!(w.coin("alice").is_some());
+    // The first look after the last break was five seconds late.
+    w.stay(3 * beat);
     assert!(w.coin("alice").is_none());
     assert_eq!(w.bank(), BANK + 10);
+}
+
+/// Or whoever keeps a session from staying up for an hour could keep a winner's money there for ever.
+#[test]
+fn a_session_that_is_away_again_and_again_gives_three_hours_and_no_more() {
+    let w = World::new();
+    w.flip("bob", false, 10, true).assert_success();
+    w.flip("alice", true, 10, false).assert_success();
+    w.answer("alice");
+    w.open("alice", "bob").assert_success();
+    w.give_back("alice").assert_success();
+    // What it was away does not count, however long it was.
+    let half = OPEN_MS / 2;
+    for away in [40_000, 5 * OPEN_MS, 40_000, 50 * OPEN_MS, 40_000] {
+        w.stay(half);
+        w.wait(away);
+        assert!(w.coin("alice").is_some());
+    }
+    w.stay(half - 60_000);
+    assert!(w.coin("alice").is_some());
+    w.stay(120_000);
+    assert!(w.coin("alice").is_none());
+    assert_eq!(w.balance("bob"), PURSE + 10);
 }
 
 #[test]
@@ -614,21 +698,20 @@ fn a_look_that_is_a_little_late_changes_nothing() {
     w.flip("alice", true, 10, false).assert_success();
     w.answer("alice");
     w.give_back("alice").assert_success();
-    let ends = || {
-        let ends = w.run("operator", || game().ends(&who("alice")));
-        ends.assert_return_as::<Option<TimePoint>>()
-    };
-    let first = ends();
-    assert!(first.is_some());
+    w.wait(BEAT_MS as u64);
+    w.tick().unwrap();
+    w.wait(1);
+    let first = w.ends("alice").unwrap();
     w.wait(AWAY_MS - 1);
-    w.tick("alice").unwrap();
+    w.tick().unwrap();
     w.wait(1);
-    assert_eq!(ends(), first);
+    assert_eq!(w.ends("alice"), Some(first));
     w.wait(AWAY_MS);
-    assert_eq!(ends(), None);
-    w.tick("alice").unwrap();
+    w.tick().unwrap();
+    let back = w.now.get() + w.start / 1_000_000;
     w.wait(1);
-    assert!(ends() > first);
+    let ends = w.ends("alice").unwrap();
+    assert_eq!(*ends / 1_000_000, back + OPEN_MS);
 }
 
 #[test]
@@ -649,21 +732,16 @@ fn the_time_of_one_coin_does_not_end_the_next() {
     assert!(w.coin("alice").is_some());
     w.open("alice", "alice").assert_success();
     assert_eq!(w.balance("coinflip"), w.bank());
-    // The timer stops with it.
-    w.stay(30_000);
-    let task = w.run("operator", || {
-        tasks().task(&who("coinflip"), tag(&who("alice")))
-    });
-    assert_eq!(task.assert_return_as::<Option<Task>>(), None);
+    assert_eq!(w.ends("alice"), None);
 }
 
 #[test]
-fn only_the_timer_ends_the_time() {
+fn only_the_tasks_contract_calls_the_timer() {
     let w = World::new();
     w.flip("alice", true, 10, false).assert_success();
     w.answer("alice");
     w.give_back("alice").assert_success();
-    let tick = || FlybyTickClient::new(&who("coinflip")).flyby_tick(tag(&who("alice")));
+    let tick = || FlybyTickClient::new(&who("coinflip")).flyby_tick(TIMER);
     fails(w.run("operator", tick), CoinflipError::NotAllowed);
 }
 
@@ -735,7 +813,7 @@ fn a_coin_ends_once() {
             w.answer("alice");
             w.open("alice", "bob").assert_success();
             w.give_back("alice").assert_success();
-            w.stay(OPEN_MS + BEAT_MS as u64);
+            w.stay(OPEN_MS + 2 * STEP_MS);
         },
     ];
     for end in ends {
@@ -1054,17 +1132,59 @@ struct Tossed {
     at: u64,
     answered: Option<u64>,
     opened: [bool; 2],
-    /// Once somebody asked for the end: when the timer last looked, and when the time is over.
+    /// Once somebody asked for the end: when, and how long the session had been there.
     wait: Option<(u64, u64)>,
 }
 
+/// The timer, as the test below remembers it.
+struct Clock {
+    due: u64,
+    seen: u64,
+    since: u64,
+    there: u64,
+    /// When it last ran.
+    ran: u64,
+    /// Until when a coin that is over may wait, as one of its calls was late.
+    aside: u64,
+}
+
+impl Clock {
+    /// A call by somebody else, which starts it again if it doesn't run.
+    fn call(&mut self, now: u64) -> bool {
+        let is_silent = now > self.due + 10_000;
+        if is_silent {
+            self.due = now + BEAT_MS as u64;
+            self.sees(now);
+        }
+        is_silent
+    }
+
+    fn tick(&mut self, now: u64) {
+        self.sees(now);
+        self.due = (self.due + BEAT_MS as u64).max(now);
+        if now > self.ran + 5000 {
+            self.aside = now + 65_000;
+        }
+        self.ran = now;
+    }
+
+    fn sees(&mut self, now: u64) {
+        let gap = now - self.seen;
+        if gap > AWAY_MS {
+            self.since = now;
+        } else {
+            self.there += gap;
+        }
+        self.seen = now;
+    }
+}
+
 impl Tossed {
-    /// Whether the timer ends it now. After an absence the time begins again.
-    fn look(&mut self, now: u64) -> bool {
-        let (seen, ends) = self.wait.unwrap();
-        let is_back = now - seen > AWAY_MS;
-        self.wait = Some((now, if is_back { now + OPEN_MS } else { ends }));
-        !is_back && now >= ends
+    /// When its time is over.
+    fn ends(&self, clock: &Clock) -> Option<u64> {
+        let (at, there) = self.wait?;
+        let last = (at.max(clock.seen) + MOST_MS).saturating_sub(clock.there - there);
+        Some((at.max(clock.since) + OPEN_MS).min(last))
     }
 
     /// What the player gets once its time is over.
@@ -1084,6 +1204,7 @@ impl Tossed {
 fn the_money_always_adds_up() {
     let seeds = std::env::var("MONEY_SEEDS").map_or(3, |n| n.parse().unwrap());
     let names = ["alice", "bob", "carol"];
+    let (mut ends_by_hand, mut ends_by_timer) = (0, 0);
     for from in 1..=seeds {
         let w = World::new();
         let mut draw = Draw(from * 0x9E37_79B9);
@@ -1092,11 +1213,20 @@ fn the_money_always_adds_up() {
         let mut seats = BTreeMap::<(i128, bool), usize>::new();
         let mut air = BTreeMap::<usize, Tossed>::new();
         let (mut hash, mut number) = ([0; 32], 0);
-        for _ in 0..90 {
+        // It started a moment before the bank got its money.
+        let mut clock = Clock {
+            due: BEAT_MS as u64,
+            seen: 0,
+            since: 0,
+            there: 0,
+            ran: 0,
+            aside: 0,
+        };
+        for _ in 0..150 {
             let me = draw.below(3) as usize;
             let heads = draw.below(2) == 0;
             let stake = [1, 5, 99][draw.below(3) as usize];
-            match draw.below(12) {
+            match draw.below(14) {
                 0..4 => {
                     let waits = draw.below(2) == 0;
                     let rival = seats
@@ -1114,6 +1244,7 @@ fn the_money_always_adds_up() {
                     if !done {
                         continue;
                     }
+                    clock.call(at);
                     purses[me] -= stake;
                     match rival {
                         None if waits => {
@@ -1150,6 +1281,7 @@ fn the_money_always_adds_up() {
                     let place = draw.below(2) as usize;
                     let whose = if place == 0 { Some(me) } else { tossed.rival };
                     let Some(whose) = whose else { continue };
+                    let at = w.now.get();
                     let opened = w.open(names[me], names[whose]);
                     let fits = tossed.answered.is_some() && !tossed.opened[place];
                     assert_eq!(opened.is_success(), fits);
@@ -1163,6 +1295,7 @@ fn the_money_always_adds_up() {
                     if !is_last {
                         continue;
                     }
+                    clock.call(at);
                     let tossed = air.remove(&me).unwrap();
                     let one = counted[0].payload();
                     number += 1;
@@ -1183,25 +1316,30 @@ fn the_money_always_adds_up() {
                         None => bank += rest,
                     }
                 }
-                9 => {
+                9..12 => {
                     let at = w.now.get();
                     let done = w.give_back(names[me]).is_success();
                     let Some(tossed) = air.get_mut(&me) else {
                         assert!(!done);
                         continue;
                     };
+                    let mut is_over = at >= tossed.at + LOST_MS;
                     if tossed.answered.is_some() {
-                        let is_new = tossed.wait.is_none_or(|(seen, _)| at - seen > AWAY_MS);
-                        assert_eq!(done, is_new);
-                        if is_new {
-                            tossed.wait = Some((at, at + OPEN_MS));
+                        let is_back = clock.call(at);
+                        let is_told = tossed.wait.is_none();
+                        is_over = tossed.ends(&clock).is_some_and(|ends| at >= ends);
+                        tossed.wait.get_or_insert((at, clock.there));
+                        assert_eq!(done, is_told || is_over || is_back);
+                    } else {
+                        assert_eq!(done, is_over);
+                        if done {
+                            clock.call(at);
                         }
+                    }
+                    if !is_over {
                         continue;
                     }
-                    assert_eq!(done, at >= tossed.at + LOST_MS);
-                    if !done {
-                        continue;
-                    }
+                    ends_by_hand += usize::from(tossed.answered.is_some());
                     let tossed = air.remove(&me).unwrap();
                     purses[me] += tossed.share();
                     let rest = 2 * tossed.stake - tossed.share();
@@ -1210,40 +1348,60 @@ fn the_money_always_adds_up() {
                         None => bank += rest,
                     }
                 }
-                10 => {
+                12 => {
+                    let at = w.now.get();
                     let done = w.leave(names[me], heads, stake).is_success();
                     assert_eq!(done, seats.get(&(stake, heads)) == Some(&me));
                     if done {
+                        clock.call(at);
                         seats.remove(&(stake, heads));
                         purses[me] += stake;
                     }
                 }
-                // The session is away, or there and its timers run.
-                _ if draw.below(2) == 0 => w.wait([LOST_MS, OPEN_MS][draw.below(2) as usize] / 2),
-                _ => {
-                    for _ in 0..[2, 200][draw.below(2) as usize] {
-                        w.wait(BEAT_MS as u64);
-                        for (me, name) in names.into_iter().enumerate() {
-                            let ended = w.tick(name).is_some_and(|ran| {
-                                !ran.filter_events::<LandEvent>(&who("coinflip")).is_empty()
-                            });
-                            let waits = air.get_mut(&me).filter(|t| t.wait.is_some());
-                            let due = waits.is_some_and(|t| t.look(w.now.get()));
-                            assert_eq!(ended, due);
-                            if !due {
-                                continue;
+                _ => match draw.below(5) {
+                    // The session is there and its timer runs, or doesn't while others call, or it's away.
+                    0 => {
+                        for _ in 0..[2, 800][draw.below(2) as usize] {
+                            // Only the first can be a late one.
+                            for ms in [STEP_MS - 1500, 1500] {
+                                w.wait(ms);
+                                let ran = w.tick().unwrap();
+                                let now = w.now.get();
+                                clock.tick(now);
+                                for ended in ran.filter_events::<LandEvent>(&who("coinflip")) {
+                                    let player = ended.payload().flip.player.address;
+                                    let me = names.iter().position(|name| who(name) == player);
+                                    let me = me.unwrap();
+                                    let tossed = air.remove(&me).unwrap();
+                                    assert!(tossed.ends(&clock).is_some_and(|ends| now >= ends));
+                                    purses[me] += tossed.share();
+                                    let rest = 2 * tossed.stake - tossed.share();
+                                    match tossed.rival {
+                                        Some(rival) => purses[rival] += rest,
+                                        None => bank += rest,
+                                    }
+                                    ends_by_timer += 1;
+                                }
                             }
-                            let tossed = air.remove(&me).unwrap();
-                            purses[me] += tossed.share();
-                            let rest = 2 * tossed.stake - tossed.share();
-                            match tossed.rival {
-                                Some(rival) => purses[rival] += rest,
-                                None => bank += rest,
-                            }
+                            let now = w.now.get();
+                            let is_due =
+                                |t: &Tossed| t.ends(&clock).is_some_and(|ends| now >= ends + 2000);
+                            assert!(now < clock.aside || !air.values().any(is_due));
                         }
+                        w.wait(1);
                     }
-                    w.wait(1);
-                }
+                    1 => {
+                        for _ in 0..[2, 250][draw.below(2) as usize] {
+                            w.wait(15_000);
+                            clock.call(w.now.get());
+                            w.run("carol", || game().save()).assert_success();
+                        }
+                        w.wait(1);
+                    }
+                    _ => w.wait(
+                        [AWAY_MS + BEAT_MS as u64, OPEN_MS / 2, OPEN_MS][draw.below(3) as usize],
+                    ),
+                },
             }
             assert_eq!((w.balances(), w.bank()), (purses, bank));
             let waiting: i128 = seats.keys().map(|(stake, _)| stake).sum();
@@ -1263,10 +1421,11 @@ fn the_money_always_adds_up() {
         }
         // Whatever state a stake is in, it can be brought to an end.
         w.wait(LOST_MS + OPEN_MS);
-        for me in air.keys() {
-            w.give_back(names[*me]).assert_success();
+        for (me, tossed) in &air {
+            let asked = w.give_back(names[*me]);
+            assert!(asked.is_success() || tossed.wait.is_some());
         }
-        w.stay(OPEN_MS + 2 * BEAT_MS as u64);
+        w.stay(OPEN_MS + 2 * STEP_MS);
         for me in air.keys() {
             assert_eq!(w.coin(names[*me]), None);
         }
@@ -1275,6 +1434,8 @@ fn the_money_always_adds_up() {
         }
         assert_eq!(w.balance("coinflip"), w.bank());
     }
+    assert!(ends_by_timer > 0 && ends_by_hand > 0);
+    println!("{ends_by_timer} ended by the timer, {ends_by_hand} by hand");
 }
 
 /// Alice's coin, which bob has opened and she has not.
@@ -1283,6 +1444,348 @@ fn unopened(w: &World) {
     w.flip("alice", true, 10, false).assert_success();
     w.answer("alice");
     w.open("alice", "bob").assert_success();
+}
+
+#[test]
+fn more_coins_than_an_app_can_have_timers_hold_up_nobody() {
+    let w = World::new();
+    let many = 1100;
+    w.run("carol", || game().fund(5 * BANK * ONE))
+        .assert_success();
+    w.wait(1);
+    for n in 1..=many {
+        let address = w.stranger(n, 1);
+        w.wait(1);
+        w.by(address, || game().flip(true, ONE, hash("alice"), false));
+        w.wait(1);
+        w.answer_first(address);
+        w.wait(1);
+        let asked = w.run("carol", move || game().give_back(&address));
+        asked.assert_success();
+        // None has a timer of its own.
+        assert!(asked.filter_events::<TaskEvent>(&who("tasks")).is_empty());
+        w.wait(1);
+        if n % 200 == 0 {
+            w.tick();
+        }
+    }
+    assert!(w.task(TIMER).is_some());
+    // Somebody else tosses and lands meanwhile.
+    let before = w.balance("alice");
+    w.flip("alice", true, 10, false).assert_success();
+    let won = if w.land("alice") { 10 } else { -10 };
+    assert_eq!(w.balance("alice"), before + won);
+    // And who opened gets both, after all those who asked before.
+    unopened(&w);
+    w.give_back("alice").assert_success();
+    let before = w.balance("bob");
+    w.stay(OPEN_MS - 1000);
+    assert!(w.coin("alice").is_some());
+    for _ in 0..75 {
+        w.wait(1000);
+        w.tick().unwrap();
+    }
+    w.wait(1);
+    assert_eq!(w.balance("bob"), before + 20);
+    let left = (1..=many).filter(|n| {
+        let look = w.run("operator", {
+            let address = stranger(*n);
+            move || game().ends(&address)
+        });
+        look.assert_return_as::<Option<TimePoint>>().is_some()
+    });
+    assert_eq!(left.count(), 0);
+}
+
+#[test]
+fn a_timer_that_was_dropped_comes_back_with_the_next_call_whichever_that_is() {
+    let calls: [(&str, fn(&World)); 9] = [
+        ("fund", |w| {
+            w.run("carol", || game().fund(ONE)).assert_success();
+        }),
+        ("a seat", |w| {
+            w.flip("carol", true, 5, true).assert_success();
+        }),
+        ("a flip", |w| {
+            w.flip("carol", true, 5, false).assert_success();
+        }),
+        ("leave", |w| {
+            w.leave("carol", true, 7).assert_success();
+        }),
+        ("meet", |w| {
+            w.run("carol", || game().meet(3 * ONE)).assert_success();
+        }),
+        ("save", |w| {
+            w.run("carol", || game().save()).assert_success();
+        }),
+        ("give_back", |w| {
+            w.give_back("alice").assert_success();
+        }),
+        ("a coin that lands", |w| {
+            w.open("bank", "bank").assert_success();
+        }),
+        ("release", |w| {
+            let release = || FlybyAppClient::new(&who("coinflip")).flyby_release(ID);
+            w.run("operator", release).assert_success();
+        }),
+    ];
+    for (what, call) in calls {
+        let w = World::new();
+        w.flip("carol", true, 7, true).assert_success();
+        for (name, heads) in [("carol", true), ("bob", false)] {
+            let wait = move || game().flip(heads, 3 * ONE, hash(name), true);
+            w.run(name, wait).assert_success();
+        }
+        w.wait(1);
+        w.run("bob", || token().transfer(&who("bank"), 5 * ONE))
+            .assert_success();
+        w.wait(1);
+        w.flip("bank", true, 5, false).assert_success();
+        w.answer("bank");
+        unopened(&w);
+        w.give_back("alice").assert_success();
+        let due = |w: &World| *w.task(TIMER).unwrap().due / 1_000_000 - w.start / 1_000_000;
+        w.stay(60_000);
+        let was = due(&w);
+        w.wait(was + 9_000 - w.now.get());
+        assert_eq!(due(&w), was);
+        w.wait(2_000);
+        let now = w.now.get();
+        call(&w);
+        w.wait(1);
+        assert_eq!(due(&w), now + BEAT_MS as u64, "{what}");
+        w.wait(BEAT_MS as u64);
+        assert!(w.tick().is_some(), "{what}");
+    }
+}
+
+impl World {
+    /// Goes on by this long without the timer, while somebody calls every 15 seconds, as the house does.
+    fn stay_without_a_timer(&self, ms: u64) {
+        for _ in 0..ms / 15_000 {
+            self.wait(15_000);
+            self.run("carol", || game().save()).assert_success();
+        }
+        self.wait(1);
+    }
+}
+
+/// Whoever hasn't opened has a whole hour of a session that is there, whatever the timer does and whoever calls.
+#[test]
+fn after_a_break_the_hour_is_whole_also_if_the_timer_stays_away() {
+    // How long the session was there before each break, and away.
+    for breaks in [
+        vec![(60_000, OPEN_MS + 60_000)],
+        vec![(60_000, OPEN_MS), (0, OPEN_MS)],
+        vec![
+            (OPEN_MS - 60_000, AWAY_MS + 1),
+            (OPEN_MS - 60_000, 2 * OPEN_MS),
+        ],
+        vec![(0, AWAY_MS + 1); 5],
+    ] {
+        let w = World::new();
+        w.flip("alice", true, 10, false).assert_success();
+        w.answer("alice");
+        w.give_back("alice").assert_success();
+        for (there, away) in &breaks {
+            w.stay(*there);
+            w.wait(*away);
+            // The first call notes that it's back, and the second finds nothing to do.
+            w.give_back("alice").assert_success();
+            let now = w.start / 1_000_000 + w.now.get();
+            assert!(*w.ends("alice").unwrap() / 1_000_000 + 1 >= now + OPEN_MS);
+            fails(w.give_back("alice"), CoinflipError::NotLost);
+        }
+        w.wait(AWAY_MS - 1);
+        w.give_back("alice").assert_success();
+        assert!(w.coin("alice").is_some(), "{breaks:?}");
+        w.stay_without_a_timer(OPEN_MS - 2 * AWAY_MS);
+        assert!(w.coin("alice").is_some());
+        assert_eq!(w.balance("alice"), PURSE - 10);
+        assert!(shown(&w.open("alice", "alice")).is_some());
+    }
+}
+
+#[test]
+fn if_the_timer_never_comes_back_a_call_ends_the_coin_after_one_more_hour() {
+    let w = World::new();
+    unopened(&w);
+    w.give_back("alice").assert_success();
+    w.stay(60_000);
+    // It stops, and for half an hour nobody else calls either.
+    w.wait(OPEN_MS / 2);
+    w.give_back("alice").assert_success();
+    w.stay_without_a_timer(OPEN_MS - 15_000);
+    w.run("alice", || game().give_back(&who("alice")));
+    assert!(w.coin("alice").is_some());
+    w.stay_without_a_timer(30_000);
+    w.give_back("alice").assert_success();
+    assert!(w.coin("alice").is_none());
+    assert_eq!(
+        (w.balance("alice"), w.balance("bob")),
+        (PURSE - 10, PURSE + 10)
+    );
+}
+
+#[test]
+fn a_timer_that_was_silent_for_long_takes_nothing_off_the_hour() {
+    let w = World::new();
+    unopened(&w);
+    w.wait(5 * OPEN_MS);
+    let asked = w.start / 1_000_000 + w.now.get();
+    w.give_back("alice").assert_success();
+    assert_eq!(*w.ends("alice").unwrap() / 1_000_000, asked + OPEN_MS);
+    for _ in 0..3 {
+        w.wait(2 * AWAY_MS);
+        w.give_back("alice").assert_success();
+    }
+    assert!(w.coin("alice").is_some());
+}
+
+/// Every call reads what the timer writes.
+#[test]
+fn the_timer_and_everybody_elses_calls_fit_into_one_block() {
+    let w = World::new();
+    for (n, is_first) in [true, false, true, false].into_iter().enumerate() {
+        w.wait(1000);
+        if is_first {
+            w.tick().unwrap();
+        }
+        let name = PLAYERS[n % 2];
+        w.run(name, move || game().flip(true, ONE, hash(name), false))
+            .assert_success();
+        if !is_first {
+            w.tick().unwrap();
+        }
+        w.wait(1);
+        w.count_toss(name);
+        w.land(name);
+    }
+}
+
+#[test]
+fn once_the_hour_is_over_nobody_has_to_wait_for_the_timer() {
+    let w = World::new();
+    unopened(&w);
+    w.give_back("alice").assert_success();
+    w.stay(OPEN_MS - 10_000);
+    fails(w.give_back("alice"), CoinflipError::NotLost);
+    w.wait(10_000);
+    w.give_back("alice").assert_success();
+    assert_eq!(w.balance("bob"), PURSE + 10);
+}
+
+/// Or the operator's bank could win from those who had no time, by a call as the first thing after a break.
+#[test]
+fn a_call_by_hand_ends_no_coin_when_the_session_is_just_back() {
+    let w = World::new();
+    unopened(&w);
+    w.give_back("alice").assert_success();
+    w.stay(60_000);
+    w.wait(2 * OPEN_MS);
+    w.give_back("alice").assert_success();
+    w.wait(1000);
+    w.tick().unwrap();
+    for _ in 0..5 {
+        w.stay(OPEN_MS / 6);
+        fails(w.give_back("alice"), CoinflipError::NotLost);
+    }
+    w.open("alice", "alice").assert_success();
+    assert_eq!(w.coin("alice"), None);
+}
+
+/// Of coins that are over at the same time, the `held` go first. Before each call of the timer another coin lands in its block, and each
+/// that lands changes the count, as they would. Says how many of the timer's calls get through until the `others` have ended, and how long
+/// that takes if a call that is lost is tried again as the gateway does: after 100 ms, and then after twice as long each time.
+fn line_up(held: u64, others: u64, more: u64) -> (u64, u64) {
+    let w = World::new();
+    let up = |n: u64| {
+        let address = w.stranger(n, 1);
+        w.wait(1);
+        w.by(address, || game().flip(true, ONE, hash("alice"), false));
+        w.wait(1);
+        w.answer_first(address);
+        w.wait(1);
+        address
+    };
+    for _ in 0..more {
+        w.wait(1);
+    }
+    for n in 1..=held + others {
+        let address = up(n);
+        w.run("carol", move || game().give_back(&address))
+            .assert_success();
+        w.wait(1);
+        if n <= held {
+            w.run("operator", move || {
+                random().put(&who("coinflip"), tag(&address), 0, secret("alice"))
+            })
+            .assert_success();
+            w.wait(1);
+        }
+    }
+    w.stay(OPEN_MS - w.now.get());
+    let left = |from: u64, to: u64| {
+        let there = w.run("operator", move || {
+            let of = |n: &u64| game().ends(&stranger(*n)).is_some();
+            (from..=to).filter(of).count() as u64
+        });
+        there.assert_return_as::<u64>()
+    };
+    let (from, mut through, mut tries, mut next) = (w.now.get(), 0, 0, 0);
+    for n in 0.. {
+        let due = *w.task(TIMER).unwrap().due / 1_000_000 - w.start / 1_000_000;
+        w.wait(due.max(next).saturating_sub(w.now.get()) + 1);
+        let address = up(1_000_000 + n);
+        w.by(address, move || {
+            random().open(&who("coinflip"), tag(&address), 0, secret("alice"))
+        });
+        // Its coin may have started the timer again.
+        if *w.task(TIMER).unwrap().due <= w.start + w.now.get() * 1_000_000 {
+            if w.tick().is_some() {
+                (through, tries, next) = (through + 1, 0, 0);
+            } else {
+                next = w.now.get() + (100 << tries);
+                tries += 1;
+            }
+        }
+        w.wait(1);
+        if left(held + 1, held + others) == 0 {
+            break;
+        }
+        assert!(
+            w.now.get() < from + 600_000,
+            "{held} {others} {more}: {through}"
+        );
+    }
+    assert_eq!(left(1, held), held);
+    let took = w.now.get() - from;
+    // Once nobody is before them any more, these end too.
+    w.stay(70_000);
+    assert_eq!(left(1, held), 0);
+    assert_eq!(w.balance("coinflip"), w.bank());
+    (through, took)
+}
+
+/// Each call that gets through ends the first in line, or sets it aside if it's held up. And one gets through every 15 seconds at least, as
+/// the one that sets a coin aside changes nothing that others need.
+#[test]
+fn a_coin_that_is_held_up_in_every_block_holds_up_no_other() {
+    let (mut most, mut longest) = (0, 0);
+    let lines = [(1, 1), (1, 20), (3, 1), (3, 5)];
+    let all = lines
+        .into_iter()
+        .flat_map(|line| (0..6).map(move |more| (line, more)));
+    for ((held, others), more) in all {
+        let (through, took) = line_up(held, others, more);
+        println!(
+            "{held} held up, {others} others, {more} blocks later: {through} calls, {took} ms"
+        );
+        assert!(through <= held + others + 2, "{through}");
+        assert!(took <= 15_000 * held + 1000 * others + 2000, "{took}");
+        (most, longest) = (most.max(through), longest.max(took));
+    }
+    println!("ended after {most} calls and {longest} ms at most");
 }
 
 /// As in house/house.ts.
@@ -1311,6 +1814,206 @@ fn a_look_at_as_many_stakes_as_the_house_asks_for_fits_into_an_answer() {
     // And there is such a limit here.
     (STAKES_A_LOOK + 1..=20).for_each(sit);
     assert!(!look(20).is_success());
+}
+
+/// Well below what the gateway gives a call of a timer, which is `CALL_GAS` in `sdk/src/engine.ts`: 25,000,000.
+const MOST_GAS: u64 = 15_000_000;
+
+/// Coins of strangers whose end somebody asked for. The first `landed` have landed and only kept their places. The `others` are
+/// against somebody else, and `is_put` says for which of them all secrets are put down.
+fn asked_for(landed: usize, others: usize, is_put: fn(u64) -> bool) -> World {
+    let w = World::new();
+    w.run("carol", || game().fund(5 * BANK * ONE))
+        .assert_success();
+    w.wait(1);
+    ask_for(&w, 0, landed, others, is_put);
+    w
+}
+
+/// The same later, by strangers from this number on.
+fn ask_for(w: &World, from: u64, landed: usize, others: usize, is_put: fn(u64) -> bool) {
+    let (all, last) = (from + (landed + others) as u64, others as u64);
+    for n in from + 1..=all {
+        let address = w.stranger(n, 1);
+        let is_last = n > all - last;
+        if is_last {
+            // So that two are paid.
+            let rival = w.stranger(all + n, 1);
+            w.wait(1);
+            w.by(rival, || game().flip(false, ONE, hash("bob"), true));
+        }
+        w.wait(1);
+        w.by(address, || game().flip(true, ONE, hash("alice"), false));
+        w.wait(1);
+        w.answer_first(address);
+        w.wait(1);
+        w.run("carol", move || game().give_back(&address))
+            .assert_success();
+        w.wait(1);
+        if is_last && is_put(n) {
+            w.run("operator", move || {
+                for (place, name) in [(0, "alice"), (1, "bob")] {
+                    random().put(&who("coinflip"), tag(&address), place, secret(name));
+                }
+            })
+            .assert_success();
+        } else if !is_last {
+            w.by(address, move || {
+                random().open(&who("coinflip"), tag(&stranger(n)), 0, secret("alice"))
+            });
+        }
+        w.wait(1);
+    }
+}
+
+/// How many coins a call of the timer ends, which has to fit into its gas.
+fn ends_in_a_call(w: &World, what: &str) -> usize {
+    let ran = w.run("operator", || {
+        let before = gas_remaining();
+        tasks().run(&who("coinflip"), TIMER);
+        before - gas_remaining()
+    });
+    let ended = ran.filter_events::<LandEvent>(&who("coinflip")).len();
+    let gas = ran.assert_return_as::<u64>();
+    println!("gas for {what}: {gas}");
+    assert!(gas < MOST_GAS, "{gas}");
+    w.wait(1);
+    ended
+}
+
+/// `BUILT=1 cargo test -p coinflip a_call_of_the_timer -- --nocapture` measures what was built last.
+#[test]
+fn a_call_of_the_timer_that_gives_stakes_back_fits_into_its_gas() {
+    let w = asked_for(WORK - 5 * EACH_TICK, EACH_TICK, |_| false);
+    // Not a late one, which would end one coin alone.
+    w.stay(OPEN_MS - w.now.get());
+    w.wait(4900);
+    assert_eq!(ends_in_a_call(&w, "stakes that go back"), EACH_TICK);
+    w.wait(100 * OPEN_MS);
+    assert_eq!(ends_in_a_call(&w, "the seconds of a long break"), 0);
+}
+
+#[test]
+fn a_call_of_the_timer_that_lands_coins_fits_into_its_gas() {
+    let w = asked_for(WORK - 5 * EACH_TICK, EACH_TICK, |_| true);
+    w.stay(OPEN_MS - w.now.get());
+    w.wait(4900);
+    assert_eq!(ends_in_a_call(&w, "coins that land"), EACH_TICK);
+}
+
+#[test]
+fn a_call_of_the_timer_that_does_both_fits_into_its_gas() {
+    let w = asked_for(WORK - 5 * EACH_TICK, EACH_TICK, |n| n % 2 == 0);
+    w.stay(OPEN_MS - w.now.get());
+    w.wait(4900);
+    assert_eq!(ends_in_a_call(&w, "half of each"), EACH_TICK);
+}
+
+/// A stranger has all of these there at once, and the session has a break before they are over.
+#[test]
+fn a_call_of_the_timer_after_a_break_fits_into_its_gas() {
+    for landed in [300, 0] {
+        let w = asked_for(landed, 200, |_| false);
+        // The second call goes through nearly a thousand empty seconds before it comes to them.
+        w.stay(OPEN_MS - w.now.get() - 1_990_000);
+        w.wait(2_100_000);
+        for _ in 0..12 {
+            assert_eq!(ends_in_a_call(&w, "a new hour for some"), 0);
+            w.wait(1000);
+        }
+        w.stay(OPEN_MS - 60_000);
+        assert_eq!(w.balance("coinflip"), w.bank() + 2 * 200);
+        w.stay(100_000);
+        assert_eq!(w.balance("coinflip"), w.bank());
+    }
+}
+
+/// As many ends as a call has, and more time for as many others as fit beside them. Only a coin whose three hours are over ends while
+/// others get more time.
+#[test]
+fn a_call_of_the_timer_with_the_worst_mix_fits_into_its_gas() {
+    let (first, away) = (EACH_TICK, AWAY_MS + 1000);
+    let w = asked_for(0, first, |_| true);
+    let over = MOST_MS + 3 * away;
+    let until = |ms: u64| w.stay(ms - w.now.get());
+    for n in 1..=3 {
+        until(n * 50 * 60_000);
+        w.wait(away);
+        w.tick().unwrap();
+        w.wait(1);
+        if n == 2 {
+            // Their hour is over at the same time as those three.
+            until(over - OPEN_MS - 1000);
+            let others = (WORK - 5 * EACH_TICK) / 2;
+            ask_for(&w, 1000, 0, others, |_| false);
+        }
+    }
+    until(over - 2500);
+    let mut ended = vec![];
+    w.wait(4900);
+    for _ in 0..4 {
+        ended.push(ends_in_a_call(&w, "the worst mix"));
+        w.wait(1000);
+    }
+    println!("the worst mix ended {ended:?}");
+    assert_eq!(ended[0], EACH_TICK);
+}
+
+#[test]
+fn a_call_of_the_timer_that_is_late_fits_into_its_gas_and_the_next_ones_end_the_rest() {
+    let w = asked_for(WORK - 5 * EACH_TICK, EACH_TICK, |_| false);
+    w.stay(OPEN_MS - w.now.get());
+    w.wait(5100);
+    assert!(ends_in_a_call(&w, "a late call") <= 1);
+    for _ in 0..20 {
+        w.wait(1000);
+        ends_in_a_call(&w, "one after it");
+    }
+    assert_eq!(w.balance("coinflip"), w.bank());
+}
+
+/// No call can do that, but one that fails for whatever reason must not meet the same coins for ever.
+#[test]
+fn a_coin_that_can_not_end_holds_up_no_others() {
+    let w = asked_for(0, 500, |_| false);
+    // The random contract no longer knows the first one.
+    w.by(who("coinflip"), || {
+        random().take_back(tag(&stranger(1)));
+    });
+    w.stay(OPEN_MS - w.now.get());
+    let mut calls = 0;
+    while w.balance("coinflip") > w.bank() + 2 {
+        w.wait(1000);
+        w.tick();
+        calls += 1;
+        assert!(calls < 120);
+    }
+    println!("ended after {calls} calls");
+    // Nor any that come later, by more than some seconds.
+    let before = w.balance("bob");
+    unopened(&w);
+    w.give_back("alice").assert_success();
+    for _ in 0..OPEN_MS / 1000 + 20 {
+        w.wait(1000);
+        w.tick();
+    }
+    assert_eq!(w.balance("bob"), before + 10);
+}
+
+#[test]
+fn a_call_of_the_timer_that_gives_more_time_fits_into_its_gas() {
+    let w = asked_for(0, 260, |_| false);
+    w.stay(OPEN_MS - w.now.get() - 60_000);
+    w.wait(120_000);
+    // More than a call can put in one queue.
+    for _ in 0..3 {
+        assert_eq!(ends_in_a_call(&w, "more time"), 0);
+        w.wait(1000);
+    }
+    w.stay(OPEN_MS - 60_000);
+    assert_eq!(w.balance("coinflip"), w.bank() + 2 * 260);
+    w.stay(100_000);
+    assert_eq!(w.balance("coinflip"), w.bank());
 }
 
 /// `BUILT=1 cargo test -p coinflip costs -- --ignored --nocapture` measures what was built last.

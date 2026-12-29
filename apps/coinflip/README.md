@@ -37,9 +37,16 @@ from Stellar before the flip, and notes the operator's part before it opens its 
 from Stellar by then, it says that it can't rule out another number.
 
 If the operator doesn't answer within a minute, `give_back` returns both stakes. If it did and a secret is missing, `give_back`
-starts an hour, and a timer of the contract looks every ten seconds. After that hour whoever opened theirs gets both, or the bank if
-it's the other side. If neither did, each gets their own. If the session was away for more than 30 seconds, the hour starts again,
-so nobody loses a stake while they couldn't open anything.
+starts an hour. After that hour whoever opened theirs gets both, or the bank if it's the other side. If neither did, each gets their
+own. If the session was away for more than 30 seconds, the hour starts again, so nobody loses a stake while they couldn't open
+anything. After three hours in which the session was there it's over in any case.
+
+One timer in the contract sees to all these coins, up to 16 a second, so nobody can take the timers that others need. If it was
+dropped, the next call starts it again. A coin that can't end because of what others do in the same blocks is set aside for a minute,
+and the next one comes first. So each such coin costs those behind it about 15 seconds.
+
+If the timer doesn't run at all, anybody's calls show that the session is there, as long as they come less than 30 seconds apart. The
+house makes them, and `give_back` ends the coin once its hour is over.
 
 ## What you have to trust
 
@@ -49,10 +56,6 @@ so nobody loses a stake while they couldn't open anything.
   [a witness](https://flyby.network/docs/council/#witness), and a council then signs nothing more of this game. The contract can't force it.
 - Against a person, one honest browser is enough: the operator gains nothing if it is the other player.
 - Whoever has the operator's key can choose a secret that wins against the bank. The bank is the operator's own.
-- The session keeps up to 1,000 timers and open random numbers for an app. Somebody with that many coins of their own in the air can
-  hold up other people's for as long as they keep that up. A new flip gets no number then, and its stakes go back after a minute. If
-  a secret is missing, its hour keeps starting again. The house asks until there's room, and the coin ends an hour later. Nobody
-  loses a stake by this.
 - Only the player's browser has the secret. Whoever closes the page for more than an hour with a coin in the air loses the stake.
 - What is put in the bank stays there. Nobody can take it out, not even whoever put it in, and not when the session ends.
 
