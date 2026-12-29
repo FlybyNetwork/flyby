@@ -35,7 +35,7 @@ export class Element extends EventTarget {
   close() {
     if (!this.open) return;
     this.open = false;
-    (this.onclose as () => void)();
+    (this.onclose as (() => void) | undefined)?.();
   }
   press() { (this.onclick as () => void)(); }
 }

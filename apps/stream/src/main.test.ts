@@ -185,12 +185,11 @@ mock.module("../../signin.ts", { namedExports: {
 } });
 /** For each page whether it brings money to start with. */
 const brings: boolean[] = [];
-/** Holds up a cash-out. */
-let paying = Promise.resolve();
 /** Holds up what an end on Stellar does on the session. */
 let ending = Promise.resolve();
 mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
-mock.module("../../trust.ts", { namedExports: { payable: async () => (stellarAsked.push("payable"), paying) } });
+mock.module("../../trust.ts", { namedExports: { payable: async () => void stellarAsked.push("payable") } });
+mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
 
 test("what was sent cannot be sent again before the page has read what is left to send", async () => {
@@ -276,20 +275,6 @@ test("a pause stops the count and the coins at once, and says how long this pres
   act();
   await settled();
   assert.deepEqual([did, part("end").disabled], [["pause 2", "go on 2"], false]);
-  // Nor for a cash-out, which asks Stellar a lot.
-  let go = () => {};
-  paying = new Promise((_, failed) => { go = () => failed(new Error("no answer")); });
-  part("out").press();
-  await settled();
-  assert.equal(part("out").disabled, true);
-  part("pause").press();
-  await settled();
-  assert.equal(did.at(-1), "pause 2");
-  part("pause").press();
-  await settled();
-  go();
-  await settled();
-  paying = Promise.resolve();
   // The browser that opened it elsewhere put the money in, and only that one can.
   stream = { ...stream, from: elsewhere };
   await look();

@@ -1,6 +1,7 @@
 @import "@fontsource-variable/geist";
 @import "@fontsource-variable/geist-mono";
 @import "../../signin.css";
+@import "../../panel.css";
 
 /* Near-black, with lines of one pixel. Green is what is this player's or wins, yellow the time that runs. */
 :root {

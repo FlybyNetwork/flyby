@@ -1,14 +1,11 @@
 // Bets on the session, in its test dollars, from a key that this browser keeps.
 
-import { engineAddress, type Flyby, gas, lasting, NotTaken, openRpc, refill, refusal } from "@flyby/sdk";
+import { engineAddress, type Flyby, gas, lasting, NotTaken, refusal } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Account, toDeposit } from "../../account.ts";
-import { bringMore, type Steps } from "../../deposit.ts";
+import { Account } from "../../account.ts";
 import { Told } from "../../money.ts";
-import type { SignedIn } from "../../signin.ts";
-import { fund, STORAGE } from "../../storage.ts";
+import { STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
-import { heldThere } from "../../trust.ts";
 import { Chips } from "./chips.ts";
 import { isDry, isShort, NoGift } from "./gift.ts";
 import { Roulette } from "./roulette.ts";
@@ -62,16 +59,13 @@ export class Player extends Account {
   private isSending = false;
   /** A call failed as this account has nothing left to pay for calls with. */
   private isDry = false;
-  /** The dollar's contract on Stellar. */
-  readonly token: string;
   readonly chips: Chips;
   /** As `owed` last saw it: rounds that should be over and whose ball has not landed. What this player bet on them is still theirs or lost. */
   stuck: { round: number; staked: bigint }[] = [];
 
   constructor(flyby: Flyby, contracts: { app: string }) {
     super(flyby, engineAddress(contracts.app), { name: "roulette", start: 0n, spends: [] });
-    const { engine, stellar } = dollarOf(flyby);
-    this.token = stellar;
+    const { engine } = dollarOf(flyby);
     this.dollar = engineAddress(engine);
     this.askedFor = this.mine(`roulette-asked-${engine}`);
     this.chips = new Chips(this.mine(CHIPS + contracts.app));
@@ -202,60 +196,10 @@ export class Player extends Account {
     }
   }
 
-  /** Sends all dollars to the player's account on Stellar. */
-  async cashOutDollars(paid?: () => void) {
+  override async payOut(...how: Parameters<Account["payOut"]>) {
     await this.topUp();
     this.known = undefined;
-    return this.noting(this.cashOut(this.account, paid, this.dollar));
-  }
-
-  /** The deposit on its way, with the sum it is of: whoever finishes it has to ask for the same. */
-  private get deposit() {
-    const { hub, operator } = this.flyby.status;
-    const place = `roulette-back-${hub}-${operator}-${toBase58(this.address)}-${this.account}`;
-    const kept = () => localStorage.getItem(place)?.split(" ") ?? [];
-    const deposit = {
-      place,
-      sum: BigInt(kept()[0] ?? 0),
-      get: () => kept()[1],
-      set: (xdr?: string) => (xdr ? localStorage.setItem(place, `${deposit.sum} ${xdr}`) : localStorage.removeItem(place)),
-    };
-    return deposit;
-  }
-
-  /** The dollars that were approved to come back, in any tab, and have not been seen on the session yet. */
-  get comingBack() {
-    return this.deposit.sum;
-  }
-
-  /** The dollars in the player's account on Stellar. */
-  there() {
-    return heldThere(this.flyby.status.network, this.account, this.token);
-  }
-
-  /** Brings all of those back, or without `prepare` only goes on with the ones on their way. Returns whether this tab saw them come. */
-  bringBack(who: SignedIn, steps: Steps & { all?: (sum: bigint) => void } = {}, fill = refill) {
-    const { deposit } = this;
-    const { network } = this.flyby.status;
-    return bringMore({
-      flyby: this.flyby, me: this, who, token: this.token, deposit,
-      sum: async (signer, isNew) => {
-        // Another tab may have left one meanwhile.
-        deposit.sum = this.comingBack || (await this.there().catch((e) => {
-          console.warn("Could not read the account on Stellar:", e);
-          throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.");
-        }));
-        if (!deposit.sum) throw new Told("There are no test dollars in that account right now.");
-        steps.all?.(deposit.sum);
-        if (!isNew) return deposit.sum;
-        await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
-        // Whoever has a passkey pays no fee.
-        if (!("payer" in signer)) await fill(network, who.address, toDeposit(0n, (await openRpc(network).getAccountEntry(who.address)).numSubEntries));
-        return deposit.sum;
-      },
-      again: "Press Bring back to try again.",
-      seen: () => this.funds(),
-    }, steps);
+    return this.noting(super.payOut(...how));
   }
 
   /** Done once the table took the chip. Of those that went out together, all are taken or none, and each fails with the same error. */

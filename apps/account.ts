@@ -1,5 +1,5 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { addressOf, type ContractSigner, engineAddress, type Flyby, friendbot, NotTaken, openRpc, refill, run, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, type ContractSigner, engineAddress, type Flyby, friendbot, NotTaken, openRpc, refill, refusal, run, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
@@ -376,6 +376,34 @@ export class Account {
       this.changed(receipt.blockHeight);
       if (paid) this.flyby.paidOut(token, receipt).then(paid, console.warn);
       return amount;
+    });
+  }
+
+  /** What this player holds of a token on the session. */
+  held(token = this.coin) {
+    return token === this.coin ? this.balance() : this.flyby.balance(token, this.address, this.since);
+  }
+
+  /** Sends `amount` of a token to an address that the player confirmed. `before` is told how much, right before it goes. */
+  payOut(to: string, token: ContractAddress, amount: bigint, before: (sum: bigint) => Promise<void>) {
+    return this.inTurn(async () => {
+      const send = async (sum: bigint) => {
+        await before(sum);
+        const { receipt } = await this.flyby.withdraw(this.wallet, token, to, sum);
+        this.changed(receipt.blockHeight);
+        return receipt;
+      };
+      const held = await this.held(token);
+      if (held < amount) throw new Told("You have less than that here by now, so nothing was sent.");
+      try {
+        return await send(amount);
+      } catch (e) {
+        // A refusal surely sent nothing, and a call of another tab may have come first. Whoever sends all they have to themselves wants the rest too.
+        if (!refusal(e) || amount < held || to !== this.account) throw e;
+        const left = await this.held(token);
+        if (!left || left >= amount) throw e;
+        return send(left);
+      }
     });
   }
 

@@ -9,6 +9,7 @@ const enough = (holds: number) => TOKEN + RESERVE * BigInt(holds + 3);
 
 /** The asset that a token's contract on Stellar stands for. */
 async function assetOf(net: StellarNetwork, token: string) {
+  if (isXlm(net, token)) return Asset.native();
   const { result } = await contract.AssembledTransaction.build<string>({
     ...readOptions(net), contractId: token, method: "name", args: [], parseResultXdr: scValToNative,
   });
@@ -19,6 +20,8 @@ async function assetOf(net: StellarNetwork, token: string) {
   return asset;
 }
 
+export const isXlm = (net: StellarNetwork, token: string) => token === Asset.native().contractId(net.passphrase);
+
 /** Whether an account on Stellar can be paid a token. A contract's account always can. */
 export async function isTrusting(net: StellarNetwork, address: string, token: string) {
   return address.startsWith("C") || !!(await lineOf(net, address, await assetOf(net, token)));
@@ -28,11 +31,25 @@ export async function isTrusting(net: StellarNetwork, address: string, token: st
 export async function heldThere(net: StellarNetwork, address: string, token: string) {
   const asset = await assetOf(net, token);
   if (!address.startsWith("C")) {
-    const line = await lineOf(net, address, asset);
+    const line = isXlm(net, token) ? await entryOf(net, address) : await lineOf(net, address, asset);
     // What it offers for sale on Stellar's own exchange can't leave.
     return line ? line.balance - (line.ext.type === "v1" ? line.ext.v1.liabilities.selling : 0n) : 0n;
   }
   return BigInt((await openRpc(net).getSACBalance(address, asset, net.passphrase)).balanceEntry?.amount ?? 0);
+}
+
+/** An account as Stellar keeps it, if it is there. Not with `getAccount`, which says "not found" also when Stellar did not answer. */
+export async function entryOf(net: StellarNetwork, address: string) {
+  const key = new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() });
+  const [entry] = (await openRpc(net).getLedgerEntries(xdr.LedgerKey.account(key))).entries;
+  return entry && (entry.val.value as xdr.AccountEntry);
+}
+
+/** How much more of a token an account can take, or undefined without a trustline that is in force. */
+export async function roomFor(net: StellarNetwork, address: string, token: string) {
+  const line = await lineOf(net, address, await assetOf(net, token));
+  if (!line || !(line.flags & 1)) return undefined;
+  return line.limit - line.balance - (line.ext.type === "v1" ? line.ext.v1.liabilities.buying : 0n);
 }
 
 /** An account's trustline, if it has one. Not with `getTrustline`, which says "not found" also when Stellar did not answer. */
@@ -89,7 +106,7 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
   }
   step(`Looking up ${brief(who.address)}`);
   if (await needsMemo(net, who.address)) throw new NotTaken("Your address needs a memo, which a cash-out can't carry. Log in with an account of your own, not an exchange's");
-  if (token === Asset.native().contractId(net.passphrase)) {
+  if (isXlm(net, token)) {
     if (!(await openRpc(net).getAccount(who.address).then(() => true, () => false))) await friendbot(net, who.address);
     return;
   }

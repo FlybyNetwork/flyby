@@ -143,6 +143,7 @@ const bring = (how: string) => async () => {
 class NotSignedIn extends Error {}
 const signIn = { who: {} as object | undefined, need: async () => { asked.push("to sign in"); throw new NotSignedIn(); }, wanted: () => undefined, onChange() {}, money: bring("by itself"), moneyAgain: bring("pressed") };
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn, pageOf: (address: string) => `see ${address}` } });
+mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 mock.module("../../trust.ts", { namedExports: { payable: async () => {} } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
   contracts: { app, home: "CHOME" },

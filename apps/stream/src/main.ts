@@ -5,10 +5,10 @@ import { toBase58 } from "@thruputchain/client";
 import { Late } from "../../account.ts";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
-import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { exact, Told, typed, xlm } from "../../money.ts";
+import { startMoney } from "../../panel.ts";
 import { past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
@@ -49,7 +49,7 @@ const signIn = startSignIn({
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   names: false,
-  keeps: "Your XLM and your stream are kept by this browser. End the stream and cash out before you clear its data.",
+  keeps: "Your XLM and your stream are kept by this browser. End the stream and withdraw before you clear its data.",
   stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", now && !now.over ? "a running stream" : ""].filter(Boolean).join(" and ") || undefined,
 });
 const { flyby, contracts } = await joined;
@@ -135,7 +135,7 @@ const REFUSED = {
 };
 
 const { on, say, draw } = buttons(() => [
-  ...(balance >= TOKEN ? ["out"] : []),
+  ...(signIn.who ? ["out"] : []),
   ...(!watched && !lookUntil && (!now || now.over) && plan() <= most() ? ["open"] : []),
   ...(isMine() && ready && left() > 0 && all() === 0n ? ["fund"] : []),
   ...(left() > 0 && total() - now!.paid >= TOKEN / 10n ? ["collect"] : []),
@@ -183,7 +183,7 @@ const { on, say, draw } = buttons(() => [
   $("open").textContent = `${isAsking ? "Approve" : "Start paying"} ${plan() ? `${xlm(plan())} XLM` : ""}`;
   $("back").hidden = !!watched || !now?.over || isUnpaid() || !signIn.who || !network.passphrase.startsWith("Test");
   if (signIn.who) $<HTMLAnchorElement>("back").href = pageOf(signIn.who.address);
-  $("out").hidden = balance < TOKEN;
+  $("out").hidden = !signIn.who;
   $("fund").hidden = !isDry || !isMine();
   $("pause").hidden = !isMine() || left() <= 0 || isDry;
   $("pause").textContent = isPaused ? "Go on" : "Pause";
@@ -356,10 +356,8 @@ async function payouts({ id, paid, over }: NonNullable<typeof now>) {
   return final.sent;
 }
 
-on("out", "Cashing out", async () => {
-  await payable(network, await signIn.need(), xlmOnStellar, say);
-  return cashOut(me, flyby, again);
-});
+const { open } = startMoney({ flyby, me, signIn, name: "stream", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (!watched && now && !now.over ? "What your stream doesn't pay out goes back to your account on Stellar when it ends." : "") });
+$("out").onclick = () => void open();
 const isAddress = (text: string) => StrKey.isValidEd25519PublicKey(text) || StrKey.isValidContract(text);
 const EXAMPLE = "A new test account, to see the money reach somebody else. Nobody has its key, so what it earns stays there.";
 /** The address that the button filled in. */
@@ -430,7 +428,7 @@ async function start() {
     }
     await again();
   }
-  if (takes > balance) throw late ?? new Told(`This takes ${xlm(takes)} XLM, and you have ${xlm(balance)}. Enter less, or cash out: your next stream then starts with ${START} again.`);
+  if (takes > balance) throw late ?? new Told(`This takes ${xlm(takes)} XLM, and you have ${xlm(balance)}. Enter less, or withdraw it all: your next stream then starts with ${START} again.`);
   if (named && !isLooked && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
   // A payment of less than 1 XLM can't open an account, and a pause or an early end can leave less than that.
   if (named && !isLooked && (await isNew(named))) {
@@ -495,7 +493,7 @@ on("pause", "", async () => {
   await again();
   return "";
   // Both can wait for Stellar for a while, and the worker goes on earning until then.
-}, ["end", "out"]);
+}, ["end"]);
 $("copy").addEventListener("click", () => {
   navigator.clipboard.writeText(page(now!.id)).then(() => {
     $("copy").textContent = "Copied";

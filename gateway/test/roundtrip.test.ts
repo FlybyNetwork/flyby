@@ -42,6 +42,7 @@ import {
 } from "@flyby/sdk";
 import { claim } from "../../apps/account.ts";
 import { localStorage } from "../../apps/pretend.ts";
+import { Purse } from "../../apps/purse.ts";
 import { Player } from "../../apps/roulette/src/player.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession, XLM_LOW } from "../src/session.ts";
@@ -367,8 +368,9 @@ test("those dollars come back to Roulette, all but what the account offers for s
   const dollar = session.tokens.find((t) => t.symbol === "TESTUSD")!;
   localStorage.setItem(`roulette-keys-${user}`, JSON.stringify({ stellar: [...randomBytes(32)], engine: [...randomBytes(32)] }));
   assert(claim("roulette", user));
-  const me = new Player(await openFlyby(await gateway(t)), { app: toBase58(game) });
-  assert.equal(await me.there(), 400n * TOKEN);
+  const flyby = await openFlyby(await gateway(t)), me = new Player(flyby, { app: toBase58(game) });
+  const purse = new Purse(flyby, "roulette", me), coin = purse.coins.find(({ symbol }) => symbol === "TESTUSD")!;
+  assert.equal((await purse.there(coin)).free, 400n * TOKEN);
 
   const server = new rpc.Server(net.rpcUrl, { allowHttp: true });
   const offer = new TransactionBuilder(await server.getAccount(user), { fee: "10000", networkPassphrase: net.passphrase })
@@ -377,12 +379,12 @@ test("those dollars come back to Roulette, all but what the account offers for s
     .build();
   offer.sign(alice);
   assert.equal((await server.pollTransaction((await server.sendTransaction(offer)).hash)).status, "SUCCESS");
-  assert.equal(await me.there(), 300n * TOKEN);
+  assert.equal((await purse.there(coin)).free, 300n * TOKEN);
 
   let asked = 0;
   const signer = { address: user, signTransaction: contract.basicNodeSigner(alice, net.passphrase).signTransaction };
-  assert.equal(await me.bringBack({ address: user, how: "wallet", signer: async () => signer } as never, { prepare: async () => {}, asks: () => void asked++ }), true);
-  assert.deepEqual([asked, (await me.funds()).held, await me.there(), me.comingBack], [1, 300n * TOKEN, 0n, 0n]);
+  assert.equal(await purse.bring({ address: user, how: "wallet", signer: async () => signer } as never, coin, 300n * TOKEN, { asks: () => void asked++ }), true);
+  assert.deepEqual([asked, (await me.funds()).held, (await purse.there(coin)).all, purse.coming(coin)], [1, 300n * TOKEN, 0n, 0n]);
 });
 
 test("what an approval or a cash-out changed can be read at once", async (t) => {

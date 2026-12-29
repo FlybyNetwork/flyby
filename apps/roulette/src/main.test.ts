@@ -35,7 +35,6 @@ mock.module("./player.ts", { namedExports: { whyNot: String, Player: class {
   ready = async () => false;
   chips = { last: () => undefined, read() {} };
   bet = async (...given: unknown[]) => void bets.push(given);
-  get comingBack() { return mine.comingBack; }
   funds = async () => ({ held: mine.held, may: 0n });
   owed = async () => mine.owed;
   get stuck() { return mine.stuck; }
@@ -48,7 +47,7 @@ mock.module("../../buttons.ts", { namedExports: { ...buttons, guesses: () => (gu
   pick = take;
   return () => {};
 } } });
-mock.module("./cash.ts", { namedExports: { startCash: () => () => {} } });
+mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {}, coming: () => mine.comingBack }) } });
 mock.module("./draw.ts", { namedExports: { startWheel: () => () => {} } });
 mock.module("./grid.ts", { namedExports: { layTable: () => () => {} } });
 mock.module("./look.ts", { namedExports: { startLook: () => anything({ saw: (round: number) => saw.push(round) }) } });

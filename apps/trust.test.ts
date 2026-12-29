@@ -133,3 +133,11 @@ test("a wallet is asked for nothing to be paid XLM, and its account is made if i
   await payable(net, { address: owner.address, how: "wallet", signer: async () => owner }, Asset.native().contractId(net.passphrase), () => {});
   assert.deepEqual([seen.made, seen.asked, seen.sent], [1, 0, 0]);
 });
+
+test("XLM is read from the account itself, and one that is not there has none", async () => {
+  const key = Keypair.random().publicKey(), XLM = Asset.native().contractId(net.passphrase);
+  stellar({ trusts: true });
+  assert.equal(await heldThere(net, key, XLM), 990n);
+  stellar();
+  assert.equal(await heldThere(net, key, XLM), 0n);
+});

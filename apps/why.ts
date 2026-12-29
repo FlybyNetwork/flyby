@@ -29,8 +29,8 @@ const MEANS: [said: RegExp, means: string][] = [
 ];
 
 /** What to say of something that failed, in plain words: what came from elsewhere is for the console. `refused` has what a contract's
- * refusals mean, by name. Whoever presses again after a call that did land pays twice. */
-export function whyNot(e: unknown, refused: Record<string, string> = {}) {
+ * refusals mean, by name, and `otherwise` is for what nobody knows. Whoever presses again after a call that did land pays twice. */
+export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwise = "That didn't work. Check your connection, and look at what you have before you try again.") {
   if (e instanceof Told) return e.message;
   console.warn(e);
   const text = e instanceof Error ? e.message : String(e);
@@ -47,5 +47,5 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}) {
   if (known) return known[1];
   if (crowdedOut(e) || /too much at once|^Too many/.test(text)) return "Too many calls from your network, so nothing was sent. Wait a few seconds and try again.";
   if (e instanceof NotTaken) return "The session didn't take that, so nothing was sent. Try again in a moment.";
-  return "That didn't work. Check your connection, and look at what you have before you try again.";
+  return otherwise;
 }
