@@ -662,8 +662,10 @@ test("a commit that breaks a rule is not tried for ever, and a newer one is", as
   const engine = new PretendEngine();
   hub.give(app, 1n);
   let [ahead, tries] = [0, 0];
-  const now = Date.now;
-  t.mock.method(Date, "now", () => now() + ahead);
+  for (const clock of [Date, performance]) {
+    const now = clock.now.bind(clock);
+    t.mock.method(clock, "now", () => now() + ahead);
+  }
   hub.refuses = (b) => {
     if (b.commits[0]!.number >= 5n) return false;
     tries++;
@@ -1765,6 +1767,35 @@ test("a payments file of every older kind is read, and yesterday's payout goes b
     assert.deepEqual([payments.health().waiting, payments.health().failed, payments.health().fullOrFrozen], [0, 1, undefined], kind);
     payments.close();
   }
+});
+
+test("a payout given its turn by a clock that ran a year ahead goes once that is set right, and any other waits its day", (t) => {
+  const [set, DAY] = [stopTime(t), 86_400_000];
+  const payments = new Payments(owing([]), 1);
+  t.after(() => payments.close());
+  const take = () => {
+    const out = payments.next(false);
+    if (out) payments.paid(out);
+    return out?.to;
+  };
+  const twice = (to: string) => {
+    payments.owe([cashOut(to, 5n)]);
+    assert.equal(take(), to);
+    payments.owe([cashOut(to, 12n, 7n)]);
+    assert.equal(take(), undefined);
+  };
+  set(365 * DAY);
+  twice("ahead");
+  twice("more");
+  set(-365 * DAY);
+  // One that is owed more meanwhile goes as well.
+  payments.owe([cashOut("more", 20n, 8n)]);
+  assert.deepEqual([take(), take(), take()].sort(), ["ahead", "more", undefined]);
+  twice("any");
+  t.mock.timers.tick(DAY - 60_000);
+  assert.equal(take(), undefined);
+  t.mock.timers.tick(120_000);
+  assert.equal(take(), "any");
 });
 
 test("cash-outs kept by an older version are paid", () => {

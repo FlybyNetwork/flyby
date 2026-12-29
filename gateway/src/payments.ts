@@ -140,8 +140,14 @@ export class Payments {
     return Math.max(this.#lane, Number(this.#db.prepare("SELECT MAX(lane) AS lane FROM payment WHERE payer = ?").get(payer)!.lane ?? 0)) + 1;
   }
 
+  /** Nobody waits for more than a day, so a turn further off is from a clock that ran ahead, and has come. */
+  #letGo() {
+    this.#db.prepare(`UPDATE payment SET due = 0 WHERE why = ${SPACED} AND due > ?`).run(Date.now() + DAY_MS + 60_000);
+  }
+
   owe(outs: CashOut[]) {
     if (!outs.length) return;
+    this.#letGo();
     const add = this.#db.prepare(`
       INSERT INTO payment (token, player, recipient, total, amount, size, asked, payer, lane, since, due, refusals, tries, why) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     const more = this.#db.prepare(`
@@ -184,6 +190,7 @@ export class Payments {
    * and of one that is `limited` always the first, as the largest could take each whole day for itself. */
   next(largest: boolean, resting: string[] = [], limited: ReadonlySet<string> = new Set()) {
     this.#waited();
+    this.#letGo();
     const turn = this.#turn++;
     const first = (where: string, ...args: string[]) => firstBy(performance.now(), where, ...args);
     const firstBy = (now: number, where: string, ...args: string[]) =>
