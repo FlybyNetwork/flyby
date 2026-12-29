@@ -251,7 +251,7 @@ export function gas(limit = CALL_GAS) {
 }
 
 /** How long to wait, and how often to look. A session that stood still for some seconds may yet run a call. */
-const patience = (timeoutMs = 20_000): WaitForTransactionReceiptOptions => ({ pollingIntervalMs: 5, timeoutMs });
+const patience = (timeoutMs = 20_000, pollingIntervalMs = 5): WaitForTransactionReceiptOptions => ({ pollingIntervalMs, timeoutMs });
 
 const TOO_POOR = "This account has too few session tokens for this: most calls need 5 at hand";
 
@@ -293,17 +293,18 @@ export class TooFewTokens extends NotTaken {}
 export const needsTokens = (e: unknown) => e instanceof NoTokens || e instanceof TooFewTokens;
 
 /** Sends one call and waits for it; throws if the contract refuses it. Given
- * the contract's `method`, the error's message is the refusal's name. */
+ * the contract's `method`, the error's message is the refusal's name. It looks every 5 ms, or `pollMs`, and sends again no more often. */
 export async function run(
   wallet: Wallet,
   invocation: Invocation,
   method?: { decodeException(data: Uint8Array): unknown },
   timeoutMs?: number,
+  pollMs?: number,
 ) {
   try {
     // In blocks of 10 ms, and no call is given up before its caller does who said for how long.
     const expiryBlocks = BigInt(Math.max(300, Math.ceil((timeoutMs ?? 0) / 10)));
-    return await wallet.executeAndWait({ invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks }, patience(timeoutMs));
+    return await wallet.executeAndWait({ invocation, gasLimit: gas(2n * CALL_GAS), expiryBlocks }, patience(timeoutMs, pollMs));
   } catch (e) {
     const name = method && reason(e, method);
     if (name) throw new Error(name, { cause: e });

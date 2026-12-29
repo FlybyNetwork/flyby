@@ -43,6 +43,9 @@ const RUN_MS = 3000;
 /** How many values the thread that proves them is given for each 10 ms until it is asked again.
  * The rest wait here for their app's turn. */
 const MOST_PROVING = 4;
+/** How often such a call is looked after, as it may lose its turn for all of that time. An app without a record from Stellar hears up to
+ * so much later that it ran. */
+const POLL_OTHERS_MS = 25;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
 const REFUSED_RETRY_MS = 600_000;
@@ -349,14 +352,14 @@ export async function startServices(o: ServiceOptions) {
     }
   }
 
-  async function attempt(job: Job, call: () => Promise<unknown>) {
+  async function attempt(job: Job, call: (pollMs?: number) => Promise<unknown>) {
     const app = toBase58(job.app);
     const other = Number(!waiting.known.has(app));
     job.sending = true;
     sendingOthers += other;
     sending.set(app, (sending.get(app) ?? 0) + 1);
     try {
-      await call();
+      await call(other ? POLL_OTHERS_MS : undefined);
       job.failures = job.refusals = 0;
       return true;
     } catch (e) {
@@ -375,8 +378,8 @@ export async function startServices(o: ServiceOptions) {
   async function tick(job: Ticking) {
     const { app, tag } = job;
     const { run: method } = FlybyTasks.v0_1;
-    const ok = await attempt(job, () =>
-      run(o.wallet, method.invocation(o.tasks, gas(), { app, tag }), method, RUN_MS),
+    const ok = await attempt(job, (pollMs) =>
+      run(o.wallet, method.invocation(o.tasks, gas(), { app, tag }), method, RUN_MS, pollMs),
     );
     const key = keyOf(app, tag);
     if (ok || tasks.get(key) !== job) return;
@@ -390,7 +393,7 @@ export async function startServices(o: ServiceOptions) {
     const { app, tag } = job;
     const { fulfil: method } = FlybyRandom.v0_1;
     const proof = job.proof!;
-    const ok = await attempt(job, () => run(o.wallet, method.invocation(o.random, gas(), { app, tag, proof }), method, RUN_MS));
+    const ok = await attempt(job, (pollMs) => run(o.wallet, method.invocation(o.random, gas(), { app, tag, proof }), method, RUN_MS, pollMs));
     const key = keyOf(app, tag);
     if ((!ok && job.refusals < MAX_ANSWERS) || requests.get(key) !== job) return;
     waiting.delete(requests, key);

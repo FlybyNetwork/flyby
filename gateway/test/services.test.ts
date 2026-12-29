@@ -17,7 +17,7 @@ const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const app = toBase58(address(7));
 
 /** Starts the services with an engine that has these events and accepts these calls. */
-function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client, isFull?: () => boolean) {
+function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any, wait?: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client, isFull?: () => boolean) {
   mock.method(FlybyRandom.v0_1.key, "view", async () => {
     if (theirs === null) throw new Error("No such method");
     return { value: address(theirs) };
@@ -222,6 +222,28 @@ test("any number of apps without a record have only so many calls out, and one w
   await until(() => ran > before + 5);
   await stop();
   assert.equal(most, 500);
+});
+
+test("calls for apps without a record are looked after less often, and those for one with a record as often as before", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  mock.method(random_engine.v0_1.RandomRequestEvent, "decode", (e: any) => e.request);
+  const event = (more: object) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), ...more } });
+  const news = [7, 8].flatMap((n) => [
+    event({ task: { name: "TaskEvent", topics: { app: address(n) }, fields: { tag: 1n, task: { every_ms: 60_000n, left: 5n, due: 0n } } } }),
+    event({ request: { name: "RandomRequestEvent", topics: { app: address(n) }, fields: { tag: 2n, count: 1n, seed: new Uint8Array(32) } } }),
+  ]);
+  const every: Record<number, number[]> = { 7: [], 8: [] };
+  const call = async ({ invocation }: any, wait?: any) => {
+    const of = [7, 8].find((n) => Buffer.from(invocation.calldata).includes(Buffer.from(address(n))))!;
+    every[of]!.push(wait.pollingIntervalMs);
+    return {};
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [], apps: [app] }, news, call).starting;
+  await until(() => every[7]!.length >= 2 && every[8]!.length >= 2);
+  await stop();
+  assert.deepEqual([7, 8].map((n) => [...new Set(every[n])]), [[5], [25]]);
 });
 
 test("hundreds of apps with a backlog leave one that never had a record its turns", async (t) => {
