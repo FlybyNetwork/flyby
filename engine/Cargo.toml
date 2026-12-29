@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["sdk", "port", "token", "counter", "feed", "chaos", "tasks", "random", "keys", "testapp", "apps/*/contract"]
+members = ["sdk", "port", "token", "counter", "feed", "tasks", "random", "keys", "testapp", "apps/*/contract"]
 # `apps` is a link, so that every source is inside this folder: cargo puts the full path of any other into the build.
 
 [workspace.package]
@@ -16,7 +16,6 @@ flyby-engine = { path = "sdk" }
 flyby-port = { path = "port" }
 flyby-token = { path = "token" }
 flyby-feed = { path = "feed" }
-flyby-chaos = { path = "chaos" }
 flyby-tasks = { path = "tasks" }
 flyby-random = { path = "random" }
 flyby-keys = { path = "keys" }
