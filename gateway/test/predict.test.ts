@@ -146,7 +146,7 @@ test("a lost bet that no timer comes for is settled by the bank's program, and i
   const all = async () => Promise.all([...[bank, owed].map(async (view) => (await whole(() => view.view({ ...at, args: undefined }))).value), held(app)]);
   await run(bob, fill.invocation(app, gas(), { amount: 40n * TOKEN }), fill);
   await run(alice, bet.invocation(app, gas(), { up: false, amount: 4n * TOKEN }), bet);
-  const [lost] = (await look.view({ ...at, args: { player: alice.account.address, after: 0n } })).value.bets;
+  const [lost] = (await whole(() => look.view({ ...at, args: { player: alice.account.address, after: 0n } }))).value.bets;
   await sleep(Number(lost!.ends) + 3000 - Date.now());
   assert.deepEqual([await ends(app), await all()], [[], [36n * TOKEN, 8n * TOKEN, 44n * TOKEN]]);
 
