@@ -119,10 +119,16 @@ test("a member that began with a later state has nothing against what may be fro
   const [whole, late] = ["whole.db", "late.db"].map((name) => new Seen(join(root, name))) as [Seen, Seen];
   late.begin(900, 1, "00");
   for (const claim of claims) {
-    assert.throws(() => whole.mustHave(claim), Contradiction);
-    late.mustHave(claim);
+    assert(whole.notMade(claim) instanceof Contradiction);
+    assert(!(late.notMade(claim) instanceof Contradiction));
+    assert.match(String(late.notMade(claim)), /began with the state of block 900/);
     assert.equal(late.supports(claim), false, "it isn't signed either");
   }
+  // Once it has seen that player and that record, only smaller numbers can be from before.
+  late.add(901, { bundles: [bundle(4n)], exits: [out] } as never);
+  assert(late.notMade({ out: { ...out, total: 40n } } as never) instanceof Contradiction);
+  assert(late.notMade({ bundle: bundle(5n) } as never) instanceof Contradiction);
+  assert(!(late.notMade({ out: { ...out, total: 20n } } as never) instanceof Contradiction));
 });
 
 test("a Stellar server that is a ledger behind has not forgotten anything", async (t) => {
