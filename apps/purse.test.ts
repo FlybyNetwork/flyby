@@ -1064,7 +1064,7 @@ test("the transaction that paid is found also behind a page full of others", asy
 test("a browser that has no room sends to their own account all the same, and to nobody else", async () => {
   const { open, exits } = playing(), purse = open(), [xlm] = purse.coins;
   mock.method(localStorage, "setItem", (() => { throw new Error("QuotaExceededError"); }) as never);
-  await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /no room to note where the money goes, so nothing was sent/);
+  await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /no room to note where the money goes, so nothing was sent\. Free some space .* but not this site's/);
   assert.deepEqual(exits, []);
   await purse.withdraw(xlm!, me, FIFTY);
   assert.deepEqual([exits.length, purse.outs.length], [1, 1]);

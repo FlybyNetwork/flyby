@@ -1,7 +1,7 @@
 import { Address, hash, Keypair, Operation, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { type AccountPasskey, checkFee, contractAddress, type ContractSigner, friendbot, lateBy, NotOnePasskeys, openRpc, PASSKEY_ACCOUNT, passkeyOf, refill, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import type { SmartAccountKit } from "smart-account-kit";
-import { Told } from "./money.ts";
+import { MAKE_ROOM, Told } from "./money.ts";
 import { inTime } from "./trust.ts";
 import { WalletError } from "./wallet.ts";
 import { isRefused, refuse, site, type Who } from "./who.ts";
@@ -37,6 +37,13 @@ export function onlyTheirs(address: string) {
   if (!StrKey.isValidContract(address)) return;
   notRefused(address);
   if (!wasSeen(address, LATELY_MS)) throw new Told("This app couldn't check that this account is yours, so nothing was sent. Try again.");
+}
+
+/** Without the notes nothing is sent, so another try would end the same. */
+class NoRoom extends Told {
+  constructor(cause?: unknown) {
+    super(`This browser's storage is full, so this app can't note that the account is yours. Nothing was sent. ${MAKE_ROOM}`, { cause });
+  }
 }
 
 /** An account that isn't on Stellar is made only once its passkey has signed in this app, and nobody pressed anything that could ask for that. */
@@ -129,7 +136,11 @@ function addressFor(net: StellarNetwork, kit: SmartAccountKit, credential: strin
 /** Keeps what a passkey has shown, for the account that is really its own, and gives that one's address. */
 function keepProof(net: StellarNetwork, kit: SmartAccountKit, id: string, key: Uint8Array) {
   const address = addressFor(net, kit, id);
-  localStorage.setItem(proven(address), `${id}.${textOf(key)}`);
+  try {
+    localStorage.setItem(proven(address), `${id}.${textOf(key)}`);
+  } catch (e) {
+    throw new NoRoom(e);
+  }
   return address;
 }
 
@@ -174,9 +185,13 @@ export async function createPasskey(net: StellarNetwork, name: string, until?: A
         forgotten = credentialId;
         return fail(until.reason);
       }
-      const address = keepProof(net, kit, credentialId, publicKey);
-      localStorage.setItem(unmade(address), "yes");
-      done({ address, how: "passkey", id: credentialId, key: textOf(publicKey) });
+      try {
+        const address = keepProof(net, kit, credentialId, publicKey);
+        localStorage.setItem(unmade(address), "yes");
+        done({ address, how: "passkey", id: credentialId, key: textOf(publicKey) });
+      } catch (e) {
+        fail(e);
+      }
     });
     const options = { nickname: site(), authenticatorSelection: { residentKey: "required" as const } };
     ask(kit.createWallet(name, `${name} test account`, options)).catch(fail)
@@ -310,8 +325,7 @@ export async function takesPayment(net: StellarNetwork, name: string, who: Who, 
     if (e instanceof Told) throw e;
     throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.", { cause: e });
   });
-  if (isThere) return;
-  await alone(who.address, async () => {
+  if (!isThere) await alone(who.address, async () => {
     if (await isMade(net, who)) return;
     await make(net, name, who, payerOn(net));
     if (!(await isMade(net, who))) throw new Error(`Stellar does not show ${who.address} yet`);
@@ -319,6 +333,8 @@ export async function takesPayment(net: StellarNetwork, name: string, who: Who, 
     if (e instanceof Told) throw e;
     throw new Told("Your passkey's account isn't on Stellar right now, and we couldn't make it. Nothing was sent. Try again in a moment.", { cause: e });
   });
+  // What the last check looks for.
+  if (!wasSeen(who.address, LATELY_MS)) throw new NoRoom();
 }
 
 /** For what goes to an account later on: like `takesPayment`, but Stellar isn't asked if it was lately. */

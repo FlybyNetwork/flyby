@@ -632,6 +632,27 @@ test("a server that doesn't know an account which was theirs before is asked to 
   assert.equal(seen.sent, 1);
 });
 
+test("with a full storage a payment says that this is why, and what to delete and what not", async () => {
+  const seen = stellar(), mine = await device(), who = await made(mine);
+  seen.made = mine.signer;
+  forget(who);
+  answer = await mine.answers();
+  const { setItem } = localStorage;
+  let full = "passkey-proven";
+  mock.method(localStorage, "setItem", ((place: string, text: string) => {
+    if (place.startsWith(full)) throw new Error("QuotaExceededError");
+    setItem.call(localStorage, place, text);
+  }) as never);
+  mock.method(console, "warn", () => {});
+  const FULL = /^Error: This browser's storage is full, so this app can't note that the account is yours\. Nothing was sent\. .* but not this site's: the keys to your money here are in it/;
+  await assert.rejects(pays(who), FULL);
+  await assert.rejects(made(await device()), FULL);
+  full = "passkey-checked";
+  await assert.rejects(pays(who), FULL);
+  full = "no such note";
+  assert.equal(await pays(who), 0);
+});
+
 test("a tab that sleeps while it makes the account holds up no other for longer than twenty seconds", async () => {
   const seen = stellar(), mine = await device(), who = await made(mine);
   let wake = () => {};

@@ -6,7 +6,7 @@ import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { type ContractAddress, fromBase58, toBase58, UnsupportedRpcValue } from "@thruputchain/client";
 import { type Account, type Call, inTurn, toDeposit, toDepositFrom } from "./account.ts";
 import { bringMore, type Steps } from "./deposit.ts";
-import { plain, Told } from "./money.ts";
+import { MAKE_ROOM, plain, Told } from "./money.ts";
 import type { SignedIn } from "./signin.ts";
 import { ENOUGH, STORAGE } from "./storage.ts";
 import { entryOf, heldThere, isXlm } from "./trust.ts";
@@ -200,7 +200,7 @@ export class Purse {
       localStorage.setItem(`${this.place}-${out.id}`, JSON.stringify(out));
       this.unkept.delete(out.id);
     } catch (e) {
-      if (isNeeded) throw new Told("This browser has no room to note where the money goes, so nothing was sent. Clear some site data and try again.", { cause: e });
+      if (isNeeded) throw new Told(`This browser has no room to note where the money goes, so nothing was sent. ${MAKE_ROOM}`, { cause: e });
       this.unkept.set(out.id, out);
     }
   }
