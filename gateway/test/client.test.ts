@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
-import { Account, Address, Asset, Keypair, nativeToScVal, Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, Asset, Keypair, MuxedAccount, nativeToScVal, Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { deploy, gas, isLocked, leave, NETWORKS, NoAnswer, NotTaken, openFlyby, openHub, run, until, type Wallet } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -513,6 +513,22 @@ test("nothing is sent to a token's own contract, with a session or without its o
   const { seen } = await cashOut(t, async () => 0, { to });
   assert.match(seen.ended, /token's own contract cannot give back/);
   await assert.rejects(leave({ network: NETWORKS.local, hub, operator: 1, tokens: [to] }, { to, payer: Keypair.random() }), /token's own contract cannot give back/);
+});
+
+test("only an account's or a contract's address is taken, with a session or without its operator, and a key typed by mistake isn't repeated", async (t) => {
+  const hub = StrKey.encodeContract(new Uint8Array(32).fill(3)), secret = Keypair.random().secret();
+  const asks = t.mock.method(globalThis, "fetch", async () => { throw new Error("Stellar was asked"); });
+  for (const [to, why] of [[new MuxedAccount(new Account(Keypair.random().publicKey(), "1"), "7").accountId(), /start with M .* needs a memo/], [secret, /not the address of an account/], ["GABC", /not the address of an account/], ["", /not the address of an account/]] as const) {
+    await assert.rejects(leave({ network: NETWORKS.local, hub, operator: 1, tokens: [] }, { to, payer: Keypair.random() }), (e: Error) => why.test(e.message) && !e.message.includes(secret));
+    assert.equal(asks.mock.callCount(), 0);
+  }
+  asks.mock.restore();
+  for (const to of [new MuxedAccount(new Account(Keypair.random().publicKey(), "1"), "7").accountId(), secret]) {
+    const { seen } = await cashOut(t, async () => 0, { to });
+    assert.match(seen.ended, to === secret ? /not the address of an account/ : /start with M/);
+    assert.equal(seen.asked, 0);
+  }
+  assert.equal((await cashOut(t, async () => 0, { to: StrKey.encodeContract(new Uint8Array(32).fill(4)) })).seen.ended, "sent");
 });
 
 test("nothing is sent to an account that no key can move money out of, with a session or without its operator", async (t) => {

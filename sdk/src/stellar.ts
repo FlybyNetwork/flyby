@@ -110,6 +110,14 @@ export function openRpc(net: StellarNetwork): rpc.Server {
   });
 }
 
+/** Throws unless the hub can pay this address: that of an account or a contract. What was typed isn't repeated, as it may be a secret key. */
+export function checkPayee(address: string) {
+  if (StrKey.isValidEd25519PublicKey(address) || StrKey.isValidContract(address)) return;
+  throw new Error(StrKey.isValidMed25519PublicKey(address)
+    ? "The hub pays accounts, not the addresses that start with M and stand for a part of one. Use the account's own, which starts with G, unless it's an exchange's: that needs a memo, which the hub cannot give"
+    : "This is not the address of an account or a contract on Stellar. Those start with G or C");
+}
+
 /** Whether an account asks that payments to it say who they are for, as those of exchanges
  * do (SEP-29). What the hub pays out cannot, so it would be lost to its owner there. */
 export async function needsMemo(net: StellarNetwork, account: string) {

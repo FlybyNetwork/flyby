@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import * as sdk from "@flyby/sdk";
-import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { Account, Keypair, MuxedAccount, StrKey } from "@stellar/stellar-sdk";
 
 test("the command keeps the key from an account that an app refused, and stops at an address without an account until it hears --new", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-leave-")), file = join(dir, "way-out.json"), { argv } = process;
@@ -13,13 +13,18 @@ test("the command keeps the key from an account that an app refused, and stops a
   writeFileSync(file, JSON.stringify({ network: sdk.NETWORKS.testnet, hub, operator: 1, tokens: [], key: "07".repeat(32), refused: [refused] }));
   let held = 0n, isOpen = true;
   const calls: { to: string; hasKey: boolean }[] = [];
+  const { leave } = sdk;
   t.mock.module("@flyby/sdk", {
     namedExports: {
       ...sdk,
       friendbot: async () => {},
       openRpc: () => ({ getLedgerEntries: async () => ({ entries: isOpen ? [{}] : [] }) }),
       dueTo: async () => [{ token: "XLM", amount: held }],
-      leave: async (_: sdk.Left, { seed, to }: sdk.LeaveOptions) => (calls.push({ to, hasKey: !!seed }), { paid: [], failed: [] }),
+      leave: async (session: sdk.Left, { seed, to }: sdk.LeaveOptions) => {
+        if (![person, refused, passkeys].includes(to)) return leave(session, { to, payer: Keypair.random() });
+        calls.push({ to, hasKey: !!seed });
+        return { paid: [], failed: [] };
+      },
     },
   });
   for (const how of ["log", "error"] as const) t.mock.method(console, how, () => {});
@@ -32,6 +37,11 @@ test("the command keeps the key from an account that an app refused, and stops a
     return calls;
   };
   assert.deepEqual(await run(person), [{ to: person, hasKey: true }]);
+  // Not only after the wait, when the hub can't pay it.
+  for (const [no, why] of [[new MuxedAccount(new Account(person, "1"), "7").accountId(), /start with M/], ["GABC", /not the address of an account/]] as const) {
+    await assert.rejects(run(no), why);
+    assert.deepEqual(calls, []);
+  }
   await assert.rejects(run(refused), /exit 1/);
   assert.deepEqual(calls, []);
   held = 5n;
