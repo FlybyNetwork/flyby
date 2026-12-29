@@ -46,7 +46,7 @@ pub const BEST: usize = 20;
 const ROW: usize = 36;
 pub const CENT: u64 = 100_000;
 
-/// What it holds for a player, by the numbers it tells the token: their stake, and what they are owed.
+/// What it holds for a player, by the numbers it tells the token: their stake or what it grew to, and what they are owed.
 const AT_STAKE: u64 = 0;
 const OWED: u64 = 1;
 
@@ -386,9 +386,18 @@ impl Outgrow {
         }
     }
 
-    /// Says what is here for a player: the stake of a life that goes on, whatever it is worth meanwhile, or what they are owed.
     fn hold(&self, of: u64, player: &ContractAddress, amount: i128) {
         FlybyTokenClient::new(&self.config.get().token).hold_for(of, player, amount);
+    }
+
+    /// Says what everyone in the arena is worth now. Whenever somebody gets out, all have to be said again: what they take along may
+    /// have been another's when that was last said, and all together would be more than there is.
+    fn hold_worths(&self, clock: &Clock, arena: &Arena, seats: &[Option<Seat>]) {
+        for (n, worth) in arena.worths().into_iter().enumerate() {
+            if let Some(seat) = seats[n].filter(|_| clock.here >> n & 1 == 1) {
+                self.hold(AT_STAKE, &seat.player, worth as i128);
+            }
+        }
     }
 
     /// Writes down what a player is to get. It is paid by a later step.
@@ -494,6 +503,7 @@ impl Outgrow {
             let all = standings.get_or_insert_with(|| (decode(&self.standings.get()), false));
             all.1 |= rank(&mut all.0, player, (own / CENT) as u32);
         }
+        self.hold_worths(clock, arena, seats);
         if paid > 0 {
             self.count(|tally| (tally.paid, tally.best) = (tally.paid + paid, tally.best.max(best)));
         }
@@ -541,6 +551,7 @@ impl Outgrow {
                 self.give_back(&mut clock, &seats, n);
             }
         }
+        let is_new_second = now / 1000 != clock.at / 1000;
         let ms = now.saturating_sub(clock.at).min(LATE_MS) as u32;
         clock.at = now;
         if !clock.is_over {
@@ -565,6 +576,10 @@ impl Outgrow {
             }
             arena.random |= 1;
             let outs = arena.step(&mut ground, &wishes, ms, side(left));
+            // Not in every step, as each is an event of its own.
+            if is_new_second && outs.is_empty() {
+                self.hold_worths(&clock, &arena, &seats);
+            }
             self.settle(&mut clock, &arena, Some(&ground.dots), &seats, outs, &|_| 0);
         }
         if let Some(player) = clock.queue.pop() {

@@ -368,11 +368,20 @@ impl Session {
     fn assert_whole(&self) {
         let Books { arena, dots, waiting, owed } = self.books();
         assert_eq!(self.held("game"), (arena + dots + waiting + owed) as i128, "{:?}", self.books());
+        let kept: i128 = NAMES.iter().map(|name| self.kept_for(name)).sum();
+        assert!(kept <= self.held("game"), "{kept} said, {} here", self.held("game"));
+    }
+
+    /// Right after a step that said it: what a player has eaten is theirs too, and a stake that waits is whole.
+    fn assert_kept(&self) {
         let sitters = self.sitters();
+        let look = || thruput_sdk::storage::contract_state_root::<Outgrow>().look().worths().to_vec();
+        let worths: Vec<u64> = self.run("game", look).assert_return_as();
         for name in NAMES {
-            let sits = sitters.iter().flatten().any(|s| s.player == who(name));
+            let sits = sitters.iter().enumerate().filter_map(|(n, s)| Some((n, (*s)?))).find(|(_, s)| s.player == who(name));
+            let has = sits.map_or(0, |(n, s)| if s.is_in { worths[n] } else { STAKE });
             let owed: i128 = self.run("anyone", move || game().owed_to(&who(name))).assert_return_as();
-            assert_eq!(self.kept_for(name), owed + i128::from(sits) * STAKE as i128, "{name}");
+            assert_eq!(self.kept_for(name), owed + has as i128, "{name}");
         }
     }
 
@@ -652,6 +661,7 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
     let mut wishes = [Wish::default(); SEATS];
     let (mut calls, mut paid, mut rounds) = (0, 0, 0);
     let mut last = Record::default();
+    let (mut stepped, mut told, mut grown) = (None, 0, 0);
     for step in 0..450 {
         // Short rounds.
         if step % 150 == 100 {
@@ -681,7 +691,15 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
         }
         let ran = s.tick();
         ran.assert_success();
-        paid += Session::outs(&ran).iter().filter(|o| o.why != Why::Eaten).count();
+        let outs = Session::outs(&ran);
+        paid += outs.iter().filter(|o| o.why != Why::Eaten).count();
+        // `tick` ends a millisecond after its step.
+        let second = (s.now.get() / 1_000_000 - 1) / 1000;
+        if stepped.replace(second).is_some_and(|last| last != second) || outs.iter().any(|o| o.why != Why::Back) {
+            s.assert_kept();
+            told += 1;
+            grown += NAMES.iter().filter(|name| s.kept_for(name) > STAKE as i128).count();
+        }
         rounds += ran.filter_events::<RoundEvent>(&who("game")).len();
         for record in s.records(&ran) {
             record.assert_follows(&last);
@@ -691,6 +709,7 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
         s.assert_whole();
     }
     assert!(paid > 20 && rounds > 4, "{paid} paid in {rounds} rounds");
+    assert!(told > 20 && grown > 10, "{told} told, {grown} of them worth more than they came with");
     let worth = s.books().arena + s.books().dots + s.books().waiting + s.books().owed;
     let before = NAMES.iter().map(|name| s.held(name)).sum::<i128>() + s.held("house");
     let released = s.release();
