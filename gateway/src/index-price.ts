@@ -98,3 +98,9 @@ export const backed = (source: PriceSource, ...others: PriceSource[]): PriceSour
   latest: () => (others.some(vouches) ? source.latest() : undefined),
   stop: source.stop,
 });
+
+/** One exchange's price, only while the second source has one that agrees. With `isAlone` also while the second is away. */
+export function seconded(first: PriceSource, second: PriceSource, most: number, isAlone: boolean): PriceSource {
+  const near = checked(first, second, most);
+  return isAlone ? near : backed(near, second);
+}

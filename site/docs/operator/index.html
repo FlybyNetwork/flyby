@@ -17,7 +17,7 @@
         <tr><td><code>--hub</code></td><td>Join this hub instead of deploying one. <code>npm start -- --hub C…</code> works too</td></tr>
         <tr><td><code>--host</code>, <code>--port</code></td><td>Where the gateway listens. The engine takes the next port up</td></tr>
         <tr><td><code>--block-ms</code></td><td>Block time to aim for, 10 by default</td></tr>
-        <tr><td><code>--feed ETH/USD=ethusdt</code></td><td>Post <a href="/docs/prices/#more">another price</a>: its name and its pair on Binance. Repeatable</td></tr>
+        <tr><td><code>--feed ETH/USD=ethusdt</code></td><td>Post <a href="/docs/prices/#more">another price</a>: its name and its pair on Binance. With <code>,alone</code> at the end, it needs no second source. Repeatable</td></tr>
         <tr><td><code>--url</code></td><td>The gateway's public address, for <a href="/docs/client/#find-session">anyone looking for a record</a></td></tr>
         <tr><td><code>--council</code>, <code>--threshold</code></td><td>Who else <a href="/docs/council/">checks and signs</a>, and how many must. Only when a session is first opened</td></tr>
         <tr><td><code>--behind-proxy</code></td><td>Take the caller's address from your proxy. Programs on this machine that skip the proxy then have no <a href="/docs/reference/limits/">limits</a>. Without this, they get ten times the usual</td></tr>
