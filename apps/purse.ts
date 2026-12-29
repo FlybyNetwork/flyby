@@ -2,7 +2,7 @@
 
 import { engineAddress, type Flyby, lasting, needsTokens, NotTaken, oldestKept, openHub, openRpc, refill, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
-import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
+import { nativeToScVal, type Operation, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, fromBase58, toBase58, UnsupportedRpcValue } from "@thruputchain/client";
 import { type Account, type Call, inTurn, toDeposit, toDepositFrom } from "./account.ts";
 import { bringMore, type Steps } from "./deposit.ts";
@@ -187,14 +187,27 @@ export class Purse {
   private get noted() {
     return localStorage.getItem(this.lists)?.split(" ") ?? [];
   }
-  /** The contract on Stellar of what one is of. Each session has test dollars of its own, so without a note only XLM's is known of an earlier one. */
+  /** The contract on Stellar of what one is of. */
   tokenOf(out: Out): string | undefined {
-    const old = this.from(out);
-    if (out.token || old) return out.token ?? old?.tokenOf(out);
-    const { stellar } = this.coinOf(out.symbol);
+    return out.token ?? (this.from(out) ?? this).known(this.coinOf(out.symbol));
+  }
+  /** Each session has test dollars of its own, so without a note only XLM's contract is known of an earlier one. */
+  private known({ stellar }: Coin) {
     if (!this.isBefore || isXlm(this.flyby.status.network, stellar)) return stellar;
     const dollars = this.noted.filter((token) => !isXlm(this.flyby.status.network, token));
     return dollars.length === 1 ? dollars[0] : undefined;
+  }
+  /** The contract of what a deposit on its way brings, also as the kept call to the hub names it. */
+  private brings(coin: Coin): string | undefined {
+    const xdr = this.deposit(coin).get(), known = this.known(coin);
+    if (known || !xdr) return known;
+    try {
+      const { func } = (TransactionBuilder.fromXdr(xdr, this.flyby.status.network.passphrase) as Transaction).operations[0] as Operation.InvokeHostFunction;
+      return func.type === "hostFunctionTypeInvokeContract" ? scValToNative(func.invokeContract.args[2]!) as string : undefined;
+    } catch (e) {
+      console.warn("Could not read a kept deposit:", e);
+      return undefined;
+    }
   }
 
   /** What the file for leaving this session names. All of its tokens are known only if a page noted them while it ran. */
@@ -202,8 +215,12 @@ export class Purse {
     const { network, hub, operator } = this.flyby.status;
     if (!this.isBefore) return this.flyby;
     const xlm = this.coins.map(({ stellar }) => stellar).filter((token) => isXlm(network, token));
-    const all = new Set([...xlm, ...this.noted, ...this.outs.flatMap((out) => this.tokenOf(out) ?? [])]);
+    const all = new Set([...xlm, ...this.noted, ...this.outs.flatMap((out) => this.tokenOf(out) ?? []), ...this.coins.flatMap((coin) => this.brings(coin) ?? [])]);
     return { status: { network, hub, operator, tokens: [...all].map((stellar) => ({ stellar })) } };
+  }
+  /** Whether that names all of its tokens, as far as this browser can tell. */
+  get isWhole() {
+    return this.session.status.tokens.length >= this.coins.length;
   }
   /** The player has just saved it. */
   saved() {
@@ -385,8 +402,8 @@ export class Purse {
       const next = { id, symbol: coin.symbol, token: coin.stellar, to, amount: String(sum), at: Date.now(), calls: [...(out?.calls ?? []), call], isUntold: true };
       this.keep(next, to !== this.me.account);
       out = next;
-      // Only now, so that every tab has heard the end of those. One that is still open is never pushed out by newer ones.
-      for (const old of this.outs.slice(KEPT)) if (hasEnd(old)) this.drop(old.id);
+      // Only now, so that every tab has heard the end of those. One that is still open, or that only the file gets out, is never pushed out by newer ones.
+      for (const old of this.outs.slice(KEPT)) if (hasEnd(old) && !old.isOver) this.drop(old.id);
     });
     this.sending = id;
     step("Sending it");
@@ -574,7 +591,7 @@ export class Purse {
     }
   }
 
-  /** The transaction that paid it. Undefined if Stellar's servers don't show it. */
+  /** The transaction that paid it. Undefined if Stellar's servers don't show it, or if it came in parts, which the account shows. */
   private async paidIn({ to, at, amount, total }: Out, token: string) {
     const { network, hub, operator } = this.flyby.status;
     const rpc = openRpc(network);
@@ -586,15 +603,19 @@ export class Purse {
         const { oldestLedger, latestLedger } = await rpc.getHealth();
         const back = Math.min(LEDGERS, Math.ceil((Date.now() - at) / LEDGER_MS) * 2 + 20);
         const asked = { filters: [{ type: "contract" as const, contractIds: [hub], topics }], limit: PER_PAGE };
+        const theirs: { tx: string; amount: bigint; total: bigint }[] = [];
         let page = await rpc.getEvents({ ...asked, startLedger: Math.max(oldestLedger, latestLedger - back) });
         for (;;) {
-          const found = page.events.find(({ value }) => {
+          for (const { value, txHash: tx } of page.events) {
             const it = scValToNative(value) as { player: Uint8Array; to: string; amount: bigint; total: bigint };
-            // The one that brought all of it. Of what came in parts there is none, and the account shows them.
-            return it.to === to && it.total >= BigInt(total!) && it.total - it.amount <= BigInt(total!) - BigInt(amount) && Uint8Array.from(it.player).join() === player;
-          });
-          if (found) return found.txHash;
-          if (page.events.length < PER_PAGE) break;
+            if (it.to === to && Uint8Array.from(it.player).join() === player) theirs.push({ tx, ...it });
+          }
+          const at = theirs.findIndex((it) => it.total >= BigInt(total!) && it.total - it.amount <= BigInt(total!) - BigInt(amount)), found = theirs[at], next = theirs[at + 1];
+          if (found && next) return next.total - next.amount === found.total ? found.tx : undefined;
+          if (page.events.length < PER_PAGE) {
+            if (found) return found.tx;
+            break;
+          }
           page = await rpc.getEvents({ ...asked, cursor: page.cursor });
         }
       } catch (e) {
@@ -627,14 +648,14 @@ export class Purse {
     return deposit;
   }
 
-  /** What was approved to come to the sessions before, and was never seen there. */
-  get lost(): { symbol: string; sum: bigint; place: string; old: Purse }[] {
+  /** What was approved to come to the sessions before, and was never seen there. `isNamed` says whether that session's file has its token. */
+  get lost(): { symbol: string; sum: bigint; place: string; old: Purse; isNamed: boolean }[] {
     return this.before.flatMap((old) => {
       const { hub, operator } = old.flyby.status, start = `${this.name}-more-`, end = `-${hub}-${operator}-${toBase58(this.me.address)}-${this.me.account}`;
       // Of Exchange's own button, with the sum in the name.
       const more = Object.keys(localStorage).filter((key) => key.startsWith(start) && key.endsWith(end))
-        .map((place) => ({ symbol: "XLM", sum: BigInt(parseInt(place.slice(start.length)) || 0) * TOKEN, place, old }));
-      return [...old.coins.map((coin) => ({ symbol: coin.symbol, sum: old.coming(coin), place: old.deposit(coin).place, old })), ...more];
+        .map((place) => ({ symbol: "XLM", sum: BigInt(parseInt(place.slice(start.length)) || 0) * TOKEN, place, old, isNamed: true }));
+      return [...old.coins.map((coin) => ({ symbol: coin.symbol, sum: old.coming(coin), place: old.deposit(coin).place, old, isNamed: !!old.brings(coin) })), ...more];
     }).filter(({ sum }) => sum);
   }
   /** The player looked for themselves what became of one of these. */

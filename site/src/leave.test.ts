@@ -44,7 +44,7 @@ test("money goes only to an account that can send it on, and to a passkey's only
         left.push({ to, rpc: network.rpcUrl });
         if (lost) throw new Error(lost);
         await waits;
-        if (!isSilent) return { waitFor: { ledger: 20, seconds: 60 }, paid: [], failed: [] };
+        if (!isSilent) return { waitFor: { ledger: 20, seconds: 60 }, paid: [], failed: fails };
         const amount = (seed ? own : 0n) + (kept[to] ?? 0n);
         if (seed) own = 0n;
         kept[to] = 0n;
@@ -181,6 +181,15 @@ test("money goes only to an account that can send it on, and to a passkey's only
   await enter(person);
   await press();
   assert.equal(says.textContent, "3 XLM went to your account. The rest of your XLM hasn't arrived. That account is locked: no key can move money out of it any more. Use another address.");
+  // And already while the operator still has time to answer.
+  isSilent = false;
+  kept[person] = 30_000_000n;
+  await enter(person);
+  await press();
+  assert.match(says.textContent, /^The operator has until about .* to answer\. Come back then with the same file\. For now only a part of your money could go there\. That account is locked: no key can move money out of it any more\. Use another address\.$/);
+  isSilent = true;
+  kept[person] = 0n;
+  left.pop();
   fails = [];
   await enter(contract);
   left.length = 2;

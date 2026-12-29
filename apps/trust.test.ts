@@ -214,7 +214,7 @@ test("XLM leaves for an account that is missing also if Friendbot can't make it,
   fast.mock.restore();
 });
 
-test("an account that asks for a memo by now is paid nothing, and without an answer to that it gets only its own money from the session", async () => {
+test("an account that asks for a memo by now is paid nothing, also while Stellar doesn't say", async () => {
   const seen = stellar({ trusts: true, hasMemo: true });
   const { getLedgerEntries } = rpc.Server.prototype;
   const owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
@@ -224,7 +224,7 @@ test("an account that asks for a memo by now is paid nothing, and without an ans
     return getLedgerEntries.call(this, key);
   });
   await assert.rejects(payable(net, who, token, () => {}), /503/);
-  await payable(net, who, token, () => {}, true);
+  await assert.rejects(payable(net, who, token, () => {}, true), /^Error: Stellar didn't answer, so nothing was sent/);
   assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
 });
 
@@ -283,7 +283,7 @@ test("a withdrawal asks for the trustline only if Stellar says that it isn't the
   assert.equal(seen.sent, 1);
 });
 
-test("while Stellar hangs, a withdrawal waits ten seconds to hear that the account isn't locked, and five for the rest", async (t) => {
+test("while Stellar hangs, a withdrawal waits ten seconds to hear that the account isn't locked and needs no memo, and five for the rest", async (t) => {
   const seen = stellar({ trusts: true, hasMemo: true }), owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
   const XLM = Asset.native().contractId(net.passphrase), { getLedgerEntries } = rpc.Server.prototype;
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -298,27 +298,27 @@ test("while Stellar hangs, a withdrawal waits ten seconds to hear that the accou
     return isThrough;
   };
   const only = (...types: string[]) => mock.method(rpc.Server.prototype, "getLedgerEntries", async function (this: rpc.Server, key: xdr.LedgerKey) {
+    if (key.type === "data" && types.includes("no memo")) return { entries: [] };
     return types.includes(key.type) ? getLedgerEntries.call(this, key) : new Promise(() => {});
   });
-  only();
-  for (const coin of [XLM, token]) {
+  for (const [one, coin] of [[[], XLM], [[], token], [["account"], XLM], [["no memo"], token]] as const) {
+    only(...one);
     const refused = assert.rejects(payable(net, who, coin, () => {}, true), /^Error: Stellar didn't answer, so nothing was sent/);
     assert.deepEqual([await after(9999, refused), await after(1, refused)], [false, true]);
     await refused;
+    only();
     const comes = payable(net, who, coin, () => {});
     assert.equal(await after(20_000, comes), false, "what comes in is not sent on a guess");
   }
-  only("account");
-  for (const coin of [XLM, token]) {
-    const going = payable(net, who, coin, () => {}, true);
-    assert.deepEqual([await after(4999, going), await after(1, going)], [false, true]);
-    assert.equal(await going, undefined);
-  }
+  only("account", "no memo");
+  const goes = payable(net, who, token, () => {}, true);
+  assert.deepEqual([await after(4999, goes), await after(1, goes)], [false, true]);
+  assert.equal(await goes, undefined);
   only("account", "data");
   const refused = assert.rejects(payable(net, who, token, () => {}, true), /needs a memo/);
   await after(5000, refused);
   await refused;
-  only("account", "trustline");
+  only("account", "trustline", "no memo");
   const going = payable(net, who, token, () => {}, true);
   await after(5000, going);
   assert.equal(await going, 2n ** 63n - 1n - 990n);
