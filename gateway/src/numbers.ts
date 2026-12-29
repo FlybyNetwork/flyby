@@ -27,8 +27,8 @@ export interface Last {
 }
 type Server = Pick<rpc.Server, "getTransaction">;
 interface Accounts extends Server {
-  /** The numbers that Stellar has now from the accounts that send commits. */
-  channels(): Promise<Map<string, bigint>>;
+  /** The numbers that Stellar has now from all of them. */
+  used(): Promise<Map<string, bigint>>;
 }
 
 /** Those that send commits have a file of their own: a version from before them writes the other one anew without them. */
@@ -84,17 +84,16 @@ export function checkChannels(dir: string, used: Iterable<bigint>) {
 export class Numbers {
   readonly #dir: string;
   readonly #last: ReturnType<typeof lastIn>;
-  /** What Stellar had from each at the start. */
-  readonly #used: ReadonlyMap<string, bigint>;
+  /** Whether one of ours used the last number of each, so that all who send at once ask Stellar only once. */
+  readonly #ours = new Map<string, { number: bigint; is: Promise<boolean> }>();
   readonly #server: Accounts;
   readonly #owner: Owner;
   /** The accounts whose numbers say that another copy is at work. If `last` is ours after all, only a server was behind. */
   readonly #others = new Map<string, { why: AnotherCopy; last?: Last }>();
 
-  private constructor(dir: string, last: ReturnType<typeof lastIn>, used: ReadonlyMap<string, bigint>, server: Accounts, owner: Owner) {
+  private constructor(dir: string, last: ReturnType<typeof lastIn>, server: Accounts, owner: Owner) {
     this.#dir = dir;
     this.#last = last;
-    this.#used = used;
     this.#server = server;
     this.#owner = owner;
   }
@@ -122,7 +121,7 @@ export class Numbers {
     // In this order, as the other one says that the set-up is over.
     save(numbersIn(dir).channels, last.channels);
     save(numbersIn(dir).own, last.own);
-    return new Numbers(dir, last, new Map([...own, ...channels]), server, owner);
+    return new Numbers(dir, last, server, owner);
   }
 
   /** One more account that sends commits, with the last number that Stellar has seen from it. */
@@ -151,7 +150,7 @@ export class Numbers {
     const settle = async (account: string) => {
       const last = this.#last.own[account] ?? this.#last.channels[account];
       if (!last) return 0;
-      const { hashes, at, number } = last;
+      const { hashes, at } = last;
       const over = at + VALID_SECONDS * 1000;
       // Stellar's own clock says when it is over, and ours only if Stellar says nothing.
       for (; !signal.aborted && Date.now() < over + 30_000; await sleep(500, undefined, { signal }).catch(() => {})) {
@@ -159,8 +158,6 @@ export class Numbers {
         for (const one of found) if (one && one.status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return one.ledger;
         if (found.every((one) => one && one.latestLedgerCloseTime * 1000 > over)) break;
       }
-      // None of ours landed, but one with its number did.
-      if (this.#used.get(account)! >= number && (await wasOurs(last, this.#server).catch(() => undefined)) === false) this.#stop(account, number, last);
       return 0;
     };
     return Math.max(0, ...(await Promise.all(accounts.map(settle))));
@@ -181,15 +178,21 @@ export class Numbers {
   }
 
   async sending(tx: Transaction) {
-    // Another copy may have used any of them, and not the one that this goes out from.
-    for (const [account, used] of await this.#server.channels()) this.add(account, used);
+    // Another copy may have used any of them, and not the one that this goes out from. It has if an account is past our last number, or
+    // at it and none of ours landed.
+    for (const [account, used] of await this.#server.used()) {
+      const last = this.#last.own[account] ?? this.#last.channels[account];
+      if (!last) this.add(account, used);
+      else if (used > last.number) this.#stop(account, used);
+      else if (used === last.number && !this.#others.has(account) && !(await this.#isOurs(account, last))) this.#stop(account, used, last);
+    }
     await this.#check(tx.source);
     const which = tx.source in this.#last.channels ? "channels" : "own";
     const number = BigInt(tx.sequence);
     const before = this.#last[which][tx.source]!;
     if (number < before.number) return;
     if (number > before.number + 1n) throw this.#stop(tx.source, number - 1n);
-    if (number > before.number && !(await this.#isOurs(before))) throw this.#stop(tx.source, number - 1n, before);
+    if (number > before.number && !(await this.#isOurs(tx.source, before))) throw this.#stop(tx.source, number - 1n, before);
     // Another of ours may have taken the number meanwhile.
     const now = this.#last[which][tx.source]!;
     const same = now.number === number ? now.hashes : [];
@@ -197,8 +200,18 @@ export class Numbers {
     this.#keep(which, tx.source, { number, hashes: [...same, Buffer.from(tx.hash()).toString("hex")], at: Date.now() });
   }
 
+  #isOurs(account: string, last: Last) {
+    const known = this.#ours.get(account);
+    if (known?.number === last.number) return known.is;
+    const one = { number: last.number, is: this.#ask(last) };
+    this.#ours.set(account, one);
+    const forget = () => void (this.#ours.get(account) === one && this.#ours.delete(account));
+    one.is.then((yes) => yes || forget(), forget);
+    return one.is;
+  }
+
   /** Whether nothing says that another copy used the number, at the same moment. */
-  async #isOurs(last: Last) {
+  async #ask(last: Last) {
     for (const end = performance.now() + LAG_MS; ; await sleep(1000)) {
       if ((await wasOurs(last, this.#server)) !== false) return true;
       if (performance.now() > end) return false;

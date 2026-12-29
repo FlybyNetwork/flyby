@@ -1118,6 +1118,10 @@
                 "type": "integer",
                 "description": "For how long some have waited without any landing"
               },
+              "longest": {
+                "type": "integer",
+                "description": "For how long the app that waits longest has had commits waiting without one of its own landing. Older gateways leave it out"
+              },
               "refused": {
                 "type": "integer",
                 "description": "Records whose own contract refuses their commits. They hold up no others"
@@ -1130,6 +1134,10 @@
                 "type": "integer",
                 "description": "Seconds since the hub's events were last read"
               },
+              "read": {
+                "type": "integer",
+                "description": "Seconds since what the session sends to Stellar was last read. Older gateways leave it out"
+              },
               "over": {
                 "type": "integer",
                 "description": "Apps whose commits wait, as they have cost their share of today's fees. Left out if there are none"
@@ -1141,6 +1149,10 @@
               "index": {
                 "type": "integer",
                 "description": "For how many seconds the engine's index of events has been behind, from five minutes on. Nobody hears of new commits and cash-outs meanwhile. Otherwise left out"
+              },
+              "newKeys": {
+                "type": "integer",
+                "description": "The ledger from which other keys that were announced can sign in place of the operator's and its council's. Otherwise left out"
               },
               "results": {
                 "type": "object",

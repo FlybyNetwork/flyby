@@ -21,13 +21,13 @@ function world(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
   t.after(() => rmSync(dir, { recursive: true }));
   /** What landed, by hash, and since when Stellar remembers. */
-  const [landed, stellar] = [new Set<string>(), { since: 0, asked: 0, now: 0, channels: new Map<string, bigint>() }];
+  const [landed, stellar] = [new Set<string>(), { since: 0, asked: 0, now: 0, used: new Map<string, bigint>() }];
   const server = {
     getTransaction: async (hash: string) => {
       stellar.asked++;
       return { status: landed.has(hash) ? SUCCESS : NOT_FOUND, ledger: 77, oldestLedgerCloseTime: stellar.since, latestLedgerCloseTime: stellar.now };
     },
-    channels: async () => stellar.channels,
+    used: async () => stellar.used,
   } as unknown as Parameters<typeof Numbers.open>[3];
   const tx = (source: string, sequence: number, name = `${source}/${sequence}`) =>
     ({ source, sequence: String(sequence), hash: () => Buffer.from(name) }) as unknown as Transaction;
@@ -163,20 +163,45 @@ test("once something else used the owner's account, commits stop and payouts go 
   await numbers.sending(tx("G2", 6));
 });
 
+test("a transaction from the owner's own wallet stops commits until the operator says that it was theirs, and no payout", async (t) => {
+  const { tx, land, open, dir, stellar } = world(t);
+  const made = 9n << 32n;
+  stellar.used = new Map([["G1", 10n], ["G2", 5n], ["G3", made]]);
+  const numbers = open([...stellar.used]);
+  await numbers.sending(tx("G3", Number(made + 1n)));
+  land(tx("G3", Number(made + 1n)));
+  // Our own order goes out, and is on Stellar before we hear of it.
+  await numbers.sending(tx("G1", 11));
+  land(tx("G1", 11));
+  stellar.used.set("G1", 11n).set("G3", made + 1n);
+  await numbers.sending(tx("G3", Number(made + 2n)));
+  land(tx("G3", Number(made + 2n)));
+  stellar.used.set("G1", 12n).set("G3", made + 2n);
+  await assert.rejects(numbers.sending(tx("G3", Number(made + 3n))), /--take-over 12\b/);
+  await numbers.sending(tx("G2", 6));
+  await open([...stellar.used], dir, 12n).sending(tx("G3", Number(made + 3n)));
+});
+
 test("a copy whose last number another one took sends nothing from any account after a restart", async (t) => {
   const { tx, land, open, stellar } = world(t);
   stellar.now = 2000;
   const made = 9n << 32n;
   const before = open([["G1", 10n], ["G2", 5n], ["G3", made], ["G4", made]]);
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
   await before.sending(tx("G4", Number(made + 1n), "ours"));
   const used: [string, bigint][] = [["G1", 10n], ["G2", 5n], ["G3", made], ["G4", made + 1n]];
   t.mock.timers.setTime(2_000_000);
   const { signal } = new AbortController();
+  stellar.used = new Map(used);
   const again = open(used);
   // Stellar's clock is past the time that it was valid.
   assert.equal(await again.settled(["G1", "G3", "G4"], signal), 0);
-  await assert.rejects(again.sending(tx("G3", Number(made + 1n))), /go on with that copy/);
+  const refused = assert.rejects(again.sending(tx("G3", Number(made + 1n))), /go on with that copy/);
+  const { asked } = stellar;
+  while (stellar.asked === asked) await new Promise((done) => setImmediate(done));
+  t.mock.timers.tick(20_000);
+  await refused;
   // A server that was behind has it after all.
   land(tx("G4", Number(made + 1n), "ours"));
   await again.sending(tx("G3", Number(made + 1n)));
@@ -267,26 +292,93 @@ test("of two copies that send at the same moment, the one that lost sends nothin
   await still;
 });
 
-test("of two copies that send from accounts in turn, only the first one's next commit goes out", async (t) => {
+test("of two copies that take the same number, the one that lost sends nothing from another account either", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
   const { tx, land, open, dir, stellar } = world(t);
   const made = 9n << 32n;
-  const used = (): [string, bigint][] => [["G1", 10n], ["G2", 5n], ...stellar.channels];
-  stellar.channels = new Map([["G3", made], ["G4", made]]);
+  const used: [string, bigint][] = [["G1", 10n], ["G2", 5n], ["G3", made], ["G4", made]];
+  stellar.used = new Map(used);
+  const copy = join(dir, "copy");
+  mkdirSync(copy);
+  const [one, two] = [open(used), open(used, copy)];
+  const at = Number(made + 1n);
+  await one.sending(tx("G3", at, "one"));
+  await two.sending(tx("G3", at, "two"));
+  land(tx("G3", at, "one"));
+  stellar.used.set("G3", made + 1n);
+  const refused = assert.rejects(two.sending(tx("G4", at, "two again")), /go on with that copy/);
+  while (stellar.asked < 1) await new Promise((done) => setImmediate(done));
+  t.mock.timers.tick(20_000);
+  await refused;
+  // Nor is anybody paid, while the other one goes on.
+  await assert.rejects(two.sending(tx("G2", 6, "a payout")), /go on with that copy/);
+  await one.sending(tx("G4", at, "one again"));
+});
+
+test("before each send Stellar is asked about one transaction at most, however many go at once", async (t) => {
+  const { tx, land, open, stellar } = world(t);
+  const made = 9n << 32n;
+  stellar.used = new Map([["G1", 10n], ["G2", 5n], ["G3", made], ["G4", made]]);
+  const numbers = open([...stellar.used]);
+  let sends = 0;
+  for (let i = 0; i < 10; i++) {
+    const all = ["G2", "G3", "G4"].map((from) => tx(from, Number(stellar.used.get(from)! + 1n)));
+    await Promise.all(all.map((one) => numbers.sending(one)));
+    sends += all.length;
+    land(...all);
+    for (const one of all) stellar.used.set(one.source, BigInt(one.sequence));
+  }
+  assert(stellar.asked <= sends, `${stellar.asked} for ${sends}`);
+});
+
+test("a copy whose last payout lost its number to another one sends nothing after a restart", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
+  const { tx, open, stellar } = world(t);
+  const made = 9n << 32n;
+  const used = (payer: bigint): [string, bigint][] => [["G1", 10n], ["G2", payer], ["G3", made]];
+  stellar.used = new Map(used(5n));
+  await open(used(5n)).sending(tx("G2", 6, "ours"));
+  // The other one's payout has the number.
+  stellar.used = new Map(used(6n));
+  const back = open(used(6n));
+  const refused = assert.rejects(back.sending(tx("G3", Number(made + 1n))), /go on with that copy/);
+  while (stellar.asked < 1) await new Promise((done) => setImmediate(done));
+  t.mock.timers.tick(20_000);
+  await refused;
+  await assert.rejects(back.sending(tx("G2", 7)), /go on with that copy/);
+});
+
+test("of two copies, the one that didn't send first sends nothing, from whichever account the other did", async (t) => {
+  const { tx, land, open, dir, stellar } = world(t);
+  const made = 9n << 32n;
+  const used = (): [string, bigint][] => [["G1", 10n], ...stellar.used];
+  stellar.used = new Map([["G2", 5n], ["G3", made], ["G4", made]]);
   const send = async (numbers: Numbers, from: string, name: string) => {
-    const one = tx(from, Number(stellar.channels.get(from)! + 1n), name);
+    const one = tx(from, Number(stellar.used.get(from)! + 1n), name);
     await numbers.sending(one);
     land(one);
-    stellar.channels.set(from, BigInt(one.sequence));
+    stellar.used.set(from, BigInt(one.sequence));
   };
   const original = open(used());
   await send(original, "G3", "first");
-  const copy = join(dir, "copy");
-  mkdirSync(copy);
-  for (const file of ["numbers.json", "numbers-commits.json"]) cpSync(join(dir, file), join(copy, file));
-  const other = open(used(), copy);
-  await send(original, "G4", "second");
-  await assert.rejects(send(other, "G3", "of the copy"), /go on with that copy/);
-  await send(original, "G3", "third");
+  // The payer's too, as a commit of a copy that hasn't paid what the other did is of another history.
+  for (const [i, from] of ["G4", "G2"].entries()) {
+    const copy = join(dir, `copy${i}`);
+    mkdirSync(copy);
+    for (const file of ["numbers.json", "numbers-commits.json"]) cpSync(join(dir, file), join(copy, file));
+    const other = open(used(), copy);
+    await send(original, from, `after ${i}`);
+    await assert.rejects(send(other, "G3", "of the copy"), /go on with that copy/);
+    await send(original, "G3", `third ${i}`);
+  }
+  // One of our own that is on its way is no other copy's, whether Stellar has it yet or not.
+  await original.sending(tx("G2", 7, "a payout"));
+  await send(original, "G4", "beside it");
+  land(tx("G2", 7, "a payout"));
+  stellar.used.set("G2", 7n);
+  await send(original, "G3", "after it");
 });
 
 test("a transaction that Stellar has forgotten holds up nothing", async (t) => {

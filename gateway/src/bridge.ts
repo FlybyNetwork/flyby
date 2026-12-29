@@ -58,7 +58,8 @@ const ASKING = 32;
 /** How many of them for records that were asked for in vain. Those get longer, and must not take the places of others. */
 const ASKING_AGAIN = 16;
 const OFFERING = 64;
-/** The most records of one contract on Stellar that wait for their apps, and of all. Past its share the next go straight back. */
+/** The most records of one contract on Stellar that wait for their apps, and what all contracts share once they are many. The share is worked
+ * out as a record arrives, so all together can have more. Past it the next go straight back. */
 const MOST_OFFERED = 1000;
 const MOST_OFFERED_ALL = 10_000;
 /** Commits that are on their way to Stellar at once, if there are accounts for as many. */
@@ -264,7 +265,7 @@ export function startBridge(options: BridgeOptions) {
     await Promise.all(loops);
     bridge.saveChanges(true);
   };
-  return { stop, health: () => bridge.health(), closed: () => bridge.closedFor(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
+  return { stop, health: () => bridge.health(), late: (seconds: number) => bridge.late(seconds), closed: () => bridge.closedFor(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
 }
 
 class Bridge {
@@ -416,12 +417,15 @@ class Bridge {
     });
     if (!page) return;
     this.o.onLedger?.(Number(page.latestLedgerCloseTime));
-    this.isBehind = page.events.length === PAGE;
+    const isFull = page.events.length === PAGE;
+    this.isBehind ||= isFull;
     for (const { topic, value, ledger } of page.events) {
       const event = hub.parseEvent(topic, value);
       this.read.ledger = Math.max(this.read.ledger, ledger);
-      if (event) await this.take(event);
+      // One that can't be taken in, as while there is no money for its storage, must not hide the requests behind it.
+      if (event) await this.take(event).catch((e) => { this.isBehind = true; throw e; });
     }
+    this.isBehind = isFull;
     this.heardAt = this.clock.now();
     if (page.cursor === cursor) return;
     this.read.cursor = page.cursor;
@@ -603,6 +607,7 @@ class Bridge {
     } catch (e) {
       // The port has it already: an offer landed after all.
       if (message(e) !== "WrongArrival") throw e;
+      this.extra.delete(arrival);
       report({ kind: "arrived", arrival });
       return false;
     }
@@ -691,11 +696,11 @@ class Bridge {
     const read = await readEvents(client, toStellar(port, tokens), from);
     // Before more comes in, and not where commits are sent, as that never pauses while enough apps are busy.
     const idle = [...this.queues].filter(([app, q]) => !this.open(app, q).some((b) => !isHeld(q, b)));
+    if (idle.length === this.queues.size) this.landedAt = this.clock.now();
     for (const [app, q] of idle) {
       q.landedAt = this.clock.now();
       if (!q.bundles.length && !q.acting && q.ledger + AN_HOUR < this.landedIn) this.queues.delete(app);
     }
-    if (idle.length === this.queues.size) this.landedAt = this.clock.now();
     // Going on would skip what its next blocks send, cash-outs included.
     if (read.tip < from - 1n) throw new Error(`The engine is at block ${read.tip}, but was read up to ${from - 1n}: its chain is an older copy`);
     // A kill can undo the newest block after its events were out, but none with one after it.
@@ -825,6 +830,11 @@ class Bridge {
   /** Bundles that wait for no more than their turn. */
   private due(queues = [...this.queues]) {
     return queues.reduce((sum, [app, q]) => sum + this.open(app, q).filter((b) => !isHeld(q, b)).length, 0);
+  }
+
+  /** The apps that have waited so long for a commit of their own to land. */
+  late(seconds: number) {
+    return [...this.queues].flatMap((one) => (this.due([one]) && this.clock.now() - one[1].landedAt >= seconds * 1000 ? one[0] : [])).sort();
   }
 
   health() {

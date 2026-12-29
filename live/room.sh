@@ -15,8 +15,12 @@ gb=$(number freeGb) memory=$(number memory)
 SLOW=300
 # Refused for a reason that is not known, so many are hardly each account's own fault: site/src/refused.ts.
 MANY=10
-part() { printf '%s' "$status" | sed -n "s/.*\"$1\":{\([^}]*\)}.*/\1/p"; }
-of() { part "$1" | sed 's/"closed".*//' | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0; }
+# Only its own fields, as those inside it have fields of the same names.
+part() { printf '%s' "$status" | awk -v name="\"$1\":{" '(i = index($0, name)) {
+  i += length(name)
+  for (depth = 1; depth && (c = substr($0, i, 1)) != ""; i++) { if (c == "}") depth--; if (depth == 1) printf "%s", c; if (c == "{") depth++ }
+}'; }
+of() { part "$1" | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0; }
 late() { [ "$(of "$1" "$2")" -ge "$SLOW" ]; }
 stuck=
 case $(part cashOuts) in *'"held":true'*) stuck="$stuck, payouts are held as the hub's books have less than the session owes" ;; esac
@@ -25,6 +29,7 @@ odd=$(($(of cashOuts failed) - $(of cashOuts noTrustline) - $(of cashOuts tooLit
 [ $odd -ge $MANY ] && stuck="$stuck, Stellar refuses $odd payouts for no known reason"
 late link seconds && stuck="$stuck, no commit has landed on Stellar for five minutes"
 late link index && stuck="$stuck, the engine's index of events is five minutes behind"
+late link read && stuck="$stuck, what the session sends to Stellar was not read for five minutes"
 late link heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
 seen=$({ cat "$2" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 >= day')
 lost=
