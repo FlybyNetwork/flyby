@@ -1277,6 +1277,42 @@ fn the_money_always_adds_up() {
     }
 }
 
+/// Alice's coin, which bob has opened and she has not.
+fn unopened(w: &World) {
+    w.flip("bob", false, 10, true).assert_success();
+    w.flip("alice", true, 10, false).assert_success();
+    w.answer("alice");
+    w.open("alice", "bob").assert_success();
+}
+
+/// As in house/house.ts.
+const STAKES_A_LOOK: i128 = 7;
+
+#[test]
+fn a_look_at_as_many_stakes_as_the_house_asks_for_fits_into_an_answer() {
+    let w = World::new();
+    unopened(&w);
+    let sit = |stake: i128| {
+        for (name, heads) in [("carol", true), ("bob", false)] {
+            let wait = move || game().flip(heads, stake * ONE, hash(name), true);
+            w.run(name, wait).assert_success();
+        }
+        w.wait(1);
+    };
+    let look = |stakes: i128| {
+        w.run("operator", move || {
+            game().look(&who("alice"), (1..=stakes).map(|n| n * ONE).collect())
+        })
+    };
+    (1..=STAKES_A_LOOK).for_each(sit);
+    let seen = look(STAKES_A_LOOK).assert_return_as::<Look>();
+    assert_eq!(seen.seats.len() as i128, 2 * STAKES_A_LOOK);
+    assert!(seen.flip.unwrap().rival.is_some());
+    // And there is such a limit here.
+    (STAKES_A_LOOK + 1..=20).for_each(sit);
+    assert!(!look(20).is_success());
+}
+
 /// `BUILT=1 cargo test -p coinflip costs -- --ignored --nocapture` measures what was built last.
 #[test]
 #[ignore = "a measurement"]
