@@ -20,7 +20,7 @@ import type { Payments } from "./payments.ts";
 import { Posting } from "./posting.ts";
 import { type OpenBooks, stateAfter } from "./results.ts";
 import { sentIn, type Token, toStellar, withPayers } from "./sent.ts";
-import { isWithin, use } from "./share.ts";
+import { DAY_MS, isWithin, use } from "./share.ts";
 import { AGAINST_RULES, type Bundle, type CashOut, type HubCalls, isThere, NOT_COUNTED, OVER_LIMIT, PAUSED, type Queued, Refused, refusedWith, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { Turns } from "./turns.ts";
@@ -332,7 +332,8 @@ class Bridge {
       this.posting = new Posting(options.books, options.calls.results, () => this.read.block - 1n, (block) => stateAfter(options.client, block), undefined, this.clock.now);
     }
     const { bundles, offers, releases, takenBack, costs, ...read } = options.progress;
-    this.costs = new Map(costs);
+    // Earlier versions went by the computer's clock. If that ran ahead, an app waits for no more than a day.
+    this.costs = new Map(costs?.map(([app, until]) => [app, Math.min(until, this.clock.time() + 2 * DAY_MS)]));
     this.read = read;
     this.arrived = read.delegated;
     for (const b of bundles) this.queue(b.app).bundles.push(b);

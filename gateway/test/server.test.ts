@@ -1300,7 +1300,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
       if (it.waits) it.waiting.push(hash);
       else run([hash]);
       await sleep(params.ms ?? 0);
-      return answer({ transactionHash: hash });
+      return params.isCut ? void response.destroy() : answer({ transactionHash: hash });
     }
     if (method.startsWith("simulate")) {
       it.computed++;
@@ -1333,7 +1333,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
   await shows(async () => isAsked, true);
   const ask = async (from: string, method: string, params: object, signal?: AbortSignal) =>
     (await fetch(`http://127.0.0.1:${port}/rpc`, { method: "POST", signal: signal ?? null, headers: { "x-forwarded-for": from }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).status;
-  return Object.assign(it, { ask, send: (from: string, params: { logs?: keyof typeof LOGS; isExit?: boolean; hash?: string; code?: string; ms?: number; isLost?: boolean; isDropped?: boolean } = {}) => ask(from, "sendTransaction", params), run: () => run(it.waiting.splice(0)) });
+  return Object.assign(it, { ask, send: (from: string, params: { logs?: keyof typeof LOGS; isExit?: boolean; hash?: string; code?: string; ms?: number; isLost?: boolean; isDropped?: boolean; isCut?: boolean } = {}) => ask(from, "sendTransaction", params), run: () => run(it.waiting.splice(0)) });
 }
 
 test("what a call logs counts for whoever sent it, but keeps nobody from their money", async (t) => {
@@ -1414,6 +1414,13 @@ test("a call that the engine answers too late pays for what it logs", async (t) 
   await Promise.all(Array.from({ length: 12 }, (_, i) => engine.send("8.9.8.1", { logs: "megabyte", hash: `late${i}`, ms: 11_000 })));
   assert.equal(late.length, 12);
   await shows(() => engine.send("8.9.8.1"), 429);
+});
+
+test("a call whose connection to the engine broke pays for what it logs", async (t) => {
+  const engine = await loud(t, 9730, { onError: () => {} });
+  let sent = 0, status = 502;
+  for (; sent < 100 && status === 502; sent++) status = await engine.send("8.9.8.6", { logs: "megabyte", hash: `cut${sent}`, isCut: true });
+  assert.equal(status, 429);
 });
 
 test("a call that the engine never took is no better off once the session is full", async (t) => {
@@ -1667,16 +1674,15 @@ test("one address cannot empty the faucet of XLM, and 200 players behind one get
   assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(false));
   gift = async () => { throw new Error("Friendbot refused"); };
   assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(502));
-  // The XLM goes last, so whatever became of the tokens, it was not sent.
-  for (const why of [new NotTaken("Nothing was sent"), new NoAnswer("No answer to the call")]) {
+  // The XLM goes last, so it was not sent. Only one of the two says so of the tokens too.
+  for (const [why, status] of [[new NotTaken("Nothing was sent"), 424], [new NoAnswer("No answer to the call"), 502]] as const) {
     gift = async () => { throw why; };
-    assert.deepEqual(await ask("4.1.1.3", 6, 1000), Array(6).fill(424));
+    assert.deepEqual(await ask("4.1.1.3", 6, 1000), Array(6).fill(status));
   }
   gift = async () => { throw new Unsure("Nobody knows"); };
   assert.deepEqual(await ask("4.1.1.3", 5, 1000), Array(5).fill(502));
   gift = async () => true;
   assert.deepEqual(await ask("4.1.1.3", 26, 1000), [...Array(25).fill(true), false]);
-  // One who asked for tokens alone has to look whether they came.
   rest = async () => { throw new NoAnswer("No answer to the call"); };
   assert.deepEqual(await ask("4.1.1.4", 1), [502]);
   assert.equal(failed.length, 30);

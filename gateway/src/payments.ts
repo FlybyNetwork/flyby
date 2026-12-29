@@ -127,6 +127,7 @@ export class Payments {
     `);
     // Nobody waits for more than a day, so a turn well past that is from an earlier version while the computer's clock ran ahead, and has come.
     this.#db.prepare(`UPDATE payment SET due = 0 WHERE why = ${SPACED} AND due > ?`).run(now + DAY_MS + AN_HOUR);
+    this.#db.prepare("UPDATE payment SET next = 0 WHERE next > ?").run(now + DAY_MS + AN_HOUR);
   }
 
   /** Says when one more payout may go: at once, or within a day. It counts, unless it has to wait and `goesAlong` with one that waits already. */

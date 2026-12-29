@@ -1557,6 +1557,20 @@ test("a release that Stellar refuses doesn't open the way for the rest of an app
   assert.equal(hub.ran.length, 12);
 });
 
+test("an app's share from an earlier version whose clock ran ahead holds up its commits for no more than a day", async () => {
+  const hub = new PretendHub();
+  hub.fee = 40n;
+  const [engine, late] = [new PretendEngine(), address(8)];
+  hub.give(fromEngine(late), 1n);
+  const b = open(hub, { costs: [[fromEngine(late), clock.time() + 10.4 * 86_400_000]] }, engine, {}, undefined, undefined, undefined, undefined, undefined, 100n);
+  engine.commit([1n], 1n, ["a1"], undefined, undefined, late);
+  await clock.sleep(1000);
+  clock.pass(86_400_000);
+  await clock.sleep(10_000);
+  assert.equal(hub.records.get(`${fromEngine(late)}/1`)?.commits, 1n);
+  await b.stop();
+});
+
 test("one app's commits wait once it has cost its share, and its records still go home", async () => {
   const hub = new PretendHub();
   hub.fee = 40n;
@@ -2532,6 +2546,22 @@ test("who asks again during each payment goes last each time, also after an earl
     payments.paid(out);
   }
   assert.deepEqual(order, ["1", "2", "3", "4", "5", "1"]);
+});
+
+test("what was asked for beside a payout on its way waits no longer than a day after an earlier version's clock ran ahead", (t) => {
+  const [set, MONTH] = [stopTime(t), 30 * 86_400_000];
+  const file = owing([]);
+  set(MONTH);
+  let payments = new Payments(file, 1);
+  payments.owe([cashOut("a", 1n)]);
+  const out = payments.next(false)!;
+  payments.owe([cashOut("a", 2n, 1n)]);
+  payments.close();
+  set(-MONTH);
+  payments = new Payments(file, 1, ledgerClock(Date.now()));
+  t.after(() => payments.close());
+  payments.paid(out);
+  assert.equal(payments.next(false)?.total, 2n);
 });
 
 test("Stellar's time goes on evenly, and catches up with its ledgers after the computer slept", (t) => {
