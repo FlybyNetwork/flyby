@@ -38,8 +38,6 @@ let onSessionNow = 0n;
 let adds: number[] = [];
 /** What the page says an add takes. */
 let perTap = 0;
-let ledger = 0;
-let leftAt = 0;
 let busy = false;
 const recent: Entry[] = [];
 
@@ -149,7 +147,7 @@ function earlier(flyby: Flyby, contracts: Contracts) {
 
 function aboard(flying: Trip) {
   hero.away();
-  lastFlight = flying.delegation;
+  [lastFlight, lockedIn] = [flying.delegation, undefined];
   // Stellar's events may have told of it before the call returned.
   recent.forEach(logFlight);
   $("go").hidden = true;
@@ -169,8 +167,6 @@ async function goOn(flying: Trip, contracts: Contracts) {
   hero.leave(String(onStellar));
   aboard(flying);
   hero.change(String(onSessionNow));
-  // How many ledgers closed since it left is not known.
-  leftAt = Infinity;
   log("Found your counter on Flyby", String(onSessionNow));
   return where;
 }
@@ -223,7 +219,6 @@ function sendUp(flyby: Flyby, contracts: Contracts, wallet?: StellarSigner) {
       await trip.handOver();
       keep(contracts, trip, true);
       aboard(trip);
-      leftAt = ledger;
       log("Your counter reached Flyby", spent(performance.now() - start));
       $("add").focus({ preventScroll: true });
     },
@@ -272,7 +267,6 @@ function landed(count: bigint, start?: number) {
   notice.forget();
   hero.land(String(count));
   log(`Back on Stellar with ${onStellar}`, start === undefined ? "" : spent(performance.now() - start));
-  if (ledger > leftAt) log("Stellar ledgers closed while it was away", String(ledger - leftAt));
   trip = undefined;
   const wasAboard = !$("aboard").hidden;
   $("aboard").inert = false;
@@ -309,6 +303,7 @@ async function landLate(flying: Trip, start?: number) {
 }
 
 let lastFlight: bigint | undefined;
+let lockedIn: number | undefined;
 
 /** Writes the event in the visitor's log if it is about their flight. */
 function logFlight(e: Entry) {
@@ -317,13 +312,15 @@ function logFlight(e: Entry) {
   if (flight === undefined || flight !== lastFlight) return;
   if (e.name === "delegated" || e.fields.released) hero.told(e.ledger, !!e.fields.released);
   log(`${nameOf(e)}, in ledger ${e.ledger}`, txLink(e.tx), e.id);
+  const isEnd = e.fields.released || e.name === "rolled_back";
+  if (e.name === "delegated") lockedIn = e.ledger;
+  if (isEnd && lockedIn) log("Stellar ledgers closed while it was away", String(e.ledger - lockedIn), "meanwhile");
   if (trip?.delegation !== flight) return;
-  if (e.fields.released || e.name === "rolled_back") void landLate(trip);
+  if (isEnd) void landLate(trip);
   else if (e.name === "committed") void reread(trip);
 }
 
-function takeEntries(entries: Entry[], latest: number) {
-  ledger = latest;
+function takeEntries(entries: Entry[]) {
   for (const e of entries) {
     logFlight(e);
   }
