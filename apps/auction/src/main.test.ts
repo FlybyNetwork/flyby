@@ -5,6 +5,7 @@ import { TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import "../../errors.ts";
+import { Told } from "../../money.ts";
 
 const player = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
@@ -148,6 +149,9 @@ const signIn = { who: {} as object | undefined, need: async () => { asked.push("
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn, pageOf: (address: string) => `see ${address}` } });
 mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 mock.module("../../trust.ts", { namedExports: { payable: async () => {} } });
+/** An account that somebody else can use, too. */
+let refused: string | undefined;
+mock.module("../../passkey.ts", { namedExports: { notRefused: (address?: string) => { if (address && address === refused) throw new Told("Somebody else may be able to spend from it."); } } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({
   contracts: { app, home: "CHOME" },
   flyby: {
@@ -229,6 +233,15 @@ test("a first bid goes to the lot it was pressed on, whichever is chosen while t
   await bidding;
   assert.deepEqual(bids, [[{ id: 1n, auction: 11n }, 10n * TOKEN]]);
   assert.equal(part("#notice").textContent, "Your bid on Lot 1 is sealed.");
+});
+
+test("nobody bids with a refused account, as what they win would go there", async () => {
+  await choose("Lot 1");
+  part("#amount").value = "10";
+  [bids.length, refused, signIn.who] = [0, "CREFUSED", { address: "CREFUSED" }];
+  await press(part("#bid"));
+  [refused, signIn.who] = [undefined, {}];
+  assert.deepEqual([bids, part("#notice").textContent], [[], "Somebody else may be able to spend from it."]);
 });
 
 test("a first bid that comes too late is offered to the next lot, for no more than that one takes", async () => {

@@ -9,6 +9,7 @@ import { join } from "../../join.ts";
 import { Told, typed, xlm } from "../../money.ts";
 import { nameTag } from "../../names.ts";
 import { startMoney } from "../../panel.ts";
+import { notRefused } from "../../passkey.ts";
 import { ended, unsure } from "../../send.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
@@ -512,6 +513,8 @@ on("older", "Looking further back", async () => {
 });
 /** Seals a bid on a lot, whichever is chosen by the time that the money is there. */
 async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "title" | "top">, amount: bigint) {
+  // What they win is this account's on Stellar.
+  notRefused(signIn.who?.address);
   if (!ready) {
     await here(signIn.moneyAgain(say));
     say("Sealing your bid");

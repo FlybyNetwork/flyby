@@ -3,15 +3,15 @@
 
 import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { claim, isOutdated, saveKeys } from "./account.ts";
+import { claim, hasKeys, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
-import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
+import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind } from "./passkey.ts";
 import { patient, shareIsBack } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
-import { brief, offered, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
+import { brief, offered, refuse, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
 
 export interface SignedIn {
   address: string;
@@ -127,6 +127,7 @@ function whyNot(e: unknown, way: Way) {
   if (e instanceof NoAccount) return "That passkey has no Stellar account yet. Log in with it once more to make one.";
   if (e instanceof NeedsMemo) return "Payments to that address need a memo, which we can't add. Use an account of your own, not an exchange's.";
   if (e instanceof NoPasskeys) return `${e.message}.`;
+  if (e instanceof Told) return e.message;
   if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
   if (e instanceof WalletError) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
@@ -236,7 +237,10 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
       // Known only now that the network is.
       const why = whyNoPasskey(on);
       if (why) throw new NoPasskeys(why);
-      return way === "new" ? createPasskey(on, maker, until) : findPasskey(on, maker, until);
+      const found = await (way === "new" ? createPasskey : findPasskey)(on, maker, until);
+      // What they have here can still be sent to another address.
+      if (!hasKeys(options.app, found.address)) notRefused(found.address);
+      return found;
     });
   }
 
@@ -370,7 +374,7 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     if (!left) return out();
     actions.hidden = true;
     sure.hidden = false;
-    sure.querySelector("p")!.textContent = `${left} will stay with this account in this browser. Log in with it again to get back to it.`;
+    sure.querySelector("p")!.textContent = `${left} will stay with this account in this browser. Log in with it again to get back to it. Until then, someone else who uses this browser could take it.`;
     sure.querySelector("button")!.focus();
   } }, "Log out");
   const look = el("a", { href: pageOf(address), target: "_blank", rel: "noopener" }, "See it on Stellar");
@@ -692,6 +696,7 @@ export function startSignIn(options: SignInOptions): SignIn {
 
   // Also while nobody is signed in: it's for the browser.
   if (wasOffered()) offered();
+  refuse();
   const before = whoIs();
   const left = (before && answerOf(() => sessionStorage.getItem(waiting))) ?? undefined;
   answerOf(() => sessionStorage.removeItem(waiting));

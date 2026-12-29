@@ -446,6 +446,8 @@ export function keys(place: string) {
 /** An app keeps the keys that nobody has signed in for at one of these. */
 const FREE = ["-test-keys", "-test-key"];
 const placeOf = (app: string, account: string) => `${app}-keys-${account}`;
+/** Whether this browser has what an account played with. */
+export const hasKeys = (app: string, account: string) => localStorage.getItem(placeOf(app, account)) !== null;
 
 /** The keys that this page plays with, by the place they were asked for. */
 const inUse = new Map<string, string>();

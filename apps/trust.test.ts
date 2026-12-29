@@ -10,7 +10,7 @@ const asset = new Asset("TESTUSD", Keypair.random().publicKey());
 const token = asset.contractId(net.passphrase);
 
 /** Stellar as far as `trust` sees it. */
-function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = false, hasMemo = false, name = `TESTUSD:${asset.getIssuer()}` } = {}) {
+function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = false, hasMemo = false, limit = 2n ** 63n - 1n, buying = 0n, ext = { type: "v0" } as object, name = `TESTUSD:${asset.getIssuer()}` } = {}) {
   const seen = { made: 0, sent: 0, asked: 0 };
   const now = () => Math.floor(Date.now() / 1000);
   mock.method(contract.AssembledTransaction, "build", async () => ({ result: name }));
@@ -23,9 +23,9 @@ function stellar({ balance = 10n ** 11n, holds = 0, exists = true, trusts = fals
     if (!exists) throw new Error("Account not found");
     return new Account(address, "1");
   });
-  mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({ balance, numSubEntries: holds }));
+  mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({ balance, numSubEntries: holds, ext }));
   mock.method(rpc.Server.prototype, "getLatestLedger", async () => ({ closeTime: String(now()) }));
-  mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: xdr.LedgerKey) => ({ entries: (key.type === "account" ? exists : key.type === "data" ? hasMemo : trusts) ? [{ val: { value: { balance: 990n, ext: { type: "v0" } } } }] : [] }));
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async (key: xdr.LedgerKey) => ({ entries: (key.type === "account" ? exists : key.type === "data" ? hasMemo : trusts) ? [{ val: { value: { balance: 990n, flags: 1, limit, ext: buying ? { type: "v1", v1: { liabilities: { buying, selling: 0n } } } : { type: "v0" } } } }] : [] }));
   mock.method(rpc.Server.prototype, "getTransaction", async () => ({ status: trusts ? "SUCCESS" : "NOT_FOUND", latestLedgerCloseTime: now() }));
   mock.method(rpc.Server.prototype, "sendTransaction", async () => {
     seen.sent++;
@@ -64,6 +64,49 @@ test("an account whose XLM is all spoken for gets some before it approves", asyn
   const roomy = stellar({ balance: 60_000_000n, holds: 2 });
   await trust(net, wallet(roomy), token);
   assert.equal(roomy.made, 0);
+  const reserves = (numSponsoring: number, numSponsored: number, selling = 0n) => ({ type: "v1", v1: { liabilities: { buying: 0n, selling }, ext: { type: "v2", v2: { numSponsoring, numSponsored } } } });
+  for (const [ext, gets] of [[reserves(8, 0), 1], [reserves(8, 8), 0], [reserves(0, 0, 40_000_000n), 1]] as const) {
+    const seen = stellar({ balance: 60_000_000n, holds: 2, ext });
+    await trust(net, wallet(seen), token);
+    assert.equal(seen.made, gets);
+  }
+});
+
+test("a trustline that its owner gave a limit gets one with room, as a payment over it would never arrive", async () => {
+  const seen = stellar({ trusts: true, limit: 1000n });
+  await trust(net, wallet(seen), token);
+  assert.equal(seen.asked, 1);
+  const offers = stellar({ trusts: true, limit: 200_000n * 10_000_000n, buying: 199_900n * 10_000_000n });
+  await trust(net, wallet(offers), token);
+  assert.equal(offers.asked, 1, "what it offers to buy takes room, too");
+  for (const limit of [undefined, 1_000_000n * 10_000_000n]) {
+    const roomy = stellar({ trusts: true, limit });
+    await trust(net, wallet(roomy), token);
+    assert.equal(roomy.asked, 0);
+  }
+});
+
+test("a trustline that landed after the page was closed does not count when its owner sets a limit later", async () => {
+  const seen = stellar();
+  const owner = wallet(seen);
+  mock.method(rpc.Server.prototype, "getTransaction", async () => { throw new Error("the page was closed"); }, { times: 1 });
+  await assert.rejects(trust(net, owner, token), /page was closed/);
+  await trust(net, owner, token);
+  const limited = stellar({ trusts: true, limit: 1000n });
+  await trust(net, wallet(limited, Keypair.random()), token);
+  assert.equal(limited.asked, 1);
+  // Raised, and lowered again before the page is back.
+  const lowered = stellar({ trusts: true, limit: 1000n });
+  const both = wallet(lowered);
+  mock.method(rpc.Server.prototype, "getTransaction", async () => { throw new Error("the page was closed"); }, { times: 1 });
+  await assert.rejects(trust(net, both, token), /page was closed/);
+  localStorage.setItem(`trustline-${both.address}-${token}`, "landed");
+  await trust(net, both, token);
+  assert.deepEqual([lowered.asked, Object.keys(localStorage)], [2, []]);
+  localStorage.setItem(`trustline-${owner.address}-${token}`, "landed");
+  const good = stellar({ trusts: true });
+  await trust(net, owner, token);
+  assert.deepEqual([good.asked, Object.keys(localStorage)], [0, []]);
 });
 
 test("a trustline approved before a reload goes on without asking again", async () => {

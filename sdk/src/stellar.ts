@@ -56,6 +56,11 @@ const MOST_FEE = 200_000_000;
  * that the library bids never gets in when it is busy. */
 export const BID = "1000000";
 
+/** Throws before a transaction is signed that could cost too much. Stellar's server says what a call costs, and the page's own key signs unseen. */
+export function checkFee({ fee }: { fee: string }) {
+  if (!(Number(fee) <= MOST_FEE)) throw new Error("Stellar's server asks for a fee of over 20 XLM, so nothing was signed");
+}
+
 /** Options for any generated contract client, with `key` paying and signing. */
 export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner) {
   const { signTransaction } = "address" in key ? key : contract.basicNodeSigner(key, net.passphrase);
@@ -65,9 +70,7 @@ export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
     publicKey: address,
     fee: BID,
     signTransaction: (async (xdr, options) => {
-      // Stellar's server says what a call costs, and the page's own key signs unseen.
-      const { fee } = TransactionBuilder.fromXdr(xdr, net.passphrase);
-      if (!(Number(fee) <= MOST_FEE)) throw new Error("Stellar's server asks for a fee of over 20 XLM, so nothing was signed");
+      checkFee(TransactionBuilder.fromXdr(xdr, net.passphrase));
       return signTransaction(xdr, { ...options, address });
     }) as contract.SignTransaction,
   };
@@ -326,6 +329,7 @@ export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8A
       .setTimeout(60 + (await lateBy(server)))
       .build();
     const ready = await server.prepareTransaction(tx);
+    checkFee(ready);
     ready.sign(key);
     return ready;
   }, { get: () => kept, set: (xdr) => void (kept = xdr) }).catch((e) =>

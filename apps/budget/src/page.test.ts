@@ -81,6 +81,9 @@ let has = 100n * TOKEN;
 const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
 modules.module("../../trust.ts", { namedExports: { payable: async () => {} } });
+/** An account that somebody else can use, too. */
+let refused: string | undefined;
+modules.module("../../passkey.ts", { namedExports: { notRefused: (address?: string) => { if (address && address === refused) throw new Told("Somebody else may be able to spend from it."); } } });
 modules.module("../../signin.ts", { namedExports: { NotSignedIn, startSignIn: () => ({ get who() { return isIn ? who : undefined; }, need: async () => { if (!isIn) await signsIn(); return who; }, moneyAgain: async () => {}, wanted: () => wanted, onChange: (told: () => void) => { changed = told; } }) } });
 /** What the money panel says on the page. */
 let sayOfMoney = (_text: string) => {};
@@ -327,6 +330,10 @@ test("a budget takes no more than was signed, and what is missing of that can be
   await part("add").click();
   assert.deepEqual([added, text("notice")], [[], "Stellar gave your budget to another session"]);
   isOfAnother = false;
+  refused = who.address;
+  await part("add").click();
+  assert.deepEqual([added, text("notice")], [[], "Somebody else may be able to spend from it."]);
+  refused = undefined;
   await part("add").click();
   assert.deepEqual(added, [TOKEN]);
   part("amount").value = "5";

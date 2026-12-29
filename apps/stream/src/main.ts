@@ -10,6 +10,7 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { exact, Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
+import { notRefused } from "../../passkey.ts";
 import { past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
@@ -472,6 +473,8 @@ async function isNew(address: string) {
   return !(await openRpc(network).getLedgerEntries(xdr.LedgerKey.account(account))).entries.length;
 }
 on("fund", "Adding the money", async () => {
+  // What is left of it goes to this account.
+  notRefused(signIn.who?.address);
   await me.fund(now!.id, clock.now());
   await again();
   say("");

@@ -7,6 +7,7 @@ import { Keypair, rpc, StrKey, type xdr } from "@stellar/stellar-sdk";
 import "../../errors.ts";
 import { Late } from "../../account.ts";
 import { stream as events } from "./stream.ts";
+import { Told } from "../../money.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
@@ -190,6 +191,9 @@ const brings: boolean[] = [];
 let ending = Promise.resolve();
 mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
 mock.module("../../trust.ts", { namedExports: { payable: async () => void stellarAsked.push("payable") } });
+/** An account that somebody else can use, too. */
+let refused: string | undefined;
+mock.module("../../passkey.ts", { namedExports: { notRefused: (address?: string) => { if (address && address === refused) throw new Told("Somebody else may be able to spend from it."); } } });
 mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
 
@@ -294,6 +298,11 @@ test("a pause stops the count and the coins at once, and says how long this pres
   stream = { ...stream, from };
   await look();
   assert.deepEqual([part("fund").hidden, part("fund").disabled], [false, false]);
+  [refused, did.length] = [me, 0];
+  part("fund").press();
+  await settled();
+  refused = undefined;
+  assert.deepEqual([did, part("notice").textContent], [[], "Somebody else may be able to spend from it."]);
   // No pay runs yet, so there's none to stop.
   let signed = () => {};
   ending = new Promise((done) => { signed = done; });

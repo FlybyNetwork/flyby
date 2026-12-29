@@ -5,7 +5,8 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
 import { body, buttonOf, dialog, document, Element, leave, page, press, says, tell, turns } from "./pretend.page.ts";
 import type { SignInOptions } from "./signin.ts";
-import { signedIn, type Who } from "./who.ts";
+import { Told } from "./money.ts";
+import { isRefused, refuse, signedIn, type Who } from "./who.ts";
 
 const [address, another] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 const PASSKEY = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", id: "abcd", key: `B${"A".repeat(86)}` } as const;
@@ -17,6 +18,7 @@ let prompts: number;
 let behind: string[];
 class WalletError extends Error {}
 class NoAccount extends Error {}
+const notRefused = (address: string) => { if (isRefused(address)) throw new Told("Somebody else may be able to spend from it."); };
 /** Apart from the others, which end with each test. */
 const modules = new (mock.constructor as new () => typeof mock)();
 const pressBeside = mock.fn();
@@ -24,7 +26,7 @@ modules.module("./beside.ts", { namedExports: { pressBeside } });
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
 modules.module("./passkey.ts", { namedExports: {
-  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
+  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, notRefused, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
 } });
 modules.module("./wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [{ id: "xbull", name: "xBull", isHere: true }], pickWallet: () => picks(),
@@ -165,6 +167,23 @@ test("no passkey is asked for on a network that turns out to have none", async (
   assert(buttonOf("Create New Passkey Wallet").disabled);
   assert.equal(buttonOf("Use a Test Account").hidden, false);
   await press("Close");
+});
+
+test("a passkey whose account is refused gets in only where this browser has what they played with, to take that out", async () => {
+  refuse(PASSKEY.address);
+  const { signIn } = await open();
+  signIn.need().catch(() => {});
+  await press("Log In With Existing Passkey Wallet");
+  assert(says(/Somebody else may be able to spend/));
+  assert.equal(signIn.who, undefined);
+  localStorage.setItem(`app-keys-${PASSKEY.address}`, "theirs");
+  await press("Log In With Existing Passkey Wallet");
+  assert.equal(page.reloads, 1, "it goes on with those keys");
+  leave();
+  const next = await open();
+  assert.equal(next.signIn.who?.address, PASSKEY.address);
+  assert.equal(stored()[`app-keys-${PASSKEY.address}`], "theirs");
+  localStorage.removeItem("flyby-refused");
 });
 
 test("a session that does not answer is said in the dialog", async () => {
