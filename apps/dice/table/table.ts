@@ -16,13 +16,16 @@ const OFFER_S = 30;
 const LEAST = 100n * TOKEN;
 /** So many players it knows the last offer of. One it has forgotten costs one call more. */
 const KNOWN = 10_000;
-/** So often it tries for one of them. */
+/** So often it tries for one of them at once, and then once in this long until it is through. */
 const TRIES = 5;
+const LATER_MS = 60_000;
 
 interface Saved {
   stellar: string;
   /** All commits up to here are done with. */
   cursor?: string;
+  /** But for these, whose offers failed. */
+  later?: string[];
 }
 
 export async function startTable({ status }: Pick<Flyby, "status">, home: string, file: string, report: (event: object) => void) {
@@ -68,6 +71,8 @@ export async function startTable({ status }: Pick<Flyby, "status">, home: string
 
   /** Whom it still has to look at, and how often it may. */
   const due = new Map<string, number>();
+  const later = new Set(saved.later);
+  let since = Date.now(), kept = since;
   async function look() {
     // What came before this was read by the last look, and is read once more now.
     const twice = cursor;
@@ -78,16 +83,26 @@ export async function startTable({ status }: Pick<Flyby, "status">, home: string
     });
     for (const who of [...before, ...now]) due.set(who, TRIES);
     before = now;
+    if (Date.now() - since > LATER_MS) {
+      since = Date.now();
+      for (const who of later) if (!due.has(who)) due.set(who, 1);
+    }
     const isIdle = !due.size;
-    for (const [who, tries] of due) {
+    // A copy, as one that is put back waits for the next look.
+    for (const [who, tries] of [...due]) {
       due.delete(who);
-      await offer(who).catch((e) => {
+      await offer(who).then(() => later.delete(who), (e) => {
         report({ kind: "warning", who, why: String(e?.message ?? e) });
         if (tries > 1) due.set(who, tries - 1);
+        else later.add(who);
+        if (later.size > KNOWN) later.delete(later.values().next().value!);
       });
     }
-    if (isIdle || due.size || !twice) return;
+    // Now and then also while nothing happens, or Stellar's server would forget the place.
+    if (due.size || !twice || (isIdle && Date.now() - kept < LATER_MS)) return;
+    kept = Date.now();
     saved.cursor = twice;
+    saved.later = [...later];
     save(file, saved);
   }
 

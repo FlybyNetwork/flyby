@@ -36,4 +36,12 @@ test("what is late is closed again and again until it is over, calmly, and one c
   late = 8n;
   beat();
   assert.deepEqual(calls, [[8n, now]], "another one doesn't wait for the first");
+  // Nor for the wait after a call for the one before that was still on its way.
+  calls.length = 0;
+  late = 9n;
+  beat();
+  answer();
+  await settled();
+  beat();
+  assert.deepEqual(calls, [[9n, now]]);
 });
