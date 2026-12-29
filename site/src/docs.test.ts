@@ -84,6 +84,36 @@ test("the OpenAPI file and the HTTP page list what the gateway serves", () => {
   for (const method of allowed) assert(http.includes(`<td><code>${method}</code></td>`), method);
 });
 
+/** The fields of an interface and of the objects in it, as `cashOuts.closed.why`, with `?` behind those that can be missing. */
+function fieldsOf(file: string, name: string) {
+  const text = readFileSync(join(root, file), "utf8").split(`export interface ${name} `)[1]!.replace(/\/\*.*?\*\//gs, "");
+  const fields: string[] = [];
+  const within: string[] = [];
+  let last = "";
+  for (const [token] of text.matchAll(/\w+\??(?=:)|[{}]/g)) {
+    if (token === "{") within.push(last);
+    else if (token !== "}") fields.push([...within.slice(1), last = token].join(".").replace(/\?\./g, "."));
+    else if (within.pop() === "" && !within.length) break;
+  }
+  return fields.sort();
+}
+
+/** The same of a schema. */
+function describedBy(schema: any, before = ""): string[] {
+  const { properties = {}, required = [] } = schema;
+  return Object.entries<any>(properties).flatMap(([name, one]) => {
+    const inner = one.items ?? (one.additionalProperties || one);
+    return [`${before}${name}${required.includes(name) ? "" : "?"}`, ...describedBy(inner, `${before}${name}.`)];
+  }).sort();
+}
+
+test("the OpenAPI file has the same fields of a session's status as the SDK", () => {
+  const { Status } = JSON.parse(readFileSync(join(site, "public/openapi.json"), "utf8")).components.schemas;
+  const network = fieldsOf("sdk/src/stellar.ts", "StellarNetwork").map((field) => `network.${field}`);
+  assert.deepEqual(describedBy(Status), [...fieldsOf("sdk/src/flyby.ts", "Status"), ...network].sort());
+  assert(network.length > 2);
+});
+
 test("the search finds a page by its words, best first", () => {
   const all = searchable();
   const first = (asked: string) => search(all, asked)[0];

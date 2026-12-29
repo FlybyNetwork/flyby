@@ -199,15 +199,17 @@ npm run operator -- app-records 1000</code></pre>
       <li>On the other machine, take it: <code>npm run operator -- accept --key owner.json --hub C… --operator 1</code>.</li>
     </ol>
     <p>The gateway's account goes on sending the commits. The new owner can name another with <code>sender G…</code>. Commits from any other account are then refused at once, so change the gateway's too. Until both agree, all commits wait and none is lost. From then on only the owner can change <code>cap</code> and <code>url</code>, with the same command. The gateway then can't, and says so.</p>
+    <p>The key that random values are checked with stays on the gateway's account, so players go on checking them after a hand-over. If you then name another <code>sender</code> as well, the gateway puts the key on that account when it next starts. Older Roulette rounds then look as if their key came too late, though it didn't. After a hand-over, whoever steals the gateway's account can put another key there. Every check then says that the proof is wrong. No false value passes for it that way, as each request names the session's own key too.</p>
     <h3 id="stolen-key">If a key is stolen</h3>
     <p>If it's the signing key and you still have the owner's:</p>
     <ol>
       <li>Pause at once: <code>npm run operator -- pause 72</code>. Until then the thief can take what the day's limit leaves. Without a limit that's everything.</li>
       <li>Replace the signing key <a href="#new-keys">as above</a>. That takes about a day, so it's done before the pause ends.</li>
+      <li>Leave the gateway running meanwhile, except for the restart with the new key. If you sign alone, the thief can also sign that others lost what they have. The gateway puts that right as long as it runs. If it's off for a day, the thief can have the operator closed and <a href="/security/#money">leave</a> with everything, as neither a pause nor a limit holds that up.</li>
     </ol>
     <p>What nobody can do:</p>
     <ul>
-      <li><b>Get rid of a thief who has both keys.</b> They can put their own keys in place of yours. A limit then only gives your players time: a higher one takes a day to count, and until then no more than the limit leaves in a day. The thief can use up each day's limit before the players do.</li>
+      <li><b>Get rid of a thief who has both keys.</b> They can put their own keys in place of yours. A limit then only gives your players time: a higher one takes a day to count, and until then no more than the limit leaves in a day. The thief can use up each day's limit before the players do. A day after their keys count they can also have the operator closed, sign away what others have, and <a href="/security/#money">leave</a> with it all at once.</li>
       <li><b>Shut the hub for longer than three days at a time.</b> Someone with only the owner's key can keep it shut half of the time, slow payouts down to a tenth of the pool a day, stop deposits and hand the operator to someone else. By naming another <code>sender</code> they can also stop all commits at once. If they own the operator by then, you can't undo it. Apps then <a href="/security/#way-out">take their records back</a> as Stellar last had them. They can't take deposits.</li>
       <li><b>Replace a lost owner's key.</b> The session goes on, but nobody can pause it, change its limits or replace its keys any more.</li>
       <li><b>Bring back what a thief has taken.</b></li>
@@ -235,7 +237,7 @@ npm run operator -- app-records 1000</code></pre>
     <h2>End a session</h2>
     <p>Whoever still has tokens in a session that has stopped for good needs a day and a saved key to <a href="/security/#money">leave</a>, so give users time to cash out.</p>
     <ol>
-      <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session, also after later starts, until you set a limit again with <code>--cap</code>. Each token needs its own <code>--cap</code>, or the hub goes on refusing it. A session that an earlier version closed needs <code>--closing</code> once more. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>. Apps can still lend it records, so ask them to stop.</li>
+      <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session, also after later starts, until you set a limit again, with <code>--cap</code> or as the owner with <code>npm run operator -- cap</code> and a restart. Each token needs its own <code>--cap</code>, or the hub goes on refusing it. A session that an earlier version closed needs <code>--closing</code> once more. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>. Apps can still lend it records, so ask them to stop.</li>
       <li>Tell your users to cash out. Money in budgets, streams, bids, bets and offers has to come back first: <code>node live/owed.ts</code> says what each app's contract still owes. The status page shows what the hub still holds.</li>
       <li>Stop the session once that number stops falling. It won't reach zero, as our apps' own pools and bots leave their test money there.</li>
       <li>Move the folder away and start a new session.</li>
