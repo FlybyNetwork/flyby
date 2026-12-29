@@ -510,9 +510,9 @@ on("add", "Adding to the budget", async () => {
   const amount = missing();
   if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM, and signed for ${exact(amount)} more. End this budget, and open a smaller one.`);
   const place = shown()!;
+  await me.check(place);
   // What is left of it goes to this account.
   notRefused(signIn.who?.address);
-  await me.check(place);
   await sure(me.fund(place.session, amount));
   // Such as that the budget was spent.
   stopped = undefined;

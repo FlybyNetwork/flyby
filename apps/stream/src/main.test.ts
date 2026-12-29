@@ -8,6 +8,7 @@ import "../../errors.ts";
 import { Late } from "../../account.ts";
 import { stream as events } from "./stream.ts";
 import { Told } from "../../money.ts";
+import { refuse } from "../../who.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
@@ -36,12 +37,14 @@ const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!
 const frames: (() => void)[] = [];
 const frame = () => { for (const draw of frames.splice(0)) draw(); };
 const BUTTONS = ["open", "example", "fund", "pause", "end", "close", "collect", "out", "copy"];
+const stored = new Map<string, string>();
 Object.assign(globalThis, {
+  localStorage: { getItem: (place: string) => stored.get(place) ?? null, setItem: (place: string, text: string) => void stored.set(place, text) },
   document: {
     activeElement: null, getElementById: part, createElement: () => new Part(),
     querySelectorAll: (of: string) => (of.startsWith("button[id]") ? BUTTONS.map((id) => Object.assign(part(id), { id })) : []),
   },
-  location: { search: "", origin: "https://stream.test", pathname: "/" },
+  location: { hostname: "localhost", search: "", origin: "https://stream.test", pathname: "/" },
   requestAnimationFrame: (draw: () => void) => void frames.push(draw), setInterval() {}, matchMedia: () => ({ matches: false }),
 });
 
@@ -590,6 +593,19 @@ test("nobody can stream to the hub, which could never be paid", async () => {
   await settled();
   assert.deepEqual(did, []);
   assert.match(part("notice").textContent, /^That's Flyby's own contract/);
+  Object.assign(part("to"), { value: "" });
+});
+
+test("nobody can stream to an account that our apps refused in this browser", async () => {
+  const theirs = StrKey.encodeContract(new Uint8Array(32).fill(7));
+  refuse(theirs);
+  [place, did.length] = [undefined, 0];
+  Object.assign(part("to"), { value: theirs });
+  await look();
+  part("open").press();
+  await settled();
+  assert.deepEqual(did, []);
+  assert.match(part("notice").textContent, /^Somebody else may be able to spend from this address/);
   Object.assign(part("to"), { value: "" });
 });
 

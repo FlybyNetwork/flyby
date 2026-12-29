@@ -16,7 +16,7 @@ import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
 import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
-import { brief } from "../../who.ts";
+import { brief, isRefused } from "../../who.ts";
 import { type Links, linksOf } from "./links.ts";
 import { earned, LONGEST, Payer, START } from "./payer.ts";
 import { stream } from "./stream.ts";
@@ -395,6 +395,7 @@ async function start() {
   if (time > LONGEST) throw new Told(`It can run for ${LONGEST.toLocaleString("en")} seconds at most, just under three days.`);
   const named = value("to").trim();
   if (named && !isAddress(named)) return NO_ADDRESS;
+  if (isRefused(named)) return "Somebody else may be able to spend from this address, so our apps send nothing to it. Enter another one.";
   if (named === flyby.status.hub) return "That's Flyby's own contract on Stellar, and nobody could take the pay out of it. Enter another address.";
   if (!signIn.who) {
     // Before anything else: who does not sign in leaves nothing behind.

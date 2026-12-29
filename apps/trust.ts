@@ -113,8 +113,10 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
     set: (xdr) => (xdr ? localStorage.setItem(place, xdr) : localStorage.removeItem(place)),
   });
   for (const one of [made, raised]) localStorage.removeItem(one);
-  // Its owner may have changed the trustline since.
-  if (isLeft) await trust(net, owner, token, asks);
+  if (!isLeft) return;
+  // This server may not have heard of it yet, and would have it approved again. Or its owner has changed the trustline since.
+  for (let tries = 5; tries && ((await roomFor(net, address, token)) ?? 0n) < ROOM; tries--) await new Promise((done) => setTimeout(done, 1000));
+  await trust(net, owner, token, asks);
 }
 
 /** How long a person waits for what Stellar only might tell. */
@@ -129,13 +131,14 @@ export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
 }
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
- * where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account can't take yet waits at the hub. A passkey's account has to be made ready first, which takes Stellar's answer, and
- * Friendbot's if it is low on XLM. A wallet's withdrawal asks everything at once, and waits `ANSWER_MS` at most. It returns how much more of the
- * token the account can take, if Stellar says so. */
+ * where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account can't take yet waits at the hub. It asks
+ * everything at once and waits `ANSWER_MS` at most. A passkey's account has to be theirs alone. Once this app has seen that, a withdrawal goes on
+ * without Stellar's answer too, and none needs the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
+ * take, if Stellar says so. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false): Promise<bigint | undefined> {
   if (who.how === "passkey") {
-    step("Getting your account on Stellar ready. The first time takes a few seconds");
-    await who.signer();
+    step(isWithdrawal ? "Looking up your account on Stellar" : "Getting your account on Stellar ready. The first time takes a few seconds");
+    await (isWithdrawal && who.takesPayment ? who.takesPayment() : who.signer());
     return;
   }
   step(`Looking up ${brief(who.address)}`);

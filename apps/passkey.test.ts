@@ -70,7 +70,7 @@ modules.module("smart-account-kit", {
     },
   },
 });
-const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, ready, readyBehind } = await import("./passkey.ts");
+const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, ready, readyBehind, takesPayment } = await import("./passkey.ts");
 const { WalletError } = await import("./wallet.ts");
 
 /** Stellar as far as a passkey's account needs it. */
@@ -176,7 +176,7 @@ test("an account whose making failed is made on the next need, and never twice",
   assert.equal(first.address, who.address);
   assert.equal(second, first);
   assert.equal(seen.sent, 1);
-  assert(!Object.keys(localStorage).some((key) => key.includes(who.address)), "nothing is left to do");
+  assert.deepEqual(Object.keys(localStorage).filter((key) => key.includes(who.address)), [`passkey-checked-${who.address}`], "nothing is left to do");
   // A page opened later has none of this in its memory.
   const again = "./passkey.ts?later";
   const { ready: later } = (await import(again)) as typeof import("./passkey.ts");
@@ -269,6 +269,65 @@ test("an account that was changed after it was made, or not made as ours are, is
     localStorage.removeItem("flyby-refused");
     mock.restoreAll();
   }
+});
+
+test("an account that is changed while the page is open is refused at the next need, and signs nothing any more", async () => {
+  const seen = stellar();
+  const mine = await device();
+  const who = await made(mine);
+  seen.made = mine.signer;
+  const signer = await ready(net, "App", who);
+  seen.rule = { policies: [VERIFIER] };
+  const now = Date.now();
+  mock.method(Date, "now", () => now + 61_000);
+  await assert.rejects(ready(net, "App", who), NotTheirs);
+  signed = undefined;
+  await assert.rejects(signer.approve({} as never), NotTheirs);
+  assert.equal(signed, undefined);
+});
+
+test("a withdrawal to an account that was theirs before needs no answer from Stellar, and none needs Friendbot's", async () => {
+  const seen = stellar();
+  const mine = await device();
+  const who = await made(mine);
+  seen.made = mine.signer;
+  seen.isDown = true;
+  await assert.rejects(takesPayment(net, "App", who), /no connection/, "nobody knows whose it is");
+  seen.isDown = false;
+  await takesPayment(net, "App", who);
+  assert.deepEqual(seen.gifts, []);
+  seen.isDown = true;
+  await takesPayment(net, "App", who);
+  // Nor does it wait long for a server that says nothing at all.
+  mock.method(rpc.Server.prototype, "getContractData", () => new Promise(() => {}));
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const silent = takesPayment(net, "App", who);
+  mock.timers.tick(5000);
+  await silent;
+  mock.timers.reset();
+  mock.restoreAll();
+  Object.assign(stellar(), { made: mine.signer, rule: { policies: [VERIFIER] } });
+  await assert.rejects(takesPayment(net, "App", who), NotTheirs);
+  await assert.rejects(takesPayment(net, "App", who), NotTheirs, "also from memory");
+});
+
+test("a withdrawal has an account made that is not there yet, without the XLM for fees", async () => {
+  const seen = stellar();
+  const mine = await device();
+  const who = await made(mine);
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => (seen.sent++, seen.made = mine.signer, { status: "PENDING" }));
+  await takesPayment(net, "App", who);
+  await takesPayment(net, "App", who);
+  assert.deepEqual([seen.sent, seen.gifts], [1, []]);
+});
+
+test("a log-in says why an account is refused where the browser can't note it", async () => {
+  const seen = stellar();
+  const mine = await device();
+  Object.assign(seen, { made: mine.signer, rule: { policies: [VERIFIER] } });
+  answer = await mine.answers();
+  mock.method(localStorage as { setItem(place: string, text: string): void }, "setItem", () => { throw new Error("full"); });
+  await assert.rejects(findPasskey(net, "App"), NotTheirs);
 });
 
 test("an account that this site made earlier is taken as it is on Stellar", async () => {
