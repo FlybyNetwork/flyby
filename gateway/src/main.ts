@@ -260,6 +260,7 @@ const stopServer = await startServer({
     ...where,
     engine: THRUPUT,
     account: session.account,
+    networkHash: session.networkHash,
     council: session.council,
     port: toBase58(session.port),
     feeds: session.feeds.map((f) => ({ name: f.name, engine: toBase58(f.engine) })),

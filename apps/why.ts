@@ -49,7 +49,7 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwi
   const isOff = navigator.onLine === false;
   if (isOff && e instanceof NotTaken) return "You're offline, so nothing was sent. Connect and try again.";
   if (isOff) return "You're offline. It may still have gone through, so connect and look before you try again.";
-  if (e instanceof NoAnswer) return "No answer yet. It may still have gone through, so wait a few seconds and look before you try again.";
+  if (e instanceof NoAnswer && !/Another session/.test(text)) return "No answer yet. It may still have gone through, so wait a few seconds and look before you try again.";
   const known = MEANS.find(([said]) => said.test(text));
   if (known) return known[1];
   if (/too much at once|^Too many/.test(text)) return CROWDED;

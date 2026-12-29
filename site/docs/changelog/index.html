@@ -5,6 +5,13 @@
 <p class="lede">Newest first. There are <a href="/docs/project/#versions">no version numbers yet</a>. After an update, rebuild your contracts and deploy them again.</p>
 <section id="29-december-2026">
 <h2>29 December 2026</h2>
+<h3>Affects your code</h3>
+<ul>
+<li>A new session has a <a href="/security/#one-key">network hash of its own</a>, so a call signed for one session no longer runs on another. An older copy of our SDK can't open such a session: get the new one and build your page again. <code>flyby.status.networkHash</code> has the hash, and sessions that already run keep theirs.</li>
+<li>If a new session starts at the same address, calls from a page that's still open fail at once with “Another session runs here now”. Open the session again.</li>
+<li>Update your gateway, the members of its council and your witnesses together before you start a new session. Older ones can't check it.</li>
+</ul>
+<h3>Also changed</h3>
 <ul>
 <li>While a session doesn't answer, the SDK's own loops on a page wait together. One question goes out about every second, and the first answer lets all of them go on. Before, <code>flyby.watch</code>, <code>flyby.balance</code>, <code>flyby.arrived</code> and the event stream each went on asking, up to 20 times a second together. What you ask yourself goes out at once, as before. If you have a loop of your own, <a href="/docs/reference/typescript/">wait for <code>flyby.turn()</code></a> before each look.</li>
 <li><code>expect</code> in <a href="/docs/client/#connect-to-a-gateway"><code>openFlyby</code></a> needs the <code>operator</code> beside the <code>hub</code>, as anyone can be an operator of the same hub. It also takes the <code>network</code> and <code>tokens</code> of <code>flyby.status</code>, and our deploy scripts now write both into the page's file. A session that differs isn't opened.</li>

@@ -7,7 +7,7 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
 import { Account, Address, Asset, contract as contracts, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { asOf, deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
+import { asOf, connect, deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
 import { ERC20, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Reach } from "../../sdk/src/reach.ts";
@@ -34,7 +34,7 @@ async function rpc(request: IncomingMessage, response: ServerResponse) {
   if (says[method]) response.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
 }
 
-async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean; hub?: string; cashOuts?: object; tokens?: object[] } = { operator: 3 }) {
+async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean; hub?: string; networkHash?: string; cashOuts?: object; tokens?: object[] } = { operator: 3 }) {
   const open = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", ...says, block: 1, blockMs: 10 }));
@@ -343,6 +343,8 @@ test("a call that is never answered ends, and another session than the one expec
   await assert.rejects(openFlyby(url, { expect: { hub: "HUB", operator: 4 } }), /not the session that was expected/);
   // As from a file that a page fetched. A stranger can be an operator of the same hub.
   await assert.rejects(openFlyby(url, { expect: JSON.parse('{ "hub": "HUB" }') }), /not the session that was expected/);
+  await openFlyby((await gateway(t, () => {}, { operator: 3, networkHash: "1".repeat(32) })).url);
+  await assert.rejects(openFlyby((await gateway(t, () => {}, { operator: 3, networkHash: toBase58(contract) })).url), /Another session has just started/);
   const { client } = await openFlyby(url, { expect: { hub: "HUB", operator: 3 } });
   const ended = client.getChainTip().then(() => "answered", () => "ended");
   assert.equal(await Promise.race([ended, sleep(20_000, "still waiting", { ref: false })]), "ended");
@@ -923,6 +925,27 @@ test("a deposit from an earlier visit is not sent while the session takes none, 
   says.closing = false;
   await resumed;
   assert.deepEqual(sent.map((tx) => tx.toXdr()), [signed!.toXdr()]);
+});
+
+test("two calls that both take long wait on, each for its own receipt", async (t) => {
+  const late: (() => void)[] = [];
+  let isOld = false;
+  t.mock.method(globalThis, "fetch", async (_: string, request?: RequestInit) => {
+    const { id, method } = JSON.parse(String(request!.body));
+    // Both answers come together, after the time in which a session is taken for the same one.
+    if (method === "getTransactionReceipt") await new Promise<void>((done) => late.push(done) === 2 && (isOld = true, late.forEach((go) => go())));
+    const says: Record<string, object | null> = {
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getTransactionReceipt", "faucet_requestAirdrop"] },
+      getNetworkInfo: { networkHash: "1".repeat(32) },
+      getTransactionReceipt: null,
+    };
+    return Response.json({ jsonrpc: "2.0", id, ...(method in says ? { result: says[method] } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  const client = await connect("http://127.0.0.1:1");
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + (isOld ? 5000 : 0));
+  const looks = [1, 2].map((byte) => client.getTransactionReceipt({ transactionHash: new Uint8Array(32).fill(byte) as never }));
+  assert.deepEqual(await Promise.all(looks), [null, null]);
 });
 
 test("a call long after the last one is still one request", async (t) => {

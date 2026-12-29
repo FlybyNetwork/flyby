@@ -73,6 +73,8 @@ interface Session {
   hub: string;
   operator: number;
   account: string;
+  /** What its calls are signed for. Sessions of older gateways don't say, and all have the same. */
+  networkHash?: string;
   port: string;
   tasks: string;
   random: string;
@@ -426,9 +428,9 @@ export async function startMember(options: MemberOptions) {
       if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
       return await said(answer, MOST_BODY) as Status;
     });
-    const { hub, operator, account, port, tasks, random, keys, tokens } = status;
+    const { hub, operator, account, networkHash, port, tasks, random, keys, tokens } = status;
     if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
-    session = { hub, operator, account, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
+    session = { hub, operator, account, networkHash, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
     save(sessionFile, session);
     seen.session = nameOf(session);
     return session;
@@ -436,7 +438,7 @@ export async function startMember(options: MemberOptions) {
 
   /** Our engine holds nothing that cannot be made again, so when it will not start, or
    * went wrong before, it begins from the first block. What we signed is not forgotten. */
-  async function startEngine({ account }: Session) {
+  async function startEngine({ account, networkHash }: Session) {
     const own = join(dir, "engine");
     if (seen.spoiled) {
       rmSync(own, { recursive: true, force: true });
@@ -447,6 +449,7 @@ export async function startMember(options: MemberOptions) {
       return await startNode({
         dir: own,
         operator: account,
+        networkHash,
         port: options.port + 1,
         signal,
         onExit: (log) => {
@@ -469,6 +472,8 @@ export async function startMember(options: MemberOptions) {
     }
     seen.spoiled = false;
     const client = await connect(node.url);
+    // It would refuse every call of the session.
+    if (networkHash && toBase58(client.network.networkHash) !== networkHash) throw new Unfit(`The chain in ${own} is another session's`);
     return { client, tip: Number((await client.getChainTip()).blockHeight) };
   }
 

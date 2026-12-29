@@ -20,6 +20,8 @@ export interface Status {
   engine?: string;
   /** The account the operator acts with on the engine. */
   account: string;
+  /** What this session's calls are signed for, in base58, so that none of them runs on another. Older gateways do not say. */
+  networkHash?: string;
   /** Who else signs what goes to Stellar, if anyone, and how many must, the operator included. */
   council?: { threshold: number; members: { url: string; key: string }[] };
   port: string;
@@ -202,6 +204,11 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
     throw new Error(`${url} is operator ${status.operator} of the hub ${status.hub} on "${status.network.passphrase}", and not the session that was expected, or has other tokens`);
   }
   const client = await opening;
+  // A new session took this one's place between the two answers.
+  if (status.networkHash && status.networkHash !== toBase58(client.network.networkHash)) {
+    isOff = true;
+    throw new Error(`Another session has just started at ${url}. Open it again`);
+  }
   const showFrom = readFrom(client);
   /** The engine had made no block beyond `height` at `at`, by `clock()`, so a call's expiry counted from there is never past already. */
   let tip = { height: BigInt(status.block), at: asked };

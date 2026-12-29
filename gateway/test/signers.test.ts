@@ -61,7 +61,7 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
     const url = new URL(request.url!, "http://session");
     const answer = url.pathname === "/status"
       ? session && {
-          network: net, hub: session.hub.options.contractId, operator: session.operator, account: session.account,
+          network: net, hub: session.hub.options.contractId, operator: session.operator, account: session.account, networkHash: session.networkHash,
           port: toBase58(session.port), tasks: toBase58(session.tasks), random: toBase58(session.random), keys: toBase58(session.keys),
           tokens: session.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), block: 1, blockMs: 100,
         }

@@ -25,6 +25,8 @@ export interface NodeOptions {
   /** The public key of the account that starts with everything, in base58. */
   operator: string;
   port: number;
+  /** What a new chain's calls are signed for, in base58, so that none of them runs on another. A chain that is there keeps its own. */
+  networkHash?: string;
   /** Without it, blocks are made only when asked for. */
   blockMs?: number;
   /** An engine that makes no block for this long hangs, and is ended. */
@@ -240,7 +242,7 @@ export async function clearPort(dir: string, port: number, signal?: AbortSignal)
   if (isTaken) throw new Error(`Port ${port} is taken`);
 }
 
-async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
+async function launch({ dir, operator, port, networkHash, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
   signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
   await clearPort(dir, port, signal);
@@ -267,6 +269,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       ...["--host", "127.0.0.1", "--port", String(port), "--no-cors"],
       ...["--bootstrap-accounts", accounts],
       ...["--data-dir", join(dir, "chain")],
+      ...(networkHash && !existsSync(join(dir, "chain")) ? ["--init-network-hash", networkHash] : []),
       ...(onDemand
         ? ["--block-driver", "instant", "--block-min-gap-ms", String(GAP_MS), "--block-heartbeat-ms", String(HEARTBEAT_MS)]
         : blockMs

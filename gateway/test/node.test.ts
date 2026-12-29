@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, hashTransaction, type Invocation, toBase58 } from "@thruputchain/client";
 import { ERC20 } from "@thruputchain/client/contracts";
 import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
-import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
+import { connect, deploy, gas, NoAnswer, NotTaken, openWallet, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
@@ -30,7 +30,7 @@ test("a second gateway cannot open a folder in use, and one after a kill can", (
   assert.throws(() => holdFolder(dir), /not a database/);
 });
 
-test("a call signed on one session runs on another too, until its last block and if its contract is there", { timeout: 280_000 }, async (t) => {
+test("a call signed on a session from before they had hashes of their own runs on another such one too, until its last block and if its contract is there", { timeout: 280_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-two-"));
   const nodes: Awaited<ReturnType<typeof startNode>>[] = [];
   t.after(async () => {
@@ -86,6 +86,65 @@ test("a call signed on one session runs on another too, until its last block and
   for (let tip = 0n; tip <= last; tip = (await there.getChainTip()).blockHeight) await make(500);
   assert.equal(await copied(late), undefined);
   assert.equal(await held(), once);
+});
+
+test("a call signed for one session is refused by another, and a page that is still open when a new one takes its place says so", { timeout: 280_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-own-hash-"));
+  const nodes: Awaited<ReturnType<typeof startNode>>[] = [];
+  t.after(async () => {
+    await Promise.all(nodes.map((node) => node.stop()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  const key = Ed25519Signer.fromSeed(randomBytes(32));
+  const start = async (name: string, port: number) => {
+    mkdirSync(join(root, name), { recursive: true });
+    const networkHash = toBase58(randomBytes(32));
+    const node = await startNode({ dir: join(root, name), operator: toBase58(key.publicKey.ed25519), port, blockMs: 10, networkHash });
+    nodes.push(node);
+    return [node.url, networkHash] as const;
+  };
+  const [[first, hash], [second, other]] = [await start("first", 9660), await start("second", 9662)];
+  const there = await connect(second);
+  assert.equal(toBase58(there.network.networkHash), other);
+
+  // As a gateway's address, where the second session takes the place of the first.
+  let [at, signed, isLost] = [first, "", false];
+  const page = await connect("http://127.0.0.1:1", { fetch: async (_, init) => {
+    const { method, params } = JSON.parse(String(init!.body));
+    if (method === "sendTransaction") {
+      signed = params.signedTransaction;
+      if (isLost) [at, isLost] = [second, false];
+      // It had taken the call, and ended before it could say more of it.
+      else return fetch(at, init);
+      return fetch(first, init);
+    }
+    return fetch(at, init);
+  } });
+  assert.equal(toBase58(page.network.networkHash), hash);
+  const wallet = openWallet(page, key);
+  const receiver = new Uint8Array(randomBytes(32)) as ContractAddress;
+  const pay = () => wallet.executeAndWait({ invocation: ERC20.v0_1.transfer.invocation(NATIVE_TOKEN_ADDRESS, gas(), { receiver, amount: TOKEN }), gasLimit: gas(), expiryBlocks: 1_000_000n });
+  await pay();
+  // The very bytes, to the other session.
+  await assert.rejects(there.sendTransaction({ signedTransaction: fromHex0x(signed) as Parameters<typeof there.sendTransaction>[0]["signedTransaction"] }));
+  const none = async () => assert.equal((await there.getBalance({ address: receiver })).rawBalance, 0n);
+  await sleep(300);
+  await none();
+
+  const timed = async (is: typeof NotTaken | typeof NoAnswer) => {
+    const began = performance.now();
+    await assert.rejects(pay(), (e: Error) => (assert(e instanceof is, String(e)), assert.match(e.message, /Another session runs here now/), true));
+    assert(performance.now() - began < 10_000, `${performance.now() - began} ms`);
+  };
+  isLost = true;
+  await timed(NoAnswer);
+  await timed(NotTaken);
+  await none();
+
+  // Started again without being told, it still has its own.
+  await nodes.pop()!.stop();
+  nodes.push(await startNode({ dir: join(root, "second"), operator: toBase58(key.publicKey.ed25519), port: 9662, blockMs: 10, networkHash: hash }));
+  assert.equal(toBase58((await connect(second)).network.networkHash), other);
 });
 
 for (const copied of ["index-before", "index-old", ""])
