@@ -11,13 +11,25 @@ const USED = (number: bigint) =>
 /** How long a server of Stellar's may be behind another. */
 const LAG_MS = 15_000;
 
-interface Last {
+export interface Last {
   number: bigint;
   /** What was sent with it, as a try that was lost is made again. */
   hashes: string[];
   at: number;
 }
 type Server = Pick<rpc.Server, "getTransaction">;
+
+/** Whether it was one of ours that used the number. Undefined if Stellar has forgotten, which it does after a day or more. */
+export async function wasOurs({ hashes, at }: Last, server: Server) {
+  let isForgotten = false;
+  for (const hash of hashes) {
+    const { status, oldestLedgerCloseTime } = await server.getTransaction(hash);
+    if (status !== rpc.Api.GetTransactionStatus.NOT_FOUND) return true;
+    isForgotten ||= at / 1000 < Number(oldestLedgerCloseTime);
+  }
+  return isForgotten ? undefined : !hashes.length;
+}
+
 interface Owner {
   account: string;
   /** The number to go on from, though something else used the account: an operator who knows that no other copy runs gives it. */
@@ -75,15 +87,10 @@ export class Numbers {
     this.#last[tx.source] = next;
   }
 
-  /** Whether it was one of ours that used the number, and not another copy at the same moment. */
-  async #isOurs({ hashes, at }: Last) {
-    if (!hashes.length) return true;
+  /** Whether nothing says that another copy used the number, at the same moment. */
+  async #isOurs(last: Last) {
     for (const end = Date.now() + LAG_MS; ; await sleep(1000)) {
-      for (const hash of hashes) {
-        const { status, oldestLedgerCloseTime } = await this.#server.getTransaction(hash);
-        // Stellar forgets, after a day or more.
-        if (status !== rpc.Api.GetTransactionStatus.NOT_FOUND || at / 1000 < Number(oldestLedgerCloseTime)) return true;
-      }
+      if ((await wasOurs(last, this.#server)) !== false) return true;
       if (Date.now() > end) return false;
     }
   }

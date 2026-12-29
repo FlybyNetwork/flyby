@@ -82,7 +82,11 @@ try {
   /** Plays one bet, and tells what became of its record on Stellar. */
   async function play(what: string) {
     const before = await held();
-    await run(player, bet.invocation(app, gas(), { up: true, amount: TOKEN }), bet);
+    // On a busy computer the newest price is too old at times, and then the session refuses the bet.
+    await until("a bet at a fresh price", () => run(player, bet.invocation(app, gas(), { up: true, amount: TOKEN }), bet).then(() => true, (e) => {
+      if (e.message !== "NoPrice") throw e;
+      return false;
+    }));
     const { number } = verdict;
     verdict = await until("Stellar's answer", async () => {
       const now = await verdictOf(status, at, verdict);

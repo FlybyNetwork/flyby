@@ -12,10 +12,19 @@
 <li>In the <a href="/docs/templates/budget/">budget</a> and <a href="/docs/templates/stream/">stream</a> templates, only the session account <code>from</code> can add money, also after the first. <code>fund</code> refuses anyone else with <code>NotAllowed</code>. Copies keep the old rules.</li>
 <li>In the <a href="/docs/templates/budget/#program">budget</a> template, the <code>order</code> of each <code>pay</code> has to be higher than the last one that the budget paid, or it's refused with <code>OrderPaid</code>, error 12. <code>Budget</code> has the last one in <code>order</code>, its new last field. If your program always sends the same number, only its first payment goes through.</li>
 <li>In the <a href="/docs/templates/dice/">dice</a> template, the contract on Stellar has no <code>flyby_action</code> and no error 2 any more, and <code>Game</code> on the session has no <code>user</code>. Best rounds get into the table through <code>offer</code>, which the new program <code>table/main.ts</code> calls.</li>
+<li>The <a href="/docs/reference/hub/">hub</a>'s <code>cash_out</code> returns what it paid, which <a href="/docs/operator/#owner">a daily limit</a> can make less than what is due. The same signatures bring the rest later. <code>amount</code> in the event <code>CashedOut</code> is what was paid now, and <code>total</code> still what the operator signed.</li>
+<li>On a new hub a deposit costs about 0.03 XLM instead of 0.0011, and locking a record more too: <a href="/docs/project/#costs">the hub keeps a note of each</a>.</li>
 </ul>
 <h3>New</h3>
 <ul>
 <li><code>flyby_stellar::guard_price</code> asks a <a href="/docs/prices/#guard">price guard</a>, and <code>is_near</code> compares a session's price with it. Up or down and Tapline use both on Stellar.</li>
+</ul>
+<h3>For operators</h3>
+<ul>
+<li>The operator's owner can <a href="/docs/operator/#owner">pause payouts, limit them and hand over to another key</a>, so the key that owns the operator needn't be on the server.</li>
+<li><a href="/docs/operator/#app-limits">Limits</a> on what each app and each player can cost you.</li>
+<li><a href="/docs/operator/#copy">Copies of a session's folder</a> are made and brought back with a command, which refuses one that is too old.</li>
+<li>A session or council member that was <a href="/docs/operator/#long-off">off for more than seven days</a> starts again.</li>
 </ul>
 </section>
 <section id="28-december-2026">

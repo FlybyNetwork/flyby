@@ -180,7 +180,7 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
     spec: { eventTopicFilter: () => [] },
     parseEvent: (_: unknown, arrival: bigint) => ({ name: "Deposited", data: { arrival } }),
     // One from before hubs kept it.
-    arrival: async (_: object): Promise<{ result: unknown }> => { throw new Error("HostError: Error(WasmVm, MissingValue)"); },
+    newest: async (_: object): Promise<{ result: unknown }> => { throw new Error("HostError: Error(WasmVm, MissingValue)"); },
   };
   const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
   const { signal } = new AbortController();
@@ -198,12 +198,13 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   const [app, key, game, player] = [new Uint8Array(1), 2, 3, 4].map((n) => new Uint8Array(32).fill(Number(n)));
   const state = randomBytes(100);
   let behind = 2;
-  hub.arrival = async ({ number }: any) => {
+  hub.newest = async () => {
     if (behind-- > 1) throw new Error("Stellar is away");
-    if (behind === 0) return { result: undefined };
-    const record = { tag: "Record", values: ["C1", key, game, createHash("sha256").update(state).digest(), app] };
-    return { result: number === 7n ? { tag: "Deposit", values: ["xlm", player, 9n] } : record };
+    return { result: behind === 0 ? { number: 6n } : { number: 8n } };
   };
+  const record8 = { tag: "Record", values: ["C1", key, game, createHash("sha256").update(state).digest(), app] };
+  const notes = [{ number: 8n, brought: record8, before: { number: 7n } }, { number: 7n, brought: { tag: "Deposit", values: ["xlm", player, 9n] }, before: { number: 6n } }, { number: 6n }];
+  Object.assign(hub, { arrivals: async ({ from }: any) => ({ result: notes.filter((n) => n.number <= from.number) }) });
   assert.deepEqual(await arrivals.find(7n, signal), { name: "Deposited", data: { arrival: 7n, token: "xlm", player, amount: 9n } });
   const record = await arrivals.find(8n, signal);
   assert.equal(record.name, "Delegated");
@@ -367,7 +368,7 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   const long = () => checkRests(1, { app, commits: [], actions: [{ ...action, delegation: 15n, number: 45n }] } as never, seen, hub, hear);
   await assert.rejects(long(), /was taken back/);
   Object.assign(back, { result: false, ledger: 8 });
-  await assert.rejects(long(), /was taken back/);
+  await assert.rejects(long(), /server is behind/);
   back.ledger = 9;
   await long();
 
