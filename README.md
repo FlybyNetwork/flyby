@@ -95,7 +95,7 @@ wallet prompt:
 | [Stream](https://stream.flyby.network) | Pay by the second | A pause stops the pay in the next block. Steady pay works on Stellar alone |
 | [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked against the limits. For a few a minute a smart account on Stellar is better: it can have a limit, and the money stays yours |
 | Sealed bids | An auction with hidden bids | Bidders get no wallet prompt, and a program opens the bids |
-| Up or down | Where is Bitcoin in 12 seconds? | Rounds of 12 seconds. From about half a minute on Stellar alone is enough, and the contract can hold the stakes |
+| Up or down | Where is Bitcoin in 10 seconds? | A bet starts at the price of the press. For longer bets Stellar alone is enough, and the contract can hold the stakes |
 | [Holdfast](https://holdfast.flyby.network) | A shooter for eight | Up to forty calls a second from each player, and a contract checks them all |
 | Outgrow | Sixteen cells eat each other | The contract moves everyone twenty times a second |
 | Roulette | One table for everyone | A chip or an Undo counts at once, in a round that takes bets for 11 seconds |
@@ -128,9 +128,9 @@ contract code also pays to keep that code on Stellar: 2.75 XLM for our counter's
 The hub, every app's contract and every transaction are on Stellar's testnet. Prices are real: Bitcoin's from Binance, XLM's from five
 exchanges, checked against two other sources. These are stand-ins:
 
-- **Money:** XLM from testnet's faucet, and test dollars that we issue. We fill the bank of Tapline and Roulette.
+- **Money:** XLM from testnet's faucet, and test dollars that we issue. We fill the banks of Tapline, Roulette and Up or down.
 - **The operator:** us, with one node for each session and no council.
-- **Players:** we run bots in Outgrow, Holdfast, Roulette, Coin flip, Up or down and Sealed bids. Most offers on Exchange come from our market maker.
+- **Players:** we run bots in Outgrow, Holdfast, Roulette, Coin flip and Sealed bids. Most offers on Exchange come from our market maker.
 - **Shops:** Budget's shop is a program of ours that sells free prices, and nothing makes it answer. The program that buys runs in the page, unless
   you run [your own](apps/budget/agent.ts). Nothing is delivered in Sealed bids, and a seller can bid too, also from another account.
 - **Holdfast's looks:** a clone shows plain shapes for the soldiers, hands and guns, as we may not pass on the models, moves and sounds we bought.

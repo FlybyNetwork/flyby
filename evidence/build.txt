@@ -12,7 +12,7 @@ e14e476c28c1d683e60f93dcaebd347280f7dbf19e36089edff89dbca6808541  contracts/stel
 built:
 6c12f69c896dd29e1ed3e974bdc1cba740ee3573490228ec906c0a21b0ac2ff3  engine/target/thruput/dice.rv32a
 e14e476c28c1d683e60f93dcaebd347280f7dbf19e36089edff89dbca6808541  stellar/target/wasm32v1-none/release/flyby_dice.wasm
-== predict
+== predict   # as it was at the commit above; its contracts have changed since
 a789df4263e696436492420281e6dfab260ee3aaa8d761fdb28c4b0795680729  contracts/engine/predict.rv32a
 1c4c7b6a1439b0b10e24271a054ad1e9af184bf1ab7b590fe5ff249edb7a16ea  contracts/stellar/flyby_predict.wasm
 built:

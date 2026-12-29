@@ -202,7 +202,7 @@ export function startCash({ status: { network, tokens } }: Pick<Flyby, "status">
 }
 
 function whyNotSent(e: unknown) {
-  if (e instanceof NotTaken) return whyNot(e);
+  if (e instanceof NotTaken || e instanceof Told) return whyNot(e);
   if (refusal(e)) return "The cash-out was refused. Your balance is untouched.";
   return "No answer to the cash-out. Your balance will show whether it went through.";
 }

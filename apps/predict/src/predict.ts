@@ -24,13 +24,13 @@ const __gh_entrypoints = {
   },
   Predict: {
     v0_1: {
-      claim: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e0b4745f9bced737")),
+      bank: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("6c326b5fc51d002b")),
+      bet: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("227a419d0f9b6d4a")),
+      fund: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("441b81d203060f4f")),
       initialize: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("6d4f406264986170")),
-      market: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("25356271d4c5f2a7")),
-      pots: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("48e027dc43b31a2e")),
-      result: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("99641345e59ba731")),
-      stake: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("de712c3ee11de714")),
-      stakeOf: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("6f43425299306593")),
+      look: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("e94c54bf4890cc0a")),
+      owed: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("fdcc3408db0ec38c")),
+      settle: __gh_protocol.contractEntrypointID(__gh_protocol_utils.fromHex("89071cc16a681e5f")),
     },
   },
 } as const;
@@ -49,34 +49,32 @@ export namespace predict {
 
   export namespace v0_1 {
 
-    export interface Closed { "outcome": __gh_codegen.predict$v0_1$Outcome; "start": bigint; "end": bigint; "up": bigint; "down": bigint; }
+    export interface Bet { "id": bigint; "player": __gh_protocol.ContractAddress; "up": boolean; "stake": bigint; "start": bigint; "since": bigint; "ends": bigint; }
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; }
 
-    export interface Market { "id": bigint; "open": bigint; "start": bigint | null; }
+    export interface Look { "is_open": boolean; "most_up": bigint; "most_down": bigint; "bets": __gh_codegen.predict$v0_1$Bet[]; }
 
-    export type Outcome = 0n | 1n | 2n;
+    export type PredictError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n;
 
-    export type PredictError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n;
-
-    export interface ClosedEvent extends __gh_client_contract.DecodedContractEvent<
-      "ClosedEvent",
-      { "round": bigint },
-      { "closed": __gh_codegen.predict$v0_1$Closed }
+    export interface BetEvent extends __gh_client_contract.DecodedContractEvent<
+      "BetEvent",
+      { "player": __gh_protocol.ContractAddress },
+      { "bet": __gh_codegen.predict$v0_1$Bet }
     > {}
 
-    export interface ClosedEventFilter {
-      "round"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+    export interface BetEventFilter {
+      "player"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
     }
 
-    export interface StakeEvent extends __gh_client_contract.DecodedContractEvent<
-      "StakeEvent",
-      { "round": bigint },
-      { "player": __gh_protocol.ContractAddress; "up": boolean; "amount": bigint }
+    export interface SettleEvent extends __gh_client_contract.DecodedContractEvent<
+      "SettleEvent",
+      { "player": __gh_protocol.ContractAddress },
+      { "bet": __gh_codegen.predict$v0_1$Bet; "end": bigint; "paid": bigint }
     > {}
 
-    export interface StakeEventFilter {
-      "round"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+    export interface SettleEventFilter {
+      "player"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
     }
   }
 }
@@ -122,41 +120,38 @@ export namespace Predict {
 
   export namespace v0_1 {
 
-    export interface ClaimArgs {
-      round: bigint;
+    export type BankArgs = void;
+    export type BankResult = bigint;
+
+    export interface BetArgs {
+      up: boolean;
+      amount: bigint;
     }
-    export type ClaimResult = void;
+    export type BetResult = __gh_codegen.predict$v0_1$Bet;
+
+    export interface FundArgs {
+      amount: bigint;
+    }
+    export type FundResult = void;
 
     export interface InitializeArgs {
       config: __gh_codegen.predict$v0_1$Config;
     }
     export type InitializeResult = void;
 
-    export type MarketArgs = void;
-    export type MarketResult = __gh_codegen.predict$v0_1$Market | null;
-
-    export interface PotsArgs {
-      round: bigint;
-    }
-    export type PotsResult = readonly [bigint, bigint];
-
-    export interface ResultArgs {
-      round: bigint;
-    }
-    export type ResultResult = __gh_codegen.predict$v0_1$Closed | null;
-
-    export interface StakeArgs {
-      round: bigint;
-      up: boolean;
-      amount: bigint;
-    }
-    export type StakeResult = void;
-
-    export interface StakeOfArgs {
-      round: bigint;
+    export interface LookArgs {
       player: __gh_protocol.ContractAddress;
+      after: bigint;
     }
-    export type StakeOfResult = readonly [bigint, bigint];
+    export type LookResult = __gh_codegen.predict$v0_1$Look;
+
+    export type OwedArgs = void;
+    export type OwedResult = bigint;
+
+    export interface SettleArgs {
+      id: bigint;
+    }
+    export type SettleResult = void;
 
     export type DeclaredException =
       {
@@ -223,9 +218,25 @@ export const spec: __gh_client_contract.ContractSpec = {
       ],
       methods: [
         {
-          name: __gh_s("claim"),
+          name: __gh_s("bank"),
           args: [
-            { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.I128 },
+          effect: null,
+        },
+        {
+          name: __gh_s("bet"),
+          args: [
+            { name: __gh_s("up"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          ],
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Bet") }, args: [] } },
+          effect: null,
+        },
+        {
+          name: __gh_s("fund"),
+          args: [
+            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
           effect: null,
@@ -239,45 +250,27 @@ export const spec: __gh_client_contract.ContractSpec = {
           effect: null,
         },
         {
-          name: __gh_s("market"),
+          name: __gh_s("look"),
           args: [
+            { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+            { name: __gh_s("after"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Market") }, args: [] } } },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Look") }, args: [] } },
           effect: null,
         },
         {
-          name: __gh_s("pots"),
+          name: __gh_s("owed"),
           args: [
-            { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Tuple, tuple: [{ v: __gh_contract_spec.ContractTypeKind.I128 }, { v: __gh_contract_spec.ContractTypeKind.I128 }] },
+          return_type: { v: __gh_contract_spec.ContractTypeKind.I128 },
           effect: null,
         },
         {
-          name: __gh_s("result"),
+          name: __gh_s("settle"),
           args: [
-            { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Closed") }, args: [] } } },
-          effect: null,
-        },
-        {
-          name: __gh_s("stake"),
-          args: [
-            { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("up"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
-            { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+            { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           ],
           return_type: { v: __gh_contract_spec.ContractTypeKind.Void },
-          effect: null,
-        },
-        {
-          name: __gh_s("stake_of"),
-          args: [
-            { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-          ],
-          return_type: { v: __gh_contract_spec.ContractTypeKind.Tuple, tuple: [{ v: __gh_contract_spec.ContractTypeKind.I128 }, { v: __gh_contract_spec.ContractTypeKind.I128 }] },
           effect: null,
         },
       ],
@@ -306,14 +299,16 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
-        name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Closed") },
+        name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Bet") },
         type_params: [],
         fields: [
-          { name: __gh_s("outcome"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Outcome") }, args: [] } } },
+          { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          { name: __gh_s("up"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("start"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("end"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("up"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-          { name: __gh_s("down"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("since"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("ends"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -334,23 +329,13 @@ export const spec: __gh_client_contract.ContractSpec = {
     {
       v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
       struct_def: {
-        name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Market") },
+        name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Look") },
         type_params: [],
         fields: [
-          { name: __gh_s("id"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("open"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("start"), ty: { v: __gh_contract_spec.ContractTypeKind.Option, option_inner: { v: __gh_contract_spec.ContractTypeKind.U64 } } },
-        ],
-      },
-    },
-    {
-      v: __gh_contract_spec.ContractTypeDefKind.TypeDefEnum,
-      enum_def: {
-        name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Outcome") },
-        variants: [
-          { name: __gh_s("Up"), value: 0n },
-          { name: __gh_s("Down"), value: 1n },
-          { name: __gh_s("Void"), value: 2n },
+          { name: __gh_s("is_open"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+          { name: __gh_s("most_up"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("most_down"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("bets"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Bet") }, args: [] } }, max_len: 4294967295n } } },
         ],
       },
     },
@@ -362,36 +347,39 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("AlreadyInitialized"), value: 1n },
           { name: __gh_s("NotAllowed"), value: 2n },
           { name: __gh_s("Stranger"), value: 3n },
-          { name: __gh_s("WrongMarket"), value: 4n },
-          { name: __gh_s("Closed"), value: 5n },
-          { name: __gh_s("BadAmount"), value: 6n },
-          { name: __gh_s("NotOver"), value: 7n },
-          { name: __gh_s("NothingToClaim"), value: 8n },
+          { name: __gh_s("NotHere"), value: 4n },
+          { name: __gh_s("NoPrice"), value: 5n },
+          { name: __gh_s("TooSmall"), value: 6n },
+          { name: __gh_s("TooLarge"), value: 7n },
+          { name: __gh_s("SideFull"), value: 8n },
+          { name: __gh_s("TooMany"), value: 9n },
+          { name: __gh_s("NotOver"), value: 10n },
+          { name: __gh_s("NoBet"), value: 11n },
         ],
       },
     },
   ],
   events: [
     {
-      name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("ClosedEvent") },
-      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("2905be3214ded02aed307d041ad275b267ec71b57477e4e40daef8d1f4f44203")),
+      name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("BetEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("a3a9b59947f88a4b5e7b7681abb4a1322742483054a21881875d1f619cf5ef78")),
       topics: [
-        { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
       ],
       fields: [
-        { name: __gh_s("closed"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Closed") }, args: [] } } },
+        { name: __gh_s("bet"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Bet") }, args: [] } } },
       ],
     },
     {
-      name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("StakeEvent") },
-      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("25a2e0fab3870cbe370e45c6957058ad48cf55065540966469c5c74175518f4b")),
+      name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("SettleEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("dcf9b79cac6a0c22e4519cf75336c5510418b4815908f2d35f12241511cb8a68")),
       topics: [
-        { name: __gh_s("round"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
       ],
       fields: [
-        { name: __gh_s("player"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-        { name: __gh_s("up"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
-        { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+        { name: __gh_s("bet"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("predict"), major: __gh_s("0.1"), module_path: __gh_s("predict"), declared: __gh_s("Bet") }, args: [] } } },
+        { name: __gh_s("end"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("paid"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
       ],
     },
   ],
@@ -503,25 +491,81 @@ export const FlybyTick = {
 
 export const Predict = {
   v0_1: {
-    claim: __gh_client_contract.defineContractMethod<
-      Predict.v0_1.ClaimArgs,
-      Predict.v0_1.ClaimResult,
+    bank: __gh_client_contract.defineContractMethod<
+      Predict.v0_1.BankArgs,
+      Predict.v0_1.BankResult,
       Predict.v0_1.DeclaredException
     >({
       interfaceName: "Predict",
       interfaceVersion: "0.1.0",
-      abiName: "claim",
-      publicName: "claim",
-      entrypoint: __gh_entrypoints.Predict.v0_1.claim,
+      abiName: "bank",
+      publicName: "bank",
+      entrypoint: __gh_entrypoints.Predict.v0_1.bank,
       effect: spec.interfaces[2]!.methods[0]!.effect,
       args: [
-        {
-          abiName: "round",
-          publicName: "round",
-          type: spec.interfaces[2]!.methods[0]!.args[0]!.ty,
-        },
       ],
       returnType: spec.interfaces[2]!.methods[0]!.return_type,
+      throws: [
+        {
+          selector: 0x8811a93af32e118bn,
+          name: "PredictError",
+          type: spec.interfaces[2]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    bet: __gh_client_contract.defineContractMethod<
+      Predict.v0_1.BetArgs,
+      Predict.v0_1.BetResult,
+      Predict.v0_1.DeclaredException
+    >({
+      interfaceName: "Predict",
+      interfaceVersion: "0.1.0",
+      abiName: "bet",
+      publicName: "bet",
+      entrypoint: __gh_entrypoints.Predict.v0_1.bet,
+      effect: spec.interfaces[2]!.methods[1]!.effect,
+      args: [
+        {
+          abiName: "up",
+          publicName: "up",
+          type: spec.interfaces[2]!.methods[1]!.args[0]!.ty,
+        },
+        {
+          abiName: "amount",
+          publicName: "amount",
+          type: spec.interfaces[2]!.methods[1]!.args[1]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[2]!.methods[1]!.return_type,
+      throws: [
+        {
+          selector: 0x8811a93af32e118bn,
+          name: "PredictError",
+          type: spec.interfaces[2]!.throws[0]!.ty,
+        },
+      ],
+      codecs: __gh_codecs,
+    }),
+    fund: __gh_client_contract.defineContractMethod<
+      Predict.v0_1.FundArgs,
+      Predict.v0_1.FundResult,
+      Predict.v0_1.DeclaredException
+    >({
+      interfaceName: "Predict",
+      interfaceVersion: "0.1.0",
+      abiName: "fund",
+      publicName: "fund",
+      entrypoint: __gh_entrypoints.Predict.v0_1.fund,
+      effect: spec.interfaces[2]!.methods[2]!.effect,
+      args: [
+        {
+          abiName: "amount",
+          publicName: "amount",
+          type: spec.interfaces[2]!.methods[2]!.args[0]!.ty,
+        },
+      ],
+      returnType: spec.interfaces[2]!.methods[2]!.return_type,
       throws: [
         {
           selector: 0x8811a93af32e118bn,
@@ -541,62 +585,11 @@ export const Predict = {
       abiName: "initialize",
       publicName: "initialize",
       entrypoint: __gh_entrypoints.Predict.v0_1.initialize,
-      effect: spec.interfaces[2]!.methods[1]!.effect,
+      effect: spec.interfaces[2]!.methods[3]!.effect,
       args: [
         {
           abiName: "config",
           publicName: "config",
-          type: spec.interfaces[2]!.methods[1]!.args[0]!.ty,
-        },
-      ],
-      returnType: spec.interfaces[2]!.methods[1]!.return_type,
-      throws: [
-        {
-          selector: 0x8811a93af32e118bn,
-          name: "PredictError",
-          type: spec.interfaces[2]!.throws[0]!.ty,
-        },
-      ],
-      codecs: __gh_codecs,
-    }),
-    market: __gh_client_contract.defineContractMethod<
-      Predict.v0_1.MarketArgs,
-      Predict.v0_1.MarketResult,
-      Predict.v0_1.DeclaredException
-    >({
-      interfaceName: "Predict",
-      interfaceVersion: "0.1.0",
-      abiName: "market",
-      publicName: "market",
-      entrypoint: __gh_entrypoints.Predict.v0_1.market,
-      effect: spec.interfaces[2]!.methods[2]!.effect,
-      args: [
-      ],
-      returnType: spec.interfaces[2]!.methods[2]!.return_type,
-      throws: [
-        {
-          selector: 0x8811a93af32e118bn,
-          name: "PredictError",
-          type: spec.interfaces[2]!.throws[0]!.ty,
-        },
-      ],
-      codecs: __gh_codecs,
-    }),
-    pots: __gh_client_contract.defineContractMethod<
-      Predict.v0_1.PotsArgs,
-      Predict.v0_1.PotsResult,
-      Predict.v0_1.DeclaredException
-    >({
-      interfaceName: "Predict",
-      interfaceVersion: "0.1.0",
-      abiName: "pots",
-      publicName: "pots",
-      entrypoint: __gh_entrypoints.Predict.v0_1.pots,
-      effect: spec.interfaces[2]!.methods[3]!.effect,
-      args: [
-        {
-          abiName: "round",
-          publicName: "round",
           type: spec.interfaces[2]!.methods[3]!.args[0]!.ty,
         },
       ],
@@ -610,22 +603,27 @@ export const Predict = {
       ],
       codecs: __gh_codecs,
     }),
-    result: __gh_client_contract.defineContractMethod<
-      Predict.v0_1.ResultArgs,
-      Predict.v0_1.ResultResult,
+    look: __gh_client_contract.defineContractMethod<
+      Predict.v0_1.LookArgs,
+      Predict.v0_1.LookResult,
       Predict.v0_1.DeclaredException
     >({
       interfaceName: "Predict",
       interfaceVersion: "0.1.0",
-      abiName: "result",
-      publicName: "result",
-      entrypoint: __gh_entrypoints.Predict.v0_1.result,
+      abiName: "look",
+      publicName: "look",
+      entrypoint: __gh_entrypoints.Predict.v0_1.look,
       effect: spec.interfaces[2]!.methods[4]!.effect,
       args: [
         {
-          abiName: "round",
-          publicName: "round",
+          abiName: "player",
+          publicName: "player",
           type: spec.interfaces[2]!.methods[4]!.args[0]!.ty,
+        },
+        {
+          abiName: "after",
+          publicName: "after",
+          type: spec.interfaces[2]!.methods[4]!.args[1]!.ty,
         },
       ],
       returnType: spec.interfaces[2]!.methods[4]!.return_type,
@@ -638,33 +636,18 @@ export const Predict = {
       ],
       codecs: __gh_codecs,
     }),
-    stake: __gh_client_contract.defineContractMethod<
-      Predict.v0_1.StakeArgs,
-      Predict.v0_1.StakeResult,
+    owed: __gh_client_contract.defineContractMethod<
+      Predict.v0_1.OwedArgs,
+      Predict.v0_1.OwedResult,
       Predict.v0_1.DeclaredException
     >({
       interfaceName: "Predict",
       interfaceVersion: "0.1.0",
-      abiName: "stake",
-      publicName: "stake",
-      entrypoint: __gh_entrypoints.Predict.v0_1.stake,
+      abiName: "owed",
+      publicName: "owed",
+      entrypoint: __gh_entrypoints.Predict.v0_1.owed,
       effect: spec.interfaces[2]!.methods[5]!.effect,
       args: [
-        {
-          abiName: "round",
-          publicName: "round",
-          type: spec.interfaces[2]!.methods[5]!.args[0]!.ty,
-        },
-        {
-          abiName: "up",
-          publicName: "up",
-          type: spec.interfaces[2]!.methods[5]!.args[1]!.ty,
-        },
-        {
-          abiName: "amount",
-          publicName: "amount",
-          type: spec.interfaces[2]!.methods[5]!.args[2]!.ty,
-        },
       ],
       returnType: spec.interfaces[2]!.methods[5]!.return_type,
       throws: [
@@ -676,27 +659,22 @@ export const Predict = {
       ],
       codecs: __gh_codecs,
     }),
-    stakeOf: __gh_client_contract.defineContractMethod<
-      Predict.v0_1.StakeOfArgs,
-      Predict.v0_1.StakeOfResult,
+    settle: __gh_client_contract.defineContractMethod<
+      Predict.v0_1.SettleArgs,
+      Predict.v0_1.SettleResult,
       Predict.v0_1.DeclaredException
     >({
       interfaceName: "Predict",
       interfaceVersion: "0.1.0",
-      abiName: "stake_of",
-      publicName: "stakeOf",
-      entrypoint: __gh_entrypoints.Predict.v0_1.stakeOf,
+      abiName: "settle",
+      publicName: "settle",
+      entrypoint: __gh_entrypoints.Predict.v0_1.settle,
       effect: spec.interfaces[2]!.methods[6]!.effect,
       args: [
         {
-          abiName: "round",
-          publicName: "round",
+          abiName: "id",
+          publicName: "id",
           type: spec.interfaces[2]!.methods[6]!.args[0]!.ty,
-        },
-        {
-          abiName: "player",
-          publicName: "player",
-          type: spec.interfaces[2]!.methods[6]!.args[1]!.ty,
         },
       ],
       returnType: spec.interfaces[2]!.methods[6]!.return_type,
@@ -714,78 +692,75 @@ export const Predict = {
 
 export const predict = {
   v0_1: {
-    ClosedEvent: __gh_client_contract.defineContractEvent<
-      "ClosedEvent",
-      predict.v0_1.ClosedEvent["topics"],
-      predict.v0_1.ClosedEvent["fields"],
-      predict.v0_1.ClosedEventFilter
+    BetEvent: __gh_client_contract.defineContractEvent<
+      "BetEvent",
+      predict.v0_1.BetEvent["topics"],
+      predict.v0_1.BetEvent["fields"],
+      predict.v0_1.BetEventFilter
     >({
-      name: "ClosedEvent",
+      name: "BetEvent",
       signature: spec.events[0]!.signature,
       topics: [
         {
-          name: "round",
+          name: "player",
           type: spec.events[0]!.topics[0]!.ty,
-          representation: "u64",
+          representation: "address",
         },
       ],
       fields: [
-        { name: "closed", type: spec.events[0]!.fields[0]!.ty },
+        { name: "bet", type: spec.events[0]!.fields[0]!.ty },
       ],
       codecs: __gh_codecs,
     }),
-    Outcome: {
-      "Up": 0n,
-      "Down": 1n,
-      "Void": 2n,
-    },
     PredictError: {
       "AlreadyInitialized": 1n,
       "NotAllowed": 2n,
       "Stranger": 3n,
-      "WrongMarket": 4n,
-      "Closed": 5n,
-      "BadAmount": 6n,
-      "NotOver": 7n,
-      "NothingToClaim": 8n,
+      "NotHere": 4n,
+      "NoPrice": 5n,
+      "TooSmall": 6n,
+      "TooLarge": 7n,
+      "SideFull": 8n,
+      "TooMany": 9n,
+      "NotOver": 10n,
+      "NoBet": 11n,
     },
-    StakeEvent: __gh_client_contract.defineContractEvent<
-      "StakeEvent",
-      predict.v0_1.StakeEvent["topics"],
-      predict.v0_1.StakeEvent["fields"],
-      predict.v0_1.StakeEventFilter
+    SettleEvent: __gh_client_contract.defineContractEvent<
+      "SettleEvent",
+      predict.v0_1.SettleEvent["topics"],
+      predict.v0_1.SettleEvent["fields"],
+      predict.v0_1.SettleEventFilter
     >({
-      name: "StakeEvent",
+      name: "SettleEvent",
       signature: spec.events[1]!.signature,
       topics: [
         {
-          name: "round",
+          name: "player",
           type: spec.events[1]!.topics[0]!.ty,
-          representation: "u64",
+          representation: "address",
         },
       ],
       fields: [
-        { name: "player", type: spec.events[1]!.fields[0]!.ty },
-        { name: "up", type: spec.events[1]!.fields[1]!.ty },
-        { name: "amount", type: spec.events[1]!.fields[2]!.ty },
+        { name: "bet", type: spec.events[1]!.fields[0]!.ty },
+        { name: "end", type: spec.events[1]!.fields[1]!.ty },
+        { name: "paid", type: spec.events[1]!.fields[2]!.ty },
       ],
       codecs: __gh_codecs,
     }),
   },
 } as const;
 
-export type FlybyAppEvent = predict.v0_1.ClosedEvent | predict.v0_1.StakeEvent;
+export type FlybyAppEvent = predict.v0_1.BetEvent | predict.v0_1.SettleEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): FlybyAppEvent | null {
-  return predict.v0_1.ClosedEvent.decode(__gh_event) ?? predict.v0_1.StakeEvent.decode(__gh_event);
+  return predict.v0_1.BetEvent.decode(__gh_event) ?? predict.v0_1.SettleEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.
 export namespace __gh_codegen {
   export type flyby_engine$v0_1$StellarAddress = flyby_engine.v0_1.StellarAddress;
-  export type predict$v0_1$Closed = predict.v0_1.Closed;
+  export type predict$v0_1$Bet = predict.v0_1.Bet;
   export type predict$v0_1$Config = predict.v0_1.Config;
-  export type predict$v0_1$Market = predict.v0_1.Market;
-  export type predict$v0_1$Outcome = predict.v0_1.Outcome;
+  export type predict$v0_1$Look = predict.v0_1.Look;
   export type predict$v0_1$PredictError = predict.v0_1.PredictError;
 }
