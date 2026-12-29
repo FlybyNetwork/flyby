@@ -57,7 +57,7 @@ export const BYTES_A_CALL = 20_000;
 const ANSWERED_A_CALL = 100_000;
 /** And so does a question that the engine computes for long: it lets one use 10 million, and 16 together 160. A plain read takes 50,000. */
 const GAS_A_CALL = 1_000_000;
-/** What a read of blocks counts as whose caller left before the end, as nobody knows how far it came. */
+/** What a read counts as of which nobody knows how much it took: one of blocks whose caller left, or one that the engine computed for too long. */
 const LEFT_READ = 100;
 const MAX_STREAMS = 1000;
 const MAX_STREAMS_EACH = 250;
@@ -115,8 +115,6 @@ const RENAMES = 5;
 const RENAMES_EACH = 300;
 /** Asking for one counts as this many calls, as signatures and words take long to check. */
 const NAMING = 20;
-/** After so long, tokens that nobody stored for no longer count as if they might be: else a session with many visitors had none left to give. */
-const GIVEN_MS = 6 * 3_600_000;
 const ALIVE_MS = 25_000;
 /** Every stream is told this often that the session goes on, as long as it makes blocks. */
 const BEAT_MS = 500;
@@ -208,14 +206,6 @@ export async function startServer(options: ServerOptions) {
   const calls = allowance(limits.callsPerSecond, limits.callsPerSecond * 2, here);
   // One that saves them up must not fill the engine's memory within hours.
   const gifts = allowance(limits.faucet / 86_400, limits.faucet, here);
-  /** Session tokens that strangers were given lately, and may still store for. */
-  let given = 0, givenAt = Date.now();
-  /** What is left to give before those tokens could fill the session. */
-  const leftToGive = () => {
-    given = Math.max(0, given - (storable() * (Date.now() - givenAt)) / GIVEN_MS);
-    givenAt = Date.now();
-    return Math.max(0, storable(options.room()) - given);
-  };
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
   const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST, here);
   const bytesOfAll = allowance(KEPT_BYTES * KEPT_FROM_ALL, KEPT_BYTES_BURST * KEPT_FROM_ALL);
@@ -273,7 +263,7 @@ export async function startServer(options: ServerOptions) {
   }
 
   /** Calls sent lately, by hash, oldest first. */
-  const sent = new Map<string, { params: unknown; until: number; next: number }>();
+  const sent = new Map<string, { params: unknown; until: number; next: number; isCounted?: boolean }>();
 
   const stopTail = tail(
     client,
@@ -490,14 +480,12 @@ export async function startServer(options: ServerOptions) {
         // The limit is there for what can be stored, and for Stellar's own faucet.
         const range = rangeOf(who);
         const size = Math.max(tokens ?? GIFT, COUNTED) / GIFT;
-        // Half of what is left, so that a few addresses neither fill the engine's memory nor leave nothing for the next.
-        const part = isOurs(who) ? 1 : Math.min(1, leftToGive() / 2 / (GIFT * limits.faucet));
+        // A third of what can still be stored, so that one address alone cannot fill the session. The first request is always served.
+        const part = isOurs(who) ? 1 : Math.min(1, Math.max(size, storable(options.room()) / 3 / GIFT) / limits.faucet);
         if (!gifts(range, size, false, part)) {
-          // What others took is forgotten sooner than its own share comes back.
-          const minutes = Math.min(60, Math.ceil(gifts.secondsTo(range, size, part) / 60));
+          const minutes = Math.ceil(gifts.secondsTo(range, size, part) / 60);
           throw new Refusal(429, `Too many faucet requests from your network, which has had its share for now. Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}`);
         }
-        if (!isOurs(who)) given += tokens ?? GIFT;
         // Whoever is past it still gets the rest, and can bring XLM from Stellar.
         const more = xlm !== undefined && coins(range, xlm, false, share) ? xlm : undefined;
         // What did not come is not counted. What may have is.
@@ -566,6 +554,10 @@ export async function startServer(options: ServerOptions) {
     if (typeof method !== "string" || !ALLOWED.has(method)) {
       return { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } };
     }
+    const settles = settle && method === "sendTransaction" && held.fits(who, mostHeld());
+    const waits = method === "getTransactionStatus" || settles;
+    // Before anything is charged for it.
+    if (!waits && !asked.fits(who, MAX_ASKED_EACH)) throw new Refusal(429, "Too many questions at once");
     const mayLog = method === "sendTransaction" && news.isOn() ? MAY_LOG : 0;
     if (method === "sendTransaction") {
       // The operator's own programs settle and pay out.
@@ -599,23 +591,25 @@ export async function startServer(options: ServerOptions) {
         keeps(who, size, true);
       }
     }
-    const settles = settle && method === "sendTransaction" && held.fits(who, mostHeld());
-    const waits = method === "getTransactionStatus" || settles;
-    if (!waits && !asked.fits(who, MAX_ASKED_EACH)) throw new Refusal(429, "Too many questions at once");
     const holdMs = waits && held.fits(who, mostHeld()) ? HOLD_MS : 0;
     const left = new AbortController();
-    // Nothing more is asked for someone who has left, but what they sent is sent.
-    if (method !== "sendTransaction") whenGone(response, () => left.abort());
+    const computes = method.startsWith("simulate");
+    // Nothing more is asked for someone who has left, but what they sent is sent, and what is computed for them keeps its place and is charged.
+    if (method !== "sendTransaction" && !computes) whenGone(response, () => left.abort());
     const mine = waits ? held : asked;
     mine.add(who, 1);
-    let got = 0, isRunning = false;
+    let got = 0, isRunning = false, limit: AbortSignal | undefined;
     try {
       return await within(left.signal, ANSWER_MS, async (signal) => {
+        limit = signal;
         const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; }, () => asked.fits(who, MOST_LONG_EACH, 0), () => calls(who, RETRY, true));
-        if (method.startsWith("simulate")) calls(who, [...text.matchAll(/"gasUsed":"(\d+)"/g)].reduce((sum, [, gas]) => sum + Number(gas), 0) / GAS_A_CALL, true);
+        if (computes) calls(who, [...text.matchAll(/"gasUsed":"(\d+)"/g)].reduce((sum, [, gas]) => sum + Number(gas), 0) / GAS_A_CALL, true);
         if (method === "sendTransaction" && !isKnown(who)) {
           const hash = JSON.parse(text).result?.transactionHash;
-          if (hash) {
+          const kept = sent.get(hash);
+          // One that is sent again runs once.
+          if (hash && !kept?.isCounted) {
+            if (kept) kept.isCounted = true;
             isRunning = true;
             void countLogs(who, hash, mayLog);
           }
@@ -626,6 +620,7 @@ export async function startServer(options: ServerOptions) {
       mine.add(who, -1);
       if (!isRunning) bytes(who, -mayLog, true);
       if (left.signal.aborted) calls(who, got / ANSWERED_A_CALL, true);
+      else if (computes && limit?.aborted) calls(who, LEFT_READ, true);
     }
   }
 
@@ -721,8 +716,9 @@ export async function startServer(options: ServerOptions) {
     }
     const hash = JSON.parse(answer).result?.transactionHash;
     if (!hash || JSON.stringify(params).length > KEEP_BYTES) return;
+    const isCounted = sent.get(hash)?.isCounted;
     sent.delete(hash);
-    sent.set(hash, { params, until: now + KEEP_MS, next: now + RESEND_MS });
+    sent.set(hash, { isCounted, params, until: now + KEEP_MS, next: now + RESEND_MS });
   }
 
   function open(who: string, names: string[], response: ServerResponse, background: boolean) {
@@ -851,7 +847,8 @@ function caller(request: IncomingMessage, behindProxy: boolean) {
   // The last entry is the one our own proxy added; earlier ones can be made up.
   const forwarded = behindProxy && String(request.headers["x-forwarded-for"] ?? "").split(",");
   const address = (forwarded && forwarded.at(-1)?.trim()) || request.socket.remoteAddress || "";
-  if (!isIPv6(address) || address.includes(".")) return address;
+  // An IPv4 address may come written as ::ffff:1.2.3.4.
+  if (!isIPv6(address) || address.includes(".")) return address.slice(address.lastIndexOf(":") + 1);
   // A home or a server is given a whole range that shares the first four parts.
   const [start = [], end] = address.split("::").map((side) => side.split(":").filter(Boolean));
   const zeros = end ? Array(8 - start.length - end.length).fill("0") : [];
