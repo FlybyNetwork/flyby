@@ -124,7 +124,7 @@ const engineNow = () => Date.now() + (Number.isFinite(ahead) ? ahead : 0);
 let isIdle = true;
 /** Says what happened, under the button, where it stays until something else does. An order without an answer yet keeps that place. */
 function say(head: string, text: string, { detail = "", time = false } = {}) {
-  if (placing) return;
+  if (placing) return false;
   isIdle = false;
   $("state").hidden = false;
   $("head").textContent = head;
@@ -562,6 +562,8 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   } finally {
     guess.end();
     sayEarly("order");
+    // What came meanwhile had no room to be said, and leaves the order its own time.
+    setTimeout(() => purse?.purse.tellEnds(), 5000);
   }
   showMine();
 }

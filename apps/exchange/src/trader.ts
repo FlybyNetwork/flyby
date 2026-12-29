@@ -5,6 +5,7 @@ import type { Arrival, Places } from "../../arrival.ts";
 import { bringMore, silent, type Steps } from "../../deposit.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund } from "../../storage.ts";
+import { know } from "../../who.ts";
 import { answers } from "./book.ts";
 import { Exchange } from "./exchange.ts";
 
@@ -97,10 +98,10 @@ export class Trader extends Account {
   }
 
   /** Brings more from the account that signed in, or without `prepare` only goes on with the deposit on its way. */
-  bring(who: SignedIn, steps: Steps = {}, fill = refill) {
+  async bring(who: SignedIn, steps: Steps = {}, fill = refill) {
     const { network, tokens } = this.flyby.status;
     const sum = BigInt(START) * TOKEN;
-    return bringMore({
+    const isDone = await bringMore({
       flyby: this.flyby, me: this, who, token: tokens[0]!.stellar, deposit: this.deposit,
       sum: async (signer, isNew) => {
         if (!isNew) return sum;
@@ -112,6 +113,8 @@ export class Trader extends Account {
       again: "You can add it again under \"Your money\".",
       seen: () => this.balance(),
     }, steps);
+    if (isDone) know("exchange", who.address);
+    return isDone;
   }
 
   /** Lets the exchange take what is traded, if the page closed before that. It asks for no approval, as nobody pressed anything. */

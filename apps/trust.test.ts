@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import type { StellarNetwork, StellarSigner } from "@flyby/sdk";
+import { type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
 import type { SignedIn } from "./signin.ts";
 import { Account, Asset, contract, Keypair, rpc, type Transaction, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
@@ -157,6 +157,7 @@ test("an account that dropped its trustline is not one that can be paid, and a c
   assert.equal(await isTrusting(net, owner, XLM), true);
   stellar({ exists: false });
   assert.equal(await isTrusting(net, owner, XLM), false);
+  assert.deepEqual([await isTrusting(net, owner, XLM, TOKEN - 1n), await isTrusting(net, owner, XLM, TOKEN)], [false, true], "one more opens it");
 });
 
 test("no trustline is nothing, and no answer from Stellar is not", async () => {

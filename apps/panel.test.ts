@@ -595,7 +595,7 @@ test("a deposit on its way is in the list, also after the panel was opened anew,
 test("what was said of one without an end gives way to its end, also if another tab found that", async (t) => {
   t.mock.method(Purse.prototype, "withdraw", async function (this: InstanceType<typeof Purse>) {
     this["keep"]({ id: "a", symbol: "XLM", to: me, amount: String(5n * TOKEN), calls: called, at: Date.now() });
-    throw new NoWord("No answer yet for your 5 XLM. This page goes on asking while this session runs, also if you open it again later.");
+    throw Object.assign(new NoWord("No answer yet for your 5 XLM. This page goes on asking while this session runs, also if you open it again later."), { out: this.outs[0] });
   });
   const page = await open(), { purse } = page.money;
   page.type("money-amount", "5");
@@ -908,7 +908,7 @@ test("what ended while nobody looked is said by the next page, and the rest is g
   assert.deepEqual([said, purse.outs[0]!.isUntold], [[], true], "whoever presses now still hears of it first");
   const again = async () => {};
   await until(() => asked.length > 0 && said.length > 1);
-  assert.deepEqual([said.slice(0, 2), purse.outs.map(({ isUntold }) => isUntold)], [["The 5 XLM from before has arrived at your account.", "50 XLM from Stellar is here."], [true, true]]);
+  assert.deepEqual([said.slice(0, 2), purse.outs.map(({ isUntold }) => isUntold)], [["The 5 XLM from before has arrived at your account.", "The 5 XLM from before has arrived at your account. 50 XLM from Stellar is here."], [true, true]]);
   assert.equal(brings.mock.callCount(), 1);
 });
 
@@ -956,14 +956,14 @@ test("what another tab leaves behind is gone on with, from the moment it is note
 });
 
 test("the end of an earlier deposit is said before what a press meanwhile came to, on the page too once the panel is closed", async (t) => {
-  let came = (_: string) => {}, ready = () => {};
+  let came = (_text: string, _symbol: string): unknown => undefined, ready = () => {};
   t.mock.method(Purse.prototype, "resume", async (...[, tells]: Parameters<InstanceType<typeof Purse>["resume"]>) => { if (tells) came = tells; });
   const page = await open(), late = "The deposit you approved wasn't sent in time, so nothing was taken. You can add it again.";
   for (const isClosed of [false, true]) {
     stellar.ready = () => new Promise((done) => (ready = done));
     page.type("money-amount", "5");
     await go(page);
-    came(late);
+    came(late, "XLM");
     if (isClosed) dialog()!.close();
     ready();
     await until(() => [page.status(), ...page.said].some((text) => text.includes(late)));
@@ -972,18 +972,18 @@ test("the end of an earlier deposit is said before what a press meanwhile came t
 });
 
 test("a deposit that arrives by itself takes the amount out of the field, or the next press would bring it twice", async (t) => {
-  let came = (_: string) => {};
+  let came = (_text: string, _symbol: string): unknown => undefined;
   t.mock.method(Purse.prototype, "resume", async (...[, tells]: Parameters<InstanceType<typeof Purse>["resume"]>) => { if (tells) came = tells; });
   t.mock.method(Purse.prototype, "bring", async () => { throw new NoWord("No answer yet for your 20 XLM."); });
   const page = await open();
   page.type("money-amount", "5");
-  came("20 XLM from Stellar is here.");
+  came("20 XLM from Stellar is here.", "XLM");
   assert.equal(page.field("money-amount").value, "5", "what they want to withdraw is no part of that");
   await press("← Add to this app");
   page.type("money-amount", "20");
   await go(page);
   assert.equal(page.field("money-amount").value, "20");
-  came("20 XLM from Stellar is here.");
+  came("20 XLM from Stellar is here.", "XLM");
   assert.equal(page.field("money-amount").value, "");
 });
 
@@ -1282,23 +1282,23 @@ test("what fails offline before anything is signed says that nothing was sent", 
 });
 
 test("all that ended while the panel was closed stands there as it opens, once", async (t) => {
-  let came: (text: string) => unknown = () => {};
+  let came = (_text: string, _symbol: string): unknown => undefined;
   t.mock.method(Purse.prototype, "resume", async (...[, tells]: Parameters<InstanceType<typeof Purse>["resume"]>) => { if (tells) came = tells; });
   const page = await open(), { purse } = page.money, [first, second] = ["20 XLM from Stellar is here.", "50 XLM from Stellar is here."];
   dialog()!.close();
-  came(first);
+  came(first, "XLM");
   keep(purse, lost({ to: me, total: "1", isPaid: true }));
-  came(second);
-  assert.deepEqual(page.said, [first, second]);
+  came(second, "XLM");
+  assert.deepEqual(page.said, [first, `${first} ${second}`]);
   for (const status of [`The 5 XLM from before has arrived at your account. ${second} ${first}`, ""]) {
     await page.money.open();
     assert.equal(page.status(), status);
     dialog()!.close();
   }
   document.hidden = true;
-  assert.equal(came(first), false, "it is kept for a tab that they look at");
+  assert.equal(came(first, "XLM"), false, "it is kept for a tab that they look at");
   document.hidden = false;
-  assert.deepEqual(page.said, [first, second]);
+  assert.deepEqual(page.said, [first, `${first} ${second}`]);
 });
 
 test("what was said of a withdrawal goes once its record is gone", async (t) => {
@@ -1539,10 +1539,10 @@ test("while the hub pays nobody of a coin, the panel says why, until when, and h
   assert.equal(terms(), "No fee. Payouts are paused right now. They go on by themselves in about 5 hours.");
   page.type("money-amount", "20");
   await go(page);
-  assert.deepEqual([page.went.length, page.status()], [1, "20 XLM is on its way to your account. Payouts are paused right now. They go on by themselves in about 5 hours."]);
+  assert.deepEqual([page.went.length, page.status()], [1, "20 XLM is waiting to go out to your account. Payouts are paused right now. They go on by themselves in about 5 hours."]);
   purse.arrived.set(purse.outs[0]!.id, 8n * TOKEN);
   await now({ [XLM]: { why: "limit", seconds: 600 } });
-  assert.match(row()!, /20 XLM is on its way to your account\. 8 XLM of it has arrived\. Today's limit for payouts is reached\. They go on by themselves within the hour, and yours may come in parts\./);
+  assert.match(row()!, /20 XLM is waiting to go out to your account\. 8 XLM of it has arrived\. Today's limit for payouts is reached\. They go on by themselves within the hour, and yours may come in parts\./);
   await now();
   assert.match(terms()!, /about 5 seconds/);
   assert.match(row()!, /8 XLM of it has arrived\. *$/);
@@ -1558,4 +1558,183 @@ test("the last press for another address says at once what it waits for", async 
   assert.equal(page.status(), "Looking up that address");
   await turns();
   assert.equal(page.went.length, 1);
+});
+
+test("while the session holds all payouts, or can't reach Stellar, the panel says that the money waits, why, and that it goes out by itself", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open(), { flyby } = page.money.purse as unknown as { flyby: sdk.Flyby };
+  const now = async (cashOuts: object, link: object) => {
+    replaced(flyby, { operator: flyby.status.operator, cashOuts: { waiting: 1, seconds: 1, failed: 0, ...cashOuts } as never, link: { waiting: 0, seconds: 0, refused: 0, heard: 1, ...link } });
+    dialog()!.close();
+    await page.money.open();
+    for (let i = 3; i--; ) await new Promise((done) => setTimeout(done, 5));
+  };
+  const terms = () => shown().find(({ textContent }) => textContent.startsWith("No fee."))?.textContent, row = () => shown().find(({ tag }) => tag === "li")?.textContent;
+  const HELD = "Payouts are on hold, as the hub's books have less than the session owes. Yours goes out by itself once that is put right.";
+  const FAR = "Our server can't reach Stellar right now. Yours goes out by itself once it can.";
+  await now({ held: true, seconds: 7200 }, { heard: 500 });
+  assert.equal(terms(), `No fee. ${HELD}`);
+  page.type("money-amount", "20");
+  await go(page);
+  assert.deepEqual([page.went.length, page.status()], [1, `20 XLM is waiting to go out to your account. ${HELD}`], "the way out stays open");
+  await now({ seconds: 7200 }, { heard: 500 });
+  assert.equal(terms(), `No fee. ${FAR}`);
+  assert.ok(row()!.includes(`20 XLM is on its way to your account. ${FAR}`), row());
+  await now({ seconds: 600 }, {});
+  assert.match(terms()!, /longer than usual: the first in line has waited 10 minutes\. Yours goes out by itself\.$/);
+  await now({}, { reset: true });
+  assert.match(row()!, /20 XLM can't go out to your account\. Stellar's test network was reset/);
+  await now({}, {});
+  assert.match(terms()!, /about 5 seconds/);
+  assert.match(row()!, /20 XLM is on its way to your account\. *$/);
+});
+
+test("the warning of a press without an answer stays whatever another withdrawal comes to, and goes with its own end", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const warning = "No answer yet for your 10 XLM. Look at your balance before you send it again.";
+  for (const isDuring of [true, false]) {
+    const page = await open(), { purse } = page.money;
+    await presses(page);
+    const arrives = () => purse["note"](purse.outs.find(({ id }) => id !== "ten")!, { isPaid: true });
+    const { mock: withdraws } = t.mock.method(Purse.prototype, "withdraw", async () => {
+      const ten = lost({ id: "ten", to: me, amount: String(10n * TOKEN) });
+      purse["keep"](ten);
+      if (isDuring) arrives();
+      throw Object.assign(new NoWord(warning), { out: ten });
+    });
+    page.type("money-amount", "10");
+    await go(page);
+    if (!isDuring) arrives();
+    assert.equal(page.status(), `The 5 XLM from before has arrived at your account. ${warning}`);
+    purse["note"](purse.outs.find(({ id }) => id === "ten")!, { total: "1", isPaid: true });
+    assert.match(page.status(), /The 10 XLM from before has arrived at your account\./);
+    assert.ok(!page.status().includes(warning));
+    withdraws.restore();
+    dialog()!.close();
+    leave();
+  }
+});
+
+test("the warning of a deposit without an answer goes once that has ended, also in another tab, and with nothing else", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  let came = (_text: string, _symbol: string): unknown => undefined;
+  t.mock.method(Purse.prototype, "resume", async (...[, tells]: Parameters<InstanceType<typeof Purse>["resume"]>) => { if (tells) came = tells; });
+  for (const isElsewhere of [true, false]) {
+    const page = await open(), { purse } = page.money, coin = purse.coins[0]!;
+    await presses(page);
+    let isComing = true;
+    const { mock: coming } = t.mock.method(purse, "coming", () => (isComing ? 20n * TOKEN : 0n));
+    const { mock: brings } = t.mock.method(Purse.prototype, "bring", async () => { throw new NoWord("No answer yet for your 20 XLM."); });
+    await press("← Add to this app");
+    page.type("money-amount", "20");
+    await go(page);
+    purse["note"](purse.outs[0]!, { isPaid: true });
+    assert.equal(page.status(), "The 5 XLM from before has arrived at your account. No answer yet for your 20 XLM.");
+    came("$5.00 from Stellar is here.", "TESTUSD");
+    assert.match(page.status(), /No answer yet for your 20 XLM\.$/);
+    isComing = false;
+    if (isElsewhere) tell("storage");
+    else came("20 XLM from Stellar is here.", coin.symbol);
+    assert.ok(!/No answer yet/.test(page.status()));
+    assert.match(page.status(), isElsewhere ? /isn't on its way any more\. Your balance shows what came\.$/ : /^20 XLM from Stellar is here\./);
+    assert.equal(/any more/.test(page.status()), isElsewhere);
+    coming.restore();
+    brings.restore();
+    dialog()!.close();
+    leave();
+  }
+});
+
+test("what waits for somebody else's account says so, and what has arrived in part is no reason to say it", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open({ coins: ["TESTUSD"] }), { purse } = page.money, to = `${friend.slice(0, 4)}…${friend.slice(-4)}`;
+  const reads = async (room?: bigint) => {
+    stellar.room = room;
+    dialog()!.close();
+    await page.money.open();
+    for (let i = 3; i--; ) await new Promise((done) => setTimeout(done, 5));
+    return shown().find(({ tag }) => tag === "li")!.textContent;
+  };
+  keep(purse, lost({ symbol: "TESTUSD", total: "1", isUntold: false }));
+  tell("storage");
+  assert.match(await reads(), new RegExp(`\\$5\\.00 is waiting for ${to}, as that account can't take it yet\\.`));
+  assert.ok(says(/^See the account$/));
+  assert.ok(!says(/Let my account take it/), "that is up to them");
+  assert.match(await reads(100n * TOKEN), new RegExp(`\\$5\\.00 is on its way to ${to}\\.`));
+  assert.match(await reads(2n * TOKEN), /is waiting for/);
+  purse.arrived.set("a", 3n * TOKEN);
+  assert.match(await reads(2n * TOKEN), new RegExp(`\\$5\\.00 is on its way to ${to}\\. \\$3\\.00 of it has arrived`));
+});
+
+test("two that end while nobody looks are said in one notice, and stand in the panel as it opens, without what they had read before", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  let isFull = false;
+  const said: string[] = [];
+  const page = await open({ say: (text: string) => (isFull ? false : said.push(text)) } as never), { purse } = page.money;
+  for (const id of ["a", "b"]) keep(purse, lost({ id, to: me, total: "1", isUntold: false, amount: String((id === "a" ? 5n : 7n) * TOKEN) }));
+  tell("storage");
+  page.type("money-amount", "500");
+  await go(page);
+  assert.match(page.status(), /To withdraw, you have/);
+  dialog()!.close();
+  document.hidden = true;
+  for (const id of ["a", "b"]) purse["note"](purse.outs.find((one) => one.id === id)!, { isPaid: true });
+  document.hidden = false;
+  isFull = true;
+  tell("visibilitychange");
+  assert.deepEqual(said, []);
+  isFull = false;
+  purse.tellEnds();
+  assert.match(said.at(-1)!, /The [57] XLM from before has arrived at your account\. The [57] XLM from before has arrived at your account\./);
+  await page.money.open();
+  for (const sum of [5, 7]) assert.equal(page.status().split(`The ${sum} XLM from before has arrived at your account.`).length, 2, page.status());
+  assert.ok(!/To withdraw/.test(page.status()));
+  const { length } = said;
+  purse.tellEnds();
+  assert.equal(said.length, length, "once");
+});
+
+test("an app hears that the account is theirs once they have seen all of it and said so, and until then nothing", async () => {
+  const page = await open({ isNew: true }), sure = () => {
+    const it = { is: "" };
+    void page.money.sure("What the auction pays you goes there.").then(() => { it.is = "sure"; }, (e: Error) => { it.is = e.message; });
+    return it;
+  };
+  const no = "Nothing was sent, as you didn't say that it's your account.";
+  dialog()!.close();
+  for (const ends of [() => dialog()!.close(), () => press("Go back"), () => page.swap({ address: other, how: "wallet" })]) {
+    const it = sure();
+    await turns();
+    assert.equal(it.is, "");
+    assert.ok(shown().some(({ textContent }) => textContent.replaceAll(" ", "") === me && textContent !== me));
+    assert.ok(says(/^What the auction pays you goes there\.$/));
+    await ends();
+    await turns();
+    assert.equal(it.is, no);
+    page.swap({ address: me, how: "wallet" });
+    dialog()!.close();
+  }
+  const [first, second] = [sure(), sure()];
+  await turns();
+  assert.deepEqual([first.is, second.is], [no, ""], "one question at a time");
+  await press("Yes, it's my account");
+  await turns();
+  assert.deepEqual([second.is, dialog()!.open, page.went], ["sure", false, []]);
+  const again = sure();
+  await turns();
+  assert.deepEqual([again.is, dialog()!.open], ["sure", false]);
+});
+
+test("what the page had no room to say stands in the panel as it opens, beside what it did say", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  let isFull = false;
+  const page = await open({ say: () => !isFull } as never), { purse } = page.money;
+  for (const id of ["a", "b"]) keep(purse, lost({ id, to: me, total: "1", isUntold: false, amount: String((id === "a" ? 5n : 7n) * TOKEN) }));
+  tell("storage");
+  dialog()!.close();
+  purse["note"](purse.outs.find(({ id }) => id === "a")!, { isPaid: true });
+  isFull = true;
+  purse["note"](purse.outs.find(({ id }) => id === "b")!, { isPaid: true });
+  await page.money.open();
+  assert.equal(page.status(), "The 7 XLM from before has arrived at your account. The 5 XLM from before has arrived at your account.");
 });

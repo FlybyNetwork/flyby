@@ -871,6 +871,18 @@ test("what had left before its session was replaced is still said to have arrive
   await settled(() => !!next.outs[0]!.isPaid && paid.includes(out.id));
 });
 
+test("how a deposit ended while nobody looked is said once also after its session was replaced", async () => {
+  const { flyby, account } = playing(), said: string[][] = [];
+  const page = () => new Purse(flyby, "app", account, () => {}), before = page();
+  before["ended"](before.coins[0]!, "50 XLM from Stellar is here.");
+  flyby.status.operator = ++sessions;
+  replaced(flyby, {});
+  const next = page();
+  for (let looks = 2; looks--; ) await next.resume(who, (...how) => said.push(how));
+  assert.deepEqual(said, [["50 XLM from Stellar is here. That was in an earlier session.", "XLM"]]);
+  assert.deepEqual(Object.keys(localStorage).filter((key) => key.includes("-end-")), []);
+});
+
 test("the end of an old one is said, however many came after it", async () => {
   const it = playing(), [here, there] = twoTabs(it), [xlm] = here.purse.coins, old: Out = { id: "old", symbol: "XLM", to: friend, amount: String(FIFTY), calls: called(), at: Date.now() - 5000 };
   mock.method(Purse.prototype, "follow" as never, async () => {});

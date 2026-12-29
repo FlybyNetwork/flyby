@@ -123,8 +123,8 @@ export class Purse {
   private name: string;
   private me: Player;
   private changed: () => void;
-  /** Told what became of a deposit from before. */
-  private came?: (text: string) => unknown;
+  /** Told what became of a deposit from before, and of which coin. */
+  private came?: (text: string, symbol: string) => unknown;
   /** Told once, in all tabs together, of each withdrawal that Stellar has paid, or that surely never left. As with `came`, `false` says that
    * nobody was there to hear it. */
   private over: (out: Out) => unknown;
@@ -210,15 +210,18 @@ export class Purse {
         return false;
       }
     };
-    for (const old of this.before) old.tellEnds();
+    const { came } = this;
+    for (const old of this.before) {
+      if (came) old.came = (text, symbol) => came(`${text} That was in an earlier session.`, symbol);
+      old.tellEnds();
+    }
     for (const out of this.outs) {
       if (out.id === this.sending) continue;
       if (isUnknown(out)) this.open.set(out.id, out);
       if (hasEnd(out) && !(out.isSaid ?? !out.isUntold) && says(() => this.over(out))) this.put({ ...this.now(out), isSaid: true });
     }
-    const { came } = this;
     for (const key of Object.keys(localStorage)) {
-      if (came && key.startsWith(this.ends) && says(() => came(localStorage.getItem(key)!))) localStorage.removeItem(key);
+      if (came && key.startsWith(this.ends) && says(() => came(localStorage.getItem(key)!, key.split("-").at(-1)!))) localStorage.removeItem(key);
     }
   }
   /** Where a deposit that no press waited for leaves what became of it. */
@@ -229,7 +232,7 @@ export class Purse {
     try {
       localStorage.setItem(`${this.ends}${Date.now()}-${symbol}`, text);
     } catch {
-      this.came?.(text);
+      this.came?.(text, symbol);
     }
     this.tellEnds();
   }
