@@ -117,6 +117,7 @@ export function startNews(node: string, onError: (error: unknown) => void) {
       stop.abort();
       await following;
       wake();
+      for (const all of wanted.values()) for (const tell of [...all]) tell(undefined);
     },
   };
 }

@@ -8,7 +8,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   connect,
@@ -42,9 +42,10 @@ import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { startPace } from "../src/pace.ts";
+import { post } from "../src/post.ts";
 import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
 import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, type ServerOptions, startServer } from "../src/server.ts";
-import { giftsFor } from "../src/space.ts";
+import { giftsFor, storable } from "../src/space.ts";
 import { Unsure } from "../src/stock.ts";
 import { shows } from "./shows.ts";
 
@@ -74,7 +75,7 @@ before(async () => {
     client,
     pace,
     behindProxy: true,
-    limits: { callsPerSecond: 200, faucetPerHour: 3 },
+    limits: { callsPerSecond: 200, faucet: 3 },
     onError: (e) => errors.push(e),
     status: {
       network: NETWORKS.local,
@@ -417,7 +418,7 @@ test("an engine that fails or hangs gives callers an error, and soon", async (t)
   const node = "http://127.0.0.1:9741";
   let shown = 0;
   const calm = { called: async () => {}, shown: () => shown++, alone: () => false } as unknown as ServerOptions["pace"];
-  const limits = { callsPerSecond: 2000, faucetPerHour: 1 };
+  const limits = { callsPerSecond: 2000, faucet: 1 };
   const own = { port: 9623, node, pace: calm, limits, onError: () => {} };
   const close = await startServer({ ...options, ...own });
   const hanging = { getChainTip: (_: unknown, { signal }: { signal: AbortSignal }) => new Promise((_, failed) => signal.addEventListener("abort", () => failed(signal.reason))) };
@@ -462,7 +463,7 @@ test("streams are bounded in contracts, in number, and in what a slow reader lea
   } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const at = "http://127.0.0.1:9742/events?";
-  const close = await startServer({ ...options, port: 9742, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } });
+  const close = await startServer({ ...options, port: 9742, client, pace, limits: { callsPerSecond: 2000, faucet: 1 } });
   t.after(close);
   const stop = new AbortController();
   const open = (from: number, contracts: string[]) =>
@@ -519,7 +520,7 @@ test("one place cannot have the engine or the gateway to itself", async (t) => {
   const errors: unknown[] = [];
   const close = await startServer({
     ...options, port: 9743, node: "http://127.0.0.1:9744", pace, isLow: () => low, isFull: () => full,
-    limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => errors.push(e),
+    limits: { callsPerSecond: 2000, faucet: 1 }, onError: (e) => errors.push(e),
   });
   const stop = new AbortController();
   t.after(async () => {
@@ -605,8 +606,8 @@ test("whoever rents a range of addresses gets what four places do, and an ordina
     else res.end(JSON.stringify({ jsonrpc: "2.0", id: 1, result: {} }));
   }).listen(9767, "127.0.0.1");
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  const close = await startServer({ ...options, port: 9766, node: "http://127.0.0.1:9767", pace, limits: { callsPerSecond: 0.001, faucetPerHour: 1 } });
-  const roomy = await startServer({ ...options, port: 9768, node: "http://127.0.0.1:9767", pace, limits: { callsPerSecond: 5000, faucetPerHour: 1 } });
+  const close = await startServer({ ...options, port: 9766, node: "http://127.0.0.1:9767", pace, limits: { callsPerSecond: 0.001, faucet: 1 } });
+  const roomy = await startServer({ ...options, port: 9768, node: "http://127.0.0.1:9767", pace, limits: { callsPerSecond: 5000, faucet: 1 } });
   const leave = new AbortController();
   t.after(async () => {
     leave.abort();
@@ -635,7 +636,7 @@ test("whoever rents a range of addresses gets what four places do, and an ordina
 
 test("a session that shows all the pages it can makes room from whoever rents a range, and for its own programs", async (t) => {
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9769, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1, streams: 40 } }));
+  t.after(await startServer({ ...options, port: 9769, pace, limits: { callsPerSecond: 2000, faucet: 1, streams: 40 } }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const name = toBase58(operator.account.address);
@@ -659,7 +660,7 @@ test("a session that shows all the pages it can makes room from whoever rents a 
 
 test("a full session keeps a phone network's pages, and takes from the few addresses that hold the most", async (t) => {
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9776, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1, streams: 40 } }));
+  t.after(await startServer({ ...options, port: 9776, pace, limits: { callsPerSecond: 2000, faucet: 1, streams: 40 } }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const live = new Map<string, number>();
@@ -832,7 +833,7 @@ test("contracts that log without end hold up nobody else's events", { timeout: 1
   let shouting = false;
   const { client, tip } = logging((name) => (name === quiet ? 1 : shouting ? 800 : 0), true);
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9628, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
+  t.after(await startServer({ ...options, port: 9628, client, pace, limits: { callsPerSecond: 2000, faucet: 1 } }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const open = (names: string[]) => fetch(`http://127.0.0.1:9628/events?${names.map((n) => `contract=${n}`).join("&")}`, { signal: stop.signal });
@@ -878,7 +879,7 @@ test("each follower hears of its own contracts, from the block it was told on", 
     },
   } as unknown as ServerOptions["client"];
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9783, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
+  t.after(await startServer({ ...options, port: 9783, client, pace, limits: { callsPerSecond: 2000, faucet: 1 } }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const until = async (what: string, is: () => boolean) => {
@@ -931,7 +932,7 @@ test("contracts that logged a lot once and only a little now leave their lines t
     return getEvents(asked);
   }) as typeof getEvents;
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9770, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
+  t.after(await startServer({ ...options, port: 9770, client, pace, limits: { callsPerSecond: 2000, faucet: 1 } }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const open = (of: string[], from: string) => fetch(`http://127.0.0.1:9770/events?${of.map((n) => `contract=${n}`).join("&")}`, { headers: { "x-forwarded-for": from }, signal: stop.signal });
@@ -976,8 +977,8 @@ test("long answers, requests that are no good and reads that nobody waits for co
   const askChecked = options.journal.askChecked.bind(options.journal);
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const journal = { blocks, askChecked } as unknown as Journal;
-  t.after(await startServer({ ...options, port: 9771, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } }));
-  t.after(await startServer({ ...options, port: 9773, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 10, faucetPerHour: 1 } }));
+  t.after(await startServer({ ...options, port: 9771, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 0.5, faucet: 1 } }));
+  t.after(await startServer({ ...options, port: 9773, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 10, faucet: 1 } }));
   const post = (port: number, from: string, body: string) => fetch(`http://127.0.0.1:${port}/rpc`, { method: "POST", headers: { "x-forwarded-for": from }, body }).then(({ status }) => status);
   const ask = (port: number, from: string, method: string) => post(port, from, JSON.stringify({ id: 1, method, params: {} }));
   // Twenty at once, and ordinary answers cost next to nothing.
@@ -1029,7 +1030,7 @@ test("a stream tells twice a second that the session goes on, and no more once i
   // The real engine would set the pace as soon as these made-up blocks are past its own.
   const engine = createServer((_, response) => void response.end(JSON.stringify({ error: { code: -32601, message: "Method not found" } }))).listen(9761);
   t.after(() => engine.close());
-  t.after(await startServer({ ...options, port: 9635, node: "http://127.0.0.1:9761", client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => failed.push((e as Error).message) }));
+  t.after(await startServer({ ...options, port: 9635, node: "http://127.0.0.1:9761", client, pace, limits: { callsPerSecond: 2000, faucet: 1 }, onError: (e) => failed.push((e as Error).message) }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const opened = performance.now();
@@ -1070,7 +1071,7 @@ test("the council reads blocks however busy the visitors are", async (t) => {
   const free = new Promise<void>((done) => (letGo = done));
   const journal = { blocks: async (from: number) => (from === 1 ? free.then(() => []) : []) } as unknown as Journal;
   const council = { threshold: 2, members: [{ url: "", key: one.publicKey() }] };
-  t.after(await startServer({ ...options, journal, port: 9629, status: { ...options.status, council }, limits: { callsPerSecond: 40, faucetPerHour: 1 } }));
+  t.after(await startServer({ ...options, journal, port: 9629, status: { ...options.status, council }, limits: { callsPerSecond: 40, faucet: 1 } }));
   const ask = async (query: string, from: string, by?: Keypair, signed = query) => {
     const headers = { "x-forwarded-for": from, ...(by ? { [MEMBER]: askedBy(by, signed) } : {}) };
     return (await fetch(`http://127.0.0.1:9629/blocks${query}`, { headers })).status;
@@ -1088,7 +1089,7 @@ test("the council reads blocks however busy the visitors are", async (t) => {
 });
 
 test("without a proxy, whoever is on this machine gets what an app needs to start, and nobody else does", async (t) => {
-  const alone = await startServer({ ...options, port: 9633, behindProxy: false, here: 3, limits: { callsPerSecond: 200, faucetPerHour: 1 } });
+  const alone = await startServer({ ...options, port: 9633, behindProxy: false, here: 3, limits: { callsPerSecond: 200, faucet: 1 } });
   t.after(alone);
   askers.length = 0;
   const engine = toBase58(flyby.wallet(randomBytes(32)).account.address);
@@ -1107,7 +1108,7 @@ test("with little disk left the apps of a first start still fit, and whoever sen
   const engine = createServer((req, res) => void req.resume().on("end", () => res.end('{"jsonrpc":"2.0","id":1,"result":{}}'))).listen(9775, "127.0.0.1");
   t.after(() => (engine.closeAllConnections(), engine.close()));
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9774, node: "http://127.0.0.1:9775", pace, behindProxy: false, here: 10, isLow: () => true, room: () => ({ freeGb: 4 }), limits: { callsPerSecond: 400, faucetPerHour: 1 } }));
+  t.after(await startServer({ ...options, port: 9774, node: "http://127.0.0.1:9775", pace, behindProxy: false, here: 10, isLow: () => true, room: () => ({ freeGb: 4 }), limits: { callsPerSecond: 400, faucet: 1 } }));
   const send = (size: number, headers = {}) => fetch("http://127.0.0.1:9774/rpc", { method: "POST", headers, body: JSON.stringify({ id: 1, method: "sendTransaction", params: { signedTransaction: "0".repeat(size) } }) });
   // About what the eleven apps deploy.
   for (let i = 0; i < 17; i++) assert.equal((await send(100_000)).status, 200);
@@ -1127,7 +1128,7 @@ test("one address that runs into debt does not shut out the others of its range"
   };
   const askChecked = options.journal.askChecked.bind(options.journal);
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  const limits = { callsPerSecond: 400, faucetPerHour: 1 };
+  const limits = { callsPerSecond: 400, faucet: 1 };
   t.after(await startServer({ ...options, port: 9782, pace, limits, journal: { blocks, askChecked } as unknown as Journal }));
   const ask = async (from: string, path: string, body?: string) => {
     const answer = await fetch(`http://127.0.0.1:9782${path}`, { method: body ? "POST" : "GET", headers: { "x-forwarded-for": from }, body });
@@ -1144,7 +1145,7 @@ test("whoever rents a range of addresses leaves the gateway's memory and queries
   const engine = createServer((req, res) => void req.resume().on("end", () => res.end(`{"jsonrpc":"2.0","id":1,"result":"${"x".repeat(11_500_000)}"}`))).listen(9781, "127.0.0.1");
   t.after(() => (engine.closeAllConnections(), engine.close()));
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  t.after(await startServer({ ...options, port: 9780, node: "http://127.0.0.1:9781", client: logging(() => 0).client, pace, limits: { callsPerSecond: 100_000, faucetPerHour: 1 } }));
+  t.after(await startServer({ ...options, port: 9780, node: "http://127.0.0.1:9781", client: logging(() => 0).client, pace, limits: { callsPerSecond: 100_000, faucet: 1 } }));
   const open: ClientRequest[] = [];
   t.after(() => open.forEach((one) => one.destroy()));
   /** Sends all but the last byte of a body. Nothing more than its status is read of an answer. */
@@ -1182,6 +1183,120 @@ test("whoever rents a range of addresses leaves the gateway's memory and queries
   for (let i = 0; i < 18; i++) answers.push(await ask(phone(10 + (i % 5)), "/rpc", long));
   assert.deepEqual([...new Set(answers.slice(0, 16)), ...answers.slice(16)], [200, 503, 503]);
   assert.equal(await ask("8.8.2.3", "/rpc", long), 200);
+
+  // When all together leave too much, whoever leaves the most makes room for the next.
+  for (let i = 0; i < 24; i++) assert.equal(await ask(`8.8.3.${i % 12}`, "/rpc", long), 200);
+  assert.equal(await ask("8.8.2.4", "/rpc", long), 200);
+});
+
+const LOGS = {
+  nothing: [],
+  megabyte: Array(1000).fill({ address: "x", topics: [], data: `0x${"00".repeat(1024)}` }),
+  /** As a contract that sets a thousand timers. Each takes 105 bytes of the engine's memory. */
+  timers: Array(1000).fill({ address: "", topics: [`0x${"00".repeat(32)}`, `0x${"00".repeat(32)}`], data: `0x${"00".repeat(17)}` }),
+};
+
+/** An engine that tells of its blocks and makes one for each call it is sent, unless it `waits`. */
+async function loud(t: TestContext, port: number, given: Partial<ServerOptions> = {}) {
+  const said = new Map<string, keyof typeof LOGS>();
+  const blocks: { hash: string; events: object[] }[][] = [];
+  const it = { waits: false, waiting: [] as string[], sent: 0 };
+  let wake = () => {}, isAsked = false;
+  const run = (hashes: string[]) => {
+    blocks.push(hashes.map((hash) => ({ hash, events: LOGS[said.get(hash)!] })));
+    wake();
+  };
+  const engine = createServer(async (request, response) => {
+    let text = "";
+    for await (const part of request) text += part;
+    const { id, method, params } = JSON.parse(text);
+    const answer = (result: unknown) => response.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    if (method === "sendTransaction") {
+      const hash = `call${++it.sent}`;
+      said.set(hash, params.logs ?? "nothing");
+      if (it.waits) it.waiting.push(hash);
+      else run([hash]);
+      return answer({ transactionHash: hash });
+    }
+    if (method.startsWith("simulate")) return answer({ gasUsed: String(params.gas), events: [] });
+    if (method !== "flyby_next") return answer({ status: "pending" });
+    if (params.after === undefined) return answer({ blockHeight: String(blocks.length), transactions: [], receipts: [] });
+    // The gateway knows by now that this engine tells of its blocks.
+    isAsked = true;
+    const after = Number(params.after);
+    if (after >= blocks.length) await new Promise<void>((done) => { const old = wake; wake = () => (old(), done()); });
+    const block = blocks[after]!;
+    answer({ blockHeight: String(after + 1), transactions: block.map((one) => one.hash), receipts: block.map(({ events }) => ({ events })) });
+  }).listen(port + 1, "127.0.0.1");
+  t.after(() => (engine.closeAllConnections(), engine.close()));
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  const journal = {
+    askChecked: (at: string, body: string, signal?: AbortSignal) => post(at, body, signal),
+    exits: (params: { isExit?: boolean }) => ({ count: Number(!!params.isExit), before: undefined, isSigned: async () => true }),
+  } as unknown as Journal;
+  t.after(await startServer({ ...options, port, node: `http://127.0.0.1:${port + 1}`, client: logging(() => 0).client, pace, journal, limits: { callsPerSecond: 1e6, faucet: 1 }, ...given }));
+  await shows(async () => isAsked, true);
+  const ask = async (from: string, method: string, params: object) =>
+    (await fetch(`http://127.0.0.1:${port}/rpc`, { method: "POST", headers: { "x-forwarded-for": from }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).status;
+  return Object.assign(it, { ask, send: (from: string, params: { logs?: keyof typeof LOGS; isExit?: boolean } = {}) => ask(from, "sendTransaction", params), run: () => run(it.waiting.splice(0)) });
+}
+
+test("what a call logs counts for whoever sent it, but keeps nobody from their money", async (t) => {
+  const engine = await loud(t, 9786);
+  let sent = 0;
+  while (sent < 200 && (await engine.send("8.9.1.1", { logs: "megabyte" })) === 200) sent++;
+  assert(sent >= 9 && sent < 30, `${sent} megabytes`);
+  assert.deepEqual([await engine.send("8.9.1.1"), await engine.send("8.9.1.1", { isExit: true }), await engine.send("8.9.1.2")], [429, 200, 200]);
+  // Its debt is paid by time alone.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  t.mock.timers.tick(200_000);
+  assert.equal(await engine.send("8.9.1.1"), 200);
+});
+
+test("nobody can send thousands of calls before it shows what they log, and quiet ones cost no more than their size", async (t) => {
+  const engine = await loud(t, 9788);
+  engine.waits = true;
+  const all = () => Promise.all(Array.from({ length: 200 }, () => engine.send("8.9.2.1")));
+  const came = (await all()).filter((status) => status === 200).length;
+  assert(came >= 90 && came < 120, `${came} at once`);
+  assert.equal(await engine.send("8.9.2.2"), 200);
+  engine.run();
+  await shows(async () => await engine.send("8.9.2.1"), 200);
+  engine.waits = false;
+  for (let i = 0; i < 300; i++) assert.equal(await engine.send("8.9.2.1"), 200);
+});
+
+test("one address needs days to fill the engine's memory with entries that it does not pay for", async (t) => {
+  let isLow = false;
+  const engine = await loud(t, 9790, { isLow: () => isLow });
+  const GB2 = 2 * 1024 ** 3;
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const spend = async () => {
+    for (let calls = 0; ; calls++) {
+      if (calls === 100 || (await engine.send("8.9.3.1", { logs: "timers" })) !== 200) return calls * 1000;
+      await sleep(5);
+    }
+  };
+  const perHour = async () => {
+    await spend();
+    let entries = 0;
+    for (let i = 0; i < 20; i++) {
+      t.mock.timers.tick(30_000);
+      entries += await spend();
+    }
+    return entries * 6;
+  };
+  const first = (0.35 * GB2) / 105 / (await perHour());
+  isLow = true;
+  const rest = (0.2 * GB2) / 105 / Math.max(1, await perHour());
+  assert(first + rest > 72, `${first + rest} hours`);
+});
+
+test("a question that the engine computes for long counts as many calls", async (t) => {
+  const engine = await loud(t, 9792, { limits: { callsPerSecond: 40, faucet: 1 } });
+  for (let i = 0; i < 40; i++) assert.equal(await engine.ask("8.9.4.1", "simulateInvocation", { gas: 41_000 }), 200);
+  assert.equal(await engine.ask("8.9.4.2", "simulateInvocations", { gas: 160_000_000 }), 200);
+  assert.equal(await engine.ask("8.9.4.2", "simulateInvocation", { gas: 41_000 }), 429);
 });
 
 test("whoever rents a range of addresses leaves reads of blocks for others", async (t) => {
@@ -1298,7 +1413,13 @@ test("a name is set by its player, read with others in one request, and refused 
   for (let i = 3; i < 7; i++) assert.equal((await send(`Ash ${i}`, i, `4.4.4.${i}`))[0], 200);
   assert.deepEqual(await send("Ash 7", 7, "4.4.4.7"), [429, "You've changed your name a few times already. Try again in an hour."]);
   assert.equal((await fetch(`${url}/names?of=${",".repeat(100)}`)).status, 400);
+  // A name that is refused was looked at all the same.
+  const again = await Promise.all(Array.from({ length: 40 }, () => call("/names", { key, name: "Admin", at, signature: toBase58(randomBytes(64)) }, "4.4.4.8")));
+  assert(again.filter(({ status }) => status === 429).length > 10);
 });
+
+/** Room for more session tokens than a test asks for. */
+const roomy = () => ({ freeGb: 42, memory: -50 });
 
 test("one address cannot empty the faucet of XLM, and 200 players behind one get theirs", async (t) => {
   const gave = new Map<string, number>();
@@ -1310,7 +1431,8 @@ test("one address cannot empty the faucet of XLM, and 200 players behind one get
     ...options,
     port: 9759,
     onError: (e) => failed.push(e),
-    limits: { callsPerSecond: 2000, faucetPerHour: giftsFor("4G") },
+    limits: { callsPerSecond: 2000, faucet: giftsFor("4G") },
+    room: roomy,
     faucet: async (_to, _stellar, _own, _tokens, xlm) => (gave.set(from, (gave.get(from) ?? 0) + (xlm ?? 0)), xlm ? gift() : rest()),
   }));
   const engine = toBase58(operator.account.address);
@@ -1334,7 +1456,7 @@ test("one address cannot empty the faucet of XLM, and 200 players behind one get
   for (let i = 1; i <= 4; i++) assert.deepEqual(await ask(`2001:db8:9:${i}::1`, 50), Array(50).fill(false));
   assert.deepEqual(await ask("2001:db8:9:5::1", 1), [429]);
   const refused = await fetch("http://127.0.0.1:9759/faucet", { method: "POST", headers: { "x-forwarded-for": "2001:db8:9:6::1" }, body: JSON.stringify({ engine }) });
-  assert.match(await refused.text(), /^Too many faucet requests from your network, which has had its share for now\. Try again in 2 minutes$/);
+  assert.match(await refused.text(), /^Too many faucet requests from your network, which has had its share for now\. Try again in 24 minutes$/);
   // What did not come is not counted, and what may have come is.
   gift = async () => false;
   assert.deepEqual(await ask("4.1.1.3", 12, 1000), Array(12).fill(false));
@@ -1359,7 +1481,7 @@ test("one address gets a quarter of what it finds in the faucet, so that others 
   for (const [port, first, most] of [[9760, 18_000, 45], [9761, 80_000, 200], [9762, 180_000, 300]] as const) {
     let left: number = first;
     t.after(await startServer({
-      ...options, port, limits: { callsPerSecond: 2000, faucetPerHour: 200 },
+      ...options, port, limits: { callsPerSecond: 2000, faucet: 200 }, room: roomy,
       xlmLeft: async () => left, faucet: async (_to, _stellar, _own, _tokens, xlm) => ((left -= xlm ?? 0), !!xlm),
     }));
     const engine = toBase58(operator.account.address);
@@ -1382,7 +1504,7 @@ test("an hour brings an address its XLM again, also if it asked while the faucet
   let gives = async () => left;
   const failed: unknown[] = [];
   t.after(await startServer({
-    ...options, port: 9763, limits: { callsPerSecond: 2000, faucetPerHour: 2000 }, onError: (e) => failed.push(e),
+    ...options, port: 9763, limits: { callsPerSecond: 2000, faucet: 2000 }, room: roomy, onError: (e) => failed.push(e),
     xlmLeft: () => gives(), faucet: async (_to, _stellar, _own, _tokens, xlm) => !!xlm,
   }));
   const engine = toBase58(operator.account.address);
@@ -1406,19 +1528,33 @@ test("an hour brings an address its XLM again, also if it asked while the faucet
   assert.deepEqual([await ask(), failed.length], [424, 1]);
 });
 
-test("an address gets as many storage tokens an hour with more memory, though more at once", async (t) => {
-  t.after(await startServer({ ...options, port: 9764, limits: { callsPerSecond: 2000, faucetPerHour: giftsFor("4G") }, faucet: async () => false }));
+test("no few addresses together get tokens for all the memory that is free, and the next one gets some", async (t) => {
+  let memory = 0.1;
+  const left = storable({ memory });
+  t.after(await startServer({ ...options, port: 9764, limits: { callsPerSecond: 2000, faucet: giftsFor() }, room: () => ({ freeGb: 42, memory }), faucet: async () => false }));
   const engine = toBase58(operator.account.address);
-  const times = async () => {
-    for (let i = 0; ; i++) {
-      const { status } = await fetch("http://127.0.0.1:9764/faucet", { method: "POST", headers: { "x-forwarded-for": "4.3.0.2" }, body: JSON.stringify({ engine }) });
-      if (status === 429) return i;
-    }
+  const ask = async (who: string, tokens?: number) =>
+    (await fetch("http://127.0.0.1:9764/faucet", { method: "POST", headers: { "x-forwarded-for": who }, body: JSON.stringify({ engine, tokens }) })).status;
+  /** How many tokens it gets until it is refused. */
+  const all = async (who: string) => {
+    for (let sum = 0; ; sum += 20) if ((await ask(who)) === 429) return sum;
   };
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
-  assert.equal(await times(), 60);
+  const first = await all("4.3.0.2");
+  assert(first > left / 4 && first < left / 2.5, `${first} of ${left}`);
+  let sum = first;
+  for (let i = 0; i < 6; i++) sum += await all(`4.3.1.${i}`);
+  assert(sum < left, `${sum} of ${left}`);
+  assert.equal(await ask("4.3.2.1", 6), 200);
+  // It brings the first one no more within the hour, and as much again within a day.
   t.mock.timers.tick(3_600_000);
-  assert.equal(await times(), 30);
+  assert(await all("4.3.0.2") <= first / 10);
+  t.mock.timers.tick(86_400_000);
+  assert.equal(await all("4.3.0.2"), first);
+  // Nothing is given for memory that is in use by now.
+  t.mock.timers.tick(86_400_000);
+  memory = 0.5;
+  assert(await all("4.3.0.3") <= storable({ memory }) / 2);
 });
 
 test("the faucet and the calls are limited per caller", async (t) => {
@@ -1446,7 +1582,7 @@ test("the faucet and the calls are limited per caller", async (t) => {
   t.after(await startServer({
     ...options,
     port: 9745,
-    limits: { callsPerSecond: 0.01, faucetPerHour: 1 },
+    limits: { callsPerSecond: 0.01, faucet: 1 },
   }));
   // Allowed twice the rate at once, which is less than one whole call here.
   const visitor = { headers: { "x-forwarded-for": "4.4.4.4" } };
@@ -1459,7 +1595,7 @@ test("the faucet and the calls are limited per caller", async (t) => {
   // Strangers get less, as what they store fills the engine's memory.
   assert.deepEqual(askers, [...Array(4 + 10 + 10 + 3 + 3).fill("stranger"), ...Array(3).fill("own")]);
   // A large body takes as long as many calls, and is charged like them.
-  t.after(await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucetPerHour: 1 } }));
+  t.after(await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucet: 1 } }));
   const large = { ...visitor, method: "POST", body: JSON.stringify({ method: "nothing", params: "x".repeat(400_000) }) };
   assert.equal((await fetch("http://127.0.0.1:9627/rpc", large)).status, 200);
   await sleep(2500);
@@ -1467,7 +1603,7 @@ test("the faucet and the calls are limited per caller", async (t) => {
 });
 
 test("requests that never end hold only so much memory, and none once their caller is gone", async (t) => {
-  const stopNext = await startServer({ ...options, port: 9746, limits: { callsPerSecond: 1000, faucetPerHour: 1 } });
+  const stopNext = await startServer({ ...options, port: 9746, limits: { callsPerSecond: 1000, faucet: 1 } });
   t.after(stopNext);
   const answers: string[] = [];
   const open = Array.from({ length: 20 }, () => {
@@ -1710,7 +1846,7 @@ test("a call counts as one where the engine tells of its blocks, else as three, 
     }).listen(port);
     t.after(() => node.close());
     // An address may do 80 things at once.
-    t.after(await startServer({ ...options, port: port + 1, node: `http://127.0.0.1:${port}`, limits: { callsPerSecond: 40, faucetPerHour: 1 } }));
+    t.after(await startServer({ ...options, port: port + 1, node: `http://127.0.0.1:${port}`, limits: { callsPerSecond: 40, faucet: 1 } }));
     // By now it knows which kind of engine it has.
     await sleep(200);
     const send = () => fetch(`http://127.0.0.1:${port + 1}/rpc?receipt`, {
@@ -1753,9 +1889,11 @@ test("behind one address fit eight players of Holdfast with our engine, and thre
   assert(step > 500 && shot > 500);
   const [calls, bytes] = [steps + shots, steps * step + shots * shot];
   // Each is held until its receipt is there, for which a busy session may take 200 ms.
+  // What each logs: a name of 32 bytes and up to 16 numbers of at most five.
+  const logged = calls * 112;
   const fits = (players: number, counts: number, held: number) =>
-    players * (calls * counts + bytes / BYTES_A_CALL) < LIMITS.callsPerSecond && players * bytes < KEPT_BYTES && players * calls * 0.2 < held;
-  assert(fits(8, 1, MAX_HELD_EACH), `${8 * calls} calls and ${8 * bytes} bytes`);
+    players * (calls * counts + bytes / BYTES_A_CALL) < LIMITS.callsPerSecond && players * (bytes + logged) < KEPT_BYTES && players * calls * 0.2 < held;
+  assert(fits(8, 1, MAX_HELD_EACH), `${8 * calls} calls and ${8 * (bytes + logged)} bytes`);
   // As evidence/README.md says of an engine that does not tell of its blocks.
   assert.deepEqual([3, 4].map((players) => fits(players, 3, MAX_HELD_ASKING)), [true, false]);
 });
@@ -1829,6 +1967,8 @@ test("a read that blocks keep breaking off goes on for seconds, but leaves half 
   const last = read("8.8.8.8");
   for (const from = asked; asked < from + 40; ) await sleep(5);
   assert.deepEqual(count(), [30, 50, 0, 1]);
+  // Each time that the engine was asked counts, so whoever had many such reads waits before the next question.
+  assert.equal((await fetch("http://127.0.0.1:9752/status", { headers: { "x-forwarded-for": "7.7.7.7" } })).status, 429);
   now += 5000;
   await last;
   assert.deepEqual(count(), [30, 50, 1, 1]);
