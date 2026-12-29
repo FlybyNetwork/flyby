@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Game } from "./dice/src/game.ts";
+import { bringHome } from "./lent.ts";
 import { Trip as Offer } from "./offer/src/trip.ts";
 import "./pretend.ts";
 import { Trip } from "./starter/src/trip.ts";
@@ -65,6 +66,26 @@ test("a counter that was up comes home only once Stellar has said three times th
   await gone.resume();
   t.mock.method(gone, "there", async () => 5n);
   assert.equal(await gone.bringHome(), 5n);
+});
+
+test("a record that the session doesn't give back is taken back once Stellar allows it, and not asked for again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const calls: string[] = [];
+  let late = false;
+  const isAway = async () => { if (calls.length) throw new Error("took too long"); return true; };
+  const home = () => bringHome(isAway, false, async () => calls.push("ask"), {
+    loan: async () => ({ away: true, delegation: 7n, asked: true, late, wait: late ? 0 : 3500 }),
+    takeBack: async () => calls.push("take back"),
+  });
+  let isOver = false;
+  const first = home().finally(() => { isOver = true; });
+  const refused = assert.rejects(first, /Try again in about 59 min/);
+  for (; !isOver; t.mock.timers.tick(1000)) await new Promise(setImmediate);
+  await refused;
+  assert.deepEqual(calls.splice(0), ["ask"]);
+  late = true;
+  await home();
+  assert.deepEqual(calls, ["take back"]);
 });
 
 test("a refused loan of prices is told once they are home, and not before Stellar has shown it", async () => {

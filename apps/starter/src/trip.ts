@@ -4,7 +4,7 @@ import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, rand
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
-import { bringHome, stillThere } from "../../lent.ts";
+import { bringHome, standing, stillThere } from "../../lent.ts";
 import { send } from "../../send.ts";
 import { fund, STORAGE } from "../../storage.ts";
 
@@ -112,7 +112,10 @@ export class Trip {
 
   async bringHome() {
     const ask = async () => send(await this.#home.request_undelegation({ user: this.#user }));
-    await bringHome(() => this.isAway(), this.delegation !== undefined, ask);
+    await bringHome(() => this.isAway(), this.delegation !== undefined, ask, {
+      loan: async () => standing(this.flyby.status.network, await this.#record()),
+      takeBack: async () => (await send(await this.#home.rollback({ user: this.#user }))).unwrap(),
+    });
     return this.there();
   }
 

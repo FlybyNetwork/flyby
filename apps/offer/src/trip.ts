@@ -177,7 +177,8 @@ export class Trip extends Loan {
   }
 
   override async bringHome() {
-    await bringHome(() => this.isAway(), this.delegation !== undefined, () => super.bringHome());
+    await bringHome(() => this.isAway(), this.delegation !== undefined, () => super.bringHome(), { loan: () => this.loan(), takeBack: () => this.takeBack() });
+    this.delegation = undefined;
   }
 
   protected override record() {
