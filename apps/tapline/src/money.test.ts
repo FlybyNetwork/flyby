@@ -23,7 +23,7 @@ modules.module("../../trust.ts", { namedExports: { tied: () => 0n, inTime: (answ
 // It would ask for names for as long as the test runs.
 modules.module("../../names.ts", { namedExports: { ...await import("../../names.ts"), playAs() {} } });
 modules.module("../../passkey.ts", { namedExports: {
-  createPasskey: async () => PASSKEY, findPasskey: async () => PASSKEY, loadPasskeys: async () => {}, takesPayment: async () => {}, ready: async () => {}, notRefused: () => {}, seenLately: async () => {}, readyBehind: async () => {}, NoAccount: class extends Error {}, NotTheirs: class extends Error {},
+  createPasskey: async () => PASSKEY, findPasskey: async () => PASSKEY, loadPasskeys: async () => {}, takesPayment: async () => {}, ready: async () => {}, notRefused: () => {}, seenLately: async () => {}, prove: async () => {}, readyBehind: async () => {}, NoAccount: class extends Error {}, NotTheirs: class extends Error {},
 } });
 modules.module("../../wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [], pickWallet: async () => first, reopen: () => ({}), WalletError, TEST: "test-account", testAccount: () => ({ publicKey: () => first }),

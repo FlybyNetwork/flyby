@@ -522,16 +522,23 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     opens.hidden = true;
     asks(it, "Is this your account?", "It's the one you're logged in with, but this app hasn't sent money there from this browser. So compare the whole address once.", `Send ${amountOf(it.amount, it.coin.symbol)} to my account`);
   }
+  /** They said that an account is theirs, and a passkey shows it too. */
+  async function owns(to: string) {
+    const { who } = signIn;
+    if (who?.prove) tell("Confirm it with your passkey");
+    await who?.prove?.();
+    know(name, to);
+  }
   last.onclick = () => {
-    const it = confirmed;
-    if (it?.to === me.account) know(name, it.to);
-    if (asking) {
-      const { done } = asking;
+    const it = confirmed, now = asking;
+    if (now) return void at(async () => {
+      await owns(now.it.to);
+      if (asking !== now) return;
       asking = confirmed = undefined;
       dialog.close();
-      return done();
-    }
-    if (it) void at(() => withdraw(it).finally(() => {
+      now.done();
+    });
+    if (it) void at(() => (it.to === me.account ? owns(it.to).then(() => withdraw(it)) : withdraw(it)).finally(() => {
       confirmed = undefined;
       draw();
       if (dialog.open) title.focus();

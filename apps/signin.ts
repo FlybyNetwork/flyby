@@ -8,7 +8,7 @@ import { type Arrival, type Onlooker, type Places, scene, small } from "./arriva
 import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
-import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
+import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, prove, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
 import { patient, shareIsBack } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
 import { inTime } from "./trust.ts";
@@ -23,6 +23,8 @@ export interface SignedIn {
   takesPayment?(): Promise<void>;
   /** Of a passkey's account: rejects if it isn't theirs alone. Stellar is asked only if it wasn't lately. */
   seenLately?(): Promise<void>;
+  /** Of a passkey's account: has the passkey sign once in each app, as the address doesn't tell whose key is behind it. */
+  prove?(): Promise<void>;
 }
 
 export interface SignIn {
@@ -487,6 +489,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (how === "passkey") {
       who.takesPayment = async () => takesPayment(await network(), name, kept);
       who.seenLately = async () => seenLately(await network(), name, kept);
+      who.prove = async () => prove(await network(), name, kept);
     }
     openName = menuOf(button, who, out, stays, () => !!net && isTestnet(net), asksName, draw, options.keeps);
     draw();

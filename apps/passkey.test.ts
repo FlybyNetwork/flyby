@@ -70,7 +70,7 @@ modules.module("smart-account-kit", {
     },
   },
 });
-const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, ready, readyBehind, seenLately, takesPayment } = await import("./passkey.ts");
+const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, prove, ready, readyBehind, seenLately, takesPayment } = await import("./passkey.ts");
 const { WalletError } = await import("./wallet.ts");
 
 /** Stellar as far as a passkey's account needs it. */
@@ -176,7 +176,7 @@ test("an account whose making failed is made on the next need, and never twice",
   assert.equal(first.address, who.address);
   assert.equal(second, first);
   assert.equal(seen.sent, 1);
-  assert.deepEqual(Object.keys(localStorage).filter((key) => key.includes(who.address)), [`passkey-checked-${who.address}`], "nothing is left to do");
+  assert.deepEqual(Object.keys(localStorage).filter((key) => key.includes(who.address)), [`passkey-proven-${who.address}`, `passkey-checked-${who.address}`], "nothing is left to do");
   // A page opened later has none of this in its memory.
   const again = "./passkey.ts?later";
   const { ready: later } = (await import(again)) as typeof import("./passkey.ts");
@@ -374,6 +374,42 @@ test("what goes to an account later on has Stellar asked again once an hour, and
   mock.method(Date, "now", () => now + 3_600_000);
   await assert.rejects(seenLately(net, "App", who), NotTheirs);
   assert.equal(localStorage.getItem(`passkey-checked-${who.address}`), null);
+});
+
+test("an account is made only for a key that its passkey has shown here, whatever the shared sign-in says", async () => {
+  const seen = stellar();
+  const [mine, theirs] = [await device(), await device()];
+  answer = await mine.answers();
+  seen.made = mine.signer;
+  const who = await findPasskey(net, "App"), notes = () => Object.keys(localStorage).filter((key) => key.includes(who.address));
+  // Another app of ours, which has only the sign-in.
+  for (const key of notes()) localStorage.removeItem(key);
+  seen.made = undefined;
+  for (const one of [who, { ...who, key: text(theirs.publicKey) }]) {
+    for (const asks of [takesPayment, ready]) await assert.rejects(asks(net, "App", one), /this app needs your passkey to make it\. Nothing was sent\./);
+  }
+  assert.deepEqual([seen.sent, saved.size], [0, 0]);
+  answer = await mine.answers();
+  await assert.rejects(prove(net, "App", { ...who, key: text(theirs.publicKey) }), /isn't the passkey of this account, so nothing was sent/);
+  answer = await theirs.answers();
+  await assert.rejects(prove(net, "App", who), /isn't the passkey of this account, so nothing was sent/);
+  assert.deepEqual(notes(), []);
+  answer = await mine.answers();
+  await prove(net, "App", who);
+  answer = undefined as never;
+  await prove(net, "App", who);
+  // Somebody else has made it, and the sign-in names their key.
+  seen.made = Uint8Array.from([...theirs.publicKey, ...mine.id]);
+  await assert.rejects(takesPayment(net, "App", { ...who, key: text(theirs.publicKey) }), NotTheirs);
+  localStorage.removeItem("flyby-refused");
+  seen.made = undefined;
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => {
+    seen.sent++;
+    seen.made = mine.signer;
+    return { status: "PENDING" };
+  });
+  await takesPayment(net, "App", who);
+  assert.deepEqual([seen.sent, [...saved.values()].map(({ publicKey }) => text(publicKey))], [1, [who.key]]);
 });
 
 test("one who has just made a passkey hears at once that somebody else made its account", async () => {

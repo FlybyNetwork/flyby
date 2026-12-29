@@ -1779,6 +1779,32 @@ test("news of a withdrawal leaves the question whether the account is theirs as 
   assert.equal(is, "sure");
 });
 
+test("a passkey shows once that the account is its own, before anything goes there, and nothing goes without that", async () => {
+  let [asked, shows] = [0, async () => {}];
+  const passkey = { address: me, how: "passkey", signer: async () => ({}), takesPayment: async () => {}, prove: async () => { asked++; await shows(); } };
+  const page = await open({ isNew: true, who: passkey });
+  localStorage.removeItem(`app-known-${me}`);
+  shows = async () => { throw new Told("That isn't the passkey of this account, so nothing was sent."); };
+  page.type("money-amount", "5");
+  await go(page);
+  await press("Send 5 XLM to my account");
+  assert.deepEqual([asked, page.went, page.status()], [1, [], "That isn't the passkey of this account, so nothing was sent."]);
+  let is = "";
+  dialog()!.close();
+  void page.money.sure("What the auction pays you goes there.").then(() => { is = "sure"; }, (e: Error) => { is = e.message; });
+  await turns();
+  await press("Yes, it's my account");
+  assert.deepEqual([asked, is, page.status()], [2, "", "That isn't the passkey of this account, so nothing was sent."]);
+  shows = async () => {};
+  await press("Yes, it's my account");
+  await turns();
+  assert.deepEqual([asked, is, dialog()!.open], [3, "sure", false]);
+  await page.money.open();
+  page.type("money-amount", "5");
+  await go(page);
+  assert.deepEqual([asked, page.went.length], [3, 1], "this app asks once");
+});
+
 test("an app hears that the account is theirs once they have seen all of it and said so, and until then nothing", async () => {
   const page = await open({ isNew: true }), sure = () => {
     const it = { is: "" };
