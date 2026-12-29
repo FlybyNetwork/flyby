@@ -4,7 +4,7 @@ import { beforeEach, mock, test } from "node:test";
 import type { StellarNetwork } from "@flyby/sdk";
 import { Account, Address, Asset, contract, Keypair, nativeToScVal, Operation, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
-import { isRefused } from "./who.ts";
+import { isRefused, signedIn, whoIs } from "./who.ts";
 
 const net: StellarNetwork = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "http://127.0.0.1:1/friendbot" };
 const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
@@ -319,6 +319,29 @@ test("a log-in that finds the account theirs is enough for a withdrawal without 
   const who = await findPasskey(net, "App");
   seen.isDown = true;
   await takesPayment(net, "App", who);
+});
+
+test("what one app has found is enough for a withdrawal in another one while Stellar is down, until the account is refused", async () => {
+  const seen = stellar();
+  const mine = await device();
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App"), place = `passkey-checked-${who.address}`;
+  signedIn({ address: who.address, how: "passkey", id: who.id, key: who.key! });
+  // Another app has no note of its own, and gets nowhere before one has looked.
+  localStorage.removeItem(place);
+  seen.isDown = true;
+  await assert.rejects(takesPayment(net, "App", who), /no connection/);
+  seen.isDown = false;
+  await takesPayment(net, "App", who);
+  localStorage.removeItem(place);
+  seen.isDown = true;
+  await takesPayment(net, "App", who);
+  assert.equal(localStorage.getItem(place), null, "it still looks for itself");
+  Object.assign(seen, { isDown: false, rule: { policies: [VERIFIER] } });
+  await assert.rejects(takesPayment(net, "App", who), NotTheirs);
+  assert(!whoIs()!.isSeen);
+  signedIn();
 });
 
 test("whoever was signed in before is looked at once in each app, and no money is waited for then", async () => {

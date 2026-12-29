@@ -4,7 +4,7 @@ import type { SmartAccountKit } from "smart-account-kit";
 import { Told } from "./money.ts";
 import { inTime } from "./trust.ts";
 import { WalletError } from "./wallet.ts";
-import { isRefused, refuse, site, type Who } from "./who.ts";
+import { isRefused, refuse, signedIn, site, type Who, whoIs } from "./who.ts";
 
 /** Both are on the test network: an account's code, and the contract that checks a passkey's signature. */
 const ACCOUNT_CODE = "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1";
@@ -82,9 +82,15 @@ function wasSeen(address: string, ms: number) {
   const age = Date.now() - (noteOf(address)?.at ?? 0);
   return age >= 0 && age < ms;
 }
+function share(address: string, isSeen: boolean) {
+  const who = whoIs();
+  if (who?.address === address && !!who.isSeen !== isSeen) signedIn({ ...who, isSeen });
+}
 function found(address: string, key: string) {
   try {
     localStorage.setItem(checked(address), `${Date.now()}.${key}`);
+    // The others go by it while Stellar doesn't answer.
+    share(address, true);
   } catch (e) {
     console.warn("Nothing is kept here:", e);
   }
@@ -92,6 +98,7 @@ function found(address: string, key: string) {
 function refused(address: string) {
   refuse(address);
   localStorage.removeItem(checked(address));
+  share(address, false);
 }
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
@@ -242,7 +249,7 @@ export async function findPasskey(net: StellarNetwork, name: string, until?: Abo
   until?.throwIfAborted();
   const { credentialId: id, rawResponse } = await ask(kit.authenticatePasskey());
   const address = addressFor(net, kit, id);
-  const known = (key: Uint8Array): Who => ({ address, how: "passkey", id, key: textOf(key) });
+  const known = (key: Uint8Array): Who => ({ address, how: "passkey", id, key: textOf(key), ...(noteOf(address) && { isSeen: true }) });
   const notTheirs = (why: NotTheirs) => {
     refused(address);
     // Without the note, this passkey would seem to have no account yet.
@@ -313,12 +320,12 @@ export async function ready(net: StellarNetwork, name: string, who: Who) {
   return signer;
 }
 
-/** Sees to it that a passkey's account can be paid what its player takes out. An account that this app has found to be theirs before is
+/** Sees to it that a passkey's account can be paid what its player takes out. An account that one of our apps has found to be theirs before is
  * paid also where Stellar doesn't answer, and XLM for fees is not needed for it. One that Stellar says isn't there has to be made first, or
  * somebody else could. */
 export async function takesPayment(net: StellarNetwork, name: string, who: Who) {
   notRefused(who.address);
-  const wasTheirs = !!noteOf(who.address);
+  const now = whoIs(), wasTheirs = !!noteOf(who.address) || (now?.address === who.address && !!now.isSeen);
   const isThere = await (wasTheirs ? inTime(isMade(net, who)) : isMade(net, who)).catch((e) => {
     if (e instanceof NotTheirs || !wasTheirs) throw e;
     console.warn("Stellar does not say whose account it is, and it was theirs before:", e);
