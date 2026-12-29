@@ -186,6 +186,8 @@ export interface Door {
   /** What is wrong with the player's setup, beside the matches or under them in a narrow window, until `dismissed` by its button. */
   warn(found: readonly { title: string; step: string }[], dismissed: () => void): void;
   close(): void;
+  /** Whether Play was pressed or the door closed: its recorded match has stopped. */
+  isLeft(): boolean;
   entered: Promise<void>;
 }
 /** The menu over the door (its settings page, or Credits), made on its first opening, on the page's one settings store. */
@@ -504,6 +506,7 @@ export function frontDoor(
       void audio?.close();
       audio = unmix = null;
     },
+    isLeft: () => left,
     entered: new Promise((done) => {
       entered = done;
     }),

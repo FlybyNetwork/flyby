@@ -8,7 +8,7 @@ import { loadIsland } from "./world/land.ts";
 import * as THREE from "three/webgpu";
 import { autoDue, loadedFrom, visitTier, type SettingsStore } from "./core/settings.ts";
 import { lockPointer } from "./play/mouseLook.ts";
-import { noGpuPanel } from "./play/noGpuPanel.ts";
+import { showNoGpu } from "./play/noGpuPanel.ts";
 import { CASCADE_ONLY, Engine, followWaterline } from "./render/engine.ts";
 import { frameClock } from "./render/noise.ts";
 import { loadGroundTextures } from "./render/ground.ts";
@@ -19,7 +19,7 @@ import { surfaceMaterial } from "./render/materials.ts";
 import { boxGeo } from "./world/geo.ts";
 import { castStatic, mergeStatic } from "./world/merge.ts";
 import { areaOver, hiddenFrom, skipInside, viewStretch } from "./world/unseen.ts";
-import { gameName, type Door } from "./play/frontDoor.ts";
+import type { Door } from "./play/frontDoor.ts";
 import { visit } from "./play/visit.ts";
 import { fetchMatchEarly, playMode, type Play } from "./play/playMode.ts";
 import { cameBackTo, showFinished } from "./play/finishedMatch.ts";
@@ -640,18 +640,8 @@ let gpuTold = false;
 
 function noWebGPU(door: Door | null, no: NoGpu): void {
   gpuTold = true;
-  const el = document.getElementById("boot");
-  if (!el) return;
-  // At the door it stands beside the recorded match, which needs no graphics card.
-  if (door?.account.isConnected && el.classList.contains("done")) door.fail(noGpuPanel(no, true));
-  else {
-    door?.close();
-    el.classList.remove("done");
-    const top = document.createElement("b");
-    top.className = "hf-name";
-    top.append(gameName());
-    el.replaceChildren(top, noGpuPanel(no));
-  }
+  if (!document.getElementById("boot")) return;
+  showNoGpu(door, no);
   console.error(noGpuLine(no));
   loadBar?.stop();
   endLoad("failed");

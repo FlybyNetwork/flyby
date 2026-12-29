@@ -483,8 +483,9 @@ describe("play loading behind the door", () => {
     d.press();
     expect([d.load.kids, d.play.disabled, d.moved, d.went]).toEqual([[bar], true, [], []]);
     d.door.ready();
-    expect(d.play.disabled).toBe(false);
+    expect([d.play.disabled, d.door.isLeft()]).toEqual([false, false]);
     d.press();
+    expect(d.door.isLeft()).toBe(true);
     expect([d.moved, d.went], "the match gets an entry of its own, for Back").toEqual([[{ holdfast: { play: true, preset: "high" } }], []]);
     await expect(d.door.entered).resolves.toBe(undefined);
     // A second press goes nowhere.

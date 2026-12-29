@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { noGpuPanel } from "./noGpuPanel.ts";
+import type { Door } from "./frontDoor.ts";
+import { noGpuPanel, showNoGpu } from "./noGpuPanel.ts";
 
 class El extends EventTarget {
   kids: (El | string)[] = [];
@@ -39,4 +40,21 @@ it("names the browsers it runs in to one without WebGPU, and shows no film besid
   const kids = (noGpuPanel({ why: "missing", detail: "" }, true) as unknown as El).kids as El[];
   expect(kids.map((kid) => kid.tag)).toEqual(["h2", "p", "p", "button", "p", "p"]);
   expect(kids[2].textContent).toMatch(/Chrome and Edge.*Safari.*Firefox/);
+});
+
+it("stands at the door while the recorded match plays there, and takes the page once Play was pressed", async () => {
+  const boot = Object.assign(new El("div"), { classList: { contains: () => true, remove: vi.fn() }, replaceChildren: vi.fn() });
+  vi.stubGlobal("document", { readyState: "complete", createElement: (tag: string) => new El(tag), getElementById: (id: string) => (id === "boot" ? boot : null) });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("navigator", { userAgent: "", platform: "" });
+  let left = false;
+  const door = { isLeft: () => left, fail: vi.fn(), close: vi.fn() };
+  const show = () => showNoGpu(door as unknown as Door, { why: "device-lost", detail: "gone" });
+  show();
+  expect([door.fail, door.close, boot.replaceChildren].map((f) => f.mock.calls.length)).toEqual([1, 0, 0]);
+  left = true;
+  show();
+  expect([door.fail, door.close, boot.replaceChildren].map((f) => f.mock.calls.length)).toEqual([1, 1, 1]);
+  const panel = boot.replaceChildren.mock.calls[0]![1] as El;
+  await vi.waitFor(() => expect((panel.kids.at(-1) as El).tag).toBe("video"));
 });
