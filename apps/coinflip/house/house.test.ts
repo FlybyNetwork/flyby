@@ -98,11 +98,14 @@ async function house(t: TestContext, left: object, world: World) {
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
   const reports: { job?: string; why?: string }[] = [];
-  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event));
+  /** Its jobs that go wrong. */
+  const wrong = new Set<string>();
+  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
+  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event), signs);
   t.after(stop);
   await stop.opened;
   const asks = () => calls.filter((call) => call === "count").length;
-  return { get calls() { return calls.filter((call) => call !== "count"); }, asks, reports, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { get calls() { return calls.filter((call) => call !== "count"); }, asks, reports, wrong, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 
 test("it fills a bank that is low, and leaves another alone", async (t) => {
@@ -189,10 +192,17 @@ test("Stellar gets the last flips once nobody plays", async (t) => {
 test("a coin from before this program, whose count it can't read, is reported once, and still sends Stellar the last flips", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   // The flips, the heads, the XLM, and when and with how many Stellar was told, without the hash.
-  const old = await house(t, {}, { ...calm, count: new Uint8Array([1, 5, 3, 9, 7, 3]) });
+  const world: World = { ...calm, count: new Uint8Array([1, 5, 3, 9, 7, 3]) }, old = await house(t, {}, world);
   for (let i = 0; i < 16; i++) {
     t.mock.timers.tick(5000);
     for (let turns = 0; turns < 30; turns++) await new Promise(setImmediate);
   }
   assert.deepEqual([old.asks(), old.reports.filter(({ job, why }) => job === "count" && why?.includes("decode")).length, old.calls], [1, 1, ["save", "save"]], "once a minute, as it can't know whether there are any");
+  assert.deepEqual([...old.wrong], ["count"], "also between two tries that failed");
+  world.runs = true;
+  for (let i = 0; i < 14; i++) {
+    t.mock.timers.tick(5000);
+    for (let turns = 0; turns < 30; turns++) await new Promise(setImmediate);
+  }
+  assert.deepEqual([...old.wrong], []);
 });

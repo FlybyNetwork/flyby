@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
+import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
 import { isThruputError, toBase58 } from "@thruputchain/client";
 import { past } from "../../past.ts";
@@ -35,7 +36,7 @@ interface Saved {
   down?: { app: string; at: number };
 }
 
-export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {
+export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void, signs: Signs = silent) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
   const store = () => save(file, saved);
@@ -151,29 +152,34 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   }
 
   /** Whether the coin is from before this program, whose count it cannot read. */
-  let isOld = false, toldAt = 0;
-  /** Sends Stellar the flips since it was last sent the count, when no other lands to do it. */
+  let isOld = false, isTold = false, toldAt = 0;
+  /** Sends Stellar the flips since it was last sent the count, when no other lands to do it. Tells whether the last try went well. */
   async function tell() {
     if (isOld) {
       // Nothing is sent if there is nothing new.
-      if (Date.now() - toldAt < SAVE_MS + SPARE_MS) return;
-      toldAt = Date.now();
+      if (Date.now() - toldAt < SAVE_MS + SPARE_MS) return isTold;
+      [toldAt, isTold] = [Date.now(), false];
     } else {
       const now = await count.view({ ...at, args: undefined }).then((got) => got.value, (e) => {
         isOld = isThruputError(e, "contractDecodeFailed");
         throw e;
       });
-      if (!now || now.flips === now.sent || Date.now() - Number(now.saved) < SAVE_MS + SPARE_MS) return;
+      if (!now || now.flips === now.sent || Date.now() - Number(now.saved) < SAVE_MS + SPARE_MS) return true;
     }
     if ((await look.view({ ...at, args: { player: me, stakes: [] } })).value.is_open) await run(wallet, send.invocation(at.address, gas()), send);
+    return (isTold = true);
   }
 
   const jobs = { bank: act, calls: () => supply(flyby, me), match, seats: empty, lost: giveUp, count: tell };
   let timer: NodeJS.Timeout | undefined, stopped = false;
   async function keep() {
     for (const [job, work] of Object.entries(jobs)) {
-      await work().catch((e) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) }));
+      signs.went(job, await work().then((is) => is !== false, (e) => {
+        report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
+        return false;
+      }));
     }
+    signs.alive();
     if (!stopped) timer = setTimeout(keep, LOOK_MS);
   }
   const opened = keep();

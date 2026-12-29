@@ -1,3 +1,13 @@
+/** Waits until the program of an app says that all its jobs went well a moment ago: apps/alive.ts, and Budget's shop in a file of its own. */
+export async function lives(what: string, page: string, file = "alive.json", within = 180_000) {
+  for (const end = Date.now() + within; ; await new Promise((done) => setTimeout(done, Math.min(2000, within)))) {
+    const answer = await fetch(`${page}/${file}`, { signal: AbortSignal.timeout(20_000) });
+    const { at = 0 } = answer.ok ? ((await answer.json()) as { at?: number }) : {};
+    if (Date.now() - at < 60_000) return console.log("ok", what, "does its jobs");
+    if (Date.now() > end) throw new Error(`${what}: ${answer.ok ? `the last time that all its jobs went well was ${at ? new Date(at).toISOString() : "before its start"}` : `${page}/${file} answers ${answer.status}`}`);
+  }
+}
+
 /** Waits for the first event of an app that a program of ours keeps moving. Those sleep while nobody is there, so this
  * follows as a visitor, which wakes them. Tapline opens nothing for a while around an hour and a half hour.
  * `why` may know why nothing comes, although the program runs. */

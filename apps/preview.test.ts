@@ -26,7 +26,7 @@ test("no page's server hands out keys, and each is built with the licences of wh
 
 /** What our programs write that holds no key. A new name is either here or kept in. */
 const OPEN = `copied package tsconfig .package-lock package-lock index schema release match settings session accounts numbers names banned-names ways-out
-  app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
+  alive app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
 
 const noGit = spawnSync("git", ["--version"], { stdio: "ignore" }).status !== 0 && "git is not here";
 test("a file with keys stays out of git, the image and the dev server, wherever its folder is moved outside public/", { skip: noGit }, async (t) => {

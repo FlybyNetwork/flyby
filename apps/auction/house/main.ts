@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
+import { signs } from "../../alive.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { load, sameCode } from "../../saved.ts";
@@ -39,7 +40,7 @@ const wallet = flyby.wallet(Buffer.from(engine, "hex"));
 let isDue = () => false;
 // Opening takes a second, for which the session has to be awake.
 const rest = watchRest(values.gateway, () => isDue());
-const opener = await startOpener(flyby, app!, wallet, join(values.dir, `opener-${flyby.status.port}.json`), log, rest.rests);
+const opener = await startOpener(flyby, app!, wallet, join(values.dir, `opener-${flyby.status.port}.json`), log, rest.rests, signs(log));
 ({ isDue } = opener);
 const stop = await startHouse(flyby, { app: app!, home: home! }, join(values.dir, `house-${flyby.status.port}.json`), log, rest.rests);
 // The page reads this to label them. Not in app.json, which every setup writes anew.

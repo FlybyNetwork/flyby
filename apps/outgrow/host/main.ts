@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { engineAddress, openFlyby } from "@flyby/sdk";
+import { signs } from "../../alive.ts";
 import { topUp } from "../../saved.ts";
 import { WAYS_OUT } from "../src/game.ts";
 import { startHost } from "./host.ts";
@@ -18,7 +19,7 @@ const log = (event: object) => console.log(new Date().toISOString(), JSON.string
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator, network } = flyby.status;
-const { stop, ...game } = await startHost(flyby, join(values.dir, `host-${flyby.status.port}.json`), log);
+const { stop, ...game } = await startHost(flyby, join(values.dir, `host-${flyby.status.port}.json`), log, signs(log));
 // The page reads this to find the game, and Stellar when the session is away.
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });

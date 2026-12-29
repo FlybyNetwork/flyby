@@ -113,11 +113,14 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
       held[who[0]!]! += 1000n * DOLLAR;
     },
   } as unknown as Flyby;
-  const stop = await startHouse(flyby, APP, file, (event) => said.push(event as (typeof said)[0]), world.isAlone);
+  /** Its jobs that go wrong. */
+  const wrong = new Set<string>();
+  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
+  const stop = await startHouse(flyby, APP, file, (event) => said.push(event as (typeof said)[0]), world.isAlone, signs);
   t.after(stop);
   if (!world.isPoor) await stop.opened;
   return {
-    calls, said, balls, bets, answered, placed, held, house: stop, to: (time: number) => void (now = time),
+    calls, said, wrong, balls, bets, answered, placed, held, house: stop, to: (time: number) => void (now = time),
     banked: () => banked, gifts: () => gifts, saved: () => JSON.parse(readFileSync(file, "utf8")),
   };
 }
@@ -182,6 +185,17 @@ test("it leaves a faucet alone that has little for others", async (t) => {
   await new Promise((done) => setTimeout(done, 50));
   assert.equal(it.gifts(), 0);
   assert.match(it.said[0]!.why!, /few TESTUSD/);
+});
+
+test("a refill that fails goes wrong until one goes well, also while the rest does, and so does a round that can't be ended", async (t) => {
+  const its = await house(t, ROUND * ROUND_MS + BETS_MS, {}, { banked: 50_000n * DOLLAR, faucet: 100n });
+  its.to((ROUND + 1) * ROUND_MS - 100);
+  await its.house.act();
+  await until(() => its.wrong.has("stock"));
+  // It isn't tried again yet.
+  its.to((ROUND + 1) * ROUND_MS - 50);
+  await its.house.act();
+  assert.deepEqual([...its.wrong], ["stock"]);
 });
 
 test("one computer opens a round by itself, again if it came too early, and the bets are kept", async (t) => {

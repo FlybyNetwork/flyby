@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import { moves } from "./moves.ts";
+import { lives, moves } from "./moves.ts";
 
 test("a healthy session at rest passes, as the check wakes its programs, and one whose programs are gone does not", async (t) => {
   let runs = true;
@@ -22,4 +22,21 @@ test("a healthy session at rest passes, as the check wakes its programs, and one
   for (const unknown of [async () => undefined, async () => Promise.reject(new Error("offline"))]) {
     await assert.rejects(moves(url, "The keeper", url, undefined, 1000, unknown), /has done nothing/);
   }
+});
+
+test("a program that did its jobs a moment ago passes, and one that fails, never started or has no such file does not", async (t) => {
+  let at: number | undefined = Date.now() - 50_000;
+  const server = createServer((req, res) => void (req.url === "/alive.json" && at !== undefined ? res.end(JSON.stringify({ at })) : res.writeHead(404).end())).listen(0, "127.0.0.1");
+  await new Promise((ok) => server.once("listening", ok));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await lives("The house", url);
+  at = Date.now() - 70_000;
+  await assert.rejects(lives("The house", url, undefined, 10), /^Error: The house: the last time that all its jobs went well was 20/);
+  setTimeout(() => { at = Date.now(); }, 50);
+  await lives("The house", url, undefined, 500);
+  at = 0;
+  await assert.rejects(lives("The house", url, undefined, 10), /before its start/);
+  at = undefined;
+  await assert.rejects(lives("The house", url, undefined, 10), /alive\.json answers 404/);
 });

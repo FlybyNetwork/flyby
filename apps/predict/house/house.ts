@@ -3,6 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run, TOKEN } from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
+import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
 import { fund as supply } from "../../storage.ts";
 import { past } from "../../past.ts";
@@ -41,7 +42,7 @@ interface Saved {
   stakes: { app: string; round: string }[];
 }
 
-export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void) {
+export async function startHouse(flyby: Flyby, app: string, file: string, report: (event: object) => void, signs: Signs = silent) {
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed(), stakes: [] }));
   const store = () => save(file, saved);
@@ -103,22 +104,23 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     report({ kind: "stocked", symbol: "XLM" });
   }
 
-  /** Has the bank filled if it is low. */
+  /** Has the bank filled if it is low, as such a bank turns bets away. Tells whether it has enough. */
   async function act() {
-    if (filling) return;
+    if (filling) return false;
     const { value: free } = await bank.view({ ...at, args: undefined }).catch((e: Error) => {
       throw e.message.includes("unknown selector") ? new Error("This market still has the contract with rounds, whose bets nobody covers any more. Run deploy.ts with --replace", { cause: e }) : e;
     });
-    if (free >= LOW) return;
+    if (free >= LOW) return true;
     const fills = lately();
     if (fills.length >= MOST) {
       if (told !== fills[0]) report({ kind: "holding back", why: `It filled the bank ${MOST} times in an hour`, until: new Date((told = fills[0]!) + HOUR_MS).toISOString() });
-      return;
+      return false;
     }
-    if (Date.now() < next) return;
+    if (Date.now() < next) return false;
     next = Date.now() + AGAIN_MS;
     // Beside the other jobs, as Stellar can take minutes.
     filling = fill().catch(retrying("bank")).finally(() => { filling = undefined; });
+    return false;
   }
 
   const retrying = (job: string) => (e: unknown) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
@@ -144,11 +146,13 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   /** So that what is left there is only players'. */
   async function collect() {
-    for (const one of saved.stakes) await claimOne(one).catch(retrying(`collect ${one.round}`));
+    let isWell = true;
+    for (const one of saved.stakes) await claimOne(one).catch((e) => (retrying(`collect ${one.round}`)(e), isWell = false));
+    return isWell;
   }
 
-  /** The open bets by id, with the block each is from and when it's tried next, and up to where the market's events were read. */
-  const open = new Map<bigint, { block: bigint; next: number }>();
+  /** The open bets by id, with the block each is from, when it's tried next and whether that failed before, and up to where the market's events were read. */
+  const open = new Map<bigint, { block: bigint; next: number; isStuck?: boolean }>();
   let read = saved.since?.app === app ? BigInt(saved.since.block) - 1n : -1n, wroteAt = 0;
 
   /** Reads which bets began and ended since the last look. After a failure it reads the same ones again. */
@@ -185,18 +189,23 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         (e: Error) => {
           // Somebody else was quicker.
           if (e.message === "NoBet") open.delete(id);
-          else retrying(`settle ${id}`)(e);
+          else {
+            one.isStuck = true;
+            retrying(`settle ${id}`)(e);
+          }
         },
       );
     }
+    return ![...open.values()].some(({ isStuck }) => isStuck);
   }
 
-  const jobs = { bank: act, calls: () => supply(flyby, me), collect, settle: end };
+  const jobs = { bank: act, calls: () => supply(flyby, me).then(() => true), collect, settle: end };
   let timer: NodeJS.Timeout | undefined, stopped = false;
   async function keep() {
     for (const [job, work] of Object.entries(jobs)) {
-      await work().catch(retrying(job));
+      signs.went(job, await work().catch((e) => (retrying(job)(e), false)));
     }
+    signs.alive();
     if (!stopped) timer = setTimeout(keep, LOOK_MS);
   }
   const opened = keep().then(() => filling);
