@@ -39,12 +39,15 @@ export interface Place {
 
 /** What the contract on the session writes to Stellar: what each program paid, if anything, in the order of their keys. */
 export function paid(programs: { agent: Uint8Array; to: Uint8Array; spent: bigint }[]) {
-  const each = programs.filter(({ spent }) => spent).sort((one, other) => Buffer.compare(one.agent, other.agent));
-  return Buffer.concat(each.flatMap(({ agent, to, spent }) => {
-    const amount = Buffer.alloc(16);
-    amount.writeBigUInt64BE(BigInt.asUintN(64, spent >> 64n));
-    amount.writeBigUInt64BE(BigInt.asUintN(64, spent), 8);
-    return [agent, to, amount];
+  const each = programs.filter(({ spent }) => spent).sort((one, other) => {
+    const i = one.agent.findIndex((byte, n) => byte !== other.agent[n]);
+    return i < 0 ? 0 : one.agent[i]! - other.agent[i]!;
+  });
+  return Uint8Array.from(each.flatMap(({ agent, to, spent }) => {
+    const amount = new Uint8Array(16), numbers = new DataView(amount.buffer);
+    numbers.setBigInt64(0, spent >> 64n);
+    numbers.setBigUint64(8, BigInt.asUintN(64, spent));
+    return [...agent, ...to, ...amount];
   }));
 }
 
@@ -185,12 +188,11 @@ export class Owner extends Account {
   }
 
   /** Whether Stellar refuses what the session says was spent, as it's more than the owner signed for. */
-  broke({ id, session, owner = this.stellar.publicKey() }: Place) {
-    const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract });
+  broke({ id, session, owner = this.stellar.publicKey() }: Place, home: Pick<Home, "budget" | "flyby_check"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
     const key = xdr.ScVal.scvVec([new Address(owner).toScVal(), nativeToScVal(id, { type: "u64" })]).toXdr();
     return broke(async () => (await home.budget({ owner, id })).result.unwrap(), async () => {
       const { programs } = (await this.look(session))!;
-      return (await home.flyby_check({ key: Buffer.from(key), old: Buffer.alloc(0), new: paid(programs) })).result.isOk();
+      return (await home.flyby_check({ key, old: new Uint8Array(), new: paid(programs) })).result.isOk();
     });
   }
 
