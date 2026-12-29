@@ -1,9 +1,12 @@
 //! Coin flip: double or nothing, against somebody who waits with the same stake on the other side, or else against the
-//! bank. A random value lands the coin a few blocks later. Its Stellar half is `apps/coinflip/stellar`.
+//! bank. Its Stellar half is `apps/coinflip/stellar`.
 //!
-//! The tokens held are always the bank, one stake for each player who waits, and two for each coin in the air. A coin that
-//! never lands gives both stakes back, and the bank does not lose then: a player can send more flips than get an answer,
-//! and would win those.
+//! Everyone on a coin sends the hash of a secret with their stake. The operator answers, then the secrets are opened at the
+//! random contract, and the last one lands the coin.
+//!
+//! The tokens held are always the bank, one stake for each player who waits, and two for each coin in the air. A coin that the
+//! operator never answers gives both stakes back. The bank does not lose then: a player can send more flips than get an
+//! answer, and would win those. Nor does the operator win by it, as it can't know yet who would.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
@@ -22,8 +25,10 @@ const MS: u64 = 1_000_000;
 pub const LEAST: i128 = 10_000_000;
 /// The bank puts no more than this part of itself on one flip.
 pub const SHARE: i128 = 10;
-/// A coin that has not landed after this long never will: every stake on it goes back.
+/// If the operator has not answered after this long, every stake on the coin can go back.
 pub const LOST_MS: u64 = 60_000;
+/// Whoever has not opened their secret this long after the answer can lose their stake.
+pub const OPEN_MS: u64 = 3_600_000;
 /// Stellar gets the count this often at most, while coins are flipped.
 pub const SAVE_MS: u64 = 60_000;
 const SIZE: usize = 64;
@@ -44,7 +49,7 @@ pub enum CoinflipError {
     /// It is more than the bank puts on one flip.
     BankTooSmall = 8,
     NobodyWaits = 9,
-    /// There is no such coin in the air, or it can still land.
+    /// There is no such coin in the air, or there is still time to answer or to open.
     NotLost = 10,
 }
 
@@ -58,12 +63,12 @@ pub struct Config {
     pub token: Address<ERC20Client>,
 }
 
-/// Somebody with a stake on a side, and what their browser adds to the seed.
+/// Somebody with a stake on a side, and the hash of their browser's secret.
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Player {
     pub address: ContractAddress,
-    pub seed: [u8; 32],
+    pub hash: [u8; 32],
 }
 
 /// Somebody who waits for the other side.
@@ -124,8 +129,10 @@ pub struct LandEvent {
     #[topic]
     pub player: ContractAddress,
     pub flip: Flip,
-    /// Whether it shows heads. Nothing if it never landed, and the stakes went back.
+    /// Whether it shows heads. Nothing if it never landed.
     pub heads: Option<bool>,
+    /// Whether the player got both stakes. Nothing if each side got its own back.
+    pub won: Option<bool>,
 }
 
 /// A coin that landed is in the count, with all that `link` takes.
@@ -154,8 +161,6 @@ pub struct Coinflip {
     seats: Map<(i128, bool), Value<Player>>,
     /// By `tag`.
     flips: Map<u64, Value<Flip>>,
-    /// How many of a player's coins were given back with their number still to come.
-    lost: Map<ContractAddress, Value<u64>>,
     /// Who tossed the coin in the air that somebody who waited is on, by the one who waited.
     met: Map<ContractAddress, Value<ContractAddress>>,
     count: Value<Count>,
@@ -211,30 +216,33 @@ pub fn is_heads(value: &[u8; 32]) -> bool {
     value[0] < 128
 }
 
-/// What the random contract knows a player's first coin by. Two whose addresses begin alike would wait for each other.
+/// What the random contract knows a player's coins by. Two whose addresses begin alike would wait for each other.
 pub fn tag(player: &ContractAddress) -> u64 {
     u64::from_be_bytes(core::array::from_fn(|i| player.as_slice()[i]))
 }
 
-/// The seed of a flip against somebody: both have a part in it.
-pub fn both(waited: &[u8; 32], came: &[u8; 32]) -> [u8; 32] {
-    let mut seeds = [0; 64];
-    seeds[..32].copy_from_slice(waited);
-    seeds[32..].copy_from_slice(came);
-    *sha256(&seeds)
+/// What a flip is about, for the operator's proof. The bank as a rival is 32 zeros.
+pub fn terms(flip: &Flip) -> [u8; 32] {
+    let rival = flip.rival.map_or([0; 32], |rival| *rival.address);
+    let mut bytes = [0; 81];
+    bytes[..32].copy_from_slice(flip.player.address.as_slice());
+    bytes[32..64].copy_from_slice(&rival);
+    bytes[64..80].copy_from_slice(&flip.stake.to_be_bytes());
+    bytes[80] = u8::from(flip.heads);
+    *sha256(&bytes)
 }
 
 /// The hash of all coins up to this one, by the hash of those before it. The bank as a rival is 64 zeros.
 pub fn link(before: &[u8; 32], flip: &Flip, value: &[u8; 32]) -> [u8; 32] {
-    let Player { address, seed } = &flip.player;
+    let Player { address, hash } = &flip.player;
     let (rival, theirs) = flip
         .rival
-        .map_or(([0; 32], [0; 32]), |rival| (*rival.address, rival.seed));
+        .map_or(([0; 32], [0; 32]), |rival| (*rival.address, rival.hash));
     let parts: [&[u8]; 9] = [
         before,
         &flip.tag.to_be_bytes(),
         address.as_slice(),
-        seed,
+        hash,
         &rival,
         &theirs,
         &flip.stake.to_be_bytes(),
@@ -265,22 +273,8 @@ impl Coinflip {
         self.seats.at(&(stake, heads)).try_get().none_if_missing()
     }
 
-    fn lost(&self, player: &ContractAddress) -> u64 {
-        self.lost
-            .at(player)
-            .try_get()
-            .none_if_missing()
-            .unwrap_or(0)
-    }
-
-    /// What this player's next coin is known by. One whose number never came leaves its tag for good. The operator can't
-    /// choose between two tags so: this changes only while the coin before is still in the air.
-    fn tag(&self, player: &ContractAddress) -> u64 {
-        tag(player).wrapping_add(self.lost(player))
-    }
-
     fn in_the_air(&self, player: &ContractAddress) -> Option<Flip> {
-        self.flips.at(&self.tag(player)).try_get().none_if_missing()
+        self.flips.at(&tag(player)).try_get().none_if_missing()
     }
 
     /// The coin that this player waited for, once somebody came.
@@ -305,8 +299,9 @@ impl Coinflip {
     }
 
     fn toss(&mut self, flip: Flip) {
-        let Player { address, seed } = flip.player;
-        let seed = flip.rival.map_or(seed, |rival| both(&rival.seed, &seed));
+        let Player { address, hash } = flip.player;
+        let mut hashes = alloc::vec![hash];
+        hashes.extend(flip.rival.map(|rival| rival.hash));
         self.flips.at_mut(&flip.tag).set_exclusive(&flip);
         self.hold(flip.tag, &address, flip.stake);
         if let Some(rival) = flip.rival {
@@ -317,12 +312,12 @@ impl Coinflip {
             player: address,
             flip,
         });
-        self.config.get().random.client().request(flip.tag, seed);
+        let random = self.config.get().random.client();
+        random.request_sealed(flip.tag, terms(&flip), &hashes);
     }
 
-    /// Ends a flip: whoever is right gets both stakes, and if it never landed each gets their own.
-    fn land(&mut self, flip: Flip, value: Option<[u8; 32]>) {
-        let heads = value.as_ref().map(is_heads);
+    /// Ends a flip. `won` is whether the player gets both stakes, and nothing if each side gets its own.
+    fn end(&mut self, flip: Flip, heads: Option<bool>, won: Option<bool>) {
         let Flip {
             player,
             rival,
@@ -340,9 +335,9 @@ impl Coinflip {
                 self.met.at_mut(&address).delete_exclusive();
             }
         }
-        let (to_player, to_rival) = match heads {
-            Some(heads) if heads == flip.heads => (2 * stake, 0),
-            Some(_) => (0, 2 * stake),
+        let (to_player, to_rival) = match won {
+            Some(true) => (2 * stake, 0),
+            Some(false) => (0, 2 * stake),
             None => (stake, stake),
         };
         if to_player > 0 {
@@ -357,8 +352,14 @@ impl Coinflip {
             player: player.address,
             flip,
             heads,
+            won,
         });
-        let (Some(value), Some(delegation)) = (value, self.here()) else {
+    }
+
+    fn land(&mut self, flip: Flip, value: [u8; 32]) {
+        let heads = is_heads(&value);
+        self.end(flip, Some(heads), Some(heads == flip.heads));
+        let Some(delegation) = self.here() else {
             return;
         };
         let mut count = self.count.get();
@@ -370,8 +371,8 @@ impl Coinflip {
             before: count.hash,
         });
         count.hash = link(&count.hash, &flip, &value);
-        count.heads += u64::from(is_heads(&value));
-        count.staked = count.staked.saturating_add(2 * stake);
+        count.heads += u64::from(heads);
+        count.staked = count.staked.saturating_add(2 * flip.stake);
         self.keep(delegation, count);
     }
 
@@ -384,10 +385,6 @@ impl Coinflip {
             port.client().commit(delegation, count.encode());
         }
         self.count.set_exclusive(&count);
-    }
-
-    fn is_lost(flip: &Flip) -> bool {
-        *get_block_timepoint() >= *flip.at + LOST_MS * MS
     }
 }
 
@@ -444,12 +441,12 @@ impl Coinflip {
 
     /// Puts a stake on a side. If nobody waits with the same on the other one, the bank takes it at once, or with
     /// `waits` the caller waits for somebody who does.
-    pub fn flip(&mut self, heads: bool, stake: i128, seed: [u8; 32], waits: bool) {
+    pub fn flip(&mut self, heads: bool, stake: i128, hash: [u8; 32], waits: bool) {
         ensure(self.here().is_some(), CoinflipError::NotHere);
         ensure(stake >= LEAST, CoinflipError::BadStake);
         let address = get_caller();
         ensure(self.in_the_air(&address).is_none(), CoinflipError::InTheAir);
-        let player = Player { address, seed };
+        let player = Player { address, hash };
         let rival = self
             .seat(stake, !heads)
             .filter(|rival| rival.address != address);
@@ -479,7 +476,7 @@ impl Coinflip {
                 stake,
                 heads,
                 at: get_block_timepoint(),
-                tag: self.tag(&address),
+                tag: tag(&address),
             });
         }
         let token = self.config.get().token;
@@ -534,7 +531,7 @@ impl Coinflip {
             stake,
             heads: is_free,
             at: get_block_timepoint(),
-            tag: self.tag(&player.address),
+            tag: tag(&player.address),
         });
     }
 
@@ -547,13 +544,22 @@ impl Coinflip {
         }
     }
 
-    /// Gives the stakes back of a coin that never landed. Anyone may ask for it.
+    /// Ends a coin that can't land. Without an answer in time each side gets its stake back. With one, whoever opened their
+    /// secret gets both, or the bank if it is the rival, and if neither did each gets their own. Anyone may ask for it.
     pub fn give_back(&mut self, player: &ContractAddress) {
-        let flip = self.in_the_air(player).filter(Self::is_lost);
-        let flip = flip.or_throw(CoinflipError::NotLost);
-        self.land(flip, None);
-        let lost = self.lost(player) + 1;
-        self.lost.at_mut(player).set_exclusive(&lost);
+        let flip = self.in_the_air(player).or_throw(CoinflipError::NotLost);
+        let Sealed {
+            answer, secrets, ..
+        } = self.config.get().random.client().take_back(flip.tag);
+        let ends = answer.map_or(*flip.at / MS + LOST_MS, |answer| answer.at + OPEN_MS);
+        ensure(*get_block_timepoint() / MS >= ends, CoinflipError::NotLost);
+        let opened = |place: usize| secrets.get(place).copied().flatten().is_some();
+        let won = match (opened(0), flip.rival.is_none() || opened(1)) {
+            _ if answer.is_none() => None,
+            (false, false) => None,
+            (player, _) => Some(player),
+        };
+        self.end(flip, None, won);
     }
 }
 
@@ -598,12 +604,7 @@ impl FlybyRandomApp for Coinflip {
     fn flyby_random(&mut self, tag: u64, value: [u8; 32]) {
         let random = self.config.get().random;
         ensure(random == get_caller(), CoinflipError::NotAllowed);
-        // The stakes may have gone back while it was in the air.
-        let Some(flip) = self.flips.at(&tag).try_get().none_if_missing() else {
-            return;
-        };
-        // A value that was held back does not count.
-        let value = (!Self::is_lost(&flip)).then_some(value);
-        self.land(flip, value);
+        let flip = self.flips.at(&tag).try_get().none_if_missing();
+        self.land(flip.or_throw(CoinflipError::NotLost), value);
     }
 }
