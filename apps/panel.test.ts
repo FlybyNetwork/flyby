@@ -36,10 +36,13 @@ import type { Out } from "./purse.ts";
 const { Elsewhere, NoWord, Purse } = await import("./purse.ts");
 
 const called: Call[] = [{ hash: "1".repeat(32), from: "1", until: "301" }];
+let sessions = 0;
 /** The page of somebody who has 100 of each coin in the app, with the panel open. */
 async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coins = ["XLM"], ...more }: { who?: object; coins?: string[]; inPlay?: () => string; collect?: () => Promise<unknown>; changed?: () => void; comes?: () => bigint; sent?: () => void } = {}) {
   stellar = fresh();
   const { flyby } = session();
+  // One of its own, as the pages of an earlier test still go on asking.
+  flyby.status.operator = ++sessions;
   flyby.status.tokens[0]!.stellar = XLM;
   mock.method(rpc.Server.prototype, "getLedgerEntries", answer(() => ({ entries: stellar.has ? [{ val: { value: { numSubEntries: 0, ext: { type: "v0" } } } }] : [] })));
   mock.method(rpc.Server.prototype, "getHealth", async () => ({ oldestLedger: 1, latestLedger: 2 }));
@@ -66,14 +69,15 @@ async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coin
   // What the session has of the last call: that it ran, once it has paid something out.
   Object.assign(flyby.client, { getTransactionReceipt: async () => (went.length ? { execution: { result: "return" }, total: totalTo(went.at(-1)!.to) } : null) });
   let change = (_?: object) => {};
-  const signIn = { who: who as object | undefined, need: async () => signIn.who, onChange: (then: typeof change) => void (change = then) };
+  let stays = (): string | undefined => undefined;
+  const signIn = { who: who as object | undefined, need: async () => signIn.who, onChange: (then: typeof change) => void (change = then), alsoStays: (more: typeof stays) => void (stays = more) };
   const money = startMoney({ flyby, me: player as never, signIn: signIn as never, name: "app", coins, say: (text) => said.push(text), ...more });
   await money.open();
   await turns();
   const field = (id: string) => dialog()!.all.find((one) => one.id === id)!;
   const type = (id: string, value: string) => { field(id).value = value; (field(id).oninput as () => void)(); };
   return {
-    money, held, went, said, player, field, type,
+    money, held, went, said, player, field, type, stays: () => stays(),
     status: () => dialog()!.all.find((one) => one.className === "money-status")!.textContent,
     /** The button that is there to move money, or to look an address up. */
     go: () => shown().find((one) => one.className === "money-go")!,
@@ -728,6 +732,55 @@ test("one that nobody can tell the end of stays until the player removes it", as
   await press("Remove");
   await turns();
   assert.deepEqual([purse.outs, says(/we can't tell/)], [[], false]);
+});
+
+test("what ended while nobody looked is said by the next page, and the rest is gone on with, also where the app is not ready for it yet", async (t) => {
+  const { money, player, swap } = await open(), { purse } = money, { flyby } = purse as unknown as { flyby: sdk.Flyby };
+  // The page before is gone.
+  dialog()!.close();
+  swap();
+  keep(purse, { id: "a", symbol: "XLM", to: me, amount: String(5n * TOKEN), calls: called, at: Date.now(), total: "1", isPaid: true, isUntold: true });
+  keep(purse, { id: "b", symbol: "XLM", to: friend, amount: String(7n * TOKEN), calls: called, at: Date.now() - 1, isUntold: true });
+  localStorage.setItem(purse["deposit"](purse.coins[0]!).place, `${50n * TOKEN} signed`);
+  const said: string[] = [], asked: unknown[] = [], brings = t.mock.method(Purse.prototype, "bring", async () => { localStorage.removeItem(purse["deposit"](purse.coins[0]!).place); return 50n * TOKEN; });
+  Object.assign(flyby.client, { getTransactionReceipt: async (of: unknown) => void asked.push(of) });
+  const signIn = { who: { address: me, how: "wallet" }, need: async () => signIn.who, onChange() {}, alsoStays() {} };
+  // As the apps have it: what `changed` calls comes further down the page.
+  startMoney({ flyby, me: player as never, signIn: signIn as never, name: "app", coins: ["XLM"], say: (text) => said.push(text), changed: () => void again() });
+  assert.deepEqual([said, purse.outs[0]!.isUntold], [[], true], "whoever presses now still hears of it first");
+  const again = async () => {};
+  await until(() => asked.length > 0 && said.length > 1);
+  assert.deepEqual([said.slice(0, 2), purse.outs.map(({ isUntold }) => isUntold)], [["5 XLM has arrived at your account.", "50 XLM from Stellar is here."], [false, true]]);
+  assert.equal(brings.mock.callCount(), 1);
+});
+
+test("an app that fails at what changed keeps nobody from hearing how a withdrawal ended", async () => {
+  const page = await open({ changed: () => { throw new Error("The page can't show that"); } });
+  page.type("money-amount", "5");
+  await go(page);
+  dialog()!.close();
+  stellar.paid = 5n * TOKEN;
+  await until(() => page.said.length > 0);
+  assert.deepEqual(page.said, ["5 XLM has arrived at your account."]);
+});
+
+test("the end of a withdrawal leaves the amount of a deposit as it was typed", async () => {
+  const page = await open(), { purse } = page.money;
+  keep(purse, { id: "a", symbol: "XLM", to: me, amount: String(5n * TOKEN), calls: called, at: Date.now() });
+  tell("storage");
+  await press("← Add to this app");
+  page.type("money-amount", "50");
+  keep(purse, { ...purse.outs[0]!, isBack: true });
+  tell("storage");
+  assert.match(page.status(), /^Your 5 XLM didn't go out/);
+  assert.equal(page.field("money-amount").value, "50");
+});
+
+test("a deposit on its way is among what stays behind at a log-out", async () => {
+  const page = await open(), { purse } = page.money;
+  assert.equal(page.stays(), undefined);
+  localStorage.setItem(purse["deposit"](purse.coins[0]!).place, `${50n * TOKEN} signed`);
+  assert.equal(page.stays(), "50 XLM on its way");
 });
 
 test("what another tab leaves behind is gone on with, from the moment it is noted and each time the panel opens", async (t) => {

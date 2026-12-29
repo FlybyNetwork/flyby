@@ -58,8 +58,7 @@ const signIn = startSignIn({
   button: $("account"),
   keeps: "Your dollars and your bets are kept by this browser. Withdraw before you clear its data.",
   stays: () => {
-    const coming = purse?.coming();
-    const parts = [money !== undefined && money >= CENT ? dollars(money) : "", ...atStake(), coming ? `${dollars(coming)} on its way` : ""];
+    const parts = [money !== undefined && money >= CENT ? dollars(money) : "", ...atStake()];
     return parts.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1") || undefined;
   },
 });

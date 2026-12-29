@@ -29,11 +29,12 @@ const SLOW_MS = 10_000;
 
 const last = new Map<string, Promise<unknown>>();
 /** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. Gives what the work
- * gives. With `ifFree` it does nothing if another tab is at it, and gives nothing. */
-export function inTurn<T>(name: string, work: () => Promise<T>, ifFree?: false): Promise<T>;
+ * gives. With `ifFree` it does nothing if another tab is at it, and gives nothing. It waits for other tabs for `ms` at most, if that is
+ * given, and throws then: a browser may let one sleep. */
+export function inTurn<T>(name: string, work: () => Promise<T>, ifFree?: false, ms?: number): Promise<T>;
 export function inTurn<T>(name: string, work: () => Promise<T>, ifFree: boolean): Promise<T | undefined>;
-export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false): Promise<T | undefined> {
-  if (navigator.locks) return navigator.locks.request(name, { ifAvailable: ifFree }, async (lock) => (lock ? await work() : undefined));
+export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false, ms?: number): Promise<T | undefined> {
+  if (navigator.locks) return navigator.locks.request(name, ms ? { signal: AbortSignal.timeout(ms) } : { ifAvailable: ifFree }, async (lock) => (lock ? await work() : undefined));
   const mine = (last.get(name) ?? Promise.resolve()).then(work);
   last.set(name, mine.catch(() => {}));
   return mine;

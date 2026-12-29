@@ -40,6 +40,8 @@ export interface SignIn {
   openName(by: HTMLButtonElement): void;
   /** Told when somebody has signed in, and again when their first money has come. */
   onChange(told: (who: SignedIn | undefined) => void): void;
+  /** Asked for what else would stay behind, beside what `stays` says. */
+  alsoStays(more: () => string | undefined): void;
   /** Signs out, here and on every app that shares the sign-in, and starts the page over. */
   out(): void;
 }
@@ -442,6 +444,10 @@ export function startSignIn(options: SignInOptions): SignIn {
   const arriving = `${app}-arriving`;
   const waiting = `${app}-left`;
 
+  let more = (): string | undefined => undefined;
+  /** All that would stay behind. */
+  const stays = () => [options.stays?.(), more()].filter(Boolean).join(", and ") || undefined;
+
   function startOver() {
     answerOf(() => saveKeys(app));
     location.reload();
@@ -452,7 +458,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!claim(app, kept.address, goesAlong)) return false;
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
-    openName = menuOf(button, who, out, options.stays ?? (() => undefined), () => !!net && isTestnet(net), asksName, draw, options.keeps);
+    openName = menuOf(button, who, out, stays, () => !!net && isTestnet(net), asksName, draw, options.keeps);
     draw();
     // After a turn, as `network` may use what the app's page sets up below this call.
     setTimeout(async () => {
@@ -673,9 +679,9 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (now?.address === who?.address) return isOutdated(app) ? startOver() : draw();
     if (who || !now) return startOver();
     // Of a round that went to another account meanwhile, nothing stays for the next one.
-    const stays = isOutdated(app) ? undefined : answerOf(() => options.stays?.());
+    const behind = isOutdated(app) ? undefined : answerOf(stays);
     if (!enter(now)) {
-      if (stays) sessionStorage.setItem(waiting, stays);
+      if (behind) sessionStorage.setItem(waiting, behind);
       return startOver();
     }
     // What was pressed in this tab was pressed before, and maybe nobody looks at it.
@@ -704,5 +710,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, openName: (by) => openName(by), onChange: (tell) => void told.push(tell), out };
+  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, openName: (by) => openName(by), onChange: (tell) => void told.push(tell), alsoStays: (one) => { more = one; }, out };
 }

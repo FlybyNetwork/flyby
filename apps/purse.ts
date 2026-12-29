@@ -100,8 +100,8 @@ export class Purse {
   private name: string;
   private me: Player;
   private changed: () => void;
-  /** Told what became of something from before. */
-  private came: (text: string) => void = () => {};
+  /** Told what became of something from before, and whether that was a withdrawal. */
+  private came?: (text: string, isOut?: boolean) => void;
   /** Told of each that Stellar has paid while the page is open. */
   private paid: (out: Out) => void;
 
@@ -160,11 +160,18 @@ export class Purse {
       if (!out.isPaid && !out.isBack) {
         if (!this.open.has(out.id)) this.open.set(out.id, true);
       } else if (this.open.get(out.id) ?? out.isUntold) {
+        // Until it was said a second press is stopped, so nothing that fails here may count as said.
+        try {
+          if (out.isPaid) this.paid(out);
+          else if (!this.came) continue;
+          else this.came(`Your ${sumOf(out)} didn't go out, so nothing was sent. Your money is still here.`, true);
+        } catch (e) {
+          console.warn("The page could not say how a withdrawal ended:", e);
+          continue;
+        }
         this.open.set(out.id, false);
         // In a tab that nobody looks at it is said to nobody.
         if (out.isUntold && !document.hidden) this.note(out, { isUntold: false });
-        if (out.isPaid) this.paid(out);
-        else this.came(`Your ${sumOf(out)} didn't go out, so nothing was sent. Your money is still here.`);
       }
     }
   }
@@ -253,9 +260,13 @@ export class Purse {
 
   /** Whether one without an answer went out after all, or undefined if nobody can tell yet. One tab looks at a time, and the others take what it found. */
   private settle(out: Out, ms = SETTLES_MS) {
-    return inTurn(`${this.place}-${out.id}`, async () => {
+    const known = () => {
       const now = this.now(out);
-      return isUnknown(now) ? this.look(now, ms) : !now.isBack;
+      return isUnknown(now) ? undefined : !now.isBack;
+    };
+    return inTurn(`${this.place}-${out.id}`, async () => known() ?? this.look(this.now(out), ms), false, ms).catch((e) => {
+      console.warn("Another tab is looking and doesn't come to an end:", e);
+      return known();
     });
   }
 
@@ -451,7 +462,7 @@ export class Purse {
 
   /** Sees everything that is on its way to its end, for as long as the page is open, whichever tab began it. What runs already goes on.
    * `came` is told what became of it. */
-  async resume(who: SignedIn, came = this.came) {
+  async resume(who: SignedIn, came = this.came ?? (() => {})) {
     this.came = came;
     this.takeOver();
     this.tellEnds();

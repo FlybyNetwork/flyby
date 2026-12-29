@@ -20,7 +20,7 @@ const WAYS = { Withdraw: "Withdraw to Stellar →", "Add money": "← Add to thi
 export interface MoneyOptions {
   flyby: Flyby;
   me: Pick<Account, "address" | "account" | "held" | "payOut" | "changed">;
-  signIn: Pick<SignIn, "who" | "need" | "onChange">;
+  signIn: Pick<SignIn, "who" | "need" | "onChange" | "alsoStays">;
   /** The app's, as in the keys it keeps. */
   name: string;
   /** What it plays with. XLM shows also while they have some of it here. */
@@ -47,9 +47,17 @@ interface Confirmed { coin: Coin; amount: bigint; to: string }
 export const inFours = (address: string) => address.match(/.{1,4}/g)!.join(" ");
 
 /** Returns what opens it. */
-export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", comes = () => 0n, collect, changed = () => {}, sent = () => {}, say = () => {} }: MoneyOptions) {
+export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", comes = () => 0n, collect, changed: hears = () => {}, sent = () => {}, say = () => {} }: MoneyOptions) {
   const { network, hub, tokens } = flyby.status;
   const isTestnet = network.passphrase.startsWith("Test");
+  /** Nothing about money ends because the page around it fails. */
+  const changed = () => {
+    try {
+      hears();
+    } catch (e) {
+      console.warn("The page could not take in what changed:", e);
+    }
+  };
   const purse = new Purse(flyby, name, me, () => { drawMoves(); changed(); }, arrived);
   const here = new Map<Coin, bigint>(), there = new Map<Coin, { all: bigint; free: bigint }>();
   let [way, coin]: [Way, Coin] = ["Withdraw", purse.coins.find(({ symbol }) => symbol === coins[0])!];
@@ -343,10 +351,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       throw e;
     }
   }
-  const came = (text: string) => {
+  const came = (text: string, isOut = false) => {
     changed();
     // Another tab may just have added it, and the next press would be a second one.
-    if (way === "Add money" && !isBusy) amount.value = "";
+    if (way === "Add money" && !isOut && !isBusy) amount.value = "";
     draw();
     if (isBusy) late += ` ${text}`;
     else report(text);
@@ -426,7 +434,9 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     if (signIn.who) void purse.resume(signIn.who, came);
   };
   addEventListener("storage", follow);
-  follow();
+  // After a turn, as what it calls may come further down in the app's page.
+  setTimeout(follow);
+  signIn.alsoStays(() => purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum).map(([{ symbol }, sum]) => `${amountOf(sum, symbol)} on its way`).join(" and ") || undefined);
 
   return {
     purse,

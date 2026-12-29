@@ -1108,6 +1108,42 @@ test("a tab whose deposit another one sees through says so once, and its own is 
   assert.equal(here.said.length, 1);
 });
 
+test("one whose end could not be told still stops a second press, and is told once it can be", async () => {
+  const it = playing(), told: string[] = [];
+  let fails = true;
+  const tell = (text: string) => {
+    if (fails) throw new Error("The page can't say it yet");
+    told.push(text);
+  };
+  const open = () => new Purse(it.flyby, "app", it.account, () => {}, ({ id }) => tell(id));
+  const page = open(), [xlm] = page.coins, one = { symbol: "XLM", to: friend, amount: String(TOKEN), calls: called(), at: Date.now() };
+  page["keep"]({ ...one, id: "back", isBack: true, isUntold: true });
+  page["keep"]({ ...one, id: "paid", total: "1", isPaid: true, isUntold: true });
+  await page.resume(who, tell);
+  assert.deepEqual(page.outs.map(({ isUntold }) => isUntold), [true, true]);
+  await assert.rejects(page.withdraw(xlm!, friend, TOKEN), /did go out, so nothing more was sent/);
+  assert.equal(it.exits.length, 0);
+  // That was word of the one that was paid.
+  fails = false;
+  await open().resume(who, tell);
+  assert.deepEqual(told, ["Your 1 XLM didn't go out, so nothing was sent. Your money is still here."]);
+  assert.deepEqual(page.outs.map(({ isUntold }) => isUntold), [false, false]);
+});
+
+test("a press doesn't wait for a tab that sleeps while it looks", { skip: !navigator.locks }, async () => {
+  const it = playing(), purse = it.open(), out = { id: "a", symbol: "XLM", to: me, amount: String(TOKEN), at: Date.now(), calls: called() };
+  purse["keep"](out);
+  let wakes = () => {};
+  const sleeps = navigator.locks.request(`${purse["place"]}-a`, () => new Promise<void>((done) => (wakes = done)));
+  assert.equal(await purse["settle"](out, 50), undefined, "nobody can tell yet");
+  assert.equal(isUnknown(purse.outs[0]!), true);
+  // Unless that tab wrote down what it found.
+  purse["keep"]({ ...out, total: "1" });
+  assert.equal(await purse["settle"](out, 50), true);
+  wakes();
+  await sleeps;
+});
+
 for (const isDeclined of [false, true]) test(`a tab that only follows never brings back a deposit that ${isDeclined ? "failed" : "came"} in another one`, async () => {
   const it = playing(), [here, there] = twoTabs(it), [, dollar] = here.purse.coins, { seen, fill } = bringing(it), { deposit } = it.flyby;
   let [ends, fails] = [() => {}, () => {}];
