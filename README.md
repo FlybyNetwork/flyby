@@ -132,7 +132,7 @@ exchanges, checked against two other sources. These are stand-ins:
 
 - **Money:** XLM from testnet's faucet, and test dollars that we issue. We fill the banks of Tapline, Roulette and Up or down.
 - **The operator:** us, with one node for each session and no council.
-- **Players:** we run bots in Outgrow, Holdfast, Roulette, Coin flip and Sealed bids. Most offers on Exchange come from our market maker.
+- **Players:** we run bots in Outgrow, Holdfast, Roulette, Coin flip and Sealed bids. All offers on Exchange are our own market maker's until others come.
 - **Shops:** Budget's shop is a program of ours that sells free prices, and nothing makes it answer. The program that buys runs in the page, unless
   you run [your own](apps/budget/agent.ts). Nothing is delivered in Sealed bids, and a seller can bid too, also from another account.
 - **Holdfast's looks:** a clone shows plain shapes for the soldiers, hands and guns, as we may not pass on the models, moves and sounds we bought.
