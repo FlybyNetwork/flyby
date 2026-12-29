@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
+import { Keypair } from "@stellar/stellar-sdk";
 
 const mocked = (t: { mock: { module: Function } }, path: string, namedExports: object) => t.mock.module(path, { namedExports });
 
@@ -30,4 +32,103 @@ test("the page passes each block that it reads on to the session it calls, with 
     take(undefined, true);
   }
   assert.deepEqual(saw, [{ background: undefined, block: 1234n, at: 5000 }]);
+});
+
+class Part {
+  id = "";
+  hidden = false;
+  inert = false;
+  text = "";
+  href = "";
+  onclick = () => {};
+  children: Part[] = [];
+  append(...parts: (Part | string)[]) {
+    for (const part of parts) typeof part === "string" ? (this.text += part) : this.children.push(part);
+  }
+  prepend(part: Part) { this.children.unshift(part); }
+  replaceChildren(...parts: Part[]) { this.children = parts; }
+  get textContent(): string { return this.text + this.children.map((part) => part.textContent).join("|"); }
+  set textContent(text: string) { [this.text, this.children] = [text, []]; }
+  addEventListener() {}
+  setAttribute() {}
+  focus() {}
+}
+
+let opened = 0;
+/** Opens the page in a browser that keeps `store`. The first counter it locks has this `number` on the session, and each holds 5 when it's back. */
+async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> | undefined, { number = 7n, isUp = false, ledger = 0 } = {}) {
+  const ids = [...readFileSync(new URL("../fly/index.html", import.meta.url), "utf8").matchAll(/ id="([^"]+)"/g)].map(([, id]) => id!);
+  const page = new Map(ids.map((id) => [id, Object.assign(new Part(), { id, hidden: id === "last" || id === "aboard" })]));
+  const find = (part: Part, id: string): Part | undefined => (part.id === id ? part : part.children.map((child) => find(child, id)).find(Boolean));
+  const document = { hidden: false, createElement: () => new Part(), getElementById: (id: string) => page.get(id) ?? [...page.values()].map((part) => find(part, id)).find(Boolean) ?? null, addEventListener() {} };
+  const storage = { getItem: (k: string) => store?.get(k) ?? null, setItem: (k: string, v: string) => { if (!store) throw new Error("full"); store.set(k, v); }, removeItem: (k: string) => void store?.delete(k) };
+  Object.assign(globalThis, { document, setInterval: () => 0 });
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: storage });
+  const contracts = { hub: "HUB", operator: 1, home: "HOME", app: "APP" };
+  let take!: (entries: object[], ledger?: number) => void;
+  class Trip {
+    delegation?: bigint;
+    owner: Keypair;
+    key: Uint8Array;
+    constructor(_: unknown, __: unknown, owner = Keypair.random(), key = new Uint8Array(32)) {
+      [this.owner, this.key] = [owner, key];
+    }
+    async prepare() {}
+    async there() { return this.delegation === undefined ? 0n : 5n; }
+    // The page's watch, which would never end, asks with a client.
+    async here(client?: object) { return client ? new Promise<bigint>(() => {}) : 0n; }
+    async resume() { if (isUp) this.delegation = number; return isUp; }
+    async handOver() { this.delegation = number++; }
+    async bringHome() { return 5n; }
+    async isAway() { return true; }
+  }
+  const flyby = { client: {}, status: { network: { passphrase: "Test" } }, saw() {}, hasRoom: async () => {} };
+  const beside = (path: string) => new URL(path, import.meta.url).href;
+  const mocks = [
+    ["@flyby/sdk", { ...sdk, openFlyby: async () => flyby }],
+    [beside("./shell.ts"), {}],
+    [beside("./hero.ts"), { hero: new Proxy({}, { get: () => () => {} }) }],
+    [beside("../../apps/moved.ts"), { whenMoved() {} }],
+    [beside("../../apps/starter/src/trip.ts"), { TIMER: {}, Trip }],
+    [beside("./ledger.ts"), { readHub: (_: unknown, on: typeof take) => (take = on)([], ledger) }],
+    [beside("./entries.ts"), { learnNames: async () => contracts, ownContracts: async () => contracts, nameOf: (e: { called: string }) => e.called, txLink: (tx: string) => Object.assign(new Part(), { text: tx.slice(0, 2), href: tx }) }],
+    [beside("./pulse.ts"), { GATEWAY: "", isLow() {}, isResting() {}, onBlock() {}, onLedger() {}, onSession() {}, outOfReach() {}, paceText() {}, way: { text: () => "" } }],
+  ].map(([path, exports]) => mocked(t, path as string, exports as object));
+  await import(`./fly.ts?${++opened}`);
+  for (const mock of mocks) mock.restore();
+  await sleep(20);
+  const at = (id: string) => page.get(id)!;
+  const press = async (id: string) => { at(id).onclick(); await sleep(20); };
+  return { at, press, take };
+}
+
+const tx = (letter: string) => letter.repeat(64);
+const event = (id: string, called: string, ledger: number, fields: object, name = "committed") => ({ id, called, name, tx: tx(id), ledger, at: new Date(2026, 11, 29, 2, ledger), fields });
+const LOCKED = event("a", "Locked", 10, { arrival: 7n }, "delegated");
+const RELEASED = event("c", "Released", 14, { delegation: 7n, released: true });
+
+test("the ledgers that closed meanwhile are counted from the lock to the release, and only if the page was told of both", async (t) => {
+  const store = new Map<string, string>();
+  const page = await open(t, store);
+  page.take([LOCKED]);
+  await page.press("go");
+  await page.press("home");
+  assert.doesNotMatch(page.at("log").textContent, /ledgers closed/);
+  page.take([RELEASED]);
+  assert.match(page.at("log").textContent, /while it was away\|4\|Released, in ledger 14/);
+  // Of the next one it's told only of the release.
+  await page.press("go");
+  await page.press("home");
+  page.take([event("d", "Released", 99, { delegation: 8n, released: true })]);
+  assert.match(page.at("log").textContent, /^Released, in ledger 99\|dd\|Back on Stellar with 5/);
+});
+
+test("a counter that came home while the page was closed has no number of ledgers", async (t) => {
+  const store = new Map<string, string>();
+  await (await open(t, store)).press("go");
+  t.mock.method(globalThis, "setTimeout", (work: () => void) => setImmediate(work));
+  const again = await open(t, store, { ledger: 15 });
+  for (let i = 0; i < 50; i++) await new Promise(setImmediate);
+  again.take([RELEASED]);
+  assert.match(again.at("log").textContent, /^Back on Stellar with \d\|$/);
 });
