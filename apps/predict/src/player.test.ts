@@ -106,6 +106,21 @@ test("a bet that was sent without an answer is found by its time, and nothing ol
   assert.deepEqual([settled.map(({ bet }) => bet.id), isWhole], [ids.slice(2, 5), true]);
 });
 
+test("a bet that isn't found is undone only if the session still has all blocks since it began", async () => {
+  const { flyby } = session(), player = new Player(flyby, { app });
+  let oldest = 1n;
+  Object.assign(flyby.client, {
+    getEvents: async () => ({ events: [], nextCursor: null, oldestIndexedBlockHeight: oldest }),
+    // One each 100 ms.
+    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: blockHeight * 100_000_000n }),
+  } as unknown as Flyby["client"]);
+  mock.method(SettleEvent, "filter", () => ({}));
+  const isWhole = async (...ids: bigint[]) => (await player.ended(ids)).isWhole;
+  assert.equal(await isWhole(700_000n), true);
+  oldest = 7000n;
+  assert.deepEqual([await isWhole(700_000n), await isWhole(699_999n), await isWhole(800_000n, 600_000n)], [true, false, false]);
+});
+
 /** A player with stakes on old rounds: 1 won 13, 2 lost, 3 never landed, 4 is not over, and bets are taken on 5. */
 function owed(of: string, rounds: string[]) {
   const { flyby } = session(), player = new Player(flyby, { app }), claimed: string[] = [], { client } = flyby;
