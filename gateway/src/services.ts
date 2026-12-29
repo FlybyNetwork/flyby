@@ -208,6 +208,9 @@ export async function startServices(o: ServiceOptions) {
   let late: number | undefined;
   let behindAt = 0;
   const sending = new Map<string, number>();
+  /** When each app without a record from Stellar last had a call sent. */
+  const served = new Map<string, number>();
+  let serving = 0;
   let sendingOthers = 0;
 
   async function reload(app: ContractAddress, tag: bigint) {
@@ -430,16 +433,21 @@ export async function startServices(o: ServiceOptions) {
     };
     // The longest wait first, or an app's fast timers would take all of its places.
     const proved = ready(requests).filter(([, j]) => (j as Request).proof);
-    // But first whose app has the fewest calls out, or a long backlog would keep the others waiting.
-    const turns = new Map<string, number>();
-    const inTurn = [...ready(tasks), ...proved].sort(([, a], [, b]) => a.due - b.due).map(([key, job]) => {
-      const turn = turns.get(appOf(key)) ?? out(key);
-      turns.set(appOf(key), turn + 1);
-      return { key, job, turn };
-    }).sort((a, b) => a.turn - b.turn);
-    for (const { key, job } of inTurn) {
+    const longest = [...ready(tasks), ...proved].sort(([, a], [, b]) => a.due - b.due);
+    const isKnown = ([key]: [string, Job]) => waiting.known.has(appOf(key));
+    // Of the others whose app has the fewest calls out and went longest without, or a long backlog would keep the rest waiting.
+    const nths = new Map<string, number>();
+    const others = longest.filter((one) => !isKnown(one)).map((one) => {
+      const app = appOf(one[0]);
+      const nth = nths.get(app) ?? out(one[0]);
+      nths.set(app, nth + 1);
+      return { one, nth, last: served.get(app) ?? 0 };
+    }).sort((a, b) => a.nth - b.nth || a.last - b.last);
+    if (served.size > MOST_ALL) served.clear();
+    for (const [key, job] of [...longest.filter(isKnown), ...others.map(({ one }) => one)]) {
       if (working.size >= MOST_SENDING_ALL) break;
       if (busy(key)) continue;
+      if (!waiting.known.has(appOf(key))) served.set(appOf(key), ++serving);
       const ticking = tasks.get(key);
       if (ticking !== job) work(() => fulfil(job as Request));
       else {

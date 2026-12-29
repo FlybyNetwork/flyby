@@ -327,6 +327,10 @@ test("a new player whose network has had its share of tokens is told so", async 
     throw new sdk.NoAnswer("This account has no session tokens, which every call needs");
   };
   await assert.rejects(play(), /Too many new players from your network/);
+  fund = () => {
+    throw new sdk.FaucetEmpty("Too many faucet requests from your network, which has had its share for now. Try again in 12 minutes");
+  };
+  await assert.rejects(play(), /from your network\. Try again in 12 minutes\.$/);
   // A crowd passes in seconds and has nothing to do with new players.
   fund = () => {
     throw new sdk.NotTaken("Too many calls");

@@ -342,11 +342,15 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
   };
   assert.deepEqual(says(["old-node.cjs"]), [0, ""]);
   const [old, why] = says(["--no-experimental-strip-types", "old-node.cjs"]);
-  assert.deepEqual([old, /^Flyby needs Node 22\.18 or newer, and this is /.test(why)], [1, true]);
+  assert.deepEqual([old, /^Flyby needs Node 22\.18, 23\.6 or newer, and this is /.test(why)], [1, true]);
   const [intel, chip] = says(["-r", "./mac.cjs", "start.ts"]);
-  assert.deepEqual([intel, /^The engine doesn't run on a Mac with an Intel chip/.test(chip)], [1, true], chip);
+  assert.deepEqual([intel, /^The engine doesn't run on a Mac with an Intel chip.*docker compose up/.test(chip)], [1, true], chip);
   const [full, disk] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "1" });
   assert.deepEqual([full, /^Only 1 GB of disk are free.*Make room/.test(disk)], [1, true], disk);
+  // Without another engine on this computer.
+  rmSync(join(dir, ".tools"), { recursive: true });
+  const [bare, most] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });
+  assert.deepEqual([bare, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(most)], [1, true], most);
   rmSync(join(dir, "node_modules"), { recursive: true });
   const [first, more] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4" });
   assert.deepEqual([first, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(more)], [1, true], more);

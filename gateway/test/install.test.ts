@@ -50,7 +50,7 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
 test("a Mac with an Intel chip is told so before anything is built, and no other computer is", () => {
   const mac = { platform: "darwin", arch: "x64" };
   const no = () => { throw new Error("unknown oid"); };
-  assert.match(unfit(mac, no)!, /Intel chip.*docker compose up/);
+  assert.match(unfit(mac, no)!, /Intel chip/);
   assert.match(unfit(mac, () => false)!, /Intel chip/);
   assert.equal(unfit(mac, () => true), undefined);
   for (const one of [{ platform: "darwin", arch: "arm64" }, { platform: "linux", arch: "x64" }]) assert.equal(unfit(one, no), undefined);

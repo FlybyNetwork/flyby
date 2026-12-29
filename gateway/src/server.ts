@@ -62,6 +62,7 @@ const MAX_STREAMS_EACH = 250;
 const MAX_WATCHED_EACH = 50;
 /** Reads of whole blocks at once, each of which is hundreds of questions to the engine. */
 const MAX_BLOCK_READS = 32;
+/** For a whole range too, or four times this would be all of them. */
 const MAX_BLOCK_READS_EACH = 8;
 /** A question about an unfinished call is held for only this many at once from one place. */
 export const MAX_HELD_EACH = 64;
@@ -787,7 +788,8 @@ function allowance(perSecond: number, most: number, times = 1) {
     const { count, at } = left.get(key) ?? { count: most * rate, at: now() };
     return { key, rate, have: Math.min(most * rate, count + (now() - at) * perSecond * rate) };
   });
-  /** Whether it may, for what it costs. What is `done` already is charged whatever is left. With a `share` it may use only that part of its allowance. */
+  /** Whether it may, for what it costs. What is `done` already is charged whatever is left, but its
+   * debt is the caller's alone, as the others of its range did nothing. With a `share` it may use only that part of its allowance. */
   const may = (who: string, cost = 1, done = false, share = 1) => {
     if (isKnown(who)) return true;
     if (left.size > clearAt) {
@@ -797,7 +799,7 @@ function allowance(perSecond: number, most: number, times = 1) {
     }
     const all = has(who);
     const yes = done || all.every(({ have, rate }) => have - cost >= most * rate * (1 - share));
-    for (const { key, rate, have } of all) left.set(key, { count: yes ? have - cost : have, at: now(), rate });
+    for (const { key, rate, have } of all) left.set(key, { count: !yes ? have : key === who ? have - cost : Math.max(0, have - cost), at: now(), rate });
     return yes;
   };
   return Object.assign(may, {

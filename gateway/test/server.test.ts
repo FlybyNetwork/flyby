@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { createServer } from "node:http";
+import { type ClientRequest, createServer, type IncomingMessage, request } from "node:http";
 import { connect as connectSocket } from "node:net";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1051,6 +1051,91 @@ test("with little disk left the apps of a first start still fit, and whoever sen
   assert.deepEqual([refused.status, await refused.text()], [429, "Too many bytes of calls. Only 4 GB of disk are left, so each counts 20 times until there is more room"]);
   // Hundreds of ordinary calls from one address fit all the same.
   for (let i = 0; i < 300; i++) assert.equal((await send(1200, { "x-forwarded-for": "8.7.1.2" })).status, 200);
+});
+
+test("one address that runs into debt does not shut out the others of its range", async (t) => {
+  // They begin before the first one is charged.
+  let begun = 0;
+  const blocks = async () => {
+    begun++;
+    while (begun < 8) await sleep(10);
+    return Array.from({ length: 100 }, (_, i) => ({ height: i + 1, calls: Array(40).fill("x".repeat(1000)) }));
+  };
+  const askChecked = options.journal.askChecked.bind(options.journal);
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  const limits = { callsPerSecond: 400, faucetPerHour: 1 };
+  t.after(await startServer({ ...options, port: 9782, pace, limits, journal: { blocks, askChecked } as unknown as Journal }));
+  const ask = async (from: string, path: string, body?: string) => {
+    const answer = await fetch(`http://127.0.0.1:9782${path}`, { method: body ? "POST" : "GET", headers: { "x-forwarded-for": from }, body });
+    await answer.text();
+    return answer.status;
+  };
+  const tip = JSON.stringify({ id: 1, method: "getChainTip", params: {} });
+  await Promise.all(Array.from({ length: 8 }, () => ask("2001:db8:f:1::1", "/blocks?from=1")));
+  for (let i = 0; i < 20; i++, await sleep(100)) assert.equal(await ask("2001:db8:f:2::1", "/rpc", tip), 200);
+  assert.equal(await ask("2001:db8:f:1::1", "/rpc", tip), 429);
+});
+
+test("whoever rents a range of addresses leaves the gateway's memory and queries to others", async (t) => {
+  const engine = createServer((req, res) => void req.resume().on("end", () => res.end(`{"jsonrpc":"2.0","id":1,"result":"${"x".repeat(11_500_000)}"}`))).listen(9781, "127.0.0.1");
+  t.after(() => (engine.closeAllConnections(), engine.close()));
+  const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
+  t.after(await startServer({ ...options, port: 9780, node: "http://127.0.0.1:9781", client: logging(() => 0).client, pace, limits: { callsPerSecond: 100_000, faucetPerHour: 1 } }));
+  const open: ClientRequest[] = [];
+  t.after(() => open.forEach((one) => one.destroy()));
+  /** The answer's status, or none within a second and a half. Nothing more of it is read. */
+  const ask = (from: string, path: string, body?: string, length = body?.length ?? 0) => new Promise<number | undefined>((done) => {
+    const one = request({ port: 9780, host: "127.0.0.1", path, method: body ? "POST" : "GET", agent: false, headers: { "x-forwarded-for": from, ...(body && { "content-length": length }) } });
+    open.push(one);
+    one.on("error", () => {});
+    one.on("response", (answer: IncomingMessage) => done(answer.statusCode));
+    if (body) one.write(body);
+    if (!body || length === body.length) one.end();
+    void sleep(1500).then(() => done(undefined));
+  });
+  const phone = (n: number) => `2001:db8:e:${n}::1`;
+  const name = () => toBase58(randomBytes(32) as Uint8Array as ContractAddress);
+  const watch = (from: string, many: number) => ask(from, `/events?${Array.from({ length: many }, () => `contract=${name()}`).join("&")}`);
+
+  // 40 different contracts for each of five addresses is all that four places may watch.
+  for (let i = 0; i < 25; i++) assert.equal(await watch(phone(i % 5), 8), 200);
+  assert.deepEqual([await watch(phone(6), 1), await watch("8.8.2.1", 8)], [429, 200]);
+
+  // Fourteen requests of a megabyte that never end, from each of five.
+  const half = "x".repeat(980_000);
+  const begun = await Promise.all(Array.from({ length: 70 }, (_, i) => ask(phone(i % 5), "/rpc", half, half.length + 1)));
+  assert(begun.includes(429) && begun.filter((status) => status === undefined).length >= 60, begun.join());
+  assert.equal(await ask("8.8.2.2", "/rpc", half, half.length + 1), undefined);
+
+  // Four long answers that nobody reads, for each of five.
+  const long = JSON.stringify({ id: 1, method: "getStorage", params: {} });
+  const answers: (number | undefined)[] = [];
+  for (let i = 0; i < 18; i++) answers.push(await ask(phone(10 + (i % 5)), "/rpc", long));
+  assert.deepEqual([...new Set(answers.slice(0, 16)), ...answers.slice(16)], [200, 503, 503]);
+  assert.equal(await ask("8.8.2.3", "/rpc", long), 200);
+});
+
+test("whoever rents a range of addresses leaves reads of blocks for others", async (t) => {
+  let reading = 0;
+  const blocks = (_from: number, _count: number, _call: number, signal: AbortSignal) => {
+    reading++;
+    return new Promise((_, fail) => signal.addEventListener("abort", () => fail(signal.reason)));
+  };
+  t.after(await startServer({ ...options, journal: { blocks } as unknown as Journal, port: 9779 }));
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const read = (from: string) => fetch("http://127.0.0.1:9779/blocks?from=1", { headers: { "x-forwarded-for": from }, signal: stop.signal });
+  const held = async (from: string, all: number) => {
+    read(from).catch(() => {});
+    for (let i = 0; reading < all; i++) {
+      assert(i < 300, `${reading} of ${all}`);
+      await sleep(10);
+    }
+  };
+  for (let i = 1; i <= 8; i++) await held(`2001:db8:d:${i % 2}::1`, i);
+  for (const one of [0, 1, 2]) assert.equal(await Promise.race([read(`2001:db8:d:${one}::1`).then(({ status }) => status), sleep(3000).then(() => "held")]), 429);
+  // Three witnesses elsewhere.
+  for (let i = 1; i <= 3; i++) await held(`8.8.1.${i}`, 8 + i);
 });
 
 test("blocks are read no further once whoever asked has left", async (t) => {

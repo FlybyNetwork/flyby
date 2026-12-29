@@ -194,6 +194,66 @@ test("strangers' timers that never run leave places for everyone else's", async 
   assert.equal(most, 400);
 });
 
+test("any number of apps without a record have only so many calls out, and one with a record runs", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const mine = address(99);
+  const other = (n: number) => {
+    const app = new Uint8Array(32).fill(9) as ContractAddress;
+    new DataView(app.buffer).setUint32(0, n);
+    return app;
+  };
+  const timer = (app: ContractAddress) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: 1n, task: { every_ms: 50n, left: 99n, due: 0n } } } },
+  });
+  const news = [...Array.from({ length: 2100 }, (_, n) => timer(other(n))), timer(mine)];
+  let [out, most, ran] = [0, 0, 0];
+  const call = async ({ invocation }: any) => {
+    if (Buffer.from(invocation.calldata).includes(Buffer.from(mine))) return ran++, {};
+    most = Math.max(most, ++out);
+    await sleep(3000);
+    out--;
+    throw new Error("The call was lost");
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [], apps: [toBase58(mine)] }, news, call).starting;
+  await until(() => most >= 500);
+  const before = ran;
+  await until(() => ran > before + 5);
+  await stop();
+  assert.equal(most, 500);
+});
+
+test("hundreds of apps with a backlog leave one that never had a record its turns", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const app = (n: number) => {
+    const one = new Uint8Array(32).fill(9) as ContractAddress;
+    new DataView(one.buffer).setUint32(0, n);
+    return one;
+  };
+  const honest = app(1_000_000);
+  const timer = (app: ContractAddress, tag: number, every_ms: bigint) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms, left: 99n, due: 0n } } } },
+  });
+  const news = [...Array.from({ length: 19_500 }, (_, i) => timer(app(i % 500), i, 50n)), timer(honest, 0, 1000n)];
+  let [out, most, ran] = [0, 0, 0];
+  const call = async ({ invocation }: any) => {
+    if (Buffer.from(invocation.calldata).includes(Buffer.from(honest))) return ran++, {};
+    most = Math.max(most, ++out);
+    await sleep(2000);
+    out--;
+    return {};
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [] }, news, call).starting;
+  await until(() => most >= 500);
+  await sleep(15_000);
+  await stop();
+  assert.equal(most, 500);
+  assert(ran >= 4, `${ran} in fifteen seconds`);
+});
+
 test("a few greedy apps leave one that never had a record its turns", async (t) => {
   t.after(() => mock.restoreAll());
   views(() => ({ task: null, at: 0n }));
