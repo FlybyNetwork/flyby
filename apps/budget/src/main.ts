@@ -1,5 +1,6 @@
-import { engineAddress, fromEngine, NoAnswer, TOKEN } from "@flyby/sdk";
+import { engineAddress, fromEngine, NoAnswer, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { Asset } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
@@ -41,23 +42,35 @@ let stuck = "";
 const rows: { limit: HTMLInputElement; agent: HTMLInputElement; row: HTMLElement }[] = [];
 for (const limit of ["1", "0.5", "0.25"]) addRow(limit);
 board(5n * TOKEN, [], planned());
-const joined = join();
+/** The session's, or this browser's until a price has told it. */
+const clock = sessionClock();
+let without!: (net: StellarNetwork) => void;
+/** Done once the session didn't answer. What is on Stellar alone works all the same. */
+const away = new Promise<StellarNetwork>((done) => { without = done; });
+const joined = join(({ network }) => {
+  without(network);
+  return "You can still log in, and open and end budgets for shops on the web below.";
+});
+const net = Promise.race([joined.then(({ flyby }) => flyby.status.network), away]);
 /** Before the player's keys are read. */
 const signIn = startSignIn({
   app: "budget",
   name: "Budget",
-  arrival: async () => (await joined, me.arrival($("balance"))),
-  network: async () => (await joined).flyby.status.network,
+  arrival: async () => {
+    await Promise.race([joined, away.then(() => { throw new Error("The session doesn't answer, so no money can come"); })]);
+    return me.arrival($("balance"));
+  },
+  network: () => net,
   button: $("account"),
   names: false,
   keeps: "Your XLM and your budget are kept by this browser. End the budget and withdraw before you clear its data.",
   stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", isOpen() ? "the open budget" : ""].filter(Boolean).join(" and ") || undefined,
 });
 const { flyby, contracts } = await joined;
+void net.then((net) => startWeb($<HTMLFormElement>("web"), { signIn, net, token: Asset.native().contractId(net.passphrase), now: () => clock.now() }));
 const app = engineAddress(contracts.app);
 const me = new Owner(flyby, contracts);
 const feed = engineAddress(flyby.status.feeds[0]!.engine);
-const clock = sessionClock();
 const { PriceEvent } = flyby_engine.v0_1;
 const { FundEvent, PayEvent } = budget.v0_1;
 
@@ -746,7 +759,6 @@ $("command").textContent = `node apps/budget/agent.ts ${import.meta.env.VITE_GAT
 const closeLate = closer(() => (late() && clock.isTold ? session : undefined), (id) => me.close(id).then(again));
 
 signIn.onChange(() => void lookFor());
-startWeb($<HTMLFormElement>("web"), { signIn, net: network, token: xlmOnStellar, now: () => clock.now() });
 setInterval(() => { draw(); closeLate(); }, 250);
 void askShop();
 const seeShop = () => { if (!document.hidden || isOn()) void askShop().then(collect); };
