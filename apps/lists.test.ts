@@ -70,12 +70,13 @@ test("what agents read names the versions we use", () => {
   }
 });
 
-test("every test of the gateway runs in both lists", () => {
+test("every test of the gateway runs, here and in check", () => {
   // Needs our own build of the engine, and runs where there is one.
   const all = readdirSync(new URL("../gateway/test", import.meta.url)).filter((name) => name.endsWith(".test.ts") && name !== "engines.test.ts");
   const named = (path: string, lines: RegExp) => sorted([...text(path).match(lines)!.join().matchAll(/\btest\/([\w-]+\.test\.ts)/g)].map(([, name]) => name!));
-  assert.deepEqual(named("gateway/package.json", /"test": .*/g), sorted(all), "gateway/package.json");
-  assert.deepEqual(named(".github/workflows/check.yml", /- run: node --test .*/g), sorted(all), "check.yml");
+  assert.deepEqual(named("gateway/package.json", /"test:(alone|engine)": .*/g), sorted(all), "gateway/package.json");
+  assert.deepEqual(found("gateway/package.json", /"test": "npm run (test:\w+) &&/g).concat(found("gateway/package.json", /"test": .*&& npm run (test:\w+)"/g)), ["test:alone", "test:engine"], "gateway/package.json");
+  assert.deepEqual(sorted(found(".github/workflows/check.yml", /- run: npm run (test:\w+)/g)), ["test:alone", "test:engine"], "check.yml");
 });
 
 test("they are counted right", () => {
