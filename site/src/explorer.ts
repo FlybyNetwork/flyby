@@ -7,6 +7,7 @@ import { aboutLink, detail, known, learnApps, learnNames, link, NAMES, nameOf, r
 import { BACK, type Entry, readHub } from "./ledger.ts";
 import { lastPlace, type Place } from "./last.ts";
 import { onLedger, onSession } from "./pulse.ts";
+import { showCallers } from "./callers.ts";
 import { showDraws } from "./draws.ts";
 import { showReadings } from "./readings.ts";
 import { markChanges, watchChange } from "./signers.ts";
@@ -136,6 +137,7 @@ async function lookUp() {
 /** Shows a name that came after what it is the name of. */
 function named() {
   draw();
+  callers.draw();
   const title = $("found").querySelector("h3");
   if (title?.textContent === contract) title.textContent = known.get(contract) ?? contract;
 }
@@ -189,6 +191,7 @@ function take(entries: Entry[], latest: number, done: boolean) {
 }
 
 showReadings(1000);
+const callers = showCallers();
 void watchChange($("keys"), onSession);
 showDraws($("draws")).catch((e) => {
   console.error(e);
@@ -215,6 +218,7 @@ onSession(async (s, crowded) => {
   }
   status = found;
   hub = openHub(status.network, status.hub);
+  if (s) callers.of(s.status);
   $("hub").append("The hub contract: ", link(`contract/${status.hub}`, status.hub));
   const missing = (e: unknown) => console.warn("Names are missing:", e);
   learnNames(status).then(named, missing);

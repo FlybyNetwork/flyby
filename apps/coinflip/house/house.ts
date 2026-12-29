@@ -154,5 +154,5 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   return Object.assign(() => {
     stopped = true;
     clearTimeout(timer);
-  }, { act, opened });
+  }, { act, opened, bots: [toBase58(me)] });
 }

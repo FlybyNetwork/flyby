@@ -68,6 +68,8 @@ export async function askAll(node: string, calls: Ask[], timeoutMs?: number) {
 export class Journal {
   /** Calls given to the engine so far, from anyone. */
   sent = 0;
+  /** Hears of each signed call before it is sent, and whether the operator's own programs send it. */
+  heard?: (call: Signed, own: boolean) => void;
   readonly #db: DatabaseSync;
   readonly #node: string;
   readonly #writer: Worker;
@@ -115,7 +117,7 @@ export class Journal {
     if (isCall) {
       const signed = signedIn(body);
       if (!signed) throw new Error("A call whose signature cannot be read is not sent");
-      await this.#keep(signed);
+      await this.#keep(signed, true);
     }
     // A call is not sent again unasked: its wallet has to know that the first may have run.
     const { status, text } = await post(String(url), body, request!.signal ?? undefined, !isCall);
@@ -124,14 +126,14 @@ export class Journal {
 
   /** Asks the engine for strangers. The council runs what is kept here, so a signature
    * the engine would not take must be neither kept nor passed on. */
-  async askChecked(url: string, body: string, signal?: AbortSignal, heard?: (bytes: number) => void): Promise<Answer> {
+  async askChecked(url: string, body: string, signal?: AbortSignal, heard?: (bytes: number) => void, own = false): Promise<Answer> {
     if (!sends(body)) return post(url, body, signal, true, undefined, heard);
     const signed = signedIn(body);
     // Not looked up first: a read of the file can wait for the disk, and everyone with it.
     if (!signed || !(await this.#isValid(signed))) {
       return { status: 200, text: JSON.stringify(refused(JSON.parse(body).id, "The call is not signed by the key of the account it is for")) };
     }
-    await this.#keep(signed);
+    await this.#keep(signed, own);
     // Asked again if its connection breaks: it is the same signed call, which runs once.
     return post(url, body, signal);
   }
@@ -143,8 +145,10 @@ export class Journal {
     return { count: signed.tx.contracts_to_deploy.length ? 0 : exitsIn(signed.tx.invocation, ways), before: this.#has(signed) ? toBase58(signed.hash) : undefined, isSigned: () => this.#isValid(signed) };
   }
 
-  #keep({ hash, signature }: Signed) {
+  #keep(signed: Signed, own: boolean) {
+    const { hash, signature } = signed;
     this.sent++;
+    this.heard?.(signed, own);
     return new Promise<void>((done, failed) => {
       if (this.#broken) return failed(this.#broken);
       this.#waiting.push({ row: { hash, signature }, done, failed });
