@@ -8,7 +8,7 @@ import { loadIsland } from "./world/land.ts";
 import * as THREE from "three/webgpu";
 import { autoDue, loadedFrom, visitTier, type SettingsStore } from "./core/settings.ts";
 import { lockPointer } from "./play/mouseLook.ts";
-import { noGpuPanel } from "./play/noGpuPanel.ts";
+import { showNoGpu } from "./play/noGpuPanel.ts";
 import { CASCADE_ONLY, Engine, followWaterline } from "./render/engine.ts";
 import { frameClock } from "./render/noise.ts";
 import { loadGroundTextures } from "./render/ground.ts";
@@ -19,7 +19,7 @@ import { surfaceMaterial } from "./render/materials.ts";
 import { boxGeo } from "./world/geo.ts";
 import { castStatic, mergeStatic } from "./world/merge.ts";
 import { areaOver, hiddenFrom, skipInside, viewStretch } from "./world/unseen.ts";
-import { gameName, type Door } from "./play/frontDoor.ts";
+import type { Door } from "./play/frontDoor.ts";
 import { visit } from "./play/visit.ts";
 import { fetchMatchEarly, playMode, type Play } from "./play/playMode.ts";
 import { cameBackTo, showFinished } from "./play/finishedMatch.ts";
@@ -92,7 +92,7 @@ async function boot(door: Door | null, store: Promise<SettingsStore>): Promise<v
     () => new Worker(new URL("./render/saltline/bakeWorker.ts", import.meta.url), { type: "module" }),
     (line) => console.warn(line),
   );
-  // No WebGPU: the page says what to do, in place of the door too, and no WebGL picture is drawn that no check has measured.
+  // No WebGPU: the page says what to do, and no WebGL picture is drawn that no check has measured.
   const gpuStart = await startGpu();
   if ("why" in gpuStart) return noWebGPU(door, gpuStart);
   const { card: gpu, started } = gpuStart;
@@ -640,14 +640,8 @@ let gpuTold = false;
 
 function noWebGPU(door: Door | null, no: NoGpu): void {
   gpuTold = true;
-  door?.close();
-  const el = document.getElementById("boot");
-  if (!el) return;
-  el.classList.remove("done");
-  const top = document.createElement("b");
-  top.className = "hf-name";
-  top.append(gameName());
-  el.replaceChildren(top, noGpuPanel(no));
+  if (!document.getElementById("boot")) return;
+  showNoGpu(door, no);
   console.error(noGpuLine(no));
   loadBar?.stop();
   endLoad("failed");

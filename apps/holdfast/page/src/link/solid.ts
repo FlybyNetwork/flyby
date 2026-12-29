@@ -1,6 +1,6 @@
 // The contract's idea of what is solid and where a body can go, in its whole
 // centimetres, so that the page sends only what will be taken.
-import { dockBodyOnly, dockSolids } from "../sim/dock.ts";
+import { dockBoxes, dockSolids } from "../sim/dock.ts";
 import { enters } from "../../bots/rules.ts";
 
 export interface Point {
@@ -25,14 +25,16 @@ const EAST = 8900,
   WEST = -6250,
   SIDE = 4450;
 
-export function dock(): { blocks: Block[]; bodyOnly: Set<number> } {
+export function dock(): { blocks: Block[] } {
   const up = (v: number) => Math.ceil(v * 100 - 1e-6),
-    down = (v: number) => Math.floor(v * 100 + 1e-6);
-  const blocks = dockSolids().map(([x0, y0, z0, x1, y1, z1]) => ({
+    down = (v: number) => Math.floor(v * 100 + 1e-6),
+    boxes = dockBoxes();
+  // The fine shapes that only stop shots are in nobody's way, and the contract has none of them.
+  const blocks = dockSolids().filter((_, i) => !boxes[i]!.shot).map(([x0, y0, z0, x1, y1, z1]) => ({
     low: { x: up(x0), y: up(z0), z: up(y0) },
     high: { x: down(x1), y: down(z1), z: down(y1) },
   }));
-  return { blocks, bodyOnly: new Set(dockBodyOnly()) };
+  return { blocks };
 }
 
 const grids = new WeakMap<Block[], Map<number, Block[]>>();

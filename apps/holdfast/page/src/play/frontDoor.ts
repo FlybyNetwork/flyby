@@ -50,6 +50,11 @@ const CSS = `
 .hf-door .hf-load p{margin:0}
 .hf-door .hf-load [role=alert]{color:var(--loss)}
 .hf-door .hf-failed{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.hf-door form video{display:block;width:100%;aspect-ratio:16/9;margin-top:12px}
+.hf-door .hf-nogpu{display:grid;justify-items:start;gap:10px;color:var(--text)}
+.hf-door .hf-nogpu :is(h2,p){margin:0;color:inherit}
+.hf-door .hf-nogpu h2{font:500 18px/1.3 var(--sans);color:var(--ink)}
+.hf-door .hf-nogpu .hf-nogpu-code{font:12px/1.4 var(--mono);color:var(--soft);overflow-wrap:anywhere}
 .hf-door .hf-voice{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hf-door .hf-stage{position:absolute;inset:28px 0 0 calc(clamp(24px,4.4vw,96px) + 372px);opacity:0;transition:opacity .5s}
 .hf-door .hf-stage.on{opacity:1}
@@ -126,7 +131,7 @@ export const noAnswerFrom = (title: string) => `${title} isn't answering. Pick a
 
 /** On a page built without the bought files. */
 const STAND_INS =
-  "This copy was built without the soldiers, their gun and their moves, as those are bought files. You see plain shapes in their place.";
+  "This copy was built without the soldiers, their gun and their moves, as those are bought files. You see plain shapes in their place. This is how it looks with them:";
 
 /** Whether a session answered: its status, not a static host's page or error for an unknown path. */
 export async function offered(url: string, net = fetch): Promise<boolean> {
@@ -182,6 +187,8 @@ export interface Door {
   /** What is wrong with the player's setup, beside the matches or under them in a narrow window, until `dismissed` by its button. */
   warn(found: readonly { title: string; step: string }[], dismissed: () => void): void;
   close(): void;
+  /** Whether Play was pressed or the door closed: its recorded match has stopped. */
+  isLeft(): boolean;
   entered: Promise<void>;
 }
 /** The menu over the door (its settings page, or Credits), made on its first opening, on the page's one settings store. */
@@ -370,7 +377,7 @@ export function frontDoor(
         ]
       : []),
     ...(regions ? [regions.el] : []),
-    ...(handheld ? [] : [play, named, load, ...(standIns ? [el("p", {}, STAND_INS)] : [])]),
+    ...(handheld ? [] : [play, named, load, ...(standIns ? [el("p", {}, STAND_INS), gameFilm()] : [])]),
     voice,
   );
   form.addEventListener("submit", (e) => {
@@ -500,6 +507,7 @@ export function frontDoor(
       void audio?.close();
       audio = unmix = null;
     },
+    isLeft: () => left,
     entered: new Promise((done) => {
       entered = done;
     }),

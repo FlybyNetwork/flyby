@@ -16,7 +16,7 @@
 <li>On a clean Linux PC every page was up 3 minutes and 38 seconds after the first command. 86 seconds of that went into the engine, which is built once.</li>
 <li>With <code>docker compose up</code> the first start compiles the session engine too: every page was up after 3 minutes and 21 seconds on a PC with 16 threads. A smaller machine takes longer.</li>
 <li>You need no environment variables. Two are optional: <code>FLYBY_ENGINE</code> names <a href="/docs/operator/#our-engine">another build of the engine</a>, and <code>ENGINE_MEMORY=8G</code> gives it more memory than 2&nbsp;GB.</li>
-<li>Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on.</li>
+<li>Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on and plays a recorded match. <code>npm run match</code> has eight bots play a round on your session, in the terminal, and links the win on Stellar. With Docker that is <code>docker compose exec flyby npm run match</code>.</li>
 <li>Three packages of the wallet kit, for WalletConnect, Reown and HOT Wallet, are replaced by an empty one, as no page here loads them. <a href="https://github.com/FlybyNetwork/flyby/blob/main/SECURITY.md#packages-we-leave-out">How to get them back</a>.</li>
 <li>Names for <code>--apps</code>: <code>site</code>, <code>tapline</code>, <code>outgrow</code>, <code>exchange</code>, <code>holdfast</code>, <code>dice</code>, <code>auction</code>, <code>predict</code>, <code>budget</code>, <code>stream</code>, <code>roulette</code> and <code>coinflip</code>.</li>
 </ul>
