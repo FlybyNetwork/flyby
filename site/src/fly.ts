@@ -381,7 +381,7 @@ onBlock((block) => ($("block").textContent = block), () => hero.paused || matchM
 onSession((s, crowded) => {
   $("pace").textContent = !s
     ? crowded ? "Too many calls from your network" : "Not answering"
-    : s.perSecond === undefined ? "Measuring its pace" : isResting(s)
+    : s.perSecond === undefined ? "Measuring its pace" : s.perSecond === 0 ? "No new blocks" : isResting(s)
       ? isLow(s.status) ? `${paceText(s)} blocks a second, to save room` : `Resting at ${paceText(s)} blocks a second. Any call wakes it`
       : `${paceText(s)} blocks a second now`;
   if (!s && !closed) $("layer").textContent = "Its address comes from the session";

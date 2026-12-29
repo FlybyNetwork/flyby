@@ -322,6 +322,7 @@ article li::marker { color: var(--soft); }
 .plain.coded td:nth-child(2) { white-space: nowrap; }
 .terms, .codes { margin-top: 1.3rem; border-top: 1px solid var(--line); }
 .terms > div { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0.2rem 1.5rem; padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+.terms > div[id] { scroll-margin-top: 6rem; }
 .terms dt { font-weight: 600; }
 .terms dd { max-width: 66ch; }
 .codes > div { display: grid; grid-template-columns: 3rem minmax(0, 1fr); padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
@@ -355,12 +356,10 @@ main.explorer > section:not(.opening) { margin-top: clamp(2.6rem, 4vw, 3.6rem); 
 main:is(.security, .use, .prices) > section:not(.opening, .live) { margin-top: clamp(3.2rem, 6vw, 5rem); scroll-margin-top: 6rem; }
 main.security > section > p + p { margin-top: 0.9rem; }
 #operator { scroll-margin-top: 6rem; }
-.choose { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.8rem; }
-.choose > div { padding: 1.2rem 1.3rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-.choose h2 { font-size: 1.15rem; margin-bottom: 0.5rem; }
 main > section > h2 + p { margin-top: 0.8rem; }
 .reach td:first-child { width: 34%; font-weight: 500; color: var(--ink); }
 .reach td:nth-child(2) { width: 14%; }
+.day td:nth-child(2) { width: 33%; }
 .reach .yes { white-space: nowrap; color: var(--hot); }
 .exit { list-style: none; padding: 0; margin: 1.6rem 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--edge-line); }
 .exit li { position: relative; padding: 1.3rem 1.8rem 0 0; }
@@ -446,7 +445,7 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   header.top { column-gap: 1.1rem; }
   .top nav { gap: 0 0.9rem; }
   #clock { padding-inline: 0.6rem; font-size: 0.78rem; }
-  .intro, .pair, .steps, .choose, .case { grid-template-columns: minmax(0, 1fr); }
+  .intro, .pair, .steps, .case { grid-template-columns: minmax(0, 1fr); }
   .prices .pair { gap: 2.4rem; }
   .readings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .project { grid-template-columns: minmax(0, 1fr); }
@@ -458,7 +457,7 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   #apps .app.flagship, #apps:has(> .app:nth-of-type(11)) .app.flagship, #apps:has(> .app:nth-of-type(11)) .flagship + .app:not(.flagship) { grid-column: 1 / -1; }
   /* Scrolled down, only the row of links stays. */
   header.top { top: -2.75rem; margin: 0.6rem 0.6rem 0; padding: 0.6rem 0.8rem 0.3rem 1rem; border-radius: 20px; }
-  .manual section, #flight, main.projects > section { scroll-margin-top: 4rem; }
+  .manual section, .terms > div[id], #flight, main.projects > section { scroll-margin-top: 4rem; }
   #clock { font-size: 0.8rem; }
   .top nav { order: 1; width: 100%; gap: 0; justify-content: space-between; }
   .top nav a { font-size: 0.87rem; }
@@ -500,6 +499,8 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   .reach tr { display: block; padding: 0.9rem 1rem; border-bottom: 1px solid var(--line); }
   .reach td:first-child, .reach td:nth-child(2), .reach td { display: block; width: auto; padding: 0.2rem 0; border: 0; }
   .reach .yes { white-space: normal; }
+  /* Its headings are gone here. */
+  td[data-in]::before { content: attr(data-in) ": "; font-weight: 500; }
   #bars { gap: 1px; }
   footer .inner { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
