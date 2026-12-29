@@ -488,6 +488,7 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   .exit li::before { top: 0.45rem; }
   #checks > div { grid-template-columns: 1.4rem 1fr; }
   #checks dd { grid-column: 2; }
+  table.few :is(th, td) { padding-inline: 0.4rem; }
   /* While a table has only a note, its headings would push that off the screen. */
   table:has(td[colspan]) thead { display: none; }
   /* Why an oracle is left out goes under its price. */

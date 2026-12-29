@@ -33,7 +33,7 @@ test("it says whom one has to trust with nobody, one, and four members", () => {
   assert.match(trustText(council(2, ours)), /^1 member checks every block, and 1 has to sign with the operator\. The operator runs it itself\./);
   assert.match(trustText(council(2, theirs)), /nothing is paid or committed unless at least one other got the same result/);
   assert.match(trustText(council(4, ours, ours, ours, ours)), /^4 members check every block, and 3 have to sign.* runs all of them itself.* but not the operator\.$/);
-  assert.match(trustText(council(4, ours, ours, ours, theirs)), /runs 3 of them, which is enough without the others\. They can't stop it/);
+  assert.match(trustText(council(4, ours, ours, ours, theirs)), /runs 3 of them, which is enough without the other\. It can't stop a wrong result/);
   assert.match(trustText(council(5, ours, ours, ours, theirs, theirs)), /runs 3 of them, so .* at least one other/);
   assert.match(trustText(council(4, theirs, theirs, theirs, theirs)), /runs none of them, so .* at least 3 others/);
   // Nobody is called independent who has never said a word.

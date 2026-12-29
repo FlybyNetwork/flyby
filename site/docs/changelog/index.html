@@ -3,6 +3,19 @@
 <article>
 <h1>Changelog</h1>
 <p class="lede">Newest first. There are <a href="/docs/project/#versions">no version numbers yet</a>. After an update, rebuild your contracts and deploy them again.</p>
+<section id="29-december-2026">
+<h2>29 December 2026</h2>
+<h3>Affects your code</h3>
+<ul>
+<li>In <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a> a member's <code>url</code> can be missing. Its <code>key</code> is always there. <code>on</code> and <code>refusing</code> are new, and say how many members are there and how many refuse.</li>
+</ul>
+<h3>New</h3>
+<ul>
+<li><a href="/docs/council/#run">One command</a> runs a council member in Docker. It needs no address and no open port, as it calls the session itself.</li>
+<li><a href="/docs/reference/http/"><code>GET /council</code></a> and <a href="/status/#councils">the status page</a> show each member: its name, who runs it and where, whether it's on, and what it signed last. The <a href="/explorer/">explorer</a> tells who signed a commit.</li>
+<li>An operator can <a href="/docs/council/#change">add a member or take one off</a> while the session runs, with a day's notice.</li>
+</ul>
+</section>
 <section id="28-december-2026">
 <h2>28 December 2026</h2>
 <h3>Affects your code</h3>

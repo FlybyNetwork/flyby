@@ -12,14 +12,15 @@
     <ol>
       <li>It prints its key, <code>G…</code>. Send that to whoever runs the session. The key is no secret.</li>
       <li>It runs every block since the session began, which can take hours.</li>
-      <li>The operator <a href="#change">adds the key</a>. The log then says <code>Watching and signing</code>, and the <a href="/status/#councils">status page</a> shows your member.</li>
+      <li>The operator <a href="#change">adds the key</a>. You approve that with one more command, and it takes about a day. The log then says <code>Watching and signing</code>, and the <a href="/status/#councils">status page</a> shows your member.</li>
     </ol>
     <ul>
       <li>It opens no port and needs no address, as it calls the session itself.</li>
-      <li>It takes 1 to 2&nbsp;GB of memory and about a seventh of a processor core at 30 blocks a second. Catching up takes a whole core. The session's history grows by about 8&nbsp;KB a block: some 3&nbsp;GB on a quiet day, up to 25&nbsp;GB on a very busy one. On such a day it downloads about 5&nbsp;GB and sends 2</li>
+      <li>It takes 1 to 2&nbsp;GB of memory and about a seventh of a processor core at 30 blocks a second. Catching up takes a whole core. The session's history grows by 10 to 24&nbsp;KB a block on an ordinary disk: some 5&nbsp;GB on a quiet day, and 40&nbsp;GB or more on a very busy one. On such a day it downloads about 5&nbsp;GB and sends 2&nbsp;GB.</li>
       <li>It has no money and no keys of yours. Its own key only signs results that its own engine got too.</li>
       <li>If your computer restarts, it goes on by itself. It may be off for up to seven days. After that it can't catch up, and the operator puts a new one in its place.</li>
       <li>To update it, run <code>docker rm -f flyby-member</code> and then the first command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
+      <li>A session can also start with your member on its council. Then nobody has to add it later. Make its key first, and send it before the session starts. It's the same command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
       <li>For the session in the US, take <code>https://session-us.flyby.network</code> and another name in all three places. One member watches one session.</li>
     </ul>
     <p>Without Docker, in a clone of the repository, with Node 22.18 or newer and Rust:</p>
@@ -138,7 +139,7 @@ chmod +x .engine/quick/thruput</code></pre>
     <h2>Downtime</h2>
     <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again. A new one in its place would lack the same. If enough others are left, the operator can <a href="/docs/operator/#new-keys">go on without it</a>. The same goes for one that loses <code>seen.db</code>.</p>
     <ul>
-      <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
+      <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, but tokens stay in the hub. So have at least four members, <a href="/docs/operator/#lost-member">replace a lost one the same day</a>, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up. One that refuses, or sends a wrong signature, counts as off too, and the others are enough.</li>
       <li>If a member's engine can't start, it runs every block again from the first. So never give it less memory than before.</li>
       <li>While too few are up, the session goes on but nothing reaches Stellar.</li>

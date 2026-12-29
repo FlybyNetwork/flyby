@@ -50,7 +50,7 @@ export function trustText({ threshold, members }: Council) {
   const ours = members.length - others;
   const its = `${members.length} ${members.length === 1 ? "member checks" : "members check"} every block, and ${need} ${need === 1 ? "has" : "have"} to sign with the operator. `;
   if (!others) return `${its}The operator runs ${many(ours, ours)} itself. That finds mistakes and stops a break-in on one machine, but not the operator.`;
-  if (ours >= need) return `${its}The operator runs ${many(ours, members.length)}, which is enough without the others. They can't stop it, but they'd say so here.`;
+  if (ours >= need) return `${its}The operator runs ${many(ours, members.length)}, which is enough without ${others === 1 ? "the other. It can't stop a wrong result, but it'd" : "the others. They can't stop a wrong result, but they'd"} say so here.`;
   const least = need - ours;
   return `${its}The operator runs ${ours ? many(ours, members.length) : "none of them"}, so nothing is paid or committed unless ${least === 1 ? "at least one other" : `at least ${least} others`} got the same result.`;
 }
