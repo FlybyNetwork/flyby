@@ -239,7 +239,8 @@ test("one computer opens a round by itself, again if it came too early, and the 
   it.tick();
   it.tick();
   await new Promise((done) => setTimeout(done, 900));
-  assert.deepEqual(it.calls, [`bet ${ROUND + 1} by 2`]);
+  // The bank can still be filling.
+  assert.deepEqual(it.calls.filter((call) => call.startsWith("bet")), [`bet ${ROUND + 1} by 2`]);
   assert.deepEqual(it.saved().bets, [{ app: APP, round: ROUND + 1, player: 0 }]);
   assert.equal(it.said[0]!.why, "Closed");
 });
@@ -432,6 +433,13 @@ test("a table that was replaced is looked after until it takes no more bets, als
   // A file from before the house kept count.
   const first = await house(t, late, { app: old }, { ...world, gone: false });
   assert.deepEqual(first.saved().old, [{ app: old, from: ROUND - 220, to: ROUND - 220, isOpen: true }]);
+});
+
+test("rounds in a file from an older version, which didn't note their table, are told and not tried", async (t) => {
+  const it = await house(t, late, { clear: ROUND + 1, old: [[ROUND - 9, ROUND - 2]], aside: [ROUND - 20, ROUND - 30, { app: APP, round: ROUND - 40 }] });
+  await it.house.act();
+  assert.deepEqual(it.said, [[ROUND - 9, ROUND - 2], ROUND - 20, ROUND - 30].map((rounds) => ({ kind: "unread", rounds })));
+  assert.deepEqual([it.saved().old, it.saved().aside], [[], []]);
 });
 
 test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {

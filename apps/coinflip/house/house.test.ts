@@ -14,7 +14,7 @@ import { LOST_MS } from "../src/stakes.ts";
 import { LOW, PURSE, startHouse } from "./house.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
-const APP = toBase58(address(7));
+const APP = toBase58(address(7)), OLD = toBase58(address(6));
 
 const { SeatEvent, TossEvent } = coinflip.v0_1;
 interface World {
@@ -45,6 +45,8 @@ interface World {
   isOpen?: boolean;
   /** Empty pages before the coins. */
   pages?: number;
+  /** Whether what is above is at a contract that this one replaced, and nothing is here. */
+  isOld?: boolean;
   /** What it answers, or the bytes of that. */
   count?: { flips: bigint; sent: bigint; saved: bigint } | Uint8Array;
 }
@@ -60,12 +62,15 @@ async function house(t: TestContext, left: object, world: World) {
   const file = join(dir, "house.json");
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app: APP, ...left }));
   const calls: string[] = [];
+  const isElsewhere = (at: Uint8Array) => (toBase58(at) === OLD) !== !!world.isOld;
+  const of = (at: Uint8Array) => (toBase58(at) === OLD ? " of the old one" : "");
   let tip = 0n;
   t.mock.method(Coinflip.v0_1.bank, "view", async () => ({ value: world.banked }));
   t.mock.method(Coinflip.v0_1.fund, "invocation", (_at: unknown, _gas: unknown, { amount }: { amount: bigint }) => calls.push(`fund ${amount / TOKEN}`));
   const { look, meet, giveBack, leave, ends, count, save } = Coinflip.v0_1;
   // Its answers go through the bytes that the contract gives, and like the engine it gives none that are too many.
   t.mock.method(look, "view", async (asked: Parameters<typeof lookAt>[0]) => {
+    if (isElsewhere(asked.address)) return { value: { is_open: true, most: 0n, seats: [], flip: null } } as never;
     const { player, stakes } = asked.args, tossed = world.tossed?.find((flip) => flip.player.address[0] === player[0] && world.up?.includes(player[0]!));
     const seen = {
       is_open: world.isOpen ?? true, most: 0n, seats: (world.seats ?? []).filter(({ stake }) => stakes.includes(stake)),
@@ -88,23 +93,24 @@ async function house(t: TestContext, left: object, world: World) {
     return view({ ...asked, client: { simulateInvocation: async () => answer } } as never);
   });
   t.mock.method(meet, "invocation", (_at: unknown, _gas: unknown, { stake }: { stake: bigint }) => calls.push(`meet ${stake / TOKEN}`));
-  t.mock.method(giveBack, "invocation", (_at: unknown, _gas: unknown, { player }: { player: Uint8Array }) => (calls.push(`give back ${player[0]}`), player[0]));
-  t.mock.method(leave, "invocation", (_at: unknown, _gas: unknown, { heads, stake }: { heads: boolean; stake: bigint }) => {
-    calls.push(`leave ${heads ? "heads" : "tails"} ${stake / TOKEN}`);
+  t.mock.method(giveBack, "invocation", (at: Uint8Array, _gas: unknown, { player }: { player: Uint8Array }) => (calls.push(`give back ${player[0]}${of(at)}`), player[0]));
+  t.mock.method(leave, "invocation", (at: Uint8Array, _gas: unknown, { heads, stake }: { heads: boolean; stake: bigint }) => {
+    calls.push(`leave ${heads ? "heads" : "tails"} ${stake / TOKEN}${of(at)}`);
     if (world.runs) world.seats = world.seats!.filter((seat) => seat.heads !== heads || seat.stake !== stake);
   });
-  t.mock.method(save, "invocation", () => calls.push("save"));
-  t.mock.method(SeatEvent, "filter", () => "seats" as never);
+  t.mock.method(save, "invocation", (at: Uint8Array) => calls.push(`save${of(at)}`));
+  t.mock.method(SeatEvent, "filter", ({ addresses }: { addresses: Uint8Array[] }) => ({ seats: true, at: addresses[0] }) as never);
   t.mock.method(SeatEvent, "decode", ((stake: bigint) => ({ fields: { stake } })) as never);
-  t.mock.method(TossEvent, "filter", () => ({}) as never);
+  t.mock.method(TossEvent, "filter", ({ addresses }: { addresses: Uint8Array[] }) => ({ at: addresses[0] }) as never);
   t.mock.method(TossEvent, "decode", ((flip: object) => ({ fields: { flip } })) as never);
   const flyby = {
     client: {
       getChainTip: async () => ({ blockHeight: ++tip }),
       getBalance: async () => ({ rawBalance: 100n * TOKEN }),
       // The newest page has nothing of this coin's, and is not the last.
-      getEvents: async ({ cursor, filters }: { cursor?: string; filters: unknown[] }) => {
-        if (filters[0] === "seats") return { events: (world.sat ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null };
+      getEvents: async ({ cursor, filters: [{ seats, at }] }: { cursor?: string; filters: [{ seats?: true; at: Uint8Array }] }) => {
+        if (isElsewhere(at)) return { events: [], nextCursor: null, oldestIndexedBlockHeight: 1n };
+        if (seats) return { events: (world.sat ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null };
         const page = Number(cursor ?? 0), last = world.pages ?? 1;
         const events = page < last ? [] : (world.isForgotten ? [] : world.tossed ?? []).map((event) => ({ event, blockHeight: 1n }));
         return { events, nextCursor: page < last ? String(page + 1) : null };
@@ -241,7 +247,7 @@ test("a house that was away for long looks back to where it was, and a new one o
   // It could not be given back, so it is looked for again.
   assert.deepEqual(saved().down.up, names(3));
   // Another coin's place says nothing of this one.
-  assert.deepEqual((await house(t, { down: { app: "other", at: Date.now() } }, { ...world, pages: 1 })).calls, ["give back 3", "give back 4"]);
+  assert.deepEqual((await house(t, { down: { app: OLD, at: Date.now() } }, { ...world, pages: 1 })).calls, ["give back 3", "give back 4"]);
 });
 
 test("a coin that stays in the air is given back also once the session has let go of its events", async (t) => {
@@ -255,6 +261,40 @@ test("a coin that stays in the air is given back also once the session has let g
   const over = await house(t, waits.saved(), { ...world, hours: { 3: Date.now() - LOST_MS - 5000 } });
   assert.deepEqual([over.calls, over.reports], [["give back 3"], []]);
   assert.deepEqual((await house(t, over.saved(), { ...world, up: [] })).saved().down.up, []);
+});
+
+test("a contract that was replaced is looked after until nobody has a stake there", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const turn = async (ms = 5000) => {
+    t.mock.timers.tick(ms);
+    for (let turns = 0; turns < 60; turns++) await new Promise(setImmediate);
+  };
+  // Two in the air: the operator never answered one, and the hour of the other runs while the contract's timer is silent. And somebody waits.
+  const tossed = [{ player: { address: address(1) }, at: ago(LOST_MS + 9000) }, { player: { address: address(3) }, at: ago(9_000_000) }];
+  const world: World = { ...calm, tossed, up: [1, 3], seats: [{ player: address(2), heads: true, stake: 5n * TOKEN }], sat: [5n * TOKEN], runs: true, isOld: true,
+    answers: { 3: 1 }, hours: { 3: Date.now() + 3_000_000 }, due: Date.now() - 13_000 };
+  const down = { app: OLD, at: Date.now() - LOST_MS - 60_000, up: names(3) };
+  const it = await house(t, { down }, world);
+  assert.deepEqual([it.calls.sort(), it.reports], [["give back 1 of the old one", "save of the old one"], []]);
+  assert.deepEqual([it.saved().down.app, it.saved().old.map((one: typeof down) => [one.app, one.up])], [APP, [[OLD, names(3, 1)]]]);
+  // It goes home with both still in the air, and whoever waits gets their stake back.
+  world.isOpen = false;
+  await turn();
+  assert.ok(it.calls.includes("leave heads 5 of the old one"));
+  world.up = [];
+  // Somebody's seat that the session tells of late.
+  world.sat!.push(7n * TOKEN);
+  world.seats!.push({ player: address(4), heads: false, stake: 7n * TOKEN });
+  await turn();
+  assert.equal(it.saved().old.length, 1);
+  await turn(LOST_MS);
+  for (let i = 0; i < 3; i++) await turn();
+  assert.ok(it.calls.includes("leave tails 7 of the old one"));
+  assert.deepEqual([it.saved().old, it.reports], [[], []]);
+  // One that is back is the house's own again, with the coins that it knew.
+  const back = await house(t, { down: { app: OLD, at: 5 }, old: [{ ...down, app: APP }] }, { ...calm, tossed, up: [3], isForgotten: true, runs: true });
+  assert.ok(back.calls.includes("give back 3"));
+  assert.deepEqual([back.saved().down.app, back.saved().old.map((one: typeof down) => one.app)], [APP, [OLD]]);
 });
 
 test("Stellar gets the last flips once nobody plays", async (t) => {
