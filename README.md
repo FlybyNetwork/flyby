@@ -27,6 +27,7 @@ npm start        # then open http://localhost:5172/fly/ and send the counter up
 This starts a session on Stellar testnet, the site and eleven apps. `Ctrl-C` stops them.
 
 - **Set-up:** Node 22.18 or newer and [Rust](https://rustup.rs). With only Docker, use `docker compose up` instead.
+  Its first start compiles the session engine too: every page was up after 3 minutes and 21 seconds on a PC with 16 threads. A smaller machine takes longer.
 - **Environment variables and keys:** none needed. Testnet's faucet pays for the test accounts it makes.
 - **Machine:** 8 GB of memory and well over 10 GB of free disk.
 - **Time:** 3 minutes and 38 seconds from a fresh clone until every page was up, on a clean Linux PC ([each step](evidence/first-start.txt)).
@@ -93,7 +94,7 @@ take effect before the next. In a session each has 250 ms, about 25 blocks. Depo
 For a few payments a minute a smart account there is better than Budget: it can have a limit, and you keep the money.
 
 [Which template fits](https://flyby.network/docs/templates/#fit), and [what it costs](https://flyby.network/docs/project/#costs): on testnet
-[0.018 to 0.10 XLM](evidence/fees.txt) to lock a record, and 0.0006 to 0.042 for a commit, which the operator pays.
+[0.018 to about 0.10 XLM](evidence/fees.txt) to lock a record, and 0.0006 to 0.042 for a commit, which the operator pays.
 The first lock with new contract code also pays to keep that code: 2.75 XLM for our counter's.
 
 ## How it works
@@ -140,7 +141,7 @@ exchanges, checked against two other sources. These are stand-ins:
 ## What it uses of Stellar
 
 - **Protocol 30:** all 17 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
-  [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L15).
+  [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L13).
 - **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8).
   [The page pays the fees](apps/passkey.ts#L183). [Stellar Wallets Kit](apps/wallet.ts#L9) connects the other wallets.
 - **Calls across contracts:** a commit [calls another contract](stellar/hub/src/lib.rs#L556) in the same transaction. If that
@@ -213,7 +214,8 @@ The most serious limits are here. The [security page](https://flyby.network/secu
   are safe. Without a council, whoever steals the operator's key can still take every deposit. If the operator's key or the session's
   disk is lost, deposits stay in the hub. Nobody can pause cash-outs there. Hubs from before this change keep their keys for good.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
-  testnet kept up with a block every 10 ms and [refused a wrong count and a theft](evidence/council.txt), but we ran them all. It only helps if different people do.
+  testnet [refused a wrong count and a theft](evidence/council.txt). On our patched engine it kept up with a block every 10 ms, with engines
+  that didn't wait for the disk. We ran all four. It only helps if different people do.
 - **Or check it yourself.** `npm run witness -- --session https://session.flyby.network --to 10000` runs the session's first
   10,000 blocks again on your own machine, and compares every commit and cash-out that reached Stellar by then. That took 15 minutes on a PC,
   or 5 with `--dir /dev/shm/witness` on Linux. If you never ran `npm start` in this folder, run `npm ci` first. A larger number checks more. It doesn't stop a wrong one, it

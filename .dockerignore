@@ -12,4 +12,5 @@
 **/site.json*
 **/*.key
 **/*.pem
+**/*.crt
 **/.env*

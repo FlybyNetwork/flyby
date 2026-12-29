@@ -595,7 +595,8 @@ test("a session from before may hold more XLM from its next start, and one with 
   const next = join(dir, "next");
   const token = session.tokens[0]!.stellar;
   const limit = async (cap: bigint, isOld = false) => {
-    (await (await session.hub.set_cap({ operator: session.operator, token, cap })).signAndSend()).result.unwrap();
+    // The faucet orders from this account too, and `watch` drops the first question about an order, which can be this call's.
+    await until("Stellar to take the limit", async () => ((await (await session.hub.set_cap({ operator: session.operator, token, cap })).signAndSend()).result.unwrap(), true));
     await session.stop();
     const file = join(next, "session.json");
     if (isOld) save(file, { ...load(file), raised: undefined });

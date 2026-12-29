@@ -323,9 +323,12 @@ test("a stake at a coin that was replaced is found there, and forgotten once it 
   let seats = [{ player: bytes(9), heads: false, stake: 5n * TOKEN }], isLost = false;
   const looks: number[] = [];
   const gone = new ThruputError("contractViewFailed", "no such contract", {} as never);
+  let isFaulty = false;
+  const getContractDeployment = async ({ address }: { address: Uint8Array }) => ({ deployment: address[0] === 22 ? {} : null });
+  Object.assign((me as unknown as { flyby: Flyby }).flyby.client, { getContractDeployment });
   t.mock.method(Coinflip.v0_1.look, "view", (async ({ address }: { address: Uint8Array }) => {
     looks.push(address[0]!);
-    if (address[0] !== 22) throw gone;
+    if (address[0] !== 22 || isFaulty) throw gone;
     if (isLost) throw new Error("no answer");
     return { value: { seats }, stateBlockHeight: 1n };
   }) as never);
@@ -333,10 +336,14 @@ test("a stake at a coin that was replaced is found there, and forgotten once it 
   isLost = true;
   assert.equal(await me.older(), undefined);
   isLost = false;
+  // Nor does a view of one that is there, which can fail with the same error as one of a contract that is gone.
+  isFaulty = true;
+  assert.equal(await me.older(), undefined);
+  isFaulty = false;
   const found = (await me.older())?.seat;
   assert.deepEqual(found, { heads: false, stake: 5n * TOKEN, app: bytes(22) });
   // What is gone for sure is asked for once.
-  assert.deepEqual(looks, [21, 22, 22]);
+  assert.deepEqual(looks, [21, 22, 22, 22]);
   const left: unknown[] = [];
   t.mock.method(Coinflip.v0_1.leave, "invocation", ((app: Uint8Array) => left.push(app[0])) as never);
   Object.assign(me, { wallet: { executeAndWait: async () => ({ receipt: { blockHeight: 1n } }) }, changed() {} });

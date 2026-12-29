@@ -2,7 +2,7 @@
 
 import { engineAddress, type Flyby, gas, needsTokens, NotTaken, randomSeed, TOKEN } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
-import { type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Account } from "../../account.ts";
 import { Ahead, checkDraw, NO_SEED, type Slot } from "../../draws.ts";
@@ -180,8 +180,8 @@ export class Flipper extends Account {
       try {
         there = (await look.view({ client: this.flyby.client, address: app, args: { player: this.address, stakes: [stake] } })).value;
       } catch (e) {
-        // Without an answer the next read asks again.
-        if (isThruputError(e, "contractViewFailed")) this.#over.add(place);
+        // Without an answer it's asked again at the next event, at what this player does next, or after a reload.
+        if (await this.isGone(app, e)) this.#over.add(place);
         continue;
       }
       const seat = there.seats.find(({ player }) => same(player, this.address));

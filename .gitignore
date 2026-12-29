@@ -16,6 +16,7 @@ host.json*
 site.json*
 *.key
 *.pem
+*.crt
 test_snapshots/
 *.log
 apps/tapline/public/market.json

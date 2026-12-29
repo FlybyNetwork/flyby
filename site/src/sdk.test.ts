@@ -27,7 +27,10 @@ const secret = join(root, "apps/starter/.env.sdk-test");
 writeFileSync(secret, "KEY=1");
 /** As if a folder with keys was moved. */
 const moved = join(root, "apps/starter/before-sdk-test"), held = `app-${"1".repeat(43)}.json`;
-mkdirSync(moved);
+const spoiled = [held, "keys.json", ".env", "server.pem", "server.crt"].map((name) => join(root, "engine/.cargo", name));
+// A run that was stopped may have left these.
+for (const left of [moved, ...spoiled]) rmSync(left, { recursive: true, force: true });
+mkdirSync(moved, { recursive: true });
 for (const name of [held, "keys.json.new"]) writeFileSync(join(moved, name), "{}");
 try {
   packed = pack(REV);
@@ -80,6 +83,18 @@ test("the quickstart names the versions that the crates need", () => {
   assert(quickstart.includes(`overrides.axios=${JSON.parse(readFileSync(join(root, "package.json"), "utf8")).overrides.axios}<`));
 });
 
+const ours = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).overrides;
+const LEFT_OUT = ["@hot-wallet/sdk", "@reown/appkit", "@walletconnect/sign-client"];
+
+test("what package.json replaces is replaced in the lock file too, wherever it's asked for", () => {
+  const packages: Record<string, { name?: string; version: string }> = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8")).packages;
+  const locked = (asked: string) => [...new Set(Object.entries(packages).filter(([at]) => at.endsWith(`node_modules/${asked}`)).map(([, { name = asked, version }]) => `${name}@${version}`))];
+  const why = "npm 11's update brings back what we leave out: see SECURITY.md";
+  for (const name of LEFT_OUT) assert.deepEqual(locked(name), ["fs@0.0.1-security"], `${name}. ${why}`);
+  assert.deepEqual(locked("axios"), [`axios@${ours.axios}`], why);
+  assert(!locked("semver").includes("semver@7.7.1"), why);
+});
+
 test("the project in it takes every crate of ours from one commit, and nothing private is in it", () => {
   for (const side of ["engine", "stellar"]) {
     const crates = readFileSync(join(template, side, "Cargo.toml"), "utf8").match(/^flyby-.+$/gm)!;
@@ -91,8 +106,7 @@ test("the project in it takes every crate of ours from one commit, and nothing p
   const { dependencies, overrides } = JSON.parse(readFileSync(join(template, "package.json"), "utf8"));
   assert.equal(dependencies["@flyby/sdk"], "https://flyby.network/flyby-sdk-01234567.tgz");
   // Only this repository leaves out wallets. A project may want them.
-  const ours = JSON.parse(readFileSync(join(root, "package.json"), "utf8")).overrides;
-  for (const name of ["@hot-wallet/sdk", "@reown/appkit", "@walletconnect/sign-client"]) assert.equal(ours[name], "npm:fs@0.0.1-security", name);
+  for (const name of LEFT_OUT) assert.equal(ours[name], "npm:fs@0.0.1-security", name);
   assert.deepEqual(overrides, { axios: ours.axios });
   const files = readdirSync(sdk, { recursive: true, encoding: "utf8" });
   assert.deepEqual(files.filter((file) => /(^|\/)(\.env|data\/|.*\.(pem|key)$)/.test(file)), []);
@@ -109,11 +123,10 @@ test("files with keys are not in a new project, and one that gets there anyway s
   assert.doesNotMatch(readFileSync(join(template, "apps/preview.ts"), "utf8"), /keeper|A-Za-z0-9|by name/);
   assert.match(readFileSync(join(template, "apps/preview.ts"), "utf8"), /\/data\/\*\*`, "\*\*\/keys\.json"\] \} \};/);
   // This folder is copied whole.
-  for (const name of [held, "keys.json", ".env", "server.pem", "server.crt"]) {
-    const key = join(root, "engine/.cargo", name);
+  for (const key of spoiled) {
     writeFileSync(key, "made up");
     try {
-      assert.throws(() => pack(REV), (e: Error) => e.message.includes(`${name} may hold keys, so nothing was packed`));
+      assert.throws(() => pack(REV), (e: Error) => e.message.includes(`${basename(key)} may hold keys, so nothing was packed`));
     } finally {
       rmSync(key);
     }

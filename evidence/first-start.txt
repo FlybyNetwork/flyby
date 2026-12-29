@@ -18,3 +18,10 @@ The stellar tool, 30.1.0:
 
    1 s  Stellar's installer, with --dir="$PWD/.tools/bin" and without sudo. npm run contracts then found it there
  303 s  cargo install stellar-cli --locked --root .tools. It failed: this Linux had no dbus-1.pc, and installing that needs sudo
+
+With only Docker: 29 December 2026, 03:56 to 04:00 UTC, commit bdc5030e. The same PC with all of its 16 threads and nothing else running,
+Docker 29.2.1, a fresh clone and no build cache:
+
+  90 s  docker compose build --no-cache --pull, 55 of them compiling the engine and 11 for npm ci
+ 111 s  docker compose up, until every page answered
+ 201 s  together

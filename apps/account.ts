@@ -1,7 +1,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { addressOf, blocksIn, type ContractSigner, engineAddress, type Flyby, friendbot, gas, NotTaken, openRpc, refill, refusal, run, type StellarSigner, TOKEN, toEngine } from "@flyby/sdk";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
-import { blockHeight, type ContractAddress, toBase58 } from "@thruputchain/client";
+import { blockHeight, type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
@@ -166,6 +166,11 @@ export class Account {
     if (await this.inPlay()) return true;
     const held = this.options.spends.map((token) => this.flyby.balance(token, this.address, this.since));
     return (await Promise.all(held)).some((amount) => amount >= TOKEN);
+  }
+
+  /** Whether a view failed because the contract is gone. One that is there can fail with the same error. */
+  protected async isGone(app: ContractAddress, e: unknown) {
+    return isThruputError(e, "contractViewFailed") && this.flyby.client.getContractDeployment({ address: app }).then(({ deployment }) => !deployment, () => false);
   }
 
   /** What the app may still take of a token. */

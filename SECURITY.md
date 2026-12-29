@@ -20,8 +20,12 @@ packages, and `npm audit` had 33 warnings on them and on Freighter's package. So
 
 On 29 December 2026 `npm audit` then found nothing. A project made with `npx` gets none of these replacements.
 
-To offer one of these wallets here, take its lines out of `overrides` and run `npm update` with the same names. `npm install` isn't
-enough, as `package-lock.json` keeps the empty package. The warnings come back with them.
+To offer one of these wallets here, take its lines out of `overrides` and run npm 12.2.3's `update` with the same names. `npm install` isn't
+enough, as `package-lock.json` keeps the empty package. Take them out of `LEFT_OUT` in `site/src/sdk.test.ts` too. The warnings come
+back with them.
 
-- **WalletConnect and Reown:** take out both lines, then `npm update @reown/appkit @walletconnect/sign-client`
-- **HOT Wallet:** take out its line, then `npm update @hot-wallet/sdk`
+- **WalletConnect and Reown:** take out both lines, then `npx npm@12.2.3 update @reown/appkit @walletconnect/sign-client`
+- **HOT Wallet:** take out its line, then `npx npm@12.2.3 update @hot-wallet/sdk`
+
+npm 12.2.3 leaves the other replacements as they are. npm 11 brings back all of them, with one of these names or with a plain
+`npm update` when nothing in `package.json` has changed. `npm test -w @flyby/site` fails then.
