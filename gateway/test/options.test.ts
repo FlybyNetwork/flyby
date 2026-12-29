@@ -11,6 +11,13 @@ const main = join(import.meta.dirname, "../src/main.ts");
 const dir = join(tmpdir(), `flyby-options-${process.pid}`);
 const said = (...options: string[]) => spawnSync("node", [main, "--dir", dir, "--port", "9671", ...options], { encoding: "utf8", timeout: 60_000 }).stderr;
 
+test("a price with no second source is only posted if the operator says so", () => {
+  assert.match(said("--feed=ETH/BTC=ethbtc"), /write ETH\/BTC=ethbtc,alone/);
+  assert.match(said("--feed=ETH/USD=ethusdt,maybe"), /Write a feed as/);
+  // These are taken, and the limit names no token of ours.
+  assert.match(said("--feed=ETH/BTC=ethbtc,alone", "--feed=ETH/USD=ethusdt", "--cap=EUR=0"), /This session has no EUR/);
+});
+
 test("limits and the number to take over are read as they are written, or refused", () => {
   for (const wrong of ["XLM", "XLM=", "XLM=1.5", "XLM=-1", "xlm=5", "XLM=5,XLM=6", "XLM=1e6"]) assert.match(said("--cap", wrong), /Write a limit as XLM=5000000, not/, wrong);
   // The first is taken, and the second names no token of ours.

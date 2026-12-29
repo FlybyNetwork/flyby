@@ -1,8 +1,8 @@
 //! Tapline on Stellar: keeps what a market's taps staked and got back in all,
 //! and a hash of the prices that decided them. The market itself is on a
 //! session, and its contract there sends them. The hub takes nothing that breaks
-//! a rule in `check`. Totals with a price far from a price guard's are left aside
-//! here, and the last good ones stay.
+//! a rule in `check`. Totals with a price far from a price guard's, or with more
+//! than the hub has, are left aside here, and the last good ones stay.
 #![no_std]
 
 use flyby_stellar::{guard_price, is_near, HubClient};
@@ -128,7 +128,7 @@ impl Tapline {
         hub(&env).request_undelegation(&env.current_contract_address(), &record(&env))
     }
 
-    /// Takes the record back from a session that did not answer `close`. If a price is too far off, the totals from before stay.
+    /// Takes the record back from a session that did not answer `close`. If the hub has less or a price is too far off, the totals from before stay.
     pub fn rollback(env: Env) {
         only_owner(&env);
         let hub = hub(&env);
@@ -143,11 +143,11 @@ impl Tapline {
         last(&env)
     }
 
-    /// The rules that Stellar holds a session to, as an honest one never breaks them. The price is not among them: the market
-    /// moves, and the other oracles may fail, so asking for it here could keep the record from coming home.
+    /// The rules that Stellar holds a session to, as an honest one never breaks them. The price is not among them, as the market
+    /// moves and the other oracles may fail, nor what the hub has, as somebody who took theirs out can be paid before the
+    /// totals get here. Either could keep the record from coming home.
     pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
-        let hub = hub(&env).address;
-        check(&env, &hub, &decode(&new, 0)?, decode(&old, 0).ok().as_ref())
+        check(&env, &decode(&new, 0)?, decode(&old, 0).ok().as_ref())
     }
 
     /// The market's totals, right after they were committed. An error here is a refusal: the hub's `ActionRan` event
@@ -161,7 +161,7 @@ impl Tapline {
         accept(&env, &hub, &data)
     }
 
-    /// The hub asked `flyby_check` before. If a price is too far off, the record comes home and the totals from before stay.
+    /// The hub asked `flyby_check` before. If the hub has less or a price is too far off, the record comes home and the totals from before stay.
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         let hub = hub(&env).address;
         hub.require_auth();
@@ -205,7 +205,13 @@ fn last(env: &Env) -> Option<Totals> {
 
 fn accept(env: &Env, hub: &Address, state: &Bytes) -> Result<(), Error> {
     let new = decode(state, 0)?;
-    check(env, hub, &new, last(env).as_ref())?;
+    check(env, &new, last(env).as_ref())?;
+    let dollar: Address = env.storage().instance().get(&Key::Dollar).unwrap();
+    // What the hub has for every session. What it has for this one alone only the hub knows, and Stellar lets no
+    // contract call one that is calling it.
+    if new.held > TokenClient::new(env, &dollar).balance(hub) {
+        return Err(Error::NotBacked);
+    }
     if let Some(price) = price_for(env, &new) {
         if ![new.low, new.high]
             .iter()
@@ -236,7 +242,7 @@ fn price_for(env: &Env, new: &Totals) -> Option<i128> {
     guard_price(env, &guard?, &asset)
 }
 
-fn check(env: &Env, hub: &Address, new: &Totals, last: Option<&Totals>) -> Result<(), Error> {
+fn check(env: &Env, new: &Totals, last: Option<&Totals>) -> Result<(), Error> {
     let is_below = [new.taps, new.staked, new.paid, new.owed]
         .iter()
         .any(|n| *n < 0);
@@ -247,12 +253,6 @@ fn check(env: &Env, hub: &Address, new: &Totals, last: Option<&Totals>) -> Resul
     }
     if new.owed > new.held {
         return Err(Error::OwesTooMuch);
-    }
-    let dollar: Address = env.storage().instance().get(&Key::Dollar).unwrap();
-    // What the hub has for every session. What it has for this one alone only the hub knows, and Stellar lets no
-    // contract call one that is calling it.
-    if new.held > TokenClient::new(env, &dollar).balance(hub) {
-        return Err(Error::NotBacked);
     }
     if new.until > env.ledger().timestamp() + APART {
         return Err(Error::TooNew);

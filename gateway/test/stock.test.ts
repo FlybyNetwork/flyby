@@ -399,6 +399,11 @@ test("a session is closing until a limit is set again, and one that never took d
   for (const caps of [undefined, new Map(), none]) assert.equal(isClosing({ caps }, { closing: true }), true);
   assert.equal(isClosing({ caps: some }, { closing: true }), false);
   for (const caps of [undefined, none, some]) assert.equal(isClosing({ caps }, {}), false);
+  // Its owner lets the hub hold something again. Before the hub was at zero, that is still the old limit.
+  assert.equal(isClosing({}, { closing: true, shut: true }, [0n, 5n]), false);
+  assert.equal(isClosing({}, { closing: true, shut: true }, [0n, 0n]), true);
+  assert.equal(isClosing({}, { closing: true }, [0n, 5n]), true);
+  assert.equal(isClosing({ closing: true }, { closing: true, shut: true }, [5n]), true);
 });
 
 test("a server that answers late and is then behind is asked again, and one that never comes round is given up", async () => {

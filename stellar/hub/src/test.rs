@@ -1170,7 +1170,7 @@ impl World {
             operator,
             number,
             block: 7,
-            state: BytesN::from_array(&self.env, &[9; 32]),
+            state: Some(BytesN::from_array(&self.env, &[9; 32])),
             tokens: vec![
                 &self.env,
                 TokenResults {
@@ -1327,14 +1327,22 @@ fn old_results_are_refused_after_newer_ones_and_after_a_payment() {
     // Nor name another block or state under the same signature.
     let next = w.results(op, 3, &[]);
     let signed = w.sign(&[0], next.clone().to_xdr(&w.env));
-    let (block, state) = (next.block + 1, w.id(8));
+    let (block, state) = (next.block + 1, Some(w.id(8)));
     let other_block = Results {
         block,
         ..next.clone()
     };
-    let other_state = Results { state, ..next };
+    let other_state = Results {
+        state,
+        ..next.clone()
+    };
+    let no_state = Results {
+        state: None,
+        ..next
+    };
     assert!(w.post_with(&other_block, &signed).is_err());
     assert!(w.post_with(&other_state, &signed).is_err());
+    assert!(w.post_with(&no_state, &signed).is_err());
     // Nobody can be said to have lost what was paid to them already.
     assert_eq!(w.pay_player(op, 1, &to, 150), Ok(150));
     let overdrawn = Err(Some(Error::Overdrawn));
@@ -1405,8 +1413,9 @@ fn a_closed_operator_takes_in_nothing_and_changes_no_results() {
     assert_eq!(w.post(op, 9, &[]), Err(Some(closed)));
     assert_eq!(w.hub.try_request_closing(&op), Err(Ok(closed)));
     assert_eq!(w.hub.try_close(&op), Err(Ok(closed)));
-    // A record can still come home by the operator, or without it.
-    assert_eq!(w.send_one(op, w.commit(d, 1, 5, true)), Ok(()));
+    // Nor does it change a record any more, or bring one home.
+    assert_eq!(w.send_one(op, w.commit(d, 1, 5, true)), Err(Some(closed)));
+    assert_eq!(w.send_one(op, w.commit(d, 1, 5, false)), Err(Some(closed)));
     assert!(w
         .hub
         .try_delegate(

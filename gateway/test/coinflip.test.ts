@@ -56,7 +56,7 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   const { initialize, look, bank, fund: fill, flip, leave, count, save } = Coinflip.v0_1;
   const { CountEvent, LandEvent } = coinflip.v0_1;
   const app = await deploy(session.wallet, engineCode("coinflip"), 20n * TOKEN, (at) =>
-    initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), random: session.random, token: xlm.engine } }));
+    initialize.invocation(at, gas(), { config: { port: session.port, home: toEngine(home.options.contractId), tasks: session.tasks, random: session.random, token: xlm.engine } }));
   await (await home.open({ operator: session.operator, engine_app: Buffer.from(app) })).signAndSend();
   const at = { client, address: app };
   const [keeper, alice, bob] = [0, 1, 2].map(() => openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)))) as [Wallet, Wallet, Wallet];
@@ -132,6 +132,14 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   assert.equal(toBase58(met.flip.rival!.address), toBase58(bob.account.address));
   const won = met.heads ? STAKE : -STAKE;
   await shows(() => Promise.all([held(alice), held(bob), banked()]), [had + won, other - won, was]);
+
+  // One whose browser can't reach the session puts the secret on Stellar, and the coin lands all the same.
+  const far = await put(alice, true);
+  const { tag: its } = (await until("the toss", () => inTheAir(alice)))!;
+  await assert.rejects(browsers.get(alice)!.open(its, async () => { throw new Error("No answer"); }), /It's on Stellar now/);
+  await landed(far);
+  flips++;
+  assert.equal((await browsers.get(alice)!.check(its, far))!.is, "same");
 
   // The number behind it is the only one there could be, and both had a part in it.
   for (const [wallet, hash] of [[alice, hers], [bob, his]] as const) {

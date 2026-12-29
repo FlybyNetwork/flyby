@@ -15,6 +15,7 @@ jobs:
       matrix:
         run:
           - npm run check:tutorial
+          - npm run check:soroban
           - npm run check:templates
           - npm run check:create
           # The oldest that the docs promise. Without `env` the npx inside would take over the packages of the one outside.

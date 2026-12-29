@@ -1,12 +1,16 @@
+import { Count } from './types.js';
 import { Result, AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address } from '@stellar/stellar-sdk';
 export interface Client {
-    /**
-     * The count on Stellar: the last committed one while on a session.
-     */
     count(args: {
         user: string | Address;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
+    /**
+     * The record on Stellar: the last committed one while on a session.
+     */
+    record(args: {
+        user: string | Address;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<Count, Error>>>;
     /**
      * Hands the counter to a session, where `player` may add to it.
      */
@@ -69,6 +73,7 @@ export declare class Client extends ContractClient {
     })): Promise<AssembledTransaction<T>>;
     readonly fromJson: {
         count: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        record: (json: string) => AssembledTransaction<Result<Count, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         increment: (json: string) => AssembledTransaction<Result<bigint, Error>>;
@@ -82,6 +87,7 @@ export declare class Client extends ContractClient {
     /** @deprecated Use fromJson instead. */
     readonly fromJSON: {
         count: (json: string) => AssembledTransaction<Result<bigint, Error>>;
+        record: (json: string) => AssembledTransaction<Result<Count, Error>>;
         delegate: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         rollback: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         increment: (json: string) => AssembledTransaction<Result<bigint, Error>>;

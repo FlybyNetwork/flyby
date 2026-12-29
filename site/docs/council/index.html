@@ -11,9 +11,10 @@
       <li>That tokens are made only for a deposit on Stellar.</li>
       <li>That the hub, port, tokens, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. So join with the version the session was opened with, and update later.</li>
       <li>That a block it has seen never changes.</li>
+      <li>That no <a href="/docs/random/sealed/#limits">sealed number</a> ended without a secret that had been on Stellar for half an hour.</li>
       <li>The time. A block from over five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
     </ul>
-    <p>If anything differs, it stops signing and says why.</p>
+    <p>If anything differs, it stops signing and says why. Only for a secret that was left out it stops signing for that one contract, so that no app can stop a council for the others.</p>
   </section>
   <section id="start-one">
     <h2>Setup</h2>
@@ -38,7 +39,7 @@
     <ul>
       <li>A member watches one session for good, and so does its key. For a new session, start it with an empty folder, and it makes a new key. It doesn't start without <code>seen.db</code>, which holds what the key signed, or with one from another session. A key from elsewhere is only taken in place of one that the hub had and that the operator has <a href="/docs/operator/#new-keys">replaced</a>. Otherwise it could sign for the same deposit twice. For the same reason, never announce a key that signed in another folder, such as an old one that was found again.</li>
       <li>If a member emptied its folder and kept its <code>key.json</code> before 29 December 2026, nobody knows any more what that key signed. Have the operator replace it.</li>
-      <li>Someone new can only join in a session's first seven days, as a member checks every deposit from the start and Stellar forgets them after that. Before the new keys are accepted, its address has to answer <code>"state": "watching"</code> with a <code>block</code> close to the session's.</li>
+      <li>Someone new can join at any time, as the hub keeps what came in. On <a href="/docs/operator/#new-keys">an older hub</a> that's only possible in a session's first seven days. Before the new keys are accepted, its address has to answer <code>"state": "watching"</code> with a <code>block</code> close to the session's.</li>
       <li>Keep its folder safe. Without it, a member can't sign again. Never start it from an older copy: it has forgotten what it signed since, could sign another history, and can't notice that by itself.</li>
       <li>Give the gateway and its members <code>https</code> addresses. What they ask each other is signed, but it names no time, so whoever reads it on the way could send it again.</li>
       <li>When you update Flyby, update the gateway and all its members together. If their versions differ, a member may answer <code>Only the operator may ask</code>.</li>
@@ -82,7 +83,7 @@ chmod +x .engine/quick/thruput</code></pre>
   </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>
-    <p><b>A member that is off for more than about seven days is lost.</b> Stellar has forgotten what it missed, so it can't sign again. A new one in its place would lack the same. If enough others are left, the operator can <a href="/docs/operator/#new-keys">go on without it</a>. The same goes for one that loses <code>seen.db</code>.</p>
+    <p><b>A member can be off for more than seven days.</b> Stellar's servers have then forgotten what it missed, and it asks the hub. On an older hub it can't sign again, and neither can a new one in its place. One that loses <code>seen.db</code> starts again with an empty folder and a new key, which the operator <a href="/docs/operator/#new-keys">puts in place of the old</a>. If enough others are left, the operator can also go on without it.</p>
     <ul>
       <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, and players can <a href="/security/#money">leave with what the last results say</a> after a day. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up. One that refuses, or sends a wrong signature, counts as off too, and the others are enough.</li>
@@ -136,7 +137,7 @@ chmod +x .engine/quick/thruput</code></pre>
         may not have this command yet.</li>
       <li><b>Whether the engine was updated while the session ran.</b> <code>/status</code> names only the present version. If older blocks came from another one
         and differ, that ends with 20, and the message says that this may be why. If the session names no engine at all, it ends with 21.</li>
-      <li><b>Whether a price was right, or a random value held back.</b> See <a href="#what-it-does-not-do">the limits below</a>.</li>
+      <li><b>Whether a price was right, or a quick random value held back.</b> See <a href="#what-it-does-not-do">the limits below</a>.</li>
     </ul>
     <h3>How long it takes</h3>
     <p>A session makes a block <a href="/docs/concepts/#pace">about every 10 ms</a> while people use it, on our server, and 10 or fewer a second at rest. Our public one made <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness.txt">65 a second</a> on average in the six hours up to 02:05 UTC on 29 December 2026.
@@ -167,7 +168,8 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>They don't notice a deposit that the operator never lets in. The hub counts it all the same, so its player gets it back once the operator is closed.</li>
       <li>They check every result that they are asked to sign, but don't say if the operator leaves somebody out.</li>
       <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and cash-outs then wait until that one has caught up.</li>
-      <li>The operator sees each <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
+      <li>The operator sees each quick <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
+      <li>Of a <a href="/docs/random/sealed/#limits">sealed number</a> they notice a refused secret only if a request ends without it, and while their Stellar server still has the payment, for about a week. They don't notice a roll in Dice that never ends, or a Stellar ledger that was kept out.</li>
       <li>The operator can still leave a call out, stop, or release a record when nobody asked. That would call off an <a href="/docs/templates/auction/">auction</a>.</li>
       <li>Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>
     </ul>

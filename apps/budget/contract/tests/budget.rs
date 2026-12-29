@@ -1,6 +1,7 @@
 use ::budget::*;
 use flyby_engine::*;
 use flyby_token::ERC20Client;
+use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
 #[path = "../../../../engine/testapp/holds.rs"]
@@ -49,10 +50,25 @@ impl World {
     /// Budget 2 opened, and at 0 ms the owner put 1,000 of their 5,000 in it.
     fn new() -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
-        ::budget::register_mock_contract(&env).deploy_contract_to(&who("budgets"));
+        if std::env::var("BUILT").is_ok() {
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_tasks", "tasks"),
+                ("budget", "budgets"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
+        } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+            flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
+            ::budget::register_mock_contract(&env).deploy_contract_to(&who("budgets"));
+        }
         let mut w = World {
             env,
             start: 0,
@@ -137,6 +153,20 @@ impl World {
         time_ms: u64,
         total: i128,
     ) -> TransactResult {
+        self.receive_of(OWNER, to, arrival, app, per_minute, time_ms, total)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn receive_of(
+        &self,
+        owner: StellarAddress,
+        to: &'static str,
+        arrival: u64,
+        app: StellarAddress,
+        per_minute: i128,
+        time_ms: u64,
+        total: i128,
+    ) -> TransactResult {
         self.run("operator", move || {
             let data = [
                 who("owner").as_slice(),
@@ -145,7 +175,7 @@ impl World {
                 &per_minute.to_be_bytes(),
                 &(time_ms / 1000).to_be_bytes(),
                 &total.to_be_bytes(),
-                OWNER.to_stellar().as_slice(),
+                owner.to_stellar().as_slice(),
             ]
             .concat();
             let (key, state) = (bytes(&[0; 8]), bytes(&[]));
@@ -168,15 +198,15 @@ impl World {
 
     fn tick(&self) -> TransactResult {
         self.run("operator", || {
-            FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), ID)
+            FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), TIMER)
         })
     }
 
-    fn has_timer(&self) -> bool {
-        let task = || FlybyTasksClient::new(&who("tasks")).task(&who("budgets"), ID);
-        self.run("operator", task)
-            .assert_return_as::<Option<Task>>()
-            .is_some()
+    /// At this time, with the timer called a second before, as it is.
+    fn on_time(&self, ms: u64) {
+        self.at(ms - 1000);
+        self.tick().assert_success();
+        self.at(ms);
     }
 
     fn budget(&self) -> Budget {
@@ -204,6 +234,10 @@ fn ended(result: &TransactResult, spent: i128, returned: i128) {
     let paid = if spent > 0 { &paid[..] } else { &[] };
     assert_eq!(commits[0].payload().state.as_slice(), paid);
     let exits = result.filter_events::<ExitEvent>(&who("token"));
+    // Theirs even while Stellar has not paid it, and not the contract's, which has no key.
+    for exit in &exits {
+        assert_ne!(exit.topic(1).unwrap().as_ref(), who("budgets").as_slice());
+    }
     let exits: Vec<_> = exits
         .iter()
         .map(|e| (e.payload().to, e.payload().amount))
@@ -225,7 +259,7 @@ fn what_is_not_spent_goes_back_to_the_owner() {
     w.at(4);
     assert_eq!((w.balance("shop"), w.balance("budgets")), (300, 700));
     assert_eq!(w.kept(), 700);
-    w.at(ENDS + 1);
+    w.on_time(ENDS + 1);
     let end = w.tick();
     end.assert_success();
     ended(&end, 300, 700);
@@ -312,7 +346,7 @@ fn a_program_cannot_spend_more_than_is_left() {
     w.fund(100).assert_success();
     w.at(3 + 2 * MINUTE);
     w.pay(100).assert_success();
-    w.at(ENDS + 1);
+    w.on_time(ENDS + 1);
     let end = w.tick();
     end.assert_success();
     ended(&end, 1100, 0);
@@ -362,8 +396,8 @@ fn its_time_starts_with_the_first_money_and_only_with_that() {
     w.fund(100).assert_success();
     w.at(4 + MINUTE);
     assert_eq!(w.budget().ends, ends);
-    assert!(!w.tick().is_success());
-    w.at(ENDS + 1);
+    assert_eq!(home(&w.tick()), 0);
+    w.on_time(ENDS + 1);
     ended(&w.tick(), 1000, 100);
 }
 
@@ -371,10 +405,10 @@ fn its_time_starts_with_the_first_money_and_only_with_that() {
 fn one_that_gets_no_money_ends_all_the_same() {
     let w = World::new();
     w.receive(ID + 1, HOME, PER_MINUTE, ENDS).assert_success();
-    w.at(WAIT_MS + 10);
-    let end = w.run("operator", || {
-        FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), ID + 1)
-    });
+    w.on_time(ENDS + 1);
+    ended(&w.tick(), 0, 1000);
+    w.on_time(WAIT_MS + 1001);
+    let end = w.tick();
     end.assert_success();
     ended(&end, 0, 0);
 }
@@ -525,7 +559,6 @@ fn nothing_is_spent_after_its_time() {
     w.at(ENDS + 1);
     fails(w.run("shop", close), BudgetError::NotHere);
     fails(w.fund(1), BudgetError::NotHere);
-    assert!(!w.has_timer());
 }
 
 #[test]
@@ -540,8 +573,6 @@ fn an_owner_can_end_it_early() {
     ended(&end, 10, 990);
     w.at(4);
     fails(w.pay(1), BudgetError::NotHere);
-    // Its timer would have kept a place until the end.
-    assert!(!w.has_timer());
     assert_eq!(w.balance("budgets"), 0);
 }
 
@@ -587,4 +618,163 @@ fn records_that_make_no_sense_are_refused() {
     fails(w.run("agent", forged), BudgetError::NotAllowed);
     // One without any time still ends.
     w.receive(next, HOME, 1, 0).assert_success();
+}
+
+/// Those that went home in this call.
+fn home(result: &TransactResult) -> usize {
+    result.assert_success();
+    result.filter_events::<CommitEvent>(&who("port")).len()
+}
+
+#[test]
+fn any_number_of_them_take_one_timer_and_nobody_waits_long_for_theirs() {
+    let w = World::new();
+    let task = |tag| {
+        let task = move || FlybyTasksClient::new(&who("tasks")).task(&who("budgets"), tag);
+        w.run("operator", task)
+            .assert_return_as::<Option<Task>>()
+            .is_some()
+    };
+    // They never get any money, and all came before the one that does.
+    let last = ID + 2 * EACH_TICK as u64 + 1;
+    for next in ID + 1..=last {
+        w.at(next);
+        w.receive(next, HOME, PER_MINUTE, 1000).assert_success();
+        assert!(!task(next));
+    }
+    assert!(task(TIMER));
+    w.on_time(ENDS);
+    assert_eq!(home(&w.tick()), 1);
+    w.at(WAIT_MS - 500);
+    w.run("owner", move || budgets().fund(last, 1))
+        .assert_success();
+    w.at(WAIT_MS);
+    assert_eq!(home(&w.tick()), 0);
+    // Then it's their turn, a share in each call.
+    let ended = [1001, 2001, 3001, 4001].map(|ms| {
+        w.at(WAIT_MS + ms);
+        home(&w.tick())
+    });
+    assert_eq!(ended, [EACH_TICK, EACH_TICK, 1, 0]);
+}
+
+#[test]
+fn a_timer_that_was_dropped_starts_again_with_the_next_one_and_ends_what_was_missed() {
+    let w = World::new();
+    w.at(ENDS + 9000);
+    w.receive(ID + 1, HOME, PER_MINUTE, ENDS).assert_success();
+    // Only late so far.
+    w.at(ENDS + 9001);
+    let due = || {
+        let task = || FlybyTasksClient::new(&who("tasks")).task(&who("budgets"), TIMER);
+        let task = w.run("operator", task).assert_return_as::<Option<Task>>();
+        *task.unwrap().due / 1_000_000 - w.start
+    };
+    assert!(due() > ENDS + 9001);
+    let was = due();
+    w.receive(ID + 2, HOME, PER_MINUTE, ENDS).assert_success();
+    w.at(was + 10_001);
+    assert_eq!(due(), was);
+    w.receive(ID + 3, HOME, PER_MINUTE, ENDS).assert_success();
+    w.at(was + 10_002);
+    assert_eq!(due(), was + 11_001);
+    // One that is late may leave some of them for the next second.
+    let ended = [11_001, 12_001].map(|ms| {
+        w.at(was + ms);
+        home(&w.tick())
+    });
+    assert_eq!(ended.iter().sum::<usize>(), 1);
+}
+
+#[test]
+fn after_a_day_without_calls_the_timer_catches_up() {
+    let w = World::new();
+    w.at(86_400_000);
+    let ended: usize = (0..90)
+        .map(|i| {
+            w.at(86_400_000 + i * 1000);
+            home(&w.tick())
+        })
+        .sum();
+    assert_eq!(ended, 1);
+}
+
+/// What the gateway gives a call of a timer. It is `CALL_GAS` in `sdk/src/engine.ts`.
+const MOST_GAS: u64 = 25_000_000;
+
+fn gas_for(call: impl FnOnce()) -> u64 {
+    let before = gas_remaining();
+    call();
+    before - gas_remaining()
+}
+
+#[test]
+fn whoever_pays_an_owner_in_every_block_holds_up_nobody_elses_end() {
+    let w = World::new();
+    let other = StellarAddress::Account([4; 32]);
+    w.receive_of(other, "shop", ID + 1, HOME, PER_MINUTE, ENDS, TOTAL)
+        .assert_success();
+    w.at(3);
+    w.run("owner", || budgets().fund(ID + 1, 100))
+        .assert_success();
+    let over = |id| {
+        w.run("operator", move || budgets().budget(id))
+            .assert_return_as::<Option<Budget>>()
+            .is_some_and(|budget| budget.over)
+    };
+    w.at(ENDS - 1000);
+    w.tick().assert_success();
+    // Theirs is always first in the block, for as long as it takes, up to 15 seconds.
+    let mut took = None;
+    for i in 0..1500 {
+        w.at(ENDS + 10 * i);
+        if took.is_none() && over(ID + 1) {
+            took = Some(10 * i);
+            break;
+        }
+        w.run("owner", || {
+            FlybyTokenClient::new(&who("token")).pay_out(&OWNER, 1)
+        })
+        .assert_success();
+        w.tick();
+    }
+    println!("ended after {took:?} ms");
+    assert!(took.is_some());
+    assert!(!over(ID));
+    for i in 0..3 {
+        w.at(ENDS + 16_000 + 1000 * i);
+        w.tick();
+    }
+    w.at(ENDS + 19_000);
+    assert!(over(ID));
+}
+
+/// `BUILT=1 cargo test -p budget a_full_call -- --nocapture` measures what was built last.
+#[test]
+fn a_full_call_of_the_timer_fits_into_the_gas_that_it_gets() {
+    let w = World::new();
+    for i in 0..EACH_TICK as u64 {
+        let (id, owner) = (ID + 1 + i, StellarAddress::Account([100 + i as u8; 32]));
+        w.at(3 + 3 * i);
+        w.receive_of(owner, "shop", id, HOME, PER_MINUTE, 2 * ENDS, TOTAL)
+            .assert_success();
+        w.at(4 + 3 * i);
+        w.run("owner", move || budgets().fund(id, 100))
+            .assert_success();
+        w.at(5 + 3 * i);
+        w.run("agent", move || budgets().pay(id, 10, 1))
+            .assert_success();
+    }
+    for ms in [ENDS + 1000, 2 * ENDS] {
+        w.at(ms);
+        w.tick().assert_success();
+    }
+    w.at(2 * ENDS + 1000);
+    let ran = w.run("operator", || {
+        gas_for(|| FlybyTasksClient::new(&who("tasks")).run(&who("budgets"), TIMER))
+    });
+    let gas = ran.assert_return_as::<u64>();
+    assert_eq!(home(&ran), EACH_TICK);
+    println!("gas for {EACH_TICK}: {gas} to end them");
+    assert!(gas < MOST_GAS, "{gas}");
 }

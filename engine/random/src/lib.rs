@@ -21,10 +21,11 @@ const BASE: [u8; 32] = [
     0x58, 0xe3, 0x0b, 0x6a, 0xa5, 0x82, 0xdd, 0x8d, 0xb6, 0xa6, 0x59, 0x45, 0xe0, 0x8d, 0x2d, 0x76,
 ];
 
-/// `hash` takes no more.
-pub const MOST_SECRETS: usize = 4;
 /// A ledger has to close this long after the operator's part was out, as Stellar's clock may be a little ahead of ours.
 pub const AFTER_MS: u64 = 1000;
+/// And no later than this after that. Stellar closes no two ledgers less than five seconds apart, so only the first one can count, and
+/// nobody can wait for one they like better.
+pub const WITHIN_MS: u64 = 5000;
 /// `ENVELOPE_TYPE_SCPVALUE`, which Stellar's validators put before what they sign.
 const SIGNED_AS: u32 = 4;
 
@@ -113,16 +114,6 @@ pub fn seal(terms: &[u8; 32], hashes: &[[u8; 32]]) -> [u8; 32] {
     hash(b"flyby_random/sea", parts)
 }
 
-/// The number that the operator's part and the users' secrets give.
-pub fn opened(value: &[u8; 32], secrets: &[[u8; 32]]) -> [u8; 32] {
-    let mut parts: [&[u8]; 1 + MOST_SECRETS] = [&[]; 1 + MOST_SECRETS];
-    parts[0] = value;
-    for (part, secret) in parts[1..].iter_mut().zip(secrets) {
-        *part = secret;
-    }
-    hash(b"flyby_random/end", parts)
-}
-
 /// The number that the operator's part and a ledger give.
 pub fn closed(value: &[u8; 32], ledger: &Ledger) -> [u8; 32] {
     let at = ledger.closed_ms.to_be_bytes();
@@ -182,6 +173,45 @@ impl Random {
         let asked = self.requests.at(&(*app, tag)).try_get().none_if_missing();
         let asked = asked.or_throw(RandomError::NoRequest);
         (asked.count, asked.sealed.or_throw(RandomError::NoRequest))
+    }
+
+    /// The request with this secret in it.
+    fn with(
+        &mut self,
+        app: &ContractAddress,
+        tag: u64,
+        place: u32,
+        secret: [u8; 32],
+    ) -> (u64, Sealed) {
+        let (count, mut sealed) = self.unopened(app, tag);
+        ensure(sealed.answer.is_some(), RandomError::NotAnswered);
+        let at = place as usize;
+        let known = sealed.secrets.get(at).copied().flatten();
+        // Its app has not taken the number yet.
+        if known == Some(secret) && sealed.number().is_some() {
+            return (count, sealed);
+        }
+        ensure(
+            known.is_none() && sealed.hashes.get(at) == Some(&*sha256(&secret)),
+            RandomError::WrongSecret,
+        );
+        sealed.secrets[at] = Some(secret);
+        log_event(&RandomOpenEvent {
+            app: *app,
+            tag,
+            count,
+            place,
+            secret,
+            value: sealed.number(),
+        });
+        let mut slot = self.requests.at_mut(&(*app, tag));
+        let seed = slot.get().seed;
+        slot.set_exclusive(&Asked {
+            count,
+            seed,
+            sealed: Some(sealed.clone()),
+        });
+        (count, sealed)
     }
 
     /// Ends a request. Its count stays.
@@ -284,36 +314,15 @@ impl FlybyRandom for Random {
     }
 
     fn open(&mut self, app: &ContractAddress, tag: u64, place: u32, secret: [u8; 32]) {
-        let (count, mut sealed) = self.unopened(app, tag);
-        let Answer { value, .. } = sealed.answer.or_throw(RandomError::NotAnswered);
-        let at = place as usize;
-        ensure(
-            sealed.hashes.get(at) == Some(&*sha256(&secret)) && sealed.secrets[at].is_none(),
-            RandomError::WrongSecret,
-        );
-        sealed.secrets[at] = Some(secret);
-        let all: Option<Vec<[u8; 32]>> = sealed.secrets.iter().copied().collect();
-        let value = all.map(|secrets| opened(&value, &secrets));
-        log_event(&RandomOpenEvent {
-            app: *app,
-            tag,
-            count,
-            place,
-            secret,
-            value,
-        });
-        if let Some(value) = value {
+        let (count, sealed) = self.with(app, tag, place, secret);
+        if let Some(value) = sealed.number() {
             self.close(app, tag, count);
             FlybyRandomAppClient::new(app).flyby_random(tag, value);
-        } else {
-            let mut slot = self.requests.at_mut(&(*app, tag));
-            let seed = slot.get().seed;
-            slot.set_exclusive(&Asked {
-                count,
-                seed,
-                sealed: Some(sealed),
-            });
         }
+    }
+
+    fn put(&mut self, app: &ContractAddress, tag: u64, place: u32, secret: [u8; 32]) {
+        self.with(app, tag, place, secret);
     }
 
     fn bring(&mut self, app: &ContractAddress, tag: u64, ledger: &Ledger) {
@@ -321,7 +330,9 @@ impl FlybyRandom for Random {
         ensure(sealed.hashes.is_empty(), RandomError::WrongSecret);
         let Answer { value, at } = sealed.answer.or_throw(RandomError::NotAnswered);
         let Validators { network, keys } = self.stellar.get();
-        let is_signed = ledger.closed_ms > at + AFTER_MS
+        let from = at + AFTER_MS;
+        let is_signed = ledger.closed_ms > from
+            && ledger.closed_ms <= from + WITHIN_MS
             && keys.contains(&ledger.validator)
             && verify_signature_ed25519(
                 &ledger.validator.into(),

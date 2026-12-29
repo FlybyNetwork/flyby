@@ -474,7 +474,7 @@ test("a session that does not let go of the score says so, also to whoever waits
   await press("roll");
   home.resolve(false);
   await settled();
-  assert.match(text("notice"), /Keep this page open\. About an hour/);
+  assert.match(text("notice"), /the session doesn't answer\. About an hour .*You can close this page until then\./);
   assert.deepEqual(calls, []);
 });
 

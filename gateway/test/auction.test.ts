@@ -11,7 +11,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
-import { bytes32, type Flyby, clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN } from "@flyby/sdk";
+import { bytes32, type Flyby, clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, standIn, toEngine, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import "../../apps/pretend.ts";
@@ -23,6 +23,7 @@ import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { whole } from "../src/whole.ts";
+import { counted } from "./counted.ts";
 import { shows, steady } from "./shows.ts";
 
 const net = NETWORKS.local;
@@ -69,7 +70,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
    * calls it off, that reaches the session while they come in. */
   async function crowd(id: bigint, unread = 0, isOff = false) {
     const before = await balances();
-    await (await home.open({ seller: owner.publicKey(), title: "A crowd", top: LEAST, time_ms: 60_000 })).signAndSend();
+    await (await home.open({ seller: owner.publicKey(), title: "A crowd", least: LEAST / 2n, top: LEAST, time_ms: 60_000 })).signAndSend();
     let sale: Awaited<ReturnType<typeof saleOf.view>>["value"] | undefined;
     let auction = 0n;
     for (const end = Date.now() + 90_000; !sale; await sleep(50)) {
@@ -108,6 +109,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
 
   const status = { ...session, hub: session.hub.options.contractId, network: net, tokens: [{ symbol: "XLM", engine: toBase58(xlm) }] };
   const pageOf = (one: typeof people[0] | undefined) => new Bidder({ client, status, wallet: () => one } as unknown as Flyby, { home: home.options.contractId, app: toBase58(app) });
+  let sold = 0n;
   /** Whoever bid the most of those that were opened pays that, and everyone else has all of theirs back. `least` is one of those. */
   async function settled({ auction, secrets, before }: Awaited<ReturnType<typeof crowd>>, least = BIDDERS - 1) {
     let end;
@@ -124,6 +126,9 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     const now = await balances();
     assert.deepEqual(now.map((left, i) => before[i]! - left), people.map((_, i) => (i === best ? most : 0n)));
     assert.equal(await balance(app), 0n);
+    // The price is the seller's from then on, whether Stellar has paid it yet or not.
+    sold += most;
+    assert.deepEqual(await counted(client, session.tokens.find(({ engine }) => engine === xlm)!, [standIn(owner.publicKey()), app]), [sold, 0n]);
     const [open, back] = [bids.filter(({ amount }) => amount !== undefined).length, bids.filter(({ isBack }) => isBack).length];
     t.diagnostic(`${open} bids were opened and ${back} went back unopened, and everyone but the winner has all of theirs back`);
   }
@@ -147,7 +152,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   }));
   opened.sort((a, b) => a - b);
   t.diagnostic(`${opened.length} of ${BIDDERS} bids were opened by their pages in ${tries} tries, half of them ${opened[opened.length >> 1]} ms after the end and the last after ${opened.at(-1)}`);
-  // How many of them have the time is up to the machine, but with a second instead of nine only a few would.
+  // How many of them have the time is up to the machine. They have 24 seconds.
   assert.ok(opened.length >= BIDDERS / 2);
   await settled(lot, best);
 

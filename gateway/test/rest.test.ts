@@ -82,7 +82,7 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   const counter = await put("flyby_counter", (at) => Counter.v0_1.initialize.invocation(at, gas(), { config: { port: me, home, tasks, random } }));
   const errors: unknown[] = [];
   const stopServices = await startServices({
-    client, wallet, tasks, random, port: me, key, prove, stellar: openRpc(NETWORKS.local),
+    client, wallet, tasks, random, port: me, key, prove, stellar: openRpc(NETWORKS.local), memos: { read: async () => {}, find: () => undefined },
     blockMs: 10, owed: { block: "0", tasks: [], requests: [] }, save: () => {}, onError: (e) => errors.push(e),
   });
   ends.push(stopServices);

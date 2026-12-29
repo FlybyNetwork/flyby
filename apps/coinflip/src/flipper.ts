@@ -9,7 +9,7 @@ import { past } from "../../past.ts";
 import { Secrets } from "../../secrets.ts";
 import { fund } from "../../storage.ts";
 import { Coinflip, coinflip } from "./coinflip.ts";
-import { endsAt, LOST_MS, OPEN_MS, STAKES } from "./stakes.ts";
+import { LOST_MS, lostAt, STAKES } from "./stakes.ts";
 
 const { flip, leave, giveBack, look, count } = Coinflip.v0_1;
 const { CountEvent, LandEvent, TossEvent } = coinflip.v0_1;
@@ -64,6 +64,9 @@ export interface Waiting {
 
 /** The session's clock and ours may differ by this. */
 const SPARE_MS = 1000;
+/** Coins land within this, but for those that waited for a session that was away. Never so many in a row. */
+const LONG_MS = 7_200_000;
+const MANY = 100;
 /** A coin that has just landed may not be among the past events yet. */
 export const GONE_MS = 4000;
 
@@ -211,9 +214,9 @@ export class Flipper extends Account {
     await this.#paid(leave.invocation(app, gas(), { heads, stake }), leave);
   }
 
-  /** Ends a coin that can't land any more, if that is so yet. */
+  /** Sees to the end of a coin that didn't land in time, if that is so. */
   async giveBack(flip: Flip, app = this.app) {
-    if (Date.now() <= (await endsAt(this.flyby, app, flip)) + SPARE_MS) return;
+    if (Date.now() <= (await lostAt(this.flyby, app, flip)) + SPARE_MS) return;
     await this.#paid(giveBack.invocation(app, gas(), { player: flip.player.address }), giveBack);
   }
 
@@ -256,9 +259,10 @@ export class Flipper extends Account {
       const landed = LandEvent.decode(e)?.fields;
       return landed && { ...landed, block };
     }, (seen) => {
-      const oldest = seen.at(-1)!;
-      // No coin is in the air for longer, so one that began long before this one landed before it.
-      return seen.some(is) || (isKnown ? began(oldest.flip) < began(one) - 2 * OPEN_MS : oldest.block < one.block);
+      if (seen.some(is)) return true;
+      if (!isKnown) return seen.at(-1)!.block < one.block;
+      // Few coins are in the air for longer, as after the session was away. So where all began long before this one, it isn't further back.
+      return seen.length >= MANY && seen.slice(-MANY).every(({ flip }) => began(flip) < began(one) - LONG_MS);
     });
     return all.find(is);
   }

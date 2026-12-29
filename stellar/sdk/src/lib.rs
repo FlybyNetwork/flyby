@@ -6,9 +6,88 @@
 //! 3. Optionally implement [`Check`] and hand over with [`HubClient::delegate_checked`]:
 //!    then Stellar takes no commit that breaks your rules.
 //! 4. Optionally implement [`Action`] to run code right after a commit.
+//!
+//! [`record!`] defines a record once for this contract and the one on the session.
 #![no_std]
 
-use soroban_sdk::{contractclient, contracttype, Address, Bytes, BytesN, Env, Symbol};
+use soroban_sdk::{
+    contractclient, contracttype,
+    xdr::{FromXdr, ToXdr},
+    Address, Bytes, BytesN, Env, Symbol,
+};
+
+#[doc(hidden)]
+pub mod codec;
+use codec::Field;
+
+/// What the fields of a [`record!`] are made of here.
+#[doc(hidden)]
+pub mod fields {
+    pub use soroban_sdk::{contracttype as stored, Address, Bytes, BytesN, Env};
+}
+
+/// The largest record that builds, and one byte more:
+/// ```
+/// flyby_stellar::record! { pub struct Full { pub bytes: BytesN<768> } }
+/// ```
+/// ```compile_fail
+/// flyby_stellar::record! { pub struct Full { pub bytes: BytesN<769> } }
+/// ```
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __state {
+    ($name:ident $($field:ident: $type:ty),*) => {
+        #[allow(dead_code)]
+        impl $name {
+            pub fn to_state(&self, env: &$crate::fields::Env) -> $crate::fields::Bytes {
+                let mut bytes = [0; <Self as $crate::codec::Field>::SIZE];
+                $crate::codec::Field::write(self, &mut bytes);
+                $crate::fields::Bytes::from_array(env, &bytes)
+            }
+            /// None if a session committed something else.
+            pub fn from_state(state: &$crate::fields::Bytes) -> Option<Self> {
+                let mut bytes = [0; <Self as $crate::codec::Field>::SIZE];
+                if state.len() as usize != bytes.len() {
+                    return None;
+                }
+                state.copy_into_slice(&mut bytes);
+                $crate::codec::Field::read(state.env(), &bytes)
+            }
+        }
+    };
+}
+
+/// As `to_xdr` writes it, and zeros up to the length of the longer kind.
+impl Field for Address {
+    const SIZE: usize = 44;
+    #[inline]
+    fn write(&self, bytes: &mut [u8]) {
+        let xdr = self.to_xdr(self.env());
+        xdr.copy_into_slice(&mut bytes[..xdr.len() as usize]);
+    }
+    #[inline]
+    fn read(env: &Env, bytes: &[u8]) -> Option<Self> {
+        // `from_xdr` ends the call at anything else, which would also keep `rollback` from working.
+        let end = match bytes {
+            [0, 0, 0, 18, 0, 0, 0, 0, 0, 0, 0, 0, ..] => 44,
+            [0, 0, 0, 18, 0, 0, 0, 1, ..] => 40,
+            _ => return None,
+        };
+        Address::from_xdr(env, &Bytes::from_slice(env, &bytes[..end])).ok()
+    }
+}
+
+impl<const N: usize> Field for BytesN<N> {
+    const SIZE: usize = N;
+    #[inline]
+    fn write(&self, bytes: &mut [u8]) {
+        bytes.copy_from_slice(&self.to_array());
+    }
+    #[inline]
+    fn read(env: &Env, bytes: &[u8]) -> Option<Self> {
+        Some(BytesN::from_array(env, bytes.try_into().ok()?))
+    }
+}
 
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -107,3 +186,6 @@ pub fn guard_price(env: &Env, guard: &Address, asset: &Symbol) -> Option<i128> {
 pub fn is_near(price: u64, guard: i128, part: i128) -> bool {
     (i128::from(price) * 1_000_000 - guard).abs() <= guard / part
 }
+
+#[cfg(test)]
+mod test;

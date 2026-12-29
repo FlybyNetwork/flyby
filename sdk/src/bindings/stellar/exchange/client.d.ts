@@ -22,7 +22,8 @@ export interface Client {
      */
     rollback(options?: MethodOptions): Promise<AssembledTransaction<void>>;
     /**
-     * The rules that Stellar holds a session to.
+     * The rules that Stellar holds a session to, as an honest one never breaks them. What the hub has of the tokens is not among
+     * them: somebody who took theirs out can be paid before the market says so, and then the record could not come home.
      */
     flyby_check(args: {
         key: Uint8Array;
@@ -40,8 +41,6 @@ export declare class Client extends ContractClient {
     static deploy<T = Client>(args: {
         hub: string | Address;
         owner: string | Address;
-        base: string | Address;
-        quote: string | Address;
     }, options: MethodOptions & Omit<ContractClientOptions, 'contractId'> & {
         salt?: Uint8Array;
         address?: string;

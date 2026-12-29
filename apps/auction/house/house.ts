@@ -21,6 +21,8 @@ export const NAMES = [
 export const LENGTH_MS = 60_000;
 /** The top price of its lots: low, so that a visitor's first 100 XLM go far. */
 export const MOST = 10n * TOKEN;
+/** Its lowest price, and the least that a bot bids. */
+export const LOWEST = TOKEN;
 /** What a bot brings from Stellar when it has too little to bid. */
 const PURSE = 200n * TOKEN;
 const FOREVER = 1n << 60n;
@@ -56,7 +58,7 @@ export function plan(key: string, app: string, auction: string) {
   const pick = (at: number, from: number, to: number) => from + (random.readUInt32BE(at) % (to - from + 1));
   const tenth = TOKEN / 10n;
   return {
-    amount: BigInt(pick(32, 10, Number(MOST / tenth))) * tenth, salt: new Uint8Array(random.subarray(0, 32)),
+    amount: BigInt(pick(32, Number(LOWEST / tenth), Number(MOST / tenth))) * tenth, salt: new Uint8Array(random.subarray(0, 32)),
     bidMs: pick(40, 3000, 40_000),
   };
 }
@@ -131,7 +133,7 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
     if (saved.lots.length >= LOTS) return Date.now() + 30_000;
     await flyby.hasRoom();
     const title = NAMES[Number(count % BigInt(NAMES.length))]!;
-    const id = (await (await shop.open({ seller: owner.publicKey(), title, top: MOST, time_ms: LENGTH_MS })).signAndSend()).result.unwrap();
+    const id = (await (await shop.open({ seller: owner.publicKey(), title, least: LOWEST, top: MOST, time_ms: LENGTH_MS })).signAndSend()).result.unwrap();
     const { auction } = (await shop.lot({ id })).result.unwrap();
     saved.lots.push({ app, auction: String(auction), at: Date.now() });
     store();

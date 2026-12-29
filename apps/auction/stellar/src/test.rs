@@ -28,7 +28,7 @@ fn world() -> World {
 impl World {
     fn open(&self) -> u64 {
         self.house
-            .open(&self.seller, &self.title("A lamp"), &LEAST, &10_000)
+            .open(&self.seller, &self.title("A lamp"), &1, &LEAST, &10_000)
     }
 
     fn title(&self, title: &str) -> String {
@@ -42,7 +42,12 @@ impl World {
     }
 
     fn sold(&self, buyer: &Address, price: i128) -> Bytes {
-        let mut state = Bytes::from_array(&self.chain, &price.to_be_bytes());
+        self.sold_and_kept(buyer, price, 0)
+    }
+
+    fn sold_and_kept(&self, buyer: &Address, price: i128, kept: i128) -> Bytes {
+        let mut state = Bytes::from_array(&self.chain, &kept.to_be_bytes());
+        state.extend_from_array(&price.to_be_bytes());
         state.append(&buyer.clone().to_xdr(&self.chain));
         state
     }
@@ -79,15 +84,25 @@ fn every_honest_end_passes_the_check() {
         ),
     ];
     for top in [LEAST, 1 << 50, i128::MAX] {
-        // A bid is above zero and at most `top`: the session's contract opens no other.
-        for price in [1, LEAST - 1, LEAST, top] {
+        // A bid is from `least` to `top`: the session's contract opens no other. And each of 150 can lose a tenth of `least`.
+        for (least, price) in [(1, 1), (1, top), (LEAST, LEAST), (top, top)] {
             for buyer in &buyers {
-                let id = w.house.open(&w.seller, &w.title("A lamp"), &top, &10_000);
-                assert!(w.end(id, &w.sold(buyer, price)));
-                assert_eq!(w.house.lot(&id).price, price);
+                let title = w.title("A lamp");
+                let id = w.house.open(&w.seller, &title, &least, &top, &10_000);
+                let kept = (least / 10).saturating_mul(149);
+                assert!(w.end(id, &w.sold_and_kept(buyer, price, kept)));
+                let lot = w.house.lot(&id);
+                assert_eq!((lot.price, lot.kept), (price, kept));
             }
         }
-        let id = w.house.open(&w.seller, &w.title("A lamp"), &top, &10_000);
+        let title = w.title("A lamp");
+        // With every bid lost, nobody buys.
+        let id = w.house.open(&w.seller, &title, &LEAST, &top, &10_000);
+        let kept = LEAST / 10 * 150;
+        assert!(w.end(id, &Bytes::from_array(&w.chain, &kept.to_be_bytes())));
+        let lot = w.house.lot(&id);
+        assert_eq!((lot.over, lot.buyer, lot.kept), (true, None, kept));
+        let id = w.house.open(&w.seller, &title, &1, &top, &10_000);
         // Also after the seller called it off, and however late.
         w.house.cancel(&id);
         w.chain.ledger().with_mut(|l| l.sequence_number += 100_000);
@@ -99,13 +114,23 @@ fn every_honest_end_passes_the_check() {
 #[test]
 fn a_sale_against_the_signed_terms_is_refused_and_the_honest_one_still_lands() {
     let w = world();
-    let lamp = w.open();
+    let (least, title) = (LEAST / 2, w.title("A lamp"));
+    let lamp = (w.house).open(&w.seller, &title, &least, &LEAST, &10_000);
     let buyer = Address::generate(&w.chain);
-    for price in [LEAST + 1, i128::MAX, 0, -1, i128::MIN] {
+    for price in [LEAST + 1, i128::MAX, least - 1, 1, 0, -1, i128::MIN] {
         assert!(!w.end(lamp, &w.sold(&buyer, price)));
     }
+    for kept in [least / 10 * 150 + 1, i128::MAX, -1, i128::MIN] {
+        assert!(!w.end(lamp, &w.sold_and_kept(&buyer, LEAST, kept)));
+        assert!(!w.end(lamp, &Bytes::from_array(&w.chain, &kept.to_be_bytes())));
+    }
     let good = w.sold(&buyer, LEAST);
-    for bad in [good.slice(..15), good.slice(..16), good.slice(..20)] {
+    for bad in [
+        good.slice(..15),
+        good.slice(..20),
+        good.slice(..32),
+        good.slice(..36),
+    ] {
         assert!(!w.end(lamp, &bad));
     }
     assert!(!w.house.lot(&lamp).over);
@@ -132,15 +157,71 @@ fn a_lot_says_whose_session_it_went_to() {
 }
 
 #[test]
-fn a_seller_cannot_take_back_a_lot_that_may_have_been_paid_for() {
+fn a_seller_cannot_take_back_a_lot_while_its_session_may_sell_it() {
     let w = world();
     let lamp = w.open();
     let ready = w.house.cancel(&lamp);
     w.chain.ledger().set_sequence_number(ready + 1);
+    assert_eq!(w.house.try_rollback(&lamp), Err(Ok(Error::StillOpen)));
     // However late it comes, what the session made of it counts.
     assert!(!w.house.lot(&lamp).over);
     assert!(w.end(lamp, &w.sold(&w.seller, 1)));
     assert_eq!(w.house.lot(&lamp).buyer, Some(w.seller.clone()));
+}
+
+#[test]
+fn a_lot_comes_back_once_when_its_operator_is_closed() {
+    let w = world();
+    let (lamp, vase) = (w.open(), w.open());
+    w.house.cancel(&lamp);
+    w.hub.close();
+    // Nobody asked for this one yet.
+    assert!(w.house.try_rollback(&vase).is_err());
+    w.house.rollback(&lamp);
+    let lot = w.house.lot(&lamp);
+    assert_eq!((lot.over, lot.buyer, lot.price), (true, None, 0));
+    assert!(w.house.try_rollback(&lamp).is_err());
+    // A sale that was signed before comes too late.
+    assert!(!w.end(lamp, &w.sold(&w.seller, 1)));
+    assert_eq!(w.house.lot(&lamp).buyer, None);
+}
+
+#[test]
+fn only_its_seller_takes_a_lot_back() {
+    let w = world();
+    let lamp = w.open();
+    w.house.cancel(&lamp);
+    w.hub.close();
+    w.chain.set_auths(&[]);
+    assert!(w.house.try_rollback(&lamp).is_err());
+    assert!(!w.house.lot(&lamp).over);
+}
+
+/// Results and sales reach Stellar one by one, and an operator can go silent between them.
+#[test]
+fn a_seller_never_gets_both_the_lot_and_its_price() {
+    let w = world();
+    let title = w.title("A lamp");
+    let lamp = (w.house).open(&w.seller, &title, &100, &LEAST, &10_000);
+    let vase = w.open();
+    let xlm = w.chain.deployer().with_stellar_asset([0; 4]);
+    let paid = |amount| w.hub.paid_out(&xlm.deployed_address(), &w.seller, amount);
+    // What was kept of bids is the seller's as well.
+    let sold = w.sold_and_kept(&Address::generate(&w.chain), 470, 30);
+    assert!(w.end(lamp, &sold));
+    w.house.cancel(&vase);
+    w.hub.close();
+    // For the lamp, and for the vase too.
+    paid(501);
+    assert_eq!(w.house.try_rollback(&vase), Err(Ok(Error::MaybePaid)));
+    assert!(!w.house.lot(&vase).over);
+    // For the lamp only.
+    paid(500);
+    w.house.rollback(&vase);
+    assert_eq!(w.house.lot(&vase).buyer, None);
+    // The lamp is its buyer's.
+    assert!(w.house.try_rollback(&lamp).is_err());
+    assert_eq!(w.house.lot(&lamp).price, 470);
 }
 
 #[test]
@@ -159,17 +240,21 @@ fn lots_come_in_pages() {
 fn odd_lots_and_strangers_are_refused() {
     let w = world();
     let lamp = w.open();
-    let offer = |title: &str, top: i128, ms: u32| {
-        let opened = w.house.try_open(&w.seller, &w.title(title), &top, &ms);
+    let offer = |title: &str, least: i128, top: i128, ms: u32| {
+        let title = w.title(title);
+        let opened = w.house.try_open(&w.seller, &title, &least, &top, &ms);
         opened.is_err()
     };
-    let open = |title: &str, ms: u32| offer(title, LEAST, ms);
+    let open = |title: &str, ms: u32| offer(title, 1, LEAST, ms);
     assert!(open("", 10_000));
     assert!(open(core::str::from_utf8(&[b'a'; 81]).unwrap(), 10_000));
     assert!(open("Too short", 9_999));
     assert!(open("Too long", 3_600_001));
-    assert!(offer("Too cheap", LEAST - 1, 10_000));
-    assert!(!offer("Just right", LEAST, 10_000));
+    assert!(offer("Too cheap", 1, LEAST - 1, 10_000));
+    assert!(offer("For nothing", 0, LEAST, 10_000));
+    assert!(offer("For less", -1, LEAST, 10_000));
+    assert!(offer("Out of reach", LEAST + 1, LEAST, 10_000));
+    assert!(!offer("Just right", LEAST, LEAST, 10_000));
     w.chain.set_auths(&[]);
     assert!(open("Not mine", 10_000));
     assert!(w.house.try_cancel(&lamp).is_err());

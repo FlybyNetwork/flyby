@@ -8,25 +8,27 @@
   <p>Each player's score is its own record, so games never wait for each other.</p>
   <section id="roll">
     <h2>Rolls</h2>
-    <p>The player's call only asks for a <a href="/docs/random/">random value</a>. The die lands when it arrives, a few blocks later.</p>
-    <pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64, seed: [u8; 32]) {
+    <p>The player's call only asks for a <a href="/docs/random/sealed/">sealed random number</a>, with the hash of a secret of the browser's. The operator answers, the browser opens the secret, and the die lands.</p>
+    <pre data-src="apps/dice/contract/src/lib.rs"><code>pub fn roll(&amp;mut self, delegation: u64, hash: [u8; 32]) {
     let mut game = self.mine(delegation);
     ensure(!game.rolling, DiceError::StillRolling);
     if game.turns == TURNS {
         [game.turns, game.round] = [0, 0];
     }
-    game.rolling = true;
+    (game.rolling, game.rolled) = (true, now_ms());
     self.put(delegation, &amp;game);
-    self.config.get().random.client().request(delegation, seed);
+    let random = self.config.get().random.client();
+    random.request_sealed(delegation, terms(&amp;game), &amp;alloc::vec![hash]);
 }</code></pre>
     <ul>
-      <li>With a new <code>seed</code> for each roll, not even the operator knows the face before the player asks.</li>
-      <li>While <code>rolling</code>, nobody can bank the pot, even if they've read the value early.</li>
+      <li>Nobody knows the face before the secret is open, not even the operator.</li>
+      <li>If the operator doesn't answer within a minute, <code>unroll</code> takes the roll back, and the pot stays.</li>
+      <li>While <code>rolling</code>, nobody can bank the pot. So a player who sees a one coming can't save it.</li>
     </ul>
   </section>
   <section id="bank">
     <h2>Banking</h2>
-    <p>The score goes to Stellar with a <a href="/docs/commits/">commit</a>. Once a better best round is there, the page calls <code>offer</code>, which puts it in a table.</p>
+    <p>The score goes to Stellar with a <a href="/docs/commits/">commit</a>. Once a better best round is there, a program calls <code>offer</code>, which puts it in a table.</p>
     <pre data-src="apps/dice/contract/src/lib.rs"><code>port.client().commit(delegation, encode(&amp;game));</code></pre>
     <pre data-src="apps/dice/stellar/src/lib.rs"><code>pub fn offer(env: Env, who: Address) -> Result&lt;(), Error&gt; {
     let user = best_of(&amp;env, &amp;who).map_or(who, |place| place.user);
@@ -35,7 +37,8 @@
     Ok(())
 }</code></pre>
     <p>The call names only a player. The number comes from that player's own record, which nobody but them can lend to the session. So the operator can't put in a round beside the records, or a player who never lent one.</p>
-    <p>An <a href="/docs/commits/">action</a> could bring the number along with the commit, some seconds sooner. But the operator alone says what's in an action, and the contract can't look up the record while one runs. The table also takes the best round when the score comes home.</p>
+    <p>The program, <code>apps/dice/table/main.ts</code>, reads the commits on Stellar and offers each better round, also if its player has left. It has a test account of its own and no rights in the contract. <code>npm start</code> runs it, and in your own copy <code>npm run table</code> does. If it's down, it catches up later, and the page offers a round that belongs in the ten itself.</p>
+    <p>An <a href="/docs/commits/">action</a> could bring the number along with the commit, without a program. But the operator alone says what's in an action, and the contract can't look up the record while one runs. The table also takes the best round when the score comes home.</p>
     <p>The contract keeps the best thirty rows and shows ten. When two rows become one account's, the next player moves up. A row can still be pushed out by somebody who plays with many keys and then makes one row of them. Anyone may call <code>offer</code> again for a player, and the page does so for whoever opens it in the browser they played in. <code>best_of</code> tells a player's or an account's best round, whatever its place.</p>
   </section>
   <section id="keep">
