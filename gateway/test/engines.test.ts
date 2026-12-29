@@ -26,7 +26,7 @@ async function load(engine: Engine): Promise<typeof Node> {
   if (engine === "ours") process.env.FLYBY_ENGINE = OURS;
   else delete process.env.FLYBY_ENGINE;
   const node: typeof Node = await import(`../src/node.ts?${engine}`);
-  if (engine === "stock") assert(!node.checkEngine(), "`FLYBY_ENGINE=release npm start` first: it puts Thruput's release into .tools/bin");
+  if (engine === "stock") assert(!node.checkEngine(), "`npm start -- --release` first: it puts Thruput's release into .tools/bin");
   return node;
 }
 /** More than our engine looks at when it starts. */
