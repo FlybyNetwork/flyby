@@ -5,6 +5,7 @@ use flyby_random::seal;
 use flyby_token::ERC20Client;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::time::{SystemTime, UNIX_EPOCH};
 use thruput_sdk::crypto::sha256;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
@@ -91,9 +92,11 @@ impl World {
             flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
             coinflip::register_mock_contract(&env).deploy_contract_to(&who("coinflip"));
         }
-        let mut w = World {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let w = World {
             env,
-            start: 0,
+            // Ahead of the clock, which a machine may set back a little between two blocks.
+            start: (now.as_nanos() + 1_000_000_000) as u64,
             now: Cell::new(0),
             tossed: RefCell::default(),
             said: Holds::default(),
@@ -112,26 +115,22 @@ impl World {
             });
         })
         .assert_success();
-        w.env.advance_block();
+        w.wait(0);
         w.run("operator", || port().add_token(&XLM, &who("token")))
             .assert_success();
-        w.env.advance_block();
+        w.wait(0);
         for (n, name) in PLAYERS.into_iter().enumerate() {
             let purse = if name == "bank" { BANK } else { PURSE };
             w.run("operator", move || {
                 port().credit(n as u64 + 1, &XLM, &who(name), purse * ONE)
             })
             .assert_success();
-            w.env.advance_block();
+            w.wait(0);
             w.run(name, move || {
                 token().adjust_allowance(&who("coinflip"), 1000 * PURSE * ONE)
             })
             .assert_success();
         }
-        let now = w
-            .run("operator", get_block_timepoint)
-            .assert_return_as::<TimePoint>();
-        w.start = *now + 1_000_000_000;
         w.wait(0);
         w.receive(ID, HOME, vec![]).assert_success();
         w.wait(1);
