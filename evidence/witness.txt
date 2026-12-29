@@ -90,7 +90,8 @@ The engine first reads back its 406465 blocks. After a long session that can tak
 2026-12-29T02:05:20.763Z  ALL RIGHT up to block 1,409,427, made at 2026-12-29 02:05:10 UTC. On Stellar 2,201 commits, 34 actions and 395 cash-outs match, the last in 18a1cee5cd8c0e7f60d1f33380ed13509b69b359fec13186f6b09a9e13f1af4b
 At 21:27:33 and 21:28:05 UTC we restarted the session, the second time by killing it. By its blocks it stood still for 7.9 s, before block 343,256, and for 3.6 s, before block 343,969. The witness ran on through both.
 The hub's own events on Stellar up to then, counted without the witness, are as many: 2,201 commits, 34 actions and 395 cash-outs. There were 36 deposits too, which the witness compares and doesn't count.
-Some of it was us: three accounts of ours at a time played Holdfast there from 00:06 on, and by the end of the witness had won 16 rounds, a commit each.
+Our server let in only our own address all that time, so we take all of this to be our own use, our tests and our apps' programs. Three accounts of ours at a time played Holdfast there from 00:06 on, and by the end of the witness had won 16 rounds, a commit each.
+The witness's folder took 13,865 MiB of the disk then (du -BM).
 While it catches up with a running session, it can name a transaction as open whose block it hasn't run yet. A later line settles it.
 
 
@@ -121,3 +122,4 @@ The engine first reads back its 62202 blocks. After a long session that can take
 2026-12-29T03:01:57.541Z  ALL RIGHT up to block 854,421, made at 2026-12-29 03:01:40 UTC. On Stellar 127 commits, 99 actions and 38 cash-outs match, the last in 187832417d2f1523d48be9f2f7f70d9381d19c21ab9aa46c60847837b5edb93c
 We stopped the witness twice in between, so that a test on the same server had it to itself, and it went on from where it was.
 The hub's own events on Stellar, counted without the witness, are as many: 127 commits, 99 actions and 38 cash-outs.
+The witness's folder took 10,657 MiB of the disk then (du -BM).

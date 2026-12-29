@@ -65,8 +65,20 @@
       <a href="/docs/reference/hub/"><code>operator</code></a> says which keys they are and how many it wants. To repeat all of it in about
       twelve minutes, with new keys and a block every 100 ms:</p>
     <pre data-name="In the repository, after npm start has installed the engine"><code>node evidence/council.ts</code></pre>
-    <p>That session made a block every 10 ms, and the members kept up: they ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council.txt">100 blocks a second</a>
-      and answered in 12 ms. Their engines didn't wait for the disk. When they did, that PC's members ran 21 a second, and the session slowed down for them.</p>
+    <p>It uses Thruput's release, and a member's answer took about half a second there. The run in the table made a block every 10 ms:
+      <code>node evidence/council.ts 9881 10</code>, with <a href="/docs/operator/#our-engine">our patched engine</a>.
+      The members kept up. They ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council.txt">100 blocks a second</a>, and answered in 12 ms at the median and 880 at most.
+      None of the engines waited for the disk, not even the session's own. When they did, the members ran 21 a second on that PC, and the session slowed down for them.</p>
+    <h3 id="disk">Which part may skip the disk</h3>
+    <p>Only a member's engine. It can make its blocks again. The member itself has to wait, as <code>seen.db</code> holds what its key signed. If a power cut took the
+      last of that, it could sign another history. So never put <code>eatmydata</code> before <code>npm run member</code>, as a witness may. On Linux, with <code>eatmydata</code> installed and our engine in <code>.engine</code>:</p>
+    <pre data-name="In the repository, once"><code>mkdir .engine/quick
+ln -s ../hog-devnode .engine/quick/
+printf '#!/bin/sh\nexec eatmydata "%s/.engine/thruput" "$@"\n' "$PWD" &gt; .engine/quick/thruput
+chmod +x .engine/quick/thruput</code></pre>
+    <p>Then put <code>FLYBY_ENGINE=$PWD/.engine/quick</code> before the command that starts the member. After a power cut its engine may have to run every block again, and the member can't
+      sign what it hasn't reached. The session's own engine skipped the disk in that test too. Never do that for a session
+      that people use: its engine's data says what they own there, and nobody can make it again.</p>
   </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>
@@ -80,7 +92,7 @@
       <li>A commit or a cash-out waits until enough of them have run its block. If the members start late, the first
         commit can take several minutes on one machine, as they first have to run every block made without them.</li>
     </ul>
-    <p>A member needs as much memory, disk and speed as the session. Start them together.</p>
+    <p>A member needs as much memory, disk and speed as the session. For a block every 10 ms, see <a href="#disk">which part may skip the disk</a>. Start them together.</p>
   </section>
   <section id="witness">
     <h2>Check a session yourself</h2>
@@ -127,16 +139,16 @@
       <li><b>Whether a price was right, or a random value held back.</b> See <a href="#what-it-does-not-do">the limits below</a>.</li>
     </ul>
     <h3>How long it takes</h3>
-    <p>A session makes a block <a href="/docs/concepts/#pace">about every 10 ms</a> while people use it, on our server, and 10 or fewer a second at rest. Our public one made 45 a second on average over its first 30 hours.
+    <p>A session makes a block <a href="/docs/concepts/#pace">about every 10 ms</a> while people use it, on our server, and 10 or fewer a second at rest. Our public one made <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness.txt">65 a second</a> on average in the six hours up to 02:05 UTC on 29 December 2026.
       With <a href="/docs/operator/#our-engine">our patches to the engine</a>, one PC ran its blocks again at
       <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness-speed.txt">57 a second, and at 429 without waiting for the disk</a>.</p>
     <ul>
-      <li>An engine waits after each block until the disk has it. A witness can make everything again, so it needn't. On Linux, install
+      <li>An engine waits after each block until the disk has it. A witness can make everything again, so it needn't. <a href="#disk">A council member can't</a>. On Linux, install
         <code>eatmydata</code> and put it before the command: <code>eatmydata npm run witness</code>. For a short check, a folder in memory does the
         same: <code>--dir /dev/shm/witness</code>. After a power cut, start again with an empty folder.</li>
-      <li>So with these patches and <code>eatmydata</code>, a day of our session takes three to four hours. With the engine that <code>npm start</code>
+      <li>So with these patches and <code>eatmydata</code>, a day at that pace takes four to six hours. With the engine that <code>npm start</code>
         installs, check a session's first hours, with <code>--to</code>.</li>
-      <li>It needs up to 2 GB of memory, and about 9 GB of disk for a million blocks. If the session's engine has more memory, as our public one
+      <li>It needs up to 2 GB of memory, and 10 to 13 GB of disk for <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness.txt">a million blocks</a>. If the session's engine has more memory, as our public one
         with 4 GB, its records may outgrow that. Then put <code>ENGINE_MEMORY=4G</code> before the command. On ext4 the engine stops at about
         <a href="/docs/operator/">8.4 million</a>.</li>
       <li>With <code>--to</code> it goes on for one to five minutes of blocks after the one you name, to settle what landed just before it.
