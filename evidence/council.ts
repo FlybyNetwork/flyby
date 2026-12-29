@@ -274,16 +274,17 @@ const steal = callOf(hub, "cash_out", { operator, token: theft.token, player: Bu
 await refused("It sends that to Stellar with its own signature alone", "NotEnoughSignatures", account, steal, (await landed(cashedOut)).touches);
 check((await onStellar()) === last - 1n, "Stellar has the count of before");
 
-holding = false;
-await until("the gateway to notice", async () => readFileSync(join(dir, "gateway.log"), "utf8").includes("--take-over"));
-// It may have noticed the first of the wrong transactions, and has to be told the number of the last.
-const number = (await server.getAccount(account.publicKey())).sequenceNumber();
-say("The gateway, held back meanwhile, sees that somebody used its operator's account, and commits nothing until it is started again with --take-over");
 await gateway.stop();
+gateway = open();
+await until("the gateway to refuse", async () => readFileSync(join(dir, "gateway.log"), "utf8").includes("--take-over"));
+const number = (await server.getAccount(account.publicKey())).sequenceNumber();
+say("The gateway, held back meanwhile, is started again. It sees that somebody used its operator's account, and refuses until --take-over says that no other copy of it runs");
+await gateway.stop();
+holding = false;
 gateway = open("--take-over", number);
 await lands(600);
 const honest = await newest("committed");
-say(`Started again, it asks for the right one, and ${count} lands, ${await signedBy(honest)}\n${link(honest)}`);
+say(`Told so, it asks for the right one, and ${count} lands, ${await signedBy(honest)}\n${link(honest)}`);
 
 say("\nIt sees a block that was changed");
 let changed = 0;

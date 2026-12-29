@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from "node:timers/promises";
+import type { Clock } from "./clock.ts";
 
 /** Gives `work` this long, or until `stop`. Not `AbortSignal.any`, which leaves some memory with a source that lives on,
  * at each of the many questions a program asks in its life. */
@@ -32,9 +33,12 @@ export function listenFor(ms: number, over: () => void) {
   };
 }
 
+/** Does not keep a program running. */
+const unheld: Clock["sleep"] = (ms, signal) => sleep(ms, undefined, { ref: false, signal });
+
 /** The answer to a question that nothing can stop, or an error if it takes longer than this. */
-export const answered = <T>(work: Promise<T>, ms: number) => {
+export const answered = <T>(work: Promise<T>, ms: number, wait = unheld) => {
   const over = new AbortController();
-  const late = sleep(ms, undefined, { ref: false, signal: over.signal }).then(() => { throw new Error(`No answer in ${ms} ms`); });
+  const late = wait(ms, over.signal).then(() => { throw new Error(`No answer in ${ms} ms`); });
   return Promise.race([work, late]).finally(() => over.abort());
 };

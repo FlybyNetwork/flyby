@@ -49,7 +49,7 @@ export class PretendResults implements ResultCalls {
     this.close_from = null;
     this.posts.push(results);
     if (fails === "unseen") throw new Error("No answer");
-    return { hash: "hash", fee: this.fee };
+    return { hash: "hash", fee: this.fee, ledger: 7 };
   };
 }
 

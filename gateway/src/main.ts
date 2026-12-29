@@ -211,10 +211,16 @@ const refused = () => {
 };
 going(() => (refused() ? `Cash-outs that Stellar refuses, and not known to be the matter of the account they go to: ${refused()}` : undefined), "Stellar refuses no more cash-outs, but for the account they go to", refused);
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
+going(() => (session.link().longest >= SLOW ? "An app has waited five minutes for its commits to land on Stellar" : undefined), "No app waits five minutes for its commits any more");
 going(() => {
   const { failing = 0 } = session.link().results ?? {};
   return failing >= SLOW ? "No results have reached Stellar for five minutes. If somebody asks for a sign of life, the operator is closed after a day of that" : undefined;
 }, "Results reach Stellar again");
+going(() => {
+  const { newKeys } = session.link();
+  return newKeys === undefined ? undefined : `Other keys were announced on the hub to sign for this operator, and can take over from ledger ${newKeys}. If that wasn't you, announce the present ones again: https://flyby.network/docs/operator/#new-keys`;
+}, "No other keys wait on the hub to sign for this operator: they took over, or the change was called off");
+going(() => (session.link().read >= SLOW ? "What the session sends to Stellar was not read for five minutes, so no commit, record or cash-out goes out" : undefined), "What the session sends to Stellar is read again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 let clock = 0;
 // Whether Stellar can be reached is told of above.

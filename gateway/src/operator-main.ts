@@ -12,12 +12,14 @@
 //   sender <G…>             the only account that may send commits from now on
 //   rest XLM[=<some>] --from <contract> [--to <G…>]   once the operator is closed: what the hub still counts for a contract of the
 //                           session by the last results, and pays it out. A player with a key takes theirs at /leave/
+//   before-going-back       with the gateway stopped: lets an earlier version of it go on in this folder
 
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { engineAddress, NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
+import { goBack, ledgerOf } from "./backup.ts";
 import { asOwner } from "./operator.ts";
 import { hubCalls, lacksCall } from "./stellar.ts";
 import { load, save } from "./text.ts";
@@ -57,6 +59,7 @@ async function main() {
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
   const net = NETWORKS[network];
   const dir = values.dir ? named(values.dir) : join("data", network);
+  if (what === "before-going-back") return `An earlier version can go on in ${dir} now. ${await goBack(dir, ledgerOf(openRpc(net)))} commits wait for Stellar in it`;
   const session = join(dir, "session.json");
   const saved: { hub: string; operator: number; tokens: { symbol: string; stellar: string }[]; council?: object } | undefined = existsSync(session) ? load(session) : undefined;
   const contractId = need(values.hub ?? saved?.hub, `There is no ${session}. Name the session's folder with --dir, or --hub and --operator`);
@@ -168,7 +171,7 @@ async function main() {
       return `Only ${sender} may send commits now`;
     }
     default:
-      throw new Error("Say what to do: show, pause, limit, cap, url, app-records, new-key, hand-over, accept, sender or rest. The top of gateway/src/operator-main.ts explains each");
+      throw new Error("Say what to do: show, pause, limit, cap, url, app-records, new-key, hand-over, accept, sender, rest or before-going-back. The top of gateway/src/operator-main.ts explains each");
   }
 }
 
