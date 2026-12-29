@@ -36,6 +36,7 @@ jobs:
           BUILT=1 cargo test --locked -p auction full_of_bids
           BUILT=1 cargo test --locked -p roulette gas_to_spare
           BUILT=1 cargo test --locked -p predict far_from_the_gas
+          BUILT=1 cargo test --locked -p exchange far_from_the_gas
           BUILT=1 cargo test --locked -p stream gas_that_it_gets
           BUILT=1 cargo test --locked -p coinflip fits_into_its_gas
           BUILT=1 cargo test --locked -p budget -- gas_that_it_gets full_turn

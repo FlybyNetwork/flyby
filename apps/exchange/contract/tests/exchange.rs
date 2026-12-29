@@ -728,6 +728,41 @@ fn one_order_can_clear_a_full_book_of_strangers() {
     assert_eq!((book.bids, book.asks), (vec![], vec![]));
 }
 
+/// Everybody in a full book is paid by one call, which then fills its caller's places. The gas is measured on what was built last with `BUILT=1`.
+#[test]
+fn the_largest_call_is_far_from_the_gas_there_is() {
+    let names: Vec<&'static str> = (0..=2 * DEPTH).map(|i| &*format!("p{i}").leak()).collect();
+    let m = Market::with(&names);
+    for (i, name) in names[1..].iter().enumerate() {
+        m.place(name, if i < DEPTH { sell(11, 5) } else { buy(10, 5) });
+    }
+    let all = 5 * DEPTH as u64;
+    let rest = (0..MINE as u64 - 2).map(|i| {
+        if i % 2 == 0 {
+            buy(9 - i / 2, 5)
+        } else {
+            sell(12 + i / 2, 5)
+        }
+    });
+    let orders: Vec<_> = [buy(11, all), sell(10, all)]
+        .into_iter()
+        .chain(rest)
+        .collect();
+    let ran = m.run(names[0], move || {
+        let before = gas_remaining();
+        app().place(&orders, false);
+        before - gas_remaining()
+    });
+    m.env.advance_block();
+    let gas = ran.assert_return_as::<u64>();
+    println!("the largest call: {gas} gas");
+    assert!(gas < 15_000_000, "{gas}");
+    let book = m.check();
+    let theirs = |side: &[Order]| side.iter().filter(|o| o.owner != who(names[0])).count();
+    assert_eq!((theirs(&book.bids), theirs(&book.asks)), (0, 0));
+    assert_eq!(book.bids.len() + book.asks.len(), MINE - 2);
+}
+
 #[test]
 fn it_is_set_up_once_and_only_soundly() {
     let m = Market::new();
