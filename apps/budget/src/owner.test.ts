@@ -332,3 +332,15 @@ test("a budget of several programs gives this browser those that it has the keys
   assert.deepEqual([...written], [...address(2), ...address(6), ...amount(1, 5), ...address(9), ...address(6), ...amount(0, 3)]);
   assert.equal(paid([]).length, 0);
 });
+
+test("whoever closes a budget on a new device first gets what the call costs, and one whose faucet is empty still tries", async (t) => {
+  const { flyby } = session(), did: string[] = [];
+  const me = new Owner(flyby, { home, app: toBase58(address(1)) });
+  t.mock.method(console, "warn", () => {});
+  Object.assign(me, { call: async () => void did.push("close") });
+  Object.assign(flyby, { faucet: async () => void did.push("faucet") });
+  await me.close(7n);
+  Object.assign(flyby, { faucet: async () => { throw new Error("Too many faucet requests"); } });
+  await me.close(7n);
+  assert.deepEqual(did, ["faucet", "close", "close"]);
+});

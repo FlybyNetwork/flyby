@@ -192,6 +192,10 @@ fn fails(result: TransactResult, with: StreamError) {
 fn paid(result: &TransactResult) -> Vec<(StellarAddress, i128)> {
     result.assert_success();
     let exits = result.filter_events::<ExitEvent>(&who("token"));
+    // Theirs even while Stellar has not paid it, and not the contract's, which has no key.
+    for exit in &exits {
+        assert_ne!(exit.topic(1).unwrap().as_ref(), who("streams").as_slice());
+    }
     exits
         .iter()
         .map(|e| (e.payload().to, e.payload().amount))

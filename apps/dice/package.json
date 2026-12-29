@@ -5,8 +5,9 @@
   "license": "Apache-2.0",
   "scripts": {
     "dev": "node deploy.ts --replace && vite --host 127.0.0.1 --port 5180",
+    "table": "node table/main.ts",
     "build": "vite build",
-    "test": "node --experimental-test-module-mocks --test \"src/*.test.ts\""
+    "test": "node --experimental-test-module-mocks --test \"src/*.test.ts\" \"table/*.test.ts\""
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "2.8.0",

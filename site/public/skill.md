@@ -156,7 +156,10 @@ after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unles
   still reads as set, so let any call do overdue work and schedule again. [More](https://flyby.network/docs/timers/)
 - Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value once you
   ask, so close the bets first. If players share a value, the operator can also work it out early and steer it with a
-  last bet of its own: say so on your page, or give each player their own value.
+  last bet of its own.
+- For money use a sealed number, which nobody knows early: `request_sealed` with the hash of each player's secret, or
+  `request_ledger` for a number that many share. Set a time limit with `take_back`.
+  [More](https://flyby.network/docs/random/sealed/)
 - Prices: `quote` and `range`, for BTC/USD and XLM/USD
 - Tokens: `exit` to cash out. Without a trustline for the token, or with less than 1 XLM for an account that doesn't exist, the
   payment waits until the account can take it. The client's `withdraw` checks for the trustline first, but not for the 1 XLM.

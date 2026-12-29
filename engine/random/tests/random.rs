@@ -1,6 +1,6 @@
 use flyby_engine::*;
 use flyby_random::prover::{key, ledger, prove, stellar, value};
-use flyby_random::{AFTER_MS, closed, opened, seal, signed};
+use flyby_random::{AFTER_MS, closed, seal, signed};
 use flyby_testapp::AppClient;
 use thruput_sdk::crypto::{sha256, verify_signature_ed25519};
 use thruput_sdk::*;
@@ -108,6 +108,12 @@ impl Chain {
     fn open(&self, place: u32, secret: [u8; 32]) -> TransactResult {
         self.run("anyone", move || {
             random().open(&who("app"), 5, place, secret)
+        })
+    }
+
+    fn put(&self, place: u32, secret: [u8; 32]) -> TransactResult {
+        self.run("anyone", move || {
+            random().put(&who("app"), 5, place, secret)
         })
     }
 
@@ -380,6 +386,42 @@ fn the_signature_of_a_testnet_ledger_fits() {
         verify_signature_ed25519(&validator.into(), &signature.into(), &bytes)
     };
     assert!(c.run("anyone", is_signed).assert_return_as::<bool>());
+}
+
+#[test]
+fn a_secret_counts_as_given_also_without_a_call_to_the_app() {
+    let c = Chain::new();
+    let secrets = [[1; 32], [2; 32]];
+    let hashes = secrets.map(|secret| c.hash(secret));
+    c.ask_sealed(hashes.to_vec(), false).assert_success();
+    c.next_block();
+    fails(c.put(0, secrets[0]), RandomError::NotAnswered);
+    let part = c.answer(1, &hashes);
+    fails(c.put(0, secrets[1]), RandomError::WrongSecret);
+    fails(c.put(2, secrets[0]), RandomError::WrongSecret);
+    c.put(0, secrets[0]).assert_success();
+    c.next_block();
+    // The other one is missing, so there is nothing to give the app.
+    for again in [c.put(0, secrets[0]), c.open(0, secrets[0])] {
+        fails(again, RandomError::WrongSecret);
+    }
+    let number = c
+        .run("anyone", move || opened(&part, &secrets))
+        .assert_return_as();
+    let last = c.put(1, secrets[1]);
+    let said = last.filter_events::<RandomOpenEvent>(&who("random"));
+    assert_eq!(said[0].payload().value, Some(number));
+    c.next_block();
+    assert_eq!(c.value(), None);
+    let there = c
+        .run("anyone", || random().sealed(&who("app"), 5)?.number())
+        .assert_return_as::<Option<[u8; 32]>>();
+    assert_eq!(there, Some(number));
+    fails(c.open(1, secrets[0]), RandomError::WrongSecret);
+    c.open(1, secrets[1]).assert_success();
+    c.next_block();
+    assert_eq!((c.value(), c.sealed()), (Some(number), None));
+    fails(c.open(1, secrets[1]), RandomError::NoRequest);
 }
 
 #[test]

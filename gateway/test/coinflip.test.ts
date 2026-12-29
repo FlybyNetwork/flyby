@@ -133,6 +133,14 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
   const won = met.heads ? STAKE : -STAKE;
   await shows(() => Promise.all([held(alice), held(bob), banked()]), [had + won, other - won, was]);
 
+  // One whose browser can't reach the session puts the secret on Stellar, and the coin lands all the same.
+  const far = await put(alice, true);
+  const { tag: its } = (await until("the toss", () => inTheAir(alice)))!;
+  await assert.rejects(browsers.get(alice)!.open(its, async () => { throw new Error("No answer"); }), /It's on Stellar now/);
+  await landed(far);
+  flips++;
+  assert.equal((await browsers.get(alice)!.check(its, far))!.is, "same");
+
   // The number behind it is the only one there could be, and both had a part in it.
   for (const [wallet, hash] of [[alice, hers], [bob, his]] as const) {
     const found = (await browsers.get(wallet)!.check(tag, hash))!;

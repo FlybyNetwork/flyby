@@ -184,7 +184,7 @@ impl Streams {
         let Config { port, token, .. } = self.config.get();
         for (to, amount) in [(stream.to, owed), (stream.payer, returned)] {
             if amount > 0 {
-                FlybyTokenClient::new(&token).exit(&to, amount);
+                FlybyTokenClient::new(&token).pay_out(&to, amount);
             }
         }
         self.hold(id, &stream);
@@ -249,7 +249,7 @@ impl Streams {
         // Exclusive, so two calls in one block cannot both pay the same money.
         self.streams.at_mut(&id).set_exclusive(&stream);
         let token = self.config.get().token;
-        FlybyTokenClient::new(&token).exit(&stream.to, amount);
+        FlybyTokenClient::new(&token).pay_out(&stream.to, amount);
         self.hold(id, &stream);
         log_event(&CollectEvent { stream: id, amount });
     }

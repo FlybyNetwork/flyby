@@ -65,7 +65,7 @@ pub struct Budget {
     pub total: i128,
     /// When these terms were signed, by the ledger's clock.
     pub opened: u64,
-    /// Who puts the first money in on the session, which starts the time.
+    /// The only one who adds money on the session. The first starts the time.
     pub from: BytesN<32>,
     /// Whose session it went to. Another one uses the same numbers for its own.
     pub operator: u32,

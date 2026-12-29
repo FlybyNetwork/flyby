@@ -957,7 +957,7 @@ test("a stream whose timer never comes is closed by the page of whoever earns it
   beats();
   beats();
   await settled();
-  assert.deepEqual([did, part("close").hidden], [["prepare", "close 7"], true]);
+  assert.deepEqual([did, part("close").hidden], [["close 7"], true]);
   [stream, isTold] = [before, false];
 });
 

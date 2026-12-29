@@ -255,6 +255,10 @@ fn result(ended: &TransactResult) -> Vec<u8> {
 fn seller_got(result: &TransactResult) -> i128 {
     result.assert_success();
     let exits = result.filter_events::<ExitEvent>(&who("token"));
+    // Theirs even while Stellar has not paid it, and not the contract's, which has no key.
+    for exit in &exits {
+        assert_ne!(exit.topic(1).unwrap().as_ref(), who("auction").as_slice());
+    }
     assert!(exits.iter().all(|e| e.payload().to == SELLER));
     exits.iter().map(|e| e.payload().amount).sum::<i128>() / ONE
 }

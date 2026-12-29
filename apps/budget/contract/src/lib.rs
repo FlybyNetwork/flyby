@@ -177,7 +177,7 @@ impl Budgets {
         self.budgets.at_mut(&id).set_exclusive(&budget);
         let Config { port, token, .. } = self.config.get();
         if returned > 0 {
-            FlybyTokenClient::new(&token).exit(&owner, returned);
+            FlybyTokenClient::new(&token).pay_out(&owner, returned);
             self.hold(id, &budget);
         }
         // Stellar looks up in the signed terms who paid whom, and how much. Nothing says that nothing was spent.

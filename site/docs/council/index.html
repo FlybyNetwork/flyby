@@ -11,6 +11,7 @@
       <li>That tokens are made only for a deposit on Stellar.</li>
       <li>That the hub, port, tokens, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. So join with the version the session was opened with, and update later.</li>
       <li>That a block it has seen never changes.</li>
+      <li>That no <a href="/docs/random/sealed/#limits">sealed number</a> ended without a secret that had been on Stellar for half an hour.</li>
       <li>The time. A block from over five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
     </ul>
     <p>If anything differs, it stops signing and says why.</p>
@@ -136,7 +137,7 @@ chmod +x .engine/quick/thruput</code></pre>
         may not have this command yet.</li>
       <li><b>Whether the engine was updated while the session ran.</b> <code>/status</code> names only the present version. If older blocks came from another one
         and differ, that ends with 20, and the message says that this may be why. If the session names no engine at all, it ends with 21.</li>
-      <li><b>Whether a price was right, or a random value held back.</b> See <a href="#what-it-does-not-do">the limits below</a>.</li>
+      <li><b>Whether a price was right, or a quick random value held back.</b> See <a href="#what-it-does-not-do">the limits below</a>.</li>
     </ul>
     <h3>How long it takes</h3>
     <p>A session makes a block <a href="/docs/concepts/#pace">about every 10 ms</a> while people use it, on our server, and 10 or fewer a second at rest. Our public one made <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness.txt">65 a second</a> on average in the six hours up to 02:05 UTC on 29 December 2026.
@@ -167,7 +168,8 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>They don't notice a deposit that the operator never lets in. The hub counts it all the same, so its player gets it back once the operator is closed.</li>
       <li>They check every result that they are asked to sign, but don't say if the operator leaves somebody out.</li>
       <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and cash-outs then wait until that one has caught up.</li>
-      <li>The operator sees each <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
+      <li>The operator sees each quick <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
+      <li>Of a <a href="/docs/random/sealed/#limits">sealed number</a> they notice a refused secret only if a request ends without it. They don't notice a roll in Dice that never ends, or a Stellar ledger later than the first.</li>
       <li>The operator can still leave a call out, stop, or release a record when nobody asked. That would call off an <a href="/docs/templates/auction/">auction</a>.</li>
       <li>Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>
     </ul>

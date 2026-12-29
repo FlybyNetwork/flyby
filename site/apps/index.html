@@ -147,13 +147,13 @@
         <div>
           <h2><a data-app="roulette">Roulette</a></h2>
           <p class="line">One table for everyone. It has a single zero and spins every 18 seconds.</p>
-          <p>Once bets close, the contract asks for a random value. Anyone can check its proof, but the operator sees it first:</p>
+          <p>The number comes from the operator's part and the first ledger that Stellar closes after the bets. So nobody knows it while bets are open, not even the operator. Your browser can check each one.</p>
           <ul>
-            <li>It could hold the number back. After two minutes you can take your bet back.</li>
-            <li>It knows the number before bets close, and could refuse a bet that would win. No bet can change the number.</li>
+            <li>The operator could keep that ledger out and use a later one. Everybody can see that on Stellar.</li>
+            <li>If the ball never falls, all bets come back.</li>
           </ul>
           <p>Before a round's first bet the contract sets aside the most the bank could lose. Three of our bots play too, and they're labelled.</p>
-          <p class="see">On Stellar: the last twenty numbers, the last spin's stakes and payouts, a hash of its request and random value, the bank, and what players are owed.</p>
+          <p class="see">On Stellar: the last twenty numbers, the last spin's stakes and payouts, a hash of its random value, the bank, and what players are owed.</p>
           <p class="see">What the session adds: a chip or an Undo counts at once, in a round that takes bets for 11 seconds.</p>
           <p class="see"><a class="button" data-app="roulette">Open Roulette</a></p>
           <p class="see">Source: <code>apps/roulette</code></p>
@@ -168,13 +168,13 @@
           <h2><a data-app="coinflip">Coin flip</a></h2>
           <p class="line">Pick a side and up to 25 XLM. Win, and you can flip it all again.</p>
           <p>You flip against whoever waits with the same stake on the other side. If nobody does, our bot takes it at once, with up to a tenth of what it has. The house keeps nothing.</p>
-          <p>A seed from each player goes into the coin, and your browser can check the proof. The operator still sees it first:</p>
+          <p>The operator gives its part of the number while it only has the hash of your browser's secret. Then the secret is opened, so nobody knew how the coin would land.</p>
           <ul>
-            <li>It also runs our bot, and could refuse to answer when that bot would lose. After a minute you'd only get your stake back.</li>
-            <li>Against a person, it could be the other player and pick a seed that wins, or tell whoever joins how the coin will land.</li>
+            <li>The operator could refuse that last step if you've won, and our bot would get your stake after an hour. Your browser then puts the secret on Stellar, so everybody can see it.</li>
+            <li>If the operator doesn't answer at all, you get your stake back after a minute.</li>
           </ul>
           <p class="see">On Stellar: how many coins landed, how many were heads, and one hash of those flips, about once a minute. The proof of a flip compares it with that hash. Coins that land after the game went back to Stellar aren't counted.</p>
-          <p class="see">What the session adds: the random value comes a few blocks after the stake, so you can flip several times in a few seconds.</p>
+          <p class="see">What the session adds: the coin lands two short calls after the stake, so you can flip several times in a few seconds.</p>
           <p class="see"><a class="button" data-app="coinflip">Open Coin flip</a></p>
           <p class="see">Source and how it works: <code>apps/coinflip</code></p>
         </div>

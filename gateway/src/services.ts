@@ -8,11 +8,12 @@ import { type Client, engineAddress, gas, ledgerAfter, type randomProver, refusa
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { FlybyRandom, flyby_engine as random_engine, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine as tasks_engine, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
+import type { Memos } from "./memos.ts";
 import { allOf, type EngineEvent, groups, tail } from "./tail.ts";
 
 const { ReceiveEvent } = flyby_engine.v0_1;
 const { TaskEvent } = tasks_engine.v0_1;
-const { RandomRequestEvent, RandomEvent, RandomSealEvent, RandomLedgerEvent, RandomTakenEvent } = random_engine.v0_1;
+const { RandomRequestEvent, RandomEvent, RandomSealEvent, RandomOpenEvent, RandomLedgerEvent, RandomTakenEvent } = random_engine.v0_1;
 const MS = 1_000_000n;
 /** A timer whose app refuses this many calls in a row is dropped. */
 const MAX_REFUSALS = 10;
@@ -43,6 +44,11 @@ const FOR_FIRST = 100;
 const RUN_MS = 3000;
 /** As `AFTER_MS` in engine/random/src/lib.rs: how long after the operator's part a ledger has to close. */
 const AFTER_MS = 1000;
+/** Whoever is there opens a secret within a second. After this long it is looked for on Stellar, this often. */
+const PUT_MS = 10_000;
+const MEMOS_MS = 5000;
+/** Requests that wait for a secret, of all apps. Players who left never open theirs. */
+const MOST_SEALS = 100_000;
 /** How many values the thread that proves them is given for each 10 ms until it is asked again.
  * The rest wait here for their app's turn. */
 const MOST_PROVING = 4;
@@ -57,6 +63,8 @@ export interface Owed {
   requests: { app: string; tag: string; count: string; seed: string }[];
   /** Random requests that a ledger opens. Older versions had none. */
   ledgers?: { app: string; tag: string }[];
+  /** And those that wait for secrets of players. */
+  seals?: { app: string; tag: string }[];
   /** Those that a record came to from Stellar. Older versions did not save them. */
   apps?: string[];
 }
@@ -72,6 +80,8 @@ export interface ServiceOptions {
   /** Shows the one value that a request can have. */
   prove: ReturnType<typeof randomProver>["prove"];
   stellar: Pick<rpc.Server, "getLatestLedger" | "getLedgers">;
+  /** Where players put a secret that the session didn't take. */
+  memos: Pick<Memos, "read" | "find">;
   blockMs: number;
   /** While this says so, nothing is sent. */
   isFull?: () => boolean;
@@ -99,6 +109,16 @@ type Request = Job & { count: bigint; seed: Uint8Array; proving?: boolean; proof
 
 /** `at` is when the operator's part was out. */
 type Closing = Job & { at?: number; ledger?: SignedLedger };
+
+/** `at` is when the operator's part was out, once it was looked up. */
+interface Seal {
+  app: ContractAddress;
+  tag: bigint;
+  /** When it is worth a look. */
+  due: number;
+  at?: number;
+  missing: { place: bigint; hash: Uint8Array }[];
+}
 
 const idle = () => ({ sending: false, failures: 0, refusals: 0, news: 0, seen: 0n, due: Date.now() });
 const keyOf = (app: ContractAddress, tag: bigint) => `${toBase58(app)}/${tag}`;
@@ -267,7 +287,7 @@ export async function startServices(o: ServiceOptions) {
     const filters = [
       TaskEvent.filter({ addresses: [o.tasks], topics }),
       RandomRequestEvent.filter({ addresses: [o.random], topics }),
-      ...[RandomEvent, RandomSealEvent, RandomLedgerEvent, RandomTakenEvent].map((kind) => kind.filter({ addresses: [o.random], topics })),
+      ...[RandomEvent, RandomSealEvent, RandomOpenEvent, RandomLedgerEvent, RandomTakenEvent].map((kind) => kind.filter({ addresses: [o.random], topics })),
     ];
     const taken = (events: EngineEvent[]) => {
       take(events, () => block);
@@ -306,14 +326,18 @@ export async function startServices(o: ServiceOptions) {
         const { tag, count, seed } = random.fields;
         const key = keyOf(app, tag);
         waiting.add(requests, key, { app, tag, count, seed, ...idle() });
-      } else if (random && random.name !== "RandomOpenEvent") {
+      } else if (random?.name === "RandomOpenEvent") {
+        if (random.fields.value) unseal(random.topics.app, random.fields.tag);
+      } else if (random) {
         const { app } = random.topics;
         const { tag } = random.fields;
         const key = keyOf(app, tag);
         if (random.name === "RandomSealEvent") {
-          if (!random.fields.hashes.length) waiting.add(ledgers, key, { app, tag, ...idle(), due: Infinity });
+          if (random.fields.hashes.length) keepSeal(app, tag);
+          else waiting.add(ledgers, key, { app, tag, ...idle(), due: Infinity });
           continue;
         }
+        if (random.name === "RandomTakenEvent") unseal(app, tag);
         waiting.delete(requests, key);
         const closing = ledgers.get(key);
         if (closing && random.name === "RandomEvent") void seek(closing, true);
@@ -345,6 +369,62 @@ export async function startServices(o: ServiceOptions) {
       throw e;
     } finally {
       job.proving = false;
+    }
+  }
+
+  /** By app, so that one with many loses its own. */
+  const seals = new Map<string, Map<bigint, Seal>>();
+  let sealed = 0;
+  function keepSeal(app: ContractAddress, tag: bigint, wait = PUT_MS) {
+    unseal(app, tag);
+    if (sealed >= MOST_SEALS) {
+      const most = [...seals.values()].reduce((a, b) => (b.size > a.size ? b : a));
+      const { app, tag } = most.values().next().value!;
+      unseal(app, tag);
+    }
+    const name = toBase58(app), its = seals.get(name) ?? new Map<bigint, Seal>();
+    seals.set(name, its.set(tag, { app, tag, due: Date.now() + wait, missing: [] }));
+    sealed++;
+  }
+  function unseal(app: ContractAddress, tag: bigint) {
+    const name = toBase58(app), its = seals.get(name);
+    if (!its?.delete(tag)) return;
+    sealed--;
+    dirty = true;
+    if (!its.size) seals.delete(name);
+  }
+
+  /** Takes in the secrets that players put on Stellar. */
+  async function takeSecrets() {
+    const now = Date.now();
+    const all = [...seals.values()].flatMap((its) => [...its.values()].filter(({ due }) => due <= now));
+    for (const some of groups(all.filter(({ at }) => at === undefined), READ_AT_ONCE)) {
+      await Promise.all(some.map(async (seal) => {
+        const { app, tag } = seal;
+        const { value } = await FlybyRandom.v0_1.sealed.view({ client: o.client, address: o.random, args: { app, tag } });
+        const missing = value?.hashes.flatMap((hash, i) => (value.secrets[i] ? [] : [{ hash, place: BigInt(i) }])) ?? [];
+        if (!missing.length) unseal(app, tag);
+        else if (value!.answer) Object.assign(seal, { at: Number(value!.answer.at), missing });
+        else seal.due = now + PUT_MS;
+      }));
+    }
+    const open = all.filter(({ at }) => at !== undefined);
+    if (!open.length) return;
+    await o.memos.read(open.reduce((least, { at }) => Math.min(least, at!), Infinity));
+    for (const seal of open) {
+      for (const { hash, place } of seal.missing) {
+        const secret = o.memos.find(hash)?.secret as (Uint8Array & { readonly length: 32 }) | undefined;
+        if (!secret) continue;
+        const { open, put } = FlybyRandom.v0_1;
+        const args = { app: seal.app, tag: seal.tag, place, secret };
+        const by = (method: typeof open | typeof put) => run(o.wallet, method.invocation(o.random, gas(), args), method, RUN_MS);
+        // An app can refuse its number, and still the secret counts as given.
+        await by(open).catch((e) => {
+          if (!refusal(e)) throw e;
+          return by(put);
+        }).catch(o.onError);
+        Object.assign(seal, { at: undefined, due: now + PUT_MS });
+      }
     }
   }
 
@@ -474,6 +554,7 @@ export async function startServices(o: ServiceOptions) {
       tasks: [...tasks.keys()].map(name),
       requests: [...requests].map(([key, r]) => ({ ...name(key), count: String(r.count), seed: Buffer.from(r.seed).toString("hex") })),
       ledgers: [...ledgers.keys()].map(name),
+      seals: [...seals].flatMap(([app, its]) => [...its.keys()].map((tag) => ({ app, tag: String(tag) }))),
       apps: [...waiting.known],
     });
   };
@@ -486,6 +567,9 @@ export async function startServices(o: ServiceOptions) {
     waiting.add(ledgers, `${app}/${tag}`, job);
     void seek(job);
   }
+  for (const { app, tag } of o.owed.seals ?? []) keepSeal(engineAddress(app), BigInt(tag), 0);
+  // Before anyone can say that they are missing, as they may have come while this was off.
+  if (sealed) await takeSecrets().catch(o.onError);
   for (const some of groups(o.owed.tasks, READ_AT_ONCE)) {
     await Promise.all(some.map((t) => patiently(() => reload(engineAddress(t.app), BigInt(t.tag)))));
   }
@@ -534,6 +618,11 @@ export async function startServices(o: ServiceOptions) {
   // Behind by a second at most, and reading an event twice does no harm.
   const saver = setInterval(save, 1000);
   const forget = setInterval(() => said.clear(), 60_000);
+  const secrets = setInterval(() => {
+    if (!sealed || taking || o.isFull?.()) return;
+    taking = takeSecrets().catch(o.onError).finally(() => (taking = undefined));
+  }, MEMOS_MS);
+  let taking: Promise<void> | undefined;
   const arrivals = [ReceiveEvent.filter({ addresses: [o.port] })];
   const stopMeeting = tail(o.client, () => arrivals, o.blockMs, (events) => {
     for (const e of events) {
@@ -551,6 +640,8 @@ export async function startServices(o: ServiceOptions) {
     clearInterval(timer);
     clearInterval(saver);
     clearInterval(forget);
+    clearInterval(secrets);
+    await taking;
     await Promise.all([stopTail(), stopMeeting()]);
     closeLines();
     await Promise.all(closing);

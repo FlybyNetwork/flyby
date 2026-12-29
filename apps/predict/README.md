@@ -31,7 +31,7 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 
 ## Limits
 
-- **The operator** brings the price, orders the calls, holds the money and owns the bank that bets against players. With real money that
+- **The operator** brings the price, orders the calls, signs every withdrawal and owns the bank that bets against players. With real money that
   would be a conflict of interest. Many bets are decided by a few cents, so a small change to the price can change who wins.
 - **The end price** is the newest one when the timer comes. Anyone can end a bet once it is due, so the newest price counts for 100 ms
   only: with longer, a player could choose the moment. After that the middle of that second's lowest and highest price counts. If there
@@ -72,7 +72,8 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
   stays behind the number of all.
 - **If the guard has no price**, the record is taken over all the same, and its bets don't count as compared. Bets are paid on the
   session, so neither that nor a refusal holds up anybody's money, and the market can always come home. A local network has no such guard.
-- **If the session is gone**, so are the bets and balances on it. The record on Stellar can't pay anybody.
+- **If the session is gone**, so are its open bets. Players [get their money from Stellar themselves](https://flyby.network/security/#money),
+  about a day after asking, with the file that "Your money" saves. An open bet counts as its stake, and the last few minutes don't count.
 - **The key** to a player's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
 - **Bets can't be changed.** Nobody can sell one or take it back.
 - **Stellar hears of ended bets** about every 10 seconds, and then gets the ten that started last. If more end in between, the others never

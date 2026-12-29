@@ -377,7 +377,7 @@ impl Auction {
             let price = if is_sold { amount } else { 0 };
             self.pay(auction, &bidder, sale.top - price);
             if is_sold {
-                FlybyTokenClient::new(&token).exit(&sale.seller, price);
+                FlybyTokenClient::new(&token).pay_out(&sale.seller, price);
             }
         }
         sale.over = true;

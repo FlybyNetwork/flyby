@@ -219,6 +219,10 @@ fn ended(result: &TransactResult, spent: i128, returned: i128) {
     let paid = if spent > 0 { &paid[..] } else { &[] };
     assert_eq!(commits[0].payload().state.as_slice(), paid);
     let exits = result.filter_events::<ExitEvent>(&who("token"));
+    // Theirs even while Stellar has not paid it, and not the contract's, which has no key.
+    for exit in &exits {
+        assert_ne!(exit.topic(1).unwrap().as_ref(), who("budgets").as_slice());
+    }
     let exits: Vec<_> = exits
         .iter()
         .map(|e| (e.payload().to, e.payload().amount))

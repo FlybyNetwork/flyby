@@ -14,7 +14,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { Keypair } from "@stellar/stellar-sdk";
-import { engineAddress, type Flyby, friendbot, gas, NETWORKS, openFlyby, openHub, readOptions, TOKEN } from "@flyby/sdk";
+import { engineAddress, type Flyby, friendbot, gas, NETWORKS, openFlyby, openHub, readOptions, standIn, TOKEN } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
 import { localStorage } from "../../apps/pretend.ts";
 import type { SignedIn } from "../../apps/signin.ts";
@@ -119,7 +119,7 @@ test("a program outside the page spends the budget it was given, and Stellar pay
   assert.equal(await me.returned(id, over), true);
   const hub = openHub(net, flyby.status.hub);
   const app = engineAddress(contracts.app);
-  assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(app), to: owner.address })).result, AMOUNT - over.spent);
+  assert.equal((await hub.paid({ operator: flyby.status.operator, token: coin.stellar, player: Buffer.from(standIn(owner.address)), to: owner.address })).result, AMOUNT - over.spent);
   await until("the record", async () => (await home.budget({ owner: owner.address, id: 0n })).result.unwrap().spent === over.spent);
   assert.equal((await home.budget({ owner: owner.address, id: 0n })).result.unwrap().total, AMOUNT);
 

@@ -8,6 +8,7 @@ import { broke } from "../../broke.ts";
 import { ours } from "../../ours.ts";
 import { unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
+import { fund as fundCalls } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
 import { LIFE_MS, look, Program, through } from "./program.ts";
 
@@ -195,6 +196,8 @@ export class Owner extends Account {
 
   /** Sends back what is left, in case the timer did not. */
   async close(id: bigint) {
+    // On a new device its owner has no session tokens yet. If the faucet has none either, the call says so.
+    await fundCalls(this.flyby, this.address).catch(console.warn);
     await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 

@@ -8,7 +8,7 @@
   <p>Open the page in two browsers to bid against yourself.</p>
   <section id="why">
     <h2>Why a session</h2>
-    <p>Bids stay hidden from other bidders and bidding closes to the second, without a second step for each bidder. The operator holds the money and the key to the bids in exchange, see <a href="#limits">Limits</a>.</p>
+    <p>Bids stay hidden from other bidders and bidding closes to the second, without a second step for each bidder. In exchange, the operator has the key to the bids, and each payout needs its signature, see <a href="#limits">Limits</a>.</p>
     <div class="wide" tabindex="0" role="region" aria-label="What each step takes"><table class="plain"><thead><tr><th></th><th>In a session</th></tr></thead><tbody>
       <tr><td>To bid</td><td>One call, no wallet prompt</td></tr>
       <tr><td>To open it</td><td>Nothing, a program does</td></tr>
@@ -110,7 +110,7 @@ sale.closes = TimePoint::new(*sale.ends.max(at) + OPENING_MS * MS);</code></pre>
       <li>A seller can bid on their own lot. The contract doesn't refuse it, as a second account would get around that and nothing can tell the two apart. It works like a hidden lowest price: to win you have to beat that bid too, and you still pay only your own.</li>
       <li>Whoever bids the top price first can't be beaten. Sellers should set it well above what they expect.</li>
       <li>On our own lots the same program sells, runs two bots that bid, and has the key to every bid. The bots bid with the seller's money. What a bot bids follows from its own key and the lot's number, and each buys under an address of its own.</li>
-      <li>If the operator goes silent, the sale and the money in it wait until it returns. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>
+      <li>If the operator goes silent, the sale waits until it returns. Bidders can <a href="/security/#money">take out their money</a>, also what is set aside for their bids. There's no <code>rollback</code>, because a seller who was paid on the session could take the lot back as unsold.</li>
       <li>The top price is at least 1 XLM, as the contract pays to store each bid.</li>
     </ul>
   </section>

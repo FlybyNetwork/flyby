@@ -10,7 +10,7 @@ import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { clientOptions, deploy, friendbot, fund as gasFor, gas, NETWORKS, openFlyby, openHub, run, toEngine, TOKEN } from "@flyby/sdk";
+import { clientOptions, deploy, friendbot, fund as gasFor, gas, NETWORKS, openFlyby, openHub, run, standIn, toEngine, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import "../../apps/pretend.ts";
@@ -108,7 +108,7 @@ test("two streams opened at once pay for the time they were not paused, and Stel
   await call("collect", collect.invocation(app, gas(), { id: first }), collect);
   await shows(async () => { const { paid, owed } = (await look(first))!; return [paid, owed]; }, [paused.owed, 0n]);
   await me.landed(first, worker.publicKey(), () => {});
-  const sent = async (to: Keypair) => (await openHub(net, hub.options.contractId).paid({ operator, token: token.stellar, player: Buffer.from(app), to: to.publicKey() })).result;
+  const sent = async (to: Keypair) => (await openHub(net, hub.options.contractId).paid({ operator, token: token.stellar, player: Buffer.from(standIn(to.publicKey())), to: to.publicKey() })).result;
   assert.equal(await sent(worker), paused.owed);
   const wentOn = await stop(first, false);
   await sleep(1000);
