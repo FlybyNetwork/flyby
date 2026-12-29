@@ -48,7 +48,7 @@ test("a contract whose first events are gone isn't said to hold all that it owes
   Object.assign(flyby.status, { account: toBase58(address(3)) });
   Object.assign(flyby.client, {
     getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
-    getEvents: async () => ({ events: [], nextCursor: null, oldestIndexedBlockHeight: 900n }),
+    getEvents: async () => ({ events: [], nextCursor: null, latestIndexedBlockHeight: 10n ** 12n, oldestIndexedBlockHeight: 900n }),
     readViews: async ({ calls }: { calls: object[] }) => ({ results: calls.map(() => ({ kind: "return", value: 50_000_000n })) }),
   });
   t.mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
