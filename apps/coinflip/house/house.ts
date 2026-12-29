@@ -107,8 +107,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     if ((await view([])).is_open) return void (isEmptied = false);
     if (isEmptied) return;
     // A stake can be any sum, not only those on the page.
-    const sat = await past(client, [SeatEvent.filter({ addresses: [at.address] })], (e) => SeatEvent.decode(e)?.fields.stake, () => false, Infinity);
-    const stakes = [...new Set(sat)];
+    let old: bigint[] = [];
+    // Once the session has let go of the first events, those on the page are asked for all the same.
+    const sat = await past(client, [SeatEvent.filter({ addresses: [at.address] })], (e) => SeatEvent.decode(e)?.fields.stake, () => false, Infinity, undefined, undefined, () => { old = STAKES; });
+    const stakes = [...new Set([...old, ...sat])];
     let failed: unknown;
     for (let i = 0; i < stakes.length; i += STAKES_A_LOOK) {
       const seats = await view(stakes.slice(i, i + STAKES_A_LOOK)).then((seen) => seen.seats, (e) => { failed = e; return []; });

@@ -94,7 +94,7 @@ async function house(t: TestContext, left: object, world: World) {
       getBalance: async () => ({ rawBalance: 100n * TOKEN }),
       // The newest page has nothing of this coin's, and is not the last.
       getEvents: async ({ cursor, filters }: { cursor?: string; filters: unknown[] }) => {
-        if (filters[0] === "seats") return { events: (world.sat ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null };
+        if (filters[0] === "seats") return { events: (world.sat ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null, oldestIndexedBlockHeight: world.oldest ? 5n : 1n };
         const page = Number(cursor ?? 0), last = world.pages ?? 1;
         const events = page < last ? [] : (world.tossed ?? []).map((event) => ({ event, blockHeight: 1n }));
         return { events, nextCursor: page < last ? String(page + 1) : null, oldestIndexedBlockHeight: world.oldest ? 5n : 1n };
@@ -153,6 +153,8 @@ test("once the coin has gone home, whoever waits gets their stake back, whatever
   assert.deepEqual((await house(t, {}, { ...calm, seats, sat, runs: true })).calls, []);
   const gone = { ...calm, seats, sat, isOpen: false };
   assert.deepEqual((await house(t, {}, { ...gone, runs: true })).calls, ["leave heads 5", "leave tails 7", "leave heads 7"]);
+  // Also if the session has let go of the event that tells of it, for a stake that is on the page.
+  assert.deepEqual((await house(t, {}, { ...gone, seats: [seat(1, true, 5n)], sat: [], oldest: Date.now(), runs: true })).calls, ["leave heads 5"]);
   // Any number of them, on both sides.
   const many = Array.from({ length: 60 }, (_, i) => [seat(1, true, BigInt(100 + i)), seat(2, false, BigInt(100 + i))]).flat();
   const all = await house(t, {}, { ...gone, seats: many, runs: true });
