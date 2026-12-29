@@ -257,8 +257,9 @@ npm run check:templates        # an app from every template. Needs what building
 
 ## Contributing
 
-Send pull requests after the tests above. If you change a contract, commit what `npm run contracts` builds: CI checks that you did, but doesn't
-build it again. For a bug, open an issue with your commit and what the gateway printed. A hole that could cost somebody something goes to
+Send pull requests after the tests above. If you change a contract, commit what `npm run contracts` builds. CI builds it again and compares, and
+[wants files from a Mac with an Apple chip](https://flyby.network/docs/templates/#built-files). For a bug, open an issue with your commit and what the gateway printed. A
+hole that could cost somebody something goes to
 [SECURITY.md](SECURITY.md). [Anything can still change](https://flyby.network/docs/project/). There's more in the [docs](https://flyby.network/docs/), and in
 [skill.md](https://flyby.network/skill.md) for a coding agent.
 
