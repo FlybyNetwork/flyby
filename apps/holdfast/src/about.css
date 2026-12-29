@@ -22,7 +22,9 @@ h1 { font-size: clamp(2.2rem, 4.4vw, 3.5rem); max-width: 16ch; letter-spacing: -
 h2 { font-size: clamp(1.4rem, 2.6vw, 1.9rem); margin-bottom: 1rem; }
 section { padding-top: clamp(3.4rem, 8vw, 6rem); }
 section > p { max-width: 41rem; color: var(--text); }
-section > p + p, .plan + p, ul + p { margin-top: 1.05rem; }
+section > p + p, .plan + p, ul + p, pre + p { margin-top: 1.05rem; }
+code { font: 0.9em/1.5 var(--mono, ui-monospace, monospace); color: var(--paper); }
+pre { max-width: 41rem; margin: 1.05rem 0 0; padding: 0.8rem 1rem; overflow-x: auto; border: 1px solid var(--line); border-radius: 3px; }
 
 .plan { margin-top: 1.8rem; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: var(--deck); }
 .plan svg { display: block; width: 100%; }
