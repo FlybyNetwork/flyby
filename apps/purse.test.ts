@@ -1651,6 +1651,9 @@ test("a deposit that Exchange's own button made in an earlier session is listed 
   assert.deepEqual(ours(), []);
 });
 
+  // A page that noted the session's tokens while it ran has only one that isn't XLM.
+  localStorage.setItem(purse.before[0]!["lists"], `${XLM} ${DOLLARS}`);
+  assert.equal(purse.tokenOf(of("bare")), DOLLARS);
 test("of one that is paid in parts it is known how much of it has arrived, and it has arrived only once all has", async () => {
   const { open } = playing(), purse = open(), one = { symbol: "XLM", to: me, calls: called(), at: Date.now() };
   // All that ever went there: 50, then 20 and 30.

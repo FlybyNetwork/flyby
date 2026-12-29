@@ -1866,15 +1866,22 @@ test("test dollars from an earlier session wait only for a trustline to that ses
   const { purse: then } = first.tab(), one = { symbol: "TESTUSD", to: me, total: "1", isUntold: false };
   keep(then, lost({ ...one, id: "noted", token: "OLD" }));
   keep(then, lost({ ...one, id: "bare", amount: String(7n * TOKEN) }));
+  t.mock.method(then, "resume", async () => {});
+  await turns();
+  // As from before pages noted a session's tokens.
+  localStorage.removeItem(then["lists"]);
   status.operator = now;
   status.tokens[1]!.stellar = "NEW";
   leave();
   t.mock.method(Purse.prototype, "follow" as never, () => {});
-  Object.assign(stellar, { room: undefined, asked: [] });
+  Object.assign(stellar, { room: undefined, asked: [], canLeave: true });
   const panel = first.tab(), box = dialogs().at(-1)!, rows = () => box.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent).join("\n");
   await panel.open();
   await until(() => rows().includes("$5.00 is waiting, as your account on Stellar can't take it yet."));
-  assert.match(rows(), /\$7\.00 left for your account\. We haven't seen it arrive yet\./);
+  // Its file couldn't name that token, so none is offered as if it helped.
+  assert.match(rows(), /\$7\.00 left for your account in an earlier session\. This browser can't tell which token that was, so we can't look up whether it arrived\. Look at the account, and remove this once you know\./);
+  const count = (text: string) => box.all.filter(({ textContent }) => textContent === text).length;
+  assert.deepEqual([count("Save that session's file"), count("See the account"), count("Remove")], [1, 1, 1]);
   stellar.ready = async () => { stellar.room = 1000n * TOKEN; };
   const buttons = box.all.filter(({ textContent, tag }) => tag === "button" && textContent === "Let my account take it");
   assert.equal(buttons.length, 1);

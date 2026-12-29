@@ -271,11 +271,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
     moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...all.map((out) => {
-      const to = toOf(out), old = purse.from(out);
-      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.isOver ? `${sumOf(out)} to ${to}: ${neverPaid(!!old)} ` : out.total ? isWaiting(out) ? `${sumOf(out)} ${waits(out)} ` : `${sumOf(out)} ${onWay(out)} `
-        : purse.isLost(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account${mayGo(old) ? ", and remove this once you know" : ""}. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
+      const to = toOf(out), old = purse.from(out), isNameless = !!old && !hasEnd(out) && !purse.tokenOf(out);
+      const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.isOver ? `${sumOf(out)} to ${to}: ${neverPaid(!!old)} ` : out.total ? isNameless ? `${sumOf(out)} left for ${to} in an earlier session. This browser can't tell which token that was, so we can't look up whether it arrived. Look at the account, and remove this once you know. ` : isWaiting(out) ? `${sumOf(out)} ${waits(out)} ` : `${sumOf(out)} ${onWay(out)} `
+        : purse.isLost(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account${mayGo(old) || isNameless ? ", and remove this once you know" : ""}. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
       const unkept = purse.isUnkept(out) && !hasEnd(out) ? "This browser has no room to keep this line, so it's gone once you reload or close the page. What was sent arrives all the same. " : "";
-      const look: (string | Node)[] = !isTestnet || !(out.isPaid || purse.isLost(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
+      const look: (string | Node)[] = !isTestnet || !(out.isPaid || purse.isLost(out) || isNameless) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
       if (isWaiting(out) && out.to !== me.account) look.push(link(pageOf(out.to), "See the account"));
       if (isWaiting(out) && out.to === me.account) look.push(el("button", { type: "button", className: "money-link", onclick: () => void at(async () => {
         await payable(network, await signIn.need(), purse.tokenOf(out)!, tell);
@@ -283,8 +283,9 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
         if (waiting.has(keyOf(out))) return { text: "Stellar doesn't show yet that your account can take it. If that stays so, whoever issues this coin has to allow your account first." };
         return { text: `Your account can take it now. ${purse.from(out) ? "It arrives if that earlier session still pays out." : late(out.symbol)?.text ?? "What waits arrives within ten minutes."}` };
       }) }, "Let my account take it"));
-      if (old) look.push(...file(old, !out.isOver));
-      if (mayGo(old) && (old || purse.isLost(out))) look.push(remove(`${sumOf(out)} to ${to}`, () => purse.dismiss(out.id)));
+      // Its file wouldn't name that token.
+      if (old && !isNameless) look.push(...file(old, !out.isOver));
+      if ((mayGo(old) || isNameless) && (old || purse.isLost(out))) look.push(remove(`${sumOf(out)} to ${to}`, () => purse.dismiss(out.id)));
       const when = new Date(out.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       return el("li", {}, `${when} `, says, unkept, ...look.flatMap((one) => [one, " "]));
     }), ...lost.map(({ symbol, sum, place, old }) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar in an earlier session, and we can't tell whether it was taken. Look at your account${mayGo(old) ? ", and remove this once you know" : ""}. `,
