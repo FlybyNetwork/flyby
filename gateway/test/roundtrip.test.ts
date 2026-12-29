@@ -397,18 +397,24 @@ test("those dollars come back to Roulette, all but what the account offers for s
   await fund(session.wallet, me.address, 10n * TOKEN);
   const before = (await session.hub.paid({ operator: session.operator, token: dollar.stellar, player: me.address, to: user })).result;
   await purse.withdraw(coin, user, 20n * TOKEN);
-  const [out] = purse.outs;
-  assert.deepEqual([BigInt(out!.until) - BigInt(out!.from), BigInt(out!.total!) - before], [blocksIn(300n, flyby.status.blockMs), 20n * TOKEN]);
+  const [out] = purse.outs, [call] = out!.calls;
+  assert.deepEqual([out!.calls.length, BigInt(call!.until) - BigInt(call!.from), BigInt(out!.total!) - before], [1, blocksIn(300n, flyby.status.blockMs), 20n * TOKEN]);
   await until("Stellar to pay it", async () => !!purse.outs[0]!.isPaid && !!purse.outs[0]!.tx);
   assert.deepEqual([(await me.funds()).held, (await purse.there(coin)).all], [280n * TOKEN, 20n * TOKEN]);
-  // Without its answer it is found among the coin's events, and one that could only run before it is not taken for it.
-  const lost = { id: "lost", symbol: out!.symbol, to: user, amount: out!.amount, from: out!.from, until: out!.until, at: out!.at };
-  purse["write"]([lost]);
+  // Without its answer it is found by its call's hash, and one whose call the session never had is over with the last block that it could run in.
+  const lost = { ...out!, total: undefined, isPaid: undefined, tx: undefined };
+  purse["keep"](lost);
   assert.equal(await purse["settle"](lost), true);
   assert.equal(purse.outs[0]!.total, out!.total);
-  const early = { ...lost, id: "early", until: out!.from };
-  purse["write"]([early]);
-  assert.deepEqual([await purse["settle"](early), purse.outs[0]!.isBack], [false, true]);
+  const never = { ...lost, id: "never", calls: [{ ...call!, hash: toBase58(randomBytes(32)) }] };
+  purse["keep"](never);
+  assert.deepEqual([await purse["settle"](never), purse.outs.find(({ id }) => id === "never")!.isBack], [false, true]);
+  // One that the session refused is over at once, long before that block.
+  let refused = "";
+  await assert.rejects(session.wallet.executeAndWait({ invocation: FlybyToken.v0_1.exit.invocation(coin.engine, gas(), { to: toEngine(user), amount: 10n ** 30n }), gasLimit: gas(200_000_000n) }, { onSigned: (hash) => void (refused = toBase58(hash)) }));
+  const no = { ...lost, id: "no", calls: [{ hash: refused, from: call!.from, until: String(BigInt(call!.until) + 10n ** 9n) }] };
+  purse["keep"](no);
+  assert.deepEqual([await purse["settle"](no), purse.outs.find(({ id }) => id === "no")!.isBack], [false, true]);
 });
 
 test("what an approval or a cash-out changed can be read at once", async (t) => {

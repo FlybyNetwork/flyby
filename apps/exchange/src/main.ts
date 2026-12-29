@@ -1067,7 +1067,7 @@ async function open() {
     void showMine();
   };
   const purse = startMoney({
-    flyby, me: player, signIn, name: "exchange", coins: ["XLM", "TESTUSD"], changed: moneyMoved, say: (text) => say("Your money", text),
+    flyby, me: player, signIn, name: "exchange", coins: ["XLM", "TESTUSD"], comes: () => (player.isComing ? BigInt(START) * TOKEN : 0n), changed: moneyMoved, say: (text) => say("Your money", text),
     inPlay: () => {
       const [asks, bids] = [mine.filter(({ buy }) => !buy), mine.filter(({ buy }) => buy)];
       const sums = [

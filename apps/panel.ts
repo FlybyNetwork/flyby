@@ -25,6 +25,8 @@ export interface MoneyOptions {
   coins: string[];
   /** What else is theirs and can't leave yet, such as "$20.00 is in open bets." */
   inPlay?: () => string;
+  /** How much of the first coin the app has on its way here by itself. */
+  comes?: () => bigint;
   /** Collects what the app owes them, as the panel opens: only what they have here can leave. */
   collect?: () => Promise<unknown>;
   /** Money came or left. */
@@ -43,7 +45,7 @@ interface Confirmed { coin: Coin; amount: bigint; to: string }
 export const inFours = (address: string) => address.match(/.{1,4}/g)!.join(" ");
 
 /** Returns what opens it. */
-export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", collect, changed = () => {}, sent = () => {}, say = () => {} }: MoneyOptions) {
+export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", comes = () => 0n, collect, changed = () => {}, sent = () => {}, say = () => {} }: MoneyOptions) {
   const { network, hub, tokens } = flyby.status;
   const isTestnet = network.passphrase.startsWith("Test");
   const purse = new Purse(flyby, name, me, () => { drawMoves(); changed(); }, arrived);
@@ -53,6 +55,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   let confirmed: Confirmed | undefined;
   /** What was said last of one that has no end yet. */
   let going = "";
+  /** What arrived while something else was at work, to be said after it. */
+  let late = "";
   /** The newest read of Stellar counts, whichever answer comes last. */
   let latest = 0;
 
@@ -102,8 +106,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const to = signIn.who!.address;
     return isTestnet ? link(pageOf(to), brief(to), `${brief(to)}, see it on Stellar`) : brief(to);
   };
+  /** The coins shown since the panel opened. They stay until it closes, or what was typed for one would go out in another. */
+  const stay = new Set<Coin>();
   /** The app's own coins, and XLM that they have here. The faucet gives test dollars to everybody, so those say nothing. */
-  const shown = () => purse.coins.filter((one) => coins.includes(one.symbol) || (one.symbol === "XLM" && here.get(one)));
+  const shown = () => purse.coins.filter((one) => coins.includes(one.symbol) || stay.has(one) || (one.symbol === "XLM" && here.get(one)));
   const nameOf = ({ symbol }: Coin) => NAMES[symbol] ?? symbol;
 
   function side(label: string, foot: (string | Node)[], sum: (coin: Coin) => bigint | undefined) {
@@ -127,7 +133,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
         side("On Stellar", ["Account ", accountText()], (one) => there.get(one)?.all),
       );
     }
-    if (!shown().includes(coin)) coin = shown()[0]!;
+    if (dialog.open) for (const one of shown()) stay.add(one);
+    if (!shown().includes(coin)) {
+      coin = shown()[0]!;
+      amount.value = "";
+    }
     const names = shown().map(({ symbol }) => symbol).join();
     if (names !== drawnCoins) {
       drawnCoins = names;
@@ -166,7 +176,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   }
 
   function drawMoves() {
-    const coming = purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum);
+    const first = purse.coins.find(({ symbol }) => symbol === coins[0])!;
+    const coming = [...purse.coins.map((one) => [one, purse.coming(one)] as const), [first, comes()] as const].filter(([, sum]) => sum);
     const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(purse.outs.map((out) => [out, isOld(out)]))].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
@@ -202,16 +213,21 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     }
   }
 
+  function ended(text: string, how: (text: string) => void) {
+    how(`${text}${late}`.trim());
+    if (text === going) going = status.textContent;
+    late = "";
+  }
   /** One at a time, and what went wrong is said. */
   async function at(work: () => Promise<string | void>) {
     if (isBusy) return;
     isBusy = true;
     draw();
     try {
-      tell((await work()) ?? "");
+      ended((await work()) ?? "", tell);
     } catch (e) {
       // What may have left is never an unknown error: the purse keeps it, and says so.
-      report(whyNot(e, {}, "That didn't go through, and nothing was sent. Try again."));
+      ended(whyNot(e, {}, "That didn't go through, and nothing was sent. Try again."), report);
     } finally {
       isBusy = false;
       draw();
@@ -239,29 +255,34 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     // Asked again, as the account may have changed since it was shown.
     if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum });
     stillOpen();
-    const id = await purse.withdraw(coin, to, sum, tell, stillOpen).catch((e) => {
+    const out = await purse.withdraw(coin, to, sum, tell, stillOpen).catch((e) => {
       if (e instanceof NoWord) going = whyNot(e);
       throw e;
     });
     amount.value = "";
-    sent();
-    const out = purse.outs.find((one) => one.id === id)!;
-    return out.isPaid ? arrival(out) : (going = `${sumOf(out)} is on its way to ${isOwn ? "your account" : brief(to)}.`);
+    // It has left, and nothing from here on may say otherwise.
+    try {
+      sent();
+    } catch (e) {
+      console.warn(e);
+    }
+    return going = out.isPaid ? arrival(out) : `${sumOf(out)} is on its way to ${isOwn ? "your account" : brief(to)}.`;
   }
   const arrival = (out: Out) => `${sumOf(out)} has arrived at ${out.to === me.account ? "your account" : brief(out.to)}.`;
   function arrived(out: Out) {
     const text = arrival(out);
     void readThere();
     if (!dialog.open) return say(text);
-    // What was said since stays, such as why a later one was refused. The list has this too.
-    if (["", going].includes(status.textContent)) tell(text);
+    // What was said since stays before it, such as why a later one was refused.
+    if (isBusy) late += ` ${text}`;
+    else if (["", going].includes(status.textContent)) tell(going = text);
+    else tell(`${status.textContent} ${text}`);
   }
 
   async function add() {
+    const bringing = coin, sum = asked(there.get(coin)?.free, "Your account on Stellar can send");
+    const what = `${plain(sum)} ${bringing.symbol}`;
     const who = await signIn.need();
-    const sum = asked(there.get(coin)?.free, "Your account on Stellar can send");
-    const what = `${plain(sum)} ${coin.symbol}`;
-    const bringing = coin;
     tell("Getting your account on Stellar ready");
     try {
       const isHere = await purse.bring(who, bringing, sum, {
@@ -377,14 +398,15 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       }
       if (dialog.open) return;
       if (!isBusy) {
+        stay.clear();
         mark(to);
         turn(to);
         tell(missed);
       }
       missed = "";
       follow();
-      draw();
       dialog.showModal();
+      draw();
       title.focus();
       const opening = ++openings;
       void collect?.().catch((e) => console.warn("Could not collect:", e));

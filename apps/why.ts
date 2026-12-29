@@ -12,7 +12,7 @@ const ALONE = "You didn't approve it, so nothing was sent.";
 const MEANS: [said: RegExp, means: string][] = [
   [/Too many cash-outs/, "Many people are withdrawing, so nothing was sent. Try again in half a minute."],
   [/run out of room/, "The session is nearly full and only lets money out for now. Nothing was sent."],
-  [/no more deposits/, "The session is about to end and takes no more deposits. Withdraw what you have here, under \"Your money\"."],
+  [/no more deposits/, "The session is about to end and takes no more deposits. Withdraw what you have here."],
   [/Another session/, "A new session has started. Reload the page to join it."],
   [/pays nobody out/, "The session has paused withdrawals, so it takes no deposits either. Try again later."],
   [/OverCap/, "The session holds as much of this token as it may, so it can't take more. Try again later."],

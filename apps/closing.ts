@@ -14,7 +14,7 @@ export async function restsNow(url: string) {
   return ((await answer.json()) as { resting?: boolean }).resting === true;
 }
 
-const CLOSING = "This session is about to end and takes no more deposits. Finish up and withdraw what you have here, under \"Your money\": what's left can't be paid out later.";
+const CLOSING = "This session is about to end and takes no more deposits. Finish up and withdraw what you have here: what's left can't be paid out later.";
 const AWAY = "The session isn't answering. This page keeps trying, and what it shows may be old.";
 const CROWDED = "Too many calls from your network. Trying again.";
 const FULL = "This session is nearly full. For now it only lets money out: withdrawals, and in some apps a call like a refund.";

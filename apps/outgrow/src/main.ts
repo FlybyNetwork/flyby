@@ -641,8 +641,14 @@ for (;;) {
   const { flyby } = await joined;
   purses = startMoney({
     flyby, me: me!, signIn, name: "outgrow", coins: ["XLM"], say: tell, changed: () => void purse(),
-    collect: async () => { if (await me!.owed()) await me!.collect(); },
-    inPlay: () => (seat() >= 0 ? `${money(game.worthOf(seat()))} XLM is in the arena.` : ""),
+    collect: async () => {
+      if (await me!.owed()) await me!.collect();
+      await purse();
+    },
+    inPlay: () => [
+      owed ? `${xlm(owed)} XLM more is yours and not collected yet. Open this again to collect it.` : "",
+      seat() >= 0 ? `${money(game.worthOf(seat()))} XLM is in the arena.` : "",
+    ].filter(Boolean).join(" "),
   });
   $("home").onclick = () => void purses!.open();
 }

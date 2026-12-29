@@ -339,7 +339,7 @@ test("exchange: what a tab shows while money comes and goes, here and in another
     throw new Error("nobody is asked again");
   };
   await trade(15);
-  assert.deepEqual([off(), element("head").textContent, element("notice").textContent], [false, "Not finished", "The deposit you approved wasn't sent in time, so nothing was taken. Press Deposit to try again."]);
+  assert.deepEqual([off(), element("head").textContent, element("notice").textContent], [false, "Not finished", "The deposit you approved wasn't sent in time, so nothing was taken. You can add it again under \"Your money\"."]);
   made.flyby.deposit = held;
 
   // The same for one who has dollars left, and can trade with those meanwhile.

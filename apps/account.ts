@@ -20,20 +20,22 @@ export const toDeposit = (sum: bigint, holds = 0) => sum + FEES + RESERVE * BigI
 const TOO_OLD_MS = 15 * 60_000;
 /** So long a call that sends money can run once it is signed, in blocks of 10 ms, as for any other call. */
 const CALL_BLOCKS = 300n;
+/** A signed call as the session knows it, and the blocks it can run in: after `from` and up to `until`. */
+export interface Call { hash: string; from: string; until: string }
 /** What the faucet gave, or may have given, is waited for this long, however often the page is opened again. */
 export const COMES_MS = 120_000;
 /** After this long it is said that it takes longer. */
 const SLOW_MS = 10_000;
 
-let last: Promise<unknown> = Promise.resolve();
+const last = new Map<string, Promise<unknown>>();
 /** One after the other in all tabs, or where a browser has no locks, as on a page without https, in this one. Gives what the work
  * gives. With `ifFree` it does nothing if another tab is at it, and gives nothing. */
 export function inTurn<T>(name: string, work: () => Promise<T>, ifFree?: false): Promise<T>;
 export function inTurn<T>(name: string, work: () => Promise<T>, ifFree: boolean): Promise<T | undefined>;
 export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false): Promise<T | undefined> {
   if (navigator.locks) return navigator.locks.request(name, { ifAvailable: ifFree }, async (lock) => (lock ? await work() : undefined));
-  const mine = last.then(work);
-  last = mine.catch(() => {});
+  const mine = (last.get(name) ?? Promise.resolve()).then(work);
+  last.set(name, mine.catch(() => {}));
   return mine;
 }
 /** What the faucet gives at once, at most. */
@@ -106,7 +108,7 @@ export class Account {
     return localStorage.getItem(this.chosenAt) ?? undefined;
   }
 
-  /** Where the tokens go when the player cashes out: to whoever signed in, and to nobody else. */
+  /** The player's own account on Stellar: that of whoever signed in. Money goes there unless they confirm another address. */
   get account() {
     return owner() ?? this.chosen ?? this.stellar.publicKey();
   }
@@ -402,17 +404,22 @@ export class Account {
     return token === this.coin ? this.balance() : this.flyby.balance(token, this.address, this.since);
   }
 
-  /** Sends `amount` of a token to an address that the player confirmed. Right before it goes, `before` is told how much, the newest block
-   * and the last one that this very call can still run in. It asks nothing of Stellar, so that nobody has to wait for that. */
-  payOut(to: string, token: ContractAddress, amount: bigint, before: (sum: bigint, from: bigint, until: bigint) => Promise<void>) {
+  /** Sends `amount` of a token to an address that the player confirmed. `before` is told how much and by which call, once that is signed. If it
+   * throws, nothing is sent. It asks nothing of Stellar, so that nobody has to wait for that. */
+  payOut(to: string, token: ContractAddress, amount: bigint, before: (sum: bigint, call: Call) => Promise<void>) {
     return this.inTurn(async () => {
       const { client, status } = this.flyby;
       const send = async (sum: bigint) => {
         const { blockHeight: from } = await client.getChainTip(), until = from + blocksIn(CALL_BLOCKS, status.blockMs);
-        await before(sum, from, until);
-        const executeAndWait = (({ expiryBlocks: _, ...call }, wait) =>
-          this.wallet.executeAndWait({ ...call, blockExpiryHeight: blockHeight(until) } as never, wait)) as typeof this.wallet.executeAndWait;
-        const { receipt } = await run({ ...this.wallet, executeAndWait }, FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount: sum }));
+        let no: { why: unknown } | undefined;
+        const onSigned = (hash: Uint8Array) => before(sum, { hash: toBase58(hash), from: String(from), until: String(until) }).catch((why) => {
+          no = { why };
+          throw why;
+        });
+        const executeAndWait: typeof this.wallet.executeAndWait = ({ expiryBlocks: _, ...call }, wait) =>
+          this.wallet.executeAndWait({ ...call, blockExpiryHeight: blockHeight(until) } as never, { ...wait, onSigned });
+        const { receipt } = await run({ ...this.wallet, executeAndWait }, FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount: sum }))
+          .catch((e) => { throw no ? no.why : e; });
         this.changed(receipt.blockHeight);
         return receipt;
       };

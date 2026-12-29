@@ -1,5 +1,5 @@
 import { afterEach, mock } from "node:test";
-import { addressOf, type ContractSigner, type Flyby, fromEngine, type Kept, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, type CallWait, type ContractSigner, type Flyby, fromEngine, type Kept, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type Keypair, rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -66,17 +66,21 @@ export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) 
   return { flyby, asked, balances, failing: (e?: Error) => (fail = e) };
 }
 
-/** A call that sends money, and the last block it can run in. */
-export interface Exits { token: ContractAddress; to: string; amount: bigint; until: bigint; player: ContractAddress }
+/** A call that sends money, the hash it was signed with, and the last block it can run in. */
+export interface Exits { token: ContractAddress; to: string; amount: bigint; hash: string; until: bigint; player: ContractAddress }
 /** Has the session's wallets send money as `send` says, which gives the receipt. For players that are made after this. */
 export function exiting(flyby: Flyby, send: (it: Exits) => Promise<object>) {
-  type Call = { invocation: Omit<Exits, "until" | "player">; blockExpiryHeight: bigint };
+  type Call = { invocation: Omit<Exits, "hash" | "until" | "player">; blockExpiryHeight: bigint };
   // Once: of two over each other, one would stay behind.
   if (!("mock" in FlybyToken.v0_1.exit.invocation)) mock.method(FlybyToken.v0_1.exit, "invocation", ((token: ContractAddress, _gas: unknown, { to, amount }: { to: Uint8Array; amount: bigint }) => ({ token, to: fromEngine(to as never), amount })) as never);
   const { wallet } = flyby;
   flyby.wallet = ((seed: Uint8Array) => {
     const its = wallet(seed);
-    return { ...its, executeAndWait: async ({ invocation, blockExpiryHeight: until }: Call) => ({ receipt: await send({ ...invocation, until, player: its.account.address }) }) };
+    return { ...its, executeAndWait: async ({ invocation, blockExpiryHeight: until }: Call, wait?: CallWait) => {
+      const hash = crypto.getRandomValues(new Uint8Array(32));
+      await wait?.onSigned?.(hash);
+      return { receipt: await send({ ...invocation, hash: toBase58(hash), until, player: its.account.address }) };
+    } };
   }) as never;
 }
 

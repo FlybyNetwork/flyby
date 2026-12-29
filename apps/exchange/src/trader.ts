@@ -110,7 +110,7 @@ export class Trader extends Account {
         await fill(network, who.address, toDeposit(sum, holds));
         return sum;
       },
-      again: "Press Deposit to try again.",
+      again: "You can add it again under \"Your money\".",
       seen: () => this.balance(),
     }, steps);
   }

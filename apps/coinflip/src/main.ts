@@ -426,7 +426,10 @@ on("leave", "", async () => {
   await again();
   return `Your ${xlm(stake)} XLM are back.`;
 });
-const { open } = startMoney({ flyby, me, signIn, name: "coinflip", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (air || seat ? `${xlm((air ?? seat)!.stake)} XLM is on the coin.` : "") });
+const { open } = startMoney({ flyby, me, signIn, name: "coinflip", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => [
+  air || seat ? `${xlm((air ?? seat)!.stake)} XLM is on the coin.` : "",
+  behind ? `${xlm(behind.flip.stake)} XLM is still in the air in an older version of this game.` : "",
+].filter(Boolean).join(" ") });
 $("out").onclick = () => void open();
 
 const { again } = flyby.watch({

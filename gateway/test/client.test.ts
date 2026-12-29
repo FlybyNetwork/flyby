@@ -610,6 +610,39 @@ test("a call long after the last one is still one request", async (t) => {
   assert.deepEqual(asked, ["sendTransaction"]);
 });
 
+test("the hash of a call is told before the call is sent, and one whose hash can't be kept is not sent", async (t) => {
+  const asked: string[] = [];
+  let sent = "";
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1000, blockMs: 10 });
+    const { id, method, params } = JSON.parse(String(request!.body));
+    asked.push(method);
+    const says: Record<string, () => object> = {
+      getVersionInfo: () => ({ implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "faucet_requestAirdrop"] }),
+      getNetworkInfo: () => ({ networkHash: "1".repeat(32) }),
+      getChainTip: () => ({ blockHeight: "1000", blockHash: "1".repeat(32) }),
+      sendTransaction: () => {
+        const transactionHash = sent = toBase58(hashTransaction(deserializeSignedTransaction(fromHex0x(params.signedTransaction)).tx));
+        return { transactionHash, receipt: { transactionHash, blockHeight: "1001", execution: { result: "return", returnData: "0x0100" }, events: [], gasUsed: "1" } };
+      },
+    };
+    return Response.json({ jsonrpc: "2.0", id, ...(says[method] ? { result: says[method]() } : { error: { code: -32602, message: "No", data: { kind: "invalidParams" } } }) });
+  });
+  const wallet = (await openFlyby("http://127.0.0.1:1")).wallet(new Uint8Array(32).fill(7));
+  const send = (onSigned: (hash: Uint8Array) => Promise<void>) =>
+    wallet.executeAndWait({ invocation: FlybyFeed.v0_1.push.invocation(contract, gas(), { price: 1n, seen: 0n, until: 1n }), gasLimit: gas() }, { onSigned });
+  let kept = "";
+  const { receipt } = await send(async (hash) => {
+    await sleep(20);
+    assert.ok(!asked.includes("sendTransaction"));
+    kept = toBase58(hash);
+  });
+  assert.deepEqual([kept, toBase58(receipt.transactionHash)], [sent, sent]);
+  asked.length = 0;
+  await assert.rejects(send(async () => { throw new Error("no room"); }), (e) => e instanceof NotTaken && /^Nothing was sent: .*no room/.test(e.message));
+  assert.ok(!asked.includes("sendTransaction"));
+});
+
 test("calls and deployments have as long to arrive however fast a session makes its blocks", async (t) => {
   const until: Record<string, number[]> = {};
   const real = globalThis.fetch;
