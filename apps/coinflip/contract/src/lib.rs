@@ -33,7 +33,7 @@ pub const OPEN_MS: u64 = 3_600_000;
 /// One timer sees to all such coins, as an app can have 1,000 at most and a stranger could take them all. This is its tag.
 pub const TIMER: u64 = 0;
 pub const BEAT_MS: u32 = 1000;
-/// If it finds that it had no call for this long the session was away, and `OPEN_MS` begins again.
+/// Without a sign of life for this long, from the timer or from anybody's call, the session was away. `OPEN_MS` begins again then.
 pub const AWAY_MS: u64 = 30_000;
 /// But whoever has had this much time in all, without what the session was away, gets no more.
 pub const MOST_MS: u64 = 3 * OPEN_MS;
@@ -44,13 +44,15 @@ pub const EACH_TICK: usize = 16;
 pub const WORK: usize = 250;
 /// And the most seconds that it catches up on, after a time in which nothing ran.
 const CATCH_UP: u64 = 1000;
-/// So late, a call has lost many blocks to others that change the same as it. A quiet session makes one block in a second or two.
+/// So late, a call has lost many blocks to others that change the same as it. A quiet session makes one block in a second or two. It
+/// then ends the first coin alone, and as many calls after it one each.
 const LATE: u64 = 5 * SECOND;
 /// Then it does this part of `WORK`, as it may also have run out of gas.
 const LESS: usize = 4;
-/// And so much later it looks again at a coin that it was late with though there was no other.
+/// So late, that didn't help either, so it sets the first coin aside for `LATER`, which changes nothing that others need.
+const HELD_UP: u64 = 10 * SECOND;
 const LATER: u64 = 60 * SECOND;
-/// Later than this, it was dropped.
+/// Later than this, it was dropped, or doesn't run. It has to be less than `AWAY_MS`.
 const DROPPED: u64 = 10 * SECOND;
 /// Stellar gets the count this often at most, while coins are flipped.
 pub const SAVE_MS: u64 = 60_000;
@@ -126,6 +128,10 @@ pub struct Timer {
     /// The last second that it is done with.
     pub done: u64,
     /// When it last ran.
+    pub ran: TimePoint,
+    /// So many of its next calls end one coin each.
+    pub alone: u32,
+    /// The last sign that the session is there: when the timer ran, or somebody's call while it didn't.
     pub seen: TimePoint,
     /// Since when the session is there. No hour began before that.
     pub since: TimePoint,
@@ -140,8 +146,20 @@ pub struct Wait {
     pub at: TimePoint,
     /// As the timer had it then.
     pub there: u64,
-    /// When somebody first found the hour over and the timer silent.
-    pub silent: Option<TimePoint>,
+}
+
+impl Timer {
+    /// Every call that ends coins comes here first, itself or by `keep_timer`. So a coin only ends if its whole hour had no gap of `AWAY_MS`
+    /// between two signs of life.
+    fn sees(&mut self, now: TimePoint) {
+        let gap = *now - *self.seen;
+        if gap > AWAY_MS * MS {
+            self.since = now;
+        } else {
+            self.there += gap;
+        }
+        self.seen = now;
+    }
 }
 
 /// Everything a page shows.
@@ -323,13 +341,6 @@ fn seat_id(stake: i128, heads: bool) -> u64 {
     id.or_throw(CoinflipError::BadStake)
 }
 
-/// Another number in each block, that follows no beat. One that did could always leave out the same coin.
-fn shuffled() -> u64 {
-    const ODD: u64 = 0x9E37_79B9_7F4A_7C15;
-    let mixed = (*get_block_height() as u64).wrapping_mul(ODD);
-    (mixed ^ (mixed >> 32)).wrapping_mul(ODD) >> 32
-}
-
 impl Coinflip {
     fn here(&self) -> Option<u64> {
         let here = self.here.try_get().none_if_missing().unwrap_or(false);
@@ -443,7 +454,8 @@ impl Coinflip {
         self.due.at_mut(&second).insert(&(flip.tag, flip.at));
     }
 
-    /// Starts the timer, or starts it again if it was dropped, and says whether it did. Every call from outside comes here.
+    /// Starts the timer, or starts it again if it was dropped or doesn't run, and says whether it did. Every call from outside comes here,
+    /// so after a silence the first one notes that the session is back.
     fn keep_timer(&mut self) -> bool {
         let now = get_block_timepoint();
         let tasks = self.config.get().tasks.client();
@@ -452,14 +464,17 @@ impl Coinflip {
             return false;
         }
         tasks.schedule(TIMER, BEAT_MS, u32::MAX);
-        if self.timer.try_get().none_if_missing().is_none() {
-            self.timer.set_exclusive(&Timer {
-                done: *now / SECOND,
-                seen: now,
-                since: now,
-                there: 0,
-            });
-        }
+        let timer = self.timer.try_get().none_if_missing();
+        let mut timer = timer.unwrap_or(Timer {
+            done: *now / SECOND,
+            ran: now,
+            alone: 0,
+            seen: now,
+            since: now,
+            there: 0,
+        });
+        timer.sees(now);
+        self.timer.set_exclusive(&timer);
         true
     }
 
@@ -699,30 +714,18 @@ impl Coinflip {
         }
         let now = get_block_timepoint();
         let timer = self.timer.get();
-        let Some(wait) = self.waits.at(&flip.tag).try_get().none_if_missing() else {
+        let wait = self.waits.at(&flip.tag).try_get().none_if_missing();
+        if wait.is_none() {
             self.waits.at_mut(&flip.tag).set_exclusive(&Wait {
                 at: now,
                 there: timer.there,
-                silent: None,
             });
             return self.look_at(&flip, TimePoint::new(*now + OPEN_MS * MS));
-        };
-        if self.ends_at(&flip, &timer).is_some_and(|ends| now >= ends) {
-            let is_silent = away_since(timer.seen, AWAY_MS).is_some();
-            // The session may just be back, and then the timer says so within a second or two. One that is still silent later is broken.
-            let silent = wait.silent.filter(|silent| *silent >= timer.seen);
-            match silent {
-                _ if !is_silent => return self.settle(flip),
-                Some(silent) if away_since(silent, AWAY_MS).is_some() => return self.settle(flip),
-                Some(_) => {}
-                None => {
-                    let silent = Some(now);
-                    let mut slot = self.waits.at_mut(&flip.tag);
-                    return slot.set_exclusive(&Wait { silent, ..wait });
-                }
-            }
         }
-        // A call that fails would undo the start of the timer.
+        if self.ends_at(&flip, &timer).is_some_and(|ends| now >= ends) {
+            return self.settle(flip);
+        }
+        // A call that fails would undo the start of the timer, and its note that the session is there.
         ensure(is_back, CoinflipError::NotLost);
     }
 }
@@ -735,16 +738,21 @@ impl FlybyTick for Coinflip {
         // Nothing here may fail, or the timer would be dropped, and with it all that wait for it.
         let now = get_block_timepoint();
         let mut timer = self.timer.get();
-        let is_late = *now > *timer.seen + LATE;
-        match away_since(timer.seen, AWAY_MS) {
-            Some(_) => timer.since = now,
-            None => timer.there += *now - *timer.seen,
-        }
-        timer.seen = now;
+        let late = *now - *timer.ran;
+        timer.sees(now);
+        timer.ran = now;
+        timer.alone = if late > LATE {
+            EACH_TICK as u32
+        } else {
+            timer.alone.saturating_sub(1)
+        };
+        // This call is lost as a whole to one that changes the same in the same block, and runs again in a later one. What it doesn't come to
+        // keeps its place, so each call that gets through takes the first coin out of the line, whatever others do.
+        let each = if timer.alone > 0 { 1 } else { EACH_TICK };
         let until = (*now / SECOND).min(timer.done + CATCH_UP);
-        let most = if is_late { WORK / LESS } else { WORK };
+        let most = if late > LATE { WORK / LESS } else { WORK };
         let (mut over, mut work) = (Vec::new(), 0);
-        while timer.done < until && over.len() < EACH_TICK && work < most {
+        while timer.done < until && over.len() < each && work < most {
             let (tag, at) = match self.due.at_mut(&(timer.done + 1)).try_consume() {
                 Ok(coin) => coin,
                 Err(e) if e.is_storage_missing() => {
@@ -771,15 +779,9 @@ impl FlybyTick for Coinflip {
                 None => {}
             }
         }
-        // This call is lost as a whole to one that changes the same in the same block, and runs again in the next one. Late after that,
-        // it goes on with one coin alone, with another in each block or with none, and each of the rest waits for a second of its own.
-        // So a coin that is held up, or that can't end at all, holds up no others.
-        let all = over.len() as u64;
-        let turn = shuffled() % (all + 1);
-        for (i, flip) in (0..).zip(over) {
-            if is_late && i != turn {
-                let later = if all == 1 { LATER } else { i * SECOND };
-                self.look_at(&flip, TimePoint::new(*now + later));
+        for flip in over {
+            if late > HELD_UP {
+                self.look_at(&flip, TimePoint::new(*now + LATER));
             } else {
                 self.settle(flip);
             }
