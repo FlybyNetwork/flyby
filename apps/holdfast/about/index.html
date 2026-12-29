@@ -96,7 +96,8 @@
         <p>The dock and everything you do there is as it is here. Plain shapes stand in for the soldiers, the hands and the gun. You need a mouse and a browser with WebGPU. Without WebGPU the start page says which browsers have it, and still plays the recorded match.</p>
         <p>To see the contract at work without a browser, run this in a second terminal:</p>
         <pre><code>npm run match</code></pre>
-        <p>Eight bots play a round in an arena of their own. It prints their scores as they go, then the winner, how many steps and shots the contract checked and refused, and a link to the transaction that wrote the win to Stellar. A round takes six minutes at most. If two are level at the end, they play another.</p>
+        <p>If your session runs in Docker, it is <code>docker compose exec flyby npm run match</code>.</p>
+        <p>Eight bots play a round in an arena of their own. It prints their scores as they go, then the winner, how many steps and shots the contract checked and refused, and a link to the transaction that wrote the win to Stellar. A round takes six minutes at most. If two are level at the end, they play another. If you run it again while a round is still open in that arena, they finish that one first.</p>
       </section>
 
       <section>
