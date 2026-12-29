@@ -29,6 +29,7 @@ export class Element extends EventTarget {
   querySelectorAll(tag: string) { return this.all.filter((one) => one.tag === tag); }
   querySelector(tag: string) { return this.querySelectorAll(tag)[0]; }
   focus() {}
+  click() {}
   showModal() { this.open = true; }
   hidePopover() {}
   showPopover() { for (const on of ["onbeforetoggle", "ontoggle"]) (this[on] as (e: object) => void)({ newState: "open" }); }

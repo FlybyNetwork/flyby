@@ -75,7 +75,7 @@
 #sign .sign-wallet { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 6px; border-radius: calc(var(--sign-radius) * 0.5); }
 #sign .sign-wallet:hover { background: color-mix(in srgb, var(--sign-ink) 6%, transparent); }
 #sign .sign-wallet:focus-visible { outline-offset: -2px; }
-#sign .sign-wallet img { width: 24px; height: 24px; border-radius: 6px; }
+#sign .sign-wallet i { width: 24px; border: 1px solid var(--sign-line); border-radius: 6px; font: 600 12px/22px var(--sign-font); text-align: center; text-transform: uppercase; }
 #sign .sign-wallet small { margin-left: auto; }
 #sign a.sign-wallet b { color: var(--sign-quiet); }
 

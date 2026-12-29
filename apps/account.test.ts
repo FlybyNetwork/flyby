@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { addressOf, engineAddress, type Flyby, NoAnswer, TOKEN } from "@flyby/sdk";
+import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
+import { Account as Stellar, Asset, Keypair, nativeToScVal, Operation, rpc, StrKey, TransactionBuilder } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { Account, TooLittle } from "./account.ts";
+import { Account, inTurn, TooLittle } from "./account.ts";
 import { Told } from "./money.ts";
-import { address, localStorage, session, signer } from "./pretend.ts";
+import { address, localStorage, session, showTheirs, signer } from "./pretend.ts";
+import { isKnown } from "./who.ts";
 import { isSure } from "./why.ts";
 
 const none = () => {};
@@ -34,6 +36,7 @@ test("a wallet's deposit still on its way comes back to the wallet, even if test
     throw new Error("Stellar is slow");
   };
   await assert.rejects(player.start(none, none, signer(wallet)));
+  assert.equal(isKnown("app", wallet), false);
   flyby.deposit = deposit;
   await player.start(none, none);
   await leave(player);
@@ -123,14 +126,26 @@ test("a wallet's money already in play goes back to the wallet after a start wit
   assert.deepEqual(asked, { deposits: [wallet], exits: [wallet], funded: [undefined, undefined] });
 });
 
-test("money from a passkey's account goes back there, never to the account that paid the fee", async () => {
+test("money from a passkey's account goes back there once that is shown to be theirs, never to the account that paid the fee", async () => {
+  Object.assign(globalThis, { location: { hostname: "localhost" } });
   const { flyby, asked } = session();
   mock.method(rpc.Server.prototype, "getAccount", async () => { throw new Error("not found"); });
   const from = { address: StrKey.encodeContract(Buffer.alloc(32, 1)), payer: Keypair.random(), approve: async () => {} };
   await new Player(flyby).start(none, none, from);
   const reopened = new Player(flyby);
+  // The deposit made it known here, which says nothing of whose it is.
+  assert(isKnown("app", from.address));
+  await assert.rejects(leave(reopened), /couldn't check that this account is yours, so nothing was sent/);
+  assert.deepEqual(asked.exits, []);
+  showTheirs(from.address);
   await leave(reopened);
   assert.deepEqual(asked, { deposits: [from.address], exits: [from.address], funded: [undefined] });
+});
+
+test("an app knows the account that a deposit came from", async () => {
+  const wallet = Keypair.random().publicKey();
+  await new Player(session().flyby).start(none, none, signer(wallet));
+  assert.deepEqual([isKnown("app", wallet), isKnown("other", wallet)], [true, false]);
 });
 
 test("a wallet that refuses leaves nothing behind and can try again", async () => {
@@ -154,6 +169,12 @@ test("an account that cannot afford the deposit is told before it signs", async 
   const enough = session({ balance: 103n * TOKEN, numSubEntries: 2 });
   await new Player(enough.flyby).start(none, none, wallet);
   assert.deepEqual(enough.asked.deposits, [wallet.address]);
+  // What it offers for sale can't leave either, nor what it reserves for others.
+  const ext = { type: "v1", v1: { liabilities: { selling: 5n * TOKEN, buying: 0n }, ext: { type: "v2", v2: { numSponsoring: 2, numSponsored: 0 } } } };
+  await assert.rejects(new Player(session({ balance: 109n * TOKEN - 1n, numSubEntries: 2, ext }).flyby).start(none, none, wallet), TooLittle);
+  const selling = session({ balance: 109n * TOKEN, numSubEntries: 2, ext });
+  await new Player(selling.flyby).start(none, none, wallet);
+  assert.deepEqual(selling.asked.deposits, [wallet.address]);
 });
 
 test("the page's own account is filled up before it cannot pay for a deposit", async () => {
@@ -166,14 +187,118 @@ test("the page's own account is filled up before it cannot pay for a deposit", a
   assert.deepEqual(asked.deposits, []);
 });
 
-test("a deposit that lands after another account was chosen is not taken for the next one", async () => {
-  const { flyby } = session();
+test("a deposit on its way goes on though other money came first, and makes room for the next once it's here or can't come any more", async () => {
+  const [wallet, now] = [Keypair.random(), Math.floor(Date.now() / 1000)];
+  const sent = new TransactionBuilder(new Stellar(wallet.publicKey(), "1"), { fee: "100", networkPassphrase: "Test", timebounds: { minTime: 0, maxTime: now + 300 } })
+    .addOperation(Operation.payment({ destination: wallet.publicKey(), asset: Asset.native(), amount: "1" })).build().toXdr();
+  const third = { status: "SUCCESS", returnValue: nativeToScVal(3n, { type: "u64" }) };
+  const cases: [what: string, found: object, next: bigint, goesOn: boolean][] = [
+    ["not sent yet", { status: "NOT_FOUND", latestLedgerCloseTime: now }, 3n, true],
+    ["on Stellar alone", third, 3n, true],
+    ["on the session", third, 4n, false],
+    ["refused by Stellar", { status: "FAILED" }, 3n, false],
+    ["too old for Stellar", { status: "NOT_FOUND", latestLedgerCloseTime: now + 331 }, 3n, false],
+  ];
+  for (const [what, found, next, goesOn] of cases) {
+    const { flyby, balances } = session();
+    mock.method(rpc.Server.prototype, "getTransaction", async () => found);
+    mock.method(FlybyPort.v0_1.nextArrival, "view", async () => ({ value: next, stateBlockHeight: 1n }));
+    const player = new Player(flyby);
+    const [place, xlm] = [`app-deposit-1000000000-hub-1-${wallet.publicKey()}`, toBase58(address(8))];
+    localStorage.setItem(place, sent);
+    balances[xlm] = 100n * TOKEN;
+    await player.balance();
+    balances[xlm] = 0n;
+    const deposit = flyby.deposit;
+    let kept: string | null | undefined;
+    flyby.deposit = (...how) => ((kept = how[4]!.get()), deposit(...how));
+    await player.start(none, none, signer(wallet.publicKey()));
+    assert.equal(kept, goesOn ? sent : null, what);
+    mock.restoreAll();
+    localStorage.removeItem(place);
+  }
+});
+
+test("an app may take ten times what a player starts with, or all they hold, and gets that again before it runs out", async () => {
+  const { flyby, balances } = session();
+  const [xlm, more] = [toBase58(address(8)), [] as bigint[]];
+  let may = 0n;
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: may }));
+  flyby.approve = async (_wallet, _token, _app, amount) => (more.push(amount / TOKEN), (may += amount), {}) as never;
   const player = new Player(flyby);
-  const earlier = `app-deposit-1000000000-hub-1-${Keypair.random().publicKey()}`;
-  localStorage.setItem(earlier, "signed");
+  assert.equal(await player.allowed(), 0n);
+  assert.deepEqual(more, [], "nothing by itself before the first time");
   await player.start(none, none);
-  await player.balance();
-  assert.equal(localStorage.getItem(earlier), null);
+  assert.deepEqual(more.splice(0), [1000n]);
+  for (const [had, held, adds] of [[501n, 100n, []], [499n, 100n, [501n]], [1000n, 5000n, [4000n]], [100_000n, 100n, [-99_000n]]] as const) {
+    [may, balances[xlm]] = [had * TOKEN, held * TOKEN];
+    await Promise.all([player.allowed(), player.allowed()]);
+    await new Promise((done) => setTimeout(done));
+    assert.deepEqual(more.splice(0), [...adds], `${had} left, and they hold ${held}`);
+  }
+  [may, balances[xlm]] = [0n, 5000n * TOKEN];
+  await player.allowed();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual(more.splice(0), [5000n], "used up to exactly nothing");
+  may = 0n;
+  await new Player(flyby).allowed();
+  await new Promise((done) => setTimeout(done, 5));
+  assert.deepEqual(more, [], "on a page that never saw it, `start` does it, and not both");
+});
+
+test("two tabs take what an app may take down once, not twice", async () => {
+  const { flyby, balances } = session();
+  balances[toBase58(address(8))] = 100n * TOKEN;
+  let may = 100_000n * TOKEN;
+  const more: bigint[] = [];
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: may }));
+  flyby.approve = async (_wallet, _token, _app, amount) => {
+    await new Promise((done) => setTimeout(done, 5));
+    more.push(amount / TOKEN);
+    may += amount;
+    return {} as never;
+  };
+  await Promise.all([new Player(flyby), new Player(flyby)].map((tab) => tab.allowed()));
+  await new Promise((done) => setTimeout(done, 50));
+  assert.deepEqual([more, may], [[-99_000n], 1000n * TOKEN]);
+});
+
+test("the player's calls don't wait for another tab that is at what the app may take", async () => {
+  const { flyby, balances } = session();
+  balances[toBase58(address(8))] = 100n * TOKEN;
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 100_000n * TOKEN }));
+  let [asked, free] = [0, () => {}];
+  flyby.approve = async () => (asked++, {}) as never;
+  const player = new Player(flyby);
+  const other = inTurn(`app-allowance-${toBase58(player.address)}-${toBase58(address(8))}`, () => new Promise<void>((done) => (free = done)));
+  await player.allowed();
+  await new Promise((done) => setTimeout(done, 5));
+  const call = player["inTurn"](async () => "sent");
+  assert.equal(await Promise.race([call, new Promise((done) => setTimeout(done, 200, "waits"))]), "sent");
+  assert.equal(asked, 0);
+  free();
+  await other;
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(asked, 1);
+});
+
+test("what an app may take is not asked for again at every read while the session refuses it", async () => {
+  const { flyby, balances } = session();
+  let [asked, may] = [0, 0n];
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: may }));
+  flyby.approve = async (_wallet, _token, _app, amount) => { may += amount; return {} as never; };
+  const player = new Player(flyby);
+  await player.start(none, none);
+  flyby.approve = async () => { asked++; throw new Error("no"); };
+  [may, balances[toBase58(address(8))]] = [100_000n * TOKEN, 100n * TOKEN];
+  const read = async () => { await player.allowed(); await new Promise((done) => setTimeout(done)); };
+  for (let i = 0; i < 3; i++) await read();
+  assert.equal(asked, 1);
+  const now = Date.now();
+  mock.method(Date, "now", () => now + 61_000);
+  await read();
+  mock.restoreAll();
+  assert.equal(asked, 2);
 });
 
 test("what an app kept for its only player is never dropped unread", () => {
@@ -194,6 +319,38 @@ let pages = 0;
 const page = () => import(`./account.ts?page=${++pages}`) as Promise<typeof import("./account.ts")>;
 const [first, second] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 const stored = (place: string) => localStorage.getItem(place);
+
+for (const isLate of [false, true]) test(`what keys that were put aside still have comes to those in use, and only theirs or a guest's, ${isLate ? "also for who logs in later" : "as the page opens"}`, async () => {
+  for (const place of [`app-keys-${first}`, "app-test-keys"]) localStorage.removeItem(place);
+  const { Account: Signed, claim, keys } = await page();
+  if (!isLate) claim("app", first);
+  const { flyby } = session(), key = (n: number) => JSON.stringify({ stellar: Array(32).fill(n), engine: Array(32).fill(n) });
+  const mine = keys("app-test-keys").engine[0]!;
+  const held = new Map([[mine, 5n], [101, 7n], [102, 0n], [103, 9n], [104, 11n]]);
+  const older = { "app-older-guest-0": key(101), [`app-older-${first}-0`]: key(102), [`app-older-${first}-1`]: key(104), [`app-older-${second}-0`]: key(103), "app-older-guest-1": "broken" };
+  Object.assign(localStorage, older);
+  const sent: [from: number, amount: bigint, to: string][] = [];
+  flyby.status.tokens.pop();
+  flyby.balance = async (_token, of) => held.get(of[0]!) ?? 0n;
+  flyby.wallet = ((engine: Uint8Array) => ({
+    account: { address: address(engine[0]!) },
+    executeAndWait: async ({ invocation }: { invocation: { amount: bigint; receiver: Uint8Array } }) => (sent.push([engine[0]!, invocation.amount, toBase58(invocation.receiver as never)]), { receipt: { blockHeight: 1n } }),
+  })) as never;
+  mock.method(ERC20.v0_1.transfer, "invocation", (_token: unknown, _gas: unknown, args: object) => args);
+  const player = new Signed(flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
+  if (isLate) {
+    await new Promise((done) => setTimeout(done, 20));
+    held.set(101, 0n);
+    assert(claim("app", first));
+  }
+  await new Promise((done) => setTimeout(done, 20));
+  mock.restoreAll();
+  assert.deepEqual(sent.sort(([a], [b]) => a - b), [[101, 7n, toBase58(player.address)], [104, 11n, toBase58(player.address)]]);
+  for (const place in older) {
+    assert(localStorage.getItem(place), "kept all the same");
+    localStorage.removeItem(place);
+  }
+});
 
 test("the first account that signs in takes over the keys nobody had, and the page goes on with them", async () => {
   const { claim, playerKeys } = await page();
@@ -362,6 +519,19 @@ test("test XLM comes from the session's faucet at once, without Stellar, and lea
   assert.deepEqual([gave, asked.deposits, steps], [[100], [], [0, 3]]);
   await leave(player);
   assert.deepEqual(asked.exits, [first]);
+});
+
+test("test money that may be on its way since before holds no gift up while Stellar says nothing, and is kept", async () => {
+  const { flyby, asked, gave, open } = await newcomer();
+  const player = open(), own = player["stellar"].publicKey(), place = `${player["deposits"]}-${own}`;
+  const sent = new TransactionBuilder(new Stellar(own, "1"), { fee: "100", networkPassphrase: flyby.status.network.passphrase, timebounds: { minTime: 0, maxTime: 1 } })
+    .addOperation(Operation.payment({ destination: own, asset: Asset.native(), amount: "1" })).build().toXdr();
+  localStorage.setItem(place, sent);
+  mock.method(rpc.Server.prototype, "getTransaction", async () => { throw new Error("no connection"); });
+  await player.start(none, none);
+  assert.deepEqual([gave, asked.deposits, localStorage.getItem(place)], [[100], [], sent]);
+  localStorage.removeItem(place);
+  mock.restoreAll();
 });
 
 test("a faucet without XLM leaves it to Stellar, and tells so", async () => {

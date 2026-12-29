@@ -1,10 +1,11 @@
 // The way out of a session whose operator has gone silent. `stellar/hub` has the rules.
 
-import { Address, hash, Keypair, scvSortedMap, xdr } from "@stellar/stellar-sdk";
+import { Address, hash, Keypair, scvSortedMap, StrKey, xdr } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { engineAddress } from "./flyby.ts";
 import { playerOf } from "./keys.ts";
-import { checkHub, needsMemo, openHub, openRpc, type StellarNetwork, type StellarSigner } from "./stellar.ts";
+import { NotOnePasskeys, passkeyOf } from "./passkey.ts";
+import { checkHub, isLocked, needsMemo, openHub, openRpc, type StellarNetwork, type StellarSigner } from "./stellar.ts";
 
 /** Which session, and the addresses of its tokens on Stellar. All of it is in the session's status, which is gone with the operator. */
 export interface Left {
@@ -56,7 +57,10 @@ export function leaveMessage({ network, hub, operator }: Omit<Left, "tokens">, t
 export interface LeaveOptions {
   /** The player's session key. Without it only what a contract of the session held for `to` itself is paid. */
   seed?: Uint8Array;
-  /** Where on Stellar the money goes. It needs a trustline for each token but XLM. */
+  /** Where on Stellar the money goes. It needs a trustline for each token but XLM. The player's own money goes to a contract only if it's the account
+   * of one passkey alone, as Flyby's apps make them, and to no account that is locked. What the hub holds for this address itself is paid all the same,
+   * as it can go nowhere else, also before there is an account. One that needs a memo gets neither, as an exchange could not tell whose it is: what
+   * the hub holds for it waits until its owner takes the entry `config.memo_required` away. Whose passkey it is can't be told here. */
   to: string;
   /** Pays Stellar's fees. */
   payer: Keypair | StellarSigner;
@@ -79,7 +83,21 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
   const { network, operator, tokens } = session;
   const hub = openHub(network, session.hub, payer);
   if (to === session.hub) throw new Error("The hub cannot give back what is sent to it");
-  if (await needsMemo(network, to)) throw new Error("That address needs a memo, as an exchange's does, which this cannot carry. Use an account of your own");
+  if (tokens.includes(to)) throw new Error("A token's own contract cannot give back what is sent to it");
+  const isHeld = async () => (await dueTo(session, { to })).some(({ amount }) => amount > 0n);
+  if (await needsMemo(network, to)) {
+    throw new Error(`That address needs a memo, as an exchange's does, which this cannot carry. ${(await isHeld()) ? "What the hub holds for it waits there until its entry config.memo_required is taken away" : "Use an account of your own"}`);
+  }
+  /** Why nothing of the player's own goes there. */
+  let refused = (await isLocked(network, to)) ? new Error("This account is locked: no key can move money out of it any more. Use another one") : undefined;
+  if (StrKey.isValidContract(to)) {
+    const isThere = await passkeyOf(network, to).catch((e) => {
+      if (!(e instanceof NotOnePasskeys)) throw e;
+      return (refused = e);
+    });
+    if (!isThere) refused = new Error("There is no account at this address on Stellar yet. Use another one");
+  }
+  if (refused && !(await isHeld())) throw refused;
   const { result: standing } = await hub.standing({ operator });
   if (!standing.closed) {
     let ledger = standing.close_from ?? undefined;
@@ -104,6 +122,7 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
       try {
         const now = await account();
         if (dueOf(now) <= 0n) continue;
+        if (own && refused) throw refused;
         before = now.paid;
         const tx = own
           ? await hub.leave({ operator, token, key: key!.rawPublicKey(), to, signature: key!.sign(leaveMessage(session, token, player, to)) })

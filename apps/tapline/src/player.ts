@@ -1,6 +1,6 @@
 import { engineAddress, FaucetEmpty, type Flyby, gas, NotTaken, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { Account } from "../../account.ts";
+import { Account, TIMES } from "../../account.ts";
 import { type Arrival, SHORT } from "../../arrival.ts";
 import { past } from "../../past.ts";
 import { STORAGE } from "../../storage.ts";
@@ -10,8 +10,10 @@ import { decodeTap } from "./taps.ts";
 
 const LEAST = inUnits(Math.min(...STAKES));
 const MOST = inUnits(Math.max(...STAKES));
-/** What the game may take before it has to be allowed again. */
-const LEAVE = 100_000n * DOLLAR;
+/** What the faucet gives a new player. */
+const START = 1000n * DOLLAR;
+/** What the game may take at first. */
+const LEAVE = TIMES * START;
 /** After this long, what the faucet was asked for does not come any more. */
 const ASKED_MS = 5000;
 
@@ -43,7 +45,7 @@ export class Player extends Account {
   /** The dollars this player holds, and those the game may take of them. */
   async funds() {
     const [held, may] = await Promise.all([
-      this.flyby.balance(this.dollar, this.address, this.since), this.allowed(this.dollar),
+      this.flyby.balance(this.dollar, this.address, this.since), this.allowed(this.dollar, START),
     ]);
     return (this.known = { held, may });
   }

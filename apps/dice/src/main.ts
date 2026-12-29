@@ -7,6 +7,7 @@ import { nameTag, playAs } from "../../names.ts";
 import { whyNoGift } from "../../patient.ts";
 import { sayDraw } from "../../secrets.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
+import { CONFIRM } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
 import { face, land, spin } from "./die.ts";
@@ -533,7 +534,7 @@ async function keepIt() {
     isKeeping = false;
   }
   say(who.how === "wallet" ? "Confirm it in your wallet." : "Confirm it on your device.");
-  await game.keep(who);
+  await game.keep(who, () => say(`${CONFIRM}.`));
   await stellar().catch(console.warn);
   return `Your best round is under ${brief(who.address)} now.`;
 }

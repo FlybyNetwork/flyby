@@ -5,26 +5,32 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
 import { body, buttonOf, dialog, document, Element, leave, page, press, says, tell, turns } from "./pretend.page.ts";
 import type { SignInOptions } from "./signin.ts";
-import { signedIn, type Who } from "./who.ts";
+import { Told } from "./money.ts";
+import { isKnown, isRefused, refuse, signedIn, type Who } from "./who.ts";
 
 const [address, another] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
 const PASSKEY = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F", how: "passkey", id: "abcd", key: `B${"A".repeat(86)}` } as const;
 const wallet = (of: string): Who => ({ address: of, how: "wallet", id: "xbull" });
 let makes: (until?: AbortSignal) => Promise<Who>;
 let picks: () => Promise<string>;
-let asksMemo: boolean;
+/** Without it Stellar doesn't say. */
+let asksMemo: boolean | undefined;
 let prompts: number;
+/** What the look at a passkey's account behind the page finds. */
+let readies = async () => {};
 let behind: string[];
+const paid: string[] = [];
 class WalletError extends Error {}
 class NoAccount extends Error {}
+const notRefused = (address: string) => { if (isRefused(address)) throw new Told("Somebody else may be able to spend from it."); };
 /** Apart from the others, which end with each test. */
 const modules = new (mock.constructor as new () => typeof mock)();
 const pressBeside = mock.fn();
 modules.module("./beside.ts", { namedExports: { pressBeside } });
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
-modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo } });
+modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo ?? new Promise(() => {}) } });
 modules.module("./passkey.ts", { namedExports: {
-  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => void behind.push(`${name}: ${who.address}`), NoAccount,
+  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, takesPayment: async (_: unknown, _name: string, { address }: Who) => void paid.push(address), notRefused, onlyTheirs: () => {}, seenLately: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => { behind.push(`${name}: ${who.address}`); await readies(); }, NoAccount,
 } });
 modules.module("./wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [{ id: "xbull", name: "xBull", isHere: true }], pickWallet: () => picks(),
@@ -167,6 +173,38 @@ test("no passkey is asked for on a network that turns out to have none", async (
   await press("Close");
 });
 
+test("a passkey whose account is refused gets in only where this browser has what they played with, to take that out", async () => {
+  refuse(PASSKEY.address);
+  const { signIn } = await open();
+  signIn.need().catch(() => {});
+  await press("Log In With Existing Passkey Wallet");
+  assert(says(/Somebody else may be able to spend/));
+  assert.equal(signIn.who, undefined);
+  localStorage.setItem(`app-keys-${PASSKEY.address}`, "theirs");
+  await press("Log In With Existing Passkey Wallet");
+  assert.equal(page.reloads, 1, "it goes on with those keys");
+  leave();
+  const next = await open();
+  assert.equal(next.signIn.who?.address, PASSKEY.address);
+  assert.equal(stored()[`app-keys-${PASSKEY.address}`], "theirs");
+  localStorage.removeItem("flyby-refused");
+});
+
+test("a player whose account is refused behind the page is told in its head, and why in the menu", async () => {
+  localStorage.setItem("flyby-signed-in", JSON.stringify(PASSKEY));
+  readies = async () => refuse(PASSKEY.address);
+  const { button } = await open(undefined, undefined, { keeps: "Your XLM is kept by this browser.", stays: () => undefined });
+  await new Promise((done) => setTimeout(done, 5));
+  readies = async () => {};
+  assert.equal(button.textContent, "Account not safe");
+  const menu = body.children.findLast(({ id }) => id === "sign-menu")! as unknown as HTMLElement;
+  menu.onbeforetoggle!({ newState: "open" } as never);
+  const keep = (menu as unknown as Element).all.find(({ className }) => className === "sign-keep")!;
+  assert.deepEqual([keep.hidden, keep.textContent], [false, "Somebody else may be able to spend from it."]);
+  localStorage.removeItem("flyby-refused");
+  localStorage.removeItem("flyby-signed-in");
+});
+
 test("a session that does not answer is said in the dialog", async () => {
   const { signIn } = await open(() => new Promise(() => {}));
   signIn.need().catch(() => {});
@@ -220,6 +258,21 @@ test("an address that needs a memo cannot sign in, as nothing could be paid out 
   assert(says(/need a memo/));
   assert.equal(localStorage.getItem("flyby-signed-in"), null);
   await press("Close");
+});
+
+test("a wallet that was here before gets in while Stellar says nothing, and another one hears why not", async () => {
+  const { signIn } = await open();
+  signIn.need().catch(() => {});
+  asksMemo = undefined;
+  localStorage.setItem(`app-keys-${address}`, "theirs");
+  await press("Connect Wallet");
+  mock.timers.enable({ apis: ["setTimeout"] });
+  await press("xBull");
+  mock.timers.tick(5000);
+  await turns();
+  mock.timers.reset();
+  assert.equal(page.reloads, 1, "it goes on with those keys");
+  assert(localStorage.getItem("flyby-signed-in")?.includes(address));
 });
 
 test("a private network has a test account in place of passkeys, and is not called Stellar's test network", async () => {
@@ -334,6 +387,18 @@ test("signing in in another tab signs in here, but does not go on with what was 
   assert.equal(page.reloads, 0);
 });
 
+test("an app knows an account that logged in with its own dialog, and none that only the shared sign-in names", async () => {
+  signedIn(wallet(another));
+  await open();
+  assert.equal(isKnown("app", another), false);
+  signedIn();
+  const { signIn } = await open();
+  void signIn.need();
+  await press("Connect Wallet");
+  await press("xBull");
+  assert.deepEqual([signIn.who!.address, isKnown("app", address), isKnown("other", address)], [address, true, false]);
+});
+
 test("signing out, or in as someone else, in another tab starts this one over", async () => {
   localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
   await open();
@@ -396,7 +461,7 @@ test("the menu says how to have the money back while there is some, and nothing 
     return hidden ? undefined : textContent;
   };
   const keeps = "Your dollars are kept by this browser.";
-  assert.equal(await line({ keeps }), keeps);
+  assert.equal(await line({ keeps }), `${keeps} Safari may clear it by itself if you don't come back for a week.`);
   assert.equal(await line({}), undefined);
   left = undefined;
   assert.equal(await line({ keeps }), undefined);
@@ -468,6 +533,8 @@ test("each visit writes anew who is signed in, and has a passkey's account made 
   try {
     const { signIn, button } = await open(undefined, undefined, { name: "This page" });
     assert.equal(signIn.who?.address, PASSKEY.address);
+    await signIn.who!.takesPayment!();
+    assert.deepEqual(paid, [PASSKEY.address]);
     assert.equal(written.length, 1);
     assert(written[0]!.startsWith(`${value}; `) && written[0]!.includes("Max-Age=31536000"));
     assert.equal(button.popoverTargetElement, body.children.find(({ id }) => id === "sign-menu"));

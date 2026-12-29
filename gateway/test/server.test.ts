@@ -1160,11 +1160,21 @@ test("without a proxy, whoever is on this machine gets what an app needs to star
     const body = JSON.stringify({ engine });
     return (await fetch("http://127.0.0.1:9633/faucet", { method: "POST", headers, body })).status;
   };
-  for (let i = 0; i < 3; i++) assert.equal(await ask(), 200);
-  assert.equal(await ask(), 429);
   // This came through a proxy that the gateway was not told of.
   assert.deepEqual([await ask({ "x-forwarded-for": "1.1.1.1" }), await ask({ "x-forwarded-for": "2.2.2.2" })], [200, 429]);
-  assert.deepEqual(askers, ["own", "own", "own", "stranger"]);
+  // A browser here says which site a page is from, or the page's own name leads here.
+  assert.equal(await ask({ origin: "https://elsewhere.example" }), 429, "it's the same stranger");
+  const named = await new Promise<number>((done, fail) => {
+    const asked = request("http://127.0.0.1:9633/faucet", { method: "POST", headers: { host: "elsewhere.example:9633" } }, (answer) => (answer.resume(), done(answer.statusCode!)));
+    asked.on("error", fail).end(JSON.stringify({ engine }));
+  });
+  assert.equal(named, 429, "it's the same stranger");
+  // For what needs no answer, such as a picture, a browser names no site.
+  assert.equal(await ask({ "sec-fetch-site": "cross-site" }), 429, "it's the same stranger");
+  assert.equal(await ask({ origin: "http://localhost:5173" }), 200);
+  for (let i = 0; i < 2; i++) assert.equal(await ask(), 200);
+  assert.equal(await ask(), 429);
+  assert.deepEqual(askers, ["stranger", "own", "own", "own"]);
 });
 
 test("with little disk left the apps of a first start still fit, and whoever sends too much hears that it's the disk", async (t) => {

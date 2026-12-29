@@ -69,7 +69,9 @@ register(`data:text/javascript,${encodeURIComponent(`export async function load(
 modules.method(Trader.prototype, "orders", async () => ({ asks: [], bids: [] }));
 /** The money panel, which has tests of its own. */
 let money: { me: Trader; changed(): void };
-modules.module("./panel.ts", { namedExports: { startMoney: (given: typeof money) => ((money = given), { open: async () => {}, coming: () => 0n }) } });
+/** What was approved in it and isn't here yet. */
+let panelBrings = 0n;
+modules.module("./panel.ts", { namedExports: { startMoney: (given: typeof money) => ((money = given), { open: async () => {}, coming: () => panelBrings, purse: { tellEnds() {} } }) } });
 const withdrawAll = async () => {
   await money.me.payOut(money.me.account, address(8), await money.me.held(), async () => {});
   money.changed();
@@ -154,6 +156,23 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   press("deposit");
   await wait(100);
   assert.deepEqual([shown(), off(), element("head").textContent], [ONE, false, "Not finished"]);
+
+  // One from the money panel of another tab: this page asks for no second one, also before it has drawn that.
+  const redraw = async (balance: bigint) => {
+    made.balances[XLM] = balance;
+    window.dispatchEvent(Object.assign(new Event("storage"), { key: "exchange-in-" }));
+    await wait(100);
+  };
+  await redraw(0n);
+  assert.equal(element("bring").hidden, false);
+  panelBrings = sdk.TOKEN;
+  press("deposit");
+  await wait(100);
+  assert.deepEqual([element("bring").hidden, element("head").textContent, element("notice").textContent], [true, "Depositing", "Your deposit isn't here yet. Press again once it is."]);
+  panelBrings = 0n;
+  await redraw(0n);
+  assert.equal(element("bring").hidden, false);
+  await redraw(1000n * sdk.TOKEN);
 
   // Another tab has one on its way, and is closed: this one sees it through. What is pressed meanwhile makes no other.
   made.flyby.deposit = held;
@@ -336,6 +355,7 @@ test("exchange: what a tab shows while money comes and goes, here and in another
   await wait(100);
   made.flyby.deposit = async (from, _token, _to, _amount, kept) => {
     kept!.set();
+    kept!.anew!();
     await (from as sdk.StellarSigner).signTransaction("", {});
     throw new Error("nobody is asked again");
   };

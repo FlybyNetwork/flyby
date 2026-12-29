@@ -400,7 +400,7 @@ main > section > h2 + p { margin-top: 0.8rem; }
 #checks > .good::before { background: var(--live); }
 #checks > .bad::before { background: var(--bad); }
 #checks dt { font-weight: 500; }
-#checks dd { margin: 0; }
+#checks dd { margin: 0; overflow-wrap: anywhere; }
 #checks .bad dd { font-weight: 600; color: var(--ink); }
 main.status > .onward { margin: 1.4rem var(--edge) 0; }
 

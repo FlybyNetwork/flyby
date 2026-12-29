@@ -3,22 +3,29 @@
 
 import { type ContractSigner, needsMemo, NotTaken, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { claim, isOutdated, saveKeys } from "./account.ts";
+import { claim, hasKeys, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
-import { createPasskey, findPasskey, loadPasskeys, NoAccount, ready, readyBehind } from "./passkey.ts";
+import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
 import { patient, whyNoGift } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
-import { brief, offered, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
+import { inTime } from "./trust.ts";
+import { brief, isKnown, know, offered, refuse, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
 import { whyNot as whyNotMoney } from "./why.ts";
 
 export interface SignedIn {
   address: string;
   how: "wallet" | "passkey";
-  /** Ready to sign: opens the wallet again, or waits for the passkey's account to be made. */
-  signer(): Promise<StellarSigner | ContractSigner>;
+  /** Ready to sign: opens the wallet again, or waits for the passkey's account to be made. For that the passkey may have to sign first, which
+   * only a press may ask for: it gives `asks`, which is called just before and says why. */
+  signer(asks?: () => void): Promise<StellarSigner | ContractSigner>;
+  /** Of a passkey's account: sees to it that what they take out can go there. The passkey signs once in each app for
+   * that, and `asks` is called just before. */
+  takesPayment?(asks?: () => void): Promise<void>;
+  /** The same for what goes there later on. Stellar is asked only if it wasn't lately. */
+  seenLately?(asks?: () => void): Promise<void>;
 }
 
 export interface SignIn {
@@ -128,6 +135,7 @@ function whyNot(e: unknown, way: Way) {
   if (e instanceof NoAccount) return "That passkey has no Stellar account yet. Log in with it once more to make one.";
   if (e instanceof NeedsMemo) return "Payments to that address need a memo, which we can't add. Use an account of your own, not an exchange's.";
   if (e instanceof NoPasskeys) return `${e.message}.`;
+  if (e instanceof Told) return e.message;
   if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
   if (e instanceof WalletError) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
@@ -237,7 +245,10 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
       // Known only now that the network is.
       const why = whyNoPasskey(on);
       if (why) throw new NoPasskeys(why);
-      return way === "new" ? createPasskey(on, maker, until) : findPasskey(on, maker, until);
+      const found = await (way === "new" ? createPasskey : findPasskey)(on, maker, until);
+      // What they have here can still be sent to another address.
+      if (!hasKeys(options.app, found.address)) notRefused(found.address);
+      return found;
     });
   }
 
@@ -287,7 +298,7 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
   }
 
   function rowOf(wallet: Wallet) {
-    const inside = [el("img", { src: wallet.icon, alt: "", width: "24", height: "24" } as Attributes), el("b", {}, wallet.name)];
+    const inside = [el("i", { ariaHidden: "true" }, wallet.name[0]!), el("b", {}, wallet.name)];
     const row = wallet.isHere
       ? el("button", { type: "button", className: "sign-wallet", onclick: () => pick(wallet) }, ...inside)
       : el("a", { className: "sign-wallet", href: wallet.url, target: "_blank", rel: "noopener" }, ...inside, el("small", {}, "Get it"));
@@ -301,7 +312,13 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
     if (!StrKey.isValidEd25519PublicKey(address)) throw new WalletError(`${id} gave no account`);
     const on = await reach(until);
     fine.textContent = "Looking up your account.";
-    if (await needsMemo(on, address)) throw new NeedsMemo(address);
+    // Without an answer whoever was here before gets in, as their money may be here. It is asked again before that goes to them.
+    const isOld = hasKeys(options.app, address) || isKnown(options.app, address), asked = needsMemo(on, address);
+    const hasMemo = await (isOld ? inTime(asked) : asked).catch((e) => {
+      if (!isOld) throw new Told("Stellar isn't answering, so we couldn't look up your account. Try again in a moment.", { cause: e });
+      console.warn("Stellar does not say whether the account needs a memo:", e);
+    });
+    if (hasMemo) throw new NeedsMemo(address);
     return { address, how: "wallet", id };
   });
 
@@ -355,6 +372,15 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
 /** As in signin.css. */
 const WIDE = 288;
 
+/** Why nothing is sent to an account any more, if one of our apps refused it. */
+function whyRefused(address: string) {
+  try {
+    notRefused(address);
+  } catch (e) {
+    return e instanceof Told ? e.message : undefined;
+  }
+}
+
 /** The address, and the way out. Gives what opens it at the name. */
 function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, asksName: () => boolean, draw: () => void, keeps = "") {
   const name = nameField(() => {
@@ -371,12 +397,12 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     if (!left) return out();
     actions.hidden = true;
     sure.hidden = false;
-    sure.querySelector("p")!.textContent = `${left} will stay with this account in this browser. Log in with it again to get back to it.`;
+    sure.querySelector("p")!.textContent = `${left} will stay with this account in this browser. Log in with it again to get back to it. Until then, someone else who uses this browser could take it.`;
     sure.querySelector("button")!.focus();
   } }, "Log out");
   const look = el("a", { href: pageOf(address), target: "_blank", rel: "noopener" }, "See it on Stellar");
   const actions = el("div", {}, copy, look, leave);
-  const keep = el("p", { className: "sign-keep" }, keeps);
+  const keep = el("p", { className: "sign-keep" });
   const sure: HTMLElement = el("div", { hidden: true }, el("p"), el("button", { type: "button", onclick: out }, "Log out"),
     el("button", { type: "button", onclick: () => menu.hidePopover() }, "Stay logged in"));
   const menu: HTMLElement = el("div", { id: "sign-menu", role: "dialog", ariaLabel: "Your account" }, name.form, el("p", { className: "sign-address" }, address), keep, actions, sure);
@@ -392,7 +418,9 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     if ((e as ToggleEvent).newState !== "open") return;
     actions.hidden = false;
     sure.hidden = true;
-    keep.hidden = !keeps || !answerOf(stays);
+    const no = whyRefused(address);
+    keep.textContent = no ?? `${keeps} Safari may clear it by itself if you don't come back for a week.`;
+    keep.hidden = !no && (!keeps || !answerOf(stays));
     look.hidden = !isPublic();
     name.show();
     // Below the button, and on the page also where that is narrow.
@@ -458,7 +486,11 @@ export function startSignIn(options: SignInOptions): SignIn {
   function enter(kept: Who, goesAlong?: boolean) {
     if (!claim(app, kept.address, goesAlong)) return false;
     const { address, how } = kept;
-    who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
+    who = { address, how, signer: async (asks) => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept, asks)) };
+    if (how === "passkey") {
+      who.takesPayment = async (asks) => takesPayment(await network(), name, kept, asks);
+      who.seenLately = async (asks) => seenLately(await network(), name, kept, asks);
+    }
     openName = menuOf(button, who, out, stays, () => !!net && isTestnet(net), asksName, draw, options.keeps);
     draw();
     // After a turn, as `network` may use what the app's page sets up below this call.
@@ -466,6 +498,7 @@ export function startSignIn(options: SignInOptions): SignIn {
       try {
         net = await network();
         if (how === "passkey") await readyBehind(net, name, kept);
+        draw();
       } catch (e) {
         console.warn(e);
       }
@@ -474,16 +507,17 @@ export function startSignIn(options: SignInOptions): SignIn {
   }
 
   function draw() {
-    const asks = asksName();
+    const asks = asksName(), no = who && whyRefused(who.address);
     button.dataset.sign = who ? "in" : "out";
-    button.textContent = asks ? "Pick a name" : who ? brief(who.address) : "Sign up / Log in";
-    button.ariaLabel = who ? `${asks ? "Pick a name. " : ""}Your account ${brief(who.address)}` : null;
+    button.textContent = no ? "Account not safe" : asks ? "Pick a name" : who ? brief(who.address) : "Sign up / Log in";
+    button.ariaLabel = who ? `${no ? "Not safe to use. " : asks ? "Pick a name. " : ""}Your account ${brief(who.address)}` : null;
     button.ariaHasPopup = "dialog";
   }
 
   /** Somebody signed in with the dialog. Gives why that does not work here, if so. */
   function here(kept: Who) {
     isKept = signedIn(kept);
+    know(app, kept.address);
     const now = asking!;
     if (!enter(kept, answerOf(() => options.goesAlong?.()))) {
       // Started over, the page would know nothing of this, and ask again.
@@ -695,6 +729,7 @@ export function startSignIn(options: SignInOptions): SignIn {
 
   // Also while nobody is signed in: it's for the browser.
   if (wasOffered()) offered();
+  refuse();
   const before = whoIs();
   const left = (before && answerOf(() => sessionStorage.getItem(waiting))) ?? undefined;
   answerOf(() => sessionStorage.removeItem(waiting));

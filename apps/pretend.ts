@@ -32,6 +32,12 @@ export async function inBrowser<T>(run: () => Promise<T>) {
 export const localStorage = new Store();
 Object.assign(globalThis, { localStorage });
 
+/** The notes of an app where the passkey of this account has signed, and Stellar has then said that the account is its alone. */
+export function showTheirs(account: string) {
+  localStorage.setItem(`passkey-proven-${account}`, "credential.key");
+  localStorage.setItem(`passkey-checked-${account}`, `${Date.now()}.key`);
+}
+
 export const signer = (account: string) => ({
   address: account,
   signTransaction: async () => ({ signedTxXdr: "" }),
@@ -48,13 +54,13 @@ globalThis.fetch = async (at, init) => {
 export const replaced = ({ url, status }: Flyby, by: Partial<Flyby["status"]> = { operator: status.operator + 1000 }) => void gateways.set(`${url}/status`, { ...status, ...by });
 
 /** A session where a deposit arrives at once, and what was asked of it. */
-export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) {
+export function session(entry: { balance: bigint; numSubEntries: number; ext?: object } = { balance: 10_000n * TOKEN, numSubEntries: 0 }) {
   const asked = { deposits: [] as string[], exits: [] as string[], funded: [] as (string | undefined)[] };
   const balances: Record<string, bigint> = { [toBase58(address(8))]: 0n, [toBase58(address(9))]: 0n };
   let fail: Error | undefined;
   let blockHeight = 0n;
   mock.method(rpc.Server.prototype, "getAccount", async () => ({}));
-  mock.method(rpc.Server.prototype, "getAccountEntry", async () => entry);
+  mock.method(rpc.Server.prototype, "getAccountEntry", async () => ({ ext: { type: "v0" }, ...entry }));
   mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 10n ** 20n }));
   const flyby = {
     url: `http://session-${gateways.size}`,

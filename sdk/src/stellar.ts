@@ -1,6 +1,6 @@
 import { Address, Asset, Contract, contract, hash, Keypair, Memo, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import type { FixedBytes } from "@thruputchain/client/contract";
-import { FaucetEmpty, NoAnswer, NotTaken } from "./engine.ts";
+import { FaucetEmpty, NoAnswer, NotTaken, TOKEN } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import type { Ledger } from "./random.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
@@ -66,6 +66,11 @@ const MOST_FEE = 200_000_000;
  * that the library bids never gets in when it is busy. */
 export const BID = "1000000";
 
+/** Throws before a transaction is signed that could cost too much. Stellar's server says what a call costs, and the page's own key signs unseen. */
+export function checkFee({ fee }: { fee: string }, most = MOST_FEE) {
+  if (!(Number(fee) <= most)) throw new Error(`Stellar's server asks for a fee of over ${most / Number(TOKEN)} XLM, so nothing was signed`);
+}
+
 /** Options for any generated contract client, with `key` paying and signing. */
 export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner) {
   const { signTransaction } = "address" in key ? key : contract.basicNodeSigner(key, net.passphrase);
@@ -75,9 +80,7 @@ export function clientOptions(net: StellarNetwork, key: Keypair | StellarSigner)
     publicKey: address,
     fee: BID,
     signTransaction: (async (xdr, options) => {
-      // Stellar's server says what a call costs, and the page's own key signs unseen.
-      const { fee } = TransactionBuilder.fromXdr(xdr, net.passphrase);
-      if (!(Number(fee) <= MOST_FEE)) throw new Error("Stellar's server asks for a fee of over 20 XLM, so nothing was signed");
+      checkFee(TransactionBuilder.fromXdr(xdr, net.passphrase));
       return signTransaction(xdr, { ...options, address });
     }) as contract.SignTransaction,
   };
@@ -115,6 +118,16 @@ export async function needsMemo(net: StellarNetwork, account: string) {
   const accountId = Keypair.fromPublicKey(account).xdrAccountId();
   const key = xdr.LedgerKey.data(new xdr.LedgerKeyData({ accountId, dataName: "config.memo_required" }));
   return (await openRpc(net).getLedgerEntries(key)).entries.length > 0;
+}
+
+/** Whether no key can move money out of an account on Stellar any more: all of them together weigh less than a payment needs. */
+export async function isLocked(net: StellarNetwork, account: string) {
+  if (!StrKey.isValidEd25519PublicKey(account)) return false;
+  const key = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(account).xdrAccountId() }));
+  const [found] = (await openRpc(net).getLedgerEntries(key)).entries;
+  if (found?.val.type !== "account") return false;
+  const { thresholds, signers } = found.val.account, [own = 0, , needed = 0] = thresholds.toBytes();
+  return signers.reduce((sum, { weight }) => sum + weight, own) < Math.max(needed, 1);
 }
 
 /** Under what name an operator's account has the key of its random values, for the session with this port. */
@@ -271,6 +284,8 @@ export interface Kept {
   set(xdr?: string): void;
   /** False if what is kept was never sent, so that Stellar's refusal of it is final. */
   sent?: boolean;
+  /** Called before `deposit` has another one signed, as Stellar can't take the one that was kept any more. If it throws, none is. */
+  anew?(): void;
 }
 
 /** Seconds that the clock here is behind the ledgers', a day at most. A transaction gets its end from this clock, and
@@ -471,8 +486,9 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
   }
 }
 
-/** Puts a built contract's code on Stellar and returns its hash, which a contract is deployed from. */
-export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8Array) {
+/** Puts a built contract's code on Stellar and returns its hash, which a contract is deployed from. It signs nothing
+ * that costs more than `mostXlm`, which code of over 100 KB or so may need more of. */
+export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8Array, { mostXlm = MOST_FEE / Number(TOKEN) } = {}) {
   const server = openRpc(net);
   let kept: string | undefined;
   await sendSurely(net, async () => {
@@ -481,6 +497,7 @@ export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8A
       .setTimeout(60 + (await lateBy(server)))
       .build();
     const ready = await server.prepareTransaction(tx);
+    checkFee(ready, mostXlm * Number(TOKEN));
     ready.sign(key);
     return ready;
   }, { get: () => kept, set: (xdr) => void (kept = xdr) }).catch((e) =>

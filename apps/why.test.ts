@@ -51,6 +51,10 @@ test("one who is offline hears that, and whether anything was sent", (t) => {
   Object.defineProperty(globalThis, "navigator", { value: { onLine: false }, configurable: true });
   assert.equal(whyNot(new NotTaken("Nothing was sent: the session did not answer")), "You're offline, so nothing was sent. Connect and try again.");
   assert.match(whyNot(new TypeError("Failed to fetch")), /offline. It may still have gone through/);
+  // Stellar had said what became of these before the connection went.
+  assert.equal(whyNot(new Error("The transaction ab did not land in time")), "Stellar is busy and didn't take it in time, so nothing was sent. Try again.");
+  assert.equal(whyNot(new Error("Stellar refused the transaction ab")), "Stellar took it, but it failed, so nothing changed. Try again.");
+  assert.match(whyNot(new Error("Stellar cannot say whether the transaction ab landed")), /may still have gone through/);
   assert.equal(whyNot(new Error("Closed"), { Closed: "Bets have closed." }), "Bets have closed.");
 });
 

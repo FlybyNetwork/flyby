@@ -1,4 +1,4 @@
-import { engineAddress, friendbot, fromEngine, needsMemo, NoAnswer, openRpc, TOKEN } from "@flyby/sdk";
+import { engineAddress, friendbot, fromEngine, isLocked, needsMemo, NoAnswer, openRpc, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
@@ -13,10 +13,11 @@ import { exact, Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
+import { addressIn, LOCKED, passkeyAt } from "../../recipient.ts";
 import { ended } from "../../send.ts";
 import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
-import { payable } from "../../trust.ts";
-import { brief } from "../../who.ts";
+import { CONFIRM, payable } from "../../trust.ts";
+import { brief, isRefused } from "../../who.ts";
 import { type Links, linksOf } from "./links.ts";
 import { earned, LEAST, LONGEST, Payer, START } from "./payer.ts";
 import { stream } from "./stream.ts";
@@ -146,7 +147,7 @@ const { on, say, draw } = buttons(() => [
   ...(isMine() && left() > 0 && all() > 0n ? ["pause"] : []),
   // Also once its time is up, as a session that is silent then pays nobody out.
   ...(!watched && now && !now.over ? ["end"] : []),
-  "copy", "example",
+  "copy",
   ...(late() ? ["close"] : []),
 ], () => {
   const isOpen = !!now && !now.over, isDry = left() > 0 && all() === 0n, isPaused = left() > 0 && !!now!.paused;
@@ -363,23 +364,16 @@ async function payouts({ id, paid, over }: NonNullable<typeof now>) {
 const { open } = startMoney({ flyby, me, signIn, name: "stream", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (!watched && now && !now.over ? "What your stream doesn't pay out goes back to your account on Stellar when it ends." : "") });
 $("out").onclick = () => void open();
 const isAddress = (text: string) => StrKey.isValidEd25519PublicKey(text) || StrKey.isValidContract(text);
-const EXAMPLE = "A new test account, to see the money reach somebody else. Nobody has its key, so what it earns stays there.";
-/** The address that the button filled in. */
-let example = "";
+const NOT_OURS = "We can't tell whose an address that starts with C is. Only pay one that its owner gave you.";
 const NO_ADDRESS = "That isn't a Stellar address. One has 56 letters and digits, and starts with G or C.";
 /** Says so as soon as it cannot become one, or once they are done with it. */
 function check(isDone: boolean) {
   const text = value("to").trim();
-  $("wrong").textContent = text && text === example ? EXAMPLE : !text || isAddress(text) || (!isDone && /^[GC][A-Z2-7]{0,54}$/.test(text)) ? "" : NO_ADDRESS;
+  $("wrong").textContent = StrKey.isValidContract(text) && text !== signIn.who?.address ? NOT_OURS : !text || isAddress(text) || (!isDone && /^[GC][A-Z2-7]{0,54}$/.test(text)) ? "" : NO_ADDRESS;
 }
 $("to").addEventListener("input", () => check(false));
 onlyCloses($("rate"), $("time"), $("to"));
 $("to").addEventListener("change", () => check(true));
-
-$("example").addEventListener("click", () => {
-  $<HTMLInputElement>("to").value = example = Keypair.random().publicKey();
-  check(true);
-});
 
 /** What is waited for between the press and the first coin, one after the other. */
 function reached(step: number) {
@@ -394,9 +388,8 @@ async function start() {
   if (!(time > 0)) throw new Told("Enter for how many seconds it runs, as digits only.");
   if (time > LONGEST) throw new Told(`It can run for ${LONGEST.toLocaleString("en")} seconds at most, just under three days.`);
   if (rate * BigInt(time) < LEAST) throw new Told(`A stream starts with ${exact(LEAST)} XLM at least. Enter more for each second, or a longer time.`);
-  const named = value("to").trim();
-  if (named && !isAddress(named)) return NO_ADDRESS;
-  if (named === flyby.status.hub) return "That's Flyby's own contract on Stellar, and nobody could take the pay out of it. Enter another address.";
+  const named = value("to").trim() && addressIn(value("to"), flyby.status, true);
+  if (isRefused(named)) return "Somebody else may be able to spend from this address, so our apps send nothing to it. Enter another one.";
   if (!signIn.who) {
     // Before anything else: who does not sign in leaves nothing behind.
     try {
@@ -436,7 +429,13 @@ async function start() {
     await again();
   }
   if (takes > balance) throw late ?? new Told(`This takes ${xlm(takes)} XLM, and you have ${xlm(balance)}. Enter less, or add some from Stellar under "Your money".`);
-  if (named && !isLooked && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
+  const [hasMemo, isStuck] = named && !isLooked ? await Promise.all([
+    needsMemo(network, named), isLocked(network, named),
+    // Their own is looked at before they pay.
+    StrKey.isValidContract(named) && named !== who.address ? passkeyAt(network, named) : undefined,
+  ]) : [];
+  if (hasMemo) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
+  if (isStuck) throw new Told(`${LOCKED} Enter another address.`);
   // A payment of less than 1 XLM can't open an account, and a pause or an early end can leave less than that.
   if (named && !isLooked && (await isNew(named))) {
     say("Opening their account on Stellar");
@@ -474,6 +473,8 @@ async function isNew(address: string) {
   return !(await openRpc(network).getLedgerEntries(xdr.LedgerKey.account(account))).entries.length;
 }
 on("fund", "Adding the money", async () => {
+  // What is left of it goes to this account.
+  await signIn.who?.seenLately?.(() => say(`${CONFIRM}.`));
   await me.fund(now!.id, clock.now());
   await again();
   say("");

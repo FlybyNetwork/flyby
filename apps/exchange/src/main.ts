@@ -16,7 +16,8 @@ import { startMoney } from "../../panel.ts";
 import { TooLittle } from "../../account.ts";
 import { nameTag } from "../../names.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
-import { payable } from "../../trust.ts";
+import { CONFIRM, payable } from "../../trust.ts";
+import { Unproven } from "../../passkey.ts";
 import { WalletError } from "../../wallet.ts";
 import { brief } from "../../who.ts";
 import { count, dollarsOf, farOf, partOf, priceOf, readAmount, readPrice, shortOf, shortXlm, worth, xlmOf } from "./amount.ts";
@@ -68,6 +69,7 @@ let asks: Level[] = [];
 let mine: Offer[] = [];
 let ahead = Number.NEGATIVE_INFINITY;
 let trader: Trader | undefined;
+let purse: ReturnType<typeof startMoney> | undefined;
 /** The test money that everybody starts with is on its way. */
 let arriving = false;
 let money = { xlm: 0n, dollars: 0n };
@@ -79,10 +81,11 @@ let bookAt = -Infinity;
 let settingUp = false;
 /** This tab asks for a deposit, or waits for one. */
 let isBringing = false;
-/** A deposit is on its way, from this tab or any other. Until it is here nobody is asked for one. */
-const isComing = () => isBringing || !!trader?.isComing;
+/** A deposit is on its way, from this tab or any other, or from "Your money". Until it is here nobody is asked for one. */
+const isComing = () => isBringing || !!trader?.isComing || !!purse?.coming();
 /** The head of what is said of it, which goes once it is here. */
 const DEPOSITING = "Depositing";
+const sayComing = () => say(DEPOSITING, "Your deposit isn't here yet. Press again once it is.");
 
 let opened: (flyby: Flyby) => void;
 const session = new Promise<Flyby>((done) => (opened = done));
@@ -139,7 +142,7 @@ const engineNow = () => Date.now() + (Number.isFinite(ahead) ? ahead : 0);
 let isIdle = true;
 /** Says what happened, under the button, where it stays until something else does. An order without an answer yet keeps that place. */
 function say(head: string, text: string, { detail = "", time = false } = {}) {
-  if (placing) return;
+  if (placing) return false;
   isIdle = false;
   $("state").hidden = false;
   $("head").textContent = head;
@@ -533,7 +536,7 @@ const sayReady = () => say("Ready to trade", buy && !money.dollars && !mine.some
 
 /** Has them get test money if they have none to trade with. */
 async function supply(money: typeof signIn.money) {
-  if (!ready && isComing()) return say(DEPOSITING, "Your deposit isn't here yet. Press again once it is.");
+  if (!ready && isComing()) return sayComing();
   // `finish` has said what it's at, and says when it's done.
   if (!ready && settingUp) return;
   if (!ready) {
@@ -641,6 +644,8 @@ async function place(order: NewOrder, cost = order.price * order.lots) {
   } finally {
     guess.end();
     sayEarly("order");
+    // What came meanwhile had no room to be said, and leaves the order its own time.
+    setTimeout(() => purse?.purse.tellEnds(), 5000);
   }
   showMine();
 }
@@ -905,8 +910,8 @@ async function finish() {
   say("One moment", "Letting the exchange take what you trade.");
   await patient(() => player.finish(who), (text) => say("One moment", `${text}.`)).catch((e) => {
     console.error(e);
-    // They have no XLM here, and nobody asked for any.
-    if (e instanceof WalletError || e instanceof TooLittle) isIdle = true;
+    // They have no XLM here, and nobody asked for any. Or their passkey has to confirm it, which it does with their next press.
+    if (e instanceof WalletError || e instanceof TooLittle || e instanceof Unproven) isIdle = true;
     else say("Not finished", whyNot(e));
   });
   settingUp = false;
@@ -922,6 +927,10 @@ async function bring() {
   const { who } = signIn, player = trader;
   if (isBringing || !who || !player) return;
   const isNew = !player.isComing;
+  if (isNew && isComing()) {
+    sayComing();
+    return showCards();
+  }
   isBringing = true;
   /** Not over what they did meanwhile. */
   const go = (head: string, text: string) => {
@@ -936,7 +945,8 @@ async function bring() {
   let line: Node | undefined;
   try {
     const isMine = await player.bring(who, {
-      prepare: isNew ? () => payable(network, who, tokens[0]!.stellar, (text) => go(DEPOSITING, `${text}.`)) : undefined,
+      prepare: isNew ? async () => void (await payable(network, who, tokens[0]!.stellar, (text) => go(DEPOSITING, `${text}.`))) : undefined,
+      proves: () => go(DEPOSITING, `${CONFIRM}.`),
       asks: () => go(DEPOSITING, `Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`),
       waits: () => go(DEPOSITING, "Your other tab is at it. If it asks you to approve, do that there."),
       sent: (hash) => {
@@ -962,6 +972,10 @@ async function bring() {
   if (!player.isComing && $("head").textContent === DEPOSITING) isIdle = true;
   showCards();
 }
+// The account counts as ready for a minute, and they may have looked at the market for longer.
+$("deposit").onpointerenter = $("deposit").onfocus = () => {
+  if (isPrepared && signIn.who?.how === "passkey") signIn.who.signer().catch(console.warn);
+};
 $("deposit").onclick = () => {
   if ($("deposit").ariaDisabled !== "true") void bring();
 };
@@ -981,7 +995,7 @@ function showSignedIn() {
 signIn.onChange(showSignedIn);
 // Another tab may have brought or taken money.
 addEventListener("storage", (e) => {
-  if (e.key?.startsWith("exchange-more-")) void showMine();
+  if (/^exchange-(more|in)-/.test(e.key ?? "")) void showMine();
 });
 for (const seen of ["visibilitychange", "focus"]) {
   addEventListener(seen, () => {
@@ -1191,7 +1205,7 @@ async function open() {
     guess.end();
     void showMine();
   };
-  const purse = startMoney({
+  purse = startMoney({
     flyby, me: player, signIn, name: "exchange", coins: ["XLM", "TESTUSD"], comes: () => (player.isComing ? BigInt(START) * TOKEN : 0n), changed: moneyMoved, say: (text) => say("Your money", text),
     inPlay: () => {
       const [asks, bids] = [mine.filter(({ buy }) => !buy), mine.filter(({ buy }) => buy)];
@@ -1202,7 +1216,7 @@ async function open() {
       return sums.length ? `${sums.join(" and ")} more is in open offers. Cancel them to withdraw it.` : "";
     },
   });
-  for (const id of ["more", "ways"]) $(id).onclick = () => void purse.open();
+  for (const id of ["more", "ways"]) $(id).onclick = () => void purse!.open();
   void pressedBefore();
   if (market.home) void followKept(flyby, market.home);
   setInterval(() => {

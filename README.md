@@ -147,8 +147,8 @@ exchanges, checked against two other sources. These are stand-ins:
 
 - **Protocol 30:** all 19 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
   [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L13).
-- **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8).
-  [The page pays the fees](apps/passkey.ts#L183). [Stellar Wallets Kit](apps/wallet.ts#L9) connects the other wallets.
+- **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](sdk/src/passkey.ts#L8).
+  [The page pays the fees](apps/passkey.ts#L366). [Stellar Wallets Kit](apps/wallet.ts#L9) connects the other wallets.
 - **Calls across contracts:** a commit [calls another contract](stellar/hub/src/lib.rs#L556) in the same transaction. If that
   fails, the commit [stands](stellar/hub/src/test.rs#L312).
 - **Oracles:** [ours](apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](stellar/guard/src/lib.rs#L186) gives the median of
@@ -226,7 +226,8 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
   is [on the security page](https://flyby.network/security/#operator).
 - **The engine:** a session is one node of it, which its own help calls "a local development node". Which engine and code it runs
   [can't be proven](https://flyby.network/docs/operator/#our-engine).
-- **Passkey accounts:** the library behind them hasn't been audited, and our apps may not notice if somebody else can spend from one.
+- **Passkey accounts:** the library behind them hasn't been audited. For an account older than about seven days, our apps can't tell
+  whether somebody else was let in when it was made.
 
 ### Unfinished
 
