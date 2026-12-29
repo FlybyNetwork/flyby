@@ -157,13 +157,6 @@ fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
             },
         ),
         (
-            Error::NotBacked,
-            Totals {
-                held: 6001,
-                ..next.clone()
-            },
-        ),
-        (
             Error::GoesBack,
             Totals {
                 taps: 5,
@@ -258,6 +251,15 @@ fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
         assert!(w.commit(id, number, &far));
         assert_eq!(w.book.totals(), Some(good.clone()));
     }
+    // So with more than the hub has, which can be true: somebody took theirs out and was paid first.
+    let more = Totals {
+        held: 6001,
+        ..next.clone()
+    };
+    let refused = w.book.try_flyby_action(app, &w.bytes(&more));
+    assert_eq!(refused, Err(Ok(Error::NotBacked)));
+    assert!(w.commit(id, 4, &more));
+    assert_eq!(w.book.totals(), Some(good.clone()));
     // To the last dollar and to a tenth of the price is allowed.
     let full = Totals {
         held: 6000,
@@ -266,8 +268,19 @@ fn totals_that_break_a_rule_are_refused_and_the_last_good_ones_stay() {
         high: 110,
         ..next
     };
-    assert!(w.commit(id, 4, &full));
+    assert!(w.commit(id, 5, &full));
+    assert_eq!(w.book.totals(), Some(full.clone()));
+    // The record comes home all the same, and what was here stays.
+    assert!(w.release(
+        id,
+        6,
+        &w.bytes(&Totals {
+            held: 6001,
+            ..full.clone()
+        })
+    ));
     assert_eq!(w.book.totals(), Some(full));
+    assert_ne!(w.open(), id);
 }
 
 /// Totals go on being told while there is nothing to compare, and then nothing says that they were compared.
