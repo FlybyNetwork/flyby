@@ -42,6 +42,9 @@ fn chain(env: &TestEnvironmentHandle, steps: u64) -> Vec<[u8; 32]> {
     all
 }
 
+/// In milliseconds since 1970. By the clock every run would have other prices, and two tables could differ.
+const ZERO: u64 = 1_900_000_000_000;
+
 struct Table {
     env: TestEnvironmentHandle,
     /// Milliseconds since 1970 at a whole ten seconds.
@@ -55,16 +58,11 @@ impl Table {
     fn new() -> Self {
         let env = TestEnvironment::no_cost();
         flyby_chaos::register_mock_contract(&env).deploy_contract_to(&who("chaos"));
-        let now = env
-            .transact(|tx| tx.call(&who("keeper")).run(get_block_timepoint))
-            .assert_return_as::<TimePoint>();
-        let zero = (*now / MS / 10_000 + 2) * 10_000;
         let chain = chain(&env, LONG);
-        let now = zero.into();
         let table = Table {
             env,
-            zero,
-            now,
+            zero: ZERO,
+            now: ZERO.into(),
             chain,
         };
         table.at(0);
