@@ -181,18 +181,25 @@ export async function readyBehind(net: StellarNetwork, name: string, who: Who) {
 }
 
 /** Sends what a passkey approved, and pays the fee. It holds test money for fees and nothing else. */
-function feePayer() {
-  const saved = localStorage.getItem("passkey-payer");
+function feePayer(place = "passkey-payer") {
+  const saved = localStorage.getItem(place);
   if (saved) return Keypair.fromSecret(saved);
   const fresh = Keypair.random();
-  localStorage.setItem("passkey-payer", fresh.secret());
+  localStorage.setItem(place, fresh.secret());
   return fresh;
+}
+
+/** The same one, or another that this browser keeps at `place`, once it has test money. */
+export async function fundedPayer(net: StellarNetwork, place?: string) {
+  const payer = feePayer(place);
+  await openRpc(net).getAccount(payer.publicKey()).catch(() => friendbot(net, payer.publicKey()));
+  return payer;
 }
 
 async function open(net: StellarNetwork, name: string, { address, id, key }: Who): Promise<ContractSigner> {
   const server = openRpc(net);
   const payer = feePayer();
-  const paid = server.getAccount(payer.publicKey()).then(() => {}, () => friendbot(net, payer.publicKey()));
+  const paid = fundedPayer(net).then(() => {});
   const make = async () => {
     const publicKey = bytesOf(key!);
     const signer = await signerOn(net, address);

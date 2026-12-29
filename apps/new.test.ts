@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
@@ -22,6 +22,9 @@ test("a new project gets all of its files", () => {
   const out = join(at, "project");
   make(root, "--out", out, "--rev", "0".repeat(40));
   has(out);
+  // Its build names none of the contracts here.
+  const build = readFileSync(join(out, "contracts/build.sh"), "utf8");
+  assert.deepEqual(build.match(/^ +(engine|stellar)=.*$/gm), ['  engine="" apps=$* stellar=""', '  engine=""', '  stellar=""']);
 });
 
 test("npm run new makes an app from the starter and from every template", () => {

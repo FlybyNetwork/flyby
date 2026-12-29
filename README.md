@@ -92,7 +92,7 @@ Take somebody who quotes on an exchange and moves their offers four times a seco
 |---|---|---|
 | [Exchange](https://exchange.flyby.network) | An order book for XLM | An offer took [65 ms](evidence/offers.txt) to place |
 | [Stream](https://stream.flyby.network) | Pay by the second | A pause stops the pay in the next block |
-| [Budget](https://budget.flyby.network) | A program spends within your limits | Many payments a second, each checked |
+| [Budget](https://budget.flyby.network) | Programs share one budget, within your limits | Many payments a second, each checked |
 | [Tapline](https://tapline.trade) | Pays if Bitcoin's price touches the square you tapped | A square stays open until one second before its time starts |
 | Sealed bids | An auction with hidden bids | A program opens the bids |
 | Up or down | Where is Bitcoin in 10 seconds? | A bet starts 0.2 seconds after the press |
@@ -145,7 +145,7 @@ exchanges, checked against two other sources. These are stand-ins:
 
 ## What it uses of Stellar
 
-- **Protocol 30:** all 18 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
+- **Protocol 30:** all 19 contracts in `contracts/stellar`, with [`soroban-sdk` 30.0.0](stellar/Cargo.toml#L15) and
   [`@stellar/stellar-sdk` 17.4.0](sdk/package.json#L13).
 - **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](apps/passkey.ts#L8).
   [The page pays the fees](apps/passkey.ts#L183). [Stellar Wallets Kit](apps/wallet.ts#L9) connects the other wallets.
