@@ -193,10 +193,12 @@ going(() => {
 }, "Results reach Stellar again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
-const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
+const posted = new Map<string, PriceSource>();
+const post = (name: string, source: PriceSource, repeatMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
+  posted.set(name, source);
   noticed(name, source, "not posted, as its source is silent or no sound second source agrees with it", "posted again");
-  parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs, leastMs));
+  parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs));
   taken(name, source, async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     return value ? Number(value.at / 1_000_000n) : undefined;
@@ -206,23 +208,28 @@ const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: nu
 const FAR = 0.1;
 const CHECK_MS = 60_000;
 const coins = ["BTC", "XLM", ...extra.map((name) => name.split("/")[0]!)];
-const markets = exchanges(coins);
+const markets = exchanges(coins, join(dir, "usual-prices.json"), onError);
 parts.push(markets.stop);
+const most = new Map<string, number>();
 going(() => {
-  const all = Object.keys(MARKETS).length, few = FEEDS.filter((name) => 2 * markets.heard(name.split("/")[0]!) < all);
-  return few.length ? `Fewer than half of the ${all} markets are heard for ${few.join(" and ")}, so the price is easier to push` : undefined;
-}, `More than half of the markets are heard again`);
+  const few = coins.filter((coin) => {
+    const now = markets.heard(coin);
+    // Some coins aren't traded everywhere.
+    most.set(coin, Math.max(now, most.get(coin) ?? (FEEDS.includes(`${coin}/USD`) ? Object.keys(MARKETS).length : 0)));
+    return 2 * now < most.get(coin)!;
+  });
+  return few.length ? `Fewer than half of the usual markets are heard for ${few.join(" and ")}, so the price is easier to push` : undefined;
+}, "More than half of the markets are heard again");
 /** Ours is quick, and Stellar Index, a slower average of many, has to agree. */
 const agreed = (name: string, quick: PriceSource, asset: string, code: string) => {
   const [average, oracle] = [noticed(name, stellarIndex(asset)), noticed(name, reflector(code))];
   return backed(checked(checked(quick, average, 0.01), oracle, FAR), average, oracle);
 };
 post("BTC/USD", agreed("BTC/USD", markets.of("BTC"), "crypto:BTC", "BTC"));
-// Every price is history kept on disk, so the others are only as quick as most apps need.
-post("XLM/USD", agreed("XLM/USD", markets.of("XLM"), "native", "XLM"), EACH_SECOND_MS, 100);
+post("XLM/USD", agreed("XLM/USD", markets.of("XLM"), "native", "XLM"), EACH_SECOND_MS);
 for (const name of extra) {
   const coin = name.split("/")[0]!;
-  post(name, checked(markets.of(coin), noticed(name, reflector(coin)), FAR), EACH_SECOND_MS, 100);
+  post(name, checked(markets.of(coin), noticed(name, reflector(coin)), FAR), EACH_SECOND_MS);
 }
 const where = {
   network: stellar,
@@ -291,7 +298,7 @@ const stopServer = await startServer({
     feeds: session.feeds.map((f) => ({
       name: f.name,
       engine: toBase58(f.engine),
-      get unsettled() { return markets.isUnsettled(f.name.split("/")[0]!) || undefined; },
+      get unsettled() { return !posted.get(f.name)?.latest() || markets.isUnsettled(f.name.split("/")[0]!) || undefined; },
     })),
     tasks: toBase58(session.tasks),
     random: toBase58(session.random),

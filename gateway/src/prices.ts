@@ -8,7 +8,9 @@ import type { Pace } from "./pace.ts";
 export const PRICE = 100_000_000;
 /** An unchanged price is posted again this often, so readers can tell it is live. */
 const REPEAT_MS = 100;
-/** For a slower feed. Its price is looked at each 100 ms or a little later, and has to be posted within half a second. */
+/** Every price is history kept on disk, so a new one waits until the last is this old. */
+const LEAST_MS = 100;
+/** For a slower feed. An unchanged price has to be posted again within half a second. */
 export const EACH_SECOND_MS = 350;
 /** After this long without a word the last price is not posted again. A contract sees only when
  * it was posted, so this adds to the age it allows: Tapline's `STALE` and this fit in the second before a column that it sells nothing in. */
@@ -67,7 +69,7 @@ export function together(wallet: Pick<Wallet, "execute" | "executeCallsAndWait">
   };
 }
 
-/** Posts the source's price to the feed, at most once a block and once in `leastMs`. `join` sends the prices of a
+/** Posts the source's price to the feed when it changes, at once unless it did so just before. `join` sends the prices of a
  * session at rest, and the first one after it. */
 export function postPrices(
   wallet: Pick<Wallet, "execute"> & { join?: ReturnType<typeof together> },
@@ -76,7 +78,6 @@ export function postPrices(
   pace: Pick<Pace, "blockMs"> & Partial<Pick<Pace, "resting" | "onWake">>,
   onError: (error: unknown) => void,
   repeatMs = REPEAT_MS,
-  leastMs = 0,
 ) {
   const { latest } = careful(source, onError);
   let posted = 0n;
@@ -86,15 +87,14 @@ export function postPrices(
     clearTimeout(timer);
     const rests = !!pace.resting?.();
     const now = latest();
-    const next = !rests ? Math.max(leastMs, pace.blockMs()) : now ? 1000 - (Date.now() % 1000) + INTO_SECOND_MS : INTO_SECOND_MS;
+    const next = !rests ? pace.blockMs() : now ? 1000 - (Date.now() % 1000) + INTO_SECOND_MS : INTO_SECOND_MS;
     timer = setTimeout(post, next);
     if (!now) return;
     // A price that a busy engine held up is worth nothing. But slow blocks are far apart, except at rest, where the
     // price makes its own, and a slow source stands by its last price: that one is good until it is posted again.
-    const again = repeatMs > REPEAT_MS ? repeatMs : 0;
-    const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(again, rests ? 0 : 2 * pace.blockMs()));
+    const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(repeatMs, rests ? 0 : 2 * pace.blockMs()));
     const price = BigInt(Math.round(now.price * PRICE));
-    if (!wakes && price === posted && Date.now() - at < repeatMs) return;
+    if (!wakes && Date.now() - at < (price === posted ? repeatMs : LEAST_MS)) return;
     posted = price;
     at = Date.now();
     const invocation = FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: nanoseconds(now.at), until: nanoseconds(until) });

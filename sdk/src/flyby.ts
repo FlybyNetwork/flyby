@@ -23,7 +23,7 @@ export interface Status {
   council?: { threshold: number; members: { url: string; key: string }[] };
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
-  /** `unsettled` while the exchanges a price is made from are too few or unusually far apart, and for five seconds after. */
+  /** `unsettled` while there is no price, and while the exchanges it is made from are too few or unusually far apart, and five seconds more. */
   feeds: { name: string; engine: string; unsettled?: boolean }[];
   /** Contracts that call an app back: on a timer, and with random values. */
   tasks: string;

@@ -58,6 +58,8 @@ async function record(to: string) {
   }
 }
 
+/** The price that the gateway makes of these. */
+const made = (all: number[]) => middle(all.map((price) => ({ price, at: 0 })))?.price;
 const mean = (all: number[]) => all.reduce((sum, one) => sum + one, 0) / all.length;
 const quantile = (all: number[], part: number) => all.toSorted((a, b) => a - b)[Math.floor((all.length - 1) * part)] ?? NaN;
 const mid = ([bids, asks]: [Level[], Level[]]) => (bids[0]![0] + asks[0]![0]) / 2;
@@ -92,7 +94,7 @@ async function count(from: string) {
       const now = names.map((name) => byName.get(name)!.findLast((one) => Math.abs(one.at - at) < EVERY_MS)?.book);
       if (now.some((book) => !book)) continue;
       const usual = names.map((name) => mean(byName.get(name)!.filter((one) => Math.abs(one.at - at) < USUAL_MS).map(({ book }) => mid(book))));
-      const own = now.map((book, i) => mid(book!) / usual[i]!), before = middle(own)?.price;
+      const own = now.map((book, i) => mid(book!) / usual[i]!), before = made(own);
       if (!before) continue;
       const price = quantile(usual, 0.5);
       prices.push(price);
@@ -111,7 +113,7 @@ async function count(from: string) {
           for (const [n, push] of ways.entries()) {
             after[push.i] = push.to;
             [lost, money] = [lost + push.lost, money + push.money];
-            const moved = sign * ((middle(after)?.price ?? before) / before - 1) * price;
+            const moved = sign * ((made(after) ?? before) / before - 1) * price;
             pushes.forEach((far, i) => { if (moved >= far && lost < best[i]!.lost) best[i] = { lost, money, markets: n + 1 }; });
           }
         }

@@ -18,15 +18,16 @@ test("a price says until when it is worth taking", (t) => {
   const stop = postPrices(wallet, feed, source, { blockMs: () => blockMs }, assert.ifError);
   assert.deepEqual(sent.pop(), push(1_000_000, 999_600, 1_000_100));
   // The next block of a session at rest is half a second away.
+  t.mock.timers.tick(90);
   blockMs = 500;
   t.mock.timers.tick(10);
-  assert.deepEqual(sent.pop(), push(1_000_010, 999_610, 1_001_010));
+  assert.deepEqual(sent.pop(), push(1_000_100, 999_700, 1_001_100));
   stop();
   // A source that speaks every few seconds: good until it is posted again.
   blockMs = 10;
   const slow = { latest: () => ({ price: Date.now(), at: Date.now() - 4000 }), stop: () => {} };
   postPrices(wallet, feed, slow, { blockMs: () => blockMs }, assert.ifError, EACH_SECOND_MS)();
-  assert.deepEqual(sent.pop(), push(1_000_010, 996_010, 1_000_360));
+  assert.deepEqual(sent.pop(), push(1_000_100, 996_100, 1_000_450));
 });
 
 test("a source that throws costs its own posts only, and is told of once", (t) => {
@@ -51,16 +52,16 @@ test("a source that throws costs its own posts only, and is told of once", (t) =
 
 test("a feed whose price stands still has a post in every second", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
-  for (const [blockMs, leastMs] of [[10, 0], [13, 0], [30, 0], [10, 100], [500, 0], [500, 100]] as const) {
+  for (const blockMs of [10, 13, 30, 500]) {
     const start = Math.ceil(Date.now() / 1000) + 1;
     const seconds = new Set<number>();
     const wallet = { execute: async () => seconds.add(Math.floor(Date.now() / 1000)) } as unknown as Wallet;
     const source = { latest: () => ({ price: 0.4, at: Date.now() }), stop: () => {} };
-    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => blockMs }, assert.ifError, EACH_SECOND_MS, leastMs);
+    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => blockMs }, assert.ifError, EACH_SECOND_MS);
     for (let ms = 0; ms < 180_000; ms++) t.mock.timers.tick(1);
     stop();
     const missed = Array.from({ length: 170 }, (_, i) => start + i).filter((s) => !seconds.has(s));
-    assert.deepEqual(missed, [], `with blocks of ${blockMs} ms and posts ${leastMs} ms apart`);
+    assert.deepEqual(missed, [], `with blocks of ${blockMs} ms`);
   }
 });
 
@@ -70,11 +71,29 @@ test("a price that stands still is posted within half a second, also if each loo
     const at: number[] = [];
     const wallet = { execute: async () => at.push(Date.now()) } as unknown as Wallet;
     const source = { latest: () => ({ price: 0.4, at: Date.now() }), stop: () => {} };
-    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => 10 }, assert.ifError, EACH_SECOND_MS, look);
+    const stop = postPrices(wallet, new Uint8Array(32) as ContractAddress, source, { blockMs: () => look }, assert.ifError, EACH_SECOND_MS);
     for (let ms = 0; ms < 3000; ms++) t.mock.timers.tick(1);
     stop();
     assert.ok(at.length > 5 && at.slice(1).every((ms, i) => ms - at[i]! < 500), `with ${look} ms between looks`);
   }
+});
+
+test("a new price is posted at once after a quiet moment, and else as soon as the last is a tenth of a second old", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  let price = 100;
+  const at: number[] = [];
+  const wallet = { execute: async () => at.push(Date.now() - 1_000_000) } as unknown as Wallet;
+  // Said again after 350 ms if it stands still.
+  t.after(postPrices(wallet, new Uint8Array(32) as ContractAddress, { latest: () => ({ price, at: Date.now() }), stop: () => {} }, { blockMs: () => 10 }, assert.ifError, EACH_SECOND_MS));
+  const until = (ms: number, isMoving = false) => { while (Date.now() < 1_000_000 + ms) { if (isMoving) price++; t.mock.timers.tick(10); } };
+  until(200);
+  price++;
+  until(220);
+  price++;
+  until(330);
+  assert.deepEqual(at, [0, 210, 310]);
+  until(1330, true);
+  assert.equal(at.length, 13, "ten a second while it moves");
 });
 
 test("at rest each second has a price, soon after it began, and all feeds share one call", async (t) => {
