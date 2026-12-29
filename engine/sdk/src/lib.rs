@@ -915,6 +915,7 @@ mod tests {
 }
 
 /// A price as it came, with all that was known of the market then.
+#[cfg(feature = "moments")]
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Moment {
@@ -927,6 +928,7 @@ pub struct Moment {
 }
 
 /// What a feed still knows of its last few thousand prices.
+#[cfg(feature = "moments")]
 #[contract]
 pub trait FlybyMoments {
     /// As `push`, for a price of markets that are unusually far apart.
