@@ -17,8 +17,8 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
+import { goBack, ledgerOf } from "./backup.ts";
 import { asOwner } from "./operator.ts";
-import { goBack } from "./session.ts";
 import { lacksCall } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
@@ -55,7 +55,7 @@ async function main() {
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
   const net = NETWORKS[network];
   const dir = values.dir ? named(values.dir) : join("data", network);
-  if (what === "before-going-back") return `An earlier version can go on in ${dir} now. ${goBack(dir)} commits wait for Stellar in it`;
+  if (what === "before-going-back") return `An earlier version can go on in ${dir} now. ${await goBack(dir, ledgerOf(openRpc(net)))} commits wait for Stellar in it`;
   const session = join(dir, "session.json");
   const saved: { hub: string; operator: number; tokens: { symbol: string; stellar: string }[] } | undefined = existsSync(session) ? load(session) : undefined;
   const contractId = need(values.hub ?? saved?.hub, `There is no ${session}. Name the session's folder with --dir, or --hub and --operator`);

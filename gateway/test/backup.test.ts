@@ -6,12 +6,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { randomBytes } from "node:crypto";
-import { restoreCopy, saveCopy } from "../src/backup.ts";
+import { goBack, restoreCopy, saveCopy } from "../src/backup.ts";
 import { holdFolder } from "../src/node.ts";
 import { Payments } from "../src/payments.ts";
-import { accountsIn, channelsIn, checkRecords, goBack } from "../src/session.ts";
+import { accountsIn, channelsIn, checkRecords } from "../src/session.ts";
 import { load, save as write, toText } from "../src/text.ts";
 import { Waiting } from "../src/waiting.ts";
+import { PretendClock } from "./clock.ts";
 
 function world(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "flyby-backup-"));
@@ -33,6 +34,7 @@ function world(t: TestContext) {
   const landed = new Set<string>();
   const since = { seconds: 0 };
   const silent = { is: false };
+  const clock = new PretendClock();
   const ledger = {
     used: async (accounts: string[]) => {
       if (silent.is) throw new Error("no answer");
@@ -40,7 +42,7 @@ function world(t: TestContext) {
     },
     getTransaction: async (hash: string) => ({ status: landed.has(hash) ? "SUCCESS" : "NOT_FOUND", oldestLedgerCloseTime: since.seconds }) as never,
   };
-  return { dir, copy, back, owner, payer, channels, silent, used, landed, since, ledger, save: () => saveCopy(dir, copy, ledger), restore: (from = copy, to = back) => restoreCopy(from, to, ledger) };
+  return { dir, copy, back, owner, payer, channels, silent, used, landed, since, ledger, clock, save: () => saveCopy(dir, copy, ledger, clock), restore: (from = copy, to = back) => restoreCopy(from, to, ledger) };
 }
 const read = (...path: string[]) => readFileSync(join(...path)).toString("hex");
 
@@ -124,7 +126,11 @@ test("a copy that is damaged, cut short or added to is refused", async (t) => {
 test("only a session that is stopped is copied, and only to a new folder", async (t) => {
   const { dir, copy, save, ledger } = world(t);
   const letGo = holdFolder(dir);
+  // While a session runs, its file can name other rows than there are.
+  const session = readFileSync(join(dir, "session.json"));
+  write(join(dir, "session.json"), { port: "port", progress: { block: 9n, waiting: [1] } });
   await assert.rejects(save(), /Another gateway is using/);
+  writeFileSync(join(dir, "session.json"), session);
   letGo();
   await assert.rejects(saveCopy(dir, join(dir, "copy"), ledger), /inside the folder itself/);
   mkdirSync(copy);
@@ -144,9 +150,62 @@ test("a folder without the numbers of its accounts for commits is not copied, as
   used.set(known!, (9n << 32n) + 1n);
   await assert.rejects(save(), /numbers-commits\.json is missing.*bring that file along/);
   assert(!existsSync(copy));
-  // Without an answer it is asked when the copy is needed.
   silent.is = true;
-  await save();
+  assert.match((await save()).unknown!, /no answer/);
+});
+
+test("one question that Stellar doesn't answer takes nothing from what it says of the other accounts", async (t) => {
+  const { dir, copy, back, owner, payer, channels, used, landed, since, ledger, clock, save, restore } = world(t);
+  const all = [owner, payer, ...channels];
+  const lastOf = (account: string) => ({ number: 7n, hashes: [account], at: clock.time() });
+  write(join(dir, "numbers.json"), { [owner]: lastOf(owner), [payer]: lastOf(payer) });
+  write(join(dir, "numbers-commits.json"), Object.fromEntries(channels.map((account) => [account, lastOf(account)])));
+  for (const account of all) used.set(account, 7n), landed.add(account);
+  const { getTransaction } = ledger;
+  let failing = 1;
+  ledger.getTransaction = async (hash) => {
+    if (hash === payer && failing-- > 0) throw new Error("too many requests");
+    return getTransaction(hash);
+  };
+  const kept = () => (load(join(copy, "copied.json")) as { landed: string[] }).landed.sort();
+  assert.equal((await save()).unknown, undefined);
+  assert.deepEqual(kept(), [...all].sort());
+  rmSync(copy, { recursive: true });
+  failing = Infinity;
+  const from = clock.now();
+  assert.match((await save()).unknown!, /too many requests/);
+  assert(clock.now() - from <= 91_000);
+  assert.deepEqual(kept(), all.filter((account) => account !== payer).sort());
+  // Only that one is asked for again.
+  failing = 0;
+  landed.clear();
+  landed.add(payer);
+  since.seconds = clock.time() / 1000 + 1;
+  await restore();
+  assert(existsSync(back));
+});
+
+test("what is still on its way when a session is copied is waited for, until it has landed or no longer can", async (t) => {
+  for (const [which, lands] of [["owner", true], ["owner", false], ["channels", true], ["channels", false]] as const) {
+    const { dir, copy, owner, channels, used, landed, since, clock, save, restore } = world(t);
+    const out = which === "owner" ? [owner] : channels;
+    const lastOf = (account: string) => [account, { number: 7n, hashes: [account], at: clock.time() }];
+    const file = join(dir, which === "owner" ? "numbers.json" : "numbers-commits.json");
+    write(file, { ...(which === "owner" && load(file)), ...Object.fromEntries(out.map(lastOf)) });
+    for (const account of out) used.set(account, 6n);
+    const from = clock.now();
+    // One of them lands.
+    const late = out[0]!;
+    if (lands) void clock.sleep(20_000).then(() => (used.set(late, 7n), landed.add(late)));
+    assert.equal((await save()).unknown, undefined);
+    const took = clock.now() - from;
+    assert(lands && out.length === 1 ? took < 25_000 : took >= 60_000 && took <= 91_000, `${took}`);
+    assert.equal((load(join(copy, "copied.json")) as { landed: string[] }).landed.includes(late), lands);
+    // Stellar forgets it.
+    landed.clear();
+    since.seconds = clock.time() / 1000 + 1;
+    await restore();
+  }
 });
 
 test("a session goes on from its copy with what waited, and a copy made by hand of two moments starts nothing", async (t) => {
@@ -177,11 +236,12 @@ test("a session goes on from its copy with what waited, and a copy made by hand 
   writeFileSync(table, early);
   assert.throws(() => checkRecords(dir, accountsIn(dir)), /payments-port\.db has of the commits that wait.*doesn't start/);
   await assert.rejects(saveCopy(dir, `${copy}2`, ledger), /commits that wait/);
-  assert.throws(() => goBack(dir), /commits that wait/);
+  await assert.rejects(goBack(dir, ledger), /commits that wait/);
 });
 
 test("before an earlier version goes on, all that waits is put into the file it reads", async (t) => {
-  const { dir } = world(t);
+  const { dir, owner, channels: [known], used, silent, ledger, clock } = world(t);
+  const back = (at = dir, most?: number) => goBack(at, ledger, clock, most);
   const [table, session] = [join(dir, "payments-port.db"), join(dir, "session.json")];
   const waits = [1n, 2n].map((delegation) => ({ app: "a", commits: [{ key: Buffer.from([1]), delegation, number: 1n, state: Buffer.alloc(8), release: true }], actions: [] }));
   const waiting = new Waiting(table);
@@ -192,18 +252,32 @@ test("before an earlier version goes on, all that waits is put into the file it 
   assert.equal(load(session).progress.bundles, undefined);
   const none = join(dir, "none");
   mkdirSync(none);
-  assert.throws(() => goBack(none), /There is no .*none\/session\.json.*--dir/);
+  await assert.rejects(back(none), /There is no .*none\/session\.json.*--dir/);
   assert.deepEqual(readdirSync(none), []);
   const letGo = holdFolder(dir);
-  assert.throws(() => goBack(dir), /Another gateway is using/);
+  await assert.rejects(back(), /Another gateway is using/);
   letGo();
   // As one text, what waits has this many characters, and an earlier version can hold only so much.
   const size = waits.reduce((sum, one) => sum + toText(one).length + 1, 0);
   const before = readFileSync(session);
-  assert.throws(() => goBack(dir, size - 1), /2 commits wait for Stellar, which are 1 MB, and it can hold 1 MB\. Nothing was changed and nothing is lost/);
+  await assert.rejects(back(dir, size - 1), /2 commits wait for Stellar, which are 1 MB, and it can hold 1 MB\. Nothing was changed and nothing is lost/);
+  // An earlier version would go on in an old copy, as it looks at two accounts only.
+  const made = 9n << 32n;
+  write(join(dir, "numbers-commits.json"), { [known!]: { number: made + 1n, hashes: [], at: 0 } });
+  const from = clock.now();
+  for (const [account, number] of [[known!, made + 2n], [owner, 8n]] as const) {
+    const now = used.get(account);
+    used.set(account, number);
+    await assert.rejects(back(), new RegExp(`the newest folder.*${account} has sent something.*Nothing was changed`));
+    used.set(account, now ?? made + 1n);
+  }
+  assert.equal(clock.now(), from);
+  silent.is = true;
+  await assert.rejects(back(), /the newest folder.*no answer.*Nothing was changed/);
+  silent.is = false;
   assert.deepEqual(readFileSync(session), before);
   for (let again = 0; again < 2; again++) {
-    assert.equal(goBack(dir, size), 2);
+    assert.equal(await back(dir, size), 2);
     assert.deepEqual(load(session), { port: "port", progress: { block: 9n, bundles: waits } });
   }
 });

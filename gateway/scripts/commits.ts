@@ -64,7 +64,7 @@ const troubles = new Map<string, number>();
 const payments = new Payments(":memory:");
 const bridge = startBridge({
   stellar,
-  calls: hubCalls({ stellar, hub, operator, owner, payer, signer, channels }),
+  calls: hubCalls({ stellar, hub, operator, owner, payer, signer, channels: () => channels }),
   client: engine as unknown as Client,
   wallet: {} as Wallet,
   port: new Uint8Array(32) as ContractAddress,

@@ -46,7 +46,9 @@ import { localStorage } from "../../apps/pretend.ts";
 import { Purse } from "../../apps/purse.ts";
 import { Player } from "../../apps/roulette/src/player.ts";
 import { engineCode } from "../src/artifacts.ts";
-import { channelsOf, startSession, XLM_LOW } from "../src/session.ts";
+import { goBack, ledgerOf } from "../src/backup.ts";
+import { lastIn } from "../src/numbers.ts";
+import { accountsIn, channelsOf, startSession, XLM_LOW } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { load, save } from "../src/text.ts";
@@ -60,7 +62,7 @@ const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const events: BridgeEvent[] = [];
 const errors: unknown[] = [];
 /** What the sessions send to Stellar with commits and with the faucet's orders, in turn, and those that met another of their account. */
-const sent: { what: string; source: string }[] = [];
+const sent: { hash: string; what: string; source: string }[] = [];
 const met: string[] = [];
 const failed = new Set<string>();
 const under = new Map<string, { hash: string; what: string }>();
@@ -547,6 +549,38 @@ test("a restart loses nothing and repeats nothing", async () => {
   }
   session = await open();
   wallet = openWallet(session.client, player);
+});
+
+test("after an earlier version the owner's account sends one commit first, so that version too sees that its copies are old", async () => {
+  await (await counter.request_undelegation({ user })).signAndSend();
+  await until("the hand-back", async () => !(await isAway()));
+  const delegation = await delegate(game);
+  await arrived(delegation);
+  await session.stop();
+  const ledger = ledgerOf(openRpc(net));
+  await goBack(dir, ledger);
+  const copy = `${dir}-earlier`;
+  execFileSync("cp", ["-Rp", dir, copy]);
+  sent.length = 0;
+  try {
+    session = await open();
+    wallet = openWallet(session.client, player);
+    const start = await onStellar();
+    for (const n of [1n, 2n]) {
+      await tap(delegation, 1);
+      await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
+      await until(`commit ${n}`, async () => (await onStellar()) === start + n);
+    }
+    const [owner] = accountsIn(dir) as [string];
+    const from = [...new Map(sent.filter((tx) => tx.what === "commit").map((tx) => [tx.hash, tx.source])).values()];
+    assert.equal(from[0], owner);
+    assert(!from.slice(1).includes(owner) && from.length > 1);
+    // This is all that the earlier version compares.
+    assert((await ledger.used([owner])).get(owner)! > lastIn(copy).own[owner]!.number);
+    await assert.rejects(goBack(copy, ledger), /the newest folder/);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
 });
 
 test("timers run and dice are rolled, also across a restart", async () => {

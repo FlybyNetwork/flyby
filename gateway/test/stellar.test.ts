@@ -128,7 +128,7 @@ test("commits go out side by side from accounts of their own, and none of them c
   const stellar = openRpc(net);
   const { hub, operator } = calls;
   const sent: string[] = [];
-  const beside = hubCalls({ stellar, hub: hub as ReturnType<typeof openHub>, operator, owner: owner!, payer: payer!, signer: signer!, channels, sending: async (tx) => void sent.push(tx.source) });
+  const beside = hubCalls({ stellar, hub: hub as ReturnType<typeof openHub>, operator, owner: owner!, payer: payer!, signer: signer!, channels: () => channels, sending: async (tx) => void sent.push(tx.source) });
   assert.equal(beside.atOnce(), 2);
   const state = Buffer.alloc(8);
   await (await probe.delegate({ hub: hub.options.contractId, operator, engine_app: randomBytes(32), first: 10, count: 2, state })).signAndSend();

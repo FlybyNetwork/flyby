@@ -812,7 +812,9 @@ class Bridge {
    * refuses waits by itself. Returns whether to wait before trying the same again. */
   private async sendOne(app: string, q: Queue) {
     const { report } = this.o;
-    const news = merge(this.front(app, q)).commits.filter((c) => !q.landed.has(c.delegation));
+    // After a restart the engine's blocks are read again, so what comes in can also be older than what Stellar has.
+    const isDue = (c: { delegation: bigint; number: bigint }) => c.number > (q.landed.get(c.delegation) ?? GONE);
+    const news = merge(this.front(app, q)).commits.filter((c) => !isDue(c));
     const isUnsure = q.ran === undefined && this.front(app, q).some((b) => b.actions.length);
     if (news.length || isUnsure) await this.look(app, q, news);
     // More may have come in meanwhile, which has to be looked at first, or acts on what another is at.
@@ -826,6 +828,7 @@ class Bridge {
     if (ready.length > 1 || q.refused?.id !== id) q.refused = undefined;
     const times = q.refused?.times ?? 0;
     const whole = merge(ready);
+    if (!whole.commits.every(isDue)) return;
     const why = await this.tryCommit(app, q, ready, whole);
     if (!why) return void (this.landedAt = q.landedAt = this.clock.now());
     // A record may have been taken back meanwhile, or an earlier try have landed

@@ -51,7 +51,7 @@ import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
-import { hasAll, type InFile, sizeOf, Waiting } from "./waiting.ts";
+import { hasAll, type InFile, Waiting } from "./waiting.ts";
 import { whole } from "./whole.ts";
 import { answered } from "./within.ts";
 
@@ -123,7 +123,7 @@ export interface SessionOptions {
   onExit?: (log: string) => void;
 }
 
-interface Saved {
+export interface Saved {
   /** What its contracts were made from. */
   code?: string;
   hub: string;
@@ -143,6 +143,8 @@ interface Saved {
   raised?: boolean;
   /** Whether it takes no more deposits, as it is about to end. */
   closing?: boolean;
+  /** Whether the owner's account sends the next commit. An earlier version knows no other, and only so finds out that a copy it made is old. */
+  isOwnersTurn?: boolean;
 }
 
 /** Starts an engine, sets it up on first use, and links it to Stellar. */
@@ -304,6 +306,7 @@ export async function startSession(options: SessionOptions) {
     const payments = new Payments(paymentsFile(dir, saved), options.cashOuts);
     const waiting = new Waiting(paymentsFile(dir, saved));
     let bundles = waiting.read(saved.progress);
+    if (saved.progress.bundles) saved.isOwnersTurn = true;
     const saver = startSaver({
       height: async () => (await client.getChainTip()).blockHeight,
       write: (text) => replaceAside(file, text),
@@ -337,7 +340,7 @@ export async function startSession(options: SessionOptions) {
     // Named like `payments`, but it can be made again from the engine.
     const books = hasResults ? openBooks(node.url, resultsFile(dir, saved), tokens) : undefined;
     const channels: Keypair[] = [];
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, sending: (tx) => numbers.sending(tx), ...keys, channels });
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, hasResults, sending: (tx) => numbers.sending(tx), ...keys, channels: () => (saved.isOwnersTurn ? [] : channels) });
     /** Without some of them the others send the commits, and without any the owner's account does. */
     const openChannels = async (known: Map<string, bigint>) => {
       await Promise.all(keys.channels.filter((key) => !channels.includes(key)).map(async (key) => {
@@ -365,9 +368,12 @@ export async function startSession(options: SessionOptions) {
       settled: (signal) => numbers.settled([keys.owner.publicKey(), ...made.keys()], signal),
       calls: {
         ...calls,
-        commit: (bundle, signal, since) => {
+        commit: async (bundle, signal, since) => {
           const go = () => calls.commit(bundle, signal, since);
-          return channels.length ? go() : turns.run("", go, signal);
+          if (channels.length && !saved.isOwnersTurn) return go();
+          const done = await turns.run("", go, signal);
+          saved.isOwnersTurn = undefined;
+          return done;
         },
       },
       client,
@@ -697,7 +703,7 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
   return (await tx.signAndSend()).result.options.contractId;
 }
 
-const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
+export const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
 const resultsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `results-${port}.db`);
 
 /** What a file holds, or nothing if it is missing or was cut short. */
@@ -741,32 +747,6 @@ export function checkRecords(dir: string, accounts: string[]) {
   ];
   if (missing.length) {
     throw new Error(`${missing.join(" and ")} is missing or not complete. Without it a cash-out could be forgotten or paid twice, so the session doesn't start. Look for it where the folder was before, and bring back the whole folder as it was when the session last stopped, not an older copy. Delete nothing here`);
-  }
-}
-
-/** How much can wait in an earlier version's file. It writes the file as one text, and Node.js makes none of over 537 million characters. */
-const MOST_TO_GO_BACK = 400_000_000;
-
-/** Writes what waits into the session's file, as a version from before `Waiting` reads it. Such a one doesn't start without. Returns how much that is. */
-export function goBack(dir: string, most = MOST_TO_GO_BACK) {
-  const file = join(dir, "session.json");
-  if (!existsSync(file)) throw new Error(`There is no ${file}. Name the session's folder with --dir`);
-  const letGo = holdFolder(dir);
-  try {
-    checkRecords(dir, accountsIn(dir));
-    const saved: Saved = load(file);
-    const size = sizeOf(paymentsFile(dir, saved), saved.progress);
-    if (size > most) {
-      const mb = (characters: number) => Math.ceil(characters / 1e6);
-      throw new Error(`An earlier version can't go on here: ${saved.progress.waiting!.length} commits wait for Stellar, which are ${mb(size)} MB, and it can hold ${mb(most)} MB. Nothing was changed and nothing is lost: the session goes on with this version`);
-    }
-    const waiting = new Waiting(paymentsFile(dir, saved));
-    const bundles = waiting.read(saved.progress);
-    waiting.close();
-    save(file, { ...saved, progress: { ...saved.progress, bundles, waiting: undefined } });
-    return bundles.length;
-  } finally {
-    letGo();
   }
 }
 

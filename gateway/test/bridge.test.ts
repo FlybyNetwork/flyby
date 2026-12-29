@@ -116,7 +116,7 @@ class PretendHub {
       const { hash, ledger } = await this.land(() => {
         for (const c of b.commits) {
           const record = this.records.get(`${b.app}/${c.key[0]}`);
-          if (record?.delegation !== c.delegation || record.commits !== c.after) {
+          if (record?.delegation !== c.delegation || record.commits !== c.after || c.number <= c.after) {
             throw new Refused("WrongCommit");
           }
         }
@@ -2468,6 +2468,33 @@ test("an app that has sent nothing for an hour is forgotten", async () => {
   assert.equal(asked, 2);
 });
 
+test("after a restart nothing goes out that is older than what Stellar has", async () => {
+  for (const isDuringLook of [false, true]) {
+    const [hub, engine] = [new PretendHub(), new PretendEngine()];
+    hub.records.set(`${app}/1`, { delegation: 1n, commits: 7n });
+    const sent: bigint[] = [];
+    const { commit } = hub.calls;
+    hub.calls.commit = async (b, ...rest) => {
+      sent.push(...b.commits.map((c) => c.number));
+      return commit(b, ...rest);
+    };
+    const again = () => { for (const number of [3n, 4n]) engine.commit([1n], number); };
+    const { record } = hub.calls.hub as any;
+    (hub.calls.hub as any).record = async (of: object) => {
+      if (isDuringLook) again();
+      await clock.sleep(500);
+      return record(of);
+    };
+    const b = open(hub, { bundles: [bundle(app, 1n, 2n)] }, engine);
+    await clock.sleep(2000);
+    if (!isDuringLook) again();
+    await clock.sleep(5000);
+    engine.commit([1n], 8n);
+    await until("the next one", () => hub.records.get(`${app}/1`)!.commits === 8n, 60);
+    assert.deepEqual(sent, [8n], `${isDuringLook}`);
+    await b.stop();
+  }
+});
 test("the link's health tells how long ago the session's events were read", async () => {
   const engine = new PretendEngine();
   const b = open(new PretendHub(), {}, engine);

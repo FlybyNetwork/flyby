@@ -324,9 +324,9 @@ export function hubCalls(o: {
   owner: Keypair;
   payer: Keypair;
   signer: Keypair;
-  /** Accounts that send the commits, as Stellar takes one transaction of each a ledger. Without any the owner's does, and more can
-   * be put here at any time. */
-  channels?: Keypair[];
+  /** Accounts that send the commits, as Stellar takes one transaction of each a ledger. Without any the owner's does, and others can
+   * be given at any time. */
+  channels?: () => Keypair[];
   council?: Council;
   /** What `letsLeave` says of the hub. */
   hasResults?: boolean;
@@ -401,7 +401,10 @@ export function hubCalls(o: {
       return all;
     },
   };
-  const channels = () => (o.channels?.length ? o.channels : [o.owner]);
+  const channels = () => {
+    const given = o.channels?.() ?? [];
+    return given.length ? given : [o.owner];
+  };
   /** The last to be used is at the end, as a server can be behind on its number. */
   const used: Keypair[] = [];
   const busy = new Set<Keypair>();
