@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { EACH_SECOND_MS, SILENT_MS } from "../../../gateway/src/prices.ts";
-import { askedIn, DOLLAR, exactly, inUnits, LEAD, leastOf, lineOf, linkTo, marketIn, PAIRS, STAKES } from "./market.ts";
+import { askedIn, DOLLAR, exactly, fillIn, inUnits, LEAD, leastOf, lineOf, linkTo, marketIn, PAIRS, STAKES } from "./market.ts";
 
 test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
   for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
@@ -61,4 +61,14 @@ test("the line from before a visit goes through each second's lowest and highest
   const bars = [{ second: 7, low: 1e8, high: 3e8 }, { second: 8, low: 1e8, high: 2e8 }, { second: 11, low: 5e8, high: 5e8 }];
   assert.deepEqual(lineOf(bars), [[7250, 1], [7750, 3], [8250, 2], [8750, 1], [11_250, 5], [11_750, 5]].map(([at, price]) => ({ at, price })));
   assert.deepEqual(lineOf([]), []);
+});
+
+test("what the page missed is filled in from the contract, before what it heard and in the middle", () => {
+  const prices = [20_100, 20_900, 27_300].map((at) => ({ at, price: 9 }));
+  fillIn(prices, [18, 19, 20, 21, 22, 23, 24, 25, 26, 27].map((second) => ({ second, low: 1e8, high: 1e8 })));
+  const at = prices.map((p) => p.at);
+  assert.deepEqual(at, [...at].sort((a, b) => a - b));
+  assert.deepEqual(prices.filter(({ price }) => price === 9).map((p) => p.at), [20_100, 20_900, 27_300], "what it heard stays");
+  assert(at.every((one, i) => !i || one - at[i - 1]! < 2000), "no hole is left");
+  assert.equal(new Set(at).size, at.length);
 });

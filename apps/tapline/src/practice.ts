@@ -122,7 +122,7 @@ export function startPractice() {
     if (!!why !== isClosed) say(why ?? "Squares are back on sale.");
     isClosed = !!why;
     back = why ? secondsLeft(why) : undefined;
-    $("quote").textContent = dollars(market.price / UNIT, 2);
+    $("quote").textContent = dollars(chart.shown || market.price / UNIT, 2);
   }
 
   let seen = true;

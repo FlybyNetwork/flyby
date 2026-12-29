@@ -77,10 +77,12 @@ export interface Scene {
 export const firstOnSale = (now: number, lead: number) => Math.ceil((now + lead) / 1000 / COLUMN);
 
 export function payAt(board: Board | undefined, column: number, row: number) {
-  if (!board || row < board.row || row >= board.row + ROWS) return 0;
-  if (column < board.column || column >= board.column + COLUMNS) return 0;
-  return board.pays[(column - board.column) * ROWS + row - board.row] ?? 0;
+  return covers(board, column, row) ? (board!.pays[(column - board!.column) * ROWS + row - board!.row] ?? 0) : 0;
 }
+
+/** Whether a board says anything of a square, if only that it is not on sale. */
+const covers = (board: Board | undefined, column: number, row: number) =>
+  !!board && row >= board.row && row < board.row + ROWS && column >= board.column && column < board.column + COLUMNS;
 
 export interface Squares {
   /** The canvas these are for. */
@@ -607,7 +609,8 @@ export class Chart {
     for (let c = opens; c <= end.column; c++) {
       for (let r = first.row; r <= end.row; r++) {
         const pays = shut ? payAt(shut, c - next + shut.column, r - bottom + shut.row) : payAt(board, c, r);
-        if (!pays && !sold) continue;
+        // What this page has not asked for yet may be on sale.
+        if (!pays && !(shut ? covers(shut, c - next + shut.column, r - bottom + shut.row) : sold && covers(board, c, r))) continue;
         const key = `${c}/${r}`;
         let cell = this.cells.get(key);
         if (!cell) this.cells.set(key, (cell = { column: c, row: r, pays: 0, label: NONE, shown: 0 }));

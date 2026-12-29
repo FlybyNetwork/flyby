@@ -94,6 +94,13 @@ export function lineOf(bars: { second: number; low: number; high: number }[]) {
   return line;
 }
 
+/** Adds what the contract kept to the prices that this page heard, for the seconds in which it heard none. */
+export function fillIn(prices: { at: number; price: number }[], bars: Parameters<typeof lineOf>[0]) {
+  const missed = lineOf(bars).filter((kept) => !prices.some(({ at }) => Math.abs(at - kept.at) < 1000));
+  prices.push(...missed);
+  prices.sort((a, b) => a.at - b.at);
+}
+
 export function columnAt(ms: number) {
   return Math.floor(ms / 1000 / COLUMN);
 }

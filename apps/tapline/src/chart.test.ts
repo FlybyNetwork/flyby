@@ -97,15 +97,27 @@ test("a square that is not on sale beside others that are shows a dash, the pric
   assert.equal(chart.shown, 60_005);
   const one = none.with(8, 200);
   assert(shows(one).includes("2.00") && words.includes("–") && !words.includes("0.00"));
+  const far = (pays: number[], column: number) => {
+    words.length = 0;
+    chart.draw({ now, prices: [{ at: now, price: 60_005 }], board: { column, row: 5992, pays }, marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
+    return words.filter((word) => word === "–").length;
+  };
+  Object.assign(chart, { cells: new Map() });
+  const [all, fewer] = [far(one, column), (Object.assign(chart, { cells: new Map() }), far(one, column - 4))];
+  assert(fewer < all, "nor of those that the board does not reach");
   shows(one, 60_006);
   assert(chart.shown > 60_005 && chart.shown < 60_006, "on its way");
+  assert(words.includes(chart.shown.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })), "and so does the price beside the board");
   const moves = (ago: number[]) => {
     calls.length = 0;
     chart.draw({ now, prices: ago.map((s) => ({ at: now - 1000 * s, price: 60_006 })), board: undefined, marks: [].values(), marked: () => false, others: [].values(), lead: 1000 } as unknown as Parameters<Chart["draw"]>[0]);
     return calls.filter((name) => name === "moveTo").length;
   };
   const whole = moves([9, 8, 7, 6, 5, 4, 3, 2, 1, 0]);
-  assert.equal(moves([9, 8, 7, 2, 1, 0]), whole + 1, "no line over a time without prices");
+  assert.equal(moves([9, 8, 7, 4.2, 3, 2, 1, 0]), whole, "nearly three seconds are no gap");
+  assert.equal(moves([9, 8, 7, 3.8, 3, 2, 1, 0]), whole + 1, "no line over a longer time without prices");
+  const lines = (ago: number) => (moves([9, 8, 7, 6, 5, 4, ago]), calls.filter((name) => name === "lineTo").length);
+  assert.equal(lines(3.2), lines(2.8) - 1, "nor on to now, once none has come for as long");
 });
 
 test("a tap goes by the odds that were seen or read out, so they fall by a tenth at most in all", (t) => {

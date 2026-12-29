@@ -14,7 +14,7 @@ import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, type Mark, PAST, payAt, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, inUnits, LEAD, leastOf, lineOf, linkTo, marketIn, PAIRS, remember, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, inUnits, LEAD, leastOf, linkTo, marketIn, PAIRS, remember, STAKES } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { FASTEST, whyUnsold } from "./odds.ts";
 import { startPanel } from "./panel.ts";
@@ -129,7 +129,7 @@ requestAnimationFrame(function frame() {
   chart.sign = isIn() ? "$" : "";
   chart.draw({ now, prices, board, marks: mine.mine.values(), marked: (c, r) => mine.has(c, r), others: bets.others.values(), lead: closing(), stake: isIn() ? stake : COSTS, hint: !$("start").hidden, back: secondsLeft($("closed").textContent) });
   // With the line, so that it goes over every price on the way.
-  if (prices.length && chart.shown) showPrice(chart.shown);
+  if (prices.length && chart.shown) showPrice(isCalm.matches ? prices.at(-1)!.price : chart.shown);
   requestAnimationFrame(frame);
 });
 const panel = startPanel(
@@ -505,9 +505,11 @@ function showChanges(price: number) {
 }
 
 let toldPrice = "";
+/** Kept, as this runs in every frame. */
+const format = new Intl.NumberFormat("en-US", { minimumFractionDigits: pair.digits, maximumFractionDigits: pair.digits });
 /** The arrow goes by the last ten seconds. */
 function showPrice(price: number) {
-  const text = `$${price.toLocaleString("en-US", { minimumFractionDigits: pair.digits, maximumFractionDigits: pair.digits })}`;
+  const text = `$${format.format(price)}`;
   if (text === toldPrice) return;
   $("price").textContent = toldPrice = text;
   const before = prices.find(({ at }) => at >= prices.at(-1)!.at - 10_000)!.price;
@@ -621,18 +623,18 @@ async function open() {
     const recent = await past(client, [wanted], (e) => decodeTap(e) ?? undefined, (seen) => Number(seen.at(-1)!.fields.column) < now - COLUMNS, 2);
     for (const event of recent.reverse()) if (event.name === "TapEvent" && event.topics.player.join() !== me && Number(event.fields.column) >= now) bets.see(event);
   };
-  /** The line from before this page listened. */
-  const before = async (at: number) => {
+  /** The line from before this page listened, or while it was away. */
+  const fill = async (at: number) => {
     const now = Math.floor(at / 1000);
     // One that cannot be read leaves a gap in the line, and not all of it out.
     const kept = await Promise.all(Array.from({ length: PAST }, (_, i) => barsOf([now - PAST + i]).catch(() => [])));
-    prices.unshift(...lineOf(kept.flat()).filter((p) => p.at < (prices[0]?.at ?? 0)));
+    fillIn(prices, kept.flat());
   };
   let heard = performance.now();
   flyby.follow({
     contracts: [feed, app, ...(other ? [engineAddress(other.app)] : [])],
     // Also after a silence, in which the line may have touched something.
-    connected: () => Promise.all([resync(), missed(), catchUp(), prices.length ? recall().then(seeOthers) : undefined]),
+    connected: () => Promise.all([resync(), missed(), catchUp(), ...(prices.length ? [recall().then(seeOthers), fill(engineNow())] : [])]),
     take: (events) => {
       let mine = false;
       for (const e of events) {
@@ -644,7 +646,7 @@ async function open() {
           // The board goes by what the chart shows, which is after the next frame.
           if (!prices.length) {
             requestAnimationFrame(() => void ask());
-            void before(at);
+            void fill(at);
             // Both need the session's time, which the first price tells.
             recall().then(seeOthers).catch(console.warn);
           }
