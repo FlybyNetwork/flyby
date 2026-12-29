@@ -169,9 +169,10 @@ export class Flipper extends Account {
     return value;
   }
 
-  /** What this player still has at a coin which this one replaced. How one landed is told once. */
+  /** What this player still has at a coin which this one replaced. How one landed is told once. Throws if one couldn't be read. */
   async older(): Promise<Older | undefined> {
     const mine = `-${toBase58(this.address)}`;
+    let failed: unknown;
     for (const place of Object.keys(localStorage)) {
       if (!place.startsWith(SENT) || !place.endsWith(mine) || place === this.#place() || this.#over.has(place)) continue;
       const app = engineAddress(place.slice(SENT.length, -mine.length));
@@ -180,8 +181,8 @@ export class Flipper extends Account {
       try {
         there = (await look.view({ client: this.flyby.client, address: app, args: { player: this.address, stakes: [stake] } })).value;
       } catch (e) {
-        // Without an answer the next read asks again.
         if (await this.isGone(app, e)) this.#over.add(place);
+        else failed = e;
         continue;
       }
       const seat = there.seats.find(({ player }) => same(player, this.address));
@@ -192,6 +193,7 @@ export class Flipper extends Account {
       localStorage.removeItem(place);
       if (landed) return { app, landed };
     }
+    if (failed) throw failed;
   }
 
   async count() {

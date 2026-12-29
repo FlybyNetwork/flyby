@@ -70,7 +70,7 @@ const calls: string[] = [];
 const words: string[] = [];
 let kept: object | undefined;
 /** A stake that waits at a coin that this one replaced. */
-let left: { app: string; seat?: { heads: boolean; stake: bigint; app: string }; flip?: Flip; landed?: object } | undefined;
+let left: { app: string; seat?: { heads: boolean; stake: bigint; app: string }; flip?: Flip; landed?: object } | Error | undefined;
 /** The first test money is there. */
 let isReady = false;
 /** What the proof of a flip comes to. */
@@ -108,7 +108,7 @@ mock.module("./flipper.ts", { namedExports: {
     seedIn = (flip: Flip) => hex(flip.player.address === ME ? flip.player.seed : flip.rival!.seed);
     other = (flip: Flip) => (flip.rival ? "GBrival" : undefined);
     landed = async () => { calls.push("ask"); return hide ? undefined : landed; };
-    older = async () => left;
+    older = async () => orThrow(left);
     readKey = async () => {};
     ahead = async () => { aheads++; await readsAhead; };
     refresh = (isNew: boolean) => void refreshes.push(isNew);
@@ -135,7 +135,7 @@ mock.module("./flipper.ts", { namedExports: {
     leave = async ({ stake, app }: { stake: bigint; app?: string }) => {
       calls.push(app ? `leave ${app}` : "leave");
       if (refuse) throw new Error(refuse);
-      if (app) left = undefined;
+      if (app && !(left instanceof Error)) left = undefined;
       seats = seats.filter(({ player }) => player !== ME);
       held += stake;
       if (isLost) throw new Error("NoAnswer");
@@ -1047,6 +1047,35 @@ test("a stake that still waits at an older coin is said to be there, and comes b
   assert.deepEqual([calls, isOn("flip"), text("notice")], [["leave older"], true, "Your 10 XLM are back."]);
 });
 
+test("a stake at an older coin stays there while that can't be read, and is asked for until it can", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  await calm();
+  const waits = { app: "older", seat: { heads: true, stake: 10n * X, app: "older" } };
+  const says = () => [/Your 10 XLM still wait in an older version/.test(part("#against span").textContent), isOn("leave"), part("#leave").hidden];
+  const looks = async () => { every(); await settled(); };
+  // Also if it can't be read from the start. The new coin is there to play meanwhile.
+  left = new Error("no answer");
+  await page.read().then(page.show);
+  assert.deepEqual([says(), isOn("flip")], [[false, false, true], true]);
+  left = waits;
+  await looks();
+  assert.deepEqual([says(), isOn("flip")], [[true, true, false], false]);
+  left = new Error("no answer");
+  for (let i = 0; i < 2; i++) await looks();
+  assert.deepEqual([says(), isOn("flip"), row[0]!.disabled], [[true, true, false], true, false], "one that never answers again is not in the way");
+  left = waits;
+  await looks();
+  assert.deepEqual([says(), isOn("flip")], [[true, true, false], false]);
+  // Taken back, it's not there any more, also if that can't be read.
+  left = new Error("no answer");
+  await looks();
+  await press("leave");
+  assert.deepEqual([calls, says()[0], text("notice")], [["leave older"], false, "Your 10 XLM are back."]);
+  left = undefined;
+  await looks();
+  assert.equal(says()[0], false);
+});
+
 test("a rival who uses a seed again is met again", async () => {
   await calm();
   for (const heads of [false, true]) {
@@ -1128,7 +1157,7 @@ test("a press from before the sign-in sends nothing once it would mean something
   assert.match(text("notice"), /nothing was sent/);
 });
 
-test("a coin in the air at an older version is given back there, and its end is told", async () => {
+test("a coin in the air at an older version is given back there, and its end is told", async (t) => {
   await calm();
   const flip = { player: { address: ME, seed: bytes(5) }, rival: null, heads: true, stake: 10n * X, at: BigInt(Date.now() - 1000) };
   left = { app: "older", flip };
@@ -1143,6 +1172,14 @@ test("a coin in the air at an older version is given back there, and its end is 
   every();
   await settled();
   assert.deepEqual(calls, ["give back older"]);
+  // Also while that one can't be read.
+  t.mock.method(console, "warn", () => {});
+  left = new Error("no answer");
+  for (let i = 0; i < 2; i++) {
+    every();
+    await settled();
+  }
+  assert.equal(calls.length, 3);
   const ends = [[true, /^Heads in an older version of this game. You won 10 XLM/], [false, /You lost 10 XLM/], [null, /never landed .* 10 XLM are back/]] as const;
   for (const [heads, words] of ends) {
     left = { app: "older", landed: { flip, heads } };
