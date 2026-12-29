@@ -1,6 +1,6 @@
 // One price for a coin in dollars from many exchanges at once, so that a push on one of them can't take it past what the others say.
 
-import { type PriceSource, SILENT_MS } from "./prices.ts";
+import { type PriceSource, SILENT_MS, since } from "./prices.ts";
 import { load, replaceAside, toText } from "./text.ts";
 
 /** Price and size, as the exchange writes them. */
@@ -165,20 +165,20 @@ const KEPT_MS = 86_400_000;
 const KEPT_TIMES = 60;
 const PING_MS = 15_000;
 
-/** Either way, as this clock can be put right meanwhile. */
-const since = (time: number) => Math.abs(Date.now() - time);
 const mean = (all: number[]) => all.reduce((sum, one) => sum + one, 0) / all.length;
 const median = (all: number[]) => {
   const sorted = all.toSorted((a, b) => a - b), half = sorted.length >> 1;
   return sorted.length % 2 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2;
 };
 
-function follow(market: Market, coins: string[]) {
+function follow(market: Market, coins: string[], isOutage: (coin: string) => boolean) {
   const offers = new Map<string, { said: string; price: number | undefined; changed: number }>();
   /** How often in a row the line ended right after it was asked for a coin, without a word on it. Some hang up on one they don't have. */
   const refused = new Map<string, number>();
   let heard = 0;
-  /** How long its offers take to get here at least, give or take what the two clocks differ. */
+  const isRefused = (coin: string) => (refused.get(coin) ?? 0) > 1;
+  /** How long its offers take to get here at least, give or take what the two clocks differ. A new line keeps it, or it would take what
+   * comes late from the start for the usual. */
   let least = Infinity, before = 0;
   let asked: { coin: string; at: number } | undefined;
   let socket: WebSocket | undefined;
@@ -195,7 +195,8 @@ function follow(market: Market, coins: string[]) {
     const mine = (socket = new WebSocket(market.url));
     // What it said before may have changed since.
     offers.clear();
-    [least, asked] = [Infinity, undefined];
+    asked = undefined;
+    let isFirst = true;
     reopen(DEAD_MS);
     const ask = ([coin, ...rest]: string[]) => {
       if (mine !== socket || !coin) return;
@@ -210,7 +211,7 @@ function follow(market: Market, coins: string[]) {
     };
     mine.onopen = () => {
       if (market.first) mine.send(JSON.stringify(market.first));
-      ask([...new Set([LOUD, ...coins])].filter((coin) => (refused.get(coin) ?? 0) < 2));
+      ask([...new Set([LOUD, ...coins])].filter((coin) => !isRefused(coin) || isOutage(coin)));
     };
     mine.onmessage = ({ data }) => {
       if (mine !== socket) return;
@@ -221,8 +222,8 @@ function follow(market: Market, coins: string[]) {
         if (!pair) return;
         reopen(DEAD_MS);
         const took = now - (market.when?.(message) || now);
-        least = least === Infinity ? took : Math.max(Math.min(took, least + (now - before) * DRIFT), least - FALL_MS);
-        before = now;
+        least = Math.max(Math.min(took, least + (now - before) * DRIFT), isFirst ? -Infinity : least - FALL_MS);
+        [before, isFirst] = [now, false];
         const at = Date.now() - (took - least);
         heard = heard > Date.now() ? at : Math.max(heard, at);
         const said = JSON.stringify([bid, ask]);
@@ -240,7 +241,8 @@ function follow(market: Market, coins: string[]) {
     mine.onerror = () => {};
     mine.onclose = () => {
       if (mine !== socket) return;
-      if (asked && asked.coin !== LOUD && !offers.has(asked.coin) && performance.now() - asked.at < ANSWER_MS) {
+      // A line on which nothing was heard says nothing of the coin.
+      if (asked && offers.has(LOUD) && !offers.has(asked.coin) && performance.now() - asked.at < ANSWER_MS) {
         refused.set(asked.coin, (refused.get(asked.coin) ?? 0) + 1);
         again ??= setTimeout(() => {
           again = undefined;
@@ -256,6 +258,7 @@ function follow(market: Market, coins: string[]) {
   open();
   const pings = market.ping && setInterval(() => socket?.readyState === 1 && socket.send(typeof market.ping === "string" ? market.ping : JSON.stringify(market.ping)), PING_MS);
   return {
+    isRefused,
     said(coin: string, within: number) {
       const now = offers.get(coin);
       return now?.price && since(heard) < within && since(now.changed) < STANDS_MS ? { price: now.price, at: heard } : undefined;
@@ -308,7 +311,7 @@ export function together(spot: Said[], futures: Said[]) {
 export function blend(shares: Shares = new Map()) {
   let learnt = -Infinity;
   /** Until so much is learned after a start with nothing, the price is unsettled. */
-  let looks = shares.size ? KEPT_TIMES : 0;
+  let looks = Math.max(0, ...[...shares.values()].map(({ times }) => times));
   const isFuture = (name: string) => !!MARKETS[name]!.isFuture;
   const isOdd = ({ share }: { share: number }) => Math.abs(share - 1) > ODD;
   const count = (said: Map<string, Said>) => {
@@ -390,23 +393,23 @@ export function worth() {
   };
 }
 
-interface Kept {
-  at: number;
-  shares: Record<string, [name: string, share: number, times: number][]>;
-}
-function readKept(file: string): Kept | undefined {
+/** By coin, with when it last had a price. */
+type Kept = Record<string, { at: number; shares: [name: string, share: number, times: number][] }>;
+function readKept(file: string): Kept {
   try {
-    const kept = load(file) as Kept;
-    return since(kept.at) < KEPT_MS ? kept : undefined;
+    return Object.fromEntries(Object.entries(load(file) as Kept).filter(([, { at }]) => since(at) < KEPT_MS));
   } catch {
     // It is learned anew.
+    return {};
   }
 }
 
 /** Follows some coins at all exchanges, over one line to each market. What it learns of them is kept in `file`. */
 export function exchanges(coins: string[], file?: string, onError: (error: unknown) => void = console.error) {
-  const all = Object.entries(MARKETS).map(([name, market]) => ({ name, market, ...follow(market, coins) }));
-  const kept = file ? readKept(file) : undefined;
+  // If fewer than make a price would be left, it is the network that ends the lines.
+  const isOutage = (coin: string): boolean => all.filter(({ isRefused }) => !isRefused(coin)).length < ENOUGH;
+  const all = Object.entries(MARKETS).map(([name, market]) => ({ name, market, ...follow(market, coins, isOutage) }));
+  const kept = file ? readKept(file) : {};
   const worthNow = worth();
   const usdt = () => {
     const [dollars, others] = [true, false].map((side) =>
@@ -414,8 +417,8 @@ export function exchanges(coins: string[], file?: string, onError: (error: unkno
     return worthNow(dollars!, others!);
   };
   const each = new Map(coins.map((coin) => {
-    const shares: Shares = new Map(kept?.shares[coin]?.flatMap(([name, share, times]) => (name in MARKETS ? [[name, { share, times: Math.min(times, KEPT_TIMES) }]] : [])));
-    const price = blend(shares);
+    const shares: Shares = new Map(kept[coin]?.shares.flatMap(([name, share, times]) => (name in MARKETS ? [[name, { share, times: Math.min(times, KEPT_TIMES) }]] : [])));
+    const price = blend(shares), learned = { at: kept[coin]?.at ?? 0 };
     let told: { price: number; at: number; isUnsettled: boolean } | undefined;
     const latest = () => {
       const now = usdt();
@@ -425,13 +428,17 @@ export function exchanges(coins: string[], file?: string, onError: (error: unkno
         return one ? [[name, { price: one.price * (market.inDollars ? 1 : now.rate), at: one.at }] as const] : [];
       })));
       if (!made) return;
+      learned.at = Date.now();
       const isUnsettled = made.isUnsettled || !now.isSure;
       // The feed takes nothing older than what it has, so that stands with its own time. If this clock ran ahead then, it counts no more.
       if (told && made.at < told.at && told.at <= Date.now()) return since(told.at) < SILENT_MS ? { ...told, isUnsettled: isUnsettled || told.isUnsettled } : undefined;
       return (told = { price: made.price, at: made.at, isUnsettled });
     };
-    return [coin, { shares, latest }] as const;
+    return [coin, { shares, latest, learned }] as const;
   }));
+  /** How many are heard for a coin. */
+  const heard = (coin: string) => all.filter(({ said }) => said(coin, AWAY_MS)).length;
+  const most = new Map<string, number>();
   // Also while nobody asks for a price.
   const learning = setInterval(() => {
     for (const one of each.values()) one.latest();
@@ -439,12 +446,17 @@ export function exchanges(coins: string[], file?: string, onError: (error: unkno
   let saved: Promise<void> | undefined;
   const saving = file && setInterval(() => {
     if (!usdt()) return;
-    const shares = Object.fromEntries([...each].map(([coin, { shares }]) => [coin, [...shares].map(([name, { share, times }]) => [name, share, times])]));
-    saved = replaceAside(file, toText({ at: Date.now(), shares })).catch(onError);
+    const now = Object.fromEntries([...each].map(([coin, { shares, learned }]) => [coin, { ...learned, shares: [...shares].map(([name, { share, times }]) => [name, share, times]) }]));
+    saved = replaceAside(file, toText(now)).catch(onError);
   }, SAVE_MS);
   return {
-    /** How many are heard for a coin. */
-    heard: (coin: string) => all.filter(({ said }) => said(coin, AWAY_MS)).length,
+    heard,
+    /** Whether fewer than half are heard of those that were, or of all if the coin is traded everywhere. */
+    isFew(coin: string, isEverywhere: boolean) {
+      const now = heard(coin);
+      most.set(coin, Math.max(now, most.get(coin) ?? (isEverywhere ? all.length : 0)));
+      return 2 * now < most.get(coin)!;
+    },
     of: (coin: string): PriceSource => ({ latest: each.get(coin)!.latest, stop: () => {} }),
     stop: () => {
       clearInterval(learning);
