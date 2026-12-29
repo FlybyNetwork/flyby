@@ -18,7 +18,8 @@ transaction fail when they lose, and the player would get no proof to check.
   is always what it owes: the test `the_money_always_adds_up` checks that after every step.
 - `stellar/` keeps the count: flips, heads, what was staked, and one hash of those flips. A coin that
   lands after the game went back to Stellar is still paid, but it is in neither the count nor the hash.
-  A stake that waits for somebody then goes back to whoever put it there: anyone may ask for that, and the house does.
+  A stake that waits for somebody then goes back to whoever put it there: anyone may ask for that, and the house does. It also
+  sees to the coins and stakes at a contract that was replaced, until none is left.
 
 ## One flip
 

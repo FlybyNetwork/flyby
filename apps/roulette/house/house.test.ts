@@ -89,9 +89,12 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
   t.mock.method(betsOf, "view", async ({ args }: { args: { round: bigint; player: ContractAddress } }) => ({
     value: bets.get(`${args.round}/${args.player[0]}`) ?? Array(SPOTS).fill(0n),
   }));
-  type Call = (who: number) => void;
-  const invoke = (method: object, does: (of: number, args: never) => Call) =>
-    t.mock.method(method as { invocation: () => unknown }, "invocation", ((to: ContractAddress, _gas: unknown, args: never) => does(to[0]!, args)) as never);
+  type Call = (who: number, its: string[]) => void;
+  /** The house of a test before this one may still be filling its bank. */
+  const invoke = (method: object, does: (of: number, args: never) => (who: number) => void) =>
+    t.mock.method(method as { invocation: () => unknown }, "invocation", ((to: ContractAddress, _gas: unknown, args: never): Call => (who, its) => {
+      if (its === calls) does(to[0]!, args)(who);
+    }) as never);
   invoke(fund, (_of, { amount }: { amount: bigint }) => (who) => {
     calls.push(`fund ${amount / DOLLAR}`);
     held[who]! -= amount;
@@ -158,7 +161,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
       return {
         account: { address: address(who) },
         executeAndWait: async ({ invocation }: { invocation: Call }) => {
-          invocation(who);
+          invocation(who, calls);
           return { receipt: { blockHeight: ++tip } };
         },
       };
@@ -516,6 +519,13 @@ test("a table that was replaced is looked after until it takes no more bets, als
   // A file from before the house kept count.
   const first = await house(t, late, { app: old }, { ...world, gone: false });
   assert.deepEqual(first.saved().old, [{ app: old, from: ROUND - 220, to: ROUND - 220, isOpen: true }]);
+});
+
+test("rounds in a file from an older version, which didn't note their table, are told and not tried", async (t) => {
+  const it = await house(t, late, { clear: ROUND + 1, old: [[ROUND - 9, ROUND - 2]], aside: [ROUND - 20, ROUND - 30, { app: APP, round: ROUND - 40 }] });
+  await it.house.act();
+  assert.deepEqual(it.said, [[ROUND - 9, ROUND - 2], ROUND - 20, ROUND - 30].map((rounds) => ({ kind: "unread", rounds })));
+  assert.deepEqual([it.saved().old, it.saved().aside], [[], []]);
 });
 
 test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {
