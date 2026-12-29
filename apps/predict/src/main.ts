@@ -151,7 +151,7 @@ function against(up: boolean, amount: bigint) {
 async function send(up: boolean) {
   const old = () => (isLive() ? REFUSED.NoPrice : `${NO_PRICE}, so nothing was bet.`);
   if (age() > STALE_MS) return notice(old());
-  if (!now) return;
+  if (!now) return notice("One moment, the market is still loading. Press again.");
   const [amount, on, pressed] = [BigInt(stake) * TOKEN, stake, performance.now()];
   if (against(up, amount) !== undefined) {
     // No event tells that the bank was filled or the market came back.

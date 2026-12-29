@@ -93,7 +93,7 @@ const T0 = 1_000_000;
 const refusal = (name: string) => new Error(name, { cause: Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } }) });
 
 /** Opens the page as somebody with 100 XLM who has signed in, or as nobody. */
-async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[], sent = "" } = {}) {
+async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[], sent = "", isUnread = false } = {}) {
   [elements, ticks, now, brought, who] = [new Map(), [], T0, 0, isIn ? { address: "G", how: "wallet" } : undefined];
   flyby = session().flyby;
   Object.assign(flyby.status, { feeds: [{ symbol: "BTC/USD", engine: app }] });
@@ -129,7 +129,7 @@ async function visit({ isIn = true, open = [] as bigint[], kept = [] as bigint[]
   const take = (...events: object[]) => { if (given.take(events) !== false) void given.read().then(given.show); };
   take({ price: 48_000 });
   await wait(20);
-  await given!.read().then(given!.show);
+  if (!isUnread) await given!.read().then(given!.show);
   const text = (id: string) => elements.get(id)?.textContent ?? "";
   const over = (bet: Told, paid: bigint, end = 48_001): object => {
     at.market = { ...at.market, bets: at.market.bets.filter(({ id }) => id !== bet.id) };
@@ -243,6 +243,19 @@ test("a press asks again before it is refused, as nothing tells that the bank wa
     await wait(20);
     assert.deepEqual(at.sent, [[true, 5n]], "one press, one bet");
   }
+});
+
+test("a press before the market was read says so, and sends nothing then or later", async () => {
+  const { at, again, notice } = await visit({ isUnread: true });
+  press(true);
+  await wait(20);
+  assert.deepEqual([at.sent, notice()], [[], "One moment, the market is still loading. Press again."]);
+  await again();
+  await wait(20);
+  assert.deepEqual(at.sent, []);
+  press(true);
+  await wait(20);
+  assert.deepEqual(at.sent, [[true, 5n]]);
 });
 
 test("a bet that had to wait for that is not sent once the press is old", async () => {
