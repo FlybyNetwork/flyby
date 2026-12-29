@@ -2,6 +2,7 @@
 // is on its way.
 
 import { clamp, ease, HOT, INK } from "./passage.ts";
+import { still } from "./still.ts";
 
 interface Paper { c: CanvasRenderingContext2D; w: number; h: number; /** The session's height, and Stellar's. */ up: number; low: number; /** Where now is, from the left. */ head: number }
 export interface Mark { at: number; price: number }
@@ -143,7 +144,8 @@ const drawings: Record<string, (paper: Paper, t: number) => void> = {
     const passed = t - drawn;
     drawn = t;
     stroke(c, INK, 0.26, [0, low, w, low]);
-    const now = performance.now() + line.skew - LATE;
+    // At Pause it is the moment of the last price, which is the figure below. So it never gets too old.
+    const now = still.isPaused ? line.marks.at(-1)?.at ?? 0 : performance.now() + line.skew - LATE;
     // Nobody asked for a while, as the page was in the background.
     const isOld = !line.isStopped && now - (line.marks.at(-1)?.at ?? 0) > 8000;
     if (!line.isWhole || isOld) return void (shown = 0);
@@ -162,10 +164,10 @@ const drawings: Record<string, (paper: Paper, t: number) => void> = {
     const all = [...past, last].map((m) => m.price);
     const middle = (Math.min(...all) + Math.max(...all)) / 2;
     const half = Math.max(Math.max(...all) - middle, (middle * LEAST) / 2);
-    const near = shown && passed < 1 ? 1 - Math.exp(-passed * 1.6) : 1;
+    const near = shown && passed < 1 && !still.matches ? 1 - Math.exp(-passed * 1.6) : 1;
     lowest += (middle - half - lowest) * near;
     highest += (middle + half - highest) * near;
-    shown = Math.min(1, shown + passed / 0.9 + 0.001);
+    shown = still.matches ? 1 : Math.min(1, shown + passed / 0.9 + 0.001);
     const y = (price: number) => low - 10 - (low - 10 - up) * clamp((price - lowest) / (highest - lowest));
     const down: [number, number, number, number][] = [];
     for (let at = Math.ceil((now - SPAN) / 800) * 800; at < now; at += 800) down.push([x(at), y(price(at)), x(at), low]);
@@ -246,7 +248,6 @@ const drawings: Record<string, (paper: Paper, t: number) => void> = {
 
 /** The moment that says most, for who wants no motion. */
 const STILL: Record<string, number> = { tokens: 7.7, timers: 60.08, random: 5.4, actions: 7.6, out: 10.8 };
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 const boxes = [...document.querySelectorAll<HTMLCanvasElement>(".art")].map((canvas, i) => {
   const c = canvas.getContext("2d")!;
   const box = { isSeen: false, isDone: false, paint: (_t: number) => {} };
@@ -266,6 +267,8 @@ const boxes = [...document.querySelectorAll<HTMLCanvasElement>(".art")].map((can
   new IntersectionObserver(([e]) => (box.isSeen = e!.isIntersecting)).observe(canvas);
   return box;
 });
+// All were painted when the page came, and not at that moment.
+still.addEventListener("change", () => { for (const box of boxes) box.isDone = false; });
 requestAnimationFrame(function loop(now) {
   for (const box of boxes) if (box.isSeen && !(still.matches && box.isDone)) box.paint(now / 1000);
   requestAnimationFrame(loop);

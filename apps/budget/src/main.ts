@@ -6,6 +6,7 @@ import { $, buttons, whyNot } from "../../buttons.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
+import { onlyCloses } from "../../keypad.ts";
 import { Told, typed, xlm } from "../../money.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
@@ -239,6 +240,7 @@ function pace() {
 /** What they fill in before they press "open". */
 const FIELDS = ["amount", "limit", "time", "agent"];
 const value = (id: string) => $<HTMLInputElement>(id).value;
+onlyCloses($("amount"), $("limit"), $("agent"));
 const plan = (id: string) => {
   try {
     return typed(value(id));
@@ -509,7 +511,9 @@ on("add", "Adding to the budget", async () => {
   isOfBudget = true;
   const amount = missing();
   if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM, and signed for ${exact(amount)} more. End this budget, and open a smaller one.`);
-  await sure(me.fund(shown()!.session, amount));
+  const place = shown()!;
+  await me.check(place);
+  await sure(me.fund(place.session, amount));
   // Such as that the budget was spent.
   stopped = undefined;
   // What it changed is read while the next button works again.

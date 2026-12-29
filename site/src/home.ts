@@ -6,6 +6,7 @@ import { lately } from "../../engine/apps/lately.ts";
 import { line, SPAN } from "./motion.ts";
 import { Passage } from "./passage.ts";
 import { GATEWAY } from "./pulse.ts";
+import { still } from "./still.ts";
 
 // The way to the page that this one held before.
 if (location.hash === "#flight") location.replace("/fly/");
@@ -13,7 +14,6 @@ if (location.hash === "#flight") location.replace("/fly/");
 const box = document.querySelector<HTMLElement>(".passage")!;
 // The names stand closer in on a low screen, where the horizon is higher, so that both are in sight.
 const view = new Passage(box, () => Math.max(parseFloat(getComputedStyle(document.querySelector(".pitch")!).paddingLeft), (innerWidth - 1040) / 2, innerWidth > 832 && innerHeight <= 800 ? innerWidth * 0.19 : 0));
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 let seen = true;
 new ResizeObserver(() => view.fit()).observe(box);
 new IntersectionObserver(([e]) => (seen = e!.isIntersecting)).observe(box);
@@ -22,6 +22,13 @@ requestAnimationFrame(function loop(now) {
   if (seen) view.draw(still.matches ? 128 : now / 1000 + 100);
   requestAnimationFrame(loop);
 });
+
+const pause = document.getElementById("pause")!;
+pause.onclick = () => {
+  still.isPaused = !still.isPaused;
+  pause.textContent = still.isPaused ? "Play" : "Pause";
+  pause.className = still.isPaused ? "paused" : "";
+};
 
 const price = document.getElementById("price")!;
 
@@ -36,11 +43,14 @@ async function watchPrice(quiet: Flyby) {
   let [asked, polled] = [-Infinity, -Infinity];
   // A little before it is seen, so that the line is there by then.
   new IntersectionObserver(([e]) => (visible = e!.isIntersecting), { rootMargin: "100% 0px" }).observe(price);
+  // Pause stops the figure together with the line above it, once that is there.
+  const rests = () => still.isPaused && line.isWhole;
   for (;;) {
-    if (visible && !document.hidden) {
+    if (visible && !document.hidden && !rests()) {
       if (performance.now() - polled > 5000) [line.marks, line.isWhole, asked] = [[], false, -Infinity];
       polled = performance.now();
       const value = await FlybyFeed.v0_1.quote.view(ask).then((q) => q.value, () => null);
+      if (rests()) continue;
       if (value && value.at !== last.at) last = { at: value.at, heard: performance.now() };
       // Some clocks are off by seconds, and a price that stopped long ago is new to this page.
       const stopped = performance.now() - last.heard > 5000 || Date.now() - Number(last.at / 1_000_000n) > 60_000;

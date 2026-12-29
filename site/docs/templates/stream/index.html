@@ -67,6 +67,9 @@ stream.paused = Some(now);</code></pre>
       <li>The page looks for a running stream before it asks for a signature. If the same payer starts one on another device while the wallet or passkey prompt is open here, both can pay. The page shows the newer one, and the other only once that one is over and the page is loaded again.</li>
       <li>A worker who has only the link gets the tokens for a call from the session. When it's nearly full it gives none, so their pay comes when the stream ends, or when the payer presses "Pay it out now".</li>
       <li>An early end takes a few seconds. The page pauses the pay first, but only in the browser that opened the stream. From another one pay goes on until the session acts. If the session is away for two hours, that's two hours' pay, and the operator could wait on purpose. Nothing is earned past the end time.</li>
+      <li>Only one transaction in each block can change a stream. Many small additions of money can hold up an early end. Pay goes on until then, but never past the end time.</li>
+      <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A stream opened beyond that gets none. After its end time anyone can close it.</li>
+      <li>The contract on Stellar lends each stream to the session that the contract's owner has set. The app's page compares that with its own session before it puts money in, and a page of yours has to do so too.</li>
       <li>A stream is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. Only the session account that is signed as <code>from</code> can put that in, within ten minutes. After that, anyone can add more.</li>
       <li>The contract doesn't renew a payer's list of streams on Stellar, so the testnet archives it after a week. The next stream brings it back, for a small fee.</li>

@@ -1,4 +1,5 @@
 // The sentence for a coding agent: type what you want, or take one of the ideas it types by itself.
+import { still } from "./still.ts";
 
 const IDEAS = [
   "an order book for XLM and test dollars",
@@ -8,7 +9,6 @@ const IDEAS = [
   "a live poll with instant results",
   "a multiplayer snake game",
 ];
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 export const sentence = (what: string, origin = location.origin) =>
@@ -89,8 +89,9 @@ for (const box of document.querySelectorAll<HTMLElement>("[data-prompt]")) {
       idea = next;
       let same = 0;
       while (old[same] === next[same]) same++;
-      for (let n = old.length; n >= same; n--) await wait(14).then(() => show(old.slice(0, n)));
-      for (let n = same; n <= next.length; n++) await wait(38).then(() => show(next.slice(0, n)));
+      for (let n = old.length; n >= same && !still.matches; n--) await wait(14).then(() => show(old.slice(0, n)));
+      for (let n = same; n <= next.length && !still.matches; n++) await wait(38).then(() => show(next.slice(0, n)));
+      show(next);
     }
   })();
 }

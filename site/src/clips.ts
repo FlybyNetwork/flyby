@@ -1,6 +1,7 @@
 // The apps' recordings: a still picture, with its film over it while it is in view.
+import { still } from "./still.ts";
+
 const films = import.meta.glob<string>("./clips/*.mp4", { eager: true, query: "?url", import: "default" });
-const still = matchMedia("(prefers-reduced-motion: reduce)");
 const saves = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
 /** A film starts with the very picture it covers, so nothing is seen to change. */

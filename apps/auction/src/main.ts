@@ -2,6 +2,7 @@ import { engineAddress, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
+import { onlyCloses } from "../../keypad.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { pressAgain, signInFirst } from "../../first.ts";
@@ -156,7 +157,6 @@ const { on, say, draw } = buttons(() => {
     if (step.dataset.phase === now) step.setAttribute("aria-current", "step");
     else step.removeAttribute("aria-current");
   }
-  announce();
   columns();
   tick();
 }, {
@@ -178,6 +178,7 @@ function tick() {
     return draw();
   }
   const now = lot() && phase();
+  if (now) announce();
   const { sale } = seen;
   const tenths = !sale ? 0 : Math.max(0, Math.ceil(Number(sale.ends - time()) / 1e8));
   part(".steps li").style.setProperty("--done", sale ? String(1 - Math.min(1, tenths / 600)) : "0");
@@ -268,12 +269,19 @@ function told() {
 }
 
 let announced = "";
-/** Says each phase once, as the text on the page changes every second. */
+/** Seconds before the end at which a listener hears once more how long is left. */
+const LAST = 15;
+/** Says each phase once, as the text on the page changes every second. The clock is for the eye only, so this also says how long is left. */
 function announce() {
-  const now = `${chosen} ${phase()}`;
+  // By the device's own clock it could be more than is left.
+  if (phase() === "bidding" && !clock.isSet) return void clock.told();
+  const left = phase() === "bidding" ? seconds(seen.sale!.ends) : 0;
+  const now = `${chosen} ${phase()}${left && left <= LAST ? " last" : ""}`;
   if (now === announced) return;
+  const isSaid = announced === `${chosen} bidding`;
   announced = now;
-  $("said").textContent = `${told()} ${phase() === "over" ? mine() : ""}`;
+  const time = !left ? "" : left < 120 ? `${left} seconds left to bid.` : `${Math.floor(left / 60)} minutes left to bid.`;
+  $("said").textContent = isSaid && time ? time : `${time} ${told()} ${phase() === "over" ? mine() : ""}`.trim();
   // What to do next is of no use any more.
   if (phase() === "over" && !missed && !isLost) say("");
 }
@@ -602,6 +610,7 @@ part(".back").onclick = () => {
   part(".offer").focus();
 };
 for (const id of FORM) $(id).addEventListener("input", clearWrong);
+onlyCloses($("amount"), $("what"), $("price"));
 addEventListener("hashchange", () => location.reload());
 setInterval(draw, 250);
 setInterval(tick, 50);

@@ -50,6 +50,13 @@ env.crypto().ed25519_verify(&amp;key, &amp;signed, &amp;signature);</code></pre>
     <h2>Losses</h2>
     <p>A release in the middle of a game keeps the score and drops the pot. If the operator goes silent, <code>rollback</code> returns the last score that reached Stellar.</p>
   </section>
+  <section id="limits">
+    <h2>Limits</h2>
+    <ul>
+      <li>The table on Stellar takes each best round as the operator sends it, and doesn't compare it with the player's score. An operator could put in rounds that nobody played, and the contract can't take one out again.</li>
+      <li>The page starts only once the session answers. If the session is gone when you open it, the button that takes your score back isn't there. <code>rollback</code> still works from a Stellar tool, with the key that the browser keeps for the page.</li>
+    </ul>
+  </section>
   <section id="tests">
     <h2>Tests</h2>
     <pre data-name="In engine, then in stellar"><code>cargo test -p dice

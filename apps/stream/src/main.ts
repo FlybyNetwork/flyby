@@ -5,6 +5,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Late } from "../../account.ts";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
+import { onlyCloses } from "../../keypad.ts";
 import { cashOut } from "../../cash.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
@@ -99,7 +100,7 @@ const total = () => (now?.over ? now.paid : now ? earned(now, clock.now()) : 0n)
 /** What it takes to pay for all that they fill in. */
 const plan = () => {
   try {
-    return typed(value("rate")) * BigInt(Math.max(0, Math.round(Number(value("time")))));
+    return typed(value("rate")) * BigInt(seconds());
   } catch {
     return 0n;
   }
@@ -113,6 +114,8 @@ const confirm = ({ how }: SignedIn) => (how === "wallet" ? "approve it in your w
 const FIELDS = ["rate", "time", "to"];
 const RUNS = "You already have a stream running.";
 const value = (id: string) => $<HTMLInputElement>(id).value;
+/** How long it is to run, or 0 for what is no whole number: with a comma it could mean either. */
+const seconds = () => (/^\s*\d+\s*$/.test(value("time")) ? Number(value("time")) : 0);
 
 /** When "open" was last pressed by a person. A browser asks for a passkey only right after that. */
 let pressedAt = -Infinity;
@@ -371,6 +374,7 @@ function check(isDone: boolean) {
   $("wrong").textContent = text && text === example ? EXAMPLE : !text || isAddress(text) || (!isDone && /^[GC][A-Z2-7]{0,54}$/.test(text)) ? "" : NO_ADDRESS;
 }
 $("to").addEventListener("input", () => check(false));
+onlyCloses($("rate"), $("time"), $("to"));
 $("to").addEventListener("change", () => check(true));
 
 $("example").addEventListener("click", () => {
@@ -387,8 +391,8 @@ on("open", "", () => start().finally(() => { $("steps").hidden = !isAsking; }));
 /** For whom and when Stellar was asked, by a press that came too late for the passkey. */
 let looked: { of: string; at: number } | undefined;
 async function start() {
-  const [rate, time] = [typed(value("rate")), Math.round(Number(value("time")))];
-  if (!(time > 0)) throw new Told("Enter for how many seconds it runs.");
+  const [rate, time] = [typed(value("rate")), seconds()];
+  if (!(time > 0)) throw new Told("Enter for how many seconds it runs, as digits only.");
   if (time > LONGEST) throw new Told(`It can run for ${LONGEST.toLocaleString("en")} seconds at most, just under three days.`);
   const named = value("to").trim();
   if (named && !isAddress(named)) return NO_ADDRESS;
