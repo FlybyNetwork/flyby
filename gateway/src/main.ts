@@ -21,7 +21,7 @@ import { backed, checked, seconded, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
-import { checkForCouncil, FORGETS, neededBy } from "./node.ts";
+import { checkForCouncil, neededBy, neededIn } from "./node.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
 import { installUntil } from "./install.ts";
 import { reflector } from "./reflector.ts";
@@ -152,7 +152,7 @@ const hasCouncil = !!council || (existsSync(saved) && !!load(saved).council);
 const installing = new AbortController();
 parts.push(() => installing.abort());
 // A stop during it ends this program by itself.
-await installUntil(installing.signal, (what) => log({ kind: "installing", what }), values["keep-hours"] ? FORGETS : hasCouncil ? neededBy(network) : 0).catch((e) => (stopping ? new Promise<never>(() => {}) : Promise.reject(e)));
+await installUntil(installing.signal, (what) => log({ kind: "installing", what }), Math.max(neededIn(dir, !!values["keep-hours"]), hasCouncil ? neededBy(network) : 0)).catch((e) => (stopping ? new Promise<never>(() => {}) : Promise.reject(e)));
 if (hasCouncil) await checkForCouncil(network);
 const line = openLine(join(dir, "members.json"));
 /** It only feeds a page, so a full disk must not end the session over it. */
