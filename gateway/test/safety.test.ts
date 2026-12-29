@@ -2,14 +2,16 @@
 // Needs a local Stellar network; see NETWORKS.local in the SDK.
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
-import { Ed25519Signer } from "@thruputchain/client";
+import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { clientOptions, dueTo, friendbot, fund, gas, leave, NETWORKS, openRpc, openWallet, run, standIn, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
@@ -130,7 +132,7 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   assert.deepEqual([pool.deposited, pool.paid], [9040n * TOKEN, 3040n * TOKEN]);
 
   // What an account says it holds for a friend is the friend's, and what it pays out is its recipient's, paid or not.
-  await next.send(next.hub.pause({ operator, ledgers: 40 }));
+  const goesOn = await next.send(next.hub.pause({ operator, ledgers: 40 }));
   const [friend, seller] = [randomBytes(32), Keypair.random()];
   await friendbot(net, seller.publicKey());
   const friendly = Buffer.from(openWallet(session!.client, Ed25519Signer.fromSeed(friend)).account.address);
@@ -157,7 +159,18 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   assert.deepEqual((await leave(left, { seed: friend, to: user.publicKey(), payer: user })).paid, [{ token, amount: 1000n * TOKEN }]);
   // They have the same money on the session still, so it doesn't go on, and the seller's payout that waited there isn't sent.
   await assert.rejects(open(), /operator was closed on Stellar/);
-  assert.deepEqual((await leave(left, { to: seller.publicKey(), payer: user })).paid, [{ token, amount: 300n * TOKEN }]);
+  // What an account without a key of its own has there can be paid by hand, and never twice.
+  await until("the end of the pause", async () => (await now()) >= goesOn);
+  const rest = async (given: string, ...more: string[]) => {
+    const args = [new URL("../src/operator-main.ts", import.meta.url).pathname, "rest", given, "--network", "local", "--dir", dir, "--from", toBase58(standIn(seller.publicKey())), ...more];
+    return (await promisify(execFile)(process.execPath, args)).stdout.trim();
+  };
+  assert.match(await rest("XLM"), /counts 300 XLM/);
+  await assert.rejects(rest("XLM=301", "--to", seller.publicKey()), /counts only 300 XLM/);
+  assert.match(await rest("XLM=100", "--to", seller.publicKey()), /^100 XLM went to/);
+  assert.match(await rest("XLM"), /counts 200 XLM/);
+  assert.deepEqual((await leave(left, { to: seller.publicKey(), payer: user })).paid, [{ token, amount: 200n * TOKEN }]);
+  await assert.rejects(rest("XLM", "--to", seller.publicKey()), /counts only 0 XLM/);
   await assert.rejects(open(), /operator was closed on Stellar/);
   await assert.rejects(deposit(1n));
 });

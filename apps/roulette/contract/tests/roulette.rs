@@ -713,6 +713,11 @@ fn plays_at_random(seed: u64, bank: i128) {
             assert_eq!(t.owed(), left);
             assert_eq!(t.kept(), staked + left);
             let own = PLAYERS.map(|name| t.bets_of(name, round));
+            // With nothing left of the rounds before, each has their own open bets and no more.
+            if left == 0 {
+                let kept = PLAYERS.map(|name| t.said.of(who("token"), who("roulette"), who(name)));
+                assert_eq!(kept, own.clone().map(|bets| bets.iter().sum::<i128>()));
+            }
             for (spot, pot) in pots.iter().enumerate() {
                 assert_eq!(*pot, own.iter().map(|bets| bets[spot]).sum::<i128>());
             }
