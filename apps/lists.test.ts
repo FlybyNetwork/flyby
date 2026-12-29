@@ -174,13 +174,13 @@ test("the cell game has one name wherever people read it", () => {
   assert.deepEqual(pages.filter((path) => /\bOutgrow\b/.test(text(path))), [], "a page says %CELL%");
   assert.match(filled(text("apps/outgrow/index.html")), new RegExp(`<h1>${CELL}</h1>`));
   // Those two can't take it from cell.ts.
-  assert.ok(text("README.md").includes(`| ${CELL} |`), "README.md");
+  assert.ok(new RegExp(`\\b${CELL}\\b`).test(text("README.md")), "README.md");
   for (const name of [CELL, "Engulf"]) assert.ok(whyNotName(name), `gateway/src/name-rules.ts: no player may be called ${name}`);
 });
 
 test("the README counts the core's lines and the contracts as they are", () => {
   const readme = text("README.md");
-  const rows = [...readme.matchAll(/^\| \[[\w./]+\]\(([\w./]+)\) \| (\d+) \|/gm)].map(([, path, lines]) => [path!, Number(lines)] as const);
+  const rows = [...readme.matchAll(/\]\(([\w./]+)\) \((\d+)\)/g)].map(([, path, lines]) => [path!, Number(lines)] as const);
   assert.equal(rows.length, 4);
   const real = rows.map(([path]) => [path, text(path).split("\n").length - 1] as const);
   assert.deepEqual(rows, real);
