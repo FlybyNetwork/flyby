@@ -1,4 +1,4 @@
-# Builds every contract again and compares it with the file in the repository.
+# Builds every contract and its bindings again and compares them with the files in the repository.
 # It needs a Mac with an Apple chip, like the one our files are built on: the compiler names functions after the kind of computer too, and orders
 # them by name. On Linux budget, flyby_counter and flyby_oracle come out with the same functions in another order.
 name: contracts
@@ -8,10 +8,11 @@ on:
       - contracts/**
       - engine/**
       - stellar/**
-      - apps/*/contract/**
-      - apps/*/stellar/**
-      - sdk/src/bindings/**
+      - apps/**
+      - sdk/**
       - gateway/src/version.ts
+      - package.json
+      - package-lock.json
       - .github/workflows/contracts.yml
   pull_request:
     paths: *built
@@ -38,9 +39,18 @@ jobs:
           mv stellar thruput-*/thruput bin/
       - run: npm ci
       # Deleted first, so that a file that nothing builds shows up as well.
-      - run: rm -rf contracts/engine contracts/stellar && npm run contracts
-      # If this fails, commit what `npm run contracts` builds on such a Mac, or the files that this run offers.
-      - run: git add -A && git diff --cached --stat --exit-code
-      - if: failure()
+      - run: |
+          built=$(sh contracts/build.sh --list)
+          rm -rf $built
+          npm run contracts
+      - id: compare
+        run: |
+          git add -A
+          git diff --cached --no-renames --name-status --exit-code && exit
+          git diff --cached --no-renames --name-only --diff-filter=d -z | git checkout-index -z --stdin --prefix=built/
+          echo "The build gave something else. Delete the files marked D, which nothing builds. Commit the others as this run offers them, under \"built\"."
+          exit 1
+      # Not after a build that stopped halfway.
+      - if: failure() && steps.compare.outcome == 'failure'
         uses: actions/upload-artifact@v4
-        with: { name: contracts, path: contracts/, if-no-files-found: ignore }
+        with: { name: built, path: built/, if-no-files-found: ignore }

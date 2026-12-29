@@ -1,9 +1,15 @@
 #!/bin/sh
 # Builds every contract, or those of some apps, keeps the results here, and regenerates the bindings.
-# Usage: npm run contracts [-- <app>...]
+# Usage: npm run contracts [-- <app>...]. With --list it only prints the files that a build writes.
 # Needs Rust, and the `stellar` and `thruput` command-line tools. For the same bytes: Rust 1.99.1, `stellar` 30.0.1, and a Mac with an Apple chip.
 set -eu
 cd "$(dirname "$0")/.."
+if [ "${1:-}" = --list ]; then
+  git ls-files contracts/engine contracts/stellar contracts/sources.txt sdk/src/bindings
+  # Also one whose contract is gone. Of those kept from an older contract, the first line says something else.
+  git ls-files "apps/*.ts" | while read -r file; do if head -n 1 "$file" | grep -q "^// Generated from "; then echo "$file"; fi; done
+  exit
+fi
 export PATH="$PWD/.tools/bin:$PATH"
 version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
 thruput --version 2>/dev/null | grep -qF " $version " || {
