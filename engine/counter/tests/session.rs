@@ -150,8 +150,8 @@ fn a_record_runs_commits_and_goes_home() {
     s.next_block();
     for _ in 0..20 {
         s.increment().assert_success();
-        s.next_block();
     }
+    s.next_block();
     assert_eq!(s.count(), 25);
 
     let saved = s.run("alice", || counter().commit(1));
@@ -172,6 +172,19 @@ fn a_record_runs_commits_and_goes_home() {
     s.run("alice", || counter().commit(1)).assert_abort();
     let left = s.run("alice", || port().delegation(1));
     assert_eq!(left.assert_return_as::<Option<Delegation>>(), None);
+}
+
+#[test]
+fn a_count_at_its_limit_stays_there_and_still_goes_home() {
+    let s = Session::new();
+    s.receive(1, HOME, u64::MAX).assert_success();
+    s.next_block();
+    s.increment().assert_success();
+    s.next_block();
+    let gone = s.run("operator", || {
+        FlybyAppClient::new(&who("counter")).flyby_release(1)
+    });
+    assert_eq!(totals(&gone), [(1, 1, u64::MAX, true)]);
 }
 
 #[test]
@@ -408,7 +421,6 @@ fn only_the_services_call_back() {
         );
     }
     s.run("tasks", tick).assert_success();
-    s.next_block();
     s.run("random", roll).assert_success();
     s.next_block();
     let count = s.run("alice", || counter().count(1));

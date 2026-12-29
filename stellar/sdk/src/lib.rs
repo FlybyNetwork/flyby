@@ -26,10 +26,17 @@ pub mod fields {
     pub use soroban_sdk::{contracttype as stored, Address, Bytes, BytesN, Env};
 }
 
+/// The largest record that builds, and one byte more:
+/// ```
+/// flyby_stellar::record! { pub struct Full { pub bytes: BytesN<768> } }
+/// ```
+/// ```compile_fail
+/// flyby_stellar::record! { pub struct Full { pub bytes: BytesN<769> } }
+/// ```
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __state {
-    ($name:ident) => {
+    ($name:ident $($field:ident: $type:ty),*) => {
         #[allow(dead_code)]
         impl $name {
             pub fn to_state(&self, env: &$crate::fields::Env) -> $crate::fields::Bytes {

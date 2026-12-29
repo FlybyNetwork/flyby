@@ -57,7 +57,7 @@ pub fn take<T: Field>(env: &Env, bytes: &mut &[u8]) -> Option<T> {
     T::read(env, here)
 }
 
-/// Defines a record for both contracts, which each compile the same file with it. A field is a `u32`, `i32`, `u64`, `i64`, `u128`,
+/// Defines a record of up to 768 bytes for both contracts, which each compile the same file with it. A field is a `u32`, `i32`, `u64`, `i64`, `u128`,
 /// `i128`, `bool`, `Address`, `BytesN<…>` or another record. `to_state` and `from_state` turn the record into the bytes that travel and back.
 #[macro_export]
 macro_rules! record {
@@ -82,8 +82,8 @@ macro_rules! record {
                     Some(Self { $($field: $crate::codec::take(env, &mut bytes)?),* })
                 }
             }
-            const _: () = assert!(<$name as $crate::codec::Field>::SIZE <= 4096, "a record has 4,096 bytes at most");
-            $crate::__state!($name);
+            const _: () = assert!(<$name as $crate::codec::Field>::SIZE <= 768, "a record has 768 bytes at most, which is what an action can carry");
+            $crate::__state!($name $($field: $type $(<$size>)?),*);
         )*
     };
 }

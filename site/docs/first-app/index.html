@@ -47,7 +47,7 @@ npm run dev -w @flyby/garden</code></pre>
     }</code></pre>
 <ul>
 <li><code>only_player</code> lets in only the key that the counter's owner named when locking it. In code the lock is a <code>delegation</code>.</li>
-<li><code>add</code> writes with <a href="/docs/session/#one-block"><code>set_exclusive</code></a>. Of two doubles in one block, the second waits for a later one, so 5 becomes 20.</li>
+<li>Two doubles in one block both read 5 and add 5, so it becomes 15. The counter is <a href="/docs/session/#one-block">a sum</a>, which many can add to at once. Where that matters, use a value.</li>
 </ul>
 </section>
 
@@ -71,8 +71,8 @@ fn doubling_stops_at_a_thousand() {
 <section id="on-stellar">
 <h2>The rule on Stellar</h2>
 <p>That rule holds on the session. Your contract on Stellar has one too, and it holds even if the operator signs something else: a count never goes down.</p>
-<pre data-src="apps/garden/stellar/src/lib.rs"><code>pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result&lt;(), Error> {
-    if decode(&amp;new)? &lt; decode(&amp;old)? {
+<pre data-name="Already in apps/garden/stellar/src/lib.rs"><code>pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result&lt;(), Error> {
+    if decode(&amp;new)?.total &lt; decode(&amp;old)?.total {
         return Err(Error::GoesDown);
     }
     Ok(())
@@ -141,13 +141,13 @@ fn a_record_knows_how_often_it_was_changed() {
     let record = record.assert_return_as::&lt;Option&lt;Count>>().unwrap();
     assert_eq!((record.total, record.changes), (6, 2));
 }</code></pre>
-<p>Counters that are on the session go by the old fields, so <code>npm run dev -w @flyby/garden</code> deploys both contracts anew.</p>
+<p>Contracts that are out go by the old fields, so <code>npm run dev -w @flyby/garden</code> deploys both contracts anew.</p>
 </section>
 
 <section id="yours">
 <h2>Next steps</h2>
 <ul>
-<li>Put anything in a record, up to 4&nbsp;KB.</li>
+<li>Put <a href="/docs/stellar/#record">other fields</a> in the record.</li>
 <li>Add <a href="/docs/timers/">a timer</a>, <a href="/docs/random/">random values</a>, <a href="/docs/prices/">prices</a> or <a href="/docs/tokens/">tokens</a>.</li>
 <li>Read <a href="/security/">what your users have to trust</a>.</li>
 <li><a href="/docs/online/">Put it online</a>.</li>

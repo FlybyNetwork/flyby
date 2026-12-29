@@ -34,7 +34,10 @@ function on(id: string, doing: string, work: () => Promise<unknown>, next: strin
       enable(next);
     } catch (e) {
       say(whyNot(e));
-      enable(before);
+      // They may be home by now, also if another tab or the session brought them there.
+      const isHome = id !== "over" && !(await trip.isAway().catch(() => true));
+      if (isHome) landed();
+      enable(isHome ? ["over"] : before);
     }
   });
 }
@@ -42,14 +45,21 @@ function enable(ids: string[]) {
   for (const b of document.querySelectorAll("button")) able(b, ids.includes(b.id));
 }
 
-/** What 1 XLM costs. */
-const price = (p: { sell_price: number | bigint; buy_price: number | bigint } | null) => p ? `$${(Number(p.buy_price) / Number(p.sell_price)).toFixed(3)}` : "–";
+/** What 1 XLM costs. After a commit without a valid one, nobody trades. */
+const price = (p: { sell_price: number | bigint; buy_price: number | bigint } | null) =>
+  !p ? "–" : Number(p.sell_price) && Number(p.buy_price) ? `$${(Number(p.buy_price) / Number(p.sell_price)).toFixed(3)}` : "No valid price: trades have stopped";
 const showHere = async () => { $("here").textContent = price(await trip.here()); };
 const showThere = async () => { $("there").textContent = price(await trip.there()); };
+function landed() {
+  trip.delegation = undefined;
+  $("here").textContent = "–";
+  void showThere().catch(console.warn);
+}
 const away = ["raise", "move", "commit", "home"];
 
 const raise = async (by: bigint) => {
-  const now = (await trip.here())!;
+  const now = await trip.here();
+  if (!now) throw new Error("The prices are not on the session");
   await trip.change({ ...now, buy_price: now.buy_price + by });
   await showHere();
 };
@@ -69,8 +79,7 @@ on("commit", "Committing to Stellar", async () => {
 }, away);
 on("home", "Coming home", async () => {
   await trip.bringHome();
-  await showThere();
-  $("here").textContent = "–";
+  landed();
 }, ["over"]);
 
 say("Getting the offer ready on Stellar");
@@ -83,7 +92,7 @@ try {
     say("");
     enable(away);
   } else {
-    say("An offer of XLM on Stellar. Lend its prices to change them fast.");
+    say("An offer of XLM on Stellar. Lend its prices to change them fast. Nobody can buy under $0.200, whatever the session says.");
     enable(["over"]);
   }
 } catch (e) {

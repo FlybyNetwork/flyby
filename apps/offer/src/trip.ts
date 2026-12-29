@@ -3,6 +3,7 @@
 import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, run, until } from "@flyby/sdk";
 import { Client as StellarOffer } from "@flyby/sdk/bindings/stellar/offer/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
+import { bringHome, stillThere } from "../../lent.ts";
 import { send } from "../../send.ts";
 import { fund, STORAGE } from "../../storage.ts";
 import { Offer, type offer } from "./offer.ts";
@@ -10,6 +11,9 @@ import { Offer, type offer } from "./offer.ts";
 const { prices, updtPrice, commit } = Offer.v0_1;
 type Prices = offer.v0_1.record.Prices;
 const KEY = new TextEncoder().encode("prices");
+const FIRST = { sell_price: 1000, buy_price: 250 };
+/** Whatever is committed, nobody buys 1 XLM for less than $0.200. */
+const FLOOR = { sell_price: 1000, buy_price: 200 };
 
 export class Trip {
   delegation?: bigint;
@@ -38,26 +42,25 @@ export class Trip {
     const made = await this.there().catch(() => undefined);
     if (made) return made.seller === this.#user;
     const [sell, buy] = ["XLM", "TESTUSD"].map((symbol) => this.flyby.status.tokens.find((token) => token.symbol === symbol)!.stellar);
-    await send(await this.#home.create({ seller: this.#user, sell_token: sell!, buy_token: buy!, sell_price: 1000, buy_price: 250 }));
+    await send(await this.#home.create({ seller: this.#user, sell_token: sell!, buy_token: buy!, ...FIRST }));
     return true;
   }
 
   async lend() {
     if (await this.resume()) return;
     await this.flyby.hasRoom();
+    // The session brought home no valid price, so the offer goes on at its first one.
+    if (!(await this.there()).sell_price) await send(await this.#home.updt_price(FIRST));
     const { hub, operator, app } = this.contracts;
-    const id = await send(await this.#home.lend({ to: hub, operator, engine_app: engineAddress(app), player: this.#player.account.address }));
+    const id = await send(await this.#home.lend({ to: hub, operator, engine_app: engineAddress(app), player: this.#player.account.address, floor: FLOOR }));
     await this.flyby.arrived(id);
     this.delegation = id;
   }
 
   /** Goes on with prices that are still on the session. */
   async resume() {
-    const held = await this.#record();
-    if (!held) return false;
-    if (!(await this.flyby.arrived(held.delegation, async () => !(await this.#record())))) return false;
-    this.delegation = held.delegation;
-    return true;
+    this.delegation = await stillThere(this.flyby, () => this.#record());
+    return this.delegation !== undefined;
   }
 
   change = (to: Prices) => run(this.#player, updtPrice.invocation(this.#app, gas(), { ...this.#which, prices: to }), updtPrice);
@@ -78,9 +81,12 @@ export class Trip {
     await until(1000, async () => (await this.#record())?.commits !== before);
   }
 
+  async isAway() {
+    return Boolean(await this.#record());
+  }
+
   async bringHome() {
-    await send(await this.#home.request_undelegation());
-    await until(1000, async () => !(await this.#record()));
+    await bringHome(() => this.isAway(), this.delegation !== undefined, async () => send(await this.#home.request_undelegation()));
     this.delegation = undefined;
   }
 

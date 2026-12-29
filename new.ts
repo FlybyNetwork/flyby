@@ -59,8 +59,7 @@ Next, with \`npm start\` running in another terminal:
 
   apps/${name}/stellar     the contract that owns the records
   apps/${name}/contract    the contract that changes them on the session
-  apps/${name}/stellar/src/record.rs   what a record is, for both and the page
-  apps/${name}/src         the page`);
+${from ? "" : `  apps/${name}/stellar/src/record.rs   what a record is, for both and the page\n`}  apps/${name}/src         the page`);
 
 function counter() {
   copy("apps/starter", ".");

@@ -1,4 +1,4 @@
-import { Offer } from './types.js';
+import { Prices, Offer } from './types.js';
 import { AssembledTransaction, Client as ContractClient, ClientOptions as ContractClientOptions, MethodOptions, ExternalExecutableRef } from '@stellar/stellar-sdk/contract';
 import { Address } from '@stellar/stellar-sdk';
 export interface Client {
@@ -7,6 +7,7 @@ export interface Client {
         operator: number;
         engine_app: Uint8Array;
         player: Uint8Array;
+        floor: Prices;
     }, options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
     trade(args: {
         buyer: string | Address;

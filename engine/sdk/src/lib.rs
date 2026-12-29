@@ -11,7 +11,9 @@
 extern crate alloc;
 
 use alloc::vec::Vec;
+use core::marker::PhantomData;
 use thruput_sdk::crypto::sha256;
+use thruput_sdk::storage::{Balance, Deletable, Keypath};
 use thruput_sdk::types::BytesM;
 use thruput_sdk::*;
 
@@ -31,7 +33,7 @@ pub mod fields {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __state {
-    ($name:ident) => {
+    ($name:ident $($field:ident: $type:ty),*) => {
         #[allow(dead_code)]
         impl $name {
             pub fn to_state(&self) -> $crate::State {
@@ -48,7 +50,89 @@ macro_rules! __state {
                 $crate::codec::Field::read(&(), bytes)
             }
         }
+        // `for<'a>` has the compiler look at the bounds only where `Sums` asks, so other records are fine without them.
+        impl $crate::Summed for $name
+        where
+            $(for<'a> $type: $crate::Number),*
+        {
+            fn sums(&self, mut each: impl FnMut(i128)) {
+                $(each($crate::Number::sum(&self.$field));)*
+            }
+            fn of(mut next: impl FnMut() -> i128) -> Self {
+                Self { $($field: $crate::Number::of(next())),* }
+            }
+        }
     };
+}
+
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(message = "`Sums` holds a `u32` or a `u64`, and not a `{Self}`")]
+pub trait Number {
+    fn sum(&self) -> i128;
+    fn of(sum: i128) -> Self;
+}
+
+macro_rules! sums {
+    ($($number:ty)*) => {$(
+        impl Number for $number {
+            fn sum(&self) -> i128 {
+                *self as i128
+            }
+            // Calls in one block can't see each other pass the limit, and a record that can't be read could never go home.
+            fn of(sum: i128) -> Self {
+                sum.try_into().unwrap_or(Self::MAX)
+            }
+        }
+    )*};
+}
+sums!(u32 u64);
+
+#[doc(hidden)]
+pub trait Summed {
+    fn sums(&self, each: impl FnMut(i128));
+    fn of(next: impl FnMut() -> i128) -> Self;
+}
+
+/// A record of numbers that are only added to, in a `Map<_, Node<Sums<_>>>`. Any number of calls that add fit in one block.
+#[derive(Debug)]
+pub struct Sums<T> {
+    at: Keypath,
+    of: PhantomData<fn() -> T>,
+}
+
+impl<T> From<Keypath> for Sums<T> {
+    fn from(at: Keypath) -> Self {
+        Self {
+            at,
+            of: PhantomData,
+        }
+    }
+}
+
+impl<T: Summed> Sums<T> {
+    /// Zeros if nothing was added. A number that has passed its type's limit stays there.
+    pub fn get(&self) -> T {
+        let mut n = 0u32..;
+        T::of(|| Balance::from(self.at.child(&n.next().unwrap())).get())
+    }
+
+    /// Adds what `rule` makes of zeros. So the rule can add, but not read the record, or take away.
+    pub fn add(&mut self, rule: impl FnOnce(&mut T)) {
+        let mut more = T::of(|| 0);
+        rule(&mut more);
+        let mut n = 0u32..;
+        more.sums(|sum| Balance::from(self.at.child(&n.next().unwrap())).increase(sum));
+    }
+}
+
+impl<T: Summed> Deletable for Sums<T> {
+    fn delete_internal(&mut self, exclusive: bool) {
+        let mut n = 0u32..;
+        T::of(|| {
+            Balance::from(self.at.child(&n.next().unwrap())).delete_internal(exclusive);
+            0
+        });
+    }
 }
 
 /// As Stellar's `to_xdr` writes it, and zeros up to the length of the longer kind.

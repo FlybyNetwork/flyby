@@ -3,7 +3,7 @@
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 use flyby_engine::*;
-use thruput_sdk::storage::{Deletable, Map, Value};
+use thruput_sdk::storage::{Deletable, Map, Node, Value};
 use thruput_sdk::*;
 
 #[path = "../../../stellar/counter/src/record.rs"]
@@ -37,7 +37,7 @@ pub struct Config {
 pub struct Counter {
     config: Value<Config>,
     players: Map<u64, Value<ContractAddress>>,
-    counts: Map<u64, Value<Count>>,
+    counts: Map<u64, Node<Sums<Count>>>,
 }
 
 impl Counter {
@@ -50,18 +50,19 @@ impl Counter {
     }
 
     fn get(&self, delegation: u64) -> Option<Count> {
-        self.counts.at(&delegation).try_get().none_if_missing()
+        let player = self.players.at(&delegation).try_get().none_if_missing();
+        player.map(|_| self.counts.at(&delegation).get())
     }
 
     /// False once the record has gone home.
     fn add(&mut self, delegation: u64, amount: u64) -> bool {
-        let Some(mut count) = self.get(delegation) else {
-            return false;
-        };
-        count.add(amount);
-        // Exclusive, so two calls in one block cannot both add to the same count.
-        self.counts.at_mut(&delegation).set_exclusive(&count);
-        true
+        let player = self.players.at(&delegation).try_get().none_if_missing();
+        if player.is_some() {
+            self.counts
+                .at_mut(&delegation)
+                .add(|count| count.add(amount));
+        }
+        player.is_some()
     }
 }
 
@@ -136,7 +137,7 @@ impl FlybyApp for Counter {
         self.players
             .at_mut(&delegation)
             .set(&ContractAddress::new(player));
-        self.counts.at_mut(&delegation).set(&count);
+        self.counts.at_mut(&delegation).add(|sums| *sums = count);
     }
 
     fn flyby_release(&mut self, delegation: u64) {

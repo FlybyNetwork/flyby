@@ -21,8 +21,8 @@
 <h3>New</h3>
 <ul>
 <li><a href="/docs/stellar/#record"><code>record!</code></a> defines a record once, for both contracts and the page. A new app has its fields in <code>stellar/src/record.rs</code>. Apps you made before go on as they are.</li>
-<li>The counter's contracts have <code>record</code>, which returns all of its fields. On the session a counter is now a <code>Value</code> instead of a <code>Balance</code>, so of two <code>increment</code> calls on one counter in the same block, the second waits for a later one.</li>
-<li>A <code>deploy.ts</code> can say how its contract on Stellar is made, for a constructor of its own or none, and leave out <code>join</code>.</li>
+<li>The counter's contracts have <code>record</code>, which returns all of its fields. On the session a counter is now <a href="/docs/session/#one-block"><code>Sums&lt;Count></code></a> instead of a <code>Balance</code>. Calls that add still fit in one block.</li>
+<li>A <code>deploy.ts</code> can say how its contract on Stellar is made, for a constructor of its own or none, and leave out <code>join</code>. With <a href="/docs/if-thruput-changes/#new-version"><code>--keep-stellar</code></a> it deploys only the contract on the session.</li>
 <li><a href="/docs/from-soroban/">From your Soroban contract to a session</a> moves a record of one of Stellar's example contracts. The result is in <code>apps/offer</code>.</li>
 <li><a href="/docs/if-thruput-changes/">If Thruput changes</a> says what of an app depends on it, and how records and money get out.</li>
 <li><a href="/docs/random/sealed/">Sealed random numbers</a>, which not even the operator knows early: <code>request_sealed</code> takes the hashes of players' secrets, and <code>request_ledger</code> waits for a Stellar ledger. <code>request</code> works as before. Roulette, Coin flip and Dice use the sealed ones.</li>

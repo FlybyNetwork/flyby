@@ -1,8 +1,9 @@
 // Puts an app on Stellar and on a session: once per session, and again with --replace when its contracts change.
 // Usage, in the app's folder: node deploy.ts [--gateway http://127.0.0.1:8787] [--dir data/dev] [--out public/app.json]
+// With --keep-stellar, only the contract on the session is new, also on another session of the same hub, and the one on Stellar goes on with it.
 
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { clientOptions, deploy, engineAddress, type Flyby, lasting, openFlyby, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
@@ -78,6 +79,7 @@ export async function launch<Home, More>(given: App<Home, More>) {
       dir: { type: "string", default: "data/dev" },
       out: { type: "string", default: "public/app.json" },
       replace: { type: "boolean", default: false },
+      "keep-stellar": { type: "boolean", default: false },
     },
   });
   const files = [`contracts/engine/${engine}`, `contracts/stellar/${stellar}.wasm`].map((path) => new URL(path, root));
@@ -94,6 +96,16 @@ export async function launch<Home, More>(given: App<Home, More>) {
   const { network, hub, operator, port, tasks, random, tokens, feeds } = flyby.status;
   const file = join(values.dir, `app-${port}.json`);
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
+  const keeps = values["keep-stellar"];
+  if (keeps && !saved.home) {
+    const before = existsSync(values.out) ? JSON.parse(readFileSync(values.out, "utf8")) : fail(`${values.out} says which contract to keep on Stellar, and isn't there`);
+    // Where a contract is joined, it was made for one hub.
+    if (joinSession && before.hub !== hub) fail(`${before.home} on Stellar goes by the hub ${before.hub}, and this session by ${hub}. Without --keep-stellar both contracts are new`);
+    const its = readdirSync(values.dir).filter((name) => /^app-\w+\.json$/.test(name)).map((name) => JSON.parse(readFileSync(join(values.dir, name), "utf8")) as Saved).find(({ home }) => home === before.home);
+    if (!its) fail(`No file in ${values.dir} has the key of ${before.home}`);
+    Object.assign(saved, { stellar: its.stellar, home: its.home });
+    save(file, saved);
+  }
   if (ours && isStale(root, name)) {
     const why = `The contracts of ${name} were changed after they were built.`;
     if (values.replace || !saved.app) fail(`${why} ${build}`);
@@ -104,17 +116,17 @@ export async function launch<Home, More>(given: App<Home, More>) {
 
   const hash = createHash("sha256").update(code).update(wasm).digest("hex");
   const old = saved.hash !== hash && saved.app && `${saved.home} on Stellar and ${saved.app} on the session`;
-  const stays = !!old && !values.replace;
+  const stays = !!old && !values.replace && !keeps;
   if (stays) {
-    console.log(`The contracts have changed. Still using ${old}, since they may hold what users left there. Add --replace to deploy the new ones.`);
+    console.log(`The contracts have changed. Still using ${old}, since they may hold what users left there. Add --replace to deploy the new ones, or --keep-stellar for a new one on the session only.`);
   } else if (saved.hash !== hash) {
-    if (old) console.log(`Replacing ${old}. What users left there stays there.`);
-    Object.assign(saved, { hash, home: undefined, app: undefined, joined: undefined });
+    if (old) console.log(`Replacing ${keeps ? `${saved.app} on the session` : old}. What users left there stays there.`);
+    Object.assign(saved, { hash, home: keeps ? saved.home : undefined, app: undefined, joined: undefined });
     save(file, saved);
   }
-  if (!saved.app) console.log(`Deploying ${name} to the session and Stellar, which takes about 20 seconds`);
+  if (!saved.app) console.log(`Deploying ${name} to the session${keeps ? "" : " and Stellar"}, which takes about 20 seconds`);
   if (!saved.funded) {
-    await flyby.faucet(wallet.account.address, owner.publicKey());
+    await flyby.faucet(wallet.account.address, keeps ? undefined : owner.publicKey());
     await lasting(flyby);
     saved.funded = true;
     save(file, saved);

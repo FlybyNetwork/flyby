@@ -4,6 +4,7 @@ import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, rand
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
+import { bringHome, stillThere } from "../../lent.ts";
 import { send } from "../../send.ts";
 import { fund, STORAGE } from "../../storage.ts";
 
@@ -71,17 +72,9 @@ export class Trip {
 
   /** Goes on with a counter that is still on the session. False once it is home. */
   async resume() {
-    const held = await this.#record();
-    if (!held) return false;
-    const isHome = async () => (await this.#record())?.delegation !== held.delegation;
-    if (held.rollback_from) {
-      // It was asked to come home, so the session lets go of it any moment.
-      await until(500, isHome);
-      return false;
-    }
-    if (!(await this.flyby.arrived(held.delegation, isHome))) return false;
-    this.delegation = held.delegation;
-    return true;
+    const there = await stillThere(this.flyby, () => this.#record());
+    if (there !== undefined) this.delegation = there;
+    return there !== undefined;
   }
 
   add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));
@@ -118,16 +111,8 @@ export class Trip {
   }
 
   async bringHome() {
-    // A server of Stellar's that is behind may not know yet that it left.
-    let looks = this.delegation === undefined ? 1 : 3;
-    while (looks-- > 0) {
-      if (await this.isAway()) {
-        await send(await this.#home.request_undelegation({ user: this.#user }));
-        await until(1000, async () => !(await this.isAway()));
-        break;
-      }
-      if (looks) await new Promise((done) => setTimeout(done, 2000));
-    }
+    const ask = async () => send(await this.#home.request_undelegation({ user: this.#user }));
+    await bringHome(() => this.isAway(), this.delegation !== undefined, ask);
     return this.there();
   }
 

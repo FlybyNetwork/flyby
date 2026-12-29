@@ -113,6 +113,18 @@ fn prices_arrive_change_and_go_home() {
 }
 
 #[test]
+fn a_price_cannot_be_lost_to_a_release_in_its_block() {
+    let s = Session::new();
+    s.receive(HOME, at(1, 2).to_state()).assert_success();
+    s.next_block();
+    s.price("seller", at(1, 3)).assert_success();
+    assert!(!release(&s, "operator").is_success());
+    s.next_block();
+    assert_eq!(sent(&release(&s, "operator")), (at(1, 3).to_state(), true));
+    assert!(!s.price("seller", at(1, 4)).is_success());
+}
+
+#[test]
 fn only_the_seller_changes_them_and_never_to_zero() {
     let s = Session::new();
     s.receive(HOME, at(1, 2).to_state()).assert_success();

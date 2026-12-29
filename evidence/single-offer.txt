@@ -11,15 +11,18 @@ to write the code. Cargo and npm had most packages from before.
 
 Lines, with comments and empty ones. "New" are those that differ from the original, or from what npm run new made:
 
-  stellar/src/lib.rs         264, 166 before   101 added, 3 taken out
+  stellar/src/lib.rs         302, 166 before   137 added, 1 taken out
   stellar/src/record.rs       12               all
-  stellar/tests/lent.rs      129               all
-  contract/src/lib.rs        117               37 new
-  contract/tests/session.rs  145               62 new
-  src/trip.ts                 95               38 new
-  src/main.ts                 91               48 new
+  stellar/tests/lent.rs      193               all
+  contract/src/lib.rs        117               38 new
+  contract/tests/session.rs  157               69 new
+  src/trip.ts                101               43 new
+  src/main.ts                100               59 new
   index.html                  28               7 new
-  deploy.ts                   14               4 new
+  deploy.ts                   14               5 new
+
+The seconds above and the trip below are from before the contract on Stellar kept a lowest price and an error for trades without a valid one,
+which is in the lines. gateway/test/offer.test.ts makes the trip with both, and trades, on a private Stellar network.
 
 $ node evidence/single-offer.ts
 Deploy both contracts              32.96 s

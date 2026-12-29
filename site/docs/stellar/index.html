@@ -70,8 +70,10 @@ pub mod record;</code></pre>
 <li><code>record!</code> comes from <code>flyby-stellar</code> in one and from <code>flyby-engine</code> in the other. It adds <code>to_state</code> and <code>from_state</code>, with the same bytes on both sides.</li>
 <li>A field is a <code>u32</code>, <code>i32</code>, <code>u64</code>, <code>i64</code>, <code>u128</code>, <code>i128</code>, <code>bool</code>, <code>Address</code>, <code>BytesN&lt;32></code> of any length, or another record. A list needs an encoding of your own.</li>
 <li>Rules that need no storage, such as <code>add</code>, can go there too. Then both contracts have the same ones.</li>
+<li id="record-size">A record has 768 bytes at most, or it doesn't build. That's what an <a href="/docs/commits/">action</a> can carry. A session function that returns it can answer with 1,024, where a <code>bool</code> or a short <code>BytesN</code> takes at least 4. The hub itself takes up to 4,096, for an encoding of your own.</li>
 <li>If a function of each contract returns the record, the clients that <code>npm run contracts</code> writes for your page have its type.</li>
 <li>A field you add changes the bytes. Release the records that are on a session first, and deploy both contracts together.</li>
+<li>If you upgrade your contract in place, it can't read what it stored with the old fields. Keep the new record under a storage key of its own, and where it has none yet, make it from the old one.</li>
 </ul>
 </section>
 <section id="check">
