@@ -44,7 +44,7 @@ test("a full transaction of new players lands within its limit, and what the hub
   await assert.rejects(results!.accounts(asked.slice(0, 1), ledger + 1_000_000), /behind/);
 
   await (await hub.request_closing({ operator })).signAndSend();
-  assert.notEqual((await results!.standing()).close_from, undefined);
+  assert((await results!.standing()).close_from);
   await results!.post({ number: 3n, block: 3n, tokens: [] });
-  assert.equal((await results!.standing()).close_from, undefined);
+  assert(!(await results!.standing()).close_from);
 });

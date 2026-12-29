@@ -78,6 +78,19 @@ test("a contract is believed only up to what it has", (t) => {
   assert.deepEqual([result(ANN), result(BEN), result(HOUSE)], [usd(-30), usd(0), usd(30)]);
 });
 
+test("what a contract pays out is its recipient's, and a word for them left standing takes nothing from outside the contract", (t) => {
+  const { add, result, books } = open(t);
+  const sum = () => books.results().reduce((all, c) => all + c.result, 0n);
+  add(mint(ANN, usd(100)), send(ANN, HOUSE, usd(40)), hold(HOUSE, address(9), 1n, usd(30)), hold(HOUSE, BEN, 1n, usd(10)));
+  assert.deepEqual([result(address(9)), result(BEN), result(HOUSE)], [usd(30), usd(10), usd(0)]);
+  // As `pay_out` says it.
+  add(send(HOUSE, address(9), usd(30)), exit(address(9), usd(30)));
+  // The ten that are left go by what it says, forty: only its own users lose by the word that it forgot to take back.
+  assert.deepEqual([result(ANN), result(address(9)), result(BEN), result(HOUSE), sum()], [usd(-40), usd(37.5), usd(2.5), 0n, 0n]);
+  add(hold(HOUSE, address(9), 1n, 0n));
+  assert.deepEqual([result(ANN), result(address(9)), result(BEN), result(HOUSE), sum()], [usd(-40), usd(30), usd(10), 0n, 0n]);
+});
+
 test("a word for all under an id counts for what was said before it", (t) => {
   const { add, result } = open(t);
   const all = () => [result(ANN), result(BEN), result(HOUSE)];
