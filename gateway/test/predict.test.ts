@@ -161,6 +161,7 @@ test("a lost bet that no timer comes for is settled by the bank's program, and i
   t.after(stop);
   const end = await until("the end", async () => (await ends(app))[0]);
   const { bet: same, paid } = SettleEvent.decode(end.event)!.fields;
-  assert.deepEqual([same.id, paid, await all()], [lost!.id, 0n, [44n * TOKEN, 0n, 44n * TOKEN]]);
+  assert.deepEqual([same.id, paid], [lost!.id, 0n]);
+  await shows(all, [44n * TOKEN, 0n, 44n * TOKEN]);
   await until("its report", async () => reports.some(({ kind }) => kind === "settled"));
 });
