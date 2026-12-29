@@ -36,6 +36,7 @@ impl World {
             .delegate(user, &BytesN::from_array(&self.chain, &[5; 32]))
     }
 
+    /// What the session does with a banked pot, and the player's page after it.
     fn commit(
         &self,
         user: &Address,
@@ -46,13 +47,11 @@ impl World {
     ) {
         let key = user.clone().to_xdr(&self.chain);
         let state = encode(&self.chain, &Score { total, best });
-        let mut data = Bytes::from_array(&self.chain, &best.to_be_bytes());
-        data.append(&key);
-        let action = Some((id * 100 + number, data));
         let app = &self.dice.address;
         assert!(self
             .hub
-            .commit(app, &key, id, number, &state, release, action));
+            .commit(app, &key, id, number, &state, release, None));
+        self.dice.offer(user);
     }
 
     fn table(&self) -> std::vec::Vec<(Address, u32)> {
@@ -335,7 +334,7 @@ fn whoever_was_pushed_out_by_one_with_many_keys_can_come_back() {
 }
 
 #[test]
-fn an_account_gets_a_row_for_a_round_whose_action_was_dropped() {
+fn an_account_gets_a_row_for_a_round_that_nobody_offered() {
     let w = world();
     let account = w.user();
     let (key, user) = browser(&w, 1);
@@ -455,7 +454,6 @@ fn a_place_that_was_missed_comes_with_the_score() {
         let id = w.delegate(user);
         let state = encode(&w.chain, &Score { total: 50, best: 20 });
         let key = user.clone().to_xdr(&w.chain);
-        // Without the action that offers it.
         assert!(w.hub.commit(&w.dice.address, &key, id, 1, &state, true, None));
     }
     let both = [(user.clone(), 20), (other, 20)];
@@ -470,6 +468,24 @@ fn a_place_that_was_missed_comes_with_the_score() {
 }
 
 #[test]
+fn the_table_takes_only_what_a_players_own_record_says() {
+    let w = world();
+    let (user, nobody) = (w.user(), w.user());
+    let id = w.delegate(&user);
+    let key = user.clone().to_xdr(&w.chain);
+    let state = encode(&w.chain, &Score { total: 50, best: 20 });
+    // The operator signs whatever it likes beside the record.
+    for (number, who, best) in [(1, &user, 99u32), (2, &nobody, 98)] {
+        let mut data = Bytes::from_array(&w.chain, &best.to_be_bytes());
+        data.append(&who.clone().to_xdr(&w.chain));
+        let action = Some((number, data));
+        w.hub.commit(&w.dice.address, &key, id, number, &state, false, action);
+        w.dice.offer(who);
+    }
+    assert_eq!(w.table(), [(user, 20)]);
+}
+
+#[test]
 fn only_the_hub_and_the_owner_get_in() {
     let w = world();
     let user = w.user();
@@ -481,9 +497,5 @@ fn only_the_hub_and_the_owner_get_in() {
     assert!(w.dice.try_set_session(&w.hub.operator, &id).is_err());
     assert!(w.dice.try_delegate(&user, &id).is_err());
     assert!(w.dice.try_flyby_undelegate(&key, &data).is_err());
-    assert!(w.dice.try_flyby_action(&w.dice.address, &data).is_err());
-    w.chain.mock_all_auths();
-    // Another app's action goes through the hub too.
-    assert!(w.dice.try_flyby_action(&user, &data).is_err());
     assert!(w.table().is_empty());
 }

@@ -322,8 +322,9 @@ async function goOn() {
 let missing: string[] = [];
 /** The best round of each that this page has asked for, or is asking for. */
 const offered = new Map<string, bigint>();
-/** Others can push a row out and then give up their own, and the call that brings a round to the table can be dropped. Whoever comes
- * back to that has theirs put in again: this player's, and that of the account that is signed in if another player did better for it. */
+/** Has the contract put a best round into the table once the player's record on Stellar has it. Others can push a row out and then give
+ * up their own, so whoever comes back to that has theirs put in again: this player's, and that of the account that is signed in if
+ * another player did better for it. */
 async function comeBack() {
   if (!mine) return;
   const all: { who: string; best: bigint; account?: string | null }[] = [{ who: game.user, ...mine }];
