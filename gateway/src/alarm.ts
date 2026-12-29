@@ -8,6 +8,7 @@ const AWAY_MS = 10_000;
 /** Says when prices stop on their way to an app, and when they are back. */
 export function startAlarm(log: (event: { kind: string; why: string }) => void, onError: (error: unknown) => void) {
   const timers: NodeJS.Timeout[] = [];
+  const noPrice = new Set<string>();
   return {
     /** Says when a source goes silent or doubts itself, and when it is sound again. */
     noticed(name: string, source: PriceSource, gone = "without one of its second sources, as that is silent or warns of its own price", back = "checked against a sound second source again") {
@@ -21,13 +22,21 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
       }, 1000));
       return source;
     },
+    /** The contracts with no price from the last minute, whatever the reason. */
+    noPrice: () => [...noPrice],
     /** A price that the contract refuses is no error to who posts it. `newest` reads when its last one is from. */
     taken(name: string, source: PriceSource, newest: () => Promise<number | undefined>) {
-      let taken = true;
+      let taken = true, answered = Date.now();
       const read = async () => {
-        if (!source.latest()) return;
-        const at = await newest();
+        const at = await newest().catch((e) => {
+          // Once can be a hiccup. After that there's no telling whether it has one.
+          if (Date.now() - answered > 1.5 * CHECK_MS) noPrice.add(name);
+          throw e;
+        });
+        answered = Date.now();
         const now = at !== undefined && Date.now() - at < CHECK_MS;
+        noPrice[now ? "delete" : "add"](name);
+        if (!source.latest()) return;
         if (now !== taken) log({ kind: now ? "note" : "warning", why: `The contract for ${name} ${now ? "takes prices again" : "has taken no price for a minute"}` });
         taken = now;
       };

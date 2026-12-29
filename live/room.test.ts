@@ -9,17 +9,18 @@ import { test } from "node:test";
 
 test("the alarm goes by the pace of the last day, and by what is left", async (t) => {
   let room: object = {};
-  const server = createServer((_, res) => void res.end(JSON.stringify({ block: 7, resting: true, ...room }))).listen(0, "127.0.0.1");
+  let files: Record<string, object> = {};
+  const server = createServer(({ url }, res) => void (url === "/status" ? res.end(JSON.stringify({ block: 7, resting: true, ...room })) : files[url!] ? res.end(JSON.stringify(files[url!])) : res.writeHead(404).end())).listen(0, "127.0.0.1");
   await new Promise((ok) => server.once("listening", ok));
   t.after(() => server.close());
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, file = join(mkdtempSync(join(tmpdir(), "room-")), "seen");
   const now = Math.floor(Date.now() / 1000);
   /** What it says with so much free, after it saw these: hours ago, and GB. */
   let more: object = {};
-  const says = (freeGb: number, seen: [number, number][], memory?: number, at = url, keep = file) => {
+  const says = (freeGb: number, seen: [number, number][], memory?: number, at = url, keep = file, ...pages: string[]) => {
     room = { freeGb, memory, ...more };
     writeFileSync(file, seen.map(([hours, gb]) => `${now - hours * 3600} ${gb}\n`).join(""));
-    return new Promise<string>((ok, no) => execFile("sh", [join(import.meta.dirname, "room.sh"), at, keep], (e, out) => (e ? no(e) : ok(out.trim()))));
+    return new Promise<string>((ok, no) => execFile("sh", [join(import.meta.dirname, "room.sh"), at, keep, ...pages], (e, out) => (e ? no(e) : ok(out.trim()))));
   };
   assert.equal(await says(160, []), "ok: 160 GB free, no growth to tell yet, an unknown part of the memory in use");
   assert.equal(await says(158, [[20, 160]], 0.02), "ok: 158 GB free, 61.7 days until it slows down, 2% of the memory in use");
@@ -52,8 +53,11 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(100, [], 0.51), /^now: 100 GB free, no growth to tell yet, 51% of the memory in use$/);
   assert.equal(await says(100, [], 0, "http://127.0.0.1:1"), "now: http://127.0.0.1:1 doesn't answer");
   // Whoever is owed money has to be paid.
-  const [cashOuts, link] = [{ waiting: 1, seconds: 299, failed: 400 }, { waiting: 400, seconds: 299, refused: 400, heard: 1 }];
+  const [cashOuts, link] = [{ waiting: 1, seconds: 299, failed: 400 }, { waiting: 400, seconds: 299, refused: 400, heard: 1, results: { seconds: 3 } }];
   more = { cashOuts, link };
+  assert.match(await says(100, [], 0), /^ok: .* 0% of the memory in use$/);
+  // Results are only posted when there are new ones, which says nothing of the commits.
+  more = { cashOuts, link: { ...link, results: { seconds: 4000 } } };
   assert.match(await says(100, [], 0), /^ok: .* 0% of the memory in use$/);
   more = { cashOuts: { ...cashOuts, held: true }, link };
   assert.match(await says(100, [], 0), /^now: 100 GB free, .* in use, payouts are held as the hub's books have less than the session owes$/);
@@ -67,6 +71,37 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout$/);
   more = { cashOuts, link: { ...link, seconds: 300, heard: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, no commit has landed on Stellar for five minutes, nothing was heard from Stellar for five minutes$/);
+  more = { cashOuts, link: { ...link, results: { seconds: 3, failing: 299 } } };
+  assert.match(await says(100, [], 0), /^ok: /);
+  more = { cashOuts, link: { ...link, results: { seconds: 3, failing: 300 } } };
+  assert.match(await says(100, [], 0), /^now: .* in use, no results have reached Stellar for five minutes, which closes the operator after a day$/);
+  // All that a gateway says of its link, in its order. Each value counts for itself.
+  const all = { waiting: 3, seconds: 0, longest: 299, refused: 2, againstRules: 1, heard: 299, read: 299, over: 1, results: { seconds: 310, failing: 0, closeFrom: 6_500_000 }, newKeys: 6_523_809 };
+  more = { cashOuts, link: all };
+  assert.match(await says(100, [], 0), /^ok: .* 0% of the memory in use$/);
+  for (const [field, why] of Object.entries({
+    seconds: "no commit has landed on Stellar for five minutes",
+    longest: "an app has waited five minutes for its commits to land on Stellar",
+    read: "what the session sends to Stellar was not read for five minutes, so nothing goes out",
+    heard: "nothing was heard from Stellar for five minutes",
+  })) {
+    more = { cashOuts, link: { ...all, [field]: 300 } };
+    assert.equal(await says(100, [], 0), `now: 100 GB free, no growth to tell yet, 0% of the memory in use, ${why}`);
+  }
+  more = { cashOuts, link, noPrice: ["BTC/USD", "XLM/USD"] };
+  assert.match(await says(100, [], 0), /^now: .* in use, no price for BTC\/USD,XLM\/USD in the last minute$/);
+  // The programs of the apps.
+  more = { cashOuts, link };
+  const pages = ["coin", "shop"].map((name) => `${url}/${name}`);
+  files = { "/coin/alive.json": { at: Date.now() - 290_000 }, "/shop/shop.json": { app: "a", address: "b", at: Date.now() } };
+  assert.match(await says(100, [], 0, url, file, ...pages), /^ok: .* in use$/);
+  files["/coin/alive.json"] = { at: Date.now() - 310_000 };
+  assert.match(await says(100, [], 0, url, file, ...pages), /^now: .* in use, the program of \S+\/coin hasn't done all its jobs for five minutes$/);
+  // In whatever order its values stand.
+  files["/coin/alive.json"] = { at: Date.now() - 200_000, was: { at: 5 } };
+  assert.match(await says(100, [], 0, url, file, ...pages), /^ok: .* in use$/);
+  files = { "/shop/shop.json": { app: "a", address: "b", at: 0 } };
+  assert.match(await says(100, [], 0, url, file, ...pages), /^now: .*\/coin hasn't .*\/shop hasn't done all its jobs for five minutes$/);
   more = {};
   // It still tells what it can when it can't write.
   mkdirSync(file.replace("seen", "folder"));

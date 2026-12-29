@@ -30,6 +30,7 @@
 }</code></pre><p>Addresses starting with C are on Stellar, the others on the session, in base58. <a href="/docs/reference/typescript/#Status">What each field means</a>. Some show up only when they apply:</p>
 <ul>
 <li><code>"held": true</code>, in <code>cashOuts</code>: nobody is paid, as the hub's books have less than the session owes.</li>
+<li><code>"noPrice": ["BTC/USD"]</code>: these price contracts have had no price in the last minute.</li>
 <li><code>"reset": true</code>, in <code>link</code>: Stellar's network has begun again, as a test network does now and then, and the session's hub is gone.</li>
 <li><code>"noTrustline": 1</code> and <code>"tooLittle": 1</code>, in <code>cashOuts</code>: how many of the <code>failed</code> go to an account without a trustline for the token, and how many would open an account with less than 1 XLM.</li>
 <li><code>"closed": {"C…": {"why": "limit", "seconds": 40000}}</code>, in <code>cashOuts</code>: the tokens that the hub pays to nobody for now, and about how long. <code>limit</code> is the most that <a href="/docs/operator/#owner">the operator's owner</a> lets go in a day, and with <code>paused</code> they stopped all payouts for a while. What waits stays owed, and doesn't count in <code>seconds</code> meanwhile.</li>
