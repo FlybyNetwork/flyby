@@ -72,7 +72,8 @@ test("a price says until when it is worth taking", (t) => {
   let blockMs = 10;
   const source = { latest: () => ({ price: Date.now(), at: Date.now() - 400 }), stop: () => {} };
   const stop = postPrices(wallet, feed, source, { blockMs: () => blockMs }, assert.ifError);
-  assert.deepEqual(sent.pop(), push(1_000_000, 999_600, 1_000_100));
+  // It has as long to land as others, though it was said a while ago.
+  assert.deepEqual(sent.pop(), push(1_000_000, 999_600, 1_000_350));
   // The next block of a session at rest is half a second away.
   t.mock.timers.tick(90);
   blockMs = 500;

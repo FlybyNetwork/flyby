@@ -10,10 +10,11 @@ export const PRICE = 100_000_000;
 const REPEAT_MS = 100;
 /** Every price is history kept on disk, so a new one waits until the last is this old. */
 const LEAST_MS = 100;
-/** For a slower feed. An unchanged price has to be posted again within half a second. */
+/** For a slower feed. An unchanged price has to be posted again within half a second. Every price may take this long to land, so that a
+ * short pause of the engine costs none. */
 export const EACH_SECOND_MS = 350;
-/** After this long without a word the last price is not posted again. A contract sees only when
- * it was posted, so this adds to the age it allows: Tapline's `STALE` and this fit in the second before a column that it sells nothing in. */
+/** After this long without a word the last price is not posted again. A contract sees only when a price landed, not that it can be older by
+ * this and `EACH_SECOND_MS`. Both fit in the second before a column, in which Tapline sells nothing. */
 export const SILENT_MS = 500;
 
 /** At rest a price comes this long after each second began, so that no second goes without one. */
@@ -131,7 +132,7 @@ export function postPrices(
     if (!now) return;
     // A price that a busy engine held up is worth nothing. But slow blocks are far apart, except at rest, where the
     // price makes its own, and a slow source stands by its last price: that one is good until it is posted again.
-    const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(repeatMs, rests ? 0 : 2 * pace.blockMs()));
+    const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(EACH_SECOND_MS, rests ? 0 : 2 * pace.blockMs()));
     const price = BigInt(Math.round(now.price * PRICE)), isUnsettled = !!now.isUnsettled;
     if (!wakes && performance.now() - at < (price === posted && isUnsettled === wasUnsettled ? repeatMs : LEAST_MS)) return;
     [posted, wasUnsettled] = [price, isUnsettled];
