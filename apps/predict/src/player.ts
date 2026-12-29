@@ -65,6 +65,10 @@ export class Player extends Account {
     }));
   }
 
+  #isGone(app: ContractAddress) {
+    return this.flyby.client.getContractDeployment({ address: app }).then(({ deployment }) => !deployment, () => false);
+  }
+
   /** Only a call that surely wasn't taken is sent once more, with new session tokens to pay for it. */
   async #paid<T>(send: () => Promise<T>) {
     try {
@@ -151,8 +155,8 @@ export class Player extends Account {
           if (closed.value && (up || down)) await this.#paid(() => this.call(Rounds.v0_1.claim.invocation(app, gas(), { round }), Rounds.v0_1.claim));
           came += amount;
         } catch (e) {
-          // An earlier session's contract is gone with it.
-          if (isThruputError(e, "contractViewFailed")) continue;
+          // An earlier session's contract is gone with it. One that is there can fail to answer with the same error.
+          if (isThruputError(e, "contractViewFailed") && (await this.#isGone(app))) continue;
           if (!(e instanceof Error) || e.message !== "NothingToClaim") {
             isFailed = true;
             console.warn("Could not collect:", e);
