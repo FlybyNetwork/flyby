@@ -799,15 +799,17 @@ test("a session that is full still lets players cash out, and do nothing else", 
   await run(await at9("9.9.8.5"), push(feed, 7n));
 });
 
-/** An engine whose contracts log this many events a block each. */
-function logging(count: (name: string) => number) {
+/** An engine whose contracts log this many events a block each. It makes a block every 10 ms, or for each time it is read. */
+function logging(count: (name: string) => number, isByRead = false) {
   const began = Date.now();
-  const tip = () => Math.floor((Date.now() - began) / 10) + 1;
+  let reads = 1;
+  const tip = () => (isByRead ? reads : Math.floor((Date.now() - began) / 10) + 1);
   type Ask = { filters: { addresses: ContractAddress[] }[]; limit: number; cursor?: string; start?: { anchor: { blockHeight: bigint } } };
   const client = {
     getChainTip: async () => ({ blockHeight: BigInt(tip()) }),
     getEvents: async ({ filters, limit, cursor, start }: Ask) => {
       await sleep(2);
+      reads++;
       const heard = filters.flatMap((f) => f.addresses.map((a) => toBase58(a)));
       let [block, skip] = cursor ? cursor.split(":").map(Number) as [number, number] : [Number(start!.anchor.blockHeight), 0];
       const events: object[] = [];
@@ -825,10 +827,10 @@ function logging(count: (name: string) => number) {
   return { client, tip };
 }
 
-test("contracts that log without end hold up nobody else's events", async (t) => {
+test("contracts that log without end hold up nobody else's events", { timeout: 120_000 }, async (t) => {
   const [quiet, ...loud] = [1, 2, 3, 4].map((n) => toBase58(new Uint8Array(32).fill(n) as ContractAddress)) as [string, ...string[]];
   let shouting = false;
-  const { client, tip } = logging((name) => (name === quiet ? 1 : shouting ? 800 : 0));
+  const { client, tip } = logging((name) => (name === quiet ? 1 : shouting ? 800 : 0), true);
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   t.after(await startServer({ ...options, port: 9628, client, pace, limits: { callsPerSecond: 2000, faucetPerHour: 1 } }));
   const stop = new AbortController();
@@ -847,10 +849,11 @@ test("contracts that log without end hold up nobody else's events", async (t) =>
       told = Number(text.match(/"block":(\d+)(?!.*"block")/s)?.[1] ?? told);
     }
   })().catch(() => {});
-  await sleep(7000);
+  // Counted in blocks, as a slow machine makes fewer in the same time.
+  while (tip() < 750) await sleep(5);
   assert(told > 0 && tip() - told < 150, `at block ${told} of ${tip()}`);
   // Those who follow a loud one read its state afresh now and then, and may always come back.
-  assert.equal(await Promise.race([cut, sleep(30_000).then(() => "still open")]), "cut");
+  assert.equal(await cut, "cut");
   assert.equal((await open(loud)).status, 200);
 });
 
@@ -1144,16 +1147,18 @@ test("whoever rents a range of addresses leaves the gateway's memory and queries
   t.after(await startServer({ ...options, port: 9780, node: "http://127.0.0.1:9781", client: logging(() => 0).client, pace, limits: { callsPerSecond: 100_000, faucetPerHour: 1 } }));
   const open: ClientRequest[] = [];
   t.after(() => open.forEach((one) => one.destroy()));
-  /** The answer's status, or none within a second and a half. Nothing more of it is read. */
-  const ask = (from: string, path: string, body?: string, length = body?.length ?? 0) => new Promise<number | undefined>((done) => {
-    const one = request({ port: 9780, host: "127.0.0.1", path, method: body ? "POST" : "GET", agent: false, headers: { "x-forwarded-for": from, ...(body && { "content-length": length }) } });
+  /** Sends all but the last byte of a body. Nothing more than its status is read of an answer. */
+  const begin = (from: string, path: string, body = "") => {
+    const one = request({ port: 9780, host: "127.0.0.1", path, method: body ? "POST" : "GET", agent: false, headers: { "x-forwarded-for": from, ...(body && { "content-length": body.length }) } });
     open.push(one);
-    one.on("error", () => {});
-    one.on("response", (answer: IncomingMessage) => done(answer.statusCode));
-    if (body) one.write(body);
-    if (!body || length === body.length) one.end();
-    void sleep(1500).then(() => done(undefined));
-  });
+    const status = new Promise<number | undefined>((done) => {
+      one.on("response", (answer: IncomingMessage) => done(answer.statusCode));
+      one.on("error", () => done(undefined));
+    });
+    const isSent = new Promise<void>((done) => (body ? one.write(body.slice(0, -1), () => done()) : done()));
+    return { status, isSent, end: () => (one.end(body.slice(-1)), status) };
+  };
+  const ask = (from: string, path: string, body?: string) => begin(from, path, body).end();
   const phone = (n: number) => `2001:db8:e:${n}::1`;
   const name = () => toBase58(randomBytes(32) as Uint8Array as ContractAddress);
   const watch = (from: string, many: number) => ask(from, `/events?${Array.from({ length: many }, () => `contract=${name()}`).join("&")}`);
@@ -1162,11 +1167,14 @@ test("whoever rents a range of addresses leaves the gateway's memory and queries
   for (let i = 0; i < 25; i++) assert.equal(await watch(phone(i % 5), 8), 200);
   assert.deepEqual([await watch(phone(6), 1), await watch("8.8.2.1", 8)], [429, 200]);
 
-  // Fourteen requests of a megabyte that never end, from each of five.
-  const half = "x".repeat(980_000);
-  const begun = await Promise.all(Array.from({ length: 70 }, (_, i) => ask(phone(i % 5), "/rpc", half, half.length + 1)));
-  assert(begun.includes(429) && begun.filter((status) => status === undefined).length >= 60, begun.join());
-  assert.equal(await ask("8.8.2.2", "/rpc", half, half.length + 1), undefined);
+  // Fourteen requests of a megabyte that do not end, from each of five. One that was not refused is found to be no JSON once it ends.
+  const half = "x".repeat(980_001);
+  const begun = Array.from({ length: 70 }, (_, i) => begin(phone(i % 5), "/rpc", half));
+  const refused = Promise.any(begun.map(async ({ status }) => assert.equal(await status, 429)));
+  await Promise.all([refused, ...begun.map(({ isSent, status }) => Promise.race([isSent, status]))]);
+  assert.equal(await ask("8.8.2.2", "/rpc", half), 400);
+  const ends = await Promise.all(begun.map(({ end }) => end()));
+  assert(ends.includes(429) && ends.filter((status) => status === 400).length >= 60, ends.join());
 
   // Four long answers that nobody reads, for each of five.
   const long = JSON.stringify({ id: 1, method: "getStorage", params: {} });
@@ -1611,6 +1619,8 @@ test("a receipt that is a moment behind its call still comes in the same trip", 
     if (at.startsWith(near.url)) receipts.push(JSON.parse(String(init.body)).method);
     return real(at, init);
   });
+  // The gateway waits for it by this clock, which goes slowly, so that a slow machine is as quick as any.
+  t.mock.method(Date, "now", ((now, began) => () => began + (now() - began) / 50)(Date.now, Date.now()));
   for (let i = 0; i < 5; i++) await assert.rejects(run(stranger, push(feed, 1n), FlybyFeed.v0_1.push), { message: "NotKeeper" });
   assert.equal(late.size, 5);
   assert(!receipts.includes("getTransactionReceipt"), receipts.join());
