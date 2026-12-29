@@ -42,6 +42,8 @@ import type { Call } from "./account.ts";
 import type { Out } from "./purse.ts";
 const { Elsewhere, NoWord, Purse } = await import("./purse.ts");
 
+/** Every panel that a test made. */
+const tabs: ReturnType<typeof startMoney>[] = [];
 const called: Call[] = [{ hash: "1".repeat(32), from: "1", until: "301" }];
 let sessions = 0;
 /** The page of somebody who has 100 of each coin in the app, with the panel open. */
@@ -84,7 +86,7 @@ async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coin
   let stays = (): string | undefined => undefined;
   const signIn = { who: who as object | undefined, need: async () => signIn.who, onChange: (then: typeof change) => void (change = then), alsoStays: (more: typeof stays) => void (stays = more) };
   /** The same account's panel in one more tab. */
-  const tab = () => startMoney({ flyby, me: player as never, signIn: signIn as never, name: "app", coins, say: (text) => said.push(text), ...more });
+  const tab = () => tabs.at(tabs.push(startMoney({ flyby, me: player as never, signIn: signIn as never, name: "app", coins, say: (text) => said.push(text), ...more })) - 1)!;
   const money = tab();
   await money.open();
   await turns();
@@ -108,6 +110,8 @@ const until = async (is: () => boolean) => {
   for (const end = Date.now() + 4000; !is(); await new Promise((done) => setTimeout(done, 20))) if (Date.now() > end) assert.fail("It takes too long");
 };
 afterEach(() => {
+  // Also those that a test took off the page, or their looks at the session would keep this file from ending.
+  for (const one of tabs.splice(0)) one.close();
   for (const one of dialogs()) one.close();
   leave();
 });
