@@ -23,7 +23,7 @@ const MEANS: [said: RegExp, means: string][] = [
   [/[Ff]riendbot/, "Stellar's test faucet didn't answer. Try again in a minute."],
   [/fee of over/, "Stellar is very busy and asks for a high fee, so nothing was sent. Try again later."],
   [/did not land in time|did not take the transaction/, "Stellar is busy and didn't take it in time, so nothing was sent. Try again."],
-  [/Transaction failed!/, "Stellar took it, but it failed, so nothing changed. Try again."],
+  [/Transaction failed!|refused the transaction/, "Stellar took it, but it failed, so nothing changed. Try again."],
   [/cannot say whether/, "We don't know yet whether it went through. Look at what you have before you try again."],
   [/balance is too low/, "Your account on Stellar has too little for that. Try a smaller amount."],
   [/no trustline/, "Your account on Stellar can't hold this token yet. Try again, and approve it in your wallet."],
@@ -44,9 +44,10 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwi
   if (needsTokens(e)) return `Your account has run out of session tokens, which pay for calls. ${e instanceof NotTaken ? "Nothing was sent." : "Look before you try again."}`;
   const isOff = navigator.onLine === false;
   if (isOff && e instanceof NotTaken) return "You're offline, so nothing was sent. Connect and try again.";
-  if (isOff) return "You're offline. It may still have gone through, so connect and look before you try again.";
-  if (e instanceof NoAnswer) return "No answer yet. It may still have gone through, so wait a few seconds and look before you try again.";
   const known = MEANS.find(([said]) => said.test(text));
+  // Whatever Stellar said of it before the connection went is still so.
+  if (isOff && !(known && /did not land in time|(did not take|refused) the transaction/.test(text))) return "You're offline. It may still have gone through, so connect and look before you try again.";
+  if (e instanceof NoAnswer) return "No answer yet. It may still have gone through, so wait a few seconds and look before you try again.";
   if (known) return known[1];
   if (crowdedOut(e) || /too much at once|^Too many/.test(text)) return "Too many calls from your network, so nothing was sent. Wait a few seconds and try again.";
   if (e instanceof NotTaken) return "The session didn't take that, so nothing was sent. Try again in a moment.";
