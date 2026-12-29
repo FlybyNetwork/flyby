@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import { after, afterEach, mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Keypair, rpc } from "@stellar/stellar-sdk";
+import { Asset, Keypair, rpc } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
-import { address, session } from "./pretend.ts";
-import { dialog, document, type Element, leave, press, says, turns } from "./pretend.page.ts";
+import { address, localStorage, session } from "./pretend.ts";
+import { dialog, document, type Element, leave, press, says, tell, turns } from "./pretend.page.ts";
 import { Told } from "./money.ts";
 import { WalletError } from "./wallet.ts";
 import type { Who } from "./who.ts";
@@ -16,15 +16,18 @@ import type { Who } from "./who.ts";
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
 /** Stellar: whether it answers, what the player has there, what the hub has paid, and what it says of other accounts. */
-const fresh = () => ({ isDown: false, there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, ready: async () => {} });
+const fresh = () => ({ isDown: false, there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, ready: undefined as undefined | (() => Promise<void>) });
 let stellar = fresh();
 const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
   return give();
 };
 mock.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: answer(() => stellar.memo), openHub: () => ({ paid: answer(() => ({ result: stellar.paid })) }) } });
+const XLM = Asset.native().contractId("Test");
+/** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
+const real = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
-  isXlm: (_net: unknown, token: string) => token === "XLM", heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room), payable: () => stellar.ready(),
+  isXlm: real.isXlm, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room), payable: (...how: Parameters<typeof real.payable>) => (stellar.ready ? stellar.ready() : real.payable(...how)),
   entryOf: answer(() => (stellar.has ? { numSubEntries: 0, ext: { type: "v0" } } : undefined)),
 } });
 const { startMoney } = await import("./panel.ts");
@@ -34,6 +37,8 @@ const { Purse } = await import("./purse.ts");
 async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coins = ["XLM"], ...more }: { who?: object; coins?: string[]; inPlay?: () => string; collect?: () => Promise<unknown> } = {}) {
   stellar = fresh();
   const { flyby } = session();
+  flyby.status.tokens[0]!.stellar = XLM;
+  mock.method(rpc.Server.prototype, "getLedgerEntries", answer(() => ({ entries: stellar.has ? [{ val: { value: { numSubEntries: 0, ext: { type: "v0" } } } }] : [] })));
   mock.method(rpc.Server.prototype, "getHealth", async () => ({ oldestLedger: 1, latestLedger: 2 }));
   mock.method(rpc.Server.prototype, "getEvents", async () => ({ events: [] }));
   mock.method(flyby_engine.v0_1.ExitEvent, "singleFromReceipt", ({ total }: { total: bigint }) => ({ fields: { total } }));
@@ -46,9 +51,9 @@ async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coin
       if (player.isDeaf) throw new Error("no answer");
       return held[symbolOf(token)];
     },
-    async payOut(to: string, token: ContractAddress, amount: bigint, before: (sum: bigint) => Promise<void>) {
+    async payOut(to: string, token: ContractAddress, amount: bigint, before: (sum: bigint, from: bigint, until: bigint) => Promise<void>) {
       if (held[symbolOf(token)] < amount) throw new Told("You have less than that here by now, so nothing was sent.");
-      await before(amount);
+      await before(amount, 1n, 301n);
       went.push({ to, amount, symbol: symbolOf(token) });
       held[symbolOf(token)] -= amount;
       return { total: went.filter((one) => one.to === to).reduce((sum, one) => sum + one.amount, 0n) };
@@ -272,7 +277,7 @@ test("what the app owes them is collected as it opens, and what can't leave yet 
 });
 
 test("money that comes is told step by step, and what went wrong with it too", async (t) => {
-  const page = await open(), bring = t.mock.method(Purse.prototype, "bring", async () => true);
+  const page = await open(), bring = t.mock.method(Purse.prototype, "bring", async () => 20n * TOKEN);
   const coming = t.mock.method(Purse.prototype, "coming", () => 0n);
   t.mock.method(Purse.prototype, "resume", async () => {});
   await press("Add money");
@@ -284,8 +289,12 @@ test("money that comes is told step by step, and what went wrong with it too", a
   page.type("money-amount", "20");
   await go(page);
   assert.equal(page.status(), "20 XLM is here.");
-  bring.mock.mockImplementation(async () => false);
+  bring.mock.mockImplementation(async () => 50n * TOKEN);
   page.type("money-amount", "20");
+  await go(page);
+  assert.equal(page.status(), "50 XLM from before is here. Your 20 XLM wasn't sent, so press again to add that too.");
+  assert.equal(page.field("money-amount").value, "20");
+  bring.mock.mockImplementation(async () => 0n);
   await go(page);
   assert.match(page.status(), /^Your other tab is done, so nothing was sent from this one\./);
   for (const [error, says] of [
@@ -378,6 +387,54 @@ test("what arrives once the panel is closed is said on the page", async () => {
   stellar.paid = 5n * TOKEN;
   await until(() => page.said.length > 0);
   assert.deepEqual(page.said, ["5 XLM has arrived at your account."]);
+});
+
+test("what fails once the panel is closed is said on the page, and once more as they open it again", async () => {
+  const page = await open(), { payOut } = page.player;
+  let refuse = (_: Error) => {};
+  page.player.payOut = async (...[, , amount, before]) => {
+    await before(amount, 1n, 301n);
+    return new Promise((_, failed) => (refuse = failed));
+  };
+  page.type("money-amount", "5");
+  await go(page);
+  dialog()!.close();
+  refuse(new sdk.NotTaken("Too many cash-outs"));
+  await turns();
+  const why = "Many people are cashing out, so nothing was sent. Try again in half a minute.";
+  assert.deepEqual(page.said, [why]);
+  await page.money.open();
+  await turns();
+  assert.equal(page.status(), why);
+  assert.ok(says(/^\d\d:\d\d 5 XLM to your account wasn't sent\./));
+  dialog()!.close();
+  await page.money.open();
+  assert.equal(page.status(), "");
+  page.player.payOut = payOut;
+});
+
+test("one that nobody can tell the end of stays until the player removes it", async (t) => {
+  const page = await open(), { purse } = page.money;
+  const old = { id: "a", symbol: "XLM", to: friend, amount: String(5n * TOKEN), from: "1", until: "301", at: Date.now() - 11 * 60_000 };
+  t.mock.method(Purse.prototype, "resume", async () => {});
+  localStorage.setItem(purse["place"], JSON.stringify([old]));
+  dialog()!.close();
+  await page.money.open();
+  await turns();
+  assert.ok(says(/we can't tell whether it went out\. Look at the account, and remove this once you know\./));
+  assert.ok(shown().some(({ textContent }) => textContent === "See the account"));
+  await press("Remove");
+  await turns();
+  assert.deepEqual([purse.outs, says(/we can't tell/)], [[], false]);
+});
+
+test("what another tab leaves behind is gone on with, from the moment it is noted and each time the panel opens", async (t) => {
+  const page = await open(), resume = t.mock.method(Purse.prototype, "resume", async () => {});
+  tell("storage");
+  assert.equal(resume.mock.callCount(), 1);
+  dialog()!.close();
+  await page.money.open();
+  assert.equal(resume.mock.callCount(), 2);
 });
 
 test("one that arrives does not hide why a later one was refused", async () => {

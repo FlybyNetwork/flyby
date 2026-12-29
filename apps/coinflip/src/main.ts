@@ -253,7 +253,7 @@ async function pays(on: bigint) {
     await readAll();
     say("");
   }
-  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM. Pick a smaller stake, or withdraw it all: your next flip then starts with ${START} again.`);
+  if (balance < on) throw new Told(`You have ${xlm(balance)} XLM. Pick a smaller stake, or add some from Stellar under "Your money".`);
 }
 
 /** Sends a stake. Its seed is kept before, as somebody can come at once and the answer can get lost. */

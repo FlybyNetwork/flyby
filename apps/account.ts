@@ -1,7 +1,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
-import { addressOf, type ContractSigner, engineAddress, type Flyby, friendbot, NotTaken, openRpc, refill, refusal, run, type StellarSigner, TOKEN } from "@flyby/sdk";
-import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { addressOf, blocksIn, type ContractSigner, engineAddress, type Flyby, friendbot, gas, NotTaken, openRpc, refill, refusal, run, type StellarSigner, TOKEN, toEngine } from "@flyby/sdk";
+import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
+import { blockHeight, type ContractAddress, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
@@ -18,6 +18,8 @@ const RESERVE = TOKEN / 2n;
 export const toDeposit = (sum: bigint, holds = 0) => sum + FEES + RESERVE * BigInt(2 + holds);
 /** After this long, no payment that a wallet was asked for can still land. */
 const TOO_OLD_MS = 15 * 60_000;
+/** So long a call that sends money can run once it is signed, in blocks of 10 ms, as for any other call. */
+const CALL_BLOCKS = 300n;
 /** What the faucet gave, or may have given, is waited for this long, however often the page is opened again. */
 export const COMES_MS = 120_000;
 /** After this long it is said that it takes longer. */
@@ -384,12 +386,17 @@ export class Account {
     return token === this.coin ? this.balance() : this.flyby.balance(token, this.address, this.since);
   }
 
-  /** Sends `amount` of a token to an address that the player confirmed. `before` is told how much, right before it goes. */
-  payOut(to: string, token: ContractAddress, amount: bigint, before: (sum: bigint) => Promise<void>) {
+  /** Sends `amount` of a token to an address that the player confirmed. Right before it goes, `before` is told how much, the newest block
+   * and the last one that this very call can still run in. It asks nothing of Stellar, so that nobody has to wait for that. */
+  payOut(to: string, token: ContractAddress, amount: bigint, before: (sum: bigint, from: bigint, until: bigint) => Promise<void>) {
     return this.inTurn(async () => {
+      const { client, status } = this.flyby;
       const send = async (sum: bigint) => {
-        await before(sum);
-        const { receipt } = await this.flyby.withdraw(this.wallet, token, to, sum);
+        const { blockHeight: from } = await client.getChainTip(), until = from + blocksIn(CALL_BLOCKS, status.blockMs);
+        await before(sum, from, until);
+        const executeAndWait = (({ expiryBlocks: _, ...call }, wait) =>
+          this.wallet.executeAndWait({ ...call, blockExpiryHeight: blockHeight(until) } as never, wait)) as typeof this.wallet.executeAndWait;
+        const { receipt } = await run({ ...this.wallet, executeAndWait }, FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount: sum }));
         this.changed(receipt.blockHeight);
         return receipt;
       };

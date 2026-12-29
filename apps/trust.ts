@@ -1,5 +1,5 @@
 import { Asset, contract, Keypair, Operation, scValToNative, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { addressOf, friendbot, lateBy, needsMemo, NotTaken, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { addressOf, friendbot, lateBy, openRpc, readOptions, refill, sendOnce, type StellarNetwork, type StellarSigner, TOKEN } from "@flyby/sdk";
 import type { SignedIn } from "./signin.ts";
 import { brief } from "./who.ts";
 
@@ -64,7 +64,7 @@ async function lineOf(net: StellarNetwork, address: string, asset: Asset) {
 export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner, token: string, asks = () => {}) {
   const address = addressOf(owner);
   const server = openRpc(net);
-  if (!(await server.getAccount(address).then(() => true, () => false))) await friendbot(net, address);
+  if (!(await entryOf(net, address))) await friendbot(net, address);
   const asset = await assetOf(net, token);
   if (await lineOf(net, address, asset)) return;
   await refill(net, address, enough((await server.getAccountEntry(address)).numSubEntries));
@@ -97,7 +97,8 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
   localStorage.removeItem(place);
 }
 
-/** Sees to it that whoever signed in can be paid a token, just before they cash out. `step` is told what they wait for. */
+/** Sees to it that whoever signed in can be paid a token, just before they cash out. `step` is told what they wait for. That the account
+ * needs no memo was looked up as they signed in. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void) {
   if (who.how === "passkey") {
     step("Getting your account on Stellar ready. The first time takes a few seconds");
@@ -105,9 +106,10 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
     return;
   }
   step(`Looking up ${brief(who.address)}`);
-  if (await needsMemo(net, who.address)) throw new NotTaken("Your address needs a memo, which a cash-out can't carry. Log in with an account of your own, not an exchange's");
   if (isXlm(net, token)) {
-    if (!(await openRpc(net).getAccount(who.address).then(() => true, () => false))) await friendbot(net, who.address);
+    // Without an answer it goes on: what is sent to an account that isn't there yet waits for it.
+    const isMissing = await entryOf(net, who.address).then((entry) => !entry, (e) => void console.warn("Stellar does not say whether the account is there:", e));
+    if (isMissing) await friendbot(net, who.address);
     return;
   }
   const owner = (await who.signer()) as StellarSigner;

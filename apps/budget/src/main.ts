@@ -12,7 +12,7 @@ import { ended } from "../../send.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { payable } from "../../trust.ts";
 import { budget } from "./budget.ts";
-import { isWaiting, Owner, type Place, START } from "./owner.ts";
+import { isWaiting, Owner, type Place } from "./owner.ts";
 import { all, priceOf } from "./buyer.ts";
 import { clockOf, exact, Life, MOST_OPEN, missedOf, PRICE, purchases, settled, type Sign, signAt, type Sold, soldTo } from "./shop.ts";
 
@@ -465,7 +465,7 @@ async function openOne() {
     await signIn.moneyAgain(say);
     await again();
   }
-  if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less. Or withdraw it all, and your next budget starts with ${START} new test XLM.`);
+  if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM. Enter less, or add some from Stellar under "Your money".`);
   // Side by side, as the device asks for a passkey only soon after the press.
   await together(say, (say) => payable(network, who, xlmOnStellar, say), async (say) => { if (!agent) await patient(() => me.prepare(), say); }, async () => {
     if (looked?.by === who.address && performance.now() - looked.at < FRESH_MS) return;

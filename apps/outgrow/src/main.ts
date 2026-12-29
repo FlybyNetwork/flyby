@@ -219,10 +219,11 @@ async function unstick() {
 }
 
 /** What the page's file names now, once that is another arena, and when this player was last out. */
+let purses: ReturnType<typeof startMoney> | undefined;
 let newer: Names | undefined, outAt = Number.NEGATIVE_INFINITY, isMoving = false;
 /** Goes over to it once nothing of this player is left in the old one. In another session nothing can be. */
 async function moveOn() {
-  if (!newer || isMoving || isEntering || document.querySelector("#your-money[open]")) return;
+  if (!newer || isMoving || isEntering || purses?.isInUse()) return;
   // It is to be read first.
   if (outcome && !isPlaying()) return;
   isMoving = true;
@@ -638,12 +639,12 @@ for (;;) {
 }
 {
   const { flyby } = await joined;
-  const { open } = startMoney({
+  purses = startMoney({
     flyby, me: me!, signIn, name: "outgrow", coins: ["XLM"], say: tell, changed: () => void purse(),
     collect: async () => { if (await me!.owed()) await me!.collect(); },
     inPlay: () => (seat() >= 0 ? `${money(game.worthOf(seat()))} XLM is in the arena.` : ""),
   });
-  $("home").onclick = () => void open();
+  $("home").onclick = () => void purses!.open();
 }
 void standings();
 void purse();

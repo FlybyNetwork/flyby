@@ -1,6 +1,6 @@
 import { afterEach, mock } from "node:test";
-import { addressOf, type ContractSigner, type Flyby, type Kept, type StellarSigner, TOKEN } from "@flyby/sdk";
-import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
+import { addressOf, type ContractSigner, type Flyby, fromEngine, type Kept, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type Keypair, rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 
@@ -62,7 +62,22 @@ export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) 
       return { receipt: { blockHeight: 1n } };
     },
   } as unknown as Flyby;
+  exiting(flyby, async ({ token, to, amount }) => (await flyby.withdraw(undefined as never, token, to, amount)).receipt);
   return { flyby, asked, balances, failing: (e?: Error) => (fail = e) };
+}
+
+/** A call that sends money, and the last block it can run in. */
+export interface Exits { token: ContractAddress; to: string; amount: bigint; until: bigint; player: ContractAddress }
+/** Has the session's wallets send money as `send` says, which gives the receipt. For players that are made after this. */
+export function exiting(flyby: Flyby, send: (it: Exits) => Promise<object>) {
+  type Call = { invocation: Omit<Exits, "until" | "player">; blockExpiryHeight: bigint };
+  // Once: of two over each other, one would stay behind.
+  if (!("mock" in FlybyToken.v0_1.exit.invocation)) mock.method(FlybyToken.v0_1.exit, "invocation", ((token: ContractAddress, _gas: unknown, { to, amount }: { to: Uint8Array; amount: bigint }) => ({ token, to: fromEngine(to as never), amount })) as never);
+  const { wallet } = flyby;
+  flyby.wallet = ((seed: Uint8Array) => {
+    const its = wallet(seed);
+    return { ...its, executeAndWait: async ({ invocation, blockExpiryHeight: until }: Call) => ({ receipt: await send({ ...invocation, until, player: its.account.address }) }) };
+  }) as never;
 }
 
 afterEach(() => {

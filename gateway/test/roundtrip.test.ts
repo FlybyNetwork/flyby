@@ -20,6 +20,7 @@ import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import type { BridgeEvent } from "../src/bridge.ts";
 import {
+  blocksIn,
   checkHub,
   checkRandom,
   clientOptions,
@@ -383,8 +384,17 @@ test("those dollars come back to Roulette, all but what the account offers for s
 
   let asked = 0;
   const signer = { address: user, signTransaction: contract.basicNodeSigner(alice, net.passphrase).signTransaction };
-  assert.equal(await purse.bring({ address: user, how: "wallet", signer: async () => signer } as never, coin, 300n * TOKEN, { asks: () => void asked++ }), true);
+  assert.equal(await purse.bring({ address: user, how: "wallet", signer: async () => signer } as never, coin, 300n * TOKEN, { asks: () => void asked++ }), 300n * TOKEN);
   assert.deepEqual([asked, (await me.funds()).held, (await purse.there(coin)).all, purse.coming(coin)], [1, 300n * TOKEN, 0n, 0n]);
+
+  // And out again, by a call that is kept with the last block it can run in.
+  await fund(session.wallet, me.address, 10n * TOKEN);
+  const before = (await session.hub.paid({ operator: session.operator, token: dollar.stellar, player: me.address, to: user })).result;
+  await purse.withdraw(coin, user, 20n * TOKEN);
+  const [out] = purse.outs;
+  assert.deepEqual([BigInt(out!.until) - BigInt(out!.from), BigInt(out!.total!) - before], [blocksIn(300n, flyby.status.blockMs), 20n * TOKEN]);
+  await until("Stellar to pay it", async () => !!purse.outs[0]!.isPaid && !!purse.outs[0]!.tx);
+  assert.deepEqual([(await me.funds()).held, (await purse.there(coin)).all], [280n * TOKEN, 20n * TOKEN]);
 });
 
 test("what an approval or a cash-out changed can be read at once", async (t) => {

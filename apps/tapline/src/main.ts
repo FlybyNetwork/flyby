@@ -39,10 +39,14 @@ let toldPlayer = (_: Player) => {};
 const joined = new Promise<Player>((done) => (toldPlayer = done));
 /** Before the player's keys are read. None in a browser that keeps nothing for us, which is told so below. */
 let signIn: SignIn | undefined;
+let purse: ReturnType<typeof startMoney> | undefined;
 try {
   signIn = startSignIn({
     app: "tapline", name: "Tapline",
-    arrival: async () => (await joined).arrival($("balance")),
+    arrival: async () => {
+      const arrival = (await joined).arrival($("balance"));
+      return { ...arrival, isHere: async () => !!purse?.coming() || arrival.isHere() };
+    },
     network: () => network, button: $("account"),
     keeps: "Your dollars and your squares are kept by this browser. Withdraw before you clear its data.",
     stays: () => {
@@ -540,7 +544,7 @@ function startPlayer(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
   player = new Player(flyby, app);
   toldPlayer(player);
   isBack = player.hasTapped;
-  const purse = startMoney({
+  purse = startMoney({
     flyby, me: player, signIn, name: "tapline", coins: ["TESTUSD"], say: notice,
     // Also XLM, from when the game was played in that: the panel shows it while they have some.
     inPlay: () => {
@@ -550,7 +554,7 @@ function startPlayer(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
     changed: () => void showBalance(),
     sent: () => play("cashed"),
   });
-  $("cash").onclick = () => void purse.open();
+  $("cash").onclick = () => void purse!.open();
   // Dollars that they bring back from Stellar arrive by themselves, and no tap tells of them. A read that still waits goes on.
   setInterval(() => void (document.hidden || !isIn() || balanceRead !== balanceReads || showBalance()), 10_000);
   void showBalance();

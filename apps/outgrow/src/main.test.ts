@@ -45,7 +45,7 @@ let beat = () => {}, draw = () => {};
 /** The page is opened by somebody who wants no motion. */
 const calm = { matches: true };
 const stored = new Map<string, string>([["outgrow-used-peace", "yes"]]);
-const page = { hidden: false, getElementById: part, querySelector: (of: string): object | null => (of === "h1" ? part("name") : of === "#your-money[open]" && isOnMoney ? part("money") : null), querySelectorAll: (): object[] => [], createElement: () => new Part() };
+const page = { hidden: false, getElementById: part, querySelector: (of: string): object | null => (of === "h1" ? part("name") : null), querySelectorAll: (): object[] => [], createElement: () => new Part() };
 Object.assign(globalThis, {
   document: page,
   localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, to: string) => void stored.set(key, to) },
@@ -66,11 +66,11 @@ let standing: { name: string; worth: number }[] = [];
 const calls: string[] = [];
 /** Something has arrived on Stellar while the money panel was closed. */
 let arrive!: () => void;
-/** Whether the money panel is open. */
+/** Whether the money panel is open, or still at something. */
 let isOnMoney = false;
 mock.module("../../panel.ts", { namedExports: { startMoney: ({ say }: { say: (text: string) => void }) => {
   arrive = () => say("95 XLM has arrived at your account.");
-  return { open: async () => {} };
+  return { open: async () => {}, isInUse: () => isOnMoney };
 } } });
 mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, Game: class extends real.Game {
   constructor(watcher: real.Watcher) {

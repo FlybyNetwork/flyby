@@ -5,7 +5,7 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
-import { type Coin, Purse, sumOf } from "./purse.ts";
+import { type Coin, isOld, type Out, Purse, sumOf } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { payable } from "./trust.ts";
@@ -46,11 +46,13 @@ export const inFours = (address: string) => address.match(/.{1,4}/g)!.join(" ");
 export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", collect, changed = () => {}, sent = () => {}, say = () => {} }: MoneyOptions) {
   const { network, hub, tokens } = flyby.status;
   const isTestnet = network.passphrase.startsWith("Test");
-  const purse = new Purse(flyby, name, me, () => { drawMoves(); changed(); });
+  const purse = new Purse(flyby, name, me, () => { drawMoves(); changed(); }, arrived);
   const here = new Map<Coin, bigint>(), there = new Map<Coin, { all: bigint; free: bigint }>();
   let [way, coin]: [Way, Coin] = ["Withdraw", purse.coins.find(({ symbol }) => symbol === coins[0])!];
   let [isBusy, isElsewhere] = [false, false];
   let confirmed: Confirmed | undefined;
+  /** What was said last of one on its way. */
+  let going = "";
   /** The newest read of Stellar counts, whichever answer comes last. */
   let latest = 0;
 
@@ -86,6 +88,15 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   document.body.append(dialog);
 
   const tell = (text: string) => { status.textContent = text; };
+  /** What was said while the panel was closed, for the next time it opens. */
+  let missed = "";
+  /** For what they have to hear also if they closed the panel. */
+  function report(text: string) {
+    tell(text);
+    if (dialog.open) return;
+    missed = text;
+    say(text);
+  }
   const link = (href: string, text: string, label = text) => el("a", { href, target: "_blank", rel: "noopener", ariaLabel: label }, text);
   const accountText = () => {
     const to = signIn.who!.address;
@@ -155,20 +166,23 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   }
 
   function drawMoves() {
-    const text = JSON.stringify(purse.outs);
+    const text = JSON.stringify(purse.outs.map((out) => [out, isOld(out)]));
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
     moves.replaceChildren(...purse.outs.map((out) => {
       const to = out.to === me.account ? "your account" : brief(out.to);
-      const says = out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.total ? `${sumOf(out)} is on its way to ${to}. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
-      const look = !isTestnet || !out.isPaid ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
+      const says = out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? `${sumOf(out)} is on its way to ${to}. `
+        : isOld(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
+      const look: Node[] = !isTestnet || !(out.isPaid || isOld(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
+      if (isOld(out)) look.push(el("button", { type: "button", className: "money-link", ariaLabel: `Remove ${sumOf(out)} to ${to} from this list`, onclick: () => { purse.dismiss(out.id); title.focus(); } }, "Remove"));
       const when = new Date(out.at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-      return el("li", {}, `${when} `, says, ...look);
+      return el("li", {}, `${when} `, says, ...look.flatMap((one) => [one, " "]));
     }));
   }
 
   /** Reads what they have here. */
   async function readHere() {
+    drawMoves();
     await Promise.all(purse.coins.map(async (one) => here.set(one, await me.held(one.engine)))).catch((e) => console.warn("Could not read the balance:", e));
     draw();
   }
@@ -196,7 +210,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       tell((await work()) ?? "");
     } catch (e) {
       // What may have left is never an unknown error: the purse keeps it, and says so.
-      tell(whyNot(e, {}, "That didn't go through, and nothing was sent. Try again."));
+      report(whyNot(e, {}, "That didn't go through, and nothing was sent. Try again."));
     } finally {
       isBusy = false;
       draw();
@@ -225,22 +239,16 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const id = await purse.withdraw(coin, to, sum, tell);
     amount.value = "";
     sent();
-    const going = `${sumOf(purse.outs.find((one) => one.id === id)!)} is on its way to ${isOwn ? "your account" : brief(to)}.`;
-    void arrived(id, going);
-    return going;
+    const out = purse.outs.find((one) => one.id === id)!;
+    return out.isPaid ? arrival(out) : (going = `${sumOf(out)} is on its way to ${isOwn ? "your account" : brief(to)}.`);
   }
-  async function arrived(id: string, going: string) {
-    for (;;) {
-      const out = purse.outs.find((one) => one.id === id);
-      if (!out) return;
-      if (out.isPaid) {
-        const text = `${sumOf(out)} has arrived at ${out.to === me.account ? "your account" : brief(out.to)}.`;
-        void readThere();
-        // What was said since stays, such as why a later one was refused. The list has this too.
-        return !dialog.open ? say(text) : ["", going].includes(status.textContent) ? tell(text) : undefined;
-      }
-      await new Promise((done) => setTimeout(done, 500));
-    }
+  const arrival = (out: Out) => `${sumOf(out)} has arrived at ${out.to === me.account ? "your account" : brief(out.to)}.`;
+  function arrived(out: Out) {
+    const text = arrival(out);
+    void readThere();
+    if (!dialog.open) return say(text);
+    // What was said since stays, such as why a later one was refused. The list has this too.
+    if (["", going].includes(status.textContent)) tell(text);
   }
 
   async function add() {
@@ -250,7 +258,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const bringing = coin;
     tell("Getting your account on Stellar ready");
     try {
-      const isMine = await purse.bring(who, bringing, sum, {
+      const isHere = await purse.bring(who, bringing, sum, {
         asks: () => {
           stillOpen();
           tell(`Approve ${what} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}`);
@@ -258,7 +266,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
         waits: () => tell("Your other tab is at it. If it asks you to approve, do that there"),
         sent: () => tell(`Stellar has it. ${what} is on its way here`),
       });
-      if (!isMine) return "Your other tab is done, so nothing was sent from this one. Your balance shows what came.";
+      if (!isHere) return "Your other tab is done, so nothing was sent from this one. Your balance shows what came.";
+      if (isHere !== sum) return `${plain(isHere)} ${bringing.symbol} from before is here. Your ${what} wasn't sent, so press again to add that too.`;
       amount.value = "";
       if (!dialog.open) say(`${what} from Stellar is here.`);
       return `${what} is here.`;
@@ -267,13 +276,12 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       if (!purse.coming(bringing) || e instanceof Told) throw e;
       console.warn("No answer to the deposit:", e);
       void purse.resume(who, came);
-      return `No answer yet for your ${what}. This page goes on asking, also if you open it again later.`;
+      throw new Told(`No answer yet for your ${what}. This page goes on asking, also if you open it again later.`);
     }
   }
   const came = (text: string) => {
     changed();
-    if (dialog.open) tell(text);
-    else say(text);
+    report(text);
   };
 
   go.onclick = () => void at(async () => {
@@ -340,14 +348,20 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     if (who) void purse.resume(who, came);
     draw();
   });
-  // Another tab may have moved some.
-  addEventListener("storage", drawMoves);
-  if (signIn.who) void purse.resume(signIn.who, came);
+  /** One tab may have left it to the others. */
+  const follow = () => {
+    drawMoves();
+    if (signIn.who) void purse.resume(signIn.who, came);
+  };
+  addEventListener("storage", follow);
+  follow();
 
   return {
     purse,
     /** How much of the app's first coin was approved to come here and hasn't been seen yet. */
     coming: () => purse.coming(purse.coins.find(({ symbol }) => symbol === coins[0])!),
+    /** Whether they have it open, or something is being approved or sent. */
+    isInUse: () => isBusy || dialog.open,
     async open(to: Way = "Withdraw") {
       try {
         await signIn.need();
@@ -359,8 +373,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       if (!isBusy) {
         mark(to);
         turn(to);
+        tell(missed);
       }
-      drawMoves();
+      missed = "";
+      follow();
       draw();
       dialog.showModal();
       title.focus();

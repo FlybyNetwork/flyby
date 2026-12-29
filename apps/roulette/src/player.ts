@@ -197,9 +197,11 @@ export class Player extends Account {
   }
 
   override async payOut(...how: Parameters<Account["payOut"]>) {
-    await this.topUp();
     this.known = undefined;
-    return this.noting(super.payOut(...how));
+    const receipt = await this.noting(super.payOut(...how));
+    // It paid for this one.
+    this.isDry = false;
+    return receipt;
   }
 
   /** Done once the table took the chip. Of those that went out together, all are taken or none, and each fails with the same error. */

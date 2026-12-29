@@ -6,7 +6,7 @@ import * as sdk from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { address as of, localStorage, session } from "../../pretend.ts";
+import { address as of, exiting, localStorage, session } from "../../pretend.ts";
 import { body, Element, leave, page, tell, turns } from "../../pretend.page.ts";
 import type { Who } from "../../who.ts";
 import { DOLLAR } from "./market.ts";
@@ -58,14 +58,14 @@ async function open(pay: () => Promise<void> = async () => {}) {
     wallet: (seed: Uint8Array) => ({ account: { address: seed } }),
     faucet: async () => {},
     balance: async (token: ContractAddress, player: ContractAddress) => (toBase58(token) === DOLLARS ? world.held.get(toBase58(player)) ?? 0n : world.xlms),
-    withdraw: async (from: { account: { address: ContractAddress } }, token: ContractAddress, to: string, amount: bigint) => {
-      const player = toBase58(from.account.address);
-      world.exits.push({ of: player, to, amount });
-      if (toBase58(token) === XLMS) world.xlms = 0n;
-      else world.held.set(player, world.held.get(player)! - amount);
-      return { receipt: { blockHeight: 1n } };
-    },
   } as never as sdk.Flyby;
+  exiting(flyby, async ({ player: from, token, to, amount }) => {
+    const player = toBase58(from);
+    world.exits.push({ of: player, to, amount });
+    if (toBase58(token) === XLMS) world.xlms = 0n;
+    else world.held.set(player, world.held.get(player)! - amount);
+    return { blockHeight: 1n };
+  });
   const player = new Player(flyby, of(1));
   const before = new Set(body.children);
   const money = startMoney({ flyby, me: player, signIn, name: "tapline", coins: ["TESTUSD"] });

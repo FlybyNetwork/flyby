@@ -428,7 +428,7 @@ async function start() {
     }
     await again();
   }
-  if (takes > balance) throw late ?? new Told(`This takes ${xlm(takes)} XLM, and you have ${xlm(balance)}. Enter less, or withdraw it all: your next stream then starts with ${START} again.`);
+  if (takes > balance) throw late ?? new Told(`This takes ${xlm(takes)} XLM, and you have ${xlm(balance)}. Enter less, or add some from Stellar under "Your money".`);
   if (named && !isLooked && (await needsMemo(network, named))) throw new Told("That address needs a memo, as an exchange's does, and a stream can't carry one. Enter another address.");
   // A payment of less than 1 XLM can't open an account, and a pause or an early end can leave less than that.
   if (named && !isLooked && (await isNew(named))) {

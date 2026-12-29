@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import { NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { sessionClock } from "../../clock.ts";
-import { address, localStorage, session } from "../../pretend.ts";
+import { address, exiting, localStorage, session } from "../../pretend.ts";
 import { Player } from "./player.ts";
 import { Roulette, roulette } from "./roulette.ts";
 import { broughtBy, closes, DOLLAR, roundAt, SPOTS } from "./table.ts";
@@ -45,6 +45,24 @@ function playing(rounds: number[], balls: Record<number, { stage: 0n | 1n | 2n |
 }
 
 const done = () => new Promise((then) => setTimeout(then, 400));
+
+test("a withdrawal never asks the faucet, also after a call that had too little to pay with", async () => {
+  const { flyby, asked, balances } = session(), exits: bigint[] = [];
+  let fails: Error | undefined = new TooFewTokens("too few");
+  exiting(flyby, async ({ amount }) => {
+    if (fails) throw fails;
+    exits.push(amount);
+    return { blockHeight: 1n };
+  });
+  const player = new Player(flyby, { app }), dollar = address(9);
+  balances[toBase58(dollar)] = 500n * DOLLAR;
+  const leave = () => player.payOut(player.account, dollar, 500n * DOLLAR, async () => {});
+  await assert.rejects(leave(), TooFewTokens);
+  fails = undefined;
+  flyby.faucet = async () => assert.fail("asked");
+  await leave();
+  assert.deepEqual([exits, asked.funded], [[500n * DOLLAR], []]);
+});
 
 test("a round is remembered until its bets are collected, also those that lost", async () => {
   const { player, called } = playing([1, 2, 3, 4, 5, 9], {
