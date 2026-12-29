@@ -161,6 +161,10 @@ main > section[id] { scroll-margin-top: 5.5rem; }
 /* `where`, or the id would outweigh what each page below says of its own sections. */
 main > section:where(:not(#flight, .pitch)), .opening { padding: 0 var(--edge); margin-top: clamp(5rem, 11vw, 10rem); }
 .intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 0.7rem clamp(1.5rem, 5vw, 5rem); align-items: baseline; margin-bottom: 1.6rem; }
+#leave { display: grid; gap: 1.2rem; max-width: 40rem; }
+#leave p { margin: 0; }
+#leave p:empty { display: none; }
+#leave label { display: block; margin-bottom: 0.5rem; }
 .onward { margin-top: 1.4rem; font-weight: 500; }
 main:has(> #included) > #agents { position: relative; margin-top: -3rem; }
 .after { margin-top: 1.4rem; max-width: 46rem; color: var(--soft); }
@@ -296,7 +300,7 @@ kbd { font-size: 0.78rem; border: 1px solid var(--line); border-radius: 2px; pad
 .ways b { display: block; }
 .search { width: min(42rem, calc(100vw - 2rem)); max-height: min(38rem, 80vh); margin: 12vh auto auto; padding: 1rem; border: 1px solid var(--edge-line); border-radius: 4px; background: var(--panel); color: var(--text); }
 .search::backdrop { background: rgb(0 0 0 / 0.65); }
-.search input, #address { width: 100%; min-height: 2.9rem; padding: 0 0.9rem; font: 1rem var(--sans); color: var(--ink); background: var(--bg); border: 1px solid var(--edge-line); border-radius: 8px; }
+.search input, #address, #to { width: 100%; min-height: 2.9rem; padding: 0 0.9rem; font: 1rem var(--sans); color: var(--ink); background: var(--bg); border: 1px solid var(--edge-line); border-radius: 8px; }
 .search p { margin: 0.7rem 0 0.3rem; color: var(--soft); min-height: 1.5em; }
 .search ul { list-style: none; padding: 0; }
 .search li a { display: block; padding: 0.6rem 0.5rem; border-top: 1px solid var(--line); text-decoration: none; }

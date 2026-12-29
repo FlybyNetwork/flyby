@@ -18,6 +18,9 @@ test("the status page is not green while Stellar refuses cash-outs for no known 
   assert.deepEqual(now({}), [true, "None waiting"]);
   assert.deepEqual(now({ waiting: 2, seconds: 9 }), [true, "2 waiting, the first for 9 s"]);
   assert.deepEqual(now({ waiting: 2, seconds: 300 }), [false, "2 waiting, the first for 300 s"]);
+  const xlm = (why: "paused" | "limit", seconds: number) => now({ waiting: 1, seconds: 9, closed: { xlm: { why, seconds } } });
+  assert.deepEqual(xlm("paused", 7100), [false, "Paused by the operator. They go on by themselves in about 2 hours. 1 waiting"]);
+  assert.deepEqual(xlm("limit", 60), [null, "The operator's limit for today is reached. They go on by themselves within the hour. 1 waiting"]);
   // Their accounts' own.
   assert.deepEqual(now({ failed: 12, noTrustline: 12 }), [true, "12 refused by Stellar and tried again: 12 to accounts that can't receive the token yet"]);
   assert.deepEqual(now({ failed: 1 }), [null, "1 refused by Stellar and tried again"]);
