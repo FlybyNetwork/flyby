@@ -1660,15 +1660,15 @@ test("what ended in an earlier session goes after a week once it was said, and n
 });
 
 test("Stellar isn't asked any more about a withdrawal that the player took off the list", async () => {
-  const purse = playing().open();
+  const { open } = playing(), [purse, other] = [open(), open()];
   keep(purse, { id: "a", symbol: "XLM", to: friend, amount: "5", total: "5", calls: called(), at: Date.now() });
   stellar.paid = 0n;
-  let isOver = false;
-  void purse["follow"](purse.outs[0]!).then(() => (isOver = true));
+  let over = 0;
+  for (const tab of [purse, other]) void tab["follow"](tab.outs[0]!).then(() => over++);
   await rest(5);
-  assert.equal(isOver, false);
+  assert.equal(over, 0);
   purse.dismiss("a");
-  await settled(() => isOver);
+  await settled(() => over === 2);
 });
 
 test("the file that one tab saved is known in the others", () => {
