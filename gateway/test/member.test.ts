@@ -613,3 +613,25 @@ test("a contract in which a secret was refused gets no more signatures, also aft
   // Another contract's records, also of the same app on Stellar.
   assert.equal(seen.refusal(bundle([9n], [9n])), undefined);
 });
+
+test("a refused contract gets no signature for a record that a folder has from an older version either", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-older-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "seen.db");
+  const [bad, good] = [3, 4].map((n) => new Uint8Array(32).fill(n) as never);
+  const older = new Seen(file);
+  older.arrived([[7n, bad], [9n, good]].map(([arrival, engine_app]) => ({ name: "Delegated", data: { arrival, engine_app } })) as never, "1");
+  older.close();
+  // It didn't keep to which contract a record went.
+  const db = new DatabaseSync(file);
+  db.exec("DROP TABLE held");
+  db.close();
+  const seen = new Seen(file);
+  const bundle = (delegation: bigint) => ({ app: "A", commits: [{ delegation }], actions: [] }) as never;
+  assert.equal(seen.refusal(bundle(8n)), undefined);
+  seen.refuse(bad!, "It left a secret out");
+  assert.equal(seen.refusal(bundle(7n)), "It left a secret out");
+  assert.equal(seen.refusal(bundle(9n)), undefined);
+  // Stellar had forgotten this one when the folder began, so nobody here knows whose it is.
+  assert.equal(seen.refusal(bundle(8n)), "It left a secret out");
+});

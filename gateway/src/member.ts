@@ -1058,12 +1058,21 @@ export class Seen {
     return whys.length ? `Signs nothing more of ${whys.length} of the session's contracts. ${whys.join(". ")}`.slice(0, 1000) : undefined;
   }
 
+  #wentTo(delegation: bigint) {
+    const its = this.arrival(delegation) as { data: { engine_app?: Uint8Array } } | undefined;
+    return its?.data.engine_app && toBase58(its.data.engine_app as ContractAddress);
+  }
+
   /** Why a commit or an action of these records isn't signed, if one of them is at such a contract. */
   refusal({ app, commits, actions }: Extract<Sent, { bundle: unknown }>["bundle"]) {
-    const find = this.#db.prepare("SELECT why FROM refused JOIN held USING (app) WHERE delegation = ?");
+    const all = this.#db.prepare("SELECT app, why FROM refused ORDER BY app").all() as { app: string; why: string }[];
+    if (!all.length) return;
+    const find = this.#db.prepare("SELECT app FROM held WHERE delegation = ?");
     for (const { delegation } of [...commits, ...actions.flatMap(({ number }) => this.rest(app, number) ?? [])]) {
-      const found = find.get(String(delegation));
-      if (found) return found.why as string;
+      // An older version kept only what Stellar said of a record, and nothing if Stellar had forgotten it. Then it may be one of these.
+      const its = (find.get(String(delegation))?.app as string | undefined) ?? this.#wentTo(delegation);
+      const found = its === undefined ? all[0] : all.find(({ app }) => app === its);
+      if (found) return found.why;
     }
   }
 
