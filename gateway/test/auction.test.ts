@@ -170,6 +170,6 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   for (const until = Date.now() + 30_000; !(await whole(() => saleOf.view({ ...at, args: { auction: off.auction } }))).value!.is_off; await sleep(100)) {
     assert.ok(Date.now() < until, "it was never called off");
   }
-  assert.deepEqual([await balances(), await balance(app)], [off.before, 0n]);
+  await shows(async () => [await balances(), await balance(app)], [off.before, 0n]);
   assert.deepEqual(told.filter(({ kind }) => kind === "opened").map(({ bids, unread }) => [bids, unread]), [[75, 75], [75, 25]]);
 });

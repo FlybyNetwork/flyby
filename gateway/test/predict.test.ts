@@ -49,6 +49,9 @@ type Address = typeof session.tasks;
 const xlm = () => session.tokens.find(({ symbol }) => symbol === "XLM")!.engine;
 const held = async (of: Address) => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client: session.client, address: xlm(), args: { addr: of } }))).value;
 
+/** What a market's bank has free, what is set aside for open bets, and what the market holds. */
+const amounts = (app: Address) => Promise.all([...[bank, owed].map(async (view) => (await whole(() => view.view({ client: session.client, address: app, args: undefined }))).value), held(app)]);
+
 /** A market on the session, whose timers `tasks` keeps. */
 async function open(tasks: Address) {
   const owner = Keypair.random();
@@ -108,9 +111,11 @@ test("a bet is ended by the timer and paid by itself, also after a restart, and 
   assert.deepEqual(bets.map(({ up, stake, since, ends }) => [up, stake, ends - since]), [[true, 4n * TOKEN, 10_000n], [false, 3n * TOKEN, 10_000n]]);
   assert.ok(bets.every(({ start }) => start > 5_000_000_000_000n && start <= price));
 
-  const [won, lost] = await until("both ends", async () => { const all = await ends(app); return all.length === 2 && all; });
+  const over = await until("both ends", async () => { const all = await ends(app); return all.length === 2 && all; });
+  // Each has a timer of its own, so either can be the first to end.
+  const [won, lost] = bets.map(({ id }) => over.find(({ event }) => SettleEvent.decode(event)!.fields.bet.id === id));
+  assert.deepEqual([won, lost].map((one) => one && SettleEvent.decode(one.event)!.fields.paid), [8n * TOKEN, 0n]);
   spent.end = (await session.client.waitForTransactionReceipt(won!.transactionHash)).gasUsed;
-  assert.deepEqual([won, lost].map((one) => SettleEvent.decode(one!.event)!.fields.paid), [8n * TOKEN, 0n]);
   await shows(() => held(alice.account.address), has + 1n * TOKEN);
   const kept = await until("both bets on Stellar", async () => { const now = (await home.market()).result.unwrap(); return now?.bets === 2n && now; });
   assert.deepEqual([kept.won, kept.lost, kept.held, kept.owed], [1n, 1n, 39n * TOKEN, 0n]);
@@ -130,8 +135,7 @@ test("a bet is ended by the timer and paid by itself, also after a restart, and 
   assert.deepEqual([same.id, same.start, same.ends], [away.id, away.start, away.ends]);
   assert.ok(paid === 4n * TOKEN || paid === 2n * TOKEN, `It paid ${paid}`);
   await shows(() => held(alice.account.address), has - 1n * TOKEN + paid);
-  const [free, set] = await Promise.all([bank, owed].map(async (view) => (await whole(() => view.view({ ...at(), args: undefined }))).value));
-  assert.deepEqual([free, set, await held(app)], [41n * TOKEN - paid, 0n, 41n * TOKEN - paid]);
+  await shows(() => amounts(app), [41n * TOKEN - paid, 0n, 41n * TOKEN - paid]);
   await assert.rejects(run(bob, settle.invocation(app, gas(), { id: away.id }), settle), /NoBet/);
   t.diagnostic(`gas: ${Object.entries(spent).map(([call, used]) => `${call} ${used}`).join(", ")}`);
 });
@@ -143,12 +147,12 @@ test("a lost bet that no timer comes for is settled by the bank's program, and i
   push();
   t.after(hush);
   const at = { client: session.client, address: app };
-  const all = async () => Promise.all([...[bank, owed].map(async (view) => (await whole(() => view.view({ ...at, args: undefined }))).value), held(app)]);
   await run(bob, fill.invocation(app, gas(), { amount: 40n * TOKEN }), fill);
   await run(alice, bet.invocation(app, gas(), { up: false, amount: 4n * TOKEN }), bet);
   const lost = await until("the bet", async () => (await whole(() => look.view({ ...at, args: { player: alice.account.address, after: 0n } }))).value.bets[0]);
   await sleep(Number(lost.ends) + 3000 - Date.now());
-  assert.deepEqual([await ends(app), await all()], [[], [36n * TOKEN, 8n * TOKEN, 44n * TOKEN]]);
+  await shows(() => amounts(app), [36n * TOKEN, 8n * TOKEN, 44n * TOKEN]);
+  assert.deepEqual(await ends(app), []);
 
   const reports: { kind: string }[] = [];
   const flyby = {
@@ -162,6 +166,6 @@ test("a lost bet that no timer comes for is settled by the bank's program, and i
   const end = await until("the end", async () => (await ends(app))[0]);
   const { bet: same, paid } = SettleEvent.decode(end.event)!.fields;
   assert.deepEqual([same.id, paid], [lost.id, 0n]);
-  await shows(all, [44n * TOKEN, 0n, 44n * TOKEN]);
+  await shows(() => amounts(app), [44n * TOKEN, 0n, 44n * TOKEN]);
   await until("its report", async () => reports.some(({ kind }) => kind === "settled"));
 });
