@@ -623,6 +623,10 @@ test("a passkey's account is made ready again while they type how much to add, o
   page.type("money-amount", "125");
   assert.equal(asked, 2);
   done();
+  await turns();
+  (page.go() as unknown as HTMLElement).onpointerenter!({} as never);
+  assert.equal(asked, 3, "also right before they press");
+  done();
 });
 
 test("closing the panel stops a withdrawal also while an earlier one is looked up", async (t) => {

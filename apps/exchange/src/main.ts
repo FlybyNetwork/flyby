@@ -854,6 +854,10 @@ async function bring() {
   if (!player.isComing && $("head").textContent === DEPOSITING) isIdle = true;
   showCards();
 }
+// The account counts as ready for a minute, and they may have looked at the market for longer.
+$("deposit").onpointerenter = $("deposit").onfocus = () => {
+  if (isPrepared && signIn.who?.how === "passkey") signIn.who.signer().catch(console.warn);
+};
 $("deposit").onclick = () => {
   if ($("deposit").ariaDisabled !== "true") void bring();
 };
