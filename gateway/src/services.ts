@@ -7,6 +7,7 @@ import { type Client, engineAddress, gas, type randomProver, refusal, run, type 
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { FlybyRandom, flyby_engine as random_engine, decodeEvent as randomEvent } from "@flyby/sdk/bindings/flyby_random.ts";
 import { FlybyTasks, flyby_engine as tasks_engine, decodeEvent as taskEvent } from "@flyby/sdk/bindings/flyby_tasks.ts";
+import { allowance } from "./allowance.ts";
 import { allOf, type EngineEvent, groups, tail } from "./tail.ts";
 
 const { ReceiveEvent } = flyby_engine.v0_1;
@@ -34,6 +35,8 @@ const READ_AT_ONCE = 100;
 const MOST_SENDING = 32;
 /** And for all apps: each call holds a connection to the engine, and a machine has a limited number. */
 const MOST_SENDING_ALL = 2000;
+/** One app may have another out only while it has less than this part of the places that are free, so that a hundred do not take them all. */
+const PART = 16;
 /** And for all that no record ever came to from Stellar, of which there can be any number. */
 const MOST_SENDING_OTHERS = 500;
 /** The last of those are for apps with no call out, so that a few greedy ones keep no other from its turn. */
@@ -46,6 +49,14 @@ const MOST_PROVING = 4;
 /** How often such a call is looked after, as it may lose its turn for all of that time. An app without a record from Stellar hears up to
  * so much later that it ran. */
 const POLL_OTHERS_MS = 25;
+/** The operator's account makes these calls, for apps of anyone. So each app may use so much of the disk with them, in bytes a second and at
+ * once, all apps together ten times that, and a twentieth when little is left. */
+const BYTES_EACH = 300_000;
+const BURST_EACH = 10_000_000;
+const APPS = 10;
+const SCARCE = 20;
+/** What a call takes, beside what it logs. */
+const CALL_BYTES = 2000;
 const RETRY_MS = 100;
 const MAX_RETRY_MS = 60_000;
 const REFUSED_RETRY_MS = 600_000;
@@ -72,6 +83,8 @@ export interface ServiceOptions {
   blockMs: number;
   /** While this says so, nothing is sent. */
   isFull?: () => boolean;
+  /** And while this does, less. */
+  isLow?: () => boolean;
   owed: Owed;
   save: (owed: Owed) => void;
   onError: (error: unknown) => void;
@@ -211,10 +224,19 @@ export async function startServices(o: ServiceOptions) {
   let late: number | undefined;
   let behindAt = 0;
   const sending = new Map<string, number>();
-  /** When each app without a record from Stellar last had a call sent. */
+  /** When each app last had a call sent. */
   const served = new Map<string, number>();
   let serving = 0;
   let sendingOthers = 0;
+  const bytes = allowance(BYTES_EACH, BURST_EACH);
+  const bytesOfAll = allowance(BYTES_EACH * APPS, BURST_EACH * APPS);
+  /** Whether the app may have a call that takes this much. What it logged is `done`. */
+  function keeps(app: string, size: number, done = false) {
+    const cost = o.isLow?.() ? size * SCARCE : size;
+    if (!bytes(app, cost, done)) return false;
+    bytesOfAll("all", cost, true);
+    return true;
+  }
 
   async function reload(app: ContractAddress, tag: bigint) {
     const call = { client: o.client, address: o.tasks, args: { app, tag } };
@@ -352,14 +374,15 @@ export async function startServices(o: ServiceOptions) {
     }
   }
 
-  async function attempt(job: Job, call: (pollMs?: number) => Promise<unknown>) {
+  async function attempt(job: Job, call: (pollMs?: number) => ReturnType<typeof run>) {
     const app = toBase58(job.app);
     const other = Number(!waiting.known.has(app));
     job.sending = true;
     sendingOthers += other;
     sending.set(app, (sending.get(app) ?? 0) + 1);
     try {
-      await call(other ? POLL_OTHERS_MS : undefined);
+      const { receipt } = await call(other ? POLL_OTHERS_MS : undefined);
+      keeps(app, receipt.events.reduce((sum, { topics, data }) => topics.reduce((sum, topic) => sum + topic.length, sum + data.length), 0), true);
       job.failures = job.refusals = 0;
       return true;
     } catch (e) {
@@ -426,7 +449,10 @@ export async function startServices(o: ServiceOptions) {
     proveNext(now);
     if (o.isFull?.()) return;
     const out = (key: string) => sending.get(appOf(key)) ?? 0;
-    const busy = (key: string) => out(key) >= MOST_SENDING || (!waiting.known.has(appOf(key)) && sendingOthers >= MOST_SENDING_OTHERS - (out(key) ? FOR_FIRST : 0));
+    const isKnown = (key: string) => waiting.known.has(appOf(key));
+    const busy = (key: string) => (isKnown(key)
+      ? out(key) >= Math.min(MOST_SENDING, (MOST_SENDING_ALL - working.size) / PART)
+      : out(key) >= MOST_SENDING || sendingOthers >= MOST_SENDING_OTHERS - (out(key) ? FOR_FIRST : 0));
     // One at a time: of two ticks in a block, the engine keeps one and stalls the other.
     const ready = (jobs: Map<string, Job>) => {
       // Without a copy of the list, as this is done for each block and most of them wait for hours.
@@ -437,20 +463,24 @@ export async function startServices(o: ServiceOptions) {
     // The longest wait first, or an app's fast timers would take all of its places.
     const proved = ready(requests).filter(([, j]) => (j as Request).proof);
     const longest = [...ready(tasks), ...proved].sort(([, a], [, b]) => a.due - b.due);
-    const isKnown = ([key]: [string, Job]) => waiting.known.has(appOf(key));
-    // Of the others whose app has the fewest calls out and went longest without, or a long backlog would keep the rest waiting.
+    // Whose app has the fewest calls out and went longest without, or a few apps with a long backlog would keep the rest waiting.
     const nths = new Map<string, number>();
-    const others = longest.filter((one) => !isKnown(one)).map((one) => {
-      const app = appOf(one[0]);
-      const nth = nths.get(app) ?? out(one[0]);
+    const inTurn = longest.map(([key, job]) => {
+      const app = appOf(key);
+      const nth = nths.get(app) ?? out(key);
       nths.set(app, nth + 1);
-      return { one, nth, last: served.get(app) ?? 0 };
-    }).sort((a, b) => a.nth - b.nth || a.last - b.last);
+      return { key, app, job, nth, last: served.get(app) ?? 0, other: Number(!isKnown(key)) };
+    }).sort((a, b) => a.other - b.other || a.nth - b.nth || a.last - b.last);
     if (served.size > MOST_ALL) served.clear();
-    for (const [key, job] of [...longest.filter(isKnown), ...others.map(({ one }) => one)]) {
-      if (working.size >= MOST_SENDING_ALL) break;
-      if (busy(key)) continue;
-      if (!waiting.known.has(appOf(key))) served.set(appOf(key), ++serving);
+    const spent = new Set<string>();
+    for (const { key, app, job } of inTurn) {
+      if (working.size >= MOST_SENDING_ALL || !bytesOfAll("all", 0)) break;
+      if (spent.has(app) || busy(key)) continue;
+      if (!keeps(app, CALL_BYTES)) {
+        spent.add(app);
+        continue;
+      }
+      served.set(app, ++serving);
       const ticking = tasks.get(key);
       if (ticking !== job) work(() => fulfil(job as Request));
       else {

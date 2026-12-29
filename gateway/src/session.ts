@@ -107,6 +107,8 @@ export interface SessionOptions {
   holdFirst?: boolean;
   /** While its disk or memory is nearly full, timers and random values wait and records go back: what they call may store more. */
   isFull?: () => boolean;
+  /** While little is left of them, apps' timers and random values get less of it. */
+  isLow?: () => boolean;
   /** Once the engine runs, and before anything more is stored in it. */
   onEngine?: () => Promise<void>;
   report: (event: BridgeEvent) => void;
@@ -285,6 +287,7 @@ export async function startSession(options: SessionOptions) {
       prove: prover.prove,
       blockMs: options.blockMs,
       isFull: options.isFull,
+      isLow: options.isLow,
       owed: saved.owed,
       save: (owed) => {
         saved.owed = owed;

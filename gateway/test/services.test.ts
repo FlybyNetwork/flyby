@@ -17,7 +17,7 @@ const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const app = toBase58(address(7));
 
 /** Starts the services with an engine that has these events and accepts these calls. */
-function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any, wait?: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client, isFull?: () => boolean) {
+function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any, wait?: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client, isFull?: () => boolean, isLow?: () => boolean) {
   mock.method(FlybyRandom.v0_1.key, "view", async () => {
     if (theirs === null) throw new Error("No such method");
     return { value: address(theirs) };
@@ -32,7 +32,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
         nextCursor: null,
       }),
     } as unknown as Client,
-    wallet: { executeAndWait: call } as unknown as Wallet,
+    wallet: { executeAndWait: async (...asked: [any, any]) => ({ receipt: { events: [] }, ...(await call(...asked)) }) } as unknown as Wallet,
     tasks: address(1),
     random: address(2),
     port: address(3),
@@ -44,6 +44,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
     },
     blockMs: 2,
     isFull,
+    isLow,
     owed,
     save: (now) => saves.push(now),
     onError: () => {},
@@ -168,7 +169,59 @@ test("the calls of many apps together are held to a total", async (t) => {
   const stop = await start(t, { block: "50", tasks: [], requests: [], apps }, news, call).starting;
   await sleep(1500);
   await stop();
-  assert.equal(most, 2000);
+  // Each app has fewer the more there are, so that there is always a place for the next one.
+  assert(most > 1500 && most < 2000, `${most} at once`);
+});
+
+test("a hundred greedy apps that got a record leave another one its turns", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const timer = (app: ContractAddress, tag: number, every_ms: bigint) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms, left: 99n, due: 0n } } } },
+  });
+  const honest = address(99);
+  const news = [...Array.from({ length: 10_000 }, (_, i) => timer(address(100 + (i % 100)), i, 50n)), timer(honest, 0, 1000n)];
+  let [out, ran] = [0, 0];
+  const call = async ({ invocation }: any) => {
+    if (Buffer.from(invocation.calldata).includes(Buffer.from(honest))) return ran++, {};
+    out++;
+    // As long as one that never runs is waited for.
+    await sleep(3000);
+    throw new Error("The call was lost");
+  };
+  const apps = [honest, ...Array.from({ length: 100 }, (_, i) => address(100 + i))].map((app) => toBase58(app));
+  const stop = await start(t, { block: "50", tasks: [], requests: [], apps }, news, call).starting;
+  await until(() => out >= 1000);
+  const before = ran;
+  await sleep(5000);
+  await stop();
+  assert(ran >= before + 3, `${ran - before} in five seconds`);
+});
+
+test("an app whose timers log without end is slowed down, more so when little room is left, and no other app is", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const [loud, other] = [address(98), address(99)];
+  const news = [loud, other].flatMap((app) => Array.from({ length: app === loud ? 5 : 30 }, (_, tag) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms: 50n, left: 9999n, due: 0n } } } },
+  })));
+  const event = { topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
+  for (const [isLow, most] of [[false, 14], [true, 5]] as const) {
+    const ran = { loud: 0, other: 0 };
+    const call = async ({ invocation }: any) => {
+      const isLoud = Buffer.from(invocation.calldata).includes(Buffer.from(loud));
+      ran[isLoud ? "loud" : "other"]++;
+      return { receipt: { events: isLoud ? Array(1000).fill(event) : [] } };
+    };
+    const apps = [loud, other].map((app) => toBase58(app));
+    const stop = await start(t, { block: "50", tasks: [], requests: [], apps }, news, call, 5, async () => {}, undefined, undefined, () => isLow).starting;
+    await until(() => ran.other >= 200);
+    await stop();
+    // Those that were out together when it was found out.
+    assert(ran.loud <= most, `${ran.loud} megabytes`);
+  }
 });
 
 test("strangers' timers that never run leave places for everyone else's", async (t) => {
