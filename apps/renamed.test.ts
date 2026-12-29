@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { renamed } from "./renamed.ts";
 
@@ -30,4 +33,25 @@ test("no template keeps a name that its copy's bindings do not have", () => {
     assert(lists.length, from);
     for (const [line, names] of lists) assert.doesNotMatch(names!, new RegExp(`\\b${from}\\b`), line);
   }
+});
+
+test("nothing is renamed without two names and the new app's folder", () => {
+  const apps = mkdtempSync(join(tmpdir(), "renamed-"));
+  cpSync(new URL("./renamed.ts", import.meta.url), join(apps, "renamed.ts"));
+  for (const name of ["dice", "payday"]) {
+    mkdirSync(join(apps, name));
+    writeFileSync(join(apps, name, "deploy.ts"), 'import { launch } from "../launch.ts"; import { dice } from "./dice.ts";');
+  }
+  const run = (...names: string[]) => spawnSync(process.execPath, [join(apps, "renamed.ts"), ...names], { encoding: "utf8" });
+  const text = (name: string) => readFileSync(join(apps, name, "deploy.ts"), "utf8");
+  const before = text("dice");
+  for (const names of [["dice"], [], ["dice", "."], ["dice", "../apps"], ["dice", "dice"], ["dice", "nowhere"]]) {
+    const { status, stderr } = run(...names);
+    assert.equal(status, 1, String(names));
+    assert.match(stderr, /^Usage: /);
+  }
+  assert.deepEqual([text("dice"), text("payday")], [before, before]);
+  assert.equal(run("dice", "payday").status, 0);
+  assert.deepEqual([text("dice"), text("payday")], [before, before.replaceAll("dice", "payday")]);
+  rmSync(apps, { recursive: true });
 });

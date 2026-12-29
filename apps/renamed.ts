@@ -1,6 +1,6 @@
 // Usage: node apps/renamed.ts <from> <name>, once files of apps/<from> were taken into apps/<name>
 
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** A template's file for a new app: the template's name is replaced where it stands for the package, and not for a word in its code. */
@@ -17,9 +17,13 @@ export function renamed(text: string, from: string, name: string) {
   return text.replace(new RegExp(names.join("|"), "g"), name);
 }
 
-if (process.argv[1] === import.meta.filename) {
+if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   const [from = "", name = ""] = process.argv.slice(2);
   const app = join(import.meta.dirname, name);
+  if (![from, name].every((word) => /^[a-z][a-z0-9]*$/.test(word)) || from === name || !existsSync(join(app, "deploy.ts"))) {
+    console.error("Usage: node apps/renamed.ts <from> <name>, with your app in apps/<name>");
+    process.exit(1);
+  }
   for (const file of readdirSync(app, { recursive: true, encoding: "utf8" })) {
     if (!/\.(ts|rs)$/.test(file) || file.includes("node_modules")) continue;
     const text = readFileSync(join(app, file), "utf8"), made = renamed(text, from, name);
