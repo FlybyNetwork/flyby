@@ -1,10 +1,15 @@
 // The rules of the table, as contract/src/lib.rs has them.
 
+import { engineAddress, type Flyby } from "@flyby/sdk";
+import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
+import type { ContractAddress } from "@thruputchain/client";
+
 /** Round `n` begins `n` times this after 1970, takes bets first and spins for the rest. */
 export const ROUND_MS = 18_000;
 export const BETS_MS = 11_000;
-/** A ball that has not landed this long after bets closed never will. */
+/** Without the operator's part so long after bets closed, or without a ledger so long after that part, all bets come back. */
 export const LOST_MS = 120_000;
+export const LAND_MS = 3_600_000;
 /** The numbers 0 to 36, then red, black, odd, even, low, high, three dozens and three columns. */
 export const SPOTS = 49;
 /** How many numbers the table remembers. */
@@ -94,6 +99,12 @@ export function roundAt(now: number) {
 }
 /** When a round's bets close. */
 export const closes = (round: number) => round * ROUND_MS + BETS_MS;
+
+/** When `void` can end a round whose ball hasn't landed, by the session's clock. */
+export async function endsAt({ client, status }: Pick<Flyby, "client" | "status">, app: ContractAddress, round: number) {
+  const { value } = await FlybyRandom.v0_1.sealed.view({ client, address: engineAddress(status.random), args: { app, tag: BigInt(round) } });
+  return value?.answer ? Number(value.answer.at) + LAND_MS : closes(round) + LOST_MS;
+}
 
 /** The table as Stellar keeps it: the last round with a ball, the latest numbers, newest first, and the hash of that round. */
 export function readTable(state: Uint8Array) {

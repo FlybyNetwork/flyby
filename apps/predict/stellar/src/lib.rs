@@ -1,7 +1,7 @@
-//! Predict on Stellar: lends its market to a session, where the bets run, and keeps what the session tells of them. Each time it
-//! asks a price guard, which the session has no say in, what Bitcoin costs. A record with a price too far from that, or one that
-//! contradicts the record before, is refused, and the last good one stays. Bets are paid on the session, so a refusal holds up
-//! no money.
+//! Predict on Stellar: lends its market to a session, where the bets run, and keeps what the session tells of them. The hub takes
+//! no record that contradicts the one before: `flyby_check` has the rules. Of those it takes, this contract asks a price guard,
+//! which the session has no say in, what Bitcoin costs. It leaves one with a price too far from that aside, and keeps the last
+//! good one. Bets are paid on the session, so neither holds up any money.
 #![no_std]
 
 use flyby_stellar::{guard_price, is_near, HubClient};
@@ -24,6 +24,8 @@ pub enum Error {
     GoesBack = 4,
     /// A new bet started or ended at a price too far from the guard's.
     TooFar = 5,
+    /// A bet ended at a time that has not come yet.
+    TooNew = 6,
 }
 
 /// The newest bets that are kept.
@@ -38,8 +40,8 @@ type State = [u8; HEAD + KEPT * BET];
 const PART: i128 = 20;
 /// In seconds. The guard knows only the price now, so a bet that ended longer ago isn't compared with it.
 const RECENT: u64 = 300;
-/// In seconds, by which the session's clock may be ahead of the ledger's.
-const AHEAD: u64 = 60;
+/// How far the clocks here and on the session can be apart, in seconds. A ledger's time may be a minute ahead.
+const APART: u64 = 120;
 
 /// A bet that ended. Who made it stays on the session.
 #[contracttype]
@@ -113,7 +115,7 @@ impl Predict {
     /// Hands the market to a session. The hub refuses one that is away already.
     pub fn open(env: Env, operator: u32, engine_app: BytesN<32>) -> u64 {
         only_owner(&env);
-        hub(&env).delegate(
+        hub(&env).delegate_checked(
             &env.current_contract_address(),
             &market(&env),
             &stored(&env),
@@ -129,7 +131,7 @@ impl Predict {
         hub(&env).request_undelegation(&env.current_contract_address(), &market(&env))
     }
 
-    /// Takes the market back from a session that did not answer `close`. If it breaks a rule, the one from before stays.
+    /// Takes the market back from a session that did not answer `close`. If a price is too far off, the one from before stays.
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &market(&env));
@@ -143,6 +145,17 @@ impl Predict {
         decode(&env, &last(&env)?, checked.unwrap_or_default()).ok()
     }
 
+    /// The rules that Stellar holds a session to, as an honest one never breaks them. The price is not among them: the market
+    /// moves, and the other oracles may fail, so asking for it here could keep the market from coming home.
+    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        let (old, new) = (array(&old).ok(), array(&new)?);
+        let has_bets = |state: &State| number(state, HEAD) != 0;
+        if !has_bets(&new) && !old.as_ref().is_some_and(has_bets) {
+            return Ok(());
+        }
+        follow(&env, &new, old.as_ref()).map(|_| ())
+    }
+
     /// The market, right after it was committed. An error here is a refusal: the hub's `ActionRan` event says so, and `market`
     /// stays as it was.
     pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result<(), Error> {
@@ -153,7 +166,7 @@ impl Predict {
         accept(&env, &data)
     }
 
-    /// The market comes home whatever it says. If it breaks a rule, the one from before stays.
+    /// The hub asked `flyby_check` before. If a price is too far off, the market comes home and the one from before stays.
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
         hub(&env).address.require_auth();
         if key != market(&env) {
@@ -202,8 +215,7 @@ fn accept(env: &Env, state: &Bytes) -> Result<(), Error> {
     let storage = env.storage().instance();
     let new = array(state)?;
     let checked: Checked = storage.get(&Key::Checked).unwrap_or_default();
-    let market = decode(env, &new, checked.clone())?;
-    let recent = follow(env, &new, &market, last(env).as_ref())?;
+    let recent = follow(env, &new, last(env).as_ref())?;
     let guard: Option<Address> = storage.get(&Key::Guard).unwrap();
     // Asking costs something, and is of no use without a bet to compare.
     let guard = guard.filter(|_| !recent.is_empty());
@@ -229,7 +241,8 @@ fn accept(env: &Env, state: &Bytes) -> Result<(), Error> {
 }
 
 /// Whether the market can come after the last one, and if so its new bets that ended just now.
-fn follow(env: &Env, bytes: &State, new: &Market, last: Option<&State>) -> Result<Vec<Bet>, Error> {
+fn follow(env: &Env, bytes: &State, last: Option<&State>) -> Result<Vec<Bet>, Error> {
+    let new = decode(env, bytes, Checked::default())?;
     let settled = new.won.checked_add(new.lost);
     if settled.is_none_or(|settled| settled > new.bets) {
         return Err(Error::BadState);
@@ -261,8 +274,8 @@ fn follow(env: &Env, bytes: &State, new: &Market, last: Option<&State>) -> Resul
         }
         added += 1;
         let ended = bet.ends / 1000;
-        if ended > now + AHEAD {
-            return Err(Error::BadState);
+        if ended > now + APART {
+            return Err(Error::TooNew);
         }
         if ended + RECENT >= now {
             recent.push_back(bet);

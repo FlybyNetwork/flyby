@@ -203,10 +203,13 @@ We found no other project that borrows a record from a contract on Stellar and g
 The [security page](https://flyby.network/security/) has the rest, and each app's pages have its own limits.
 
 - **What the operator can do.** It orders the calls, sets the clock and posts the prices, and there are no fraud proofs. A bad one could commit
-  a wrong state or pay deposits out wrongly, but never more of a token than was deposited with it. You can
+  a wrong state or pay deposits out wrongly, but never more of a token than was deposited with it. An app's contract on Stellar can
+  [refuse what breaks its rules](https://flyby.network/docs/stellar/#check), such as a budget over its limit. You can
   [be one yourself](https://flyby.network/docs/operator/).
-- **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys). But if it signs alone, whoever steals its
-  key can take every deposit. If the key or the session's disk is lost, deposits stay in the hub.
+- **Keys.** An operator can [replace its signing keys](https://flyby.network/docs/operator/#new-keys). Its owner can [pause payouts and
+  limit them by the day](https://flyby.network/docs/operator/#owner). If it signs alone and sets no limit, whoever steals its key can take
+  every deposit. If the key is lost, or the session's disk while it runs, players can [leave](https://flyby.network/leave/)
+  a day later with what the operator last said that they have.
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran all four. It only helps if different people do.
 - **Check it yourself.** [One command](https://flyby.network/docs/council/#witness) runs the session's blocks again on your machine, and
@@ -228,14 +231,14 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 ## Repository
 
-**The core is 2,935 lines in four files** (`wc -l`). Read them first:
+**The core is 4,005 lines in four files** (`wc -l`). Read them first:
 
 | File | Lines | What it does |
 |---|---|---|
-| [hub/lib.rs](stellar/hub/src/lib.rs) | 832 | The hub: locks records, checks commits, holds deposits |
+| [hub/lib.rs](stellar/hub/src/lib.rs) | 1625 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
-| [bridge.ts](gateway/src/bridge.ts) | 901 | The bridge: carries records, commits and tokens between the two |
-| [member.ts](gateway/src/member.ts) | 1001 | A council member: runs every block again before it signs |
+| [bridge.ts](gateway/src/bridge.ts) | 1107 | The bridge: carries records, commits and tokens between the two |
+| [member.ts](gateway/src/member.ts) | 1072 | A council member: runs every block again before it signs |
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.
 - `apps/` has the apps, the price oracle and what they share, `site/` is flyby.network, and `live/` is how we serve it.

@@ -10,7 +10,7 @@
   <section id="terms">
     <h2>Terms</h2>
     <p>Each stream is one record. The payer locks it on Stellar with the rate, how many seconds it runs, both addresses, and the session account that adds the money. Each payer counts their own streams, so two people who start one at the same moment don't collide. The payer's address is sent with its length:</p>
-    <p>Nobody else can add any. Each block has one place for a change of a stream, so a stranger could hold up a pause or an early end with many small additions.</p>
+    <p>Nobody else can add any. Each block has one place for a change of a stream, so a stranger who could would be able to hold up a pause or an early end with many small additions.</p>
     <pre data-src="apps/stream/stellar/src/lib.rs"><code>let paying = payer.clone().to_xdr(&amp;env);
 // Accounts and contracts differ in length.
 data.push_back(paying.len() as u8);</code></pre>
@@ -53,9 +53,9 @@ stream.paused = Some(now);</code></pre>
       <li>The payer can end it early on Stellar. The worker gets what was earned until the session acts on that, and the payer gets the rest.</li>
       <li>The record is released with the total.</li>
     </ul>
-    <p>The contract on Stellar then compares that total with the signed terms. If it's more than the rate times the time, the stream has <code>broke</code>, and the payer's page says so. It refuses nothing, as that would undo the whole commit, with other people's streams.</p>
+    <p>The contract on Stellar <a href="/docs/stellar/#check">refuses that total</a> if it's more than the rate times the time that the payer signed for. Other people's streams still come home, the payer's page says so, and the payer can take this one back.</p>
     <pre data-src="apps/stream/stellar/src/lib.rs"><code>stream.per_second * i128::from(stream.time.min(since + APART))</code></pre>
-    <p>Stellar gets only the total, signed by the operator. It can't check that it's true, or count the pauses. A stream that ends early is timed by Stellar's clock, with two minutes to spare.</p>
+    <p>Stellar gets only the total, signed by the operator. It can't check that it's true or who was paid, or count the pauses. A stream that ends early is timed by Stellar's clock, with two minutes to spare.</p>
   </section>
   <section id="limits">
     <h2>Limits</h2>

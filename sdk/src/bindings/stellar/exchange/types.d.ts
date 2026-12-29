@@ -5,9 +5,33 @@ export declare const Error: {
     1: {
         message: string;
     };
+    /**
+     * Its open offers could take back more than it holds.
+     */
+    2: {
+        message: string;
+    };
+    /**
+     * It says that it holds more of a token than the hub has for all sessions.
+     */
+    3: {
+        message: string;
+    };
+    /**
+     * It has fewer trades than before, or is from an earlier time.
+     */
+    4: {
+        message: string;
+    };
+    /**
+     * It is from a time that has not come yet.
+     */
+    5: {
+        message: string;
+    };
 };
 /**
- * A market as it was at `at`. The operator of its session signs it, and Stellar does not check it. Amounts are in the
+ * A market as it was at `at`. The operator of its session signs it, and Stellar checks only what `check` says. Amounts are in the
  * smallest units of the two tokens, and a price is what 10,000,000 units of the base token cost in units of the quote
  * token. What is not known is 0. Times are in Unix seconds. Do not settle anything by the prices or the volume: one person
  * with two accounts can set them. A new session has a new record elsewhere and this one stays as it was, so check `at`.

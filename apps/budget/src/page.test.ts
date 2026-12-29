@@ -359,7 +359,7 @@ test("a budget takes no more than was signed, and what is missing of that can be
 test("a session that spent more than was signed is named, once Stellar says so", async () => {
   isBroken = true;
   await visit(over(), mine);
-  await until(() => /Stellar refuses/.test(text("state")));
+  await until(() => /refuses/.test(text("state")));
   assert.match(text("state"), /The session says that it spent more than the limits you signed allow, and Stellar refuses that\.$/);
   isBroken = false;
 });

@@ -7,7 +7,8 @@ import type { Keypair } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { guardOf } from "../../guarded.ts";
 import { dollarOf, type Pair } from "../src/market.ts";
-import { type Verdict, verdictOf } from "../src/verdict.ts";
+import { answerOf } from "../src/totals.ts";
+import type { Verdict } from "../src/verdict.ts";
 
 const CODE = new URL("../../../contracts/stellar/flyby_tapline.wasm", import.meta.url);
 
@@ -24,7 +25,7 @@ export const onStellar = {
     const home = new Home({ ...clientOptions(network, owner), contractId });
     return (await (await home.open({ operator, engine_app: Buffer.from(app) })).signAndSend()).result;
   },
-  verdict: ({ status }: Flyby, home: string, last?: Verdict) => verdictOf(status, home, last),
+  verdict: (flyby: Flyby, home: string, last: Verdict | undefined, app: ContractAddress) => answerOf(flyby, home, app, last),
   /** This call keeps the contract for 30 more days once it is sent, and not only tried. */
   async renew({ status: { network } }: Flyby, owner: Keypair, contractId: string) {
     const home = new Home({ ...clientOptions(network, owner), contractId });

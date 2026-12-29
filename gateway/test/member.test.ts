@@ -179,6 +179,8 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
     options: { contractId: "hub" },
     spec: { eventTopicFilter: () => [] },
     parseEvent: (_: unknown, arrival: bigint) => ({ name: "Deposited", data: { arrival } }),
+    // One from before hubs kept it.
+    newest: async (_: object): Promise<{ result: unknown }> => { throw new Error("HostError: Error(WasmVm, MissingValue)"); },
   };
   const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
   const { signal } = new AbortController();
@@ -191,6 +193,22 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   assert.equal(arrivals.waits, undefined);
   await arrivals.find(12n, signal);
   await assert.rejects(arrivals.find(7n, signal), /Stellar has forgotten/);
+
+  // One that keeps it says it all, also when the first server asked doesn't have it yet.
+  const [app, key, game, player] = [new Uint8Array(1), 2, 3, 4].map((n) => new Uint8Array(32).fill(Number(n)));
+  const state = randomBytes(100);
+  let behind = 2;
+  hub.newest = async () => {
+    if (behind-- > 1) throw new Error("Stellar is away");
+    return { result: behind === 0 ? { number: 6n } : { number: 8n } };
+  };
+  const record8 = { tag: "Record", values: ["C1", key, game, createHash("sha256").update(state).digest(), app] };
+  const notes = [{ number: 8n, brought: record8, before: { number: 7n } }, { number: 7n, brought: { tag: "Deposit", values: ["xlm", player, 9n] }, before: { number: 6n } }, { number: 6n }];
+  Object.assign(hub, { arrivals: async ({ from }: any) => ({ result: notes.filter((n) => n.number <= from.number) }) });
+  assert.deepEqual(await arrivals.find(7n, signal), { name: "Deposited", data: { arrival: 7n, token: "xlm", player, amount: 9n } });
+  const record = await arrivals.find(8n, signal);
+  assert.equal(record.name, "Delegated");
+  assert.equal(record.stateHash, createHash("sha256").update(state).digest("hex"));
 });
 
 test("a block made while others are read is not handed out without the one before it", async (t) => {
@@ -309,7 +327,11 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   const action = { delegation: 7n, number: 40n, contract: app, data: Buffer.alloc(1) };
   seen.add(5, { bundles: [{ app, commits: [commit], actions: [action] }], exits: [] });
   let record: { delegation: bigint; commits: bigint; operator: number } | undefined;
-  const hub = { record: async () => ({ result: record, simulation: { latestLedger: 9 } }) } as never;
+  const back = { result: true, ledger: 9 };
+  const hub = {
+    record: async () => ({ result: record, simulation: { latestLedger: 9 } }),
+    taken_back: async () => ({ result: back.result, simulation: { latestLedger: back.ledger } }),
+  } as never;
   let heard = 0;
   /** What Stellar tells by the time it is asked. */
   let news: { name: string; data: { delegation: bigint } }[] = [];
@@ -339,8 +361,18 @@ test("an action is signed only while the commit it rests on is on Stellar or goe
   const alone = { app, commits: [commit], actions: [{ ...action, number: 99n }] };
   await assert.rejects(checkRests(1, alone as never, seen, hub, hear), /rests on no commit/);
 
-  // A server that hasn't come to the ledger that brought the record doesn't know it yet, which isn't the same as gone.
+  // Its event may be gone, and then the hub's own word counts, unless it's from before the record was gone.
   record = undefined;
+  seen.missed();
+  seen.add(6, { bundles: [{ app, commits: [{ ...commit, delegation: 15n }], actions: [{ ...action, delegation: 15n, number: 45n }] }], exits: [] });
+  const long = () => checkRests(1, { app, commits: [], actions: [{ ...action, delegation: 15n, number: 45n }] } as never, seen, hub, hear);
+  await assert.rejects(long(), /was taken back/);
+  Object.assign(back, { result: false, ledger: 8 });
+  await assert.rejects(long(), /server is behind/);
+  back.ledger = 9;
+  await long();
+
+  // A server that hasn't come to the ledger that brought the record doesn't know it yet, which isn't the same as gone.
   seen.arrived([{ name: "Delegated", data: { arrival: 20n } }] as never, String((12n << 32n) - 1n));
   assert.equal(heardUpTo(seen.cursor), 11);
   seen.add(6, { bundles: [{ app, commits: [{ ...commit, delegation: 20n }], actions: [{ ...action, delegation: 20n, number: 50n }] }], exits: [] });

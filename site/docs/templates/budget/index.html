@@ -62,12 +62,12 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   </section>
   <section id="stellar">
     <h2>What Stellar checks</h2>
-    <p>As a budget comes home, the contract on Stellar compares <code>spent</code> with the signed terms. It can't be more than <code>total</code>, or than the limit at once and what came back since. If it is, the budget has <code>broke</code>, and the page says so.</p>
+    <p>As a budget comes home, its record says which program paid which address, and how much. The contract on Stellar <a href="/docs/stellar/#check">takes it only if</a> the owner signed for both, and for that much: at most <code>total</code>, and at most the limit at once and what came back since. If Stellar refuses it, the page says so, and the owner can take the budget back.</p>
     <pre data-src="apps/budget/stellar/src/lib.rs"><code>let rate = budget.per_minute * (60 + i128::from(time)) / 60;
 rate.min(budget.total)</code></pre>
     <ul>
-      <li>It notes that and refuses nothing. A refusal would undo the whole commit, so other people's budgets in it couldn't come home either.</li>
-      <li>It gets only the sum, signed by the operator. It can't check the single payments, whom they went to, how fast they came, or that the sum is true.</li>
+      <li>A refusal stops nobody else's budget. The operator sends the others without it.</li>
+      <li>It gets only the sum, signed by the operator. It can't check the single payments, how fast they came, or that the sum and the address are true.</li>
       <li>It doesn't check that the rest was sent back.</li>
       <li>A budget that ends early is timed by Stellar's clock, with two minutes to spare, as the session's is another one.</li>
     </ul>

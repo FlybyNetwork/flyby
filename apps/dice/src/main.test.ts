@@ -70,10 +70,10 @@ mock.method(performance, "now", () => clock);
 /** A promise for somebody else to keep. */
 const later = <T = void>() => Promise.withResolvers<T>();
 let [opens, home] = [later(), later<boolean>()];
-let state: { score: bigint; best: bigint; turns: bigint; round: bigint; pot: bigint; rolling: boolean } | undefined;
+let state: { score: bigint; best: bigint; turns: bigint; round: bigint; pot: bigint; rolling: boolean; rolled: bigint } | undefined;
 let landed: (face: number, pot: number, lost: number, block?: bigint) => void;
-/** The newest block, that in which this tab's last roll lands, and its seed. */
-let [height, mineAt, seed] = [10n, 0n, ""];
+/** The newest block, that in which this tab's last roll lands, and its hash. */
+let [height, mineAt, hash] = [10n, 0n, ""];
 let next = 4;
 /** Stellar has lent the score to the session. */
 let isAway = false;
@@ -87,16 +87,18 @@ let inAir = false;
 const checked: (number | undefined)[] = [];
 let tookAway = 0;
 /** What the proof of a roll comes to. */
-let verdict: string | undefined = "same";
+let verdict = "same";
 /** Stellar gives no answer once a place was kept. */
 let isDown = false;
 const calls: string[] = [];
 const games: { isFunded: boolean; fund: () => Promise<void>; onStellar: (signedIn?: string) => Promise<object> }[] = [];
 const kept = { total: 100n, best: 10n };
 const table: { user: string; account?: string; best: number }[] = [{ user: "A", best: 30 }, { user: "B", best: 7 }];
-const left = { turns: 0n, round: 0n, rolling: false };
-/** The last roll never lands. */
+const left = { turns: 0n, round: 0n, rolling: false, rolled: 0n };
+/** The operator never gives its part. */
 let isLost = false;
+/** How often a secret was to be opened, and why it can't be. */
+let [opened, cantOpen]: [number, Error | undefined] = [0, undefined];
 /** The answer to `keep` is lost. */
 let isUnheard = false;
 /** The session takes no roll, or takes it and its answer is lost. */
@@ -111,7 +113,7 @@ let [found, given]: [Promise<void> | undefined, Promise<void> | undefined] = [un
 let proven: number | undefined;
 /** No other tab rolled after it. */
 let isLast = true;
-/** The seed never got there. */
+/** The hash never got there. */
 let isUnsent = false;
 /** The account that has this player's best round, and its own best one. */
 let [holder, theirs]: [string | undefined, bigint] = [undefined, 0n];
@@ -135,8 +137,8 @@ mock.module("./game.ts", { namedExports: {
     };
     proof = async (roll: Rolled) => {
       checked.push(roll.face);
-      const isNewest = roll.seed === seed, face = isNewest ? proven : roll.face ?? 6;
-      const proof = { face, lost: tookAway, isLast: isLast && isNewest, value: "00", first: face! - 1, seed: roll.seed, key: "05", asked: 1n, answered: isNewest ? mineAt : 2n, is: verdict };
+      const isNewest = roll.hash === hash, face = isNewest ? proven : roll.face ?? 6;
+      const proof = { face, lost: tookAway, isLast: isLast && isNewest, value: "00", first: face! - 1, part: "01", secrets: ["02"], key: "05", asked: 1n, answered: 1n, opened: isNewest ? mineAt : 2n, is: verdict };
       // It is what the session said before the wait.
       await found;
       if (failing && failing--) throw new Error("No answer");
@@ -145,23 +147,37 @@ mock.module("./game.ts", { namedExports: {
     };
     roll = async (asking: (roll: object) => void) => {
       calls.push("roll");
-      const last = seed;
-      seed = `0a${calls.length}${height}`;
-      asking({ delegation: this.delegation, seed, key: new Uint8Array([5]), slot: { tag: 7n, count: 4n }, since: height });
+      const last = hash;
+      hash = `0a${calls.length}${height}`;
+      asking({ delegation: this.delegation, hash, since: height });
       if (refuses) {
-        seed = last;
+        hash = last;
         throw new NotTaken("Refused");
       }
       mineAt = ++height;
       clock += 240;
       if (state!.turns === 10n) state = { ...state!, ...left };
-      if (isLost) return void (state = { ...state!, rolling: true });
+      state = { ...state!, rolling: true, rolled: BigInt(Date.now()) };
+      // Another tab opens its secret, and this page hears nothing of it.
+      if (isMissed || isCutOff) this.#land();
+      if (isCutOff) throw new NoAnswer("It may have run");
+    };
+    #land() {
       const lost = next === 1 ? state!.pot : 0n;
       const pot = next === 1 ? 0n : state!.pot + BigInt(next);
-      state = { ...state!, pot, turns: state!.turns + (next === 1 ? 1n : 0n) };
-      if (isMissed) return;
-      if (!isCutOff) landed(next, Number(pot), Number(lost), mineAt);
-      else throw new NoAnswer("It may have run");
+      state = { ...state!, pot, turns: state!.turns + (next === 1 ? 1n : 0n), rolling: false };
+      return () => landed(next, Number(pot), Number(lost), mineAt);
+    }
+    open = async () => {
+      opened++;
+      if (isLost) return new Promise<void>(() => {});
+      if (cantOpen) throw cantOpen;
+      if (state?.rolling && !inAir) this.#land()();
+    };
+    unroll = async () => {
+      if (!isLost || BigInt(Date.now()) < state!.rolled + 60_000n) throw new NotTaken("NotLost");
+      calls.push("unroll");
+      state = { ...state!, rolling: false };
     };
     bank = async () => {
       calls.push("bank");
@@ -204,7 +220,7 @@ mock.module("./game.ts", { namedExports: {
     }
   },
 } });
-type Rolled = { seed: string; face?: number };
+type Rolled = { hash: string; face?: number };
 class NotSignedIn extends Error {}
 /** Whether they close the dialog. */
 let closes = false;
@@ -225,9 +241,9 @@ const signIn = {
 /** This tab's rolls from before a reload. */
 const PLACE = "dice-rolls";
 function kept7(...rolls: object[]) {
-  const all = rolls.map((roll) => ({ delegation: 7n, start: 122n, turn: 0n, since: height, key: { bytes: [5] }, ...roll }));
+  const all = rolls.map((roll) => ({ delegation: 7n, start: 122n, turn: 0n, since: height, ...roll }));
   sessionStorage.setItem(PLACE, JSON.stringify(all, (_, it) => (typeof it === "bigint" ? { bigint: String(it) } : it)));
-  [seed, mineAt] = [(all.at(-1) as { seed?: string }).seed!, ++height];
+  [hash, mineAt] = [(all.at(-1) as { hash?: string }).hash!, ++height];
 }
 /** What the page keeps of them. */
 const keeps = () => (JSON.parse(sessionStorage.getItem(PLACE) ?? "[]") as Rolled[]).map(({ face }) => face);
@@ -382,16 +398,42 @@ test("a player hears before they sign in what becomes of the game that the accou
   closes = false;
 });
 
-test("a roll that gets no answer says how to keep the score", async () => {
-  const poll = polls();
+/** Lets the page look after a roll that has been in the air for long. */
+const help = async () => {
+  timers.findLast(({ then, ms }) => ms === 5000 && then.name !== "often")!.then();
+  await settled();
+  // It doesn't wait for an answer for ever.
+  timers.findLast(({ then, ms }) => ms === 5000 && then.name !== "often")!.then();
+  await settled();
+};
+
+test("a roll that gets no answer is said to be stuck, and after a minute it doesn't count", async (t) => {
+  const { pot } = state!, had = keeps();
   isLost = true;
   await press("roll");
-  timers.findLast(({ then, ms }) => ms === 5000 && then.name !== "often")!.then();
-  assert.equal(text("notice"), "This roll has no answer. End the game to keep what you banked. The pot is lost.");
+  await help();
+  assert.match(text("notice"), /^This roll has no number yet\. If the session gives none within a minute/);
+  assert.equal(calls.includes("unroll"), false);
+  const now = Date.now();
+  t.mock.method(Date, "now", () => now + 60_001);
+  await help();
+  assert.equal(calls.includes("unroll"), true);
+  assert.match(text("notice"), /gave your roll no number within a minute, so it doesn't count/);
+  assert.deepEqual([state!.pot, keeps(), text("pot")], [pot, had, String(pot)]);
   isLost = false;
-  state = { ...state!, rolling: false };
-  poll.then();
-  await settled();
+});
+
+test("a secret that the session doesn't take is opened again until it does, and the page says why", async () => {
+  cantOpen = new Told("This browser doesn't have the secret behind this one.");
+  next = 4;
+  await press("roll");
+  await help();
+  assert.equal(text("notice"), "This browser doesn't have the secret behind this one.");
+  const before = opened;
+  cantOpen = undefined;
+  await help();
+  assert.ok(opened > before);
+  assert.deepEqual([text("said"), text("notice"), isUp(4)], [`4. The pot is ${state!.pot}.`, "", true]);
 });
 
 test("the score is on its way at once, and the next game waits until the score is home", async () => {
@@ -520,7 +562,7 @@ test("whoever only looks sends nothing, also when a game is open", async () => {
   next = 3;
   for (const id of ["roll", "bank"]) {
     [calls.length, isAway, proven] = [0, true, 3];
-    kept7({ seed: "0a" });
+    kept7({ hash: "0a" });
     const again = `./main.ts?${id}`;
     await import(again);
     await settled();
@@ -548,7 +590,7 @@ test("the proof is of the roll that the session has, also if the page missed how
 });
 
 test("the proof says what was found of it", async () => {
-  for (const [is, words, state] of [["count", /can't rule out another number/, "part"], ["unread", /can't rule out another number/, "part"], ["wrong", /^This 4 does not check out/, "wrong"], ["same", /^This 4 checks out/, "right"]] as const) {
+  for (const [is, words, state] of [["unread", /can't rule out another number/, "part"], ["wrong", /^This 4 does not check out/, "wrong"], ["same", /^This 4 checks out/, "right"]] as const) {
     verdict = is;
     await open();
     assert.match(text("verdict"), words);
@@ -577,20 +619,20 @@ test("after a reload this tab's rolls can be checked, also if another tab has ro
     await look();
   };
   [isAway, inAir, proven] = [true, true, undefined];
-  kept7({ seed: "0a" });
+  kept7({ hash: "0a" });
   await load("air");
   assert.equal(isThere(), false, "it's in the air");
   await lands(6);
   assert.deepEqual([keeps(), isThere(), isUp(6)], [[6], true, true]);
   // It lands before the page knows of its game again.
-  kept7({ seed: "0b" });
+  kept7({ hash: "0b" });
   [onResume, proven] = [() => landed(2, 22, 0, mineAt), 2];
   await load("early");
   assert.deepEqual([keeps(), isUp(2)], [[2], true]);
   onResume = undefined;
   // Another tab's lands after this one's, which has its true proof still.
   [proven, isLast] = [3, false];
-  kept7({ seed: "0c" });
+  kept7({ hash: "0c" });
   await load("other");
   landed(5, 20, 0);
   await settled();
@@ -600,7 +642,7 @@ test("after a reload this tab's rolls can be checked, also if another tab has ro
   // It gets there after the first look, or never does.
   for (const [name, came, says] of [["slow", true, /^This 6 checks out/], ["never", false, /^The session never got it/]] as const) {
     [isLast, isUnsent, proven] = [true, true, 6];
-    kept7({ seed: name });
+    kept7({ hash: name });
     await load(name);
     isUnsent = !came;
     await late();
@@ -608,13 +650,7 @@ test("after a reload this tab's rolls can be checked, also if another tab has ro
     assert.match(text("verdict"), says);
     assert.deepEqual([keeps(), isThere()], [[came ? 6 : undefined], true]);
   }
-  // It was sent before the page had the operator's key.
-  [isUnsent, verdict] = [false, undefined];
-  kept7({ seed: "0d", key: undefined });
-  await load("blind");
-  await open();
-  assert.equal(text("verdict"), "Your browser hadn't got the operator's key before this roll, so it can't check it.");
-  [verdict, isAway, proven] = ["same", false, undefined];
+  [isUnsent, isAway, proven] = [false, false, undefined];
 });
 
 /** The loss while the page was away, and what is shown then. */
@@ -631,35 +667,35 @@ async function withLoss(check: () => Promise<void>) {
 }
 
 test("a one that took the pot during a reload is told, and once", () => withLoss(async () => {
-  kept7({ seed: "0b" });
+  kept7({ hash: "0b" });
   await load("lost");
   assert.deepEqual([text("notice"), (part("#game").dataset as { state?: string }).state, sides[0]!.textContent, isUp(1)], [LOSS, "lost", "−21", true]);
   await load("lost-again");
   assert.equal(text("notice"), "Your game is still open.", "it was told");
   // A read that fails is tried again.
-  kept7({ seed: "0c" });
+  kept7({ hash: "0c" });
   failing = 1;
   await load("lost-late");
   assert.equal(text("notice"), "Your game is still open.");
   await late();
   assert.equal(text("notice"), LOSS);
   // It lands after the page has read the game.
-  [proven, lies] = [undefined, { ...lies!, turns: 1n, pot: 21n, rolling: true }];
-  kept7({ seed: "0e" });
+  [proven, inAir, lies] = [undefined, true, { ...lies!, turns: 1n, pot: 21n, rolling: true }];
+  kept7({ hash: "0e" });
   await load("lost-in-air");
-  [proven, state] = [1, { ...lies, turns: 2n, pot: 0n, rolling: false }];
+  [proven, inAir, state] = [1, false, { ...lies, turns: 2n, pot: 0n, rolling: false }];
   await look();
   assert.equal(text("notice"), LOSS);
   // Nothing was lost.
-  [proven, lies] = [4, { ...lies!, pot: 25n }];
-  kept7({ seed: "0d" });
+  [proven, lies] = [4, { ...lies!, pot: 25n, rolling: false }];
+  kept7({ hash: "0d" });
   await load("won");
   assert.equal(text("notice"), "Your game is still open.");
 }));
 
 test("a loss is told beside another notice too", () => withLoss(async () => {
   signIn.left = "A round of 9";
-  kept7({ seed: "0b" });
+  kept7({ hash: "0b" });
   part("#more").textContent = "";
   await load("beside");
   signIn.left = undefined;
@@ -673,7 +709,7 @@ test("a press right after a reload tells the loss before it rolls, and keeps the
     [calls.length, state, next] = [0, name === "before" ? { ...lies! } : undefined, 5];
     isAway = name === "while";
     part("#notice").texts.length = 0;
-    kept7({ seed: "0a", face: 4, isTold: true }, { seed: `0b${name}` });
+    kept7({ hash: "0a", face: 4, isTold: true }, { hash: `0b${name}` });
     const page = `./main.ts?press-${name}`;
     await import(page);
     if (name === "before") await settled();
@@ -689,7 +725,7 @@ test("a press right after a reload tells the loss before it rolls, and keeps the
   }
   // The first press finds the game, and is refused.
   [state, isAway, proven, refuses] = [{ ...lies! }, false, 4, true];
-  kept7({ seed: "0a", face: 6, isTold: true }, { seed: "0b" });
+  kept7({ hash: "0a", face: 6, isTold: true }, { hash: "0b" });
   await load("press-refused");
   await press("roll");
   refuses = false;
@@ -778,7 +814,7 @@ test("a number that is found late doesn't undo what the player did since", () =>
 }));
 
 test("a one that lands while a press waits stops that press", () => withLoss(async () => {
-  kept7({ seed: "0b" });
+  kept7({ hash: "0b" });
   const slow = later();
   [found, calls.length] = [slow.promise, 0];
   await load("lands-now");
@@ -792,7 +828,7 @@ test("a one that lands while a press waits stops that press", () => withLoss(asy
 }));
 
 test("a loss found while a press waits for tokens is told, and nothing rolls", () => withLoss(async () => {
-  kept7({ seed: "0b" });
+  kept7({ hash: "0b" });
   // Also those of the press itself.
   failing = 2;
   await load("tokens");
@@ -812,7 +848,7 @@ test("a loss found while a press waits for tokens is told, and nothing rolls", (
 }));
 
 test("a press waits 5 seconds for a look that hangs, and the loss is not told of a newer roll", () => withLoss(async () => {
-  kept7({ seed: "0b" });
+  kept7({ hash: "0b" });
   const slow = later();
   found = slow.promise;
   await load("hangs");
@@ -835,7 +871,7 @@ test("a press waits 5 seconds for a look that hangs, and the loss is not told of
 
 test("a loss that another tab rolled on from is not kept as told", () => withLoss(async () => {
   isLast = false;
-  kept7({ seed: "0b" });
+  kept7({ hash: "0b" });
   await load("rolled-on");
   assert.equal(text("notice"), "Your game is still open.");
   assert.deepEqual([keeps(), sessionStorage.getItem(PLACE)!.includes("isTold")], [[1], false]);
@@ -866,7 +902,7 @@ test("each roll of the round can be checked, and a new round begins a new list",
   assert.equal(isThere(), true);
   await open();
   assert.deepEqual(faces(), ["4", "5", "6"]);
-  // One whose answer is lost may have landed, so it stays with its seed.
+  // One whose answer is lost may have landed, so it stays with its hash.
   [isCutOff, next, proven] = [true, 3, 3];
   await press("roll");
   isCutOff = false;

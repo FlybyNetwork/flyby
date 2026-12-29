@@ -173,9 +173,10 @@ pub struct Results {
     pub operator: u32,
     pub number: u64,
     /// The session's block that they were counted up to, and the hash of all that the
-    /// session's contracts stored after it. Only the event keeps them.
+    /// session's contracts stored after it, if the operator gives one. Only the event keeps
+    /// them.
     pub block: u64,
-    pub state: BytesN<32>,
+    pub state: Option<BytesN<32>>,
     pub tokens: Vec<TokenResults>,
 }
 
@@ -326,6 +327,24 @@ pub enum Arrival {
     Record(Address, Bytes, BytesN<32>, BytesN<32>, Bytes),
 }
 
+/// Where the hub keeps what an arrival brought.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Place {
+    pub number: u64,
+    /// The hash of who brought it.
+    pub by: BytesN<32>,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Note {
+    pub number: u64,
+    pub brought: Arrival,
+    /// The arrival before this one, whoever brought it. Its number is 0 if there was none.
+    pub before: Place,
+}
+
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Signature {
@@ -350,7 +369,9 @@ enum Key {
     Limit(u32, Address),
     AppRecords(u32),
     Brought(u32, Address),
-    Arrival(u32, u64),
+    Newest(u32),
+    Note(u32, BytesN<32>),
+    OldNote(u32, u64),
     TakenBack(u32, u64),
     Account(u32, Address, BytesN<32>),
     /// All results of a token together. Never above zero. What is below it was lost to
@@ -511,7 +532,7 @@ pub struct ResultsPosted {
     pub operator: u32,
     pub number: u64,
     pub block: u64,
-    pub state: BytesN<32>,
+    pub state: Option<BytesN<32>>,
 }
 
 #[contractevent]
@@ -691,9 +712,7 @@ impl FlybyHub {
                 return Err(Error::TooEarly);
             }
         }
-        if pause.until - pause.from > MOST_PAUSE {
-            return Err(Error::BadPause);
-        }
+        pause.until = pause.until.min(pause.from + MOST_PAUSE);
         save(&env, &Key::Pause(operator), &pause);
         PayoutsPaused {
             operator,
@@ -798,10 +817,24 @@ impl FlybyHub {
         env.storage().persistent().get(&Key::AppRecords(operator))
     }
 
-    /// What the operator's arrival with this number brought.
-    pub fn arrival(env: Env, operator: u32, number: u64) -> Option<Arrival> {
-        let key = Key::Arrival(operator, number);
-        env.storage().persistent().get(&key)
+    /// The operator's last arrival, from which `arrivals` goes back.
+    pub fn newest(env: Env, operator: u32) -> Option<Place> {
+        env.storage().persistent().get(&Key::Newest(operator))
+    }
+
+    /// What this arrival and up to `most` in all brought, the newest first. `before` of the
+    /// last one says where to go on.
+    pub fn arrivals(env: Env, operator: u32, from: Place, most: u32) -> Vec<Note> {
+        let mut found = Vec::new(&env);
+        let mut place = from;
+        while found.len() < most {
+            let Some(note) = note_at(&env, operator, &place) else {
+                break;
+            };
+            place = note.before.clone();
+            found.push_back(note);
+        }
+        found
     }
 
     // Records
@@ -966,11 +999,8 @@ impl FlybyHub {
         }
         let slot = Key::Record(app.clone(), key.clone());
         give_up(&env, record.operator, &app, &slot);
-        save(
-            &env,
-            &Key::TakenBack(record.operator, record.delegation),
-            &true,
-        );
+        let slot = Key::TakenBack(record.operator, record.delegation);
+        save(&env, &slot, &());
         RolledBack {
             operator: record.operator,
             app,
@@ -1033,7 +1063,8 @@ impl FlybyHub {
         }
         check_open(&env, operator)?;
         let brought = Arrival::Deposit(token.clone(), player.clone(), amount);
-        let arrival = next_arrival(&env, operator, &brought)?;
+        let by = (from.clone(), token.clone(), player.clone()).to_xdr(&env);
+        let arrival = next_arrival(&env, operator, by, brought)?;
         pool.deposited += amount;
         save(&env, &Key::Pool(operator, token.clone()), &pool);
         let mut account = Self::account(env.clone(), operator, token.clone(), player.clone());
@@ -1161,7 +1192,7 @@ impl FlybyHub {
         operator: u32,
         number: u64,
         block: u64,
-        state: BytesN<32>,
+        state: Option<BytesN<32>>,
         tokens: Vec<TokenResults>,
         signatures: Vec<Signature>,
     ) -> Result<(), Error> {
@@ -1404,7 +1435,8 @@ fn lend(
         env.crypto().sha256(&state).to_bytes(),
         data.clone(),
     );
-    let arrival = next_arrival(env, operator, &brought)?;
+    let by = (app.clone(), key.clone()).to_xdr(env);
+    let arrival = next_arrival(env, operator, by, brought)?;
     let record = Record {
         delegation: arrival,
         operator,
@@ -1444,13 +1476,41 @@ fn give_up(env: &Env, operator: u32, app: &Address, record: &Key) {
     save(env, &Key::Held(operator, app.clone()), &held);
 }
 
-fn next_arrival(env: &Env, id: u32, brought: &Arrival) -> Result<u64, Error> {
+/// Counts an arrival and notes what it brought. A transaction can only touch entries that it named
+/// before it was sent, so no key here may follow from the number: another may have taken it since.
+/// So the note is under who brought it, and theirs from before moves to its own number, which stays.
+fn next_arrival(env: &Env, id: u32, by: Bytes, brought: Arrival) -> Result<u64, Error> {
     let mut operator = load_operator(env, id)?;
     load_open(env, id)?;
     operator.arrivals += 1;
+    let number = operator.arrivals;
     save(env, &Key::Operator(id), &operator);
-    save(env, &Key::Arrival(id, operator.arrivals), brought);
-    Ok(operator.arrivals)
+
+    let by = env.crypto().sha256(&by).to_bytes();
+    let slot = Key::Note(id, by.clone());
+    if let Some(old) = env.storage().persistent().get::<_, Note>(&slot) {
+        save(env, &Key::OldNote(id, old.number), &old);
+    }
+    let before = FlybyHub::newest(env.clone(), id).unwrap_or(Place {
+        number: 0,
+        by: BytesN::from_array(env, &[0; 32]),
+    });
+    let note = Note {
+        number,
+        brought,
+        before,
+    };
+    save(env, &slot, &note);
+    save(env, &Key::Newest(id), &Place { number, by });
+    Ok(number)
+}
+
+fn note_at(env: &Env, operator: u32, place: &Place) -> Option<Note> {
+    let notes = env.storage().persistent();
+    let newest: Option<Note> = notes.get(&Key::Note(operator, place.by.clone()));
+    newest
+        .filter(|note| note.number == place.number)
+        .or_else(|| notes.get(&Key::OldNote(operator, place.number)))
 }
 
 fn check_open(env: &Env, operator: u32) -> Result<(), Error> {

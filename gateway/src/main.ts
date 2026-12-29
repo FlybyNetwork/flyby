@@ -1,7 +1,7 @@
 // Runs a Flyby session and its public gateway.
-// Usage: npm start -- [--network local|testnet] [--dir data/local] [--hub C...]
+// Usage: npm start -- [--network local|testnet] [--rpc https://…] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
-//   [--cap XLM=5000000] [--take-over <number>]
+//   [--cap XLM=5000000] [--take-over <number>] [--app-fees <XLM a day>] [--cash-outs <number a day>]
 
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,6 +26,7 @@ import { THRUPUT } from "./version.ts";
 const { values } = parseArgs({
   options: {
     network: { type: "string", default: "local" },
+    rpc: { type: "string" },
     dir: { type: "string" },
     hub: { type: "string" },
     host: { type: "string", default: "127.0.0.1" },
@@ -39,12 +40,16 @@ const { values } = parseArgs({
     closing: { type: "boolean", default: false },
     cap: { type: "string", multiple: true, default: [] },
     "take-over": { type: "string" },
+    "app-fees": { type: "string" },
+    "cash-outs": { type: "string" },
   },
 });
 const { network } = values;
 if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
-const stellar = NETWORKS[network];
+const stellar = { ...NETWORKS[network], ...(values.rpc && { rpcUrl: values.rpc }) };
 const blockMs = Number(values["block-ms"]);
+/** Of one XLM. */
+const STROOPS = 10_000_000n;
 
 const log = (event: object) =>
   console.log(
@@ -89,6 +94,12 @@ const caps = new Map(values.cap.map((given) => {
 }));
 const takeOver = values["take-over"];
 if (takeOver !== undefined && !/^\d+$/.test(takeOver)) throw new Error("Give --take-over the number from the message");
+const perDay = (name: "app-fees" | "cash-outs") => {
+  const given = values[name];
+  if (given !== undefined && !/^[1-9]\d{0,8}$/.test(given)) throw new Error(`Give --${name} a whole number from 1`);
+  return given === undefined ? undefined : Number(given);
+};
+const [appFees, cashOuts] = [perDay("app-fees"), perDay("cash-outs")];
 const urls = values.council?.split(",").filter(Boolean) ?? [];
 // Unless told otherwise, the fewest the hub takes.
 const council = urls.length ? { urls, threshold: Number(values.threshold ?? leastThreshold(urls.length)) } : undefined;
@@ -129,6 +140,8 @@ const session = await startSession({
   closing: values.closing,
   caps,
   takeOver: takeOver ? BigInt(takeOver) : undefined,
+  appFees: appFees === undefined ? undefined : BigInt(appFees) * STROOPS,
+  cashOuts,
   holdFirst: true,
   report: log,
   onError,
@@ -263,6 +276,8 @@ const stopServer = await startServer({
   onError,
   status: {
     ...where,
+    // Not the one of --rpc, which may have a key in it or be out of others' reach.
+    network: NETWORKS[network],
     engine: THRUPUT,
     account: session.account,
     council: session.council,

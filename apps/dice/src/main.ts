@@ -2,10 +2,10 @@ import { FaucetEmpty, needsTokens } from "@flyby/sdk";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
 import { join } from "../../join.ts";
-import { sayDraw } from "../../draws.ts";
 import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
 import { shareIsBack } from "../../patient.ts";
+import { sayDraw } from "../../secrets.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { brief } from "../../who.ts";
 import { isSure } from "../../why.ts";
@@ -21,8 +21,10 @@ const play = startSounds($<HTMLButtonElement>("mute"));
 const ROUND = 10;
 /** Places in the table, as in stellar/src/lib.rs. */
 const PLACES = 10;
-/** A roll without an answer is spoken of after this long. */
+/** A roll without a number is spoken of after this long, and looked after again. */
 const LONG_MS = 5000;
+/** As in contract/src/lib.rs. */
+const LOST_MS = 60_000;
 /** The rolls since the pot was last empty. */
 let rolls: number[] = [];
 /** What the last roll did to the pot. */
@@ -92,6 +94,8 @@ let rolling = false;
 /** When it was sent. */
 let sent = 0;
 let unanswered: ReturnType<typeof setTimeout> | undefined;
+/** What the page said of a roll that is stuck. */
+let stuck = "";
 /** Set while a game is being opened, and while one is on its way home. */
 let opening: Promise<void> | undefined;
 /** Tells why the game is not home, if the session did not let go of it. */
@@ -116,7 +120,7 @@ const { on, say, draw } = buttons(
   () => {
     const always = ["keep", "save", "later", ...(loan.late ? ["back"] : [])];
     if (!now) return ["roll", ...(loan.away && !opening && !ending ? ["home"] : []), ...always];
-    // The operator may never answer. The score can still go home.
+    // It may never land. The score can still go home.
     if (now.rolling) return ["home", ...always];
     return [...(now.pot > 0n ? ["roll", "bank"] : ["roll"]), "home", ...always];
   },
@@ -277,7 +281,7 @@ function lookUp(isLate = false) {
   return looking ??= (async () => {
     const found = await game.proof(roll).catch(console.warn);
     if (!found) return void (isLate || setTimeout(() => lookUp(true), LATE_MS));
-    const { face: side, lost, isLast, answered } = found, isNews = answered !== shownAt;
+    const { face: side, lost, isLast, opened } = found, isNews = opened !== shownAt;
     if (isNews) await again();
     roll.face = side;
     // Another tab may have rolled since.
@@ -298,7 +302,7 @@ function lookUp(isLate = false) {
           say(heard(`${side}. The pot is ${now.pot}.`));
         } else land(side);
       }
-      [shownAt, sent] = [answered, 0];
+      [shownAt, sent] = [opened, 0];
     }
     remember();
     draw();
@@ -440,6 +444,9 @@ on("roll", "Rolling", async () => {
       thrown = [...(isNewRound ? [] : ofRound(thrown)), roll];
       remember();
     });
+    before = undefined;
+    // Not waited for, as the operator may never answer. `help` looks after it then.
+    game.open().catch(console.warn);
     await again();
     // Another tab may have ended the round before this roll.
     if (now) thrown = ofRound(thrown);
@@ -589,9 +596,35 @@ const { again } = game.watch(guess, (side, pot, lost, block) => {
   if (!now?.rolling) {
     clearTimeout(unanswered);
     unanswered = undefined;
-  } else unanswered ??= setTimeout(() => now?.rolling && say("This roll has no answer. End the game to keep what you banked. The pot is lost."), LONG_MS);
+    if ($("notice").textContent === stuck) say("");
+    stuck = "";
+  } else {
+    // As after a reload.
+    if (!unanswered && !rolling) game.open().catch(console.warn);
+    unanswered ??= setTimeout(() => void help(), LONG_MS);
+  }
   draw();
 });
+/** For a roll that has been in the air for long: opens its secret again, or takes it back once it is lost. */
+async function help() {
+  if (!now?.rolling) return;
+  const isLate = Date.now() - Number(now.rolled) > LOST_MS;
+  const isBack = isLate && await game.unroll().then(() => true, (e) => void console.warn(e));
+  if (isBack) {
+    thrown.pop();
+    remember();
+    stuck = "";
+    say("The session gave your roll no number within a minute, so it doesn't count. Your pot is as it was.");
+  } else {
+    const failed = (e: unknown) => (needsTokens(e) ? (game.isFunded = false, funded().then(() => "", whyNot)) : whyNot(e));
+    const why = await Promise.race([game.open().then(() => "", failed), new Promise<string>((done) => setTimeout(done, WAIT_MS, ""))]);
+    if (!now?.rolling) return;
+    const text = why || "This roll has no number yet. If the session gives none within a minute, the roll doesn't count and your pot stays.";
+    if (text !== stuck) say(stuck = text);
+  }
+  unanswered = undefined;
+  await again();
+}
 
 /** The rolls to pick from in the proof. Only one's own are there, and a face may not have been seen. */
 function listRolls(chosen: Thrown) {
@@ -622,7 +655,7 @@ async function prove(roll = thrown.at(-1)) {
     const proof = await game.proof(roll);
     if (mine !== proofs) return;
     if (!proof) return tell("This roll hasn't landed.", "");
-    const { face: side, lost, isLast, value, first, seed, key, asked, answered, is } = proof;
+    const { face: side, lost, isLast, value, first, part, secrets, key, asked, answered, opened, is } = proof;
     roll.face = side;
     remember();
     listRolls(roll);
@@ -631,13 +664,13 @@ async function prove(roll = thrown.at(-1)) {
       put(side, lost);
       draw();
     }
-    if (!is) return tell("Your browser hadn't got the operator's key before this roll, so it can't check it.", "");
     $("value").innerHTML = [...value].map((digit) => `<i class="hex">${digit}</i>`).join("");
     $("sum").innerHTML = `The first eight digits, <b>${value.slice(0, 8)}</b>, are the number ${first.toLocaleString("en")}. Divided by 6, that leaves ${first % 6}. Add one for the roll: <b>${1 + first % 6}</b>.`;
-    $("seed").textContent = seed;
-    $("key").textContent = key!;
-    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, answered in block ${answered.toLocaleString("en")}`;
-    tell(...sayDraw(is, `This ${side}`, "rolls"));
+    $("part").textContent = part;
+    $("secret").textContent = secrets[0]!;
+    $("key").textContent = key;
+    $("blocks").textContent = `Asked in block ${asked.toLocaleString("en")}, the operator's part in ${answered.toLocaleString("en")}, your secret in ${opened.toLocaleString("en")}`;
+    tell(...sayDraw(is, `This ${side}`));
   } catch (why) {
     console.warn(why);
     if (mine === proofs) tell(why instanceof Told ? why.message : "The session isn't answering, so it can't be checked right now.", "");

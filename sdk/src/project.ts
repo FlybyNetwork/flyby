@@ -11,9 +11,9 @@ export const SDK = `https://flyby.network/${FILE}`;
 export const fileOf = (rev: string) => FILE.replace(".", `-${rev.slice(0, 8)}.`);
 export const REPOSITORY = "https://github.com/FlybyNetwork/flyby";
 
-/** Files with keys in this repository, by name: most have an address in it, of 32 letters and digits or more. The last three are what our
- * programs called theirs before. .gitignore, .dockerignore and apps/preview.ts have these too, as they can't read them here. */
-const KEYS = [`*-${"[A-Za-z0-9]".repeat(32)}*.json*`, "key.json*", "keys.json*", "*.key", "*.pem", "*.crt", ".env*", "keeper.json*", "host.json*", "site.json*"];
+/** Files with keys in this repository, by name: most have an address in it, of 32 letters and digits or more. The last one is an
+ * operator's, and the three before it are what our programs called theirs before. .gitignore, .dockerignore and apps/preview.ts have these too, as they can't read them here. */
+const KEYS = [`*-${"[A-Za-z0-9]".repeat(32)}*.json*`, "key.json*", "keys.json*", "*.key", "*.pem", "*.crt", ".env*", "keeper.json*", "host.json*", "site.json*", "owner.json*"];
 export const isKey = (file: string) => KEYS.some((name) => new RegExp(`^${name.replaceAll(".", "\\.").replaceAll("*", ".*")}$`, "i").test(file));
 
 /** What a project's git leaves out. */

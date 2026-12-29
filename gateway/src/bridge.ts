@@ -15,11 +15,13 @@ import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { type Client, fromEngine, gas, refusal, run, toEngine, type Wallet } from "@flyby/sdk";
+import type { Missed } from "./absence.ts";
 import type { Payments } from "./payments.ts";
 import { Posting } from "./posting.ts";
 import { type OpenBooks, stateAfter } from "./results.ts";
 import { sentIn, type Token, toStellar } from "./sent.ts";
-import { AGAINST_RULES, type Bundle, type CashOut, type HubCalls, isThere, NOT_COUNTED, type Queued, Refused, refusedWith } from "./stellar.ts";
+import { isWithin, use } from "./share.ts";
+import { AGAINST_RULES, type Bundle, type CashOut, type HubCalls, isThere, NOT_COUNTED, OVER_LIMIT, PAUSED, type Queued, Refused, refusedWith, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { Turns } from "./turns.ts";
 import { answered } from "./within.ts";
@@ -65,6 +67,10 @@ const PAID_MS = 5000;
 const REST_MS = 100;
 const REST_FAILED_MS = [5000, 60_000] as const;
 export const restAfter = (rest: number, hasFailed: boolean) => (hasFailed ? Math.min(Math.max(rest * 2, REST_FAILED_MS[0]), REST_FAILED_MS[1]) : REST_MS);
+/** How long payouts rest once the hub said that they are paused, or that a token's limit for the day is reached. */
+const CLOSED_MS = 60_000;
+const LEDGERS_A_DAY = 17_280;
+const LEDGER_MS = 5000;
 /** Newer than any commit: for a record that is no longer ours. */
 const GONE = 2n ** 64n;
 
@@ -94,8 +100,10 @@ export interface Progress {
   releases: (bigint | [delegation: bigint, record: string])[];
   /** Delegations their apps took back without us, until the engine lets go of them. */
   takenBack: bigint[];
-  /** The last delegation Stellar told us of. */
+  /** The last arrival Stellar told us of. */
   delegated: bigint;
+  /** Until when what an app has cost counts against its share, as long as it does. */
+  costs?: [app: string, until: number][];
 }
 
 export type BridgeEvent =
@@ -112,6 +120,10 @@ export interface BridgeOptions {
   held?: () => boolean;
   /** Whether there is no room for more records. */
   isFull?: () => boolean;
+  /** The most stroops that Stellar may take for one app's commits in a day. Past it they wait, but for records that go home. */
+  appFees?: bigint;
+  /** What came while the session was off, if Stellar's servers no longer have those events, and where to read on. */
+  missed?: { events: Missed[]; ledger: number };
   stellar: rpc.Server;
   calls: HubCalls;
   client: Client;
@@ -204,6 +216,7 @@ export function startBridge(options: BridgeOptions) {
     bridge.loop("asking who was paid", 10_000, () => bridge.clearPaid()),
     bridge.loop("releases", 100, () => bridge.askReleases()),
     bridge.loop("counting results", 1000, () => bridge.countResults()),
+    bridge.loop("sign of life", 1000, () => bridge.answerWhoAsked()),
     bridge.loop("saving", 1000, async () => bridge.saveChanges()),
   ];
   const stop = async () => {
@@ -211,7 +224,7 @@ export function startBridge(options: BridgeOptions) {
     await Promise.all(loops);
     bridge.saveChanges(true);
   };
-  return { stop, health: () => bridge.health(), clearPaid: () => bridge.clearPaid() };
+  return { stop, health: () => bridge.health(), closed: () => bridge.closedFor(), shut: bridge.shut, clearPaid: () => bridge.clearPaid() };
 }
 
 class Bridge {
@@ -234,6 +247,14 @@ class Bridge {
   /** Stellar has begun again without our hub. It stays so, though the new network gets as far as the old one was. */
   private isReset = false;
   private tries = 0;
+  private readonly costs: Map<string, number>;
+  /** The tokens that the hub pays nobody for now, and until when it isn't asked again. */
+  private readonly closed = new Map<string, { retry: number; opens: number; why: "paused" | "limit" }>();
+  /** When the hub was last seen to pay nobody of a token. */
+  readonly shut = new Map<string, number>();
+  /** The tokens of which the hub pays only so much a day, and when it is asked again which. */
+  private readonly limited = new Set<string>();
+  private limitsAt = 0;
   /** When Stellar's events were last read, and when a commit last landed or none was waiting. */
   private heardAt = performance.now();
   private landedAt = performance.now();
@@ -243,7 +264,8 @@ class Bridge {
     if (options.books && options.calls.results) {
       this.posting = new Posting(options.books, options.calls.results, () => this.read.block - 1n, (block) => stateAfter(options.client, block));
     }
-    const { bundles, offers, releases, takenBack, ...read } = options.progress;
+    const { bundles, offers, releases, takenBack, costs, ...read } = options.progress;
+    this.costs = new Map(costs);
     this.read = read;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
     for (const offer of offers) this.expect(offer);
@@ -278,6 +300,7 @@ class Bridge {
       offers: [...this.offers.values()].flat(),
       releases: [...this.releases].map(([d, { record }]) => (record ? [d, record] : d)),
       takenBack: [...this.takenBack],
+      ...(this.costs.size && { costs: [...this.costs] }),
     });
     this.changed = false;
   }
@@ -296,6 +319,13 @@ class Bridge {
     const { stellar, calls, report } = this.o;
     const { hub, operator } = calls;
     if (this.isReset) return;
+    const { missed } = this.o;
+    if (missed) {
+      for (const event of missed.events) await this.take(event);
+      this.read = { ...this.read, ledger: missed.ledger, cursor: undefined };
+      this.o.missed = undefined;
+      this.changed = true;
+    }
     const topics = ["Delegated", "Deposited", "UndelegationRequested", "RolledBack"].map((name) =>
       hub.spec.eventTopicFilter(name, { operator }),
     );
@@ -328,9 +358,13 @@ class Bridge {
     this.changed = true;
   }
 
-  private async take({ name, data }: ContractEvent) {
+  private async take({ name, data }: ContractEvent | Missed) {
     const { port, tokens, report } = this.o;
-    if (name === "Delegated") {
+    if (name === "Gone") {
+      const { arrival } = data;
+      this.read.delegated = arrival;
+      await this.arrive(arrival, () => this.must(FlybyPort.v0_1.defer.invocation(port, gas(), { arrival })));
+    } else if (name === "Delegated") {
       const arrival = data.arrival!;
       this.read.delegated = arrival;
       await this.arrive(arrival, () =>
@@ -349,6 +383,7 @@ class Bridge {
     } else if (name === "Deposited") {
       const arrival = data.arrival!;
       const { token, player, amount } = data;
+      this.read.delegated = arrival;
       const credit = FlybyPort.v0_1.credit.invocation(port, gas(), {
         arrival,
         stellar: toEngine(token),
@@ -596,18 +631,41 @@ class Bridge {
     let next: [string, Queue] | undefined;
     let leaving = false;
     for (const [app, q] of this.queues) {
-      const leaves = home && q.bundles.some((b) => b.commits.some((c) => c.release));
+      const open = this.open(app, q);
+      const leaves = home && open.some((b) => b.commits.some((c) => c.release));
       const before = !next || (leaves !== leaving ? leaves : q.tried < next[1].tried);
-      if (!before || q.patience.waiting || !q.bundles.some((b) => maySend(q, b))) continue;
+      if (!before || q.patience.waiting || !open.some((b) => maySend(q, b))) continue;
       next = [app, q];
       leaving = leaves;
     }
     return next;
   }
 
+  /** What an app's share lets go. Past it a record still goes home, with all that was made before it. One that Stellar
+   * keeps refusing takes nothing along, or a single one like that would open the way for all others. */
+  private open(app: string, q: Queue) {
+    if (!this.o.appFees || isWithin(this.costs.get(app) ?? 0, Date.now())) return q.bundles;
+    const last = q.bundles.findLastIndex((b) => b.commits.some((c) => c.release && !q.held.has(c.delegation)));
+    return q.bundles.filter((b, i) => i <= last || b.commits.some((c) => c.release));
+  }
+
+  private cost(app: string, fee: bigint) {
+    const { appFees, report } = this.o;
+    if (!appFees) return;
+    const now = Date.now();
+    for (const [other, until] of this.costs) if (until < now) this.costs.delete(other);
+    const before = this.costs.get(app) ?? 0;
+    const until = use(before, now, Number(fee), Number(appFees));
+    this.costs.set(app, until);
+    this.changed = true;
+    if (isWithin(before, now) && !isWithin(until, now)) {
+      report({ kind: "stuck", what: `commits of ${app}`, why: "it has cost its share of a day's fees, so they wait and go more slowly. Records that go home don't" });
+    }
+  }
+
   /** Bundles that wait for no more than their turn. */
   private due() {
-    return [...this.queues.values()].reduce((sum, q) => sum + q.bundles.filter((b) => !about(b).some((d) => q.held.has(d))).length, 0);
+    return [...this.queues].reduce((sum, [app, q]) => sum + this.open(app, q).filter((b) => !about(b).some((d) => q.held.has(d))).length, 0);
   }
 
   health() {
@@ -615,7 +673,11 @@ class Bridge {
     const ago = (at: number) => Math.round((performance.now() - at) / 1000);
     const holds = [...this.queues.values()].flatMap((q) => [...q.held.values()]);
     const againstRules = holds.filter((h) => h.against).length;
-    return { waiting, seconds: waiting ? ago(this.landedAt) : 0, refused: holds.length, againstRules, heard: ago(this.heardAt), ...(this.isReset && { reset: true }), ...(this.posting && { results: this.posting.health() }) };
+    const over = [...this.queues].filter(([app, q]) => this.open(app, q).length < q.bundles.length).length;
+    return {
+      waiting, seconds: waiting ? ago(this.landedAt) : 0, refused: holds.length, againstRules, heard: ago(this.heardAt), ...(over && { over }), ...(this.isReset && { reset: true }),
+      ...(this.posting && { results: this.posting.health() }),
+    };
   }
 
   async sendCommits() {
@@ -641,7 +703,7 @@ class Bridge {
   private async sendOne(app: string, q: Queue) {
     const { report } = this.o;
     const pick = () =>
-      q.bundles
+      this.open(app, q)
         .filter((b) => maySend(q, b))
         .slice(0, q.size);
     const unknown = (b: Queued) => b.commits.some((c) => !q.landed.has(c.delegation));
@@ -747,7 +809,8 @@ class Bridge {
     const after = (c: Queued["commits"][number]) => q.landed.get(c.delegation)!;
     const bundle = { ...rest, commits: commits.map((c) => ({ ...c, after: after(c) })) };
     try {
-      const hash = await this.o.calls.commit(bundle, this.stop.signal);
+      const { hash, fee } = await this.o.calls.commit(bundle, this.stop.signal);
+      this.cost(app, fee);
       q.bundles = q.bundles.filter((b) => !sent.includes(b));
       for (const c of commits) {
         q.held.delete(c.delegation);
@@ -762,8 +825,9 @@ class Bridge {
       this.o.report({ kind: "committed", app, bundle, hash });
       return { why: "", code: 0 };
     } catch (e) {
-      if (e instanceof Refused) return { why: e.message, code: refusedWith(e) };
-      throw e;
+      if (!(e instanceof Refused)) throw e;
+      if (e.fee) this.cost(app, e.fee);
+      return { why: e.message, code: refusedWith(e) };
     }
   }
 
@@ -791,6 +855,11 @@ class Bridge {
     const acting = new Set(q.bundles.flatMap((b) => b.actions.map((a) => a.delegation)));
     const left = commits.some((c) => acting.has(c.delegation) && q.landed.get(c.delegation) === GONE);
     if (left && heardUpTo(this.read.cursor) < asOf) throw new Error("Not told yet why a record left");
+    // After a long absence nobody tells of it any more, but the hub still knows.
+    const gone = commits.filter((c) => acting.has(c.delegation) && q.landed.get(c.delegation) === GONE);
+    for (const some of groups(gone, 10)) await Promise.all(some.map(async ({ delegation }) => {
+      if (await wasTakenBack(hub, operator, delegation, asOf)) this.takenBack.add(delegation);
+    }));
     this.settle(q);
   }
 
@@ -830,21 +899,70 @@ class Bridge {
     while (!this.stop.signal.aborted) {
       // In between, as it is sent from the same account.
       const hasPosted = await this.postResults();
-      const out = this.o.held?.() || this.stop.signal.aborted ? undefined : payments.next(this.largest);
+      if (payments.owes() && !this.o.held?.()) await this.askLimits();
+      const out = this.o.held?.() || this.stop.signal.aborted ? undefined : payments.next(this.largest, this.resting(), this.limited);
       if (!out) {
         if (hasPosted) continue;
         return;
       }
       this.largest = !this.largest;
+      let paid: bigint;
       try {
-        await this.pay(out);
+        paid = await this.pay(out);
+        this.closed.delete(out.token);
       } catch (e) {
         if (this.stop.signal.aborted) return;
+        const code = refusedWith(e);
+        if (code === PAUSED || code === OVER_LIMIT) {
+          payments.unsent(out);
+          await this.close(out.token, code === PAUSED);
+          continue;
+        }
         payments.failed(out, e instanceof Refused, refusedWith(e));
         this.o.report({ kind: "stuck", what: `cash-out to ${out.to}`, why: message(e) });
         continue;
       }
-      payments.paid(out);
+      payments.paid({ ...out, total: paid });
+    }
+  }
+
+  private async askLimits() {
+    if (Date.now() < this.limitsAt) return;
+    this.limitsAt = Date.now() + CLOSED_MS;
+    const { hub, operator } = this.o.calls;
+    await Promise.all(this.o.tokens.map(async ({ stellar: token }) => {
+      const asked = await answered(hub.limit({ operator, token }), PAID_MS).catch(() => undefined);
+      if (asked?.result) this.limited.add(token);
+      else if (asked) this.limited.delete(token);
+    }));
+  }
+
+  private resting() {
+    return [...this.closed].flatMap(([token, { retry }]) => (Date.now() < retry ? token : []));
+  }
+
+  /** Why the hub pays nobody of these tokens for now, and in about how many seconds it does again. */
+  closedFor() {
+    // One that nobody waits for is not asked about again.
+    const fresh = [...this.closed].filter(([, { retry }]) => retry > Date.now() - 5000);
+    return Object.fromEntries(fresh.map(([token, { why, opens }]) => [token, { why, seconds: Math.max(0, Math.round((opens - Date.now()) / 1000)) }]));
+  }
+
+  private async close(token: string, isPaused: boolean) {
+    const why = isPaused ? "paused" : "limit";
+    const { hub, operator } = this.o.calls;
+    // Without an answer it is tried again all the same, and only said to open then.
+    const wait = await (isPaused
+      ? hub.paused({ operator }).then(({ result, simulation }) => result!.until - simulation!.latestLedger)
+      : hub.limit({ operator, token }).then(({ result, simulation }) => result!.day + LEDGERS_A_DAY - simulation!.latestLedger)
+    ).catch(() => 0);
+    const [retry, opens] = [Date.now() + CLOSED_MS, Date.now() + Math.max(wait * LEDGER_MS, CLOSED_MS)];
+    for (const one of isPaused ? new Set([token, ...this.o.tokens.map((t) => t.stellar)]) : [token]) {
+      if (this.closed.get(one)?.why !== why) {
+        this.o.report({ kind: "note", why: isPaused ? `The hub pays no ${one}, as the operator's owner paused payouts. They go on by themselves` : `The hub pays no more ${one} today, as the operator's limit is reached. The rest waits` });
+      }
+      this.closed.set(one, { retry, opens, why });
+      this.shut.set(one, Date.now());
     }
   }
 
@@ -857,7 +975,11 @@ class Bridge {
   }
 
   async countResults() {
-    await this.posting?.count();
+    await this.posting?.count(this.stop.signal);
+  }
+
+  async answerWhoAsked() {
+    await this.posting?.answer(this.stop.signal);
   }
 
   /** Asks the hub about all who wait, and takes off what it has paid, whoever sent that: anyone may send a payout that was signed, and
@@ -886,12 +1008,15 @@ class Bridge {
     }
   }
 
+  /** Returns what the hub has paid of it in all. */
   private async pay(out: CashOut) {
     const { calls, report } = this.o;
     const { token, player, to, total } = out;
+    const paidSoFar = async () => (await calls.hub.paid({ operator: calls.operator, token, player, to })).result;
+    let brought: bigint;
     try {
       const { signal } = this.stop;
-      const hash = await calls.cashOut(out, signal).catch(async (e) => {
+      const { hash, paid } = await calls.cashOut(out, signal).catch(async (e) => {
         if (refusedWith(e) !== NOT_COUNTED || !this.posting) throw e;
         // A refusal of the results says nothing about this cash-out.
         await this.posting.include(out, this.o.payments.waiting(MOST_ALONG), signal).catch((why) => {
@@ -899,12 +1024,17 @@ class Bridge {
         });
         return calls.cashOut(out, signal);
       });
-      report({ kind: "paid", out, hash });
+      report({ kind: "paid", out: { ...out, amount: paid }, hash });
+      brought = paid;
     } catch (e) {
       // It may be paid already, by an earlier try that we did not see land.
-      const { result: paid } = await calls.hub.paid({ operator: calls.operator, token, player, to });
-      if (paid < total) throw e;
+      if ((await paidSoFar()) < total) throw e;
+      return total;
     }
+    if (brought >= out.amount) return total;
+    // A limit left no room for the rest, or an earlier try had paid a part.
+    const paid = await paidSoFar();
+    return paid < total ? paid : total;
   }
 }
 

@@ -11,7 +11,7 @@ import { load, save } from "../../saved.ts";
 import { fund as supply, STORAGE } from "../../storage.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
 import { Roulette } from "../src/roulette.ts";
-import { BETS_MS, closes, DOLLAR, inUnits, LOST_MS, ROUND_MS, roundAt, SPOTS } from "../src/table.ts";
+import { BETS_MS, closes, DOLLAR, endsAt, inUnits, LOST_MS, ROUND_MS, roundAt, SPOTS } from "../src/table.ts";
 
 const { table, ball, bank, betsOf, fund, bet, spin, collect, void: giveBack } = Roulette.v0_1;
 /** As in contract/src/lib.rs. */
@@ -31,8 +31,8 @@ const FOREVER = 1n << 60n;
 const STOCK_MS = 60_000;
 /** The timer throws the ball at once. If it has not by now, it will not. */
 const LATE_MS = 1500;
-/** After a stop it looks for stuck balls in this many rounds: an hour's. */
-const LOOK_BACK = 200;
+/** After a stop it looks for stuck balls in this many rounds: a bit more than the hour that one may wait for a ledger. */
+const LOOK_BACK = 220;
 /** No bet is sent when less than this is left. */
 const SPARE_MS = 500;
 
@@ -139,7 +139,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const stage = (await ball.view({ client, address, args })).value?.stage;
     if (stage === undefined || stage === LANDED || stage === VOID) return true;
     const late = Date.now() - closes(round);
-    const help = late > LOST_MS ? giveBack : late > LATE_MS && stage === WAITING ? spin : undefined;
+    const help = late > LOST_MS && Date.now() > await endsAt(flyby, address, round) ? giveBack : late > LATE_MS && stage === WAITING ? spin : undefined;
     if (help) await run(owner, help.invocation(address, gas(), args), help);
     return false;
   }

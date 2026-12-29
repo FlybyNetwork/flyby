@@ -1,7 +1,7 @@
 # Evidence
 
 The raw output behind the numbers in the [README](../README.md), and how to get it again: [transactions](#transactions),
-[the way out](#the-way-out), [speed](#speed), [the council](#the-council).
+[the way out](#the-way-out), [the rules of an app](#the-rules-of-an-app), [speed](#speed), [the council](#the-council).
 
 | Claim | File | Run it again | Machine and date |
 |---|---|---|---|
@@ -9,6 +9,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | On a clean Linux every page was up 3 minutes and 38 seconds after the first command in a fresh clone | [first-start.txt](first-start.txt), with each step | The commands are in the file | A PC with 6 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | A new project outside the repository has its own contracts on our public session after about four minutes, and its counter goes there and back | [own-project.txt](own-project.txt), with each step. The page's times are made by [own-project.mjs](own-project.mjs) | The [quickstart](https://flyby.network/docs/quickstart/#your-own-project)'s lines, then `node evidence/own-project.mjs` while `npm run dev` runs | A busy Apple M1 Max, 28 December 2026. The SDK and the crates came from the same Mac, as they weren't public yet |
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
+| Stellar refuses six commits that break an app's rules, though the operator's own key signed them, and takes the honest ones | [rules.txt](rules.txt), made by [rules.ts](rules.ts) | `node evidence/rules.ts` | A Mac, on Stellar testnet, 29 December 2026 |
 | A council of four keeps up with a block every 10 ms, on our patched engine and if the engines don't wait for the disk. It signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine. For 10 ms see [below](#the-council) | A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2, on Stellar testnet, 29 December 2026 |
 | A witness finds a session right, and names a commit that its operator made up | [witness.txt](witness.txt), made by [witness.ts](witness.ts) | `node evidence/witness.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | The first 10,000 blocks of our public session came out the same on another machine, and the 22 commits, 2 actions and 3 cash-outs that reached Stellar by then match them | [witness.txt](witness.txt), second part | `npm run witness -- --session https://session.flyby.network --to 10000 --dir /dev/shm/witness`, in the first seven days after its start | The same PC, with Thruput's release |
@@ -35,6 +36,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | XLM's average price on five exchanges changed 1.1 million times in 47 hours, 6.5 times a second | [xlm-prices-47h.csv.gz](xlm-prices-47h.csv.gz), about a line for each change | `gunzip -c evidence/xlm-prices-47h.csv.gz \| wc -l` | The same 47 hours |
 | Of 100 bets of 10 seconds in Up or down 13 end at the price they started from, 10 on the median day and 42 on the quietest, and 6 if bets took 30 seconds | [rounds.txt](rounds.txt), made by [rounds.py](rounds.py) | `python3 evidence/rounds.py FOLDER`. It needs numpy and fetches 91 days of prices from Binance | Apple M1 Max, 28 December 2026, on prices from 25 September to 24 December |
 | A price guard's Bitcoin price would have been over 5% from the market's for 1 to 4 of the 1,051,200 minutes of two years, for bets up to 5 minutes old. XLM's would have been over 10% off for 5 to 10 | [guard-bound.txt](guard-bound.txt), made by [guard-bound.py](guard-bound.py) and [guard-bound.ts](guard-bound.ts) | `python3 evidence/guard-bound.py BTCUSDT 2024-12 2026-11 FOLDER`. It fetches 24 months of prices from Binance | Apple M1 Max, 29 December 2026. It's a model of how the oracles write, on real prices |
+| Stellar doesn't take over a record of Up or down with a bet 6% off the price guard's price. The player is paid all the same, and the next good record is taken over. That commit cost 0.0028 XLM, with the guard's answer in it | [guarded.txt](guarded.txt), made by [guarded.ts](guarded.ts) | `node evidence/guarded.ts`, after `npm start` has installed the engine. It takes ten minutes | A busy Apple M1 Max with a session of its own, on Stellar testnet, 29 December 2026 |
 | In Up or down, a program that sees Binance first is right in 56 to 67 of 100 bets that don't end level. Someone who holds off the end of a bet for a tenth of a second gains about 2% of a stake | [updown-edge.txt](updown-edge.txt), made by [updown-edge.mjs](updown-edge.mjs) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
 | Our public session runs a timer about 22 ms after it's due at the median, and 99 of 100 within 37 ms. We restarted it twice in those 105 minutes, and five timers ran 4 to 12 seconds late | [updown-late.txt](updown-late.txt), made by [updown-late.mjs](updown-late.mjs) | `node evidence/updown-late.mjs https://session.flyby.network 105` | Our public session, read from a Mac, 28 December 2026 |
 | The public session's own contracts are the ones in `contracts/engine`, byte for byte, by its own answer | Made by [code.mjs](code.mjs) | `node evidence/code.mjs https://session.flyby.network`, and an app's address after it to compare that too | Our public session, 28 December 2026 |
@@ -80,7 +82,7 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 | Stream | [c960b030…](https://testnet.steexp.com/tx/c960b0306c5fe07cda77d90690ac8a69b749268134d20cfb34a72c53773ca548) | A stream is released, one ledger after it was asked for |
 | Budget | [bc82fc7d…](https://testnet.steexp.com/tx/bc82fc7daedaf9bff51762654312ec6b3d640eebdddaf33c91d6a167524e2704) | A budget is released, one ledger after it was asked for |
 | Sealed bids | [07fa6336…](https://testnet.steexp.com/tx/07fa6336b148530e82c1bac18edcc19532f206ef42c5b3769751bfddc8ece754) | The lot is released with the result when the sale ends. Nobody asked for it on Stellar |
-| Up or down | [46fd3f40…](https://testnet.steexp.com/tx/46fd3f40bf37adf72f5e8d1a9c959d90831c814951427e5fb845f14290c64033) | The last ten rounds are committed, and the record stays on the session. This is the earlier contract, which had rounds |
+| Up or down | [dd28d6c5…](https://testnet.steexp.com/tx/dd28d6c51d4334191083ea95dcdc9d37b69db613dd53cb3b6b0a2544b3fc82ca) | The last ten bets are committed with the counts of all, and the record stays on the session |
 | Oracle | [dd63fd15…](https://testnet.steexp.com/tx/dd63fd15d2f662d7ae76714a9e7643e1510dfb7acbffebba1875264ad156cee3) | Both prices are committed, for any contract to read |
 | Price check | [8cc30ff8…](https://testnet.steexp.com/tx/8cc30ff88e40beb58ca13e8bb4a9c89fd52e8ca8193f15c3d1690708ccac861e) | `stellar/worth` asks the price guard, and says what 1,000 XLM are worth: 110.22 dollars |
 | Holdfast | [d67e8f3f…](https://testnet.steexp.com/tx/d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8) | The table of winners is committed after a round, in Europe. It's on [an earlier session's hub](https://testnet.steexp.com/contract/CALE2O77VIVTGSJGPTQMF6DK4JNYRZY5A4OBRFRYSIAYCE2D5ZB24LDP), which ran the file of commit 4f2a6e8c |
@@ -103,7 +105,7 @@ the same file as our public session's hub, `contracts/stellar/flyby_hub.wasm`, S
 | [e7cdc5b8…](https://testnet.steexp.com/tx/e7cdc5b8ae3b0e418f8edb92b4a9c6b1421f9e25c7daf9c48babd55f2e286f8c) | The owner asks for its release |
 | [409a3615…](https://testnet.steexp.com/tx/409a361510ab2a438ae41888503812e403f78e719a3c30a687eb3c00d1d869b0) | An hour later the owner takes it back without the operator, at 5. What came after the last commit is lost |
 
-Its owner also had 30 XLM on the session. They're still in the hub, as deposits have no way out without the operator. The hub can't tell a wrong
+Its owner also had 30 XLM on the session. They're still in that hub, which is from before players could leave without the operator. The hub can't tell a wrong
 state from a right one if the operator signed it. Nor does it know who owns what on the session, so an operator could pay everyone's
 deposits to one player.
 
@@ -126,6 +128,15 @@ diagnostic events:
 
 A player who asks for 31 XLM with 30 left is refused on the session, by its token contract. The hub only knows
 the total of an operator's deposits. In a dry run it accepted a wrong count and a cash-out of everybody's deposits, both signed by the operator.
+
+## The rules of an app
+
+`rules.ts` makes a hub, an operator, a counter and a budget of its own on testnet, and signs right and wrong commits with the operator's
+key. No session runs, as only the signature reaches Stellar. The false ones are sent without a dry run, so they stand there as failed
+transactions: a count that goes down, alone, with an action and as the last state, and a budget that spent too much, too fast or on
+somebody else. [rules.txt](rules.txt) has the links.
+
+Stellar checks only the rules that the app wrote down. In a dry run it took a count of 1,000,000 that nobody tapped, as that breaks none.
 
 ## Speed
 

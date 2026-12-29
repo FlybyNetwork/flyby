@@ -1170,7 +1170,7 @@ impl World {
             operator,
             number,
             block: 7,
-            state: BytesN::from_array(&self.env, &[9; 32]),
+            state: Some(BytesN::from_array(&self.env, &[9; 32])),
             tokens: vec![
                 &self.env,
                 TokenResults {
@@ -1327,14 +1327,22 @@ fn old_results_are_refused_after_newer_ones_and_after_a_payment() {
     // Nor name another block or state under the same signature.
     let next = w.results(op, 3, &[]);
     let signed = w.sign(&[0], next.clone().to_xdr(&w.env));
-    let (block, state) = (next.block + 1, w.id(8));
+    let (block, state) = (next.block + 1, Some(w.id(8)));
     let other_block = Results {
         block,
         ..next.clone()
     };
-    let other_state = Results { state, ..next };
+    let other_state = Results {
+        state,
+        ..next.clone()
+    };
+    let no_state = Results {
+        state: None,
+        ..next
+    };
     assert!(w.post_with(&other_block, &signed).is_err());
     assert!(w.post_with(&other_state, &signed).is_err());
+    assert!(w.post_with(&no_state, &signed).is_err());
     // Nobody can be said to have lost what was paid to them already.
     assert_eq!(w.pay_player(op, 1, &to, 150), Ok(150));
     let overdrawn = Err(Some(Error::Overdrawn));
