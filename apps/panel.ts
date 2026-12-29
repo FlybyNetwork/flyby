@@ -413,7 +413,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const ends = purse.untold, fresh = ends.filter(({ id }) => word.isOpen || id !== word.out?.id);
     if (fresh.length) adds(...fresh);
     purse.saw(ends);
-    if (!fresh.length || way !== "Withdraw") return;
+    // Whether the account is theirs, which an app asks, has nothing to do with it.
+    if (!fresh.length || way !== "Withdraw" || asking) return;
     amount.value = "";
     if (confirmed) title.focus();
     confirmed = undefined;
