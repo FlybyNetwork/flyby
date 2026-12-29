@@ -12,9 +12,19 @@ import { whyNot } from "../../apps/why.ts";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const [file, to, go] = [$<HTMLInputElement>("file"), $<HTMLInputElement>("to"), $<HTMLButtonElement>("go")];
 const says = (text: string) => void ($("says").textContent = text);
-const why = (e: unknown) => whyNot(e, {}, "That didn't work. Check your connection and try again: nobody is paid twice.");
+/** Sent without the note, the money would mostly be lost at an exchange, also what the hub holds for that address alone. */
+const MEMO = "That account asks for a note with each payment, as an exchange's does, and the hub can't add one. So nothing was sent.";
+const why = (e: unknown) => {
+  const said = e instanceof Error ? e.message : "";
+  if (/needs a memo/.test(said)) return `${MEMO} ${/waits there/.test(said) ? "What an app's contract kept for it waits in the hub and can go nowhere else. Take the account's entry config.memo_required away, then come back. Your own money can go to another account of yours." : "Enter another account of yours."}`;
+  if (/trustline/.test(said)) return "Your account can't hold it yet, so nothing was sent. Add a trustline for it in your wallet, then come back.";
+  return whyNot(e, {}, "That didn't work. Check your connection and try again: nobody is paid twice.");
+};
 
 const DECLINED = "Your passkey didn't confirm it, so nothing was sent. Try again, or enter another account of yours that starts with G.";
+
+/** The same beside something that did go out, or was asked for. */
+const whyRest = (e: unknown) => (e instanceof WalletError ? DECLINED : why(e)).replace(/, so nothing (?:was|is) sent(?: to it)?\./, ".").replace(/ Nothing was sent\./, "");
 
 /** Whether a press is under way, and whether there is something to press for. */
 let [isBusy, isDue] = [false, false];
@@ -101,32 +111,38 @@ $("leave").onsubmit = async (event) => {
   isBusy = true;
   draw();
   says("Asking Stellar");
-  // What the hub holds for an address itself can go nowhere else, so it goes there whatever this says of the player's own.
-  let only = "";
+  // What the hub holds for an address itself can go nowhere else, so it goes there whosever that is. Only the player's own needs a proof.
+  let [sendsOwn, rest, note] = [true, "", ""];
   try {
     if (StrKey.isValidContract(account)) {
       const [isHeld, isOwn] = await Promise.all([{ to: account }, { seed }].map(async (whose) => (await dueTo(session, whose)).some(({ amount }) => amount > 0n)));
+      sendsOwn = isOwn || !isHeld;
       try {
         if (isRefused(account) || refused.includes(account)) throw new Told("Somebody else may be able to spend from this passkey account, so nothing is sent to it. Enter another account of yours.");
         const passkey = await passkeyAt(session.network, account);
         // Before anything is sent, as a browser asks for a passkey only soon after the press.
-        if (isOwn || !isHeld) await takesPayment(session.network, "Flyby", whoseIs(account, passkey), () => says("Confirm it with your passkey, so that nothing goes to an account that isn't yours"));
+        if (sendsOwn) await takesPayment(session.network, "Flyby", whoseIs(account, passkey), () => says("Confirm it with your passkey, so that nothing goes to an account that isn't yours"));
       } catch (e) {
         if (!isHeld) throw e;
-        only = isOwn ? `The rest is still there. ${e instanceof WalletError ? DECLINED : why(e)}` : "Stellar doesn't say that one passkey alone can spend from this address. The hub keeps this for it alone, so it can go nowhere else.";
+        sendsOwn = false;
+        rest = isOwn ? whyRest(e) : "";
+        note = isOwn ? "" : e instanceof Told && /no account at that address/.test(e.message) ? "There's no account at that address yet. What goes there waits: use its passkey in the app you made it with, and the account is made."
+          : "Stellar doesn't say that one passkey alone can spend from this address. The hub keeps this for it alone, so it can go nowhere else.";
       }
       says("Asking Stellar");
     }
     // It only pays the fees, and all of these are test networks.
     const payer = Keypair.random();
     await friendbot(session.network, payer.publicKey());
-    if (!only) onlyTheirs(account);
-    const { waitFor, paid, failed } = await leave(session, { seed: only ? undefined : seed, to: account, payer });
+    if (sendsOwn) onlyTheirs(account);
+    const { waitFor, paid, failed } = await leave(session, { seed: sendsOwn ? seed : undefined, to: account, payer });
     const at = new Date(Date.now() + (waitFor?.seconds ?? 0) * 1000).toLocaleString("en", { dateStyle: "medium", timeStyle: "short" });
     says([
       waitFor ? `The operator has until about ${at} to answer. Come back then with the same file.`
-      : [...paid.map((p) => `${amount(p.amount)} ${nameOf(p.token)} went to your account.`), ...failed.map((f) => `The part ${nameOf(f.token)} didn't get there. ${/trustline/.test(f.why) ? "Your account can't hold it yet: add a trustline for it in your wallet, then come back." : why(new Error(f.why))}`)].join(" ") || "Nothing is due any more.",
-      only,
+      : [...paid.map((p) => `${amount(p.amount)} ${nameOf(p.token)} went to your account.`),
+        ...failed.map((f) => `${paid.some((p) => p.token === f.token) ? "The rest of your" : "Your"} ${nameOf(f.token)} hasn't arrived. ${whyRest(new Error(f.why))}`)].join(" ") || "Nothing is due any more.",
+      rest && `${waitFor ? "For now only a part of your money could go there." : "The rest is still in the hub."} ${rest}`,
+      note,
     ].filter(Boolean).join(" "));
     // What it said stands, whether or not this gets an answer.
     await look().catch(() => {});

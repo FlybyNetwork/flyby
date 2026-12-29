@@ -30,7 +30,8 @@ test("money goes only to an account that can send it on, and to a passkey's only
   let own = 0n;
   const kept: Record<string, bigint> = {};
   const left: { to: string; rpc: string }[] = [];
-  let lost = "", waits: Promise<void> | undefined;
+  let fails: sdk.Leaving["failed"] = [];
+  let isSilent = true, lost = "", waits: Promise<void> | undefined;
   t.mock.module("@flyby/sdk", {
     namedExports: {
       ...sdk,
@@ -42,20 +43,24 @@ test("money goes only to an account that can send it on, and to a passkey's only
         left.push({ to, rpc: network.rpcUrl });
         if (lost) throw new Error(lost);
         await waits;
+        if (!isSilent) return { waitFor: { ledger: 20, seconds: 60 }, paid: [], failed: [] };
         const amount = (seed ? own : 0n) + (kept[to] ?? 0n);
         if (seed) own = 0n;
         kept[to] = 0n;
-        return { paid: [{ token: xlm, amount }], failed: [] };
+        return { paid: [{ token: xlm, amount }], failed: fails };
       },
     },
   });
   await import("./leave.ts");
   const [file, to, go, due, says, leave] = ["file", "to", "go", "due", "says", "leave"].map((id) => document.getElementById(id) as any);
+  // Each file and address begins as in a browser that knows nothing of the account, so that no step lives on the proof of the one before.
   const choose = async (text: string) => {
+    notes.clear();
     file.files = [{ text: async () => text }];
     await file.onchange();
   };
   const enter = async (address: string) => {
+    notes.clear();
     to.value = address;
     to.onchange();
     await sleep(5);
@@ -121,7 +126,12 @@ test("money goes only to an account that can send it on, and to a passkey's only
   }
   assert.equal(left.length, 2);
 
-  // What the hub holds for that address alone goes there all the same, and asks for no passkey, with a word on whose it may be.
+  // What the hub holds for that address alone goes there and asks for no passkey.
+  [own, kept[contract]] = [0n, 30_000_000n];
+  await choose(JSON.stringify(theirs));
+  await press();
+  assert.equal(says.textContent, "3 XLM went to your account.");
+  // Also if that account may not be the player's alone, with a word on it.
   const NOT_ALONE = "Stellar doesn't say that one passkey alone can spend from this address. The hub keeps this for it alone, so it can go nowhere else.";
   const before = there;
   for (const [is, refused] of [[before, [contract]], [async () => { throw new sdk.NotOnePasskeys("Its rules were changed"); }, undefined]] as const) {
@@ -134,15 +144,44 @@ test("money goes only to an account that can send it on, and to a passkey's only
     [own, kept[contract]] = [10_000_000n, 30_000_000n];
     await choose(JSON.stringify({ ...theirs, refused }));
     await press();
-    assert.match(says.textContent, /^3 XLM went to your account\. The rest is still there\. /);
+    assert.match(says.textContent, /^3 XLM went to your account\. The rest is still in the hub\. (?!.*[Nn]othing (was|is) sent)/);
     assert.equal(due.textContent, "The hub counts 1 XLM for you.");
   }
   there = before;
+  // Before that the operator is asked for a sign of life, which needs no proof either.
+  isSilent = false;
   [own, kept[contract]] = [0n, 30_000_000n];
   await choose(JSON.stringify(theirs));
   await press();
-  assert.equal(says.textContent, "3 XLM went to your account.");
-  assert.deepEqual([left.length, asked], [7, 3]);
+  assert.match(says.textContent, /^The operator has until about .* to answer\. Come back then with the same file\.$/);
+  isSilent = true;
+  assert.deepEqual([left.length, asked], [8, 3]);
+  // Whoever doesn't confirm it still gets what is held for that address.
+  answers = async () => { throw Object.assign(new Error("no"), { name: "NotAllowedError" }); };
+  own = 10_000_000n;
+  await choose(JSON.stringify(theirs));
+  await press();
+  assert.equal(says.textContent, "3 XLM went to your account. The rest is still in the hub. Your passkey didn't confirm it. Try again, or enter another account of yours that starts with G.");
+  answers = mine.answers;
+  // Nor does it wait for an account that nobody has made yet: it can go nowhere else.
+  there = async () => undefined;
+  for (const [mine, word] of [[0n, "There's no account at that address yet. What goes there waits: use its passkey in the app you made it with, and the account is made."],
+    [10_000_000n, "The rest is still in the hub. There's no account at that address yet. Use another address."]] as const) {
+    [own, kept[contract]] = [mine, 30_000_000n];
+    await choose(JSON.stringify(theirs));
+    await press();
+    assert.equal(says.textContent, `3 XLM went to your account. ${word}`);
+  }
+  there = before;
+  // What the hub itself turned down is told the same way, and once.
+  own = 0n;
+  fails = [{ token: xlm, why: "This account is locked: no key can move money out of it any more. Use another one" }];
+  kept[person] = 30_000_000n;
+  await enter(person);
+  await press();
+  assert.equal(says.textContent, "3 XLM went to your account. The rest of your XLM hasn't arrived. That account is locked: no key can move money out of it any more. Use another address.");
+  fails = [];
+  await enter(contract);
   left.length = 2;
 
   // While one press runs there is no second, whatever a look at Stellar finds meanwhile, and the file and the address stay.
@@ -171,6 +210,13 @@ test("money goes only to an account that can send it on, and to a passkey's only
   await press();
   assert.match(says.textContent, /^That account is locked: .* Nothing was sent\. Use another address\.$/);
   left.pop();
+  lost = "That address needs a memo, as an exchange's does, which this cannot carry. Use an account of your own";
+  await press();
+  assert.match(says.textContent, /asks for a note with each payment, .* So nothing was sent\. Enter another account of yours\.$/);
+  lost = "That address needs a memo, as an exchange's does, which this cannot carry. What the hub holds for it waits there until its entry config.memo_required is taken away";
+  await press();
+  assert.match(says.textContent, /So nothing was sent\. .* waits in the hub .* config\.memo_required away, then come back\./);
+  left.length = 3;
   await enter(hub);
   go.disabled = false;
   await press();
@@ -187,5 +233,5 @@ test("money goes only to an account that can send it on, and to a passkey's only
   go.disabled = false;
   await press();
   assert.match(says.textContent, /^Enter the address/);
-  assert.deepEqual([left.length, asked], [3, 3]);
+  assert.deepEqual([left.length, asked], [3, 4]);
 });
