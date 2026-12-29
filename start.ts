@@ -263,6 +263,21 @@ const gateway = [...node, "src/main.ts", "--network", network, "--host", host, .
 if (council) gateway.push("--council", urls.join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"', false, false, `data/${network}`);
+/** A session that hangs does not exit, so nothing would start it again. */
+async function watch() {
+  let [last, still] = [0, 0];
+  for (; still < 6; await sleep(30_000)) {
+    const block = await fetch("http://127.0.0.1:8787/status", { signal: AbortSignal.timeout(10_000) })
+      .then(async (answer) => (await answer.json() as { block: number }).block)
+      .catch(() => last);
+    still = block > last ? 0 : still + 1;
+    last = Math.max(last, block);
+  }
+  if (!stopping) console.error("The session has made no block for three minutes");
+  void stop(1);
+}
+// Not once all is up, as an app may never be.
+if (live) void watch();
 if (!live) {
   // The site would give out the oracle of an earlier session until this one's is set up, and an open page keeps it. A hub's address is of one network.
   const file = join(root, "site/public/oracle.json");
@@ -329,7 +344,7 @@ function leaveOut(name: string, { message }: Error, next: string) {
   else drop(name);
   console.error(`${titleOf(name)} is left out, and everything else goes on: ${message}. ${next}`);
 }
-const setUpSite = () => finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at]);
+const setUpSite = (isAgain: boolean) => finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at], isAgain);
 const setUpOracle = (quick: boolean) =>
   finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...(live ? ["--served", "../dist/site"] : []), ...(quick ? ["--quick"] : []), ...at], !quick);
 /** Asks for the prices, which may take minutes, and gets them whatever becomes of the rest. One setup at a time, or two would undo each other's work. */
@@ -358,12 +373,23 @@ function letOut(file: string, old: boolean) {
     say(`${list} cannot be read, so ${file} is not added to it. Mend it: ${e}`);
   }
 }
-const setUp = (name: string) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at]);
+/** Run again, a setup pays for more storage. Each by itself from its own first one on, as another app may never be up. Only the first can fail for good. */
+const kept = async (name: string, step: (isAgain: boolean) => Promise<unknown>) => {
+  await step(false);
+  void (async () => {
+    for (;;) {
+      await sleep(1_200_000);
+      if (missing.has(name)) return;
+      await step(true);
+    }
+  })();
+};
+const setUp = (name: string, isAgain: boolean) => finish(`${name} setup`, `apps/${name}`, ["deploy.ts", ...at], isAgain);
 let auctionRuns = () => {};
 const auctionUp = new Promise<void>((done) => { auctionRuns = done; });
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 const parts = {
-  site: () => Promise.all([setUpSite(), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
+  site: () => Promise.all([kept("site", setUpSite), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
   // A larger pool lasts longer, but takes minutes to fill on a small machine.
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
@@ -374,7 +400,7 @@ const parts = {
   holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("holdfast", "apps/holdfast", ports.holdfast, old)),
   ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, () => bringUp(name, {
-    setUp: () => setUp(name).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
+    setUp: () => kept(name, (isAgain) => setUp(name, isAgain)).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
     isOld: () => isOld(`apps/${name}/public/app.json`),
     program: ["auction", "predict", "roulette", "coinflip", "budget"].includes(name)
       ? (old) => start(name, `apps/${name}`, [name === "budget" ? "shop/main.ts" : "house/main.ts", ...at], '"kind":"ready"', live, old).finally(name === "auction" ? auctionRuns : undefined) : undefined,
@@ -398,25 +424,3 @@ ${wanted.filter((name) => !missing.has(name)).map((name) => `${titleOf(name).pad
   missing.size ? `\nLeft out, for the reasons above: ${[...missing].map(titleOf).join(", ")}` : ""}
 Ctrl-C stops everything.`);
 up = true;
-// Run again, a setup pays for more storage.
-const often = async (step: () => Promise<unknown>) => {
-  for (;;) {
-    await sleep(1_200_000);
-    await step();
-  }
-};
-// Each by itself, so that one that fails keeps no other waiting.
-for (const step of [...(wanted.includes("site") ? [setUpSite] : []), ...Object.keys(templates).filter((name) => wanted.includes(name) && !missing.has(name)).map((name) => () => setUp(name))]) void often(step);
-if (live) {
-  // A session that hangs does not exit, so nothing would start it again.
-  let [last, still] = [0, 0];
-  for (; still < 6; await sleep(30_000)) {
-    const block = await fetch("http://127.0.0.1:8787/status", { signal: AbortSignal.timeout(10_000) })
-      .then(async (answer) => (await answer.json() as { block: number }).block)
-      .catch(() => last);
-    still = block > last ? 0 : still + 1;
-    last = Math.max(last, block);
-  }
-  if (!stopping) console.error("The session has made no block for three minutes");
-  void stop(1);
-}
