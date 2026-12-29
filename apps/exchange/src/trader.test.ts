@@ -68,7 +68,8 @@ test("a deposit that was approved before the page closed is finished by the next
   const { deposit } = flyby;
   flyby.deposit = async (...args) => {
     assert.equal(args[4]!.get(), "signed", "the one that was approved goes on");
-    await assert.rejects((args[0] as StellarSigner).signTransaction("", {}), /nothing was taken/);
+    assert.throws(() => args[4]!.anew!(), /nothing was taken/);
+    await assert.rejects((args[0] as StellarSigner).signTransaction("", {}));
     return deposit(...args);
   };
   // There is money here by now, so a look at the balance must not forget it.
