@@ -1,5 +1,5 @@
 import { exact, typed } from "../../money.ts";
-import type { Buyer, Kept } from "./buyer.ts";
+import { type Buyer, isOver, type Kept } from "./buyer.ts";
 
 export type Message =
   | { role: "system" | "user"; content: string }
@@ -88,16 +88,17 @@ export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" 
   ];
   const does: Record<string, (args: Record<string, unknown>) => Promise<object>> = {
     look: async () => {
-      const { total, spent } = await buyer.look();
+      const budget = await buyer.look();
       const sold = await Promise.all(shops.map(async (address) => {
         try {
           const { about, prices, others } = await buyer.offers(address);
           return { address, prices: prices.map((price) => `${exact(price)} XLM`), from_shop: { about, ...(others.length ? { cannot_be_paid_here: others } : {}) } };
         } catch (e) {
-          return { address, error: (e as Error).message };
+          // It can quote what the shop sent.
+          return { address, from_shop: { error: (e as Error).message } };
         }
       }));
-      return { shops: sold, left_in_budget: `${exact(total - spent)} XLM` };
+      return { shops: sold, left_in_budget: isOver(budget) ? "0 XLM, as its time is up" : `${exact(budget.total - budget.spent)} XLM` };
     },
     buy: async ({ address, most: asked }) => {
       if (!shops.includes(String(address))) throw new Error("The owner didn't name that address, so nothing was paid");
@@ -145,7 +146,8 @@ export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" 
         if (!Object.hasOwn(does, name)) throw new Error("There is no such tool");
         result = await does[name]!(JSON.parse(given || "{}") ?? {});
       } catch (e) {
-        result = { error: (e as Error).message };
+        const { message, own = message, said } = e as Error & { own?: string; said?: string };
+        result = { error: own, ...(said ? { from_shop: said } : {}) };
         say(`Refused: ${(e as Error).message}`);
       }
       messages.push({ role: "tool", tool_call_id: id, content: JSON.stringify(result) });

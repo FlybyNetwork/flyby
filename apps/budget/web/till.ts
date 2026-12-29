@@ -43,6 +43,8 @@ interface Sale {
   /** The shop's transaction, while it isn't known to have landed. */
   sent?: string;
   isPaid?: boolean;
+  /** The answer to one without `id` went to somebody. */
+  isGiven?: boolean;
   /** The number of the shop's transaction, or of the one that the payment landed in. None if only the payer's budget knows. */
   transaction?: string;
 }
@@ -144,7 +146,10 @@ export class Till {
       try {
         const header = request.headers["payment-signature"];
         if (header && request.method === "GET") {
-          const { answer, payer, transaction = "" } = await this.#sell(goods, String(header));
+          const sale = await this.#sell(goods, String(header));
+          const { id, answer, payer, transaction = "" } = sale;
+          // Unless whoever asked has gone.
+          if (id === undefined && !response.destroyed) this.#kept.set({ ...sale, isGiven: true });
           return say(200, answer!, { "payment-response": pack({ success: true, payer, transaction, network }) });
         }
         if (!goods) return say(404, JSON.stringify({ error: "Nothing is sold here" }));
@@ -219,8 +224,8 @@ export class Till {
 
   /** A payment that was taken on before, if it's the same buyer who asks. Throws if not. */
   #taken(known: Sale | undefined, id?: string) {
-    // One without an identifier can only be asked for again until it's paid: from then on everybody can read it on Stellar.
-    if (known && (known.id !== id || (id === undefined && known.isPaid))) {
+    // Everybody can read a payment on Stellar. Without an identifier nothing tells its buyer from them, so its answer is given once.
+    if (known && (known.id !== id || known.isGiven)) {
       throw new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already, and one without an identifier is answered once");
     }
     return known;
@@ -265,13 +270,14 @@ export class Till {
     }
   }
 
+  #isOurs = (address: string) => this.#senders.some(({ key }) => key.publicKey() === address);
+
   /** Throws if it isn't what the shop asks for now, as far as that can be told without Stellar. */
   #fits({ accepted }: Payment, { asset, to, from, amount, sources, isSigned }: Transfer, goods: Goods) {
     if (!isDeepStrictEqual(accepted, this.#offer(goods))) throw new Refused("invalid_payment_requirements", "That isn't what this shop asks for");
     const wrong = (what: string, message: string) => new Refused(`invalid_exact_stellar_payload_${what}`, message);
-    const isOurs = (address: string) => this.#senders.some(({ key }) => key.publicKey() === address);
-    if (sources.some(isOurs)) throw wrong("unsafe_tx_or_op_source", "The payment names the shop's own account as its sender");
-    if (isOurs(from)) throw wrong("facilitator_is_payer", "The payment is from the shop's own account");
+    if (sources.some(this.#isOurs)) throw wrong("unsafe_tx_or_op_source", "The payment names the shop's own account as its sender");
+    if (this.#isOurs(from)) throw wrong("facilitator_is_payer", "The payment is from the shop's own account");
     if (asset !== accepted.asset) throw wrong("wrong_asset", "The payment is in another token");
     if (to !== accepted.payTo) throw wrong("wrong_recipient", "The payment is to another address");
     if (amount !== BigInt(accepted.amount)) throw wrong("wrong_amount", "The payment isn't what this costs");
@@ -301,14 +307,19 @@ export class Till {
         // It was never sent from here. If it's paid, that was for something else, or another process with this folder has it.
         this.#unlearn(sale);
         const theirs = this.#taken(this.#kept.get(sale.key), sale.id);
-        if (theirs?.isPaid) return theirs;
+        if (theirs?.isPaid && theirs.id !== undefined) return theirs;
         if (theirs) throw new Refused("settlement_pending", "Another process of this shop has the payment. Send the same one again", { status: 503 });
         throw e;
       }
-      const { fate, transaction } = await stellarSays(this.#net, this.#server, transfer).catch((e) => {
+      const { fate, transaction, by } = await stellarSays(this.#net, this.#server, transfer).catch((e) => {
         console.warn("Could not see what became of a payment:", e);
-        return { fate: undefined, transaction: undefined };
+        return { fate: undefined, transaction: undefined, by: undefined };
       });
+      // Or one payment would buy at each shop that is paid at the same account.
+      if (by && !this.#isOurs(by)) {
+        this.#forget(sale);
+        throw new Refused("invalid_exact_stellar_payload_already_used", "Somebody else sent that payment to Stellar, so it doesn't count here");
+      }
       if (fate === "over" || fate === "unknown") this.#forget(sale);
       if (!fate || (fate === "waits" && sale.sent)) {
         throw new Refused("settlement_pending", "Stellar doesn't say yet whether the payment landed. Send the same one again", { status: 503, transaction: sale.transaction });

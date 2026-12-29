@@ -73,7 +73,7 @@ rate.min(budget.total)</code></pre>
   </section>
   <section id="web">
     <h2>Shops on the web</h2>
-    <p>A program can also pay a web address that asks for money by <a href="https://www.x402.org">x402</a>. The shop answers <code>402</code> with its price, the program signs a payment and asks again, and the shop has it land on Stellar before it answers. Such a budget isn't on the session. It's a contract account of its own on Stellar, which holds the money and checks the limits before each transfer. So a payment takes about five seconds, and no operator holds the money.</p>
+    <p>A program can also pay a web address that asks for money by <a href="https://www.x402.org">x402</a>. The shop answers <code>402</code> with its price, the program signs a payment and asks again, and the shop has it land on Stellar before it answers. Such a budget is for one program, and isn't on the session. It's a contract account of its own on Stellar, which holds the money and checks the limits before each transfer. So a payment takes about five seconds, and no operator holds the money.</p>
     <pre data-src="stellar/allowance/src/lib.rs"><code>if amount &gt; self.total - self.spent {
     return Err(Error::NotEnough);
 }</code></pre>
@@ -97,7 +97,8 @@ node apps/budget/web/buy.ts &lt;the budget's address&gt; http://127.0.0.1:8402/p
       <li>The limit refills over a minute, so up to twice as much can go in the first one.</li>
       <li>The shop pays Stellar's fee, about 0.003 XLM for each payment. It refuses one that costs it more than 0.005.</li>
       <li>A shop can take the money and not answer. The program then keeps the payment and asks for its answer first whenever it buys there again. Until that is settled it buys nothing else at the same address, for a week at most. Other addresses aren't affected.</li>
-      <li>The shop keeps an answer for a week. It gives it again only to whoever knows the payment's identifier. A payment without one is answered once, to whoever sends it first.</li>
+      <li>The shop keeps an answer for a week. It gives it again only to whoever knows the payment's identifier. A payment without one is answered once, to whoever asks first. Anyone can read it on Stellar, so only an identifier makes sure that it's the buyer.</li>
+      <li>A payment counts only at the shop that sent it to Stellar, so one can't buy at two shops that are paid at the same account. If somebody else sends it before the shop does, the buyer has paid and gets nothing there.</li>
       <li>A shop has several accounts that send the payments, as each can send one in a ledger. The template's has five, which is about one payment a second. When 30 wait, it tells more buyers to come back before they sign.</li>
       <li><code>buy.ts</code> and <code>agent.ts</code> share a key and a folder. If two run at once and buy at the same address, both can get the answer to one payment. Copies of the repository with a key each don't have that.</li>
       <li>What a model says about its purchases can be wrong. What was paid stands on Stellar.</li>

@@ -23,9 +23,20 @@ export async function budgetSays(net: StellarNetwork, server: rpc.Server, { from
   return simulation.result.retval.type === "scvU32" ? "paid" : simulation.latestLedger > until ? "over" : "waits";
 }
 
+/** `by` is the account whose transaction a payment landed in. */
+export interface Landed { fate: Fate; transaction?: string; by?: string }
+
 /** What Stellar says of a payment from anybody. A shop goes by this alone, and never by what the payer or its contract says. */
-export async function stellarSays(net: StellarNetwork, server: rpc.Server, transfer: Transfer): Promise<{ fate: Fate; transaction?: string }> {
-  if (await isBudget(server, transfer.from)) return { fate: await budgetSays(net, server, transfer) };
+export async function stellarSays(net: StellarNetwork, server: rpc.Server, transfer: Transfer): Promise<Landed> {
+  const said = (await isBudget(server, transfer.from)) ? await budgetSays(net, server, transfer) : undefined;
+  if (said && said !== "paid") return { fate: said };
+  const landed = await find(net, server, transfer);
+  // A budget knows it for longer than Stellar's server.
+  return said && landed.fate === "unknown" ? { fate: said } : landed;
+}
+
+/** Finds the transaction that a payment landed in, by its transfer. */
+async function find(net: StellarNetwork, server: rpc.Server, transfer: Transfer): Promise<Landed> {
   const { asset, from, to, amount, id, until } = transfer;
   const topics = [[nativeToScVal("transfer", { type: "symbol" }), Address.fromString(from).toScVal(), Address.fromString(to).toScVal()].map((topic) => topic.toXdr("base64")).concat("*")];
   const filters: rpc.Api.EventFilter[] = [{ type: "contract", contractIds: [asset], topics }];
@@ -46,11 +57,11 @@ export async function stellarSays(net: StellarNetwork, server: rpc.Server, trans
         const tx = await server.getTransaction(txHash);
         if (tx.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error("Stellar's server doesn't have a transaction that it told of");
         // The transfer is for one payment only: what a payer signed with it could else count as well.
-        const signed = signaturesIn(tx.envelopeXdr, net, from);
-        return signed.length === 1 && signed[0] === id ? txHash : undefined;
+        const { signed, by } = readSigned(tx.envelopeXdr, net, from);
+        return signed.length === 1 && signed[0] === id ? { transaction: txHash, by } : undefined;
       }));
-      const transaction = found.find(Boolean);
-      if (transaction) return { fate: "paid", transaction };
+      const landed = found.find(Boolean);
+      if (landed) return { fate: "paid", ...landed };
     }
     if (page.events.length < PAGE) return { fate: latest > until ? "over" : "waits" };
     cursor = page.cursor;
@@ -66,12 +77,13 @@ async function isBudget(server: rpc.Server, address: string) {
   return code?.type === "contractExecutableWasm" && Buffer.from(code.wasmHash.toBytes()).toString("hex") === CODE;
 }
 
-/** What `from` signed in a transaction, by what each signature is of. */
-function signaturesIn(envelope: xdr.TransactionEnvelope, { passphrase }: StellarNetwork, from: string) {
+/** What `from` signed in a transaction, by what each signature is of, and whose transaction it is, whoever paid its fee. */
+function readSigned(envelope: xdr.TransactionEnvelope, { passphrase }: StellarNetwork, from: string) {
   const tx = TransactionBuilder.fromXdr(envelope.toXdr("base64"), passphrase);
-  const [call] = (tx instanceof FeeBumpTransaction ? tx.innerTransaction : tx).operations;
-  return ((call as Operation.InvokeHostFunction).auth ?? []).flatMap((entry) => {
+  const { operations: [call], source: by } = tx instanceof FeeBumpTransaction ? tx.innerTransaction : tx;
+  const signed = ((call as Operation.InvokeHostFunction).auth ?? []).flatMap((entry) => {
     const signed = signedOf(entry, passphrase);
     return signed?.address === from ? [signed.id] : [];
   });
+  return { signed, by };
 }
