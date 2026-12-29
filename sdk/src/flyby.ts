@@ -11,6 +11,29 @@ import {
 } from "./stellar.ts";
 
 /** What a gateway says about the session it runs. Engine addresses are base58. */
+/** What a council's member says of itself, and signs with its key. */
+export interface CouncilReport {
+  hub?: string;
+  operator?: number;
+  /** It signs while it's `watching`. A `stuck` one missed something and signs only what came before, and a `stopped` one saw something wrong. */
+  state: "waiting" | "watching" | "stuck" | "stopped";
+  why?: string;
+  /** The last block that its own engine ran and that came out the same. */
+  block: number;
+  /** Whether the hub has its key. */
+  signs: boolean;
+  /** By its own clock, in milliseconds. */
+  time: number;
+  /** What it signed last. */
+  signed?: { what: "commit" | "cash-out"; time: number };
+  name?: string;
+  /** Who runs it, and where. */
+  by?: string;
+  where?: string;
+  /** The session's operator runs it. */
+  ours?: boolean;
+}
+
 export interface Status {
   network: StellarNetwork;
   hub: string;
@@ -19,8 +42,9 @@ export interface Status {
   engine?: string;
   /** The account the operator acts with on the engine. */
   account: string;
-  /** Who else signs what goes to Stellar, if anyone, and how many must, the operator included. */
-  council?: { threshold: number; members: { url: string; key: string }[] };
+  /** Who else signs what goes to Stellar, if anyone, and how many must, the operator included. `on` members are at work now, and
+   * `refusing` ones found something wrong or missed something. GET /council says more of each. */
+  council?: { threshold: number; members: { url?: string; key: string }[]; on?: number; refusing?: number };
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
   feeds: { name: string; engine: string }[];

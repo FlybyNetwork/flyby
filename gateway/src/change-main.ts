@@ -1,0 +1,50 @@
+// Puts members on a session's council, or takes them off, while it runs. For its operator.
+// Usage: node gateway/src/change-main.ts propose [--add G…[@https://its.address]] [--drop G…] [--threshold 4]
+//        node gateway/src/change-main.ts gather <line that came back> …
+//        node gateway/src/change-main.ts finish        with the gateway stopped, a day later
+// Each takes [--network testnet] [--dir gateway/data/testnet].
+
+import { join } from "node:path";
+import { parseArgs } from "node:util";
+import { NETWORKS } from "@flyby/sdk";
+import { finish, gather, propose } from "./change.ts";
+
+const { values, positionals: [step, ...lines] } = parseArgs({
+  allowPositionals: true,
+  options: {
+    network: { type: "string", default: "testnet" },
+    dir: { type: "string" },
+    add: { type: "string", multiple: true, default: [] },
+    drop: { type: "string", multiple: true, default: [] },
+    threshold: { type: "string" },
+    anyway: { type: "boolean", default: false },
+  },
+});
+const { network } = values;
+if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
+const net = NETWORKS[network];
+const dir = values.dir ?? join(import.meta.dirname, "../data", network);
+const left = ({ more, can, accept }: { more: number; can: string[]; accept: string[] }) => {
+  if (more) console.log(`To announce it, ${more} more of these have to agree:\n  ${can.join("\n  ")}`);
+  if (accept.length) console.log(`Before the new keys take over, all of these have to agree:\n  ${accept.join("\n  ")}`);
+};
+if (step === "propose") {
+  const { text, line, ...rest } = await propose(dir, net, { ...values, threshold: values.threshold ? Number(values.threshold) : undefined });
+  console.log(`${text}\nTell each of them yourself what this is about, and have them run, in their member's folder or container:\n  npm run member -- --approve ${line}`);
+  left(rest);
+  // One who has to agree to nobody else, such as the only signer.
+  if (!rest.more) await told(await gather(dir, net, []));
+} else if (step === "gather") {
+  const now = await gather(dir, net, lines);
+  left(now);
+  await told(now);
+} else if (step === "finish") {
+  await finish(dir, net, values.anyway);
+  console.log("The new keys sign now. Start the gateway again");
+} else throw new Error("Say propose, gather or finish");
+
+function told({ from, latest }: { from?: number; latest: number }) {
+  if (!from) return;
+  const at = new Date(Date.now() + (from - latest) * 5000).toISOString().slice(0, 16).replace("T", " ");
+  console.log(`The hub has announced it. The new keys can take over from ledger ${from}, about ${at} UTC, for six days. Then stop the gateway, run finish, and start it again`);
+}

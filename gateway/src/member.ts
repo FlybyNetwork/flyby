@@ -17,11 +17,12 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import type { ContractEvent } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import {
-  type Client, connect, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
+  type Client, connect, type CouncilReport, engineAddress, fromEngine, openHub, openRpc, type StellarNetwork, type Status, toEngine,
 } from "@flyby/sdk";
 import { engineCode } from "./artifacts.ts";
 import { heardUpTo, remembered } from "./bridge.ts";
 import { ASKED_BY, askedBy, type Claim, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
+import { keepLine } from "./line.ts";
 import { askAll, type Block, MOST_BLOCKS } from "./journal.ts";
 import { clearPort, died, holdFolder, startNode } from "./node.ts";
 import { hasTable } from "./payments.ts";
@@ -57,6 +58,8 @@ export interface MemberOptions {
   host: string;
   port: number;
   stellar: StellarNetwork;
+  /** What it says of itself to everybody. */
+  who?: Pick<CouncilReport, "name" | "by" | "where" | "ours">;
   /** Nobody waits for what it signs. So it asks less often, and asks for a block again before it says that it's a wrong one. */
   isWitness?: boolean;
   /** The session's newest block when a witness last looked. */
@@ -219,6 +222,9 @@ export async function startMember(options: MemberOptions) {
   let node: Awaited<ReturnType<typeof startNode>> | undefined;
   /** A block that came out differently, until the session has given it again. */
   let doubted: string | undefined;
+  /** The session's clock is ahead of ours. */
+  let early: string | undefined;
+  let signed: CouncilReport["signed"];
 
   const server = createServer(async (request, response) => {
     const answer = (code: number, value: object) =>
@@ -228,12 +234,10 @@ export async function startMember(options: MemberOptions) {
     try {
       if (request.method === "GET") {
         const { hub, operator, port, tasks, random, keys } = session ?? {};
-        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, state, why: why ?? following?.stellar.waits, block: seen.height, signs: seen.signer === signer.publicKey() });
+        return void answer(200, { key: signer.publicKey(), hub, operator, port, tasks, random, keys, ...report() });
       }
       if (request.method !== "POST" || request.url !== "/sign") return void answer(404, { error: "Not found" });
-      const by = session?.signer;
-      if (!by) throw new Error("Not watching yet");
-      const hash = await whatIsAsked(request.headers[ASKED_BY], StrKey.decodeEd25519PublicKey(by), signer.publicKey());
+      const hash = await asked(request.headers[ASKED_BY]);
       if (!hash) return void answer(401, { error: "Only the operator may ask" });
       let text = "";
       for await (const chunk of request.setEncoding("utf8")) {
@@ -241,7 +245,7 @@ export async function startMember(options: MemberOptions) {
         if (text.length > MOST_BODY) return void answer(413, { error: "Too large" });
       }
       if (hashOf(text) !== hash) return void answer(401, { error: "Only the operator may ask" });
-      answer(200, { signature: Buffer.from(await agree(fromText(text))).toString("base64") });
+      answer(200, { signature: await signatureFor(text) });
     } catch (e) {
       if (!response.headersSent) answer(409, { error: e instanceof Error ? e.message : String(e) });
     }
@@ -252,6 +256,35 @@ export async function startMember(options: MemberOptions) {
   await new Promise<void>((done, failed) => {
     server.once("error", failed).listen(options.port, options.host, done);
   });
+
+  const report = (): CouncilReport => ({
+    ...options.who,
+    hub: session?.hub, operator: session?.operator, state, why: why ?? early ?? following?.stellar.waits, block: seen.height,
+    signs: seen.signer === signer.publicKey(), time: Date.now(), signed,
+  });
+  /** The hash of what the operator asks of us, if it does. */
+  async function asked(header: unknown) {
+    if (!session?.signer) throw new Error("Not watching yet");
+    return whatIsAsked(header, StrKey.decodeEd25519PublicKey(session.signer), signer.publicKey());
+  }
+  const signatureFor = async (text: string) => {
+    const claim: Claim = fromText(text);
+    const signature = Buffer.from(await agree(claim)).toString("base64");
+    signed = { what: "out" in claim ? "cash-out" : "commit", time: Date.now() };
+    return signature;
+  };
+  let line: string | undefined;
+  if (!options.isWitness) keepLine({
+    session: options.session, signer, report, signal,
+    answer: async (header, body) => {
+      if (body.length > MOST_BODY || await asked(header) !== hashOf(body)) throw new Error("Only the operator may ask");
+      return signatureFor(body);
+    },
+    tell: (how, why) => {
+      if (how !== line) options.report({ kind: "line", how, why });
+      line = how;
+    },
+  }).catch(() => {});
 
   /** Signs once our own engine has said the same. */
   async function agree(claim: Claim) {
@@ -401,9 +434,11 @@ export async function startMember(options: MemberOptions) {
   async function untilTime(blocks: Block[]) {
     const last = Math.max(...blocks.map(({ time }) => Number(BigInt(time) / 1_000_000n)));
     for (let tries = 0; last - AHEAD_MS > Date.now(); tries++) {
+      early = `The session's clock is ${Math.round((last - Date.now()) / 1000)} seconds ahead of this member's. One of the two is wrong`;
       if (tries % 60 === 1) options.report({ kind: "retrying", why: `The session's clock is ${last - Date.now()} ms ahead of ours` });
       await sleep(Math.min(1000, last - AHEAD_MS - Date.now() + 1), undefined, { signal });
     }
+    early = undefined;
   }
 
   /** Whatever goes wrong with someone else's server goes away again. */
@@ -490,6 +525,7 @@ export async function startMember(options: MemberOptions) {
   return {
     url: `http://${options.host}:${options.port}/`,
     key: signer.publicKey(),
+    report,
     get state() {
       return state;
     },

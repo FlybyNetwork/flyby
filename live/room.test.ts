@@ -23,6 +23,17 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   };
   assert.equal(await says(160, []), "ok: 160 GB free, no growth to tell yet, an unknown part of the memory in use");
   assert.equal(await says(158, [[20, 160]], 0.02), "ok: 158 GB free, 61.7 days until it slows down, 2% of the memory in use");
+  const members = ["a", "b", "c", "d"].map((key) => ({ key }));
+  const signs = async (on: number, refusing = 0) => {
+    more = { council: { threshold: 4, members, on, refusing } };
+    const said = await says(158, [[20, 160]], 0.02);
+    more = {};
+    return said;
+  };
+  assert.match(await signs(4), /^ok: .*2% of the memory in use$/);
+  assert.match(await signs(3), /^soon: .*, 1 of the council's 4 away$/);
+  assert.match(await signs(2), /^now: .*only 2 of the council are at work and 3 have to sign$/);
+  assert.match(await signs(3, 1), /^now: .*1 of the council signs nothing more/);
   // Ten days, and five.
   assert.match(await says(110, [[12, 115]]), /^ok: 110 GB free, 10\.0 days/);
   assert.match(await says(109, [[12, 114]]), /^soon: 109 GB free, 9\.9 days/);

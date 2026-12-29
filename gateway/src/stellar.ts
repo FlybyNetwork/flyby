@@ -17,6 +17,7 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
+import type { Line } from "./line.ts";
 import { askCouncil, type Claim, type Council } from "./council.ts";
 
 const ARTIFACTS = new URL("../../contracts/stellar/", import.meta.url);
@@ -220,6 +221,7 @@ export function hubCalls(o: {
   payer: Keypair;
   signer: Keypair;
   council?: Council;
+  line?: Line;
   /** Told of each transaction before it is sent. */
   sending?: (tx: Transaction) => Promise<void>;
 }): HubCalls {
@@ -249,7 +251,7 @@ export function hubCalls(o: {
   };
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
     { signer: 0, signature: o.signer.sign(message) },
-    ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
+    ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal, o.line) : []),
   ];
   return {
     hub,

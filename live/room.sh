@@ -20,10 +20,20 @@ case $(part cashOuts) in *'"held":true'*) stuck="$stuck, payouts are held as the
 late cashOuts seconds && stuck="$stuck, someone has waited five minutes for a payout"
 late link seconds && stuck="$stuck, no commit has landed on Stellar for five minutes"
 late link heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
+# The council is all that stands in what the status says of it, up to the end of its list of members.
+council=$(printf '%s' "$status" | sed -n 's/.*"council":{\(.*"refusing":[0-9]*\)}.*/\1/p')
+warn=
+if [ -n "$council" ]; then
+  of() { printf '%s' "$council" | sed -n "s/.*\"$1\":\([0-9]*\).*/\1/p"; }
+  on=$(of on) need=$(($(of threshold) - 1)) all=$(printf '%s' "$council" | grep -o '"key"' | wc -l | tr -d ' ')
+  [ "$(of refusing)" -gt 0 ] && stuck="$stuck, $(of refusing) of the council signs nothing more"
+  if [ "$on" -lt "$need" ]; then stuck="$stuck, only $on of the council are at work and $need have to sign"
+  elif [ "$on" -lt "$all" ]; then warn=", $((all - on)) of the council's $all away"; fi
+fi
 seen=$({ cat "$2" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 >= day')
 lost=
 { [ ! -d "$2" ] && echo "$seen" > "$2.new" && mv "$2.new" "$2"; } 2>/dev/null || lost=", but $2 can't be written"
-echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least=$NOW_GB -v memory="$memory" -v much=$SOON_MEMORY -v most=$NOW_MEMORY -v lost="$lost" -v stuck="$stuck" '
+echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least=$NOW_GB -v memory="$memory" -v much=$SOON_MEMORY -v most=$NOW_MEMORY -v lost="$lost" -v stuck="$stuck" -v warn="$warn" '
   NR == 1 { from = $1; low = $2 }
   # Room that was freed takes nothing off what was used. Up and down by one is only rounding, as the session tells whole GB.
   $2 < low { used += low - $2; low = $2 }
@@ -34,8 +44,8 @@ echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least
     time = to - from < 21600 ? 21600 : to - from
     days = used > 1 ? (has - slow) / used * time / 86400 : 999
     if (days < 0) days = 0
-    word = has < least || days < act || memory + 0 > most + 0 || lost || stuck ? "now" : days < soon || memory + 0 > much + 0 ? "soon" : "ok"
+    word = has < least || days < act || memory + 0 > most + 0 || lost || stuck ? "now" : days < soon || warn || memory + 0 > much + 0 ? "soon" : "ok"
     left = days < 999 ? sprintf("%.1f days until it slows down", days) : "no growth to tell yet"
     share = memory == "" ? "an unknown part" : sprintf("%d%%", memory * 100)
-    printf "%s: %d GB free, %s, %s of the memory in use%s%s\n", word, has, left, share, stuck, lost
+    printf "%s: %d GB free, %s, %s of the memory in use%s%s\n", word, has, left, share, stuck, warn lost
   }'

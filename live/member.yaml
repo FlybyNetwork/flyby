@@ -1,0 +1,23 @@
+# A member of ours, on any server. It calls the session by itself, so it needs no address and no open port:
+# SESSION=https://session.flyby.network NAME="US server" WHERE="Portland, beside our US session" \
+#   docker compose -p council-eu -f live/member.yaml up -d --build
+# Another -p for each member on the machine: that names its folder, which holds its key. `docker compose -p council-eu logs` shows the key.
+# The same line again updates it. Do that for all members in the same half hour as the gateway.
+# Never `down -v`: without its folder a member can't sign again.
+services:
+  member:
+    build: { context: .., dockerfile: live/member.Dockerfile }
+    command: ["--session", "${SESSION:?}", "--name", "${NAME:?}", "--where", "${WHERE:?}", "--by", "Flyby", "--ours"]
+    init: true
+    logging: { driver: local }
+    restart: unless-stopped
+    stop_grace_period: 60s
+    # The session goes first where it runs beside one.
+    cpu_shares: 512
+    oom_score_adj: 200
+    environment:
+      ENGINE_MEMORY: ${ENGINE_MEMORY:-4G}
+    volumes:
+      - member:/data
+volumes:
+  member:

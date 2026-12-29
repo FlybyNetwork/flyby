@@ -1,6 +1,7 @@
 // Starts everything: Stellar if it is local, a Flyby session, its page, and the apps.
 // Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--closing] [--cap XLM=5000000] [--take-over <number>] [--apps holdfast,tapline]
-// --council runs that many members beside it, who check every block and sign too. A session keeps its own.
+// --council runs that many members beside it, who check every block and sign too, or names the keys of members elsewhere: G…,G…,G…
+// A session keeps its own.
 // --closing takes no more deposits, before a session is ended. That stays until --cap sets a limit again, for each token its own.
 // --apps starts only those, for a session in another region. `site` is one of them.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
@@ -44,17 +45,20 @@ const ports = { site: "5172", tapline: "5173", outgrow: "5184", exchange: "5175"
 const wanted = values.apps?.split(",") ?? Object.keys(ports);
 for (const name of wanted) if (!(name in ports)) throw new Error(`There is no app ${name}. There are ${Object.keys(ports).join(", ")}`);
 const session = join(root, `gateway/data/${network}/session.json`);
-const its: { members: { url: string }[]; threshold: number } | undefined = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council : undefined;
-const saved = its?.members ?? [];
+const its: { members: { url?: string; key: string }[]; threshold: number } | undefined = existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council : undefined;
+const saved = (its?.members ?? []).flatMap(({ url }) => (url ? { url } : []));
+/** These call the gateway by themselves. */
+const calling = (its?.members ?? []).filter(({ url }) => !url).length;
 const portOf = (i: number) => 8790 + 2 * i;
 const folderOf = (i: number) => `data/member-${network}-${portOf(i)}`;
 const here = (i: number) => `http://127.0.0.1:${portOf(i)}/`;
 /** Where a member of ours is found, which visitors' browsers have to reach too. */
 const memberAt = (i: number) => (live && process.env.VITE_GATEWAY ? `${process.env.VITE_GATEWAY}/council/${i + 1}/` : here(i));
-const council = Number(values.council);
+const named = values.council.includes("G") ? values.council : "";
+const council = named ? 0 : Number(values.council);
 if (!Number.isInteger(council) || council < 0 || council > 5) throw new Error("A council has up to five members here");
 // A session keeps its council and where each member is, so members that ran here have to run again.
-const { elsewhere, members, moved: away, urls } = membersHere(saved, values.council ? council : undefined, (i) => [memberAt(i), here(i)]);
+const { elsewhere, members, moved: away, urls } = membersHere(saved, values.council && !named ? council : undefined, (i) => [memberAt(i), here(i)]);
 const moved = away.find((i) => existsSync(join(root, "gateway", folderOf(i))));
 if (moved !== undefined) {
   console.error(`Member ${moved + 1} of this session's council ran here as ${elsewhere.find((m) => m.url.endsWith(`/council/${moved + 1}/`))!.url}, and is now at ${memberAt(moved)}. The session would look for it at the old address, and nothing would go to Stellar. Change its url in ${session}, or go back to the old address.`);
@@ -270,11 +274,11 @@ if (elsewhere.length) {
 const node = ["--disable-warning=ExperimentalWarning"];
 if (members.length) say(`Starting the members of the council that run here: ${members.length}`);
 /** A session that is set up goes on with as many as have to sign beside the operator. A new one needs all, as each gives it a key. */
-const enough = its ? its.threshold - 1 - elsewhere.length : members.length;
+const enough = its ? its.threshold - 1 - elsewhere.length - calling : members.length;
 const off = new Map<string, Promise<unknown>>();
 for (const i of members) {
   const name = `member ${portOf(i)}`;
-  const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", folderOf(i), "--host", host, "--port", String(portOf(i))];
+  const args = ["--session", "http://127.0.0.1:8787", "--network", network, "--dir", folderOf(i), "--host", host, "--port", String(portOf(i)), "--name", `Member ${i + 1}`, "--where", "beside the operator", "--ours", "--json"];
   const ready = start(name, "gateway", [...node, "src/member-main.ts", ...args], '"kind":"ready"', true, false, `${folderOf(i)}/engine`).then(() => off.delete(name));
   off.set(name, ready);
   // It is started again by itself. The others don't wait for that.
@@ -291,7 +295,7 @@ if (off.size) {
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.
 const gateway = [...node, "src/main.ts", "--network", network, "--host", host, ...(hub ? ["--hub", hub] : []), ...(live ? ["--behind-proxy"] : []), ...(values.closing ? ["--closing"] : []), ...values.cap.flatMap((cap) => ["--cap", cap]), ...(values["take-over"] ? ["--take-over", values["take-over"]] : [])];
-if (council) gateway.push("--council", urls.join());
+if (council || named) gateway.push("--council", named || urls.join());
 if (live && process.env.VITE_GATEWAY) gateway.push("--url", process.env.VITE_GATEWAY);
 await start("flyby", "gateway", gateway, '"kind":"ready"', false, false, `data/${network}`);
 /** A session that hangs does not exit, so nothing would start it again. */
