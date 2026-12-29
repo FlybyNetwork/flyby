@@ -1,6 +1,6 @@
 import { TOKEN } from "@flyby/sdk";
 import { exact, typed } from "../../money.ts";
-import { type Buyer, offersOf } from "./buyer.ts";
+import { type Buyer, type Kept, offersOf } from "./buyer.ts";
 
 export type Message =
   | { role: "system" | "user"; content: string }
@@ -54,15 +54,37 @@ export interface Allowed {
   most: bigint;
 }
 
-/** Has a model do a task with a budget, and returns its answer. The model only ever asks for a purchase. Where and for how much it can buy is
- * decided here, and by the budget's contract on Stellar, whatever it was told or read. */
-export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" | "look">, { shops, most }: Allowed, say: (text: string) => void) {
+/** What was bought for a task, kept until the task is done. */
+export interface Purchase {
+  id: string;
+  task: string;
+  at: number;
+  address: string;
+  /** What the model would have paid at the most, as it wrote it. */
+  most: string;
+  paid: string;
+  /** In base64. */
+  answer: string;
+}
+
+/** Has a model do a task with a budget, and says and returns its answer. The model only ever asks for a purchase. Where and for how much it can
+ * buy is decided here, and by the budget's contract on Stellar, whatever it was told or read. If it stops before the task is done, the same
+ * task goes on with what is in `kept`, and nothing of that is paid again. */
+export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" | "look">, { shops, most }: Allowed, kept: Kept<Purchase>, say: (text: string) => void) {
+  const bought = kept.all().filter((one) => one.task === task).sort((one, other) => one.at - other.at);
+  /** A part of a shop's answer, with what the model needs to read the others. */
+  const read = (nth: number, from = 0) => {
+    const text = Buffer.from(bought[nth - 1]!.answer, "base64").toString(), to = from + READS;
+    return { from_shop: text.slice(from, to), ...(text.length > to ? { more: `This is up to character ${to} of ${text.length}. Call read with purchase ${nth} and from ${to}` } : {}) };
+  };
+  const result = (nth: number) => ({ paid: bought[nth - 1]!.paid, ...read(nth) });
   const tools = [
     tool("look", "What each shop sells and for how much, and what is left in the budget."),
     tool("buy", "Buys once at a shop's address and returns what the shop answers.", {
       address: { type: "string", enum: shops },
       most: { type: "string", description: `The most you would pay, in XLM, such as "0.01". ${exact(most)} is the most you may.` },
     }),
+    tool("read", "Reads on in the long answer to a purchase.", { purchase: { type: "integer", minimum: 1 }, from: { type: "integer", minimum: 0 } }),
     tool("wait", "Waits before the next step.", { seconds: { type: "integer", minimum: 1, maximum: 60 } }),
   ];
   const does: Record<string, (args: Record<string, unknown>) => Promise<object>> = {
@@ -82,9 +104,17 @@ export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" 
       if (!shops.includes(String(address))) throw new Error("The owner didn't name that address, so nothing was paid");
       const upTo = typed(String(asked));
       if (upTo > most) throw new Error(`The owner allows ${exact(most)} XLM for one purchase, so nothing was paid`);
-      const { answer, amount, transaction } = await buyer.buy(String(address), upTo, () => {});
+      const { id, amount, transaction } = await buyer.buy(String(address), upTo, ({ id, answer, amount }) => {
+        const one = { id, task, at: Date.now(), address: String(address), most: String(asked), paid: `${exact(amount)} XLM`, answer: answer.toString("base64") };
+        kept.add(one);
+        if (!bought.some((other) => other.id === id)) bought.push(one);
+      });
       say(`Paid ${exact(amount)} XLM${transaction ? ` in ${transaction}` : ""}`);
-      return { paid: `${exact(amount)} XLM`, from_shop: answer.toString().slice(0, READS) };
+      return result(bought.findIndex((one) => one.id === id) + 1);
+    },
+    read: async ({ purchase, from }) => {
+      if (!bought[Number(purchase) - 1]) throw new Error("There is no such purchase");
+      return read(Number(purchase), Math.max(0, Math.floor(Number(from)) || 0));
     },
     wait: async ({ seconds }) => {
       const time = Math.min(60, Math.max(1, Number(seconds) || 1));
@@ -94,9 +124,20 @@ export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" 
   };
 
   const messages: Message[] = [{ role: "system", content: RULES }, { role: "user", content: task }];
+  if (bought.length) say(`It goes on with ${bought.length} that it bought for this task before`);
+  bought.forEach(({ id, address, most }, i) => messages.push(
+    { role: "assistant", content: null, tool_calls: [{ id, type: "function", function: { name: "buy", arguments: JSON.stringify({ address, most }) } }] },
+    { role: "tool", tool_call_id: id, content: JSON.stringify(result(i + 1)) },
+  ));
   for (let step = 0; step < STEPS; step++) {
     const { content, tool_calls: calls } = await model(messages, tools);
-    if (!calls?.length) return content?.trim() || "It gave no answer";
+    if (!calls?.length) {
+      const answer = content?.trim();
+      if (!answer) throw new Error("The model gave no answer");
+      say(`\n${answer}\n`);
+      for (const one of bought) kept.drop(one);
+      return answer;
+    }
     messages.push({ role: "assistant", content, tool_calls: calls });
     for (const { id, function: { name, arguments: given } } of calls) {
       say(`It asks: ${name} ${given}`);

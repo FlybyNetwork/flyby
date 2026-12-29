@@ -40,32 +40,35 @@ export interface Signed {
   transaction?: string;
 }
 
-export interface Kept {
-  all(): Signed[];
-  add(signed: Signed): void;
-  drop(signed: Signed): void;
+export interface Kept<T = Signed> {
+  all(): T[];
+  /** Again takes the place of the one before. */
+  add(one: T): void;
+  drop(one: T): void;
 }
 
 /** Keeps them in a folder, a file for each. */
-export function inFolder(folder: string): Kept {
+export function inFolder<T extends { id: string } = Signed>(folder: string): Kept<T> {
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const fileOf = (id: string) => join(folder, `${id}.json`);
   return {
     all: () => readdirSync(folder).filter((name) => name.endsWith(".json")).flatMap((name) => {
       try {
-        return JSON.parse(readFileSync(join(folder, name), "utf8")) as Signed;
+        return JSON.parse(readFileSync(join(folder, name), "utf8")) as T;
       } catch (e) {
         // Another program with this folder has just dropped it.
         if ((e as NodeJS.ErrnoException).code === "ENOENT") return [];
         throw e;
       }
     }),
-    add: (signed) => save(fileOf(signed.id), signed),
+    add: (one) => save(fileOf(one.id), one),
     drop: ({ id }) => rmSync(fileOf(id), { force: true }),
   };
 }
 
 export interface Bought {
+  /** The same each time that the same answer is given. */
+  id: string;
   answer: Buffer;
   /** The payment on Stellar, as the shop names it. None if it asked for nothing. */
   transaction?: string;
@@ -128,7 +131,7 @@ export class Buyer {
     });
     if (first.status !== 402) {
       if (!first.isOk) throw new NotPaid(`Nothing was paid. ${plain(url)} answers ${first.status}`);
-      const free = { answer: first.body, amount: 0n };
+      const free = { id: randomUUID(), answer: first.body, amount: 0n };
       await take(free);
       return free;
     }
@@ -215,7 +218,7 @@ export class Buyer {
       let paidAt: number | undefined;
       let why = "it doesn't answer";
       const give = async ({ answer, transaction }: Signed) => {
-        const bought = { answer: Buffer.from(answer!, "base64"), amount, ...(transaction ? { transaction } : {}) };
+        const bought = { id: signed.id, answer: Buffer.from(answer!, "base64"), amount, ...(transaction ? { transaction } : {}) };
         await take(bought);
         this.#kept.drop(signed);
         return bought;
@@ -248,7 +251,12 @@ export class Buyer {
           this.#kept.drop(signed);
           throw new Owed(`Paid ${amount} a week ago, and the shop never gave an answer: ${why}. It isn't asked for any more`);
         }
-        if (Date.now() - start > PATIENCE_MS) throw new Owed(`Stellar doesn't say whether ${amount} was paid: ${why}. Ask again later: it isn't paid twice`);
+        if (Date.now() - start > PATIENCE_MS) {
+          if (Date.now() - signed.at < GIVE_UP_MS) throw new Owed(`Stellar doesn't say whether ${amount} was paid: ${why}. Ask again later: it isn't paid twice`);
+          // As after a reset of testnet, which takes the budget with it.
+          this.#kept.drop(signed);
+          throw new Owed(`Stellar has not said for a week whether ${amount} was paid, and the shop never gave an answer: ${why}. It isn't asked for any more`);
+        }
         await sleep(wait);
       }
     } finally {

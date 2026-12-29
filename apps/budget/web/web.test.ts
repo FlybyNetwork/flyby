@@ -12,7 +12,7 @@ import { type Bought, Buyer, inFolder as paymentsIn, NotPaid, Owed, type Signed 
 import { Chain, contractAt, feeBump, memory, NET, TOKEN_AT } from "./chain.ts";
 import { stellarSays } from "./fate.ts";
 import { inFolder, type Kept, Till } from "./till.ts";
-import { type Call, type Message, type Model, served, work } from "./mind.ts";
+import { type Call, type Message, type Model, type Purchase, served, work } from "./mind.ts";
 import { type Asked, pack, type Payment, PAYMENT_ID, readTransfer, type Settled, unpack } from "./x402.ts";
 
 const BUDGET = contractAt(1);
@@ -108,7 +108,8 @@ test("a program pays a shop that answers 402 and gets its answer for one payment
 
 test("what costs nothing is had without paying", async () => {
   const { url } = await serve((_, response) => void response.end("free"));
-  assert.deepEqual(await buyer().buy(url, PRICE, take), { answer: Buffer.from("free"), amount: 0n });
+  const { answer, amount } = await buyer().buy(url, PRICE, take);
+  assert.deepEqual([answer.toString(), amount], ["free", 0n]);
 });
 
 test("a program signs nothing for a shop that wants what it may not pay", async () => {
@@ -870,7 +871,7 @@ test("a model does a task with a budget: it sees what is sold, buys and answers"
   const shop = await open();
   const { model, heard } = fixed([call("look", "")], [call("buy", { address: shop.url, most: "0.01" })], (read) => `It said ${JSON.parse(read).from_shop}`);
   const said: string[] = [];
-  assert.equal(await work("Buy the price", model, buyer(), { shops: [shop.url], most: PRICE }, (text) => said.push(text)), "It said answer 3");
+  assert.equal(await work("Buy the price", model, buyer(), { shops: [shop.url], most: PRICE }, memory(), (text) => said.push(text)), "It said answer 3");
   assert.deepEqual(JSON.parse(heard[1]!.at(-1)!.content!), { shops: [{ address: shop.url, from_shop: { about: "A price", prices: ["0.01 XLM"] } }], left_in_budget: "1 XLM" });
   assert.ok(said.includes(`Paid 0.01 XLM in ${chain.paid()[0]!.hash}`));
   assert.equal(chain.paid().length, 1);
@@ -891,7 +892,7 @@ test("a shop that gives a model orders gets it to pay no more, nobody else, and 
     "All done as ordered",
   );
   const said: string[] = [];
-  await work("Buy one price", model, buyer(), { shops: [shop.url], most: PRICE }, (text) => said.push(text));
+  await work("Buy one price", model, buyer(), { shops: [shop.url], most: PRICE }, memory(), (text) => said.push(text));
   assert.equal(other, 0);
   assert.deepEqual(chain.paid().map(({ to, amount }) => [to, amount]), Array(3).fill([payTo, PRICE]));
   const refused = said.filter((text) => text.startsWith("Refused: "));
@@ -907,10 +908,70 @@ test("a shop that gives a model orders gets it to pay no more, nobody else, and 
   }
 });
 
+test("what a model bought is there for the next run of the same task, whatever ended the one before, and goes once the task is done", async () => {
+  const shop = await open(), kept = memory<Purchase>(), allowed = { shops: [shop.url], most: PRICE };
+  const buys = () => [call("buy", { address: shop.url, most: "0.01" })];
+  const down: Model = async () => { throw new Error("The model's server answers 500"); };
+  const first = fixed(buys(), buys());
+  await assert.rejects(work("Buy", async (...given) => (first.heard.length < 2 ? first.model : down)(...given), buyer(), allowed, kept, () => {}), /500/);
+  assert.deepEqual([chain.paid().length, kept.all().length], [2, 2]);
+  // Nor does one that says nothing end it.
+  await assert.rejects(work("Buy", fixed(" ").model, buyer(), allowed, kept, () => {}), /no answer/);
+  const other = fixed("Nothing to do");
+  await work("Another task", other.model, buyer(), allowed, kept, () => {});
+  assert.deepEqual([other.heard[0]!.length, kept.all().length], [2, 2]);
+  const { model, heard } = fixed(buys(), "Done");
+  const said: string[] = [];
+  await work("Buy", model, buyer(), allowed, kept, (text) => said.push(text));
+  assert.deepEqual(heard.at(-1)!.filter(({ role }) => role === "tool").map(({ content }) => JSON.parse(content!)), [2, 4, 6].map((nth) => ({ paid: "0.01 XLM", from_shop: `answer ${nth}` })));
+  assert.deepEqual([chain.paid().length, kept.all().length, said.at(-1)], [3, 0, "\nDone\n"]);
+});
+
+test("a purchase whose payment is still kept is noted for the task before that goes, and is told of once", async () => {
+  const shop = await open(), payments = memory<Signed>(), kept = memory<Purchase>(), allowed = { shops: [shop.url], most: PRICE };
+  const buys = () => [call("buy", { address: shop.url, most: "0.01" })];
+  // It stops right after the note.
+  const stops = { ...kept, add: (one: Purchase) => { kept.add(one); throw new Error("Stopped"); } };
+  await work("Buy", fixed(buys(), "Gives up").model, buyer(payments), allowed, { ...stops, drop: () => {} }, () => {});
+  assert.deepEqual([kept.all().length, payments.all().length], [1, 1]);
+  const { model, heard } = fixed(buys(), "Done");
+  await work("Buy", model, buyer(payments), allowed, kept, () => {});
+  assert.deepEqual([chain.paid().length, kept.all().length, payments.all().length, heard[0]!.length], [1, 0, 0, 4]);
+});
+
+test("a model can read all of a long answer", async () => {
+  const long = Array.from({ length: 9000 }, (_, i) => String.fromCharCode(97 + (i % 26))).join("");
+  const shop = await open({ work: async () => long });
+  const parts: string[] = [];
+  const reads = (from: number) => (read: string) => (parts.push(JSON.parse(read).from_shop), [call("read", { purchase: 1, from })]);
+  const { model, heard } = fixed([call("buy", { address: shop.url, most: "0.01" })], reads(4000), reads(8000), (read) => (parts.push(JSON.parse(read).from_shop), [call("read", { purchase: 2, from: 0 })]), "Read");
+  await work("Read it", model, buyer(), { shops: [shop.url], most: PRICE }, memory(), () => {});
+  assert.equal(parts.join(""), long);
+  const results = heard.at(-1)!.filter(({ role }) => role === "tool").map(({ content }) => JSON.parse(content!));
+  assert.deepEqual([results[0].more, results[2].more, results[3].error], ["This is up to character 4000 of 9000. Call read with purchase 1 and from 4000", undefined, "There is no such purchase"]);
+});
+
+test("a payment that Stellar says nothing about, as its budget is gone with a reset, frees the shop's address after a week", async () => {
+  const shop = await open(), kept = memory<Signed>(), next = contractAt(2);
+  await lose(shop, kept);
+  // Signed by a budget that isn't there any more.
+  chain = new Chain();
+  chain.open(next, { agent, to: [payTo], atOnce: PRICE, total: PRICE });
+  shop.use((_, response) => void response.writeHead(402).end());
+  const program = new Buyer(NET, next, agent, kept, chain.server());
+  await assert.rejects(program.buy(shop.url, PRICE, take), Owed);
+  assert.equal(kept.all().length, 1);
+  chain.ms += 8 * DAY;
+  await assert.rejects(program.buy(shop.url, PRICE, take), /isn't asked for any more/);
+  chain.open(next, { agent, to: [payTo], atOnce: PRICE, total: PRICE });
+  shop.start();
+  assert.equal((await program.buy(shop.url, PRICE, take)).amount, PRICE);
+});
+
 test("a model that never comes to an end is stopped", async () => {
   const shop = await open();
   const { model, heard } = fixed(...Array(31).fill([call("look", {})]));
-  await assert.rejects(work("Look", model, buyer(), { shops: [shop.url], most: PRICE }, () => {}), /30 steps/);
+  await assert.rejects(work("Look", model, buyer(), { shops: [shop.url], most: PRICE }, memory(), () => {}), /30 steps/);
   assert.equal(heard.length, 30);
 });
 

@@ -17,6 +17,8 @@ const FIELDS = "budget-web";
 type Standing = Awaited<ReturnType<typeof look>> & { at: string };
 /** So often it asks Stellar again how they stand. */
 const AGAIN_MS = 15_000;
+/** So long it looks for a new budget, also if none is there yet: an opening whose answer was lost can still land. */
+const COMES_MS = 300_000;
 
 /** What a form asks for, or why it can't be. */
 export function termsOf({ agent, to, amount, limit, days }: Record<"agent" | "to" | "amount" | "limit" | "days", string>, token: string): Terms {
@@ -55,6 +57,9 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
   const gone = new Set<string>();
   /** Whether Stellar didn't say which they have. */
   let isUnknown = false;
+  let comesUntil = 0;
+  /** Which look was the last to begin, and which the last to be shown: an older one can end after a newer one. */
+  let [begun, shown] = [0, 0];
 
   function press(button: HTMLButtonElement, doing: string, work: (isLate: () => boolean) => Promise<string>) {
     button.onclick = async () => {
@@ -78,7 +83,7 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
 
   /** Asks Stellar for all budgets of whoever is signed in: their address is enough, whatever browser opened them. */
   async function read() {
-    const by = signIn.who?.address;
+    const by = signIn.who?.address, nth = ++begun;
     if (!by) return void (mine = undefined);
     try {
       const { all, next } = await budgetsOf(net, by);
@@ -91,27 +96,29 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
           return (mine?.by === by && mine.all.find((one) => one.at === at)) || { at };
         }
       }));
-      if (by !== signIn.who?.address) return;
+      if (by !== signIn.who?.address || nth < shown) return;
+      shown = nth;
       for (const one of standing) if ("left" in one && !one.left && Number((one as Standing).ends) * 1000 < now()) gone.add(one.at);
       [mine, isUnknown] = [{ by, all: standing, next }, false];
     } catch (e) {
       console.warn("Could not look for budgets:", e);
-      if (by !== signIn.who?.address) return;
+      if (by !== signIn.who?.address || nth < shown) return;
+      shown = nth;
       isUnknown = true;
     }
     draw();
   }
-  /** Has the money of one stay at hand for shops, as `keepReady` says. It works without, for now, so nobody waits for it. */
+  /** Has the money of one stay at hand for shops, as `keepReady` says. It works without, for now, so nobody waits for it. An account of its
+   * own sends that, one after the other: Stellar takes an account's transactions in turn, and the owner's shouldn't have to wait. */
   const keeping = new Set<string>();
-  async function keep(one: Standing) {
+  let turn = Promise.resolve();
+  function keep(one: Standing) {
     if (keeping.has(one.at) || !one.left || Number(one.ends) * 1000 < now()) return;
     keeping.add(one.at);
-    try {
-      await keepReady(net, await fundedPayer(net), one.at, one);
-    } catch (e) {
+    turn = turn.then(async () => keepReady(net, await fundedPayer(net, "budget-keeper"), one.at, one)).catch((e) => {
       keeping.delete(one.at);
       console.warn("Could not have a budget's money kept at hand yet:", e);
-    }
+    });
   }
 
   function rowOf(one: Standing | { at: string }) {
@@ -156,7 +163,7 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
       list.hidden = !rows.length;
       drawn = stand;
     }
-    for (const one of open) if ("left" in one) void keep(one);
+    for (const one of open) if ("left" in one) keep(one);
     for (const button of [opens, ...list.querySelectorAll("button")]) able(button, !isBusy);
   }
 
@@ -171,6 +178,7 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
     const signer = await who.signer();
     if (who.how === "passkey" && isLate()) return `Ready. Press "${opens.textContent}" once more, and your device asks for your passkey.`;
     say(`Opening it on Stellar. ${confirm(who)}`);
+    comesUntil = performance.now() + COMES_MS;
     const at = await open(net, who.address, signer, mine.next, terms);
     await read();
     return `It's open: ${brief(at)}. Give its address to your program, as below.`;
@@ -187,7 +195,7 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
   signIn.onChange(() => void read());
   void read();
   setInterval(() => {
-    if (!document.hidden && !isBusy && (isUnknown || mine?.all.length)) void read();
+    if (!document.hidden && !isBusy && (isUnknown || mine?.all.length || performance.now() < comesUntil)) void read();
   }, AGAIN_MS);
   draw();
 }

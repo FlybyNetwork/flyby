@@ -17,14 +17,26 @@ let has = 100n * TOKEN;
 /** What Stellar doesn't answer about now: a budget, or which there are. */
 let silent = new Set<string>();
 let kept: string[] = [];
+/** What the next question for budgets waits for before its answer, as it stood then, comes. */
+let held: Promise<void> | undefined;
+/** How many have their money kept at hand at this moment, and the most there were. */
+let [keeping, mostKeeping] = [0, 0];
 mock.module("../../trust.ts", { namedExports: { payable: async () => {}, heldThere: async () => has } });
-mock.module("../../passkey.ts", { namedExports: { ...(await import("../../passkey.ts")), fundedPayer: async () => "payer" } });
+mock.module("../../passkey.ts", { namedExports: { ...(await import("../../passkey.ts")), fundedPayer: async (_: object, place?: string) => place ?? "the owner's payer" } });
 mock.module("../web/budgets.ts", { namedExports: {
   MOST_SHOPS: 20,
-  keepReady: async (_: object, payer: string, at: string) => void kept.push(`${payer} ${at}`),
+  keepReady: async (_: object, payer: string, at: string) => {
+    mostKeeping = Math.max(mostKeeping, ++keeping);
+    await null;
+    keeping--;
+    kept.push(`${payer} ${at}`);
+  },
   budgetsOf: async (_: object, by: string) => {
     if (silent.has("all")) throw new Error("Too many requests");
-    return { all: by === owner ? Object.keys(there) : [], next: Object.keys(there).length };
+    const answer = { all: by === owner ? Object.keys(there) : [], next: Object.keys(there).length }, late = held;
+    held = undefined;
+    await late;
+    return answer;
   },
   look: async (_: object, at: string) => {
     if (silent.has(at)) throw new Error("Too many requests");
@@ -130,6 +142,33 @@ test("a budget whose answer was lost is on the page, and the next one has anothe
   assert.deepEqual(sent.map((one) => (one as unknown[])[3]), [0, 1]);
 });
 
+test("a first budget whose opening had no answer shows by itself once it lands", async () => {
+  there = {};
+  const web = await page({ slow: 1 });
+  fails = new Error("No answer");
+  await web.open();
+  await web.later();
+  assert.equal(web.rows().length, 0);
+  there.C0 = standing(5n * TOKEN);
+  await web.later();
+  assert.equal(web.rows().length, 1);
+});
+
+test("an older look that ends after a newer one changes nothing", async () => {
+  there = {};
+  const web = await page();
+  let answer = () => {};
+  held = new Promise((done) => { answer = done; });
+  await web.changed();
+  await web.open();
+  assert.equal(web.rows().length, 1);
+  answer();
+  await new Promise((done) => setImmediate(done));
+  assert.equal(web.rows().length, 1);
+  await web.open();
+  assert.deepEqual(sent.map((one) => (one as unknown[])[3]), [0, 1]);
+});
+
 test("one budget that Stellar doesn't answer about hides none of the others, and the page asks again by itself", async () => {
   there = { C0: standing(3n * TOKEN), C1: standing(TOKEN) };
   const web = await page();
@@ -176,11 +215,12 @@ test("a budget that ended is reported as ended, also if Stellar then doesn't say
 });
 
 test("the money of each open budget is kept at hand for shops, once", async () => {
-  there = { C0: standing(TOKEN), C1: standing(0n), C2: standing(TOKEN, 1n) };
+  there = { C0: standing(TOKEN), C1: standing(0n), C2: standing(TOKEN, 1n), C3: standing(TOKEN) };
   const web = await page();
   await web.later();
   await web.later();
-  assert.deepEqual(kept, ["payer C0"]);
+  // Not by the account that sends what the owner does, whose turn it would take, and one after the other.
+  assert.deepEqual([kept, mostKeeping], [["budget-keeper C0", "budget-keeper C3"], 1]);
 });
 
 test("nothing is opened with more than they have", async () => {
