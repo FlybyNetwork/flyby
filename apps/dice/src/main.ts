@@ -489,7 +489,7 @@ on("home", "", async () => {
     try {
       if (await game.bringHome()) said = "Your record is back on Stellar.";
       else {
-        said = stuck = "Stellar has your request, but the session doesn't answer. Keep this page open. About an hour after you first asked, a button here lets you take back the record that last reached Stellar.";
+        said = stuck = "Stellar has your request, but the session doesn't answer. About an hour after you first asked, a button here lets you take back the record that last reached Stellar. You can close this page until then.";
       }
     } catch (e) {
       said = whyNot(e);
