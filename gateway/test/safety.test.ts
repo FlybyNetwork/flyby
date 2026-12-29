@@ -59,7 +59,8 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
     await running.stop();
   };
   await open();
-  const { operator, hub, tokens: [xlm] } = session!;
+  const { operator, hub, tokens } = session!;
+  const xlm = tokens[0];
   const token = xlm!.stellar;
   const seed = randomBytes(32);
   const wallet = () => openWallet(session!.client, Ed25519Signer.fromSeed(seed));
@@ -177,7 +178,7 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   // It posts results as it starts, and then every five minutes.
   await stop();
   // Its new owner closes it, and opens it again on the hub alone.
-  await next.send(next.hub.set_cap({ operator, token, cap: 0n }));
+  for (const { stellar } of tokens) await next.send(next.hub.set_cap({ operator, token: stellar, cap: 0n }));
   await open({ caps: undefined, closing: true });
   assert.equal(session!.closing, true);
   await stop();
