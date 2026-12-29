@@ -79,13 +79,18 @@ export interface FollowOptions {
 /** What a view gives as of a block or later: a busy engine confirms a block, and streams
  * its events, some milliseconds before reads show it. */
 export async function asOf<T>(since: bigint, view: () => Promise<{ value: T; stateBlockHeight: bigint }>) {
-  for (const end = Date.now() + 2000; ; await new Promise((done) => setTimeout(done, 10))) {
+  let failed = 0;
+  for (const end = Date.now() + 2000; ;) {
     const late = Date.now() > end;
     const read = await view().catch((e) => {
       if (late) throw e;
     });
     if (read && read.stateBlockHeight >= since) return read.value;
     if (late) throw new Error(`The session does not show block ${since} yet`);
+    failed = read ? 0 : failed + 1;
+    // A session that is away is asked ever more seldom, and not by all pages at once.
+    const wait = failed ? Math.min(1000, 10 * 2 ** (failed - 1)) * (0.5 + Math.random()) : 10;
+    await new Promise((done) => setTimeout(done, Math.min(wait, Math.max(1, end + 1 - Date.now()))));
   }
 }
 

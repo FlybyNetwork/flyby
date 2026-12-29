@@ -7,8 +7,8 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
 import { Account, Address, Asset, Keypair, nativeToScVal, type Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
-import { deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
-import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
+import { asOf, deploy, gas, NETWORKS, NoAnswer, NotTaken, openFlyby, run, until, type Wallet } from "@flyby/sdk";
+import { ERC20, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 
@@ -368,6 +368,55 @@ test("a read that new blocks overtook, or that came to a crowded gateway, is ask
   const { url } = await gateway(t, () => {});
   const { client } = await openFlyby(url);
   assert.equal(await client.getBalance({ address: contract }).then(() => "read", (e) => e.message), "read");
+});
+
+test("a page that is left open asks a session that is away only now and then", async (t) => {
+  let [isAway, asked] = [false, 0];
+  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
+    if (isAway) {
+      if (String(at).includes("/rpc")) asked++;
+      throw new TypeError("fetch failed");
+    }
+    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10 });
+    const { id, method } = JSON.parse(String(request!.body));
+    const says: Record<string, object> = {
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "simulateInvocation", "faucet_requestAirdrop"] },
+      getNetworkInfo: { networkHash: "1".repeat(32) },
+      getServerLimits: { maxSimulationGas: "25000000", maxSimulationCalldataBytes: "1000", maxEventsPerPage: 1, maxTransactionsPerPage: 1, maxCursorBytes: "1" },
+    };
+    return Response.json({ jsonrpc: "2.0", id, result: says[method] });
+  });
+  t.mock.method(console, "warn", () => {});
+  const flyby = await openFlyby("http://127.0.0.1:1");
+  isAway = true;
+  // As our pages read: what fails first ends the read, and the others go on.
+  const { client } = flyby, view = () => ERC20.v0_1.getBalanceOf.view({ client, address: contract, args: { addr: contract } });
+  const { stop } = flyby.watch({ contracts: [contract], read: () => Promise.all([view(), view(), flyby.balance(contract, contract)]), show: () => assert.fail("It read something") });
+  t.after(stop);
+  await sleep(6000);
+  assert.ok(asked >= 6 && asked < 90, `${asked} requests in 6 seconds`);
+});
+
+test("a read waits as briefly as ever for a block, and ever longer for a session that doesn't answer", async (t) => {
+  const waits: number[] = [];
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setTimeout", (then: () => void, ms: number) => (waits.push(ms), now += ms, queueMicrotask(then)));
+  const at = (block: bigint) => ({ value: `as of ${block}`, stateBlockHeight: block });
+  let block = 0n;
+  assert.equal(await asOf(5n, async () => at(++block)), "as of 5");
+  assert.deepEqual(waits.splice(0), [10, 10, 10, 10]);
+
+  // One that failed between two answers is asked again at once.
+  const answers = [at(1n), undefined, at(2n), undefined, at(3n)];
+  assert.equal(await asOf(3n, async () => answers.shift() ?? assert.fail("lost")), "as of 3");
+  const [first, lost, second, lostToo] = waits.splice(0);
+  assert.ok(first === 10 && second === 10 && lost! <= 15 && lostToo! <= 15);
+
+  const from = now;
+  await assert.rejects(asOf(1n, async () => { throw new Error("away"); }), /away/);
+  assert.ok(waits.length < 15 && Math.max(...waits) > 200 && now - from > 2000 && now - from < 2010, `${waits.length} waits: ${waits}`);
+  await assert.rejects(asOf(9n, async () => at(1n)), /does not show block 9 yet/);
 });
 
 test("a call without an answer says why", async () => {
