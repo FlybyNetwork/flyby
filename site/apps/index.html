@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Apps on Flyby</title>
-    <meta name="description" content="Eleven apps that run on Flyby: an exchange, a budget for a program, two markets on Bitcoin's price, a shooter, pay by the second, an auction and other games. Try them, or copy one." />
+    <meta name="description" content="Eleven apps that run on Flyby: two markets on Bitcoin's price, a shooter, an exchange, a budget for a program, pay by the second, an auction and other games. Try them, or copy one." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Apps on Flyby" />
-    <meta property="og:description" content="Eleven apps that run on Flyby: an exchange, a budget for a program, two markets on Bitcoin's price, a shooter, pay by the second, an auction and other games. Try them, or copy one." />
+    <meta property="og:description" content="Eleven apps that run on Flyby: two markets on Bitcoin's price, a shooter, an exchange, a budget for a program, pay by the second, an auction and other games. Try them, or copy one." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -18,36 +18,6 @@
         <h1>Showcase</h1>
         <p class="lede">All of these are live. Open one and try it with test money. All but Holdfast run in Europe only, so taps from far away take longer.</p>
       </div>
-
-      <section id="exchange" class="project">
-        <a class="app" data-app="exchange">
-          <div class="clip"><img src="/src/clips/exchange.jpg" width="960" height="540" loading="lazy" alt="Exchange: candles of the XLM price beside the order book, and an order being filled." /></div>
-        </a>
-        <div>
-          <h2><a data-app="exchange">Exchange</a></h2>
-          <p class="line">An order book where you tap a price to leave an offer.</p>
-          <p>The contract matches the best price first, then the oldest offer. A market maker trades too, and the page says how much.</p>
-          <p class="see">On Stellar: deposits, cash-outs, and about once a minute the last price, the volume and what the market holds and owes. Offers stay on the session, and money leaves it only with the operator's signature.</p>
-          <p class="see">What the session adds: an offer took 65&nbsp;ms from a home, so you can follow a price that moves. For real assets, Stellar's own order book is better.</p>
-          <p class="see"><a class="button" data-app="exchange">Open Exchange</a></p>
-          <p class="see">Source: <code>apps/exchange</code></p>
-        </div>
-      </section>
-
-      <section id="budget" class="project">
-        <a class="app" data-app="budget">
-          <div class="clip"><img src="/src/clips/budget.jpg" width="960" height="540" loading="lazy" alt="Budget: how much a program can spend now, out of all it was given." /></div>
-        </a>
-        <div>
-          <h2><a data-app="budget">Budget</a></h2>
-          <p class="line">Give a program money to spend, with limits you sign.</p>
-          <p>The program pays with its own key. The contract refuses anything over your limits.</p>
-          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account.</p>
-          <p class="see">What the session adds: many payments a second, each checked against the limits. For a few a minute, a smart account on Stellar is better: it can have a limit too, and the money stays yours.</p>
-          <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
-          <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
-        </div>
-      </section>
 
       <section id="tapline" class="project">
         <a class="app" data-app="tapline">
@@ -77,6 +47,36 @@
           <p class="see">What the session adds: up to forty calls a second from each player, all checked by a contract.</p>
           <p class="see"><a class="button" data-app="holdfast">Open Holdfast</a></p>
           <p class="see">Source of the contract: <code>apps/holdfast</code></p>
+        </div>
+      </section>
+
+      <section id="exchange" class="project">
+        <a class="app" data-app="exchange">
+          <div class="clip"><img src="/src/clips/exchange.jpg" width="960" height="540" loading="lazy" alt="Exchange: candles of the XLM price beside the order book, and an order being filled." /></div>
+        </a>
+        <div>
+          <h2><a data-app="exchange">Exchange</a></h2>
+          <p class="line">An order book where you tap a price to leave an offer.</p>
+          <p>The contract matches the best price first, then the oldest offer. A market maker trades too, and the page says how much.</p>
+          <p class="see">On Stellar: deposits, cash-outs, and about once a minute the last price, the volume and what the market holds and owes. Offers stay on the session, and money leaves it only with the operator's signature.</p>
+          <p class="see">What the session adds: an offer took 65&nbsp;ms from a home, so you can follow a price that moves. For real assets, Stellar's own order book is better.</p>
+          <p class="see"><a class="button" data-app="exchange">Open Exchange</a></p>
+          <p class="see">Source: <code>apps/exchange</code></p>
+        </div>
+      </section>
+
+      <section id="budget" class="project">
+        <a class="app" data-app="budget">
+          <div class="clip"><img src="/src/clips/budget.jpg" width="960" height="540" loading="lazy" alt="Budget: how much a program can spend now, out of all it was given." /></div>
+        </a>
+        <div>
+          <h2><a data-app="budget">Budget</a></h2>
+          <p class="line">Give a program money to spend, with limits you sign.</p>
+          <p>The program pays with its own key. The contract refuses anything over your limits.</p>
+          <p class="see">On Stellar: your limits, then what was spent. What's left goes back to your account.</p>
+          <p class="see">What the session adds: many payments a second, each checked against the limits. For a few a minute, a smart account on Stellar is better: it can have a limit too, and the money stays yours.</p>
+          <p class="see"><a class="button" data-app="budget">Open Budget</a></p>
+          <p class="see"><a href="/docs/templates/budget/">How it works, and how to copy it</a></p>
         </div>
       </section>
 

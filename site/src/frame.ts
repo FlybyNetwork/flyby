@@ -47,10 +47,10 @@ export const FOOTER = `<footer class="ground">
     </nav>
     <nav aria-label="Apps">
       <h2><a href="/apps/">Apps</a></h2>
-      <a data-app="exchange">Exchange</a>
-      <a data-app="budget">Budget</a>
       <a data-app="tapline">Tapline</a>
       <a data-app="holdfast">Holdfast</a>
+      <a data-app="exchange">Exchange</a>
+      <a data-app="budget">Budget</a>
       <a data-app="stream">Stream</a>
       <a data-app="auction">Sealed bids</a>
       <a data-app="predict">Up or down</a>

@@ -27,7 +27,7 @@ test("every list of the apps has all of them", () => {
     ["site/src/shell.ts", /^ {2}(\w+): import\.meta\.env\.VITE_\w+ \?\? "http:\/\/localhost:51/gm],
     ["site/src/frame.ts", /data-app="(\w+)"/g],
     ["site/apps/index.html", /<section id="(?!oracle|yours)(\w+)" class="project"/g],
-    ["site/index.html", /class="app(?: \w+)?" data-app="(\w+)"/g],
+    ["site/index.html", /class="app(?: flagship)?" data-app="(\w+)"/g],
     ["site/status/index.html", new RegExp(`data-check="(${apps.join("|")})"`, "g")],
     [".github/workflows/check.yml", /-w apps\/(\w+)/g],
   ];
@@ -96,7 +96,7 @@ test("every page of every app leads to Flyby, and to the next app until all were
     at = [...ports].find(([, port]) => port === next)![0];
   }
   assert.deepEqual(sorted(seen), apps);
-  assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_EXCHANGE: "https://exchange.test" }), /<a href="https:\/\/exchange\.test">Next app: Exchange</);
+  assert.match(footed(text("apps/dice/index.html"), "VITE_DICE", { VITE_TAPLINE: "https://tapline.test" }), /<a href="https:\/\/tapline\.test">Next app: Tapline</);
   assert.doesNotMatch(footed(text("apps/dice/index.html"), "VITE_ADDRESS"), /Next app/);
 });
 
