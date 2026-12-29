@@ -1,4 +1,4 @@
-import { type Board, dayAgain, days, FILE, type Flow, type Income, lastDay, type Note, pool, sinceStart, TESTED } from "./income.ts";
+import { type Board, dayAgain, days, FILE, type Flow, type Income, lastDay, type Note, pool, readNotes, sinceStart, TESTED } from "./income.ts";
 import { PAIRS } from "./market.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -43,10 +43,7 @@ export function tableOf({ boards, notes }: Income) {
     row(flows, "Kept per $100", ({ kept, staked }) => shareOf(kept, staked)),
   ];
   // For all together: by what each board had of the stakes.
-  const tested = (names: Board[], staked: number) => add(names, (name) => {
-    const its = lastDay(notes, [name])!.staked;
-    return its && its * (TESTED[name] ?? NaN);
-  }) / staked;
+  const tested = (names: Board[], { staked, stakes }: Flow) => stakes.reduce((sum, its, i) => sum + (its && its * (TESTED[names[i]!] ?? NaN)), 0) / staked;
   const pools = columns.map((names) => ({ holds: add(names, (name) => pool(notes, name)?.holds), given: add(names, (name) => pool(notes, name)?.given) }));
   return {
     heads: ["Last 24 hours", ...boards.map((name) => PAIRS[name].name), "Together"],
@@ -54,7 +51,7 @@ export function tableOf({ boards, notes }: Income) {
     under: [`until ${on(notes.at(-1)!.at, TIME)}`, ...day.map((flow) => (flow ? spanOf(flow) : ""))],
     day: [
       ...sums(day),
-      row(day, "In our tests", ({ staked }, i) => shown(tested(columns[i]!, staked))),
+      row(day, "In our tests", (flow, i) => shown(tested(columns[i]!, flow))),
       ["Pool", ...pools.map(({ holds }) => (Number.isNaN(holds) ? "–" : `$${Math.floor(holds).toLocaleString("en-US")}`))],
       ["Of what it was given", ...pools.map(({ holds, given }) => (given > 0 ? `${((100 * holds) / given).toFixed(1)}%` : "–"))],
     ],
@@ -84,11 +81,16 @@ export function scaleOf(sums: number[]) {
   return Array.from({ length: Math.max(top - bottom, 1) + 1 }, (_, i) => (Math.max(top, bottom + 1) - i) * step);
 }
 
-export const saysOf = (flow: Flow, isLast: boolean) => {
+/** The day of a flow, and which part of it if it is not the whole. */
+export function partOf(flow: Flow) {
+  const [from, until] = [flow.from, flow.until].map((at) => at % 86_400_000 > 600_000 && on(at, TIME).split(", ").at(-1));
+  return `${named(flow)}${from ? `, from ${from}` : ""}${until ? `, until ${until}` : ""}${from || until ? " UTC" : ""}`;
+}
+
+export const saysOf = (flow: Flow) => {
   const { staked, paid, kept } = flow;
-  const day = `${named(flow)}${isLast && flow.until % 86_400_000 > 600_000 ? `, until ${on(flow.until, TIME).split(", ").at(-1)} UTC` : ""}`;
   const what = staked ? `${dollars(staked)} staked, ${dollars(paid)} paid out.` : "no tap was settled.";
-  return `${day}: ${what}${staked ? ` The house ${kept < 0 ? "lost" : "kept"} ${dollars(Math.abs(kept))}.` : ""}`;
+  return `${partOf(flow)}: ${what}${staked ? ` The house ${kept < 0 ? "lost" : "kept"} ${dollars(Math.abs(kept))}.` : ""}`;
 };
 
 const element = (name: string, className: string, textContent = "") => Object.assign(document.createElement(name), { className, textContent });
@@ -101,7 +103,7 @@ function draw(all: Flow[]) {
   const bars = element("div", "bars");
   const select = (i: number) => {
     [...bars.children].forEach((bar, n) => bar.classList.toggle("on", n === i));
-    $("h-says").textContent = saysOf(shown[i]!, i === shown.length - 1);
+    $("h-says").textContent = saysOf(shown[i]!);
   };
   shown.forEach(({ kept }, i) => {
     const bar = element("div", ""), mark = element("i", kept < 0 ? "lost" : "");
@@ -137,9 +139,9 @@ const tablesOf = ({ boards, notes }: Income) => {
 };
 
 async function show() {
-  const its = await fetch(`/${FILE}`, { cache: "no-store" }).then((r) => r.json() as Promise<Income>);
-  const { notes } = its;
-  if (!notes.length) return void ($("h-note").textContent = "There are no notes yet. Our program makes the first when a market opens.");
+  const { boards, notes: noted } = await fetch(`/${FILE}`, { cache: "no-store" }).then((r) => r.json() as Promise<Income>);
+  const notes = readNotes({ notes: noted }), its = { boards: boards.filter((name) => name in PAIRS), notes };
+  if (!notes.length) return void ($("h-note").textContent = "There are no notes yet. Our program makes the first once a market answers it.");
   const { heads, under, day, start, all } = tableOf(its);
   $("h-heads").replaceChildren(...heads.map((text, i) => {
     const head = element("th", "", text);
@@ -153,7 +155,7 @@ async function show() {
   $("h-days").replaceChildren(...tables.filter((one) => one.days.length).map((one) => {
     const table = $<HTMLTemplateElement>("h-table").content.cloneNode(true) as DocumentFragment;
     table.querySelector("summary")!.textContent = `Every day in numbers, ${one.name}`;
-    table.querySelector("tbody")!.replaceChildren(...one.days.toReversed().map((flow) => rowed([named(flow), dollars(flow.staked), dollars(flow.paid), dollars(flow.kept), shareOf(flow.kept, flow.staked)])));
+    table.querySelector("tbody")!.replaceChildren(...one.days.toReversed().map((flow) => rowed([partOf(flow), dollars(flow.staked), dollars(flow.paid), dollars(flow.kept), shareOf(flow.kept, flow.staked)])));
     return table;
   }));
   $("h-all").hidden = false;

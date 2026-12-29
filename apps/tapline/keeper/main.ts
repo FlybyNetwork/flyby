@@ -13,7 +13,7 @@ import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
 import type { Board } from "../src/income.ts";
-import { startIncome } from "./income.ts";
+import { fileFor, startIncome } from "./income.ts";
 import { startKeeper } from "./keeper.ts";
 
 const { values } = parseArgs({
@@ -117,7 +117,7 @@ for (const [name, pair] of Object.entries(others)) {
   }
 }
 const income = await startIncome(flyby, {
-  file: join(values.dir, `income-${flyby.status.port}.json`),
+  file: fileFor(values.dir, flyby.status.port),
   markets,
   pages: [fileURLToPath(page), ...(values.served ? [values.served] : [])],
   report: log,

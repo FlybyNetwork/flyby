@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
@@ -7,7 +7,7 @@ import type { ContractAddress } from "@thruputchain/client";
 import { type Board, days, HOUR, type Income } from "../src/income.ts";
 import { DOLLAR } from "../src/market.ts";
 import { Tapline } from "../src/tapline.ts";
-import { startIncome } from "./income.ts";
+import { fileFor, startIncome } from "./income.ts";
 
 const NOON = Date.UTC(2026, 11, 28, 12);
 
@@ -96,6 +96,36 @@ test("a market that doesn't answer is left out, and asked once more after a minu
   income.stop();
 });
 
+test("a restart asks again for a market that is missing in this hour's note", async (t) => {
+  const { its, start, notes } = setUp(t);
+  its.down.add("xlm");
+  (await start()).stop();
+  its.down.clear();
+  for (let i = 0; i < 3; i++) (await start()).stop();
+  assert.deepEqual(notes().map(({ boards }) => Object.keys(boards).length), [1, 2]);
+});
+
+test("but only once an hour, however often it starts", async (t) => {
+  const { its, start, notes } = setUp(t);
+  its.down.add("xlm");
+  for (let i = 0; i < 5; i++) (await start()).stop();
+  assert.equal(notes().length, 2);
+});
+
+test("the notes go on when the data folder is moved away", async (t) => {
+  const { its, dir, start, pass, notes } = setUp(t);
+  const folder = join(dir, "data/testnet");
+  mkdirSync(folder, { recursive: true });
+  its.file = fileFor(folder, 8787);
+  (await start()).stop();
+  renameSync(folder, `${folder}-old`);
+  await pass(HOUR);
+  its.sums.since += 3600n;
+  (await start()).stop();
+  assert.equal(notes().length, 2);
+  assert.notEqual(fileFor("data/local", 8787), fileFor("data/testnet/", 8787));
+});
+
 test("the page goes by the markets that run or have notes", async (t) => {
   const { dir, start, pass } = setUp(t);
   const told = async (...names: string[]) => {
@@ -125,9 +155,14 @@ test("a broken file of notes, or a folder that can't be written, stops nothing",
     writeFileSync(its.file, broken);
     (await start()).stop();
     assert.equal(notes().length, 1);
-    assert.equal(readFileSync(`${its.file}.broken`, "utf8"), broken);
+    assert.equal(readFileSync(`${its.file}.${Date.now()}.broken`, "utf8"), broken);
+    await pass(1000);
     assert.match(its.warnings.splice(0).join(), /^Could not read the notes, so they start again: /);
   }
+  writeFileSync(its.file, JSON.stringify({ notes: [null, notes()[0], { at: NOON + 2000, boards: { btc: {} } }] }));
+  (await start()).stop();
+  assert.equal(notes().filter(({ boards }) => boards.btc).length, 1, "a good note between bad ones stays");
+  assert.match(its.warnings.splice(0).join(), /^Some notes can't be counted\. The file as it was is .*\.broken$/);
   rmSync(its.file);
   chmodSync(dir, 0o500);
   const income = await start();

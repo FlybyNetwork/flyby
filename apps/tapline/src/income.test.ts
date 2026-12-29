@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { type Board, type Count, DAY, days, flow, HOUR, lastDay, type Note, pool, sinceStart, TESTED, trim } from "./income.ts";
-import { barsOf, dollars, named, notedOn, saysOf, scaleOf, tableOf } from "./income-page.ts";
+import { type Board, type Count, DAY, days, flow, HOUR, lastDay, type Note, pool, readNotes, sinceStart, TESTED, trim } from "./income.ts";
+import { barsOf, dollars, named, notedOn, partOf, saysOf, scaleOf, tableOf } from "./income-page.ts";
 import { DOLLAR, PAIRS } from "./market.ts";
 
 const MIDNIGHT = Date.UTC(2026, 11, 28), MADE = MIDNIGHT - 10 * HOUR;
@@ -19,9 +19,16 @@ test("each day has what came in and went out in it, a loss with its sign", () =>
   assert.deepEqual(short(days(notes, ["btc"])), [["27 Dec", 100, 90, 10], ["28 Dec", 200, 250, -50], ["29 Dec", 10, 0, 10]]);
   const all = days(notes, ["btc"]);
   assert.equal(all.reduce((sum, { kept }) => sum + kept, 0), flow(notes, undefined, notes.at(-1)!, ["btc"]).kept, "nothing is lost between the days");
-  assert.equal(saysOf(all[1]!, false), "28 Dec: $200.00 staked, $250.00 paid out. The house lost $50.00.");
-  assert.equal(saysOf(all[1]!, true), "28 Dec: $200.00 staked, $250.00 paid out. The house lost $50.00.", "a whole day");
-  assert.equal(saysOf(all[2]!, true), "29 Dec, until 06:00 UTC: $10.00 staked, $0.00 paid out. The house kept $10.00.");
+  assert.equal(saysOf(all[1]!), "28 Dec: $200.00 staked, $250.00 paid out. The house lost $50.00.");
+  assert.equal(saysOf(all[0]!), "27 Dec, from 14:00 UTC: $100.00 staked, $90.00 paid out. The house kept $10.00.");
+  assert.equal(saysOf(all[2]!), "29 Dec, until 06:00 UTC: $10.00 staked, $0.00 paid out. The house kept $10.00.");
+});
+
+test("a day says which part of it was noted, if not all", () => {
+  const all = days([at(24, count(240, 0, { since: MIDNIGHT + 5 * 60_000 })), at(30, count(300, 0, { since: MIDNIGHT + 5 * 60_000 }))], ["btc"]);
+  assert.deepEqual(all.map(partOf), ["28 Dec", "29 Dec, until 06:00 UTC"]);
+  const [short] = days([at(3, count(1, 0, { since: MIDNIGHT + 2 * HOUR }))], ["btc"]);
+  assert.equal(partOf(short!), "28 Dec, from 02:00, until 03:00 UTC");
 });
 
 test("days without a note at midnight come as one, and none is made up", () => {
@@ -85,6 +92,33 @@ test("a board that joins late, or didn't answer, is counted only between notes t
   const gap = [at(0, count(0, 0), count(0, 0)), at(1, count(5, 0), count(10, 0)), at(2, count(6, 0)), at(3, count(7, 0), count(30, 0))];
   assert.deepEqual(tableOf(of(gap.slice(0, 3))).day.map((row) => row[2]), ["–", "–", "–", "–", "–", "–", "–"], "not in the newest note");
   assert.deepEqual(tableOf(of(gap.slice(0, 3))).day[0], ["Staked", "$6.00", "–", "–"]);
+});
+
+test("our tests' share of all together lies between the boards', though their last 24 hours begin at other notes", () => {
+  // XLM is missing for three hours a day before, and Bitcoin was played just then.
+  const notes = Array.from({ length: 27 }, (_, i) => at(i, count(i < 1 ? 0 : 500, 0), i > 0 && i < 4 ? undefined : count(i < 26 ? 0 : 10, 0)));
+  assert.deepEqual(tableOf(of(notes)).day[4], ["In our tests", "–", "$13.00", "$4.18"]);
+});
+
+test("a market that is first noted hours after it was made has a day whenever all together have", () => {
+  const made = { since: MIDNIGHT + 12 * HOUR + 60_000 };
+  for (const first of [14, 16, 20, 30]) {
+    const notes = Array.from({ length: 60 }, (_, i) => at(i, count(i, 0, { since: MADE - 9 * DAY }), i < first ? undefined : count(i, 0, made)));
+    for (let i = first; i < 60; i++) {
+      const [, bitcoin, xlm, together] = tableOf(of(notes.slice(0, i + 1))).day[0]!;
+      assert.ok(together === "–" || (xlm !== "–" && bitcoin !== "–"), `first at ${first}, now ${i}: ${bitcoin} ${xlm} ${together}`);
+      if (i > 24) assert.equal(bitcoin, "$24.00");
+    }
+  }
+});
+
+test("a board that can't be counted is missing, and the others stay", () => {
+  const good = at(24, count(90, 0), count(9, 0));
+  const file = [at(0, count(10, 0), count(5, 0)), { ...good, boards: { ...good.boards, xlm: { ...good.boards.xlm, paid: null }, moon: count(1, 0) } }, null, { boards: {} }];
+  const notes = readNotes({ notes: file });
+  assert.deepEqual(tableOf(of(notes)).day[0], ["Staked", "$80.00", "–", "–"]);
+  assert.match(notedOn(of(notes)), /XLM was last noted on 28 Dec, 00:00 UTC/);
+  assert.throws(() => readNotes({}));
 });
 
 test("a board that is missing for days leaves the other its days, and the page says so", () => {
@@ -189,4 +223,73 @@ test("the chart's lines are round, reach every bar and have one at nothing", () 
   }
   assert.deepEqual(scaleOf([12, -340]), [200, 0, -200, -400]);
   assert.deepEqual([dollars(-1234.5), dollars(0)], ["−$1,234.50", "$0.00"]);
+});
+
+test("whatever happens to the markets and the notes, every sum adds up and the page can be drawn", (t) => {
+  const pairs = PAIRS as Record<string, (typeof PAIRS)["btc"]>, tested = TESTED as Record<string, number>;
+  pairs.third = { ...PAIRS.btc, name: "Third" };
+  tested.third = 9;
+  t.after(() => [delete pairs.third, delete tested.third]);
+  const three = [...both, "third"] as Board[];
+  let seed = 7;
+  const random = () => (seed = (seed * 48_271) % 2_147_483_647) / 2_147_483_647;
+  const seen = { whole: 0, half: 0, replaced: 0 };
+  for (let history = 0; history < 8; history++) {
+    const boards = three.slice(0, 1 + Math.floor(random() * 3));
+    /** The market of each board, and what those before it came to when they were last noted. */
+    const markets = boards.map((name) => ({ name, since: Math.floor(random() ** 3 * 50) * HOUR + Math.floor(random() * 60) * 60_000, staked: 0, paid: 0, before: 0, noted: 0, away: random() < 0.6 ? Math.floor(random() * 12) : 0 }));
+    let kept: Note[] = [], all: Note[] = [], outage = 0;
+    for (let hour = 0; hour < 400; hour++) {
+      const now = hour * HOUR + (random() < 0.1 ? Math.floor(random() * 50 * 60_000) : 2000);
+      if (random() < 0.008) outage = 1 + Math.floor(random() * 40);
+      for (const one of markets) {
+        if (now <= one.since) continue;
+        if (random() < 0.005) {
+          Object.assign(one, { since: now - 1000, staked: 0, paid: 0, before: one.before + one.noted, noted: 0 });
+          seen.replaced++;
+        }
+        if (random() < 0.012) one.away = 1 + Math.floor(random() ** 4 * 350);
+        one.away--;
+        one.staked += Math.floor(random() * 50);
+        one.paid += Math.floor(random() * 50);
+      }
+      if (outage-- > 0) continue;
+      const answer = markets.filter((one) => now > one.since && one.away < 0);
+      if (!answer.length) continue;
+      for (const one of answer) one.noted = one.staked;
+      const note = { at: MIDNIGHT + now, boards: Object.fromEntries(answer.map(({ name, since, staked, paid }) => [name, count(staked, paid, { since: MIDNIGHT + since })])) };
+      all = [...all, note];
+      kept = trim({ boards, notes: [...kept, note] });
+      if (random() > (hour < 60 ? 0.6 : 0.06)) continue;
+
+      const its = { boards, notes: kept }, where = `history ${history}, hour ${hour}`;
+      const table = tableOf(its);
+      assert.doesNotMatch(JSON.stringify([table, notedOn(its), days(kept, boards).map(saysOf)]), /NaN|Infinity|undefined|Invalid|null/, where);
+      for (const names of [...boards.map((name) => [name]), boards]) {
+        const start = sinceStart(kept, names), lines = days(kept, names);
+        assert.deepEqual([start, lastDay(kept, names), lines], [sinceStart(all, names), lastDay(all, names), days(all, names)], `${where}: what was dropped was not needed`);
+        assert.equal(lines.reduce((sum, { staked }) => sum + staked, 0), start?.staked ?? 0, where);
+        lines.forEach((line, i) => {
+          assert.ok(line.staked >= 0 && line.paid >= 0 && line.until > line.from && (!i || line.from === lines[i - 1]!.until), where);
+          assert.equal(line.stakes.reduce((sum, one) => sum + one, 0), line.staked, where);
+        });
+        if (names.length === 1) {
+          const one = markets.find(({ name }) => name === names[0])!;
+          assert.equal(start?.staked ?? 0, one.before + one.noted, where);
+        }
+      }
+      const together = lastDay(kept, boards);
+      if (!together) {
+        seen.half++;
+        continue;
+      }
+      seen.whole++;
+      assert.equal(sinceStart(kept, boards)!.staked, markets.reduce((sum, one) => sum + one.before + one.noted, 0), where);
+      assert.ok(boards.every((name) => lastDay(kept, [name])), `${where}: a board without a day of its own`);
+      if (!together.staked) continue;
+      const share = Number(table.day[4]!.at(-1)!.slice(1)), shares = boards.map((name) => TESTED[name]!);
+      assert.ok(share >= Math.min(...shares) && share <= Math.max(...shares), `${where}: ${share}`);
+    }
+  }
+  assert.ok(seen.whole > 50 && seen.half > 50 && seen.replaced > 20, JSON.stringify(seen));
 });

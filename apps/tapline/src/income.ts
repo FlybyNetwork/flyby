@@ -45,6 +45,15 @@ export interface Flow {
   staked: number;
   paid: number;
   kept: number;
+  /** What was staked on each of the boards. */
+  stakes: number[];
+}
+
+/** The notes in a file, without what can't be counted: such a board is missing there, and the others stay. */
+export function readNotes({ notes }: { notes?: unknown }): Note[] {
+  if (!Array.isArray(notes)) throw new Error("no notes in it");
+  const isCount = (one: Count) => [one.taps, one.staked, one.paid, one.held, one.owed].every((sum) => /^-?\d+$/.test(sum)) && Number.isFinite(one.since);
+  return notes.filter((note) => Number.isFinite(note?.at)).map(({ at, boards }) => ({ at, boards: Object.fromEntries(Object.entries(boards ?? {}).filter(([name, one]) => name in PAIRS && one && isCount(one as Count))) }));
 }
 
 const inDollars = (units: bigint) => Number(units) / Number(DOLLAR);
@@ -54,15 +63,15 @@ export const BOARDS = Object.keys(PAIRS) as Board[];
 
 /** The notes that have each of these boards, or are older than its first market. Only between such notes a sum is right. */
 const usable = (notes: Note[], names: Board[]) =>
-  notes.filter(({ at, boards }) => names.some((name) => boards[name]) && names.every((name) => boards[name] || (firstOf(notes, name)?.since ?? 0) >= at));
+  notes.filter(({ at, boards }) => names.every((name) => boards[name] || (firstOf(notes, name)?.since ?? 0) >= at));
 
 /** When the first market of these boards was made. */
 const startOf = (notes: Note[], names: Board[]) => Math.min(...names.map((name) => firstOf(notes, name)?.since ?? Infinity));
 
 /** What came in and went out on these boards between two usable notes, or since their markets were made. */
 export function flow(notes: Note[], from: Note | undefined, until: Note, names: Board[]): Flow {
-  const sum = { taps: 0n, staked: 0n, paid: 0n };
-  for (const name of names) {
+  const all = names.map((name) => {
+    const sum = { taps: 0n, staked: 0n, paid: 0n };
     let last = from?.boards[name];
     for (const { at, boards } of notes) {
       const one = boards[name];
@@ -71,8 +80,10 @@ export function flow(notes: Note[], from: Note | undefined, until: Note, names: 
       for (const part of ["taps", "staked", "paid"] as const) sum[part] += BigInt(one[part]) - BigInt(last?.since === one.since ? last[part] : 0);
       last = one;
     }
-  }
-  return { from: from?.at ?? startOf(notes, names), until: until.at, taps: Number(sum.taps), staked: inDollars(sum.staked), paid: inDollars(sum.paid), kept: inDollars(sum.staked - sum.paid) };
+    return sum;
+  });
+  const [taps, staked, paid] = (["taps", "staked", "paid"] as const).map((part) => all.reduce((sum, one) => sum + one[part], 0n)) as [bigint, bigint, bigint];
+  return { from: from?.at ?? startOf(notes, names), until: until.at, taps: Number(taps), staked: inDollars(staked), paid: inDollars(paid), kept: inDollars(staked - paid), stakes: all.map((one) => inDollars(one.staked)) };
 }
 
 const dayOf = (at: number) => Math.floor(at / DAY);
