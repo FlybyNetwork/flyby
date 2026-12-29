@@ -122,6 +122,10 @@ interface Seal {
   due: number;
   at?: number;
   missing: { place: bigint; hash: Uint8Array }[];
+  /** An event said that all its secrets are in. */
+  isFull?: boolean;
+  /** The last look found it without an answer and without a request that waits for one. */
+  isLeft?: boolean;
   /** Its number is on the way to its app, and how often that was lost. */
   handing?: boolean;
   losses: number;
@@ -339,7 +343,9 @@ export async function startServices(o: ServiceOptions) {
         const { tag, count, seed } = random.fields;
         const key = keyOf(app, tag);
         waiting.add(requests, key, { app, tag, count, seed, ...idle() });
-      } else if (random && random.name !== "RandomOpenEvent") {
+      } else if (random?.name === "RandomOpenEvent") {
+        if (random.fields.value) lookAgain(random.topics.app, random.fields.tag);
+      } else if (random) {
         const { app } = random.topics;
         const { tag } = random.fields;
         const key = keyOf(app, tag);
@@ -401,6 +407,15 @@ export async function startServices(o: ServiceOptions) {
     if (!its.size) seals.delete(name);
   }
 
+  const isKept = (seal: Seal) => seals.get(toBase58(seal.app))?.get(seal.tag) === seal;
+  /** Its app may have the number now, which only a look says. */
+  function lookAgain(app: ContractAddress, tag: bigint) {
+    const seal = seals.get(toBase58(app))?.get(tag);
+    if (!seal) return;
+    seal.isFull = true;
+    if (seal.at !== undefined) Object.assign(seal, { at: undefined, due: Date.now() + PUT_MS });
+  }
+
   /** Whether this request has to wait for others of its app to be opened or taken back. */
   function isTooMany({ app, tag }: Request) {
     const its = sealed >= MOST_SEALS && seals.get(toBase58(app));
@@ -425,7 +440,7 @@ export async function startServices(o: ServiceOptions) {
       } finally {
         seal.handing = false;
       }
-      if (seals.get(name)?.get(tag) === seal) unseal(app, tag);
+      if (isKept(seal)) unseal(app, tag);
     })().finally(() => handing.get(name) === now && handing.delete(name));
     handing.set(name, now);
     work(() => now);
@@ -443,12 +458,15 @@ export async function startServices(o: ServiceOptions) {
         const { app, tag } = seal;
         const { value } = await FlybyRandom.v0_1.sealed.view({ client: o.client, address: o.random, args: { app, tag } });
         const missing = value?.hashes.flatMap((hash, i) => (value.secrets[i] ? [] : [{ hash, place: BigInt(i) }])) ?? [];
-        // Pushed out by others, and the call that was out for it is over.
-        const isDropped = !value?.answer && !requests.has(keyOf(app, tag));
-        if (!value || isDropped) unseal(app, tag);
+        // Its app asked again meanwhile, and this was about the one before.
+        if (!isKept(seal)) return;
+        // Pushed out by others, and the call that was out for it is over. Or it was just answered, which the next look sees.
+        const isLeft = !value?.answer && !requests.has(keyOf(app, tag));
+        if (!value || (isLeft && seal.isLeft)) unseal(app, tag);
         else if (!missing.length) hand(seal, by(give, { app, tag, place: 0n, secret: value.secrets[0]! as never }));
-        else if (value.answer) Object.assign(seal, { at: Number(value.answer.at), missing });
-        else seal.due = now + PUT_MS;
+        // An answer from before the last secret came in doesn't count.
+        else if (value.answer && !seal.isFull) Object.assign(seal, { at: Number(value.answer.at), missing });
+        else Object.assign(seal, { isLeft, due: now + PUT_MS });
       }));
     }
     const open = all.filter(({ at }) => at !== undefined);
