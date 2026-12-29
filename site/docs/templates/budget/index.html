@@ -40,7 +40,7 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
       <li>The money stays for the other programs. What nobody spends comes back at the end, as always.</li>
       <li>Until the session has it, the program can still pay within its limit. Those payments count. A payment in the same block goes through in full.</li>
       <li>On the session its <code>per_minute</code> is 0 from then on. Stellar's check at the end still goes by what you signed at first, as the program spent up to that before.</li>
-      <li>It travels as a small record of its own, which the session sends back within a few seconds. That costs about what opening a budget does. A session that takes no more records doesn't take this one either. Then end the budget, which stops them all.</li>
+      <li>It travels as a small record of its own, which the session sends back within a few seconds. That costs about what opening a budget does. A session that is full sends it back, and the program isn't stopped. The page says so. Then try again, or end the budget, which stops them all.</li>
     </ul>
   </section>
   <section id="end">

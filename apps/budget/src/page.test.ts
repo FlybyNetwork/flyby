@@ -129,7 +129,7 @@ type Place = { id: bigint; session: bigint; keys?: Uint8Array[] };
 /** What the session has, and what this browser kept. */
 let now: ReturnType<typeof running> | undefined;
 let place: Place | undefined;
-let does: Record<"open" | "find" | "end", () => Promise<void>> & { stop?: () => Promise<void>; fund: (amount?: bigint) => Promise<void> };
+let does: Record<"open" | "find" | "end", () => Promise<void>> & { stop?: () => Promise<{ isNew?: boolean; how?: "refused" } | void>; fund: (amount?: bigint) => Promise<void> };
 /** Budgets of other browsers and people, by their number, and what the page asked for. */
 let others: Record<string, typeof now> = {};
 let programs: bigint[] = [];
@@ -158,7 +158,13 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   };
   stop = async (_: object, { session }: Place, agent: Uint8Array) => {
     stops.push([session, agent]);
-    await does.stop?.();
+    const { isNew = true, how } = (await does.stop?.()) ?? {};
+    fate = how;
+    return { arrival: 1n, isNew };
+  };
+  stopped = async (id: bigint, agent: Uint8Array) => {
+    waited = text("notice");
+    return fate ?? ((await this.look(id))?.programs.some((one) => !one.per_minute && String(one.agent) === String(agent)) ? "stopped" : undefined);
   };
   close = async (id: bigint) => {
     closes.push(id);
@@ -168,6 +174,9 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   returned = async () => isSeen;
   broke = async ({ session }: Place) => (compared.push(session), isBroken);
 } } });
+/** What the session did with the stop, if it didn't do it, and what the page said while it waited for that. */
+let fate: "refused" | undefined;
+let waited = "";
 /** Whether the page can see what Stellar pays back. */
 let isSeen = true;
 /** Whether Stellar gave the budget to another session. */
@@ -1133,6 +1142,20 @@ test("an owner stops one program for good, and the others go on with what's left
   assert.equal(text("run"), "Start the programs");
   assert.match(text("pace"), /^You stopped them all\. End the budget/);
   assert.ok(!works("run"));
+});
+
+test("a stop that the session didn't act on leaves the program running, and the page says so", async () => {
+  await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
+  does.stop = async () => ({ how: "refused" });
+  await part("stop2").click();
+  assert.match(waited, /^Stellar has your request\. Waiting/);
+  assert.match(text("notice"), /^Program 2 isn't stopped: .* Press Stop again in a minute\. .* program 2 can go on within its limit/);
+  assert.ok(!part("each").children[1]!.children[4]!.hidden);
+  // It may also be on its way still.
+  does.stop = async () => ({ isNew: false });
+  await part("stop2").click();
+  assert.match(waited, /^Your first request is still on its way\. Waiting/);
+  assert.match(text("notice"), /hasn't acted on it, and may still send it back\. .* program 2 can go on within its limit/);
 });
 
 test("a program that nobody confirmed the stop of goes on, and the page says so", async () => {

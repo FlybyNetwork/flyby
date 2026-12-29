@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { TOKEN } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Account, Keypair, nativeToScVal, type Operation, rpc, scValToNative, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { address, localStorage, session, signer } from "../../pretend.ts";
@@ -89,9 +90,38 @@ test("an owner stops one program from another device than the budget was opened 
   const who = { address: passkey, how: "passkey", signer: async () => ({ address: passkey, payer }) } as unknown as SignedIn;
   // Nothing of the browser that opened it is here.
   assert.equal(me.place!.keys, undefined);
-  await assert.rejects(me.stop(who, me.place!, address(5)), /far enough/);
+  const keys: unknown[] = [];
+  const hub = (before?: bigint) => ({
+    record: async ({ app, key }: { app: string; key: Uint8Array }) => {
+      keys.push([app, ...(scValToNative(xdr.ScVal.fromXdr(key as never)) as unknown[])]);
+      return { result: before && { delegation: before } };
+    },
+  }) as unknown as Parameters<Owner["stop"]>[3];
+  await assert.rejects(me.stop(who, me.place!, address(5), hub()), /far enough/);
   const [{ source, args: [by, id, agent] }] = asked as [{ source: string; args: [string, bigint, Uint8Array] }];
   assert.deepEqual([source, by, id, Uint8Array.from(agent)], [payer.publicKey(), passkey, 3n, address(5)]);
+  // A second press, while Stellar still waits for what became of the first.
+  assert.deepEqual(await me.stop(who, me.place!, address(5), hub(12n)), { arrival: 12n, isNew: false });
+  assert.equal(asked.length, 1, "nothing is signed for it");
+  assert.deepEqual(keys.map((key) => (key as unknown[]).map((part) => (part instanceof Uint8Array ? Uint8Array.from(part) : part))), Array(2).fill([home, passkey, 3n, address(5)]));
+});
+
+test("a stop that the session sent back doesn't pass for one that worked", async () => {
+  const { flyby } = keyed();
+  const me = new Owner(flyby, { home, app: toBase58(address(1)) });
+  const { ReceiveEvent } = flyby_engine.v0_1;
+  mock.method(ReceiveEvent, "filter", ({ topics }: { topics: { arrival: bigint } }) => topics.arrival);
+  mock.method(ReceiveEvent, "decode", (engine_app: ContractAddress) => ({ fields: { engine_app } }));
+  let perMinute = 5n;
+  mock.method(me, "look", async () => ({ over: false, programs: [{ agent: address(5), per_minute: perMinute }] }));
+  /** Whom each record went to: the port has those that went back. */
+  const went: Record<string, ContractAddress> = { 11: address(1), 12: address(6) };
+  Object.assign(flyby.client, { getEvents: async ({ filters: [arrival] }: { filters: [bigint] }) => ({ events: went[String(arrival)] ? [{ event: went[String(arrival)] }] : [] }) });
+  assert.equal(await me.stopped(4n, address(5), 12n), "refused");
+  const waits = me.stopped(4n, address(5), 11n);
+  setTimeout(() => { perMinute = 0n; }, 50);
+  assert.equal(await waits, "stopped", "one that arrived is waited for");
+  assert.equal(await me.stopped(4n, address(5), 12n), "stopped", "an earlier one had worked");
 });
 
 test("of a budget kept here and one that an old tab still kept as before, the later one is shown", () => {
