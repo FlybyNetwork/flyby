@@ -1,6 +1,7 @@
 import { openFlyby } from "@flyby/sdk";
 import { $ } from "./buttons.ts";
 import { silent, whenClosing } from "./closing.ts";
+import { GATEWAY } from "./gateway.ts";
 import { whenMoved } from "./moved.ts";
 
 /** The session, and what `deploy.ts` put there for this page: waits for them if they
@@ -13,7 +14,7 @@ export async function join() {
     try {
       const contracts: { hub: string; operator: number; home: string; app: string } = await (await fetch("/app.json", { cache: "no-store" })).json();
       // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
-      const flyby = await openFlyby(import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787", { expect: contracts });
+      const flyby = await openFlyby(GATEWAY, { expect: contracts });
       whenClosing(flyby);
       $("notice").textContent = looking;
       return { flyby, contracts };

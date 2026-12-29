@@ -107,8 +107,8 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
     part = mkdtempSync(`${dir}.`);
     await ask("tar", ["-xzf", "-"], { cwd: part, input: archive, signal });
     writeFileSync(join(part, LIST), listOf(part));
-    // Asked of these files, as another start may put its own there at any moment.
-    runs = await works(part);
+    // Asked of these files, as another start may put its own there at any moment. Twice, as a full computer may have ended it.
+    runs = (await works(part)) || (await works(part));
     if (runs && !(await works(dir))) {
       drop();
       renameSync(part, dir);

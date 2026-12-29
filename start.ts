@@ -53,7 +53,8 @@ const session = join(root, `gateway/data/${network}/session.json`);
 const its = ((): { members: { url: string }[]; threshold: number } | undefined => {
   try {
     return existsSync(session) ? JSON.parse(readFileSync(session, "utf8")).council : undefined;
-  } catch {
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
     console.error(`${session} is not complete, so nobody knows which session this is. Bring back its whole folder as it was when the session last stopped. Delete nothing there.`);
     process.exit(1);
   }

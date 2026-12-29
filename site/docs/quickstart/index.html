@@ -12,16 +12,17 @@
 <section id="what-you-need">
 <h2>Requirements</h2>
 <p>Work in a project of your own, or in a copy of <a href="https://github.com/FlybyNetwork/flyby">our repository</a>, which also has the session and every app. Flyby isn't on npm or crates.io, so the commands below use our own addresses.</p>
+<p>It works on a Mac with an Apple chip, on Linux with an x86-64 processor, and on Windows inside WSL with Ubuntu. It doesn't work on a Mac with an Intel chip. We haven't tried other systems.</p>
 <ul>
 <li>For your own project: Node 22.18 or newer. Its contracts need the tools in the last point.</li>
 <li>For a session: Node 22.18 or newer, or only Docker. On a system <a href="/docs/operator/#our-engine">without a build of the engine</a> also Rust. All the apps together want 8&nbsp;GB of memory, but you can <a href="/docs/local/#three-ways">run fewer</a>.</li>
-<li>For your own contracts: also Rust, <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. <a href="/docs/first-app/">On Linux</a> it takes one command too.</li>
+<li>For your own contracts: also <a href="https://rustup.rs">Rust</a>, <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. <a href="/docs/first-app/">On Linux</a> it takes one command too.</li>
 </ul>
 </section>
 
 <section id="your-own-project">
 <h2>In your own project</h2>
-<p>This makes a new project: a counter with both contracts, their tests and a page. It runs on our public session and Stellar testnet.</p>
+<p>This makes a new project: a counter with both contracts, their tests and a page. It runs on our public session and Stellar testnet, and a faucet pays for that.</p>
 <pre data-name="An empty folder"><code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
 cd garden
 npm run setup        # once: the session's compiler, which takes some minutes
@@ -61,10 +62,13 @@ cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
 <h3 id="newer">Get a newer version</h3>
 <p>A project keeps the SDK, the crates and the engine it was made with. To get newer ones, make a new project of the same name in another folder, and copy all of <code>apps/garden</code> into it except <code>node_modules</code> and <code>package.json</code>. That takes along the page, <code>deploy.ts</code>, <code>vite.config.ts</code> and a hidden <code>.env</code>. Packages you added go into the new <code>package.json</code> with <code>npm install</code>. For each other app, run <code>npm run new</code> there with its name first, and copy it the same way.</p>
 <ul>
+<li>An app that you made in a copy of our repository moves into a project of its own the same way, and then runs on our public session. If you made it with <code>--from</code>, also copy the files from <code>apps</code> that it imports.</li>
 <li>Then build the contracts and run it. If they come out different, they are deployed anew, and what users left in the old ones stays there.</li>
 <li>If something can't find <code>@flyby/sdk/bindings/stellar/garden</code>, run <code>npm install</code>, which puts it there. <code>npm run dev</code> and <code>npm run build</code> do that themselves.</li>
 <li>Contracts run only on the engine they were built for. When we move the public session to a new engine, it starts empty, and an older project doesn't work there. The <a href="/docs/changelog/">changelog</a> says when that happens, and when Thruput's or Stellar's own SDK asks for changes in your code.</li>
 </ul>
+<h3 id="help">Get help</h3>
+<p>If you're stuck, <a href="https://github.com/FlybyNetwork/flyby/issues">open an issue</a> with the command and what it printed. Tell us there too what was hard or missing.</p>
 <p>The rest of this page is for a copy of the repository.</p>
 </section>
 

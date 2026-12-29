@@ -13,12 +13,12 @@ import { BUILDS, folderIn, hasBuild, ourBuild } from "../src/build.ts";
 import { THRUPUT } from "../src/version.ts";
 
 /** A server with an archive whose thruput says this version, and a folder to put it in. */
-async function release(t: TestContext, version = THRUPUT) {
+async function release(t: TestContext, version = THRUPUT, first = "") {
   const dir = mkdtempSync(join(tmpdir(), "flyby-build-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const [tools, packed] = [join(dir, "tools"), join(dir, "packed")];
   mkdirSync(packed);
-  for (const name of ["thruput", "hog-devnode"]) writeFileSync(join(packed, name), `#!/bin/sh\necho "${name} ${version} (test)"\n`, { mode: 0o755 });
+  for (const name of ["thruput", "hog-devnode"]) writeFileSync(join(packed, name), `#!/bin/sh\n${first}\necho "${name} ${version} (test)"\n`, { mode: 0o755 });
   mkdirSync(join(packed, "contracts"));
   writeFileSync(join(packed, "contracts/first.rv32a"), "code");
   execFileSync("tar", ["-czf", join(dir, "engine.tgz"), "-C", packed, "."]);
@@ -94,6 +94,13 @@ test("a build that doesn't run here, or is of another version, isn't used, and i
   writeFileSync(mark!, "1.0.0");
   await get();
   assert.equal(asked(), 2);
+});
+
+test("a build whose first run is killed is used all the same", async (t) => {
+  const { get, asked } = await release(t, THRUPUT, 'case $0 in *thruput) ;; *) [ -e "$0.ran" ] || { : > "$0.ran"; kill -KILL $$; } ;; esac');
+  const { at, said } = await get();
+  assert.ok(at, said);
+  assert.deepEqual([(await get()).at, asked()], [at, 1]);
 });
 
 test("a damaged build is fetched again", async (t) => {

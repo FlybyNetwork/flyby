@@ -507,7 +507,14 @@ test("a session's file that was cut short is told in words, and nothing starts",
   const { over, said } = run(dir, "--apps", "site");
   assert.equal(await over, 1);
   assert.match(said(), /^\S*session\.json is not complete, so nobody knows which session this is\. Bring back its whole folder .*Delete nothing there\.\n$/);
-  assert.equal(readFileSync(join(dir, "gateway/data/testnet/session.json"), "utf8"), cut);
+  const file = join(dir, "gateway/data/testnet/session.json");
+  assert.equal(readFileSync(file, "utf8"), cut);
+  // One that can't be read is not damaged.
+  chmodSync(file, 0);
+  const second = run(dir, "--apps", "site");
+  assert.notEqual(await second.over, 0);
+  assert.match(second.said(), /EACCES/);
+  assert.doesNotMatch(second.said(), /Bring back/);
 });
 
 test("a start beside a session names it before anything else", { timeout: 60_000 }, async () => {

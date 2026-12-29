@@ -195,7 +195,7 @@ await installUntil(process.argv[2] ? AbortSignal.abort() : stop.signal, console.
   }
 });
 
-test("a witness or a member that is stopped during the install says so, and leaves nothing behind", async (t) => {
+test("a gateway, a witness or a member that is stopped during the install says so, and leaves nothing behind", async (t) => {
   const { dir, bin } = folder(t);
   const root = join(import.meta.dirname, "../..");
   for (const path of ["gateway/src", "apps/ending.ts"]) cpSync(join(root, path), join(dir, path), { recursive: true });
@@ -217,8 +217,11 @@ test("a witness or a member that is stopped during the install says so, and leav
   const asked = endlessCargo(dir, bin);
   const witness = [["gateway/src/witness-main.ts", "--to", "4000"], 21, /Installing Thruput .*\n(.*\n)*.*COULDN'T CHECK: It was stopped before block 4,000 was done\. The same command goes on from here\n$/] as const;
   const member = [["gateway/src/member-main.ts", "--network", "testnet"], 0, /"kind":"ready"(.*\n)*.*"kind":"installing".*\n.*"kind":"stopped"}\n$/] as const;
-  for (const [[args, ends, says], signal, isAll] of [witness, member].flatMap((one) => [[one, "SIGTERM", false], [one, "SIGINT", true], [one, "SIGHUP", true]] as const)) {
-    const child = spawn(process.execPath, [...args, "--session", session, "--dir", "data", "--port", String(await freePorts()), "--rpc", stellar],
+  const gateway = [["gateway/src/main.ts", "--network", "testnet"], 0, /"kind":"installing".*\n$/] as const;
+  const theirs = ["--session", session, "--rpc", stellar];
+  const all = [witness, member].flatMap((one) => [[one, "SIGTERM", false], [one, "SIGINT", true], [one, "SIGHUP", true]] as const);
+  for (const [[args, ends, says], signal, isAll] of [...all, [gateway, "SIGTERM", false], [gateway, "SIGINT", true]] as const) {
+    const child = spawn(process.execPath, [...args, "--dir", "data", "--port", String(await freePorts()), ...(args === gateway[0] ? [] : theirs)],
       { cwd: dir, detached: true, stdio: ["ignore", "pipe", "ignore"], env: { PATH: `${bin}:/usr/bin:/bin`, FLYBY_ENGINE: "" } });
     t.after(() => child.kill("SIGKILL"));
     const said = text(child.stdout);
