@@ -483,7 +483,7 @@ test("only open budgets that pay this shop are settled, and only once the sessio
 test("blocks that are gone before the open budgets were looked for in them are named, and the rest is read", async (t) => {
   t.mock.method(budget.v0_1.FundEvent, "decode", (id: bigint) => ({ topics: { budget: id } }));
   t.mock.method(budget.v0_1.FundEvent, "filter", () => "fund");
-  const spent = { to: address(2), over: false, spent: PRICE };
+  const spent = { over: false, programs: [{ to: address(2), spent: PRICE }] };
   t.mock.method(Budgets.v0_1.budget, "view", async () => ({ value: spent, stateBlockHeight: 899n }));
   const tip = 900n + lifeOf({ blockMs: 100 } as Flyby["status"]), missed: bigint[][] = [];
   const getEvents = async ({ limit, start }: { limit: number; start: { anchor: { blockHeight: bigint } } }) => {
