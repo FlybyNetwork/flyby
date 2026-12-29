@@ -6,7 +6,7 @@
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
+import { friendbot, fund, NETWORKS, NotTaken, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { waysOut } from "./journal.ts";
@@ -21,6 +21,7 @@ import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
 import { clockFault, clockOff, FEEDS, startSession } from "./session.ts";
+import { NothingGiven } from "./stock.ts";
 import { indexLag } from "./tail.ts";
 import { THRUPUT } from "./version.ts";
 import { listenFor } from "./within.ts";
@@ -321,9 +322,10 @@ const stopServer = await startServer({
   xlmLeft: session.xlmLeft,
   faucet: async (engine, account, own, tokens, xlm) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
-    if (account) await friendbot(stellar, account);
+    const nothing = (cause: unknown) => new NothingGiven("The faucet gave nothing", { cause });
+    if (account) await friendbot(stellar, account).catch((e) => { throw nothing(e); });
     // A token pays for a megabyte of the engine's memory, which strangers must not fill.
-    await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN);
+    await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN).catch((e) => { throw e instanceof NotTaken ? nothing(e) : e; });
     // Second, so that whoever has dollars has what a call with them needs. Most apps can do without.
     const [, gave] = await Promise.all([
       session.giveDollars(engine).catch(onError),

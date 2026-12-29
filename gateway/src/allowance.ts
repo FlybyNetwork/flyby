@@ -23,8 +23,9 @@ export const logged = <E extends { topics: { length: number }[]; data: { length:
 });
 
 /** Lets each caller but the operator and its council do `perSecond` things on average and `most` at once,
- * and all who are `HERE` together some `times` as much. What is `done` already leaves nobody more than `mostDebt` behind. */
-export function allowance(perSecond: number, most: number, times = 1, mostDebt = Infinity) {
+ * and all who are `HERE` together some `times` as much. What is `done` already leaves nobody more than `mostDebt` behind, and a range of
+ * addresses not more than `rangeDebt`. */
+export function allowance(perSecond: number, most: number, times = 1, mostDebt = Infinity, rangeDebt = 0) {
   const left = new Map<string, { count: number; at: number; rate: number }>();
   let clearAt = 10_000;
   // By a clock that nobody sets.
@@ -34,10 +35,11 @@ export function allowance(perSecond: number, most: number, times = 1, mostDebt =
     const { count, at } = left.get(key) ?? { count: most * rate, at: now() };
     return { key, rate, have: Math.min(most * rate, count + (now() - at) * perSecond * rate) };
   });
-  /** Whether it may, for what it costs. What is `done` already is charged whatever is left, but its
-   * debt is the caller's alone, as the others of its range did nothing. With a `share` it may use only that part of its allowance. */
-  const may = (who: string, cost = 1, done = false, share = 1) => {
-    if (isKnown(who)) return true;
+  /** Takes what it costs, if that much is left, or whatever is left for what is `done` already. The debt is the caller's rather than its range's,
+   * as the others there did nothing. With a `share` it may use only that part of its allowance. Gives what sets the
+   * cost right, once, when it is known: in one step, or a range whose debt ends would get back more than was taken from it. */
+  const hold = (who: string, cost: number, done = false, share = 1): ((real: number) => void) | undefined => {
+    if (isKnown(who)) return () => {};
     if (left.size > clearAt) {
       for (const [key, { count, at, rate }] of left) if (count + (now() - at) * perSecond * rate >= most * rate) left.delete(key);
       // Or a crowd that is all here lately would be gone through at each call.
@@ -46,10 +48,22 @@ export function allowance(perSecond: number, most: number, times = 1, mostDebt =
     const all = has(who);
     // With a margin, as a full allowance less the whole share can round to just under what has to stay.
     const yes = done || all.every(({ have, rate }) => have - cost >= most * rate * (1 - share - 1e-9));
-    for (const { key, rate, have } of all) left.set(key, { count: !yes ? have : Math.max(key === who ? -mostDebt : 0, have - cost), at: now(), rate });
-    return yes;
+    const debt = (key: string) => (key === who ? mostDebt : rangeDebt);
+    const taken = new Map<string, number>();
+    for (const { key, rate, have } of all) {
+      const count = yes ? Math.max(Math.min(have, -debt(key)), have - cost) : have;
+      taken.set(key, have - count);
+      left.set(key, { count, at: now(), rate });
+    }
+    if (!yes) return;
+    return (real) => {
+      for (const { key, rate, have } of has(who)) left.set(key, { count: Math.max(Math.min(have, -debt(key)), have + taken.get(key)! - real), at: now(), rate });
+    };
   };
+  /** Whether it may, for what it costs. */
+  const may = (who: string, cost = 1, done = false, share = 1) => !!hold(who, cost, done, share);
   return Object.assign(may, {
+    hold,
     /** How long until it may again. */
     secondsTo: (who: string, cost: number, share = 1) => Math.max(...has(who).map(({ have, rate }) => (cost - have + most * rate * (1 - share)) / (perSecond * rate))),
   });

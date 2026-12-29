@@ -82,6 +82,9 @@ export function startStock({ held, order, due, newest, low, enough = low, lostMs
 /** Nobody knows whether a gift came. It may still. */
 export class Unsure extends Error {}
 
+/** The faucet gave nothing at all. Its cause says why. */
+export class NothingGiven extends Error {}
+
 /** Whether a gift came. A balance that rose would not tell, as other money can arrive meanwhile. */
 export async function came(gift: Promise<unknown>, onError: (error: unknown) => void) {
   try {

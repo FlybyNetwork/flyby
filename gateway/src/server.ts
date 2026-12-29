@@ -13,7 +13,7 @@ import { type Names, NotNamed } from "./names.ts";
 import { startNews } from "./news.ts";
 import type { Pace } from "./pace.ts";
 import { giftsFor, type Room, shortOf, storable } from "./space.ts";
-import { Unsure } from "./stock.ts";
+import { NothingGiven, Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
 import { isTorn, VIEW_MS, VIEW_TRIES } from "./whole.ts";
 import { within } from "./within.ts";
@@ -143,6 +143,12 @@ const RESEND_MS = 20;
 /** How long a call that clashes is tried again, and more bytes than such calls have. */
 const KEEP_MS = 10_000;
 const KEEP_BYTES = 16_384;
+/** So many of the last calls are known to have paid for what they logged, however often they are sent again. */
+const MOST_COUNTED = 100_000;
+/** So many questions about a call are asked before it costs its sender more. */
+const FREE_QUESTIONS = 10;
+/** What a request that gave nothing counts as, beside one for all a newcomer gets. */
+const GAVE_NOTHING = 0.01;
 
 /** What one address may do, unless the operator says otherwise. */
 export const LIMITS: NonNullable<ServerOptions["limits"]> = { callsPerSecond: 400, faucet: giftsFor() };
@@ -206,13 +212,19 @@ export async function startServer(options: ServerOptions) {
   // One that saves them up must not fill the engine's memory within hours.
   const gifts = allowance(limits.faucet / 86_400, limits.faucet, here);
   const coins = allowance(XLM_EACH / 3600, XLM_EACH, here);
-  const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST, here);
+  const bytes = allowance(KEPT_BYTES, KEPT_BYTES_BURST, here, Infinity, CROWDED_FOR * KEPT_BYTES * PLACES);
   const bytesOfAll = allowance(KEPT_BYTES * KEPT_FROM_ALL, KEPT_BYTES_BURST * KEPT_FROM_ALL, 1, CROWDED_FOR * KEPT_BYTES * KEPT_FROM_ALL);
-  /** Whether the caller may send so many bytes more. What is `done` is charged whatever is left. */
-  function keeps(who: string, size: number, done = false) {
-    if (!bytes(who, size * (options.isLow() ? SCARCE : bytesOfAll("all", 0) ? 1 : CROWDED), done)) return false;
-    if (!isOurs(who)) bytesOfAll("all", size, true);
-    return true;
+  /** Takes the bytes of a call from what its sender may still send, and `mayLog` more until it's known what it logs. Gives what settles that,
+   * or nothing if there is too little left. What is `done` is charged whatever is left. */
+  function keeps(who: string, size: number, mayLog: number, done = false) {
+    const cost = (size: number) => size * (options.isLow() ? SCARCE : bytesOfAll("all", 0) ? 1 : CROWDED);
+    const itself = cost(size);
+    const settle = bytes.hold(who, itself + mayLog, done);
+    if (settle && !isOurs(who)) bytesOfAll("all", size, true);
+    return settle && ((logs: number) => {
+      settle(itself + cost(logs));
+      if (!isOurs(who)) bytesOfAll("all", logs, true);
+    });
   }
   const proofs = allowance(limits.callsPerSecond, limits.callsPerSecond * 2);
   const exiting = allowance(EXITS, EXITS_BURST);
@@ -262,7 +274,9 @@ export async function startServer(options: ServerOptions) {
   }
 
   /** Calls sent lately, by hash, oldest first. */
-  const sent = new Map<string, { params?: unknown; until: number; next: number; isCounted?: boolean; isTaken?: boolean }>();
+  const sent = new Map<string, { params?: unknown; until: number; next: number }>();
+  /** The calls whose logs are counted for whoever sent them. */
+  const haveCounted = new Set<string>();
 
   const stopTail = tail(
     client,
@@ -481,20 +495,26 @@ export async function startServer(options: ServerOptions) {
         const size = Math.max(tokens ?? GIFT, COUNTED) / GIFT;
         // A third of what can still be stored, so that one address alone cannot fill the session. The first request is always served.
         const part = isOurs(who) ? 1 : Math.min(1, Math.max(size, storable(options.room()) / 3 / GIFT) / limits.faucet);
-        if (!gifts(range, size, false, part)) {
+        const settleGift = gifts.hold(range, size, false, part);
+        if (!settleGift) {
           const minutes = Math.ceil(gifts.secondsTo(range, size, part) / 60);
           throw new Refusal(429, `Too many faucet requests from your network, which has had its share for now. Try again in ${minutes > 1 ? `${minutes} minutes` : "a minute"}`);
         }
         // Whoever is past it still gets the rest, and can bring XLM from Stellar.
-        const more = xlm !== undefined && coins(range, xlm, false, share) ? xlm : undefined;
+        const settleXlm = xlm === undefined ? undefined : coins.hold(range, xlm, false, share);
+        const more = settleXlm && xlm;
         // What did not come is not counted. What may have is.
-        const giveBack = () => more && coins(range, -more, true);
+        const giveBack = () => settleXlm?.(0);
         const came = await options.faucet(to, stellar, isOurs(who), tokens, more).catch((e) => {
           if (e instanceof Unsure) {
             options.onError(e);
             throw new Refusal(502, "Nobody knows whether the XLM came. Look at the balance before you ask again");
           }
           giveBack();
+          if (e instanceof NothingGiven) {
+            settleGift(Math.min(size, GAVE_NOTHING));
+            e = e.cause;
+          }
           // The XLM goes last, so it was not sent. The tokens may have come, and one who asked for no more has to look.
           if (!(e instanceof NotTaken || (e instanceof NoAnswer && xlm !== undefined))) throw e;
           throw unsent(e);
@@ -558,12 +578,13 @@ export async function startServer(options: ServerOptions) {
     // Before anything is charged for it.
     if (!waits && !asked.fits(who, MAX_ASKED_EACH)) throw new Refusal(429, "Too many questions at once");
     const mayLog = method === "sendTransaction" && news.isOn() ? MAY_LOG : 0;
+    let settleLogs: ReturnType<typeof keeps>;
     if (method === "sendTransaction") {
       // The operator's own programs settle and pay out.
       const isFull = options.isFull() && !isOurs(who);
       const size = JSON.stringify(params ?? null).length;
-      const fits = () => bytes(who, mayLog) && (keeps(who, size) || (bytes(who, -mayLog, true), false));
-      if (isFull || !fits()) {
+      settleLogs = isFull ? undefined : keeps(who, size, mayLog);
+      if (!settleLogs) {
         const tooMuch = () => {
           const { low } = shortOf(options.room());
           return new Refusal(429, `Too many bytes of calls${low ? `. ${low}, so each counts ${SCARCE} times until there is more room` : ""}`);
@@ -586,8 +607,7 @@ export async function startServer(options: ServerOptions) {
           // One that nobody signed is turned away below, and takes nothing from the others.
           if ((await isSigned()) && !exiting("all", count / EXITS_FROM_ALL)) return tooMany();
         }
-        bytes(who, mayLog, true);
-        keeps(who, size, true);
+        settleLogs = keeps(who, size, mayLog, true);
       }
     }
     const holdMs = waits && held.fits(who, mostHeld()) ? HOLD_MS : 0;
@@ -602,10 +622,13 @@ export async function startServer(options: ServerOptions) {
     mine.add(who, 1);
     /** Has the logs of this call counted once it ran, unless they are already, as one that is sent again runs once. */
     const counts = (hash?: string) => {
-      const kept = hash === undefined ? undefined : sent.get(hash);
-      if (!hash || kept?.isCounted) return false;
-      sent.set(hash, { until: performance.now() + KEEP_MS, next: 0, ...kept, isCounted: true });
-      void countLogs(who, hash, mayLog);
+      if (!hash || haveCounted.has(hash)) return false;
+      haveCounted.add(hash);
+      for (const oldest of haveCounted) {
+        if (haveCounted.size <= MOST_COUNTED) break;
+        haveCounted.delete(oldest);
+      }
+      void countLogs(who, hash, settleLogs!);
       return true;
     };
     let got = 0, isRunning = false, limit: AbortSignal | undefined;
@@ -621,7 +644,7 @@ export async function startServer(options: ServerOptions) {
       mine.add(who, -1);
       // The engine may have taken it, and only been late to say so.
       if (method === "sendTransaction" && limit?.aborted && !isKnown(who)) isRunning ||= counts(options.journal.exits(params, options.waysOut()).before);
-      if (!isRunning) bytes(who, -mayLog, true);
+      if (!isRunning) settleLogs?.(0);
       if (left.signal.aborted) calls(who, got / ANSWERED_A_CALL, true);
       else if (computes && limit?.aborted) calls(who, LEFT_READ, true);
     }
@@ -632,16 +655,25 @@ export async function startServer(options: ServerOptions) {
     JSON.parse((await options.journal.askChecked(options.node, JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: { transactionHash } }), AbortSignal.timeout(ANSWER_MS))).text).result;
   const isKept = (transactionHash: string) => performance.now() < (sent.get(transactionHash)?.until ?? 0);
   /** Whether the engine took this call and may have run it. One that it refused or gave up never ran, and would now. */
-  const hasTaken = async (transactionHash: string) => (isKept(transactionHash) && sent.get(transactionHash)!.isTaken) || !NOT_TAKEN.has((await askOf("getTransactionStatus", transactionHash)).status);
+  const hasTaken = async (transactionHash: string) => isKept(transactionHash) || !NOT_TAKEN.has((await askOf("getTransactionStatus", transactionHash)).status);
 
-  /** Charges the sender for what a call logged, once it ran. Until then it counts as `mayLog`. */
-  async function countLogs(who: string, transactionHash: string, mayLog: number) {
+  /** Charges the sender for what a call logged, once it ran, or for the questions about it if it never did. */
+  async function countLogs(who: string, transactionHash: string, settle: (logs: number) => void) {
+    const until = performance.now() + KEEP_MS;
+    let logs = 0, asked = 0;
     while (!closing.signal.aborted) {
       let receipt = await (news.isOn() ? news.receipt(transactionHash, TOLD_MS) : sleep(ASKED_MS, undefined, { signal: closing.signal, ref: false }).catch(() => {}));
       try {
         if (!receipt && !closing.signal.aborted) {
+          // One that takes long pays as it goes.
+          if (++asked > FREE_QUESTIONS) calls(who, 1, true);
           const { status } = await askOf("getTransactionStatus", transactionHash);
-          if (NOT_TAKEN.has(status) && !isKept(transactionHash)) break;
+          if (NOT_TAKEN.has(status) && performance.now() >= until && !isKept(transactionHash)) {
+            calls(who, Math.min(asked, FREE_QUESTIONS), true);
+            // Sent again it can still run.
+            haveCounted.delete(transactionHash);
+            break;
+          }
           if (status === "committed") receipt = await askOf("getTransactionReceipt", transactionHash);
         }
       } catch {
@@ -653,10 +685,10 @@ export async function startServer(options: ServerOptions) {
       const shared = new Set([tasks, random, keys, ...tokens.map((token) => token.engine)]);
       const { bytes, entries } = logged(events, ({ address }) => shared.has(address));
       // In hex, two letters are a byte.
-      keeps(who, bytes / 2 + entries, true);
+      logs = bytes / 2 + entries;
       break;
     }
-    bytes(who, -mayLog, true);
+    settle(logs);
   }
 
   async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void, hasRoom = () => false, retried = () => {}) {
@@ -721,9 +753,8 @@ export async function startServer(options: ServerOptions) {
     }
     const hash = JSON.parse(answer).result?.transactionHash;
     if (!hash) return;
-    const isCounted = sent.get(hash)?.isCounted;
     sent.delete(hash);
-    sent.set(hash, { isCounted, isTaken: true, ...(JSON.stringify(params).length <= KEEP_BYTES && { params }), until: now + KEEP_MS, next: now + RESEND_MS });
+    sent.set(hash, { ...(JSON.stringify(params).length <= KEEP_BYTES && { params }), until: now + KEEP_MS, next: now + RESEND_MS });
   }
 
   function open(who: string, names: string[], response: ServerResponse, background: boolean) {

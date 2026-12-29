@@ -56,6 +56,34 @@ test("a clock that is set changes nothing, and what is done already leaves nobod
   assert(may("1.1.1.1", 0));
 });
 
+test("a rented range gets four places' worth, however many of its addresses log more than they said", (t) => {
+  const now = performance.now.bind(performance);
+  let passed = 0;
+  t.mock.method(performance, "now", () => now() + passed);
+  // In megabytes, as the gateway has it: 10 at once and 0.3 a second for each, a tenth held for each call, and one logged.
+  for (const [atOnce, most] of [[1, 40 + 72 + 15], [100, 400]] as const) {
+    const bytes = allowance(0.3, 10, 1, Infinity, 12);
+    let logged = 0;
+    for (let i = 0; i < 240; i++, passed += 250) {
+      const held = Array.from({ length: atOnce }, () => bytes.hold(`2001:db8:${atOnce}:${i}`, 0.1));
+      for (const settle of held) if (settle) settle(1), logged++;
+    }
+    assert(logged >= 40 && logged <= most, `${logged} MB in a minute, ${atOnce} at once`);
+  }
+});
+
+test("what is given back is never more than was taken", () => {
+  const bytes = allowance(0.001, 10);
+  // Uses up the range.
+  for (let i = 0; i < 4; i++) assert(bytes(`2001:db8:1:${i}`, 10));
+  for (let i = 10; i < 60; i++) bytes.hold(`2001:db8:1:${i}`, 1, true)!(0);
+  assert(!bytes("2001:db8:1:99", 1));
+  const settle = bytes.hold("1.1.1.1", 4)!;
+  assert(!bytes("1.1.1.1", 7));
+  settle(1);
+  assert(bytes("1.1.1.1", 9) && !bytes("1.1.1.1", 1));
+});
+
 test("a range of addresses that holds more than its four places together makes room first, and what is over is counted out", () => {
   const dropped: string[] = [];
   const put = shelf(10, 60);

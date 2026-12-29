@@ -46,7 +46,7 @@ import { post } from "../src/post.ts";
 import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
 import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, type ServerOptions, startServer } from "../src/server.ts";
 import { giftsFor, storable } from "../src/space.ts";
-import { Unsure } from "../src/stock.ts";
+import { NothingGiven, Unsure } from "../src/stock.ts";
 import { shows } from "./shows.ts";
 
 const url = "http://127.0.0.1:9621";
@@ -1210,7 +1210,8 @@ const LOGS = {
 };
 
 /** An engine that tells of its blocks and makes one for each call it is sent, unless it `waits`. */
-async function loud(t: TestContext, port: number, given: Partial<ServerOptions> = {}) {
+/** As the released engine, it tells of no blocks. */
+async function loud(t: TestContext, port: number, given: Partial<ServerOptions> = {}, isReleased = false) {
   const said = new Map<string, keyof typeof LOGS>();
   const blocks: { hash: string; events: object[] }[][] = [];
   const it = { waits: false, waiting: [] as string[], sent: 0, computed: 0, asked: 0 };
@@ -1228,7 +1229,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
       it.asked++;
       if (params.isLost) return void (await sleep(params.ms), answer({}));
       const hash = params.hash ?? `call${++it.sent}`;
-      if (said.has(hash)) return answer({ transactionHash: hash });
+      if (said.has(hash) || params.isDropped) return answer({ transactionHash: hash });
       said.set(hash, params.logs ?? "nothing");
       if (it.waits) it.waiting.push(hash);
       else run([hash]);
@@ -1243,6 +1244,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
     }
     if (method === "getTransactionReceipt") return answer({ events: LOGS[said.get(params.transactionHash)!] });
     if (method !== "flyby_next") return answer({ status: !said.has(params.transactionHash) ? "unknown" : it.waits ? "pending" : "committed" });
+    if (isReleased) return (isAsked = true, response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } })));
     if (params.after === undefined) return answer({ blockHeight: String(blocks.length), transactions: [], receipts: [] });
     // The gateway knows by now that this engine tells of its blocks.
     isAsked = true;
@@ -1265,7 +1267,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
   await shows(async () => isAsked, true);
   const ask = async (from: string, method: string, params: object, signal?: AbortSignal) =>
     (await fetch(`http://127.0.0.1:${port}/rpc`, { method: "POST", signal: signal ?? null, headers: { "x-forwarded-for": from }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) })).status;
-  return Object.assign(it, { ask, send: (from: string, params: { logs?: keyof typeof LOGS; isExit?: boolean; hash?: string; code?: string; ms?: number; isLost?: boolean } = {}) => ask(from, "sendTransaction", params), run: () => run(it.waiting.splice(0)) });
+  return Object.assign(it, { ask, send: (from: string, params: { logs?: keyof typeof LOGS; isExit?: boolean; hash?: string; code?: string; ms?: number; isLost?: boolean; isDropped?: boolean } = {}) => ask(from, "sendTransaction", params), run: () => run(it.waiting.splice(0)) });
 }
 
 test("what a call logs counts for whoever sent it, but keeps nobody from their money", async (t) => {
@@ -1359,6 +1361,40 @@ test("a call that the engine never took is no better off once the session is ful
   assert.equal(engine.asked, 2);
   await engine.send("8.9.8.2", { hash: "taken" });
   assert.equal(engine.asked, 3);
+});
+
+test("whoever rents a range of addresses may log four callers' worth, whatever each of them logs", async (t) => {
+  const engine = await loud(t, 9728);
+  let sent = 0;
+  for (let i = 0; i < 150; i++) if ((await engine.send(`2001:db8:5:${i}::1`, { logs: "megabyte" })) === 200) sent++;
+  assert(sent >= 35 && sent <= 70, `${sent} megabytes`);
+  // Money comes out all the same, and makes no room for more.
+  for (let i = 0; i < 30; i++) assert.equal(await engine.send(`2001:db8:5:${i}::1`, { isExit: true }), 200);
+  assert.deepEqual([await engine.send("2001:db8:5:999::1", { logs: "megabyte" }), await engine.send("8.9.8.3")], [429, 200]);
+});
+
+test("a call that is sent again after a while has paid for what it logged", async (t) => {
+  const engine = await loud(t, 9730);
+  const pass = passer(t);
+  const all = async () => { for (let i = 0; i < 6; i++) assert.equal(await engine.send("8.9.8.4", { logs: "megabyte", hash: `again${i}` }), 200); };
+  await all();
+  await sleep(200);
+  pass(15_000);
+  await all();
+  await sleep(200);
+  let sent = 0;
+  while (sent < 30 && (await engine.send("8.9.8.4", { logs: "megabyte" })) === 200) sent++;
+  assert(sent >= 7, `${sent} megabytes`);
+});
+
+test("calls that never run pay for the questions about them", async (t) => {
+  const engine = await loud(t, 9732, { limits: { callsPerSecond: 20, faucet: 1 } }, true);
+  for (let i = 0; i < 20; i++) assert.equal(await engine.send("8.9.8.5", { hash: `dropped${i}`, isDropped: true }), 200);
+  assert.equal(await engine.send("8.9.8.6"), 200);
+  await sleep(9000);
+  assert.equal(await engine.ask("8.9.8.5", "getChainTip", {}), 200);
+  await sleep(3500);
+  assert.deepEqual([await engine.ask("8.9.8.5", "getChainTip", {}), await engine.ask("8.9.8.6", "getChainTip", {})], [429, 200]);
 });
 
 test("a batch that blocks keep breaking off counts for all that is in it", async (t) => {
@@ -1666,6 +1702,23 @@ test("one address gets tokens for a third of the memory that is free, and whoeve
   assert.equal(await ask("4.3.0.4", 20), 200);
 });
 
+test("a request that the faucet gave nothing for takes nothing from an address, unless it asks thousands of times", async (t) => {
+  let isDown = true;
+  t.after(await startServer({
+    ...options, port: 9734, limits: { callsPerSecond: 5000, faucet: 30 }, room: roomy, onError: () => {},
+    faucet: async () => { if (isDown) throw new NothingGiven("The faucet gave nothing", { cause: new NotTaken("It is down") }); return false; },
+  }));
+  const engine = toBase58(operator.account.address);
+  const ask = async (who: string) => (await fetch("http://127.0.0.1:9734/faucet", { method: "POST", headers: { "x-forwarded-for": who }, body: JSON.stringify({ engine, tokens: 6 }) })).status;
+  for (let i = 0; i < 300; i++) assert.equal(await ask("4.6.0.1"), 424);
+  isDown = false;
+  for (let i = 0; i < 80; i++) assert.equal(await ask("4.6.0.1"), 200);
+  isDown = true;
+  let asked = 0;
+  while (asked < 5000 && (await ask("4.6.0.2")) === 424) asked++;
+  assert(asked > 2000 && asked < 4000, `${asked} times`);
+});
+
 test("the faucet and the calls are limited per caller", async (t) => {
   const engine = toBase58(operator.account.address);
   const codes: number[] = [];
@@ -1865,7 +1918,7 @@ test("a receipt that is a moment behind its call still comes in the same trip", 
     return real(at, init);
   });
   // The gateway waits for it by this clock, which goes slowly, so that a slow machine is as quick as any.
-  t.mock.method(Date, "now", ((now, began) => () => began + (now() - began) / 50)(Date.now, Date.now()));
+  t.mock.method(performance, "now", ((now, began) => () => began + (now() - began) / 50)(performance.now.bind(performance), performance.now()));
   for (let i = 0; i < 5; i++) await assert.rejects(run(stranger, push(feed, 1n), FlybyFeed.v0_1.push), { message: "NotKeeper" });
   assert.equal(late.size, 5);
   assert(!receipts.includes("getTransactionReceipt"), receipts.join());
@@ -1964,8 +2017,8 @@ test("a call counts as one where the engine tells of its blocks, else as three, 
       headers: { "x-forwarded-for": "8.8.8.8" },
     });
     // The time stands still, so that the address gets nothing back meanwhile, however slow the machine.
-    const now = Date.now();
-    const still = t.mock.method(Date, "now", () => now);
+    const now = performance.now();
+    const still = t.mock.method(performance, "now", () => now);
     const answers = Array.from({ length: 70 }, send);
     while (asked.size < most) await sleep(2);
     let isOver = false;
@@ -2048,9 +2101,9 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
 });
 
 test("a read that blocks keep breaking off goes on for seconds, but leaves half of its address's places to others", { timeout: 60_000 }, async (t) => {
-  let [isTorn, asked, now] = [true, 0, Date.now()];
+  let [isTorn, asked, now] = [true, 0, performance.now()];
   // The five seconds pass only when this says so, and the ten that any answer has never do, or a slow machine would end the reads.
-  t.mock.method(Date, "now", () => now);
+  t.mock.method(performance, "now", () => now);
   const later = setTimeout;
   t.mock.method(globalThis, "setTimeout", (run: () => void, ms?: number, ...its: []) => later(run, ms === 10_000 ? 60_000 : ms, ...its));
   const node = createServer((_, response) => {
