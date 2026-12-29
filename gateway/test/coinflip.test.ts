@@ -21,6 +21,7 @@ import { past } from "../../apps/past.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { startSession } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
+import { whole } from "../src/whole.ts";
 import { shows } from "./shows.ts";
 
 const net = NETWORKS.local;
@@ -97,7 +98,7 @@ test("a flip pays whoever is right, a person comes before the bank, and what was
     assert.ok(flips < 30n, "the coin always lands on one side");
     const [had, was] = [await held(alice), await banked()];
     // What the page asks for before it sends the seed is the request that comes.
-    const slot = await nextRequest((signal) => flip.view({ ...at, args: { heads: true, stake: STAKE, seed: NO_SEED, waits: false }, caller: alice.account.address, signal }));
+    const slot = await nextRequest((signal) => whole(() => flip.view({ ...at, args: { heads: true, stake: STAKE, seed: NO_SEED, waits: false }, caller: alice.account.address, signal })));
     const seed = await put(alice, true);
     const { heads, flip: { rival } } = await landed(seed);
     assert.equal(rival, null);
