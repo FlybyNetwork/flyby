@@ -36,25 +36,30 @@ export interface Place {
   home: ReturnType<typeof toEngine>;
 }
 
-export interface App<Home> {
+type Options = ReturnType<typeof clientOptions> & { wasmHash: Uint8Array };
+type Made = Promise<contract.AssembledTransaction<unknown>>;
+
+/** Our own contracts' constructors take these two. One with other arguments, or none, says in `deploy` how it's made. */
+interface Taken {
+  hub: string;
+  owner: string;
+}
+type Maker<Home> =
+  | { Home: { new (options: contract.ClientOptions): Home; deploy(args: Taken, options: Options): Made }; deploy?: undefined }
+  | { Home: new (options: contract.ClientOptions) => Home; deploy(args: Taken, options: Options): Made };
+
+export type App<Home> = Maker<Home> & {
   /** Its name in contracts/stellar, without the ending, and its file in contracts/engine. */
   stellar: string;
   engine: string;
-  Home: {
-    new (options: contract.ClientOptions): Home;
-    deploy(
-      args: { hub: string; owner: string },
-      options: ReturnType<typeof clientOptions> & { wasmHash: Uint8Array },
-    ): Promise<contract.AssembledTransaction<unknown>>;
-  };
   initialize: (at: ContractAddress, place: Place) => Parameters<typeof run>[1];
   /** Whether `join` was done, for one that can be done only once. */
   joined?: (flyby: Flyby, home: string) => Promise<boolean>;
   /** Calls of its contract on the session that bring players' money out. They go on while the session is nearly out of room. */
   waysOut?: { entrypoint: Uint8Array }[];
-  /** Tells the contract on Stellar where its records go. */
-  join: (home: Home, session: { operator: number; engine_app: Buffer }) => Promise<contract.AssembledTransaction<unknown>>;
-}
+  /** Tells the contract on Stellar where its records go, unless it hears that with each record. */
+  join?: (home: Home, session: { operator: number; engine_app: Buffer }) => Made;
+};
 
 const seed = () => randomBytes(32).toString("hex");
 
@@ -64,7 +69,8 @@ function fail(why: string): never {
   process.exit(1);
 }
 
-export async function launch<Home>({ stellar, engine, Home, initialize, joined, waysOut, join: joinSession }: App<Home>) {
+export async function launch<Home>(given: App<Home>) {
+  const { stellar, engine, Home, initialize, joined, waysOut, join: joinSession } = given;
   const { values } = parseArgs({
     options: {
       gateway: { type: "string", default: "http://127.0.0.1:8787" },
@@ -116,7 +122,7 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   await topUp(flyby, wallet.account.address);
   if (!saved.home) {
     const wasmHash = await uploadCode(network, owner, wasm);
-    const made = await Home.deploy({ hub, owner: owner.publicKey() }, { ...clientOptions(network, owner), wasmHash });
+    const made = await (given.deploy ?? given.Home.deploy)({ hub, owner: owner.publicKey() }, { ...clientOptions(network, owner), wasmHash });
     saved.home = ((await made.signAndSend()).result as contract.Client).options.contractId;
     save(file, saved);
   }
@@ -141,7 +147,7 @@ export async function launch<Home>({ stellar, engine, Home, initialize, joined, 
   // One caller can make a contract store about 300 tokens' worth in an hour.
   await topUp(flyby, engineAddress(saved.app), 400n * TOKEN);
   const home = new Home({ ...clientOptions(network, owner), contractId: saved.home });
-  if (!(joined ? await joined(flyby, saved.home) : saved.joined)) {
+  if (joinSession && !(joined ? await joined(flyby, saved.home) : saved.joined)) {
     const tx = await joinSession(home, { operator, engine_app: Buffer.from(engineAddress(saved.app)) });
     // This throws if Stellar took the transaction and it then failed.
     void (await tx.signAndSend()).result;
