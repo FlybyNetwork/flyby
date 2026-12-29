@@ -27,7 +27,10 @@ const secret = join(root, "apps/starter/.env.sdk-test");
 writeFileSync(secret, "KEY=1");
 /** As if a folder with keys was moved. */
 const moved = join(root, "apps/starter/before-sdk-test"), held = `app-${"1".repeat(43)}.json`;
-mkdirSync(moved);
+const spoiled = [held, "keys.json", ".env", "server.pem", "server.crt"].map((name) => join(root, "engine/.cargo", name));
+// A run that was stopped may have left these.
+for (const left of [moved, ...spoiled]) rmSync(left, { recursive: true, force: true });
+mkdirSync(moved, { recursive: true });
 for (const name of [held, "keys.json.new"]) writeFileSync(join(moved, name), "{}");
 try {
   packed = pack(REV);
@@ -120,11 +123,10 @@ test("files with keys are not in a new project, and one that gets there anyway s
   assert.doesNotMatch(readFileSync(join(template, "apps/preview.ts"), "utf8"), /keeper|A-Za-z0-9|by name/);
   assert.match(readFileSync(join(template, "apps/preview.ts"), "utf8"), /\/data\/\*\*`, "\*\*\/keys\.json"\] \} \};/);
   // This folder is copied whole.
-  for (const name of [held, "keys.json", ".env", "server.pem", "server.crt"]) {
-    const key = join(root, "engine/.cargo", name);
+  for (const key of spoiled) {
     writeFileSync(key, "made up");
     try {
-      assert.throws(() => pack(REV), (e: Error) => e.message.includes(`${name} may hold keys, so nothing was packed`));
+      assert.throws(() => pack(REV), (e: Error) => e.message.includes(`${basename(key)} may hold keys, so nothing was packed`));
     } finally {
       rmSync(key);
     }
