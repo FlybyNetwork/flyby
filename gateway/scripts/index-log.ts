@@ -48,7 +48,7 @@ async function events(to?: bigint) {
   const reader = await connect(url), filters = [{ addresses: [NATIVE_TOKEN_ADDRESS] }], sum = createHash("sha256");
   let count = 0;
   for (let cursor: string | undefined; ; ) {
-    const page: Page = await reader.getEvents(cursor ? { filters, limit: 1000, cursor } : { filters, limit: 1000, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } });
+    const page: Page = await reader.getEvents(cursor ? { filters, limit: 200, cursor } : { filters, limit: 200, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } });
     to ??= page.latestIndexedBlockHeight;
     const some = page.events.filter((e) => e.blockHeight <= to!);
     for (const e of some) sum.update(JSON.stringify(e, (_, v) => (typeof v === "bigint" ? `${v}` : v)));
