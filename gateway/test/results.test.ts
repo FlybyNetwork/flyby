@@ -356,6 +356,49 @@ test("someone who was paid too much holds up only as much as that", async (t) =>
   assert.deepEqual(said(), [usd(-29), usd(20), usd(9), 0n]);
 });
 
+test("results that somebody else signed with the same key are put right, also when they came just once", async (t) => {
+  const { books, add, hub, posting, signal, round, isRight, include } = start(t);
+  const thief = address(4);
+  add(mint(ANN, usd(50)), mint(thief, usd(1)), send(ANN, BEN, usd(20)));
+  await round();
+  const forge = () => {
+    hub.said.set(id(thief), usd(30)).set(id(ANN), usd(-50));
+    hub.number++;
+  };
+  forge();
+  await round();
+  isRight();
+  // Between two restarts too, and together with an answer of our own.
+  forge();
+  await round(poster(books, hub));
+  isRight();
+  forge();
+  hub.close_from = 5;
+  await posting.answer(signal);
+  await round();
+  isRight();
+  // In place of ours, which the hub then refuses.
+  add(send(ANN, BEN, usd(1)));
+  const { post } = hub;
+  hub.post = async () => {
+    hub.post = post;
+    forge();
+    throw new Refused("Error(Contract, #32)");
+  };
+  await assert.rejects(include(BEN));
+  await include(BEN);
+  await round();
+  isRight();
+  // Its own signs of life make it ask about nobody.
+  const { asked } = hub;
+  for (let i = 0; i < 2; i++) {
+    hub.close_from = 5;
+    await posting.answer(signal);
+  }
+  await round();
+  assert.equal(hub.asked, asked);
+});
+
 test("what someone brings and loses after an answer got lost is posted in full", async (t) => {
   const { add, hub, posting, signal, round, isRight, include } = start(t);
   add(mint(ANN, usd(10)), mint(BEN, usd(10)), send(ANN, BEN, usd(1)));

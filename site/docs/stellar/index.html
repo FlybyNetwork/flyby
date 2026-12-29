@@ -128,6 +128,7 @@ pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
 }</code></pre>
 <ul>
 <li><code>rollback</code> returns the last committed state. It doesn't call <code>flyby_undelegate</code>.</li>
+<li>If the session still has the record then, only your app there can close it, by releasing it. The operator can't. Until then it can go on changing there, but nothing of it reaches Stellar any more.</li>
 <li>Stellar archives a contract that nobody renews. Renew yours with <code>extend_ttl</code>, as the counter does for 30 days whenever it talks to the hub.</li>
 </ul>
 </section>

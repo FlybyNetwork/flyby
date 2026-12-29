@@ -6,10 +6,12 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
 import { Address, Asset, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
+import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, randomKeyOf, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
+import { asOwner } from "../src/operator.ts";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { AGAINST_RULES, assetContract, bundleMessage, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, uploadCode } from "../src/stellar.ts";
+import { AGAINST_RULES, assetContract, bundleMessage, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, tellRandomKey, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -198,6 +200,37 @@ test("an operator announces new signers, and its owner's account sends nothing f
   const accepted = [{ signer: 0, signature: next.sign(signersMessage(hub, "accept", operator, change)) }];
   const { simulation } = await hub.accept_signers({ operator, signatures: accepted });
   assert.match(simulation && "error" in simulation ? simulation.error : "", /Error\(Contract, #14\)/); // TooEarly
+});
+
+test("the key of random values is found after the operator changes hands, and as old as it is", async () => {
+  const [first, second, third, thief] = [1, 2, 3, 4].map(() => Keypair.random()) as [Keypair, Keypair, Keypair, Keypair];
+  await Promise.all([first, third, thief].map((k) => friendbot(net, k.publicKey())));
+  const contractId = calls.hub.options.contractId;
+  const hub = openHub(net, contractId, first);
+  const operator = (await (await hub.register_operator({ owner: first.publicKey(), signers: [first.rawPublicKey()], threshold: 1 })).signAndSend()).result.unwrap();
+  const [port, key] = [toBase58(randomBytes(32) as never), randomBytes(32)];
+  const read = () => randomKeyOf({ network: net, hub: contractId, operator, port });
+  const tell = (from: Keypair) => tellRandomKey(net, from, port, key, async () => {});
+  assert.equal(await read(), undefined);
+  await tell(first);
+  const said = await read();
+  assert.deepEqual(Buffer.from(said!.key), key);
+  const by = async (one: Keypair) => asOwner(net, contractId, one);
+  // The gateway gets another account, which has the key later.
+  const owner = await by(first);
+  await owner.send(owner.hub.set_sender({ operator, sender: third.publicKey() }));
+  assert.deepEqual(await read(), said);
+  await tell(third);
+  assert.deepEqual(await read(), said);
+  // Whoever steals the key of the account that sends can't put another in place of the owner's.
+  await tellRandomKey(net, thief, port, randomBytes(32), async () => {});
+  await owner.send(owner.hub.set_sender({ operator, sender: thief.publicKey() }));
+  assert.deepEqual(await read(), said);
+  await owner.send(owner.hub.set_sender({ operator, sender: first.publicKey() }));
+  await owner.send(owner.hub.offer_owner({ operator, to: second.publicKey() }));
+  const next = await by(second);
+  await next.send(next.hub.accept_owner({ operator }));
+  assert.deepEqual(await read(), said);
 });
 
 test("a hub that keeps no count of actions is not joined", async () => {

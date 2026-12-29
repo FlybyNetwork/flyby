@@ -1,6 +1,6 @@
 // Does what only an operator's owner may. The gateway may run meanwhile.
 // Usage: npm run operator -- <what> [--network testnet|local] [--dir data/testnet | --hub C… --operator 1] [--key owner.json]
-//   show                    who owns it, and its limits
+//   show                    who owns it, its limits, and whether it is closed
 //   pause <hours>           no deposits and no cash-outs, for up to 72 hours. Nothing ends it early
 //   limit XLM=<a day>       the most of a token that is paid out in a day
 //   cap XLM=<most>          the most of a token that the hub may hold for the session. Zero takes no more deposits
@@ -65,14 +65,18 @@ async function main() {
   const token = (symbol: string) => need(saved?.tokens.find((t) => t.symbol === symbol)?.stellar ?? (StrKey.isValidContract(symbol) && symbol), `This session has no ${symbol}`);
 
   if (what === "show") {
-    const [{ owner }, next, sender, paused, records, { sequence }] = await Promise.all([
+    const [{ owner }, next, sender, paused, records, { sequence }, standing] = await Promise.all([
       reader.operator({ operator }).then((r) => r.result.unwrap()),
       reader.next_owner({ operator }).then((r) => r.result),
       reader.sender({ operator }).then((r) => r.result.unwrap()),
       reader.paused({ operator }).then((r) => r.result),
       reader.app_records({ operator }).then((r) => r.result),
       openRpc(net).getLatestLedger(),
+      reader.standing({ operator }).then((r) => r.result).catch((e) => {
+        if (!lacksCall(e)) throw e;
+      }),
     ]);
+    if (standing?.closed) return `Owner: ${owner}\nClosed for good. Nobody can open it again, and its players leave by themselves`;
     const limits = await Promise.all((saved?.tokens ?? []).map(async ({ symbol, stellar }) => {
       const limit = (await reader.limit({ operator, token: stellar })).result;
       if (!limit) return `${symbol}: no limit a day`;
@@ -84,6 +88,7 @@ async function main() {
       `Owner: ${owner}${next ? `, offered to ${next}` : ""}`,
       `Commits are sent by: ${sender}`,
       paused && sequence < paused.until ? `Paused until ledger ${paused.until}, in about ${Math.ceil((paused.until - sequence) / LEDGERS_AN_HOUR)} hours` : "Not paused",
+      ...(standing?.close_from != null ? [`Somebody asked for a sign of life. Unless the gateway posts one, anyone can close it for good from ledger ${standing.close_from}`] : []),
       ...limits,
       `Records of each app: ${records === undefined ? "no limit a day" : `${records} a day`}`,
     ].join("\n");

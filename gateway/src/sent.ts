@@ -1,9 +1,9 @@
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
-import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
-import { fromEngine } from "@flyby/sdk";
+import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
+import { type Client, fromEngine, standIn } from "@flyby/sdk";
 import type { CashOut, Queued } from "./stellar.ts";
-import { allOf, type EngineEvent } from "./tail.ts";
+import { allOf, type EngineEvent, groups, PER_FILTER, readEvents } from "./tail.ts";
 
 export interface Token {
   stellar: string;
@@ -35,6 +35,36 @@ export function sentIn(events: EngineEvent[], tokens: Token[]) {
     }
   }
   return { bundles: [...bundles.values()], exits };
+}
+
+/** Receivers that are looked up with one question. */
+const AT_ONCE = 5;
+
+/** The same with whoever paid them by `pay_out`, for which the exit names only the receiver. The token tells it by the transfer right before. */
+export async function withPayers(client: Client, tokens: Token[], exits: CashOut[], from: bigint) {
+  const id = ({ token, player, total }: Pick<CashOut, "token" | "player" | "total">) => `${token} ${toBase58(player as ContractAddress)} ${total}`;
+  const receivers = new Map(exits.flatMap(({ player, to }) => {
+    const one = standIn(to);
+    return Buffer.from(one).equals(player) ? [[toBase58(one), one] as const] : [];
+  }));
+  const { TransferEvent } = thruput_erc20_if.v0_1.events, { ExitEvent } = token_events.v0_1;
+  const payers = new Map<string, Uint8Array>();
+  for (const [first, ...rest] of groups([...receivers.values()], AT_ONCE)) {
+    const oneOf = [first!, ...rest] as const;
+    const wanted = groups(tokens.map((t) => t.engine), PER_FILTER).flatMap((contracts) => [
+      TransferEvent.filter({ addresses: contracts, topics: { to: { oneOf } } }),
+      ExitEvent.filter({ addresses: contracts, topics: { player: { oneOf } } }),
+    ]);
+    const last = new Map<string, Uint8Array>();
+    for (const { event } of (await readEvents(client, wanted, from)).events) {
+      const token = tokens.find((t) => toBase58(t.engine) === toBase58(event.address))!.stellar;
+      const transfer = TransferEvent.decode(event), exit = transfer ? null : ExitEvent.decode(event);
+      if (transfer) last.set(`${token} ${toBase58(transfer.topics.to)}`, transfer.topics.from);
+      const payer = exit && last.get(`${token} ${toBase58(exit.topics.player)}`);
+      if (payer) payers.set(id({ token, player: exit.topics.player, total: exit.fields.total }), payer);
+    }
+  }
+  return exits.map((out) => ({ ...out, payer: payers.get(id(out)) }));
 }
 
 function addToBundle(

@@ -14,15 +14,19 @@ import { Keypair, rpc } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
-import { clientOptions, dueTo, friendbot, fund, gas, leave, NETWORKS, openRpc, openWallet, run, standIn, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { FlybyRandom, flyby_engine as random_engine } from "@flyby/sdk/bindings/flyby_random.ts";
+import { checkSealed, clientOptions, dueTo, engineAddress, friendbot, fund, gas, leave, NETWORKS, openRpc, openWallet, randomKeyOf, randomSecret, randomSeed, run, standIn, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { ledgerOf, restoreCopy, saveCopy } from "../src/backup.ts";
 import { asOwner } from "../src/operator.ts";
+import { sentIn, toStellar, withPayers } from "../src/sent.ts";
 import { startSession } from "../src/session.ts";
+import { allOf, readEvents } from "../src/tail.ts";
 import { toText } from "../src/text.ts";
 import { whole } from "../src/whole.ts";
 import { quickHub } from "./quick.ts";
 
 const net = NETWORKS.local;
+const { RandomEvent, RandomRequestEvent } = random_engine.v0_1;
 const log: any[] = [];
 
 async function until(what: string, read: () => unknown, seconds = 240) {
@@ -90,12 +94,36 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   await until("the payout after it", async () => (await paid()) === 2600n, 400);
   assert((await now()) >= end);
 
+  const about = { network: net, hub: id, operator, port: toBase58(session!.port) };
+  /** The operator's part of a sealed request, checked with the key that a player's browser reads. */
+  const drawn = async (tag: bigint) => {
+    const key = await randomKeyOf(about);
+    const [terms, address] = [randomSeed(), session!.random];
+    const { hash } = await randomSecret();
+    await run(wallet(), FlybyRandom.v0_1.requestSealed.invocation(address, gas(), { tag, terms, hashes: [hash] }));
+    let answered: ReturnType<typeof RandomEvent.decode> | undefined;
+    let asked: ReturnType<typeof RandomRequestEvent.decode> | undefined;
+    await until("the operator's part", async () => {
+      const { events } = await readEvents(session!.client, allOf([address]), 1n);
+      asked = events.map((e) => RandomRequestEvent.decode(e.event)).find((e) => e?.fields.tag === tag);
+      answered = events.map((e) => RandomEvent.decode(e.event)).find((e) => e?.fields.tag === tag);
+      return answered;
+    });
+    const holds = async () => checkSealed(asked!, { terms, hashes: [hash] }, answered!, (await randomKeyOf(about))!.key);
+    assert(await holds());
+    return { key, holds };
+  };
+  const before = await drawn(1n);
+
   // From here on the owner's key is not in the session's folder.
   const second = Keypair.random();
   await owner.send(owner.hub.offer_owner({ operator, to: second.publicKey() }));
   const next = await asOwner(net, id, second);
   await next.send(next.hub.accept_owner({ operator }));
   await assert.rejects(owner.send(owner.hub.pause({ operator, ledgers: 1 })));
+  // Players check values as ever, also those from before, and the key counts as known since the start.
+  assert(await before.holds());
+  assert.deepEqual((await drawn(2n)).key, before.key);
 
   await stop();
   const [copy, ledger] = [join(root, "copy"), ledgerOf(openRpc(net))];
@@ -140,9 +168,22 @@ test("an owner limits, pauses and hands over, the session outlives a long absenc
   await run(wallet(), holdFor.invocation(xlm!.engine, gas(), { id: 7n, player: friendly as never, amount: 500n * TOKEN }));
   await run(wallet(), holdTimes.invocation(xlm!.engine, gas(), { id: 7n, times: 2n }));
   await run(wallet(), payOut.invocation(xlm!.engine, gas(), { to: toEngine(seller.publicKey()), amount: 300n * TOKEN }));
+  // The exit names only its receiver, and a limit of payouts counts by who paid.
+  const ours = [{ stellar: token, engine: xlm!.engine }];
+  const { events } = await readEvents(session!.client, toStellar(engineAddress(about.port), ours), 1n);
+  const exits = await withPayers(session!.client, ours, sentIn(events, ours).exits, 1n);
+  assert.deepEqual(exits.map(({ to, payer }) => [to === seller.publicKey(), payer && Buffer.from(payer).equals(player)]),
+    [...Array(exits.length - 1).fill([false, undefined]), [true, true]]);
   // It posts results as it starts, and then every five minutes.
   await stop();
-  await open();
+  // Its new owner closes it, and opens it again on the hub alone.
+  await next.send(next.hub.set_cap({ operator, token, cap: 0n }));
+  await open({ caps: undefined, closing: true });
+  assert.equal(session!.closing, true);
+  await stop();
+  await next.send(next.hub.set_cap({ operator, token, cap: 20_000n * TOKEN }));
+  await open({ caps: undefined });
+  assert.equal(session!.closing, false);
   const result = async (whose: Buffer) => (await hub.account({ operator, token, player: whose })).result.result / TOKEN;
   await until("the results", async () => (await result(friendly)) === 1000n);
   assert.deepEqual([await result(player), await result(Buffer.from(standIn(seller.publicKey())))], [-1300n, 300n]);
