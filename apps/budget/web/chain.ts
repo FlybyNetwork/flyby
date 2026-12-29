@@ -166,15 +166,16 @@ export class Chain {
       },
       getHealth: async () => ({ status: "healthy", latestLedger: now(), oldestLedger: now() - this.remembers + 1, ledgerRetentionWindow: this.remembers }),
       getEvents: async ({ startLedger, cursor, filters: [{ contractIds, topics: [wanted] }], limit }: any) => {
-        const latestLedger = now(), from = cursor ? Number(cursor) : startLedger;
-        if (from <= latestLedger - this.remembers || from > latestLedger) throw new Error("startLedger must be within the ledger range");
+        const latestLedger = now(), [from, skip] = cursor ? cursor.split("-").map(Number) : [startLedger, 0];
+        if (from <= latestLedger - this.remembers || (from > latestLedger && !cursor)) throw new Error("startLedger must be within the ledger range");
         const found = seen().filter(({ ledger, isOk, amount }) => isOk && amount && ledger >= from).map(({ hash, envelope, ...one }) => {
           const { topics, data } = transferEvent(one.from, one.to, one.amount);
           return { txHash: hash, ledger: one.ledger, value: data, topics: topics.map((topic) => topic.toXdr("base64")) };
         });
-        const events = found.filter(({ topics }) => contractIds.includes(TOKEN_AT) && wanted.every((topic: string, i: number) => topic === "*" || topic === topics[i]));
-        // It goes on by ledgers, which is enough while none has more than a page.
-        return { latestLedger, events: events.slice(0, limit), cursor: String((events[limit - 1]?.ledger ?? latestLedger) + 1) };
+        const all = found.filter(({ topics }) => contractIds.includes(TOKEN_AT) && wanted.every((topic: string, i: number) => topic === "*" || topic === topics[i]));
+        // Where it goes on: from a ledger, and how many of what was found there since were given before.
+        const events = all.slice(skip, skip + limit);
+        return { latestLedger, events, cursor: events.length < limit ? `${latestLedger + 1}-0` : `${from}-${skip + limit}` };
       },
       prepareTransaction: async (tx: Transaction) => tx,
       getLedgerEntries: async (key: xdr.LedgerKey) => {

@@ -96,7 +96,7 @@ node apps/budget/web/buy.ts &lt;the budget's address&gt; http://127.0.0.1:8402/p
       <li>It runs for 30 days at most, and pays only the addresses that you signed for, 20 at most.</li>
       <li>The limit refills over a minute, so up to twice as much can go in the first one.</li>
       <li>The shop pays Stellar's fee, about 0.003 XLM for each payment. It refuses one that costs it more than 0.005.</li>
-      <li>A shop can take the money and not answer. The program then keeps the payment and asks for its answer first whenever it buys there again, for a week.</li>
+      <li>A shop can take the money and not answer. The program then keeps the payment and asks for its answer first whenever it buys there again. Until that is settled it buys nothing else at the same address, for a week at most. Other addresses aren't affected.</li>
       <li>The shop keeps an answer for a week. It gives it again only to whoever knows the payment's identifier. A payment without one is answered once.</li>
       <li>A shop has several accounts that send the payments, as each can send one in a ledger. The template's has five, which is about one payment a second. When 30 wait, it tells more buyers to come back before they sign.</li>
       <li><code>buy.ts</code> and <code>agent.ts</code> share a key and a folder. If two run at once and buy at the same address, both can get the answer to one payment. Copies of the repository with a key each don't have that.</li>

@@ -57,8 +57,9 @@ async function serve(listener: RequestListener) {
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/price`, use: (next: RequestListener) => void (handle = next) };
 }
 
+type Shelf = Omit<Kept, "all"> & { all(): any[] };
 /** A shop that sells one answer after the other, and what it keeps. */
-async function open({ amount = PRICE, to = payTo, kept = memory<any>() as Kept, work = undefined as (() => Promise<string>) | undefined } = {}) {
+async function open({ amount = PRICE, to = payTo, kept = memory<any>() as Shelf, work = undefined as (() => Promise<string>) | undefined } = {}) {
   const made = { answers: 0 };
   const place = await serve(() => {});
   const start = (price = amount, { server = chain.server(), keys = [shopKey], store = kept, sells = true } = {}) => {
@@ -607,7 +608,7 @@ test("thirty buyers at once are all served, and one too many is told before it s
 test("two shops with one folder know each other's sales", async () => {
   const folder = mkdtempSync(join(tmpdir(), "sales-"));
   try {
-    const shop = await open({ kept: inFolder(folder) });
+    const shop = await open({ kept: inFolder(folder) as Shelf });
     const other = shop.till;
     shop.start();
     const payment = named(await signed(shop.url), "pay_0123456789abcdef");
@@ -623,7 +624,7 @@ test("two shops with one folder know each other's sales", async () => {
 test("of two shops with one folder, one that comes too late with a payment gives the other's answer and drops nothing", async () => {
   const folder = mkdtempSync(join(tmpdir(), "sales-"));
   try {
-    const shop = await open({ kept: inFolder(folder) });
+    const shop = await open({ kept: inFolder(folder) as Shelf });
     const first = shop.till, server = chain.server();
     let go = () => {};
     const gate = new Promise<void>((done) => { go = done; });
@@ -636,7 +637,7 @@ test("of two shops with one folder, one that comes too late with a payment gives
     go();
     assert.equal(await (await late).text(), answer);
     assert.equal(await (await get(shop.url, payment)).text(), answer);
-    assert.deepEqual([chain.paid().length, shop.kept.all().length], [1, 1]);
+    assert.deepEqual([chain.paid().length, [...shop.kept.all()].length], [1, 1]);
   } finally {
     rmSync(folder, { recursive: true });
   }
@@ -710,6 +711,22 @@ test("one transfer to the shop counts for one payment, whatever else its payer s
   // Nor does a smaller one, with the payment beside it.
   landed!.amount = 1n;
   assert.deepEqual(await says([mine!]), [{ fate: "waits" }, { fate: "waits" }]);
+});
+
+test("a payment is found among more transfers than Stellar's server tells of at once", async () => {
+  const shop = await open(), payer = Keypair.random(), change = { from: payer.publicKey(), key: payer };
+  const [mine, waiting] = await Promise.all([signed(shop.url, change), signed(shop.url, change)]);
+  settleAlone(mine!);
+  chain.ms += 5000;
+  const [landed] = chain.paid(), other = settledOther();
+  chain.landed.splice(0, 1, ...Array.from({ length: 1005 }, (_, i) => ({ ...landed!, envelope: other, hash: `other ${i}` })), landed!);
+  const [found, not] = await Promise.all([mine!, waiting!].map(({ payload }) => stellarSays(NET, chain.server(), readTransfer(payload.transaction, NET))));
+  assert.deepEqual([found, not], [{ fate: "paid", transaction: landed!.hash }, { fate: "waits" }]);
+  /** A transaction in which the payer signed nothing. */
+  function settledOther() {
+    const { call: { func } } = readTransfer(mine!.payload.transaction, NET);
+    return new TransactionBuilder(new Source(payer.publicKey(), "1"), { fee: "100", networkPassphrase: NET.passphrase }).addOperation(Operation.invokeHostFunction({ func, auth: [] })).setTimeout(0).build().toXdr();
+  }
 });
 
 test("a payment from an account that somebody else sent is found by its transfer", async () => {
@@ -837,6 +854,19 @@ test("a shop that goes on for long drops what it sold over a week ago", async ()
   assert.equal(shop.kept.all().length, 1);
 });
 
+test("a shop drops its old sales a few at a time, reads none of the others for that, and keeps what isn't settled", async () => {
+  const kept = memory<any>(), sale = (i: number, more = {}) => ({ key: `old${i}`, id: `identifier_number_${i}`, payment: "", payer: payTo, answer: "a", at: chain.ms - 8 * DAY + i, isPaid: true, ...more });
+  for (let i = 0; i < 30; i++) kept.set(sale(i));
+  for (let i = 0; i < 5; i++) kept.set({ ...sale(i), key: `new${i}`, id: undefined, at: chain.ms - DAY });
+  let [reads, alls] = [0, 0];
+  const shop = await open({ kept: { ...kept, get: (key: string) => (reads++, kept.get(key)), all: () => (alls++, kept.all()) } as never });
+  await buyer().buy(shop.url, PRICE, take);
+  assert.equal(kept.all().length, 30 - 20 + 5 + 1);
+  await buyer().buy(shop.url, PRICE, take);
+  assert.equal(kept.all().length, 5 + 2);
+  assert.ok(reads < 40 && alls === 1, `${reads} ${alls}`);
+});
+
 test("a budget's address follows from its owner's, so one whose opening had no answer is found", async () => {
   // One that is on testnet.
   assert.equal(placeOf(NET, "GDTYWDWEKX6MMCAH6NXLQKJHLAZLXZ2CJE2LLDONBLJVXIZ2FEVQTPZH", 0), "CAV6KRMTXJGGDNQ5I2C56HJ7VPEIHLPEAIMUA2BEWMMSAX52ZGRPTPEO");
@@ -872,9 +902,20 @@ test("a model does a task with a budget: it sees what is sold, buys and answers"
   const { model, heard } = fixed([call("look", "")], [call("buy", { address: shop.url, most: "0.01" })], (read) => `It said ${JSON.parse(read).from_shop}`);
   const said: string[] = [];
   assert.equal(await work("Buy the price", model, buyer(), { shops: [shop.url], most: PRICE }, memory(), (text) => said.push(text)), "It said answer 3");
-  assert.deepEqual(JSON.parse(heard[1]!.at(-1)!.content!), { shops: [{ address: shop.url, from_shop: { about: "A price", prices: ["0.01 XLM"] } }], left_in_budget: "1 XLM" });
+  assert.deepEqual(JSON.parse(heard[1]!.at(-1)!.content!), { shops: [{ address: shop.url, prices: ["0.01 XLM"], from_shop: { about: "A price" } }], left_in_budget: "1 XLM" });
   assert.ok(said.includes(`Paid 0.01 XLM in ${chain.paid()[0]!.hash}`));
   assert.equal(chain.paid().length, 1);
+});
+
+test("a model sees only the prices that its budget can pay, and why it can't pay the others", async () => {
+  const shop = await open(), asked = unpack((await get(shop.url)).headers.get("payment-required")!) as Asked, [ours] = asked.accepts;
+  const offers = [{ ...ours!, network: "eip155:8453", asset: "USDC", amount: "10000" }, { ...ours!, asset: contractAt(8) }, { ...ours!, payTo: agent.publicKey() }, { ...ours!, amount: "1.5" }, ours!, null];
+  const { url } = await serve((_, response) => void response.writeHead(402, { "payment-required": pack({ ...asked, accepts: offers as never }) }).end());
+  const { model, heard } = fixed([call("look", {})], "Seen");
+  await work("Look", model, buyer(), { shops: [url], most: PRICE }, memory(), () => {});
+  const [{ prices, from_shop: { cannot_be_paid_here: others } }] = JSON.parse(heard[1]!.at(-1)!.content!).shops;
+  assert.deepEqual([prices, others.length], [["0.01 XLM"], 5]);
+  for (const [i, why] of [/on eip155:8453/, /another token/, /owner didn't name/, /can't be read/, /undefined/].entries()) assert.match(others[i], why);
 });
 
 test("a shop that gives a model orders gets it to pay no more, nobody else, and changes neither task nor rules", async () => {

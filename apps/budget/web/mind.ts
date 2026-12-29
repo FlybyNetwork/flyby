@@ -1,6 +1,5 @@
-import { TOKEN } from "@flyby/sdk";
 import { exact, typed } from "../../money.ts";
-import { type Buyer, type Kept, offersOf } from "./buyer.ts";
+import type { Buyer, Kept } from "./buyer.ts";
 
 export type Message =
   | { role: "system" | "user"; content: string }
@@ -70,7 +69,7 @@ export interface Purchase {
 /** Has a model do a task with a budget, and says and returns its answer. The model only ever asks for a purchase. Where and for how much it can
  * buy is decided here, and by the budget's contract on Stellar, whatever it was told or read. If it stops before the task is done, the same
  * task goes on with what is in `kept`, and nothing of that is paid again. */
-export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" | "look">, { shops, most }: Allowed, kept: Kept<Purchase>, say: (text: string) => void) {
+export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" | "look" | "offers">, { shops, most }: Allowed, kept: Kept<Purchase>, say: (text: string) => void) {
   const bought = kept.all().filter((one) => one.task === task).sort((one, other) => one.at - other.at);
   /** A part of a shop's answer, with what the model needs to read the others. */
   const read = (nth: number, from = 0) => {
@@ -92,8 +91,8 @@ export async function work(task: string, model: Model, buyer: Pick<Buyer, "buy" 
       const { total, spent } = await buyer.look();
       const sold = await Promise.all(shops.map(async (address) => {
         try {
-          const { about, offers } = await offersOf(address);
-          return { address, from_shop: { about, prices: offers.map(({ amount }) => `${Number(amount) / Number(TOKEN)} XLM`) } };
+          const { about, prices, others } = await buyer.offers(address);
+          return { address, prices: prices.map((price) => `${exact(price)} XLM`), from_shop: { about, ...(others.length ? { cannot_be_paid_here: others } : {}) } };
         } catch (e) {
           return { address, error: (e as Error).message };
         }

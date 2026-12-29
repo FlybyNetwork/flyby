@@ -111,6 +111,17 @@ export class Buyer {
     return (await new Account({ ...readOptions(this.#net), server: this.#server, contractId: this.#budget }).allowance()).result;
   }
 
+  /** What an address sells, as its shop says: the prices that the budget can pay, in its token's smallest part, and why it can't pay the
+   * others. Nothing is signed. */
+  async offers(url: string) {
+    const { status, headers } = await ask(url);
+    if (status !== 402) return { about: "", prices: [], others: [] };
+    const { resource, accepts } = unpack(headers.get("payment-required")!) as Asked;
+    const budget = await this.look();
+    const all = accepts.map((offer) => ({ price: String(offer?.amount), why: this.#whyNot(offer, budget) }));
+    return { about: plain(resource?.description ?? ""), prices: all.flatMap(({ price, why }) => (why ? [] : [BigInt(price)])), others: all.flatMap(({ why }) => why ?? []) };
+  }
+
   /** Gets what is at `url`, and pays `most` for it at the most. What was paid there before without an answer comes first, instead of
    * a new payment. An answer is kept until `take` is done with it, so a program that stops before has it the next time. Throws `NotPaid` or
    * `Owed` without an answer. */
@@ -192,19 +203,22 @@ export class Buyer {
 
   #choose(offers: Offer[], { token, to }: { token: string; to: string[] }, most: bigint) {
     const no = (why: string) => new NotPaid(`Nothing was paid: ${why}`);
-    const network = networkOf(this.#net);
-    const known = offers.filter((offer) => offer?.scheme === SCHEME && offer.network === network && offer.extra?.areFeesSponsored === true);
-    if (!known.length) throw no(`the shop takes no payment by x402's "${SCHEME}" on ${network}`);
-    const inToken = known.filter(({ asset }) => asset === token);
-    if (!inToken.length) throw no(`the shop wants another token, ${plain(known[0]!.asset)}`);
-    const ours = inToken.find(({ payTo }) => to.includes(payTo));
-    if (!ours) throw no(`the shop wants it paid to ${plain(inToken[0]!.payTo)}, which the budget's owner didn't name`);
-    const { amount, maxTimeoutSeconds } = ours;
-    if (typeof amount !== "string" || !/^[1-9]\d{0,30}$/.test(amount) || !Number.isInteger(maxTimeoutSeconds) || maxTimeoutSeconds <= 0) {
-      throw no("the shop's price can't be read");
-    }
-    if (BigInt(amount) > most) throw no(`the shop asks for ${amount}, and you pay ${most} at the most`);
+    const ours = offers.find((offer) => !this.#whyNot(offer, { token, to }));
+    if (!ours) throw no(offers.map((offer) => this.#whyNot(offer, { token, to })).join("; ") || "the shop takes no payment");
+    if (BigInt(ours.amount) > most) throw no(`the shop asks for ${ours.amount}, and you pay ${most} at the most`);
     return ours;
+  }
+
+  /** Why the budget can't pay an offer, whatever it costs. */
+  #whyNot(offer: Offer | undefined, { token, to }: { token: string; to: string[] }) {
+    const network = networkOf(this.#net);
+    if (offer?.scheme !== SCHEME || offer.network !== network || offer.extra?.areFeesSponsored !== true) {
+      return `the shop takes no payment by x402's "${SCHEME}" on ${network} with its own fee, but by "${plain(offer?.scheme)}" on ${plain(offer?.network)}`;
+    }
+    if (offer.asset !== token) return `the shop wants another token, ${plain(offer.asset)}`;
+    if (!to.includes(offer.payTo)) return `the shop wants it paid to ${plain(offer.payTo)}, which the budget's owner didn't name`;
+    const { amount, maxTimeoutSeconds } = offer;
+    if (typeof amount !== "string" || !/^[1-9]\d{0,30}$/.test(amount) || !Number.isInteger(maxTimeoutSeconds) || maxTimeoutSeconds <= 0) return "the shop's price can't be read";
   }
 
   /** Sends one payment until its answer is here. Stellar takes it once, however often it's sent, and it's given up only when the
@@ -263,14 +277,6 @@ export class Buyer {
       this.#busy.delete(signed.id);
     }
   }
-}
-
-/** What an address sells and for how much, as its shop says. Nothing is signed. */
-export async function offersOf(url: string) {
-  const { status, headers } = await ask(url);
-  if (status !== 402) return { status, about: "", offers: [] };
-  const { resource, accepts } = unpack(headers.get("payment-required")!) as Asked;
-  return { status, about: plain(resource?.description ?? ""), offers: accepts.map(({ amount, asset }) => ({ amount: plain(amount), asset: plain(asset) })) };
 }
 
 /** The number of the error that a contract refused with. Stellar's own message only says that the payment wasn't authorised. */

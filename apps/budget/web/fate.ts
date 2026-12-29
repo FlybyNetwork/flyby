@@ -13,6 +13,8 @@ export type Fate = "paid" | "waits" | "over" | "unknown";
 const LASTS = 65;
 /** Events that Stellar's server gives at once. */
 const PAGE = 1000;
+/** Transactions that it is asked for at once. */
+const ABREAST = 10;
 
 /** What a budget's own contract says of a payment. It remembers each one. The contract has to be known: any other can say anything. */
 export async function budgetSays(net: StellarNetwork, server: rpc.Server, { from, until, id }: Pick<Transfer, "from" | "until" | "id">): Promise<Fate> {
@@ -35,14 +37,20 @@ export async function stellarSays(net: StellarNetwork, server: rpc.Server, trans
     });
     if (!page) return { fate: "unknown" };
     latest = Math.min(latest, page.latestLedger);
-    for (const { txHash, value } of page.events) {
+    const same = page.events.filter(({ value }) => {
       const moved = scValToNative(value) as bigint | { amount: bigint };
-      if ((typeof moved === "bigint" ? moved : moved.amount) !== amount) continue;
-      const tx = await server.getTransaction(txHash);
-      if (tx.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error("Stellar's server doesn't have a transaction that it told of");
-      // The transfer is for one payment only: what a payer signed with it could else count as well.
-      const signed = signaturesIn(tx.envelopeXdr, net, from);
-      if (signed.length === 1 && signed[0] === id) return { fate: "paid", transaction: txHash };
+      return (typeof moved === "bigint" ? moved : moved.amount) === amount;
+    });
+    for (let i = 0; i < same.length; i += ABREAST) {
+      const found = await Promise.all(same.slice(i, i + ABREAST).map(async ({ txHash }) => {
+        const tx = await server.getTransaction(txHash);
+        if (tx.status !== rpc.Api.GetTransactionStatus.SUCCESS) throw new Error("Stellar's server doesn't have a transaction that it told of");
+        // The transfer is for one payment only: what a payer signed with it could else count as well.
+        const signed = signaturesIn(tx.envelopeXdr, net, from);
+        return signed.length === 1 && signed[0] === id ? txHash : undefined;
+      }));
+      const transaction = found.find(Boolean);
+      if (transaction) return { fate: "paid", transaction };
     }
     if (page.events.length < PAGE) return { fate: latest > until ? "over" : "waits" };
     cursor = page.cursor;
