@@ -18,7 +18,7 @@ import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../..
 import { payable } from "../../trust.ts";
 import { brief } from "../../who.ts";
 import { type Links, linksOf } from "./links.ts";
-import { earned, LONGEST, Payer, START } from "./payer.ts";
+import { earned, LEAST, LONGEST, Payer, START } from "./payer.ts";
 import { stream } from "./stream.ts";
 
 const SHOWN = 6;
@@ -393,6 +393,7 @@ async function start() {
   const [rate, time] = [typed(value("rate")), seconds()];
   if (!(time > 0)) throw new Told("Enter for how many seconds it runs, as digits only.");
   if (time > LONGEST) throw new Told(`It can run for ${LONGEST.toLocaleString("en")} seconds at most, just under three days.`);
+  if (rate * BigInt(time) < LEAST) throw new Told(`A stream starts with ${exact(LEAST)} XLM at least. Enter more for each second, or a longer time.`);
   const named = value("to").trim();
   if (named && !isAddress(named)) return NO_ADDRESS;
   if (named === flyby.status.hub) return "That's Flyby's own contract on Stellar, and nobody could take the pay out of it. Enter another address.";

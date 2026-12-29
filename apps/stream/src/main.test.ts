@@ -101,7 +101,7 @@ const compared: bigint[] = [];
 /** Holds up what is read after a payout. */
 let read = Promise.resolve();
 mock.module("./payer.ts", { namedExports: {
-  START: 100, LONGEST: 100, earned: ({ owed, paid, since, per_second, paused }: typeof stream) => paid + owed + (paused ? 0n : (per_second * (at(0) - since)) / 1_000_000_000n),
+  START: 100, LEAST: TOKEN / 10n, LONGEST: 100, earned: ({ owed, paid, since, per_second, paused }: typeof stream) => paid + owed + (paused ? 0n : (per_second * (at(0) - since)) / 1_000_000_000n),
   Payer: class {
     get place() { return place; }
     get put() { return put; }
@@ -645,6 +645,12 @@ test("a comma in the rate is a decimal comma or refused, and never left out, and
     assert.match(part("notice").textContent, says);
     assert.deepEqual(did, []);
   }
+  // The contract takes no less to start with.
+  assert.equal(await fill("0.0099999", "10"), "Start paying 0.09 XLM");
+  part("open").press();
+  await settled();
+  assert.match(part("notice").textContent, /0\.1 XLM at least/);
+  assert.deepEqual(did, []);
   mine = 5n * TOKEN;
   await fill("1", "10");
 });

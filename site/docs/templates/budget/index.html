@@ -33,7 +33,7 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   </section>
   <section id="end">
     <h2>Closing</h2>
-    <p>A <a href="/docs/timers/">timer</a> closes it on time. If that's late, the page calls <code>close</code>, as anyone may. The owner can also end it early on Stellar. What's left goes to the owner there, and the record is released with the amount spent.</p>
+    <p>A <a href="/docs/timers/">timer</a> closes it on time. If that's late, the page calls <code>close</code>, as anyone may. One timer does this for all budgets, as an app can have only 1,000, and strangers could take them all. The owner can also end it early on Stellar. What's left goes to the owner there, and the record is released with the amount spent.</p>
     <pre data-src="apps/budget/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).pay_out(&amp;owner, returned);</code></pre>
   </section>
   <section id="program">
@@ -80,11 +80,11 @@ rate.min(budget.total)</code></pre>
       <li>The page also shows a budget opened on another device, but only while it runs, and of several the newest. One opened while the page was cut off shows after a reload, or once its program pays. What each one spent stands on Stellar once it's over. If the operator's last commit was empty or can't be read, it stays unknown, even if an earlier one had an amount.</li>
       <li>Another tab says that the program runs in this one, and can't stop it. A browser without <code>navigator.locks</code>, as on a page without https, doesn't tell, so use one tab there. If the page is reloaded or an answer is lost while the first money goes in, start the program by hand.</li>
       <li>After a reload, the page shows only the newest of several open budgets. An older one ends by its timer.</li>
-      <li>A budget that got no timer may not be found in another browser after three days. Take back what's left in the one that opened it.</li>
+      <li>A budget that no timer has ended may not be found in another browser after three days. Take back what's left in the one that opened it.</li>
       <li>After a long sleep in a busy session, the page shows how things stood before until it has read what it missed.</li>
       <li>Only one transaction in each block can pay from a budget, because two at once could spend the same money. One transaction can hold several payments, and the shop answers each.</li>
       <li>Anyone who follows the session can read the order numbers. The shop here sells free prices. One that sells more than that has to ask the buyer to prove that an order is theirs, and allow for a crash that undoes the last payments.</li>
-      <li>One app can have <a href="/docs/timers/">1,000 timers</a> waiting. A budget opened beyond that gets none. The page that shows it then closes it a few seconds after its time, also if it's opened later. Until then what's left stays on the session. Nothing can be spent from it, and anyone can call <code>close</code>.</li>
+      <li>One <a href="/docs/timers/">timer</a> ends all budgets, up to 32 in a second and a second or two after their time. If someone pays an owner in every block, it can't get to that one's budget. It then takes the others one at a time, so they end later, but they do end. If it doesn't come, the page that shows a budget closes it a few seconds later, also if it's opened later. Until then what's left stays on the session. Nothing can be spent from it, and anyone can call <code>close</code>.</li>
       <li>The contract on Stellar lends each budget to the session that the contract's owner has set. The app's page compares that with its own session before it puts money in, and a page of yours has to do so too.</li>
       <li>A budget is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. It has to come within ten minutes. More can follow up to <code>total</code>.</li>
