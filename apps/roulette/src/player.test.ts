@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/sdk";
+import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { sessionClock } from "../../clock.ts";
 import { address, exiting, localStorage, session } from "../../pretend.ts";
@@ -65,6 +66,22 @@ test("a withdrawal never asks the faucet, also after a call that had too little 
   // It paid for that one, so the next bet needs nothing either.
   balances[toBase58(dollar)] = 1000n * DOLLAR;
   await player.ready();
+});
+
+test("the table may take ten times what a player starts with, and what it could take before comes down to that", async () => {
+  const { flyby, balances } = session();
+  let may = 0n;
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: may }));
+  flyby.approve = (async (...[, , , amount]: Parameters<typeof flyby.approve>) => void (may += amount)) as never;
+  balances[toBase58(address(9))] = 1000n * DOLLAR;
+  const player = new Player(flyby, { app });
+  await player.ready();
+  assert.equal(may, 10_000n * DOLLAR);
+  may = 100_000n * DOLLAR;
+  await player.funds();
+  await new Promise((then) => setTimeout(then));
+  assert.equal(may, 10_000n * DOLLAR);
+  mock.restoreAll();
 });
 
 test("a round is remembered until its bets are collected, also those that lost", async () => {

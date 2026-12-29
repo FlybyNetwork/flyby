@@ -3,13 +3,13 @@ import { addressOf, friendbot, lateBy, needsMemo, NotTaken, openRpc, readOptions
 import type { SignedIn } from "./signin.ts";
 import { brief } from "./who.ts";
 
-/** An account has to keep half an XLM for each thing it holds, two for itself, and one for the new trustline. What it offers for sale can't be used either. */
 const RESERVE = TOKEN / 2n;
-function enough({ numSubEntries, ext }: Pick<xdr.AccountEntry, "numSubEntries" | "ext">) {
+/** The XLM that an account can't use: half of one for each thing it holds and two for itself, and what it offers for sale. */
+export function tied({ numSubEntries, ext }: Pick<xdr.AccountEntry, "numSubEntries" | "ext">) {
   const more = ext.type === "v1" ? ext.v1 : undefined;
   // What it reserves for others, and others for it.
   const { numSponsoring = 0, numSponsored = 0 } = more?.ext.type === "v2" ? more.ext.v2 : {};
-  return TOKEN + RESERVE * BigInt(numSubEntries + numSponsoring - numSponsored + 3) + (more?.liabilities.selling ?? 0n);
+  return RESERVE * BigInt(numSubEntries + numSponsoring - numSponsored + 2) + (more?.liabilities.selling ?? 0n);
 }
 /** With less room than this under its limit, a trustline is made to take any amount. It is far more than people play for. */
 const ROOM = 100_000n * TOKEN;
@@ -84,7 +84,8 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
     for (const place of [made, raised]) localStorage.removeItem(place);
     return;
   }
-  await refill(net, address, enough(await server.getAccountEntry(address)));
+  // For the new trustline, and fees.
+  await refill(net, address, tied(await server.getAccountEntry(address)) + RESERVE + TOKEN);
   const sign = async () => {
     const plain = new TransactionBuilder(await server.getAccount(address), { fee: "1000000", networkPassphrase: net.passphrase })
       .addOperation(Operation.changeTrust({ asset }))

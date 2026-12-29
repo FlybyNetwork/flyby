@@ -760,8 +760,10 @@ const isKnown = (who: string) => who === OWN || who.startsWith(KNOWN);
 const isOurs = (who: string) => isKnown(who) || who === HERE;
 
 const isLocal = (url: string | undefined) => /^(localhost|.+\.localhost|127\.[\d.]+|\[::1\])$/.test((url && URL.parse(url)?.hostname) || "");
-/** Whether a page of some other site asks through a browser on this computer. It says where it is from, or it has a name of its own lead here. */
-const isPage = ({ headers: { origin, host } }: IncomingMessage) => (origin !== undefined && !isLocal(origin)) || !isLocal(`http://${host}`);
+/** Whether a page of some other site asks through a browser on this computer. Its name is in the call, or leads here. For a picture or the like
+ * the browser says only that another site asks. */
+const isPage = ({ headers: { origin, host, "sec-fetch-site": from } }: IncomingMessage) =>
+  (origin === undefined ? from === "cross-site" : !isLocal(origin)) || !isLocal(`http://${host}`);
 
 function caller(request: IncomingMessage, behindProxy: boolean) {
   // One that a proxy we were not told of passed on comes from anywhere.

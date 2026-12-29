@@ -70,7 +70,7 @@ modules.module("smart-account-kit", {
     },
   },
 });
-const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, ready, readyBehind, takesPayment } = await import("./passkey.ts");
+const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, ready, readyBehind, seenOnce, takesPayment } = await import("./passkey.ts");
 const { WalletError } = await import("./wallet.ts");
 
 /** Stellar as far as a passkey's account needs it. */
@@ -309,6 +309,49 @@ test("a withdrawal to an account that was theirs before needs no answer from Ste
   Object.assign(stellar(), { made: mine.signer, rule: { policies: [VERIFIER] } });
   await assert.rejects(takesPayment(net, "App", who), NotTheirs);
   await assert.rejects(takesPayment(net, "App", who), NotTheirs, "also from memory");
+});
+
+test("a log-in that finds the account theirs is enough for a withdrawal without Stellar", async () => {
+  const seen = stellar();
+  const mine = await device();
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App");
+  seen.isDown = true;
+  await takesPayment(net, "App", who);
+});
+
+test("whoever was signed in before is looked at once in each app, and no money is waited for then", async () => {
+  const seen = stellar();
+  const mine = await device();
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App");
+  localStorage.removeItem(`passkey-checked-${who.address}`);
+  await readyBehind(net, "App", who);
+  seen.isDown = true;
+  await takesPayment(net, "App", who);
+  await seenOnce(net, who);
+  localStorage.removeItem(`passkey-checked-${who.address}`);
+  await assert.rejects(seenOnce(net, who), /no connection/);
+  Object.assign(seen, { isDown: false, rule: { policies: [VERIFIER] } });
+  await assert.rejects(seenOnce(net, who), NotTheirs);
+  assert.deepEqual([seen.sent, seen.gifts], [0, []]);
+});
+
+test("a server that doesn't know an account which was theirs before holds no withdrawal up, and a missing one is made", async () => {
+  const seen = stellar();
+  const mine = await device();
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App");
+  seen.made = undefined;
+  const send = mock.method(rpc.Server.prototype, "sendTransaction", async () => { throw new Error("it exists"); });
+  await takesPayment(net, "App", who);
+  assert.equal(send.mock.callCount() > 0, true, "it was tried");
+  mock.method(rpc.Server.prototype, "sendTransaction", async () => (seen.sent++, seen.made = mine.signer, { status: "PENDING" }));
+  await takesPayment(net, "App", who);
+  assert.equal(seen.sent, 1);
 });
 
 test("a withdrawal has an account made that is not there yet, without the XLM for fees", async () => {

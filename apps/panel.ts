@@ -479,7 +479,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     edited();
     if (!most) tell(way === "Withdraw" ? `You have no ${UNITS[coin.symbol]} here.` : `Your account on Stellar has no ${UNITS[coin.symbol]} to send.`);
   };
-  amount.oninput = address.oninput = edited;
+  address.oninput = edited;
+  amount.oninput = () => {
+    edited();
+    makeReady();
+  };
   onlyCloses(amount, address);
   const mark = choices(ways, Object.keys(WAYS) as Way[], way, (one) => WAYS[one], turn);
   function turn(to: Way) {
@@ -487,8 +491,14 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     way = to;
     amount.value = "";
     edited();
-    // Made ready before the press, as a browser asks for a passkey only right after one.
-    if (to === "Add money" && signIn.who?.how === "passkey") signIn.who.signer().catch((e) => console.warn("The account is not ready yet:", e));
+    makeReady();
+  }
+  let isReadying = false;
+  /** Before the press, as a browser asks for a passkey only right after one. That lasts a minute, so also while they type. */
+  function makeReady() {
+    if (way !== "Add money" || signIn.who?.how !== "passkey" || isReadying) return;
+    isReadying = true;
+    signIn.who.signer().catch((e) => console.warn("The account is not ready yet:", e)).finally(() => (isReadying = false));
   }
   close.onclick = () => dialog.close();
   // The box fills the dialog, so only a press beside it is on the dialog itself. One that began in the box selects text.

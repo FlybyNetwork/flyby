@@ -1,6 +1,6 @@
 import { engineAddress, type Flyby, gas, openRpc, refill, run, TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { Account, toDeposit } from "../../account.ts";
+import { Account, toDeposit, toDepositFrom } from "../../account.ts";
 import type { Arrival, Places } from "../../arrival.ts";
 import { bringMore, silent, type Steps } from "../../deposit.ts";
 import type { SignedIn } from "../../signin.ts";
@@ -106,8 +106,7 @@ export class Trader extends Account {
         if (!isNew) return sum;
         await fund(this.flyby, this.address).catch((e) => console.warn("No new funds:", e));
         // It is test money, so nobody has to go and find some.
-        const holds = "payer" in signer ? 0 : (await openRpc(network).getAccountEntry(who.address)).numSubEntries;
-        await fill(network, who.address, toDeposit(sum, holds));
+        await fill(network, who.address, "payer" in signer ? toDeposit(sum) : toDepositFrom(await openRpc(network).getAccountEntry(who.address), sum));
         return sum;
       },
       again: "You can add it again under \"Your money\".",

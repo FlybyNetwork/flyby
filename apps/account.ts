@@ -7,6 +7,7 @@ import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
 import { fund, STORAGE } from "./storage.ts";
+import { tied } from "./trust.ts";
 import { brief, know, playsFor } from "./who.ts";
 
 /** How a player pays: from a throwaway account of this page, a wallet, or a passkey's account. */
@@ -17,6 +18,8 @@ const FEES = TOKEN;
 const RESERVE = TOKEN / 2n;
 /** What an account that holds this many other things needs to deposit `sum`. */
 export const toDeposit = (sum: bigint, holds = 0) => sum + FEES + RESERVE * BigInt(2 + holds);
+/** The same for one that Stellar has told of. */
+export const toDepositFrom = (entry: Parameters<typeof tied>[0], sum: bigint) => sum + FEES + tied(entry);
 /** After this long, no payment that a wallet was asked for can still land. */
 const TOO_OLD_MS = 15 * 60_000;
 /** So long a call that sends money can run once it is signed, in blocks of 10 ms, as for any other call. */
@@ -43,7 +46,7 @@ export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false, 
 /** What the faucet gives at once, at most. */
 const MOST_XLM = 1000n * TOKEN;
 /** So many times what a player starts with an app may take, before it is let take more. */
-const TIMES = 10n;
+export const TIMES = 10n;
 
 /** What the faucet gave, or may have given, is not here after all that time. */
 export class Late extends Told {
@@ -200,10 +203,9 @@ export class Account {
     return (await ERC20.v0_1.allowance.view({ client: this.flyby.client, address: token, args })).value;
   }
 
-  /** What the app may still take of a token. That is `TIMES` as much as they start with, or all they hold if that is more. It is brought
+  /** What the app may still take of a token. That is `TIMES` as much as they `start` with, or all they hold if that is more. It is brought
    * back there behind this, once half of it is used up, so that play never stops for it, and also where it is far more. */
-  async allowed(token = this.coin) {
-    const { start } = this.options;
+  async allowed(token = this.coin, start = this.options.start) {
     if (!start) return this.mayTake(token);
     const [may, held] = await Promise.all([this.mayTake(token), this.flyby.balance(token, this.address, this.since)]);
     const [most, name] = [start * TIMES > held ? start * TIMES : held, toBase58(token)];
@@ -378,8 +380,8 @@ export class Account {
     if (empty) {
       const token = this.flyby.status.tokens[0]!.stellar;
       if (wallet && !contract && !kept.get()) {
-        const { balance, numSubEntries } = await stellar.getAccountEntry(account);
-        if (balance < toDeposit(start, numSubEntries)) throw new TooLittle();
+        const entry = await stellar.getAccountEntry(account);
+        if (entry.balance < toDepositFrom(entry, start)) throw new TooLittle();
       }
       // The page's own account is used up after some hundred lost deposits.
       if (!wallet && exists && !kept.get()) await refill(network, account, toDeposit(start));

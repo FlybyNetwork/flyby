@@ -2,6 +2,7 @@ import { Address, contract, FeeBumpTransaction, hash, Keypair, nativeToScVal, Op
 import { checkFee, type ContractSigner, friendbot, lateBy, openRpc, readOptions, refill, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import type { SmartAccountKit } from "smart-account-kit";
 import { Told } from "./money.ts";
+import { inTime } from "./trust.ts";
 import { WalletError } from "./wallet.ts";
 import { isRefused, refuse, site, type Who } from "./who.ts";
 
@@ -19,8 +20,8 @@ const APPROVED_LEDGERS = 24;
 const KEY = 65;
 /** So long nobody asks Stellar again whose account it is. */
 const FRESH_MS = 60_000;
-/** So long a withdrawal waits for Stellar to say it. */
-const ANSWER_MS = 5000;
+/** So long a withdrawal waits for an account that seems to be gone to be made again. */
+const MAKING_MS = 15_000;
 /** Pauses before the next try to make an account that nobody waits for. */
 const AGAIN_MS = [2000, 5000, 15_000, 45_000];
 
@@ -233,7 +234,10 @@ export async function findPasskey(net: StellarNetwork, name: string, until?: Abo
     notTheirs(e);
   });
   const [key, saved, signers] = await Promise.all([theirs, storage.get(id), signersOf(rawResponse.response)]);
-  if (key && signers.some((one) => same(one, key))) return known(key);
+  if (key && signers.some((one) => same(one, key))) {
+    found(address);
+    return known(key);
+  }
   if (key) notTheirs(new NotTheirs("It belongs to another passkey"));
   // Never with a key that isn't theirs.
   if (isRefused(address)) return known(saved?.publicKey ?? signers[0]!);
@@ -296,25 +300,27 @@ export async function takesPayment(net: StellarNetwork, name: string, who: Who) 
   const wasTheirs = localStorage.getItem(checked(who.address)) !== null;
   try {
     const answer = isMade(net, who);
-    if (await (wasTheirs ? inTime(answer, ANSWER_MS) : answer)) return;
+    if (await (wasTheirs ? inTime(answer) : answer)) return;
+    // Stellar's test network may have begun again, or this server is behind and it can't be made a second time.
+    const making = navigator.locks.request(`passkey-${who.address}`, async () => {
+      if (!(await isMade(net, who))) await make(net, name, who, payerOn(net));
+    });
+    await (wasTheirs ? inTime(making, MAKING_MS) : making);
   } catch (e) {
     if (e instanceof NotTheirs || !wasTheirs) throw e;
-    return console.warn("Stellar does not say whose account it is, and it was theirs before:", e);
+    console.warn("Stellar does not say whose account it is, and it was theirs before:", e);
   }
-  await navigator.locks.request(`passkey-${who.address}`, async () => {
-    if (!(await isMade(net, who))) await make(net, name, who, payerOn(net));
-  });
 }
 
-/** Rejects if the answer isn't there in time. */
-function inTime<T>(answer: Promise<T>, ms: number) {
-  let timer: ReturnType<typeof setTimeout>;
-  const late = new Promise<never>((_, fail) => void (timer = setTimeout(() => fail(new Error(`No answer in ${ms} ms`)), ms)));
-  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+/** For what goes to an account later on, without asking Stellar each time: only where this app never has. */
+export async function seenOnce(net: StellarNetwork, who: Who) {
+  notRefused(who.address);
+  if (localStorage.getItem(checked(who.address)) === null) await isMade(net, who);
 }
 
-/** Makes the account of a passkey that has none yet, while nobody waits for it. */
+/** Makes the account of a passkey that has none yet, while nobody waits for it. Another one is looked at if this app never did. */
 export async function readyBehind(net: StellarNetwork, name: string, who: Who) {
+  if (!localStorage.getItem(unmade(who.address)) && !isRefused(who.address)) return seenOnce(net, who).catch((e) => console.warn("The passkey's account wasn't looked up:", e));
   for (const wait of [0, ...AGAIN_MS]) {
     if (!localStorage.getItem(unmade(who.address))) return;
     await new Promise((done) => setTimeout(done, wait));

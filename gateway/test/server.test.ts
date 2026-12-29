@@ -1102,6 +1102,8 @@ test("without a proxy, whoever is on this machine gets what an app needs to star
     asked.on("error", fail).end(JSON.stringify({ engine }));
   });
   assert.equal(named, 429, "it's the same stranger");
+  // For what needs no answer, such as a picture, a browser names no site.
+  assert.equal(await ask({ "sec-fetch-site": "cross-site" }), 429, "it's the same stranger");
   assert.equal(await ask({ origin: "http://localhost:5173" }), 200);
   for (let i = 0; i < 2; i++) assert.equal(await ask(), 200);
   assert.equal(await ask(), 429);

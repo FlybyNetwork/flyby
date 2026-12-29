@@ -515,6 +515,7 @@ on("older", "Looking further back", async () => {
 async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "title" | "top">, amount: bigint) {
   // What they win is this account's on Stellar.
   notRefused(signIn.who?.address);
+  await signIn.who?.seenOnce?.();
   if (!ready) {
     await here(signIn.moneyAgain(say));
     say("Sealing your bid");
