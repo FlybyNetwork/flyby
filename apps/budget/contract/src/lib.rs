@@ -45,6 +45,8 @@ pub enum BudgetError {
     NotOver = 10,
     /// More than the total that its owner signed.
     TooMuch = 11,
+    /// That order was paid, or a higher one.
+    OrderPaid = 12,
 }
 
 #[contract_type]
@@ -84,6 +86,8 @@ pub struct Budget {
     /// Once it is over: what went back to the owner, and in which block.
     pub returned: i128,
     pub over_in: i64,
+    /// The highest that was paid for.
+    pub order: u64,
 }
 
 #[derive(Event, Clone, Debug)]
@@ -96,8 +100,7 @@ pub struct FundEvent {
     pub amount: i128,
 }
 
-/// `order` is the payer's own number for what this pays for, so another budget may
-/// use the same one.
+/// `order` is the program's own number for what this pays for. Another budget may use the same one.
 #[derive(Event, Clone, Debug)]
 pub struct PayEvent {
     #[topic]
@@ -204,13 +207,15 @@ impl Budgets {
         });
     }
 
-    /// Pays the one it is for out of the budget, if its limits allow.
+    /// Pays the one it is for out of the budget, if its limits allow. Each `order` has to be higher than the last, so that a call
+    /// which is sent again pays once.
     pub fn pay(&mut self, id: u64, amount: i128, order: u64) {
         let mut budget = self.running(id);
         ensure(get_caller() == budget.agent, BudgetError::NotAllowed);
         let now = get_block_timepoint();
         ensure(now < budget.ends, BudgetError::TooLate);
         ensure(amount > 0, BudgetError::BadAmount);
+        ensure(order > budget.order, BudgetError::OrderPaid);
         ensure(amount <= budget.per_minute, BudgetError::TooFast);
         // How long this much takes to come back, rounded up in the owner's favour.
         let time = (amount * MINUTE as i128 + budget.per_minute - 1) / budget.per_minute;
@@ -220,6 +225,7 @@ impl Budgets {
         budget.full_at = TimePoint::new(full_at);
         budget.left -= amount;
         budget.spent += amount;
+        budget.order = order;
         // Exclusive, so two payments in one block cannot both spend the same money.
         self.budgets.at_mut(&id).set_exclusive(&budget);
         self.config
@@ -297,6 +303,7 @@ impl FlybyApp for Budgets {
             over: false,
             returned: 0,
             over_in: 0,
+            order: 0,
         });
     }
 

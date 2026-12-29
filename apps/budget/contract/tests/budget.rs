@@ -139,8 +139,13 @@ impl World {
         self.run("owner", move || budgets().fund(ID, amount))
     }
 
+    /// For the next order.
     fn pay(&self, amount: i128) -> TransactResult {
-        self.run("agent", move || budgets().pay(ID, amount, 1))
+        self.pay_for(amount, self.budget().order + 1)
+    }
+
+    fn pay_for(&self, amount: i128, order: u64) -> TransactResult {
+        self.run("agent", move || budgets().pay(ID, amount, order))
     }
 
     fn tick(&self) -> TransactResult {
@@ -299,6 +304,22 @@ fn two_payments_in_one_block_do_not_spend_the_same_money() {
 }
 
 #[test]
+fn no_order_is_paid_twice() {
+    let w = World::new();
+    fails(w.pay_for(1, 0), BudgetError::OrderPaid);
+    w.pay_for(1, 7).assert_success();
+    w.at(3);
+    // Sent again, as after an answer that got lost, or one that comes too late.
+    fails(w.pay_for(1, 7), BudgetError::OrderPaid);
+    fails(w.pay_for(1, 6), BudgetError::OrderPaid);
+    // One that was refused for another reason can still be paid.
+    fails(w.pay_for(PER_MINUTE, 9), BudgetError::TooFast);
+    w.pay_for(1, 9).assert_success();
+    w.at(4);
+    assert_eq!((w.budget().spent, w.budget().order), (2, 9));
+}
+
+#[test]
 fn its_time_starts_with_the_first_money_and_only_with_that() {
     let w = World::new();
     let ends = TimePoint::new((w.start + ENDS) * 1_000_000);
@@ -408,17 +429,17 @@ fn a_program_that_spends_as_fast_as_it_can_stays_within_what_stellar_allows() {
     w.at(3);
     w.run("owner", move || budgets().fund(next, 3000))
         .assert_success();
-    let pay = |amount| w.run("agent", move || budgets().pay(next, amount, 1));
+    let pay = |amount, order| w.run("agent", move || budgets().pay(next, amount, order));
     w.at(4);
-    pay(PER_MINUTE).assert_success();
+    pay(PER_MINUTE, 4).assert_success();
     // 7 come back in 700 ms, and not a millisecond sooner.
     let mut at = 4;
     while at + 700 < 3 + ENDS {
         w.at(at + 699);
-        fails(pay(7), BudgetError::TooFast);
         at += 700;
+        fails(pay(7, at), BudgetError::TooFast);
         w.at(at);
-        pay(7).assert_success();
+        pay(7, at).assert_success();
     }
     let budget = w.run("operator", move || budgets().budget(next));
     let spent = budget.assert_return_as::<Option<Budget>>().unwrap().spent;
