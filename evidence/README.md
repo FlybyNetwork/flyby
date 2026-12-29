@@ -10,7 +10,7 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | A new project outside the repository has its own contracts on our public session after about four minutes, and its counter goes there and back | [own-project.txt](own-project.txt), with each step. The page's times are made by [own-project.mjs](own-project.mjs) | The [quickstart](https://flyby.network/docs/quickstart/#your-own-project)'s lines, then `node evidence/own-project.mjs` while `npm run dev` runs | A busy Apple M1 Max, 28 December 2026. The SDK and the crates came from the same Mac, as they weren't public yet |
 | A record of one of Stellar's example contracts goes to a session and back, with 137 lines added to that contract and 1 taken out | [single-offer.txt](single-offer.txt), with each step and transaction | `node evidence/single-offer.ts`, with `npm start` running | A Mac with an M1 Max and much else to do, on Stellar testnet, 29 December 2026 |
 | An owner gets a record back from a dead operator, deposits stay, and the hub refuses eight wrong calls | [way-out.txt](way-out.txt), made by [way-out.ts](way-out.ts) | `node evidence/way-out.ts`, after `npm start` has installed the engine | A PC with Linux under WSL2, on Stellar testnet, 28 December 2026 |
-| Stellar refuses six commits that break an app's rules, though the operator's own key signed them, and takes the honest ones | [rules.txt](rules.txt), made by [rules.ts](rules.ts) | `node evidence/rules.ts` | A Mac, on Stellar testnet, 29 December 2026 |
+| Stellar refuses seven commits that break an app's rules, though the operator's own key signed them, and takes the honest ones | [rules.txt](rules.txt), made by [rules.ts](rules.ts) | `node evidence/rules.ts` | A Mac, on Stellar testnet, 29 December 2026 |
 | A council of four keeps up with a block every 10 ms, on our patched engine and if the engines don't wait for the disk. It signs what is right, refuses a wrong count and a theft, and does without one of its members | [council.txt](council.txt), made by [council.ts](council.ts) | `node evidence/council.ts`, after `npm start` has installed the engine. For 10 ms see [below](#the-council) | A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2, on Stellar testnet, 29 December 2026 |
 | A witness finds a session right, and names a commit that its operator made up | [witness.txt](witness.txt), made by [witness.ts](witness.ts) | `node evidence/witness.ts`, after `npm start` has installed the engine | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, on Stellar testnet, 28 December 2026 |
 | The first 10,000 blocks of our public session came out the same on another machine, and the 22 commits, 2 actions and 3 cash-outs that reached Stellar by then match them | [witness.txt](witness.txt), second part | `npm run witness -- --session https://session.flyby.network --to 10000 --dir /dev/shm/witness`, in the first seven days after its start | The same PC, with Thruput's release |
@@ -134,8 +134,8 @@ the total of an operator's deposits. In a dry run it accepted a wrong count and 
 
 `rules.ts` makes a hub, an operator, a counter and a budget of its own on testnet, and signs right and wrong commits with the operator's
 key. No session runs, as only the signature reaches Stellar. The false ones are sent without a dry run, so they stand there as failed
-transactions: a count that goes down, alone, with an action and as the last state, and a budget that spent too much, too fast or on
-somebody else. [rules.txt](rules.txt) has the links.
+transactions: a count that goes down, alone, with an action and as the last state, and a budget of two programs that spent too
+much, alone or together, too fast or on somebody else. [rules.txt](rules.txt) has the links.
 
 Stellar checks only the rules that the app wrote down. In a dry run it took a count of 1,000,000 that nobody tapped, as that breaks none.
 
