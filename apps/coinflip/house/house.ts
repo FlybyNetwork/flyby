@@ -2,6 +2,7 @@
 
 import { randomBytes } from "node:crypto";
 import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, run, TOKEN } from "@flyby/sdk";
+import { FlybyTasks } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { load, save } from "../../saved.ts";
 import { isThruputError, toBase58 } from "@thruputchain/client";
@@ -10,7 +11,7 @@ import { fund as supply } from "../../storage.ts";
 import { Coinflip, coinflip } from "../src/coinflip.ts";
 import { LOST_MS, lostAt, STAKES } from "../src/stakes.ts";
 
-const { bank, fund, look, meet, giveBack, leave, count, save: send } = Coinflip.v0_1;
+const { bank, fund, look, meet, giveBack, leave, count, ends, save: send } = Coinflip.v0_1;
 const { SeatEvent, TossEvent } = coinflip.v0_1;
 /** It gets this much when it has less than `LOW`. The contract puts a tenth of the bank on one flip at most. */
 export const PURSE = 2000n * TOKEN;
@@ -22,6 +23,9 @@ const LOOK_MS = 5000;
 const STAKES_A_LOOK = 7;
 /** As in contract/src/lib.rs. */
 const SAVE_MS = 60_000;
+const TIMER = 0n;
+/** Later than this its timer doesn't run, and a call by anybody counts as a sign that the session is there. */
+const DROPPED_MS = 10_000;
 /** The session's clock and ours may differ by this. */
 const SPARE_MS = 2000;
 
@@ -130,14 +134,22 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       // A house that was away for long still misses none. A new one leaves the oldest to their players.
       down ? Infinity : undefined, () => report({ kind: "cut", job: "lost" }));
     const players = new Map(tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => [toBase58(address), address]));
+    const { value: timer } = await FlybyTasks.v0_1.task.view({ client, address: engineAddress(status.tasks), args: { app: at.address, tag: TIMER } });
+    let isSilent = !timer || Date.now() > began({ at: timer.due }) + DROPPED_MS + SPARE_MS;
     let next = late, failed: unknown;
     for (const player of players.values()) {
       const { flip } = (await look.view({ ...at, args: { player, stakes: [] } })).value;
       if (!flip || began(flip) >= late) continue;
       // Also after the call, as that may only begin the hour in which somebody can open their secret.
       next = Math.min(next, began(flip));
-      if (Date.now() < (await lostAt(flyby, at.address, flip)) + SPARE_MS) continue;
-      await run(wallet, giveBack.invocation(at.address, gas(), { player: flip.player.address }), giveBack).catch((e) => (failed = e));
+      // Without the timer an hour only goes on while there are such signs, less than 30 seconds apart.
+      const isSign = isSilent && !!(await ends.view({ ...at, args: { player } })).value;
+      if (!isSign && Date.now() < (await lostAt(flyby, at.address, flip)) + SPARE_MS) continue;
+      isSilent &&= !isSign;
+      await run(wallet, giveBack.invocation(at.address, gas(), { player: flip.player.address }), giveBack).catch((e) => {
+        // Somebody else's call was first.
+        if (!(e instanceof Error) || e.message !== "NotLost") failed = e;
+      });
     }
     down = next;
     if (saved.down?.app !== app || down - saved.down.at > 60_000) {

@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { type Flyby, TOKEN } from "@flyby/sdk";
+import { type Flyby, NotTaken, TOKEN } from "@flyby/sdk";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
+import { FlybyTasks } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { buildNamedCodecs, resolveCodec } from "@thruputchain/client/contract";
 import { serializeCxs } from "@thruputchain/xdr";
@@ -30,6 +31,10 @@ interface World {
   answers?: Record<number, number>;
   /** Until when somebody has time to open their secret, by player. */
   hours?: Record<number, number>;
+  /** When the contract's timer should run next, which is now, and null without one. */
+  due?: number | null;
+  /** Why the contract refuses every call. */
+  why?: string;
   up?: number[];
   isOpen?: boolean;
   /** Empty pages before the coins. */
@@ -69,6 +74,7 @@ async function house(t: TestContext, left: object, world: World) {
     return { value: { answer: at ? { at: BigInt(at) } : null } };
   });
   t.mock.method(ends, "view", async ({ args: { player } }: { args: { player: Uint8Array } }) => ({ value: world.hours?.[player[0]!] ? BigInt(world.hours[player[0]!]!) * 1_000_000n : null }));
+  t.mock.method(FlybyTasks.v0_1.task, "view", async () => ({ value: world.due === null ? null : { every_ms: 1000n, left: 1n, due: BigInt(world.due ?? Date.now()) * 1_000_000n } }));
   t.mock.method(count, "view", async (asked: Parameters<typeof view>[0]) => {
     calls.push("count");
     if (!(world.count instanceof Uint8Array)) return { value: world.count ?? null };
@@ -98,10 +104,10 @@ async function house(t: TestContext, left: object, world: World) {
         return { events, nextCursor: page < last ? String(page + 1) : null };
       },
     },
-    status: { random: toBase58(address(5)), tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
+    status: { random: toBase58(address(5)), tasks: toBase58(address(4)), tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
     // What it sends is seen above.
     wallet: () => ({ account: { address: address(9) }, executeAndWait: async () => {
-      if (!world.runs) throw new Error("sent");
+      if (!world.runs) throw world.why ? new NotTaken(world.why) : new Error("sent");
       return { receipt: { blockHeight: ++tip } };
     } }),
     balance: async () => world.held,
@@ -185,6 +191,22 @@ test("the hour for somebody's secret is begun once, and the coin looked for agai
   assert.deepEqual([over.calls, over.reports], [["give back 2"], []]);
   // It was a call that went through, and the coin is still there.
   assert.ok(over.saved().down.at <= Date.now() - 3_700_000);
+});
+
+test("while the contract's timer is silent its calls show that the session is there, one at a time, so that an hour goes on", async (t) => {
+  const toss = (player: number, ms: number) => ({ player: { address: address(player) }, at: ago(ms) });
+  // The hour of two runs, nobody asked for the end of the third yet, and the last has only just been answered.
+  const tossed = [1, 2, 3, 4].map((player) => toss(player, LOST_MS + 9000)), hours = { 1: Date.now() + 1_000_000, 2: Date.now() + 1_000_000 };
+  const world = { ...calm, tossed, up: [1, 2, 4], answers: { 1: 1, 2: 1, 4: Date.now() }, hours, runs: true };
+  assert.deepEqual((await house(t, {}, world)).calls, []);
+  assert.deepEqual((await house(t, {}, { ...world, due: Date.now() - 9000 })).calls, []);
+  for (const due of [Date.now() - 13_000, null]) assert.deepEqual((await house(t, {}, { ...world, due })).calls, ["give back 1"]);
+});
+
+test("a call that came after somebody else's is no failure, and any other refusal is", async (t) => {
+  const tossed = [{ player: { address: address(3) }, at: ago(LOST_MS + 9000) }];
+  const told = async (why: string) => (await house(t, {}, { ...calm, tossed, up: [3], why })).reports.map((one) => one.why);
+  assert.deepEqual([await told("NotLost"), await told("NotAllowed")], [[], ["NotAllowed"]]);
 });
 
 test("a house that was away for long looks back to where it was, and a new one only so far", async (t) => {
