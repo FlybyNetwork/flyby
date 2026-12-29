@@ -137,6 +137,7 @@ test("a cash-out is on its way until the hub has paid it, and then has its trans
     { txHash: "to another", value: nativeToScVal({ player: Buffer.from(player), to: friend, amount: FIFTY, total: FIFTY }) },
     { txHash: "one before", value: nativeToScVal({ player: Buffer.from(player), to: me, amount: FIFTY - 1n, total: FIFTY - 1n }) },
     { txHash: "one after", value: nativeToScVal({ player: Buffer.from(player), to: me, amount: TOKEN, total: FIFTY + TOKEN }) },
+    { txHash: "a part", value: nativeToScVal({ player: Buffer.from(player), to: me, amount: FIFTY - TOKEN, total: FIFTY }) },
     { txHash: "ours", value: nativeToScVal({ player: Buffer.from(player), to: me, amount: FIFTY, total: FIFTY }) },
   ] }));
   await purse.withdraw(xlm!, me, FIFTY);
@@ -1414,6 +1415,18 @@ test("a deposit that Roulette or Tapline kept before they had this is seen throu
     const said: string[] = [];
     await new Purse(it.flyby, name, it.account).resume(who, (text) => said.push(text));
     assert.deepEqual([said, seen.sent.length, Object.keys(localStorage).filter((key) => /-(back|in)-/.test(key))], [["$50.00 from Stellar is here."], 1, []], name);
+  }
+});
+
+test("one that Roulette or Tapline kept so in an earlier session is listed with what that left", () => {
+  const it = playing(), player = toBase58(it.account.address), { hub, operator } = it.flyby.status;
+  for (const [name, whose] of [["roulette", `${player}-${me}`], ["tapline", `${me}-${player}`]]) {
+    localStorage.setItem(`${name}-back-${hub}-${9000 + operator}-${whose}`, `${FIFTY} signed`);
+    const purse = new Purse(it.flyby, name!, it.account);
+    void purse.resume(who);
+    assert.deepEqual(purse.lost.map(({ symbol, sum }) => [symbol, sum]), [["TESTUSD", FIFTY]], name);
+    purse.forget(purse.lost[0]!.place);
+    assert.deepEqual(purse.lost, []);
   }
 });
 

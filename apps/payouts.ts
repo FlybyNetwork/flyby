@@ -16,6 +16,7 @@ export function whyLate({ cashOuts, link }: Partial<Pick<Status, "cashOuts" | "l
   }
   if (link && link.heard >= SLOW_S) return late("Our server can't reach Stellar right now. Yours goes out by itself once it can.");
   if (cashOuts && cashOuts.seconds >= SLOW_S) return late(`Payouts take longer than usual: the first in line has waited ${minutes(cashOuts.seconds)}. Yours goes out by itself.`);
+  if (cashOuts?.spaced) return late("It usually takes about 5 seconds, but after many withdrawals in one day the next can wait up to a day.");
 }
 
 function minutes(seconds: number) {

@@ -18,6 +18,8 @@ export interface Asked {
   token: string;
   symbol: string;
   amount: bigint;
+  /** What is on its way there already, and takes room too. */
+  before?: bigint;
 }
 
 /** The address in what was typed, or it throws what is wrong with it. Asks nobody. */
@@ -34,7 +36,7 @@ export function addressIn(text: string, { hub, tokens }: Asked["ours"]) {
 }
 
 /** Sees to it that Stellar would pay this to an account now. Gives whether that opens the account. */
-export async function canReceive(to: string, { net, token, symbol, amount }: Asked) {
+export async function canReceive(to: string, { net, token, symbol, amount, before = 0n }: Asked) {
   const [entry, memo, room] = await inTime(Promise.all([entryOf(net, to), needsMemo(net, to), isXlm(net, token) ? undefined : roomFor(net, to, token)]), WAIT_MS).catch((e) => {
     throw new Told("Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment.", { cause: e });
   });
@@ -46,7 +48,7 @@ export async function canReceive(to: string, { net, token, symbol, amount }: Ask
   }
   if (!isXlm(net, token)) {
     if (room === undefined) throw new Told(`That account can't hold ${symbol} yet. Its owner has to add ${symbol} in their wallet first.`);
-    if (room < amount) throw new Told(`That account can't take that much ${symbol}.`);
+    if (room < amount + before) throw new Told(`That account can't take that much ${symbol}${before ? " with what's on its way there already" : ""}.`);
   }
   return { opens: false };
 }

@@ -151,8 +151,8 @@ export class Purse {
     this.comes = `${name}-in-${whose}`;
     this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
     const sessions = Object.keys(localStorage).flatMap((key) => {
-      const [, hub, operator, whose] = key.startsWith(`${name}-`) ? /^(?:outs|in|more-\d+)-(\w+)-(\d+)-(\w+)-/.exec(key.slice(name.length + 1)) ?? [] : [];
-      return whose === toBase58(me.address) && (hub !== flyby.status.hub || Number(operator) !== flyby.status.operator) ? `${hub}-${operator}` : [];
+      const [, hub, operator, ...whose] = key.startsWith(`${name}-`) ? /^(?:outs|in|more-\d+|back)-(\w+)-(\d+)-(\w+)-(\w+)/.exec(key.slice(name.length + 1)) ?? [] : [];
+      return whose.includes(toBase58(me.address)) && (hub !== flyby.status.hub || Number(operator) !== flyby.status.operator) ? `${hub}-${operator}` : [];
     });
     this.before = isBefore ? [] : [...new Set(sessions)].map((one) => {
       const [hub, operator] = one.split("-");
@@ -475,7 +475,7 @@ export class Purse {
   }
 
   /** The transaction that paid it. Undefined if Stellar's servers don't show it. */
-  private async paidIn({ to, at, total }: Out, token: string) {
+  private async paidIn({ to, at, amount, total }: Out, token: string) {
     const { network, hub, operator } = this.flyby.status;
     const rpc = openRpc(network);
     const topics = [[nativeToScVal("cashed_out", { type: "symbol" }), nativeToScVal(operator, { type: "u32" }), nativeToScVal(token, { type: "address" })].map((topic) => topic.toXdr("base64"))];
@@ -490,8 +490,8 @@ export class Purse {
         for (;;) {
           const found = page.events.find(({ value }) => {
             const it = scValToNative(value) as { player: Uint8Array; to: string; amount: bigint; total: bigint };
-            // The one that brought what was paid up to this sum, and no later one.
-            return it.to === to && it.total >= BigInt(total!) && it.total - it.amount < BigInt(total!) && Uint8Array.from(it.player).join() === player;
+            // The one that brought all of it. Of what came in parts there is none, and the account shows them.
+            return it.to === to && it.total >= BigInt(total!) && it.total - it.amount <= BigInt(total!) - BigInt(amount) && Uint8Array.from(it.player).join() === player;
           });
           if (found) return found.txHash;
           if (page.events.length < PER_PAGE) break;
@@ -617,7 +617,7 @@ export class Purse {
    * `came` is told once, in all tabs together, what became of a deposit. */
   async resume(who: SignedIn, came = this.came ?? (() => {})) {
     this.came = came;
-    this.takeOver();
+    for (const one of [this, ...this.before]) one.takeOver();
     this.tellEnds();
     for (const one of [this, ...this.before]) for (const out of one.outs) void (out.isPaid ? one.link(out) : one.follow(out));
     void this.settleAll();

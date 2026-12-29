@@ -304,8 +304,8 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   }
   const isWaiting = (out: Out) => !!out.total && !out.isPaid && waiting.has(keyOf(out));
   const waits = (out: Out) => out.to === me.account ? WAITS : `is waiting for ${toOf(out)}, as that account can't take it yet.`;
-  /** The hub pays everything of a coin at once, so all of it has to have room. */
-  async function readWaiting() {
+  /** What is on its way, by coin and account. The hub pays everything of a coin at once, so all of it has to have room. */
+  function owing() {
     const owed = new Map<string, { to: string; token: string; sum: bigint }>();
     for (const out of purse.all) {
       const token = purse.tokenOf(out);
@@ -314,6 +314,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       const left = BigInt(out.amount) - ((purse.from(out) ?? purse).arrived.get(out.id) ?? 0n);
       owed.set(keyOf(out), { to: out.to, token, sum: (owed.get(keyOf(out))?.sum ?? 0n) + left });
     }
+    return owed;
+  }
+  const owedTo = (to: string, { stellar }: Coin) => owing().get(`${stellar} ${to}`)?.sum ?? 0n;
+  async function readWaiting() {
+    const owed = owing();
     for (const key of waiting) if (!owed.has(key)) waiting.delete(key);
     await Promise.all([...owed].map(async ([key, { to, token, sum }]) => {
       if (await isTrusting(network, to, token, sum)) waiting.delete(key);
@@ -372,12 +377,13 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const isOwn = to === me.account;
     if (isOwn) {
       const room = await payable(network, await signIn.need(), coin.stellar, tell, true);
-      if (room !== undefined && room < sum) throw new Told(`Your account on Stellar has a limit for this coin, with room for ${amountOf(room, coin.symbol)} more. Withdraw less, or raise the limit in your wallet.`);
+      const free = (room ?? 0n) - owedTo(to, coin);
+      if (room !== undefined && free < sum) throw new Told(`Your account on Stellar has a limit for this coin, with room for ${amountOf(free > 0n ? free : 0n, coin.symbol)} more. Withdraw less, or raise the limit in your wallet.`);
     }
     stillOpen();
     if (!isOwn) tell("Looking up that address");
     // Asked again, as the account may have changed since it was shown.
-    if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum });
+    if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum, before: owedTo(to, coin) });
     stillOpen();
     const out = await purse.withdraw(coin, to, sum, tell, () => {
       stillOpen();
@@ -496,7 +502,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const ours = { hub, tokens }, to = address.value.trim() === me.account ? me.account : addressIn(address.value, ours);
     if (to === me.account) return toOwn({ coin, amount: sum, to });
     tell("Looking up that address");
-    const it = { coin, amount: sum, to }, shows = await canReceive(to, { net: network, ours, token: coin.stellar, symbol: coin.symbol, amount: sum });
+    const it = { coin, amount: sum, to }, shows = await canReceive(to, { net: network, ours, token: coin.stellar, symbol: coin.symbol, amount: sum, before: owedTo(to, coin) });
     stillOpen();
     opens.textContent = shows.opens ? "There's no account at this address yet. Sending this opens it. If it should be there already, the address is wrong." : "";
     opens.hidden = !shows.opens;

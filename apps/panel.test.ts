@@ -738,6 +738,26 @@ test("with nothing left to withdraw the button is off, and the panel says where 
   assert.deepEqual([page.status(), says(/^Nothing to withdraw right now\. The app gives you new test money when you go on\.$/)], ["", true]);
 });
 
+test("what is on its way to an account takes room there too", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open({ coins: ["TESTUSD"] }), { purse } = page.money;
+  for (const to of [me, friend]) keep(purse, lost({ id: to, symbol: "TESTUSD", to, total: "1", isUntold: false, amount: String(10n * TOKEN) }));
+  page.held.TESTUSD = 100n * TOKEN;
+  dialog()!.close();
+  await page.money.open();
+  await until(() => page.go().ariaDisabled !== "true");
+  stellar.ready = async () => {};
+  stellar.room = 15n * TOKEN;
+  page.type("money-amount", "10");
+  await go(page);
+  assert.match(page.status(), /with room for \$5\.00 more\./);
+  await press("Send to another address");
+  page.type("money-address", friend);
+  await go(page);
+  assert.equal(page.status(), "That account can't take that much TESTUSD with what's on its way there already.");
+  assert.deepEqual(page.went, []);
+});
+
 test("an app that gives no new test money doesn't promise any", async () => {
   const page = await open({ coins: ["XLM", "TESTUSD"] });
   await press("Test dollars");
@@ -1398,8 +1418,9 @@ test("the list has what an earlier session left, to be removed by hand, and an a
   dialog()!.close();
   status.operator = 1000 + now;
   const then = first.tab();
-  keep(then.purse, lost({ at: Date.now() - 1000 }));
-  keep(then.purse, lost({ id: "b", to: me, amount: String(7n * TOKEN), total: "1", isUntold: false }));
+  const at = Date.now() - 1000;
+  keep(then.purse, lost({ at }));
+  keep(then.purse, lost({ id: "b", at: at - 1, to: me, amount: String(7n * TOKEN), total: "1", isUntold: false }));
   localStorage.setItem(then.purse["deposit"](then.purse.coins[0]!).place, `${20n * TOKEN} signed`);
   status.operator = now;
   leave();
@@ -1588,6 +1609,8 @@ test("while the session holds all payouts, or can't reach Stellar, the panel say
   assert.ok(row()!.includes(`20 XLM is on its way to your account. ${FAR}`), row());
   await now({ seconds: 600 }, {});
   assert.match(terms()!, /longer than usual: the first in line has waited 10 minutes\. Yours goes out by itself\.$/);
+  await now({ spaced: 1 }, {});
+  assert.equal(terms(), "No fee. It usually takes about 5 seconds, but after many withdrawals in one day the next can wait up to a day.");
   await now({}, { reset: true });
   assert.match(row()!, /20 XLM can't go out to your account\. Stellar's test network was reset/);
   await now({}, {});
