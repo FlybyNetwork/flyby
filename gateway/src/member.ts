@@ -184,6 +184,20 @@ function remember(dir: string) {
   }
 }
 
+/** The key of the member in this folder, made now if it has none: a session can name it from its first block. */
+export function keyIn(folder: string) {
+  const dir = resolve(folder);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const letGo = holdFolder(dir, "council member");
+  try {
+    const { signer, seen } = remember(dir);
+    seen.close();
+    return signer.publicKey();
+  } finally {
+    letGo();
+  }
+}
+
 /** Only a key that the hub has signs, and a new one only once the hub no longer has the one before. */
 export function takeKey(seen: Pick<Seen, "signer">, key: string, onHub: string[]) {
   if (!onHub.includes(key)) throw new Error(`The hub does not have ${key} among the operator's keys`);

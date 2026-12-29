@@ -15,7 +15,7 @@ import { NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
 import { ASKED_BY, askCouncil, type Claim } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
+import { blocksIn, whole, Arrivals, checkOrder, checkRests, keyIn, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
 
@@ -404,6 +404,10 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   const first = await key(dir);
   // Stopped before there was a session, it goes on.
   assert.equal(await key(dir), first);
+  // A session can name a key that was made before there was a session.
+  const early = keyIn(join(root, "early"));
+  assert.equal(keyIn(join(root, "early")), early);
+  assert.equal(await key(join(root, "early")), early);
   cpSync(join(dir, "key.json"), join(other, "key.json"));
   // More than once, as a start that is refused must leave nothing that lets the next one in.
   for (let i = 0; i < 2; i++) await assert.rejects(key(other), /what it signed is not.*a new key/);

@@ -1,6 +1,7 @@
 // Runs a member of a session's council, which signs only what it has checked itself.
 // Usage: npm run member -- --session https://session.flyby.network --network testnet --by "Your name"
 //   [--name Attic] [--where "Lyon, France"] [--rpc https://…] [--dir data/member] [--host 127.0.0.1] [--port 8790] [--ours] [--json]
+// To have its key before the session starts: npm run member -- --dir data/member --key
 // To sign for a change of the council that the operator sent you: npm run member -- --dir data/member --approve <line> [--yes]
 
 import { parseArgs } from "node:util";
@@ -8,7 +9,7 @@ import { endAfter } from "../../apps/ending.ts";
 import { importFailed, installUntil } from "./install.ts";
 import { plainly } from "./plainly.ts";
 
-const [{ NETWORKS }, { startMember }] = await Promise.all([import("@flyby/sdk"), import("./member.ts")]).catch((e) => {
+const [{ NETWORKS }, { keyIn, startMember }] = await Promise.all([import("@flyby/sdk"), import("./member.ts")]).catch((e) => {
   const why = importFailed(e);
   if (why === e) throw e;
   console.error((why as Error).message);
@@ -32,8 +33,13 @@ const { values } = parseArgs({
     json: { type: "boolean", default: false },
     approve: { type: "string" },
     yes: { type: "boolean", default: false },
+    key: { type: "boolean", default: false },
   },
 });
+if (values.key) {
+  console.log(keyIn(values.dir));
+  process.exit();
+}
 if (values.approve) {
   const { approve } = await import("./change.ts");
   process.exit(await approve(values.dir, values.approve, values.yes));
