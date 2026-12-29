@@ -5,11 +5,12 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
+import { notRefused } from "./passkey.ts";
 import { amountOf, Before, type Coin, Elsewhere, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { isTrusting, payable } from "./trust.ts";
-import { brief, isRefused } from "./who.ts";
+import { brief, isKnown, isRefused, know } from "./who.ts";
 
 /** How often both sides are read while the panel is open. */
 const [HERE_MS, THERE_MS] = [1000, 5000];
@@ -95,11 +96,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   const form = el("div", { className: "money-form" }, ways, which,
     el("div", { className: "money-field" }, el("label", { htmlFor: "money-amount" }, "Amount"), el("div", { className: "money-amount" }, amount, unit, all)),
     where, typedTo, elsewhere);
-  const check = el("h3", { tabIndex: -1 }, "Is this the right address?");
-  const full = el("p", { className: "money-full" }), opens = el("p");
+  const check = el("h3", { tabIndex: -1 });
+  const full = el("p", { className: "money-full" }), opens = el("p"), warns = el("p");
   const last = el("button", { type: "button", className: "money-go" }), back = el("button", { type: "button", className: "money-second" }, "Go back");
-  const confirm = el("div", { className: "money-form", hidden: true }, check, full, opens,
-    el("p", {}, "It can't be undone. An address at an exchange usually needs a memo, which we can't send, and without it the money may be lost."), last, back);
+  const confirm = el("div", { className: "money-form", hidden: true }, check, full, opens, warns, last, back);
   const status = el("p", { className: "money-status", role: "status" });
   const moves = el("ul", { className: "money-moves", ariaLabel: "What you sent" });
   const close = el("button", { type: "button", className: "money-close", ariaLabel: "Close" }, "×");
@@ -135,8 +135,12 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     draws();
   }
   const link = (href: string, text: string, label = text) => el("a", { href, target: "_blank", rel: "noopener", ariaLabel: label }, text);
-  const accountText = () => {
+  /** Who is logged in is in a cookie that all our apps share, so the app shows the whole address until it has paid to that account, or has had
+   * something from it. */
+  const isTheirs = (to: string) => isKnown(name, to) || purse.outs.some((out) => out.to === to && out.total);
+  const accountText = (isWhole = false) => {
     const to = signIn.who!.address;
+    if (isWhole && !isTheirs(to)) return inFours(to);
     return isTestnet ? link(pageOf(to), brief(to), `${brief(to)}, see it on Stellar`) : brief(to);
   };
   /** The coins shown since the panel opened. They stay until it closes, or what was typed for one would go out in another. */
@@ -184,7 +188,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     // An app with two coins trades one for the other, and gives neither.
     const isGiven = coins.length === 1 && coin.symbol === coins[0];
     unit.textContent = UNITS[coin.symbol] ?? coin.symbol;
-    where.replaceChildren(isOut ? "To your account " : "From your account ", accountText());
+    where.replaceChildren(isOut ? "To your account " : "From your account ", accountText(true));
     where.hidden = isOut && isElsewhere;
     typedTo.hidden = !isOut || !isElsewhere;
     elsewhere.hidden = !isOut;
@@ -322,7 +326,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     // Asked again, as the account may have changed since it was shown.
     if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum });
     stillOpen();
-    const out = await purse.withdraw(coin, to, sum, tell, stillOpen);
+    const out = await purse.withdraw(coin, to, sum, tell, () => {
+      stillOpen();
+      // An answer about a passkey's account can come late.
+      if (isOwn) notRefused(to);
+    });
     amount.value = address.value = "";
     // It has left, and nothing from here on may say otherwise.
     try {
@@ -385,6 +393,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
         },
         signed: () => {
           isSigned = true;
+          know(name, who.address);
           tell(`${what} is on its way here`);
         },
         waits: () => tell("Your other tab is at it. If it asks you to approve, do that there"),
@@ -415,23 +424,34 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   go.onclick = () => void (go.ariaDisabled !== "true" && at(async () => {
     if (way === "Add money") return add();
     const sum = asked(here.get(coin), "To withdraw, you have");
-    if (!isElsewhere) return withdraw({ coin, amount: sum, to: (await signIn.need()).address });
+    if (!isElsewhere) return toOwn({ coin, amount: sum, to: (await signIn.need()).address });
     // A passkey's own account is a contract, which nobody else's address may be.
     const ours = { hub, tokens }, to = address.value.trim() === me.account ? me.account : addressIn(address.value, ours);
-    if (to === me.account) return withdraw({ coin, amount: sum, to });
+    if (to === me.account) return toOwn({ coin, amount: sum, to });
     tell("Looking up that address");
     const it = { coin, amount: sum, to }, shows = await canReceive(to, { net: network, ours, token: coin.stellar, symbol: coin.symbol, amount: sum });
     stillOpen();
-    confirmed = it;
-    full.textContent = inFours(to);
     opens.textContent = shows.opens ? "There's no account at this address yet. Sending this opens it. If it should be there already, the address is wrong." : "";
     opens.hidden = !shows.opens;
-    last.textContent = `Send ${amountOf(sum, coin.symbol)} to this address`;
+    asks(it, "Is this the right address?", "It can't be undone. An address at an exchange usually needs a memo, which we can't send, and without it the money may be lost.", "to this address");
+  }));
+  /** Shows the whole address. Only a press after that sends. */
+  function asks(it: Confirmed, what: string, why: string, where: string) {
+    confirmed = it;
+    [check.textContent, full.textContent, warns.textContent] = [what, inFours(it.to), why];
+    last.textContent = `Send ${amountOf(it.amount, it.coin.symbol)} ${where}`;
     draw();
     check.focus();
-  }));
+  }
+  function toOwn(it: Confirmed) {
+    if (isTheirs(it.to)) return withdraw(it);
+    stillOpen();
+    opens.hidden = true;
+    asks(it, "Is this your account?", "It's the one you're logged in with, but this app hasn't sent money there from this browser. So compare the whole address once.", "to my account");
+  }
   last.onclick = () => {
     const it = confirmed;
+    if (it?.to === me.account) know(name, it.to);
     if (it) void at(() => withdraw(it).finally(() => {
       confirmed = undefined;
       draw();
@@ -441,7 +461,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   back.onclick = () => {
     if (isBusy) return;
     edited();
-    address.focus();
+    (isElsewhere ? address : amount).focus();
   };
   elsewhere.onclick = () => {
     if (isBusy) return;

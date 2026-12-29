@@ -11,7 +11,7 @@ import { address, localStorage, session } from "./pretend.ts";
 import { body, dialog, document, type Element, leave, press, says, tell, turns } from "./pretend.page.ts";
 import { Told } from "./money.ts";
 import { WalletError } from "./wallet.ts";
-import { refuse, type Who } from "./who.ts";
+import { know, refuse, type Who } from "./who.ts";
 
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
@@ -44,8 +44,10 @@ const { Elsewhere, NoWord, Purse } = await import("./purse.ts");
 const called: Call[] = [{ hash: "1".repeat(32), from: "1", until: "301" }];
 let sessions = 0;
 /** The page of somebody who has 100 of each coin in the app, with the panel open. */
-async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coins = ["XLM"], ...more }: { who?: object; coins?: string[]; inPlay?: () => string; collect?: () => Promise<unknown>; changed?: () => void; comes?: () => bigint; sent?: () => void } = {}) {
+async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coins = ["XLM"], isNew = false, ...more }: { who?: object; isNew?: boolean; coins?: string[]; inPlay?: () => string; collect?: () => Promise<unknown>; changed?: () => void; comes?: () => bigint; sent?: () => void } = {}) {
   stellar = fresh();
+  // Most have had to do with this app before.
+  if (!isNew) for (const account of [me, (who as Partial<Who>).address]) if (account) know("app", account);
   const { flyby } = session();
   // One of its own, as the pages of an earlier test still go on asking.
   flyby.status.operator = ++sessions;
@@ -1267,4 +1269,65 @@ test("a deposit that came by a press in another tab takes the amount out of the 
   localStorage.removeItem(place);
   tell("storage");
   assert.deepEqual([page.field("money-amount").value, page.go().textContent], ["", "Add"]);
+});
+
+test("the first withdrawal to their own account shows its whole address, which takes one more press, and never again", async (t) => {
+  const inFours = (address: string) => address.match(/.{1,4}/g)!.join(" ");
+  for (const how of ["pressed", "typed", "paid in"] as const) {
+    const account = Keypair.random().publicKey(), page = await open({ who: { address: account, how: "wallet", signer: async () => ({}) }, isNew: true }), whole = () => shown().some(({ tag, className, textContent }) => tag === "p" && className === "money-full" && textContent === inFours(account));
+    assert.ok(shown().some(({ textContent }) => textContent === `To your account ${inFours(account)}`), how);
+    if (how === "paid in") {
+      t.mock.method(Purse.prototype, "bring", async (...[, , , steps]: Parameters<InstanceType<typeof Purse>["bring"]>) => (steps!.signed!(), 20n * TOKEN));
+      await press("← Add to this app");
+      page.type("money-amount", "20");
+      await go(page);
+      await press("Withdraw to Stellar →");
+    } else {
+      if (how === "typed") {
+        await press("Send to another address");
+        page.type("money-address", account);
+      }
+      page.type("money-amount", "5");
+      await go(page);
+      assert.deepEqual([page.went, whole(), page.go().textContent], [[], true, "Send 5 XLM to my account"], how);
+      await press("Go back");
+      assert.deepEqual([page.went, whole()], [[], false]);
+      page.type("money-amount", "6");
+      await go(page);
+      await go(page);
+      assert.deepEqual(page.went, [{ to: account, amount: 6n * TOKEN, symbol: "XLM" }], how);
+      assert.equal(page.status(), "6 XLM is on its way to your account.");
+    }
+    page.went.length = 0;
+    page.type("money-amount", "7");
+    if (how === "typed") page.type("money-address", account);
+    await go(page);
+    assert.deepEqual([page.went.length, whole()], [1, false], how);
+    dialog()!.close();
+    leave();
+  }
+});
+
+test("a new account at the same place in the shared cookie is not one that this app knows, and its address stops at the last look", async () => {
+  const page = await open();
+  dialog()!.close();
+  page.swap({ address: other, how: "wallet" });
+  await page.money.open();
+  await until(() => page.go().ariaDisabled !== "true");
+  page.type("money-amount", "5");
+  await go(page);
+  assert.deepEqual([page.went, page.go().textContent], [[], "Send 5 XLM to my account"]);
+});
+
+test("an account that is refused while the money is about to leave gets nothing", async () => {
+  const page = await open(), { payOut } = page.player;
+  page.player.payOut = async (...how) => {
+    refuse(me);
+    return payOut(...how);
+  };
+  page.type("money-amount", "5");
+  await go(page);
+  assert.deepEqual([page.went, page.money.purse.outs], [[], []]);
+  assert.doesNotMatch(page.status(), /on its way/);
+  localStorage.removeItem("flyby-refused");
 });
