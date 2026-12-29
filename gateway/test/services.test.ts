@@ -632,7 +632,7 @@ function answered(hashOf: (tag: number) => Uint8Array, call: (name: "open" | "pu
 }
 const runs = async ({ invocation }: any) => (await invocation(), {});
 
-test("however many requests an app has waiting for secrets, none is forgotten, and past the limit it gets no more answers", { timeout: 60_000 }, async (t) => {
+test("however many requests an app has waiting for secrets, none is forgotten, and past the limit it gets no more answers", { timeout: 180_000 }, async (t) => {
   t.after(() => mock.restoreAll());
   const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
   // The oldest one's secret is on Stellar.

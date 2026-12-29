@@ -46,7 +46,7 @@ pub trait FlybyTick {
 </section>
 <section id="limits">
 <h2>Limits</h2>
-<p>One app can have 1,000 timers and random requests waiting, all apps together 20,000. Any more are dropped for good, though they still read as set.</p>
+<p>One app can have 1,000 timers and random requests waiting, all apps together 20,000. Any more are dropped for good, though they still read as set. If a gateway is started again while all 20,000 places are taken, a sealed request can also lose its place while its answer is on the way. The answer still counts, but a secret that the player put on Stellar for it is then not taken in.</p>
 <ul>
 <li>When it's full, contracts that never received a record from Stellar lose theirs first.</li>
 <li>Let anyone make the call that a timer should have made.</li>
