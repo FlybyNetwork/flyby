@@ -150,6 +150,13 @@ export interface Client {
         sender: string | Address;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
+     * Whether an app took this delegation back without its operator, so that no commit brought it home.
+     */
+    taken_back(args: {
+        operator: number;
+        delegation: bigint;
+    }, options?: MethodOptions): Promise<AssembledTransaction<boolean>>;
+    /**
      * Nothing if apps have no limit.
      */
     app_records(args: {
@@ -256,6 +263,7 @@ export declare class Client extends ContractClient {
         set_limit: (json: string) => AssembledTransaction<Result<number, Error>>;
         next_owner: (json: string) => AssembledTransaction<string | null>;
         set_sender: (json: string) => AssembledTransaction<Result<null, Error>>;
+        taken_back: (json: string) => AssembledTransaction<boolean>;
         app_records: (json: string) => AssembledTransaction<number | null>;
         offer_owner: (json: string) => AssembledTransaction<Result<null, Error>>;
         accept_owner: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -289,6 +297,7 @@ export declare class Client extends ContractClient {
         set_limit: (json: string) => AssembledTransaction<Result<number, Error>>;
         next_owner: (json: string) => AssembledTransaction<string | null>;
         set_sender: (json: string) => AssembledTransaction<Result<null, Error>>;
+        taken_back: (json: string) => AssembledTransaction<boolean>;
         app_records: (json: string) => AssembledTransaction<number | null>;
         offer_owner: (json: string) => AssembledTransaction<Result<null, Error>>;
         accept_owner: (json: string) => AssembledTransaction<Result<null, Error>>;

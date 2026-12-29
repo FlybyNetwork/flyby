@@ -333,6 +333,23 @@ fn the_hub_keeps_what_arrived() {
     assert_eq!(w.hub.arrival(&op, &d), Some(record));
 }
 
+#[test]
+fn the_hub_tells_a_record_taken_back_from_one_brought_home() {
+    let w = world();
+    let (op, other) = (w.operator(1, 1), w.operator(1, 1));
+    let home = w.delegate(op);
+    assert_eq!(w.send_one(op, w.commit(home, 1, 5, true)), Ok(()));
+    let back = w.delegate(op);
+    let from = w.counter.request_undelegation(&w.alice);
+    assert!(!w.hub.taken_back(&op, &back));
+    w.env.ledger().set_sequence_number(from);
+    w.counter.rollback(&w.alice);
+    w.env.ledger().with_mut(|l| l.sequence_number += 3 * TTL);
+    assert!(w.hub.taken_back(&op, &back));
+    assert!(!w.hub.taken_back(&op, &home));
+    assert!(!w.hub.taken_back(&other, &back));
+}
+
 // All together
 
 /// Every call that is the owner's, asked by someone who has the session's key and nothing else.

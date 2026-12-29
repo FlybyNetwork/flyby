@@ -252,6 +252,7 @@ enum Key {
     AppRecords(u32),
     Brought(u32, Address),
     Arrival(u32, u64),
+    TakenBack(u32, u64),
 }
 
 #[contractevent]
@@ -838,6 +839,11 @@ impl FlybyHub {
         }
         let slot = Key::Record(app.clone(), key.clone());
         give_up(&env, record.operator, &app, &slot);
+        save(
+            &env,
+            &Key::TakenBack(record.operator, record.delegation),
+            &true,
+        );
         RolledBack {
             operator: record.operator,
             app,
@@ -846,6 +852,12 @@ impl FlybyHub {
         }
         .publish(&env);
         Ok(record.state)
+    }
+
+    /// Whether an app took this delegation back without its operator, so that no commit brought it home.
+    pub fn taken_back(env: Env, operator: u32, delegation: u64) -> bool {
+        let key = Key::TakenBack(operator, delegation);
+        env.storage().persistent().has(&key)
     }
 
     pub fn record(env: Env, app: Address, key: Bytes) -> Option<Record> {
