@@ -57,13 +57,9 @@ export async function assetContract(net: StellarNetwork, key: Keypair, asset = A
   const id = asset.contractId(net.passphrase);
   const { entries } = await openRpc(net).getLedgerEntries(new Contract(id).getFootprint());
   if (entries.length === 0) {
-    await perform(net, key, Operation.createStellarAssetContract({ asset }));
+    await submit(openRpc(net), net.passphrase, key, Operation.createStellarAssetContract({ asset }), undefined, MOST_RENT);
   }
   return id;
-}
-
-function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
-  return submit(openRpc(net), net.passphrase, key, operation);
 }
 
 /** Stellar looked at the transaction and will not take it as it is. */
@@ -88,6 +84,8 @@ const PASSING = new Set([
 const VALID_SECONDS = 60;
 /** In stroops: 1 XLM. We pay for whatever the apps' code does, storage rent included. */
 const MAX_FEE = 10_000_000n;
+/** 20 XLM, for what no app has a say in: a token's contract, and the rent of the hub with its code. Months of that cost about 6. */
+const MOST_RENT = 200_000_000n;
 /** More than any network takes. An RPC server answers half a megabyte in base64 with
  * errors that look like its own trouble, which would be tried again unchanged. */
 const MOST_BYTES = 300_000;
@@ -194,7 +192,7 @@ export async function payRent(
   const least = Math.min(...entries.map((e) => e.liveUntilLedgerSeq ?? 0)) - latestLedger;
   if (entries.length === 2 && least > (most * 2) / 3) return;
   const footprint = new SorobanDataBuilder().setReadOnly(keys).build();
-  await submit(server, net.passphrase, key, Operation.extendFootprintTtl({ extendTo: most }), undefined, undefined, sending, footprint);
+  await submit(server, net.passphrase, key, Operation.extendFootprintTtl({ extendTo: most }), undefined, MOST_RENT, sending, footprint);
 }
 
 /** Whether Stellar has a contract. Throws if the server doesn't say, while `getAccount` calls that "not found" too. */

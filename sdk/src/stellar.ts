@@ -1,5 +1,5 @@
 import { Address, Asset, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { FaucetEmpty, NoAnswer } from "./engine.ts";
+import { FaucetEmpty, NoAnswer, TOKEN } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
 
@@ -57,8 +57,8 @@ const MOST_FEE = 200_000_000;
 export const BID = "1000000";
 
 /** Throws before a transaction is signed that could cost too much. Stellar's server says what a call costs, and the page's own key signs unseen. */
-export function checkFee({ fee }: { fee: string }) {
-  if (!(Number(fee) <= MOST_FEE)) throw new Error("Stellar's server asks for a fee of over 20 XLM, so nothing was signed");
+export function checkFee({ fee }: { fee: string }, most = MOST_FEE) {
+  if (!(Number(fee) <= most)) throw new Error(`Stellar's server asks for a fee of over ${most / Number(TOKEN)} XLM, so nothing was signed`);
 }
 
 /** Options for any generated contract client, with `key` paying and signing. */
@@ -319,8 +319,9 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
   }
 }
 
-/** Puts a built contract's code on Stellar and returns its hash, which a contract is deployed from. */
-export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8Array) {
+/** Puts a built contract's code on Stellar and returns its hash, which a contract is deployed from. It signs nothing
+ * that costs more than `mostXlm`, which code of over 100 KB or so may need more of. */
+export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8Array, { mostXlm = MOST_FEE / Number(TOKEN) } = {}) {
   const server = openRpc(net);
   let kept: string | undefined;
   await sendSurely(net, async () => {
@@ -329,7 +330,7 @@ export async function uploadCode(net: StellarNetwork, key: Keypair, wasm: Uint8A
       .setTimeout(60 + (await lateBy(server)))
       .build();
     const ready = await server.prepareTransaction(tx);
-    checkFee(ready);
+    checkFee(ready, mostXlm * Number(TOKEN));
     ready.sign(key);
     return ready;
   }, { get: () => kept, set: (xdr) => void (kept = xdr) }).catch((e) =>
