@@ -429,13 +429,21 @@ fn a_chain_can_be_left_only_after_a_silence_and_its_seconds_stay() {
     t.bring(7000);
     t.show(60);
     let kept = t.second(9000);
+    let left = t.walk();
     let end = [5; 32];
     let leave = || t.call("keeper", move || app().start(end, LONG));
     leave().fails(ChaosError::TooEarly);
     t.at(9900 + 60_000);
     leave().fails(ChaosError::TooEarly);
     t.at(9900 + 60_100);
-    leave().assert_success();
+    let result = leave();
+    result.assert_success();
+    // Its last secret is still to be found, and all before it follow.
+    assert_eq!((left.shown, left.secret), (60, t.chain[60]));
+    let told = result.filter_events::<StartEvent>(&who("chaos"));
+    let told = told[0].payload();
+    assert_eq!((told.end, told.steps), (end, LONG));
+    assert_eq!(told.before.as_ref(), Some(&left));
     assert_eq!(t.quote(), None);
     assert_eq!(t.second(9000), kept);
     t.call("mallory", move || app().start(end, LONG))

@@ -138,6 +138,8 @@ pub struct Second {
 pub struct StartEvent {
     pub end: [u8; 32],
     pub steps: u64,
+    /// The chain before it as it was left. All secrets that it showed follow from its last one.
+    pub before: Option<Walk>,
 }
 
 /// The price goes on after a time without one.
@@ -272,7 +274,7 @@ impl Chaos {
             .as_ref()
             .is_none_or(|old| old.shown == old.steps || old.is_silent(now_ms() / STEP_MS));
         ensure(is_over, ChaosError::TooEarly);
-        let (slot, taken) = old.map_or((0, 0), |old| (old.slot, old.taken));
+        let (slot, taken) = old.as_ref().map_or((0, 0), |old| (old.slot, old.taken));
         self.walk.set_exclusive(&Walk {
             secret: end,
             shown: 0,
@@ -284,7 +286,11 @@ impl Chaos {
             taken,
             next: None,
         });
-        log_event(&StartEvent { end, steps });
+        log_event(&StartEvent {
+            end,
+            steps,
+            before: old,
+        });
     }
 
     /// Brings the ledger that counts next. It has to be the one after the last, as far as its time tells.
