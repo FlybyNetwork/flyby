@@ -1151,9 +1151,9 @@ test("blocks that go while they are read come from where they were put", async (
     return [{ height, from: "engine", calls: [] }];
   } };
   const packs = { blocks: async (height: number) => [{ height, from: "packs", calls: ["0x00"] }] };
-  t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => oldest, port: 9634 }));
+  t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => oldest, port: 9652 }));
   const ask = async (height: number) => {
-    const answer = await fetch(`http://127.0.0.1:9634/blocks?from=${height}`);
+    const answer = await fetch(`http://127.0.0.1:9652/blocks?from=${height}`);
     return [answer.status, answer.ok && (await answer.json())[0].from];
   };
   assert.deepEqual(await ask(500), [200, "packs"]);
@@ -1208,7 +1208,7 @@ test("the session tells how many of its council are at work, without those who j
   const status = { ...options.status, council: { threshold: 4, members } };
   t.after(await startServer({ ...options, line, port: 9648, status, joining: () => [joins!.publicKey()] }));
   const say = async (by: Keypair, more = {}) => {
-    const said = JSON.stringify({ state: "watching", block: 5000, signs: true, time: Date.now(), start: "", n: 1, ...more });
+    const said = JSON.stringify({ state: "watching", block: 5000, signs: true, hub: status.hub, operator: status.operator, time: Date.now(), start: "", n: 1, ...more });
     const headers = { [MEMBER]: askedBy(by, "?n=1") };
     return (await fetch("http://127.0.0.1:9648/council?n=1", { method: "POST", headers, body: JSON.stringify({ said, by: askedBy(by, said), have: [], answers: [] }) })).json();
   };
