@@ -230,6 +230,8 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 - **History is never trimmed:** about 2 GB a day idle ([measured](evidence/at-rest.txt)), far more in use. At full speed,
   [start a new session](https://flyby.network/docs/operator/) every two days.
 - **Not built:** private sessions, one session across regions, disputes.
+- **A stop in Budget** is a record of its own. If the session goes silent for good before it sends that back, it stays locked on the hub.
+  No money is in it, and the budget itself can still be taken back.
 - **One transaction of commits a ledger** for each operator, for one app at a time. [All limits](https://flyby.network/docs/reference/limits/)
 - **Tapline's odds** [can be beaten](https://tapline.trade/odds/) by someone who sees Binance's prices first. In Holdfast
   [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).

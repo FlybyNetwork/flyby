@@ -191,7 +191,7 @@ npm run operator -- app-records 1000</code></pre>
       <li><code>pause</code> stops deposits and cash-outs for up to 72 hours. Records are still committed, released and taken back. Nobody can end a pause early, you included, as a thief might have your key. After it the hub pays for at least as long as it was shut, before you can pause again.</li>
       <li><code>limit</code> is the most of a token that is paid out in a day, which is 17,280 ledgers. A lower one counts at once, a higher one after a day. A tenth of what the hub holds of the token at the start of a day can always go, even with a limit of 0. So a limit slows players down but never locks them in. The last hour of one day and the first of the next can take a limit each.</li>
       <li>A cash-out over the limit is paid in parts. What is left stays owed, and goes behind those who wait by then. With a limit none goes first for its size. Once a large one is signed, its owner can still send it to the hub each day before the others.</li>
-      <li><code>app-records</code> is how many records each app may lend you in a day. Anyone who can make an app lend records can use up that app's number, but no other app's.</li>
+      <li><code>app-records</code> is how many records each app may lend you in a day. Anyone who can make an app lend records can use up that app's number, but no other app's. In Budget, stopping one program counts as a record too. Once the day's number is used up, an owner can only end the whole budget.</li>
     </ul>
     <p id="owner-key">Keep the owner's key away from the server, so that whoever breaks in there can't lift the limit. The session goes on without it:</p>
     <ol>
