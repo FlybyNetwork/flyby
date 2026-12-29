@@ -4,9 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { type Flyby, NotTaken } from "@flyby/sdk";
+import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Roulette } from "../src/roulette.ts";
-import { BETS_MS, closes, DOLLAR, LEAST, LOST_MS, ROUND_MS, SPOTS } from "../src/table.ts";
+import { BETS_MS, closes, DOLLAR, LAND_MS, LEAST, LOST_MS, ROUND_MS, SPOTS } from "../src/table.ts";
 import { choose, POOL, startHouse } from "./house.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -79,9 +80,11 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
     calls.push(`collect ${round} of ${of} by ${who}: ${spots}`);
     bets.delete(`${round}/${who}`);
   });
+  const answered: Record<number, number> = {};
+  t.mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args }: { args: { tag: bigint } }) => ({ value: { answer: Number(args.tag) in answered ? { at: BigInt(answered[Number(args.tag)]!) } : null } }));
   const flyby = {
     client: { getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 10n ** 12n }) },
-    status: { account: toBase58(address(9)), tokens: [{ symbol: "XLM", engine: toBase58(address(6)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    status: { account: toBase58(address(9)), random: toBase58(address(5)), tokens: [{ symbol: "XLM", engine: toBase58(address(6)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: (seed: Uint8Array) => {
       const who = seed[0]! & 15;
       return {
@@ -104,7 +107,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
   t.after(stop);
   if (!world.isPoor) await stop.opened;
   return {
-    calls, said, balls, bets, held, house: stop, to: (time: number) => void (now = time),
+    calls, said, balls, bets, answered, held, house: stop, to: (time: number) => void (now = time),
     banked: () => banked, gifts: () => gifts, saved: () => JSON.parse(readFileSync(file, "utf8")),
   };
 }
@@ -239,6 +242,18 @@ test("it throws a ball that nobody threw, and gives a round back whose ball neve
   await it.house.act();
   await it.house.act();
   assert.deepEqual(it.calls, [`spin ${ROUND}`, `void ${ROUND} of 7`]);
+});
+
+test("a ball that only waits for Stellar's ledger is given an hour, and no call is spent on it before", async (t) => {
+  const it = await house(t, closes(ROUND) + LOST_MS + 100, {}, { balls: { [ROUND]: ROLLING } });
+  it.answered[ROUND] = closes(ROUND) + 50;
+  await it.house.act();
+  it.to(closes(ROUND) + LAND_MS);
+  await it.house.act();
+  assert.deepEqual(it.calls, []);
+  it.to(closes(ROUND) + LAND_MS + 100);
+  await it.house.act();
+  assert.deepEqual(it.calls, [`void ${ROUND} of 7`]);
 });
 
 test("after a stop it still finds a ball that is stuck, whoever bet on it", async (t) => {
