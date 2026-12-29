@@ -913,3 +913,26 @@ mod tests {
         }
     }
 }
+
+/// A price as it came, with all that was known of the market then.
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moment {
+    pub quote: Quote,
+    /// Of its second, up to it.
+    pub low: u64,
+    pub high: u64,
+    /// Whether the markets it was made from were unusually far apart.
+    pub apart: bool,
+}
+
+/// What a feed still knows of its last few thousand prices.
+#[contract]
+pub trait FlybyMoments {
+    /// As `push`, for a price of markets that are unusually far apart.
+    fn push_apart(&mut self, price: u64, seen: u64, until: u64);
+
+    /// The first price that came at `at` or later, in nanoseconds. None if none did yet, or if `at` is before all that are kept.
+    #[contract(effect = "readOnly")]
+    fn first(&self, at: u64) -> Option<Moment>;
+}
