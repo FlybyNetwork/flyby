@@ -74,3 +74,38 @@ test("a contract that takes no more prices while the session rests is told of wi
   await pass(61);
   assert.equal(said.at(-1), "note: The contract for BTC/USD takes prices again");
 });
+
+test("what goes wrong is told of within a minute, once, and so is its end", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const said: string[] = [];
+  let wrong: string | undefined;
+  const { going, stop } = startAlarm(({ kind, why }) => said.push(`${kind}: ${why}`), assert.ifError);
+  t.after(stop);
+  going(() => wrong, "paid again");
+  const minutes = (n: number) => { for (let i = 0; i < n; i++) t.mock.timers.tick(60_000); };
+  minutes(5);
+  assert.deepEqual(said, []);
+  wrong = "nobody is paid";
+  minutes(5);
+  assert.deepEqual(said, ["warning: nobody is paid"]);
+  wrong = undefined;
+  minutes(5);
+  assert.deepEqual(said, ["warning: nobody is paid", "note: paid again"]);
+});
+
+test("a look that fails is an error like any other, and the next one is made", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const [said, errors]: [string[], unknown[]] = [[], []];
+  const { going, stop } = startAlarm(({ why }) => said.push(why), (e) => errors.push(e));
+  t.after(stop);
+  let looks = 0;
+  going(() => {
+    if (++looks === 1) throw new Error("disk I/O error");
+    return "nobody is paid";
+  }, "paid again");
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(60_000);
+    await Promise.resolve();
+  }
+  assert.deepEqual([errors.map(String), said], [["Error: disk I/O error"], ["nobody is paid"]]);
+});

@@ -257,6 +257,47 @@ test("a new build of the site keeps every SDK file that was released", { timeout
   assert.equal(await over, 0);
 });
 
+test("an app that is left out is not kept up, and one that is up is", { timeout: 60_000 }, async () => {
+  const counts = 'import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"; mkdirSync("public", { recursive: true }); writeFileSync("public/app.json", "{}"); appendFileSync("runs", "1");';
+  const dir = await folder({ "apps/auction/deploy.ts": counts, "apps/auction/house/main.ts": FAILS, "apps/dice/deploy.ts": counts });
+  const start = join(dir, "start.ts");
+  writeFileSync(start, readFileSync(start, "utf8").replace("sleep(1_200_000);\n      if", "sleep(300);\n      if"));
+  const { child, over, until } = run(dir, "--apps", "site,dice,auction");
+  await until("Ctrl-C stops everything");
+  const runs = (app: string) => readFileSync(join(dir, "apps", app, "runs"), "utf8").length;
+  // One may be going on.
+  await sleep(1000);
+  const [dice, auction] = [runs("dice"), runs("auction")];
+  while (runs("dice") < dice + 3) await sleep(20);
+  assert.equal(runs("auction"), auction);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("while one app never gets ready, the others are kept up and a session that hangs is started again", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "gateway/src/main.ts": GATEWAY.replace(READY, `import { createServer } from "node:http";
+let block = 0;
+createServer((_, answer) => { if (!existsSync("hangs")) block++; answer.end(JSON.stringify({ block })); }).listen(8787, "127.0.0.1");
+${READY}`),
+    "apps/budget/shop/main.ts": "setTimeout(() => {}, 60_000);",
+    "apps/dice/deploy.ts": 'import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"; mkdirSync("public", { recursive: true }); writeFileSync("public/app.json", "{}"); appendFileSync("runs", "1");',
+    "node_modules/vite/bin/vite.js": 'import { mkdirSync } from "node:fs"; mkdirSync(`${process.argv[process.argv.indexOf("--outDir") + 1]}/assets`, { recursive: true });',
+  });
+  const start = join(dir, "start.ts"), main = join(dir, "gateway/src/main.ts");
+  const text = readFileSync(start, "utf8");
+  writeFileSync(main, readFileSync(main, "utf8").replace("8787", /127\.0\.0\.1:(\d+)\/status/.exec(text)![1]!));
+  writeFileSync(start, text.replace("sleep(1_200_000);\n      if", "sleep(300);\n      if").replace("sleep(30_000)", "sleep(200)"));
+  const { over, said } = run(dir, "--live", "--apps", "site,dice,budget");
+  const runs = join(dir, "apps/dice/runs");
+  while (!existsSync(runs) || readFileSync(runs, "utf8").length < 4) await sleep(20);
+  assert.doesNotMatch(said(), /has made no block/);
+  writeFileSync(join(dir, "gateway/hangs"), "");
+  assert.equal(await over, 1);
+  assert.match(said(), /The session has made no block for three minutes/);
+  assert.doesNotMatch(said(), /Live: the pages/);
+});
+
 test("an app whose port is taken, one that never gets ready and one without a page are left out, with their programs", { timeout: 60_000 }, async () => {
   const dir = await folder({
     "apps/auction/house/main.ts": 'console.error("Stellar does not answer"); setTimeout(() => {}, 60_000);',

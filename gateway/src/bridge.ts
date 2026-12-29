@@ -20,6 +20,7 @@ import { sentIn, type Token, toStellar } from "./sent.ts";
 import { type Bundle, type CashOut, type HubCalls, isThere, type Queued, Refused, refusedWith } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { Turns } from "./turns.ts";
+import { answered } from "./within.ts";
 
 /** How long an app may take over a record, and how often it is asked. */
 const RECEIVE_MS = 3000;
@@ -48,6 +49,13 @@ const ASKING = 32;
 const OFFERING = 64;
 /** After this many refusals a bundle's actions go by themselves, behind its commits. */
 const ACTION_TRIES = 3;
+/** How many cash-outs the hub is asked about at once, how long it may take to answer, and how long it rests after that. Commits and
+ * payouts need the same server, so it rests longer after a question that failed, up to the last of these. */
+const ASKED_AT_ONCE = 10;
+const PAID_MS = 5000;
+const REST_MS = 100;
+const REST_FAILED_MS = [5000, 60_000] as const;
+export const restAfter = (rest: number, hasFailed: boolean) => (hasFailed ? Math.min(Math.max(rest * 2, REST_FAILED_MS[0]), REST_FAILED_MS[1]) : REST_MS);
 /** Newer than any commit: for a record that is no longer ours. */
 const GONE = 2n ** 64n;
 
@@ -174,6 +182,7 @@ export function startBridge(options: BridgeOptions) {
     bridge.loop("engine to Stellar", 100, () => bridge.collect()),
     bridge.loop("commits", 100, () => bridge.sendCommits()),
     bridge.loop("cash-outs", 100, () => bridge.sendCashOuts()),
+    bridge.loop("asking who was paid", 10_000, () => bridge.clearPaid()),
     bridge.loop("releases", 100, () => bridge.askReleases()),
     bridge.loop("saving", 1000, async () => bridge.saveChanges()),
   ];
@@ -182,7 +191,7 @@ export function startBridge(options: BridgeOptions) {
     await Promise.all(loops);
     bridge.saveChanges(true);
   };
-  return { stop, health: () => bridge.health() };
+  return { stop, health: () => bridge.health(), clearPaid: () => bridge.clearPaid() };
 }
 
 class Bridge {
@@ -779,6 +788,32 @@ class Bridge {
         continue;
       }
       payments.paid(out);
+    }
+  }
+
+  /** Asks the hub about all who wait, and takes off what it has paid, whoever sent that: anyone may send a payout that was signed, and
+   * a stop can bring one back. Kept, it would count as owed. Also while cash-outs are held, as such a one can be why. */
+  async clearPaid() {
+    const { payments, calls: { hub, operator }, report } = this.o;
+    const { signal } = this.stop;
+    let rest = 0;
+    let isTold = false;
+    for (const outs of payments.all(ASKED_AT_ONCE)) {
+      await sleep(rest, undefined, { signal }).catch(() => {});
+      if (signal.aborted) return;
+      let why: unknown;
+      await Promise.all(outs.map(async (out) => {
+        try {
+          // Without an account it is one question to the server, not two.
+          const { result } = await answered(hub.paid({ operator, token: out.token, player: out.player, to: out.to }, { publicKey: undefined }), PAID_MS);
+          if (!signal.aborted) payments.settle(out, result);
+        } catch (e) {
+          why = e;
+        }
+      }));
+      rest = restAfter(rest, !!why);
+      if (why && !isTold && !signal.aborted) report({ kind: "retrying", what: "asking who was paid", why: message(why) });
+      isTold ||= !!why;
     }
   }
 

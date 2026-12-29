@@ -166,8 +166,9 @@ let me = "ME";
 const stellarAsked: string[] = [];
 /** Told that somebody signed in. */
 const told: (() => void)[] = [];
+const HUB = StrKey.encodeContract(Buffer.alloc(32, 5));
 const flyby = {
-  status: { operator: 1, network: { passphrase: "Test", rpcUrl: "https://rpc.test", friendbot: "https://friendbot.test" }, tokens: [{ stellar: "XLM" }], feeds: [{ engine: "11111111111111111111111111111111" }] },
+  status: { operator: 1, hub: HUB, network: { passphrase: "Test", rpcUrl: "https://rpc.test", friendbot: "https://friendbot.test" }, tokens: [{ stellar: "XLM" }], feeds: [{ engine: "11111111111111111111111111111111" }] },
   watch: ({ read, show, take: takes }: { read(): Promise<unknown>; show(now: unknown): void; take: typeof take }) => {
     take = takes;
     const again = async () => show(await read());
@@ -583,6 +584,19 @@ test("no second stream starts while one from another browser runs, or while nobo
   assert.equal(part("end").hidden, false);
   streams.clear();
   [stream, there] = [over, undefined];
+});
+
+test("nobody can stream to the hub, which could never be paid", async () => {
+  [place, did.length] = [undefined, 0];
+  Object.assign(part("to"), { value: HUB });
+  Object.assign(part("rate"), { value: "1" });
+  Object.assign(part("time"), { value: "10" });
+  await look();
+  part("open").press();
+  await settled();
+  assert.deepEqual(did, []);
+  assert.match(part("notice").textContent, /^That's Flyby's own contract/);
+  Object.assign(part("to"), { value: "" });
 });
 
 test("a next stream that takes more than is left gets test money first, up to what the faucet gives at once", async (t) => {

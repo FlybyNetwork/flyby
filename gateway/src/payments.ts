@@ -143,11 +143,34 @@ export class Payments {
       this.#db.prepare(`DELETE FROM payment ${WHICH}`).run(...which(out));
       return;
     }
-    const amount = BigInt(now.amount) - out.amount;
+    // Not from `amount`, which `settle` may have changed since this was sent.
+    const amount = BigInt(now.total) - out.total;
     // The rest waits its turn behind those who are here already.
     this.#db
       .prepare(`UPDATE payment SET amount = ?, size = ?, since = ?, due = 0, refusals = 0, tries = 0 ${WHICH}`)
       .run(`${amount}`, Number(amount), Date.now(), ...which(out));
+  }
+
+  /** All who wait, a few at a time, in the order they are kept. Those who come meanwhile are not among them, or it might never end. */
+  *all(atOnce: number) {
+    const last = Number(this.#db.prepare("SELECT MAX(rowid) AS id FROM payment").get()!.id ?? 0);
+    const some = this.#db.prepare("SELECT rowid AS id, * FROM payment WHERE rowid > ? AND rowid <= ? ORDER BY rowid LIMIT ?");
+    for (let from = 0; ; ) {
+      const rows = some.all(from, last, atOnce) as (Row & { id: number })[];
+      if (!rows.length) return;
+      from = rows.at(-1)!.id;
+      yield rows.map(read);
+    }
+  }
+
+  /** Takes off what the hub says it has paid in all, however it got there. */
+  settle(out: CashOut, paid: bigint) {
+    const now = this.#find(out);
+    if (!now) return;
+    const left = BigInt(now.total) - paid;
+    if (left <= 0n) this.#db.prepare(`DELETE FROM payment ${WHICH}`).run(...which(out));
+    // It keeps its place and its tries, as one may be on its way.
+    else if (left < BigInt(now.amount)) this.#db.prepare(`UPDATE payment SET amount = ?, size = ? ${WHICH}`).run(`${left}`, Number(left), ...which(out));
   }
 
   /** Waits longer after each failure in a row: up to ten minutes if Stellar refused it, and

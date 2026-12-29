@@ -162,8 +162,17 @@ const checkingBlocks = setInterval(() => void checkBlocks().catch(onError), 600_
 parts.push(() => clearInterval(checkingBlocks));
 const checking = setInterval(() => void checkRoom().then(() => pace.spare(!!short.low)).catch(onError), 10_000);
 parts.push(() => clearInterval(checking));
-const { noticed, taken, stop: stopAlarm } = startAlarm(log, onError);
+const { noticed, taken, going, stop: stopAlarm } = startAlarm(log, onError);
 parts.push(stopAlarm);
+/** In seconds. Cash-outs go one a ledger, so a minute or two is only a queue. */
+const SLOW = 300;
+going(() => (session.cashOuts().seconds >= SLOW ? "Someone has waited five minutes for a cash-out" : undefined), "Nobody waits five minutes for a cash-out any more");
+going(() => {
+  const { failed, noTrustline = 0, tooLittle = 0 } = session.cashOuts();
+  return failed > noTrustline + tooLittle ? "Stellar refuses cash-outs, and not for a missing trustline or account" : undefined;
+}, "Stellar refuses no more cash-outs but for a missing trustline or account");
+going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
+going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;

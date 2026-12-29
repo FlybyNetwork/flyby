@@ -13,7 +13,8 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
-import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, startBridge } from "../src/bridge.ts";
+import { flyby_engine as token_events } from "@flyby/sdk/bindings/flyby_token.ts";
+import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, restAfter, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
 import {
   type Bundle,
@@ -33,6 +34,8 @@ class PretendHub {
   ran: string[] = [];
   last = new Map<string, bigint>();
   paid = new Map<string, bigint>();
+  /** The most that was signed for each, which anyone may send. */
+  signed = new Map<string, bigint>();
   /** Why it will not take a call, if so. */
   refuses: (b: Bundle) => string | false = () => false;
   refusesPayment: (out: CashOut) => boolean = () => false;
@@ -99,12 +102,14 @@ class PretendHub {
           this.ran.push(Buffer.from(a.data).toString());
         }
       }),
-    cashOut: (out) =>
-      this.land(() => {
+    cashOut: (out) => {
+      this.signed.set(out.to, out.total);
+      return this.land(() => {
         if (this.refusesPayment(out)) throw new Refused("no trustline");
         if (out.total <= (this.paid.get(out.to) ?? 0n)) throw new Refused("NothingDue");
         this.paid.set(out.to, out.total);
-      }),
+      });
+    },
   };
 
   /** The app takes its record back, at the last state Stellar has. */
@@ -164,6 +169,8 @@ const cashOut = (to: string, total: bigint, amount = total): CashOut => ({
 const APP = toEngine(StrKey.encodeContract(Buffer.alloc(32, 7)));
 const app = fromEngine(APP);
 
+const XLM = { stellar: "xlm", engine: new Uint8Array(32).fill(3) as ContractAddress };
+
 /** What the engine tells: one transaction with a commit of each record. */
 class PretendEngine {
   getChainTip = async () => ({});
@@ -184,6 +191,16 @@ class PretendEngine {
     for (const a of actions) {
       add({ action: { topics: { delegation: about }, fields: { app: from, contract: APP, data: Buffer.from(a) } } });
     }
+  }
+
+  /** What was cashed out in all, by account. */
+  exits = new Map<string, bigint>();
+  /** A cash-out, whose tokens are gone from the session. */
+  exit(to: string, amount: bigint) {
+    const total = (this.exits.get(to) ?? 0n) + amount;
+    this.exits.set(to, total);
+    this.tip++;
+    this.#events.push({ blockHeight: this.tip, transactionHash: new Uint8Array(32), event: { address: XLM.engine, exit: { topics: { player: new Uint8Array(32) }, fields: { to: toEngine(to), total, amount } } } } as { blockHeight: bigint });
   }
 
   /** Fifty at a time, as the real one. */
@@ -208,6 +225,7 @@ const { StateEvent, CommitEvent, ActionEvent } = flyby_engine.v0_1 as Record<str
 StateEvent.decode = () => null;
 CommitEvent.decode = (e: any) => e.commit ?? null;
 ActionEvent.decode = (e: any) => e.action ?? null;
+(token_events.v0_1.ExitEvent as any).decode = (e: any) => e.exit ?? null;
 
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 after(() => rmSync(dir, { recursive: true }));
@@ -237,6 +255,7 @@ function open(
   file = owing([]),
   held = () => false,
   isFull = () => false,
+  tokens: (typeof XLM)[] = [],
 ) {
   const payments = new Payments(file);
   const events: BridgeEvent[] = [];
@@ -259,7 +278,7 @@ function open(
     calls: hub.calls,
     wallet,
     port: new Uint8Array(32) as ContractAddress,
-    tokens: [],
+    tokens,
     progress,
     payments,
     save: (p: Progress) => {
@@ -273,7 +292,7 @@ function open(
     await bridge.stop();
     payments.close();
   };
-  return { events, saved, stop, health: bridge.health };
+  return { events, saved, stop, payments, health: bridge.health, clearPaid: bridge.clearPaid };
 }
 
 async function until(what: string, met: () => boolean, seconds = 10) {
@@ -617,6 +636,246 @@ test("while cash-outs are held none is paid, and none is lost", async () => {
   held = false;
   await until("both", () => hub.paid.size === 2);
   await b.stop();
+});
+
+/** An account by its number, as the engine's events have real ones. */
+const account = (n: number) => StrKey.encodeEd25519PublicKey(Buffer.alloc(32, n));
+const coins = (n: number) => BigInt(n) * 10n ** 9n;
+
+/** A session with 100 coins whose payouts are held by the rule of main.ts: too little on Stellar twice in a row holds them, enough once ends that. */
+function counted(hub: PretendHub, engine: PretendEngine, file: string) {
+  const state = { held: undefined as boolean | undefined, stolen: 0n };
+  const b = open(hub, {}, engine, {}, file, () => state.held !== false, undefined, [XLM]);
+  const sum = (all: Iterable<bigint>) => [...all].reduce((x, y) => x + y, 0n);
+  let lacking = 0;
+  const count = () => {
+    const held = coins(100) - sum(hub.paid.values()) - state.stolen;
+    const owed = coins(100) - sum(engine.exits.values()) + (b.payments.unpaid().get("xlm") ?? 0n);
+    lacking = held < owed ? lacking + 1 : 0;
+    if (lacking !== 1) state.held = lacking > 1;
+  };
+  return { ...b, state, count };
+}
+
+test("payouts held for a cash-out that an older version kept though it was paid go on once the hub was asked", async () => {
+  const [hub, engine, file] = [new PretendHub(), new PretendEngine(), owing([])];
+  const [a, b] = [account(1), account(2)];
+  const db = new DatabaseSync(file);
+  // As that version wrote one that was paid and then read again after a stop: like a new one.
+  const put = db.prepare("INSERT INTO payment (token, player, recipient, total, amount, size, since, due, refusals) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0)");
+  for (const { token, player, to, total, amount } of [cashOut(a, coins(50)), cashOut(b, coins(30))]) put.run(token, player, to, `${total}`, `${amount}`, Number(amount), Date.now());
+  db.close();
+  engine.exits.set(a, coins(50)).set(b, coins(30));
+  hub.paid.set(a, coins(50));
+  let isAsked = false;
+  const { paid } = hub.calls.hub;
+  hub.calls.hub.paid = (async (of: never) => { await until("two counts", () => isAsked); return paid(of); }) as never;
+  const s = counted(hub, engine, file);
+  for (let i = 0; i < 2; i++) s.count();
+  assert(s.state.held);
+  isAsked = true;
+  await until("the paid one to be cleared", () => waiting(file).length === 1);
+  assert(s.state.held);
+  assert.deepEqual(waiting(file), [b]);
+  s.count();
+  assert.equal(s.state.held, false);
+  await until("the other to be paid", () => !waiting(file).length);
+  assert.deepEqual([...hub.paid.values()], [coins(50), coins(30)]);
+  await s.stop();
+});
+
+test("a refused cash-out that someone else then sends to Stellar is cleared, and what is missing is still seen", async () => {
+  const [hub, engine, file] = [new PretendHub(), new PretendEngine(), owing([])];
+  const s = counted(hub, engine, file);
+  const [a, b] = [account(1), account(2)];
+  hub.refusesPayment = () => true;
+  s.count();
+  engine.exit(a, coins(50));
+  engine.exit(b, coins(30));
+  await until("the refusals", () => s.payments.health().failed === 2);
+  hub.paid.set(a, hub.signed.get(a)!);
+  s.count();
+  await s.clearPaid();
+  assert.deepEqual(waiting(file), [b]);
+  s.count();
+  assert.equal(s.state.held, false);
+  s.state.stolen = coins(1);
+  for (let i = 0; i < 2; i++) s.count();
+  assert(s.state.held);
+  await s.clearPaid();
+  s.count();
+  assert(s.state.held);
+  await s.stop();
+});
+
+test("while the hub does not say who was paid nobody is cleared", async () => {
+  const hub = new PretendHub();
+  hub.paid.set("a", 5n);
+  hub.calls.hub.paid = (async () => { throw new Error("no answer"); }) as never;
+  const file = owing([cashOut("a", 5n), cashOut("b", 3n)]);
+  const b = open(hub, {}, undefined, {}, file, () => true);
+  await b.clearPaid();
+  assert.deepEqual(waiting(file), ["a", "b"]);
+  assert(b.events.some((e) => e.kind === "retrying" && e.what === "asking who was paid"));
+  await b.stop();
+});
+
+test("the hub is left alone twice as long after each failure in a row, up to a minute, and as before after an answer", () => {
+  let rest = 0;
+  const after = [true, true, true, true, true, true, false, true].map((hasFailed) => (rest = restAfter(rest, hasFailed)));
+  assert.deepEqual(after, [5000, 10_000, 20_000, 40_000, 60_000, 60_000, 100, 5000]);
+});
+
+test("those who come while all are asked about wait for the next time, so that it ends", (t) => {
+  const payments = new Payments(owing(Array.from({ length: 5 }, (_, i) => cashOut(`${i}`, 5n))));
+  t.after(() => payments.close());
+  const all = () => {
+    const seen: string[] = [];
+    for (const outs of payments.all(2)) {
+      assert(seen.length < 20, "it never ends");
+      seen.push(...outs.map(({ to }) => to));
+      payments.owe([cashOut(`new ${seen.length}`, 5n), cashOut(`newer ${seen.length}`, 5n)]);
+    }
+    return seen;
+  };
+  assert.deepEqual(all(), ["0", "1", "2", "3", "4"]);
+  assert.deepEqual(all().slice(0, 7), ["0", "1", "2", "3", "4", "new 2", "newer 2"]);
+});
+
+test("a hub that does not say who was paid is left alone for a while, and then asked about all the others", async () => {
+  const hub = new PretendHub();
+  const all = Array.from({ length: 25 }, (_, i) => `${i}`);
+  for (const to of all) hub.paid.set(to, 5n);
+  const { paid } = hub.calls.hub;
+  let asked = 0;
+  hub.calls.hub.paid = (async (of: never) => {
+    if (++asked === 1) throw new Error("too many questions");
+    return paid(of);
+  }) as never;
+  const file = owing(all.map((to) => cashOut(to, 5n)));
+  const b = open(hub, {}, undefined, {}, file, () => true);
+  await until("the first questions", () => waiting(file).length === 16);
+  await sleep(1000);
+  assert.equal(asked, 10);
+  assert.deepEqual(b.events.map((e) => e.kind), ["retrying"]);
+  await until("the others", () => waiting(file).length === 1);
+  assert.equal(asked, 25);
+  await b.stop();
+});
+
+test("a cash-out that is cleared while its payout is on its way is paid once, and so is what comes meanwhile", async () => {
+  const [hub, file] = [new PretendHub(), owing([cashOut("a", 50n)])];
+  const { cashOut: send } = hub.calls;
+  const sent: bigint[] = [];
+  hub.calls.cashOut = async (out, signal) => {
+    sent.push(out.total);
+    const hash = await send(out, signal);
+    if (sent.length === 1) {
+      b.payments.owe([cashOut("a", 80n, 30n)]);
+      await b.clearPaid();
+      assert.deepEqual(waiting(file), ["a"]);
+    }
+    return hash;
+  };
+  const b = open(hub, {}, undefined, {}, file);
+  await until("all to be paid", () => sent.length > 0 && !waiting(file).length);
+  assert.deepEqual([sent, hub.paid.get("a")], [[50n, 80n], 80n]);
+  assert(!b.events.some((e) => e.kind === "stuck"));
+  await b.stop();
+});
+
+test("what the hub has paid in part leaves the rest owed", async () => {
+  const [hub, file] = [new PretendHub(), owing([cashOut("a", coins(80))])];
+  hub.paid.set("a", coins(50));
+  const b = open(hub, {}, undefined, {}, file, () => true);
+  await b.clearPaid();
+  assert.equal(Math.round(Number(b.payments.unpaid().get("xlm")) / 1e9), 30);
+  // An older answer puts nothing back.
+  b.payments.settle(cashOut("a", coins(80)), coins(20));
+  assert.equal(Math.round(Number(b.payments.unpaid().get("xlm")) / 1e9), 30);
+  await b.stop();
+});
+
+test("what is cleared while a payout is on its way is not taken off twice", (t) => {
+  const payments = new Payments(owing([cashOut("a", coins(50))]));
+  t.after(() => payments.close());
+  const out = payments.next(false)!;
+  payments.owe([cashOut("a", coins(80), coins(30))]);
+  payments.settle(out, coins(50));
+  payments.paid(out);
+  assert.equal(Math.round(Number(payments.unpaid().get("xlm")) / 1e9), 30);
+});
+
+test("all who wait are asked about, a few at a time, and only those who were paid are cleared", async () => {
+  const [hub, all] = [new PretendHub(), Array.from({ length: 35 }, (_, i) => `${i}`)];
+  for (const to of all) if (Number(to) % 3 === 0) hub.paid.set(to, 5n);
+  let [now, most] = [0, 0];
+  const { paid } = hub.calls.hub;
+  hub.calls.hub.paid = (async (of: never) => {
+    most = Math.max(most, ++now);
+    await sleep(5);
+    now--;
+    return paid(of);
+  }) as never;
+  const file = owing(all.map((to) => cashOut(to, 5n)));
+  const b = open(hub, {}, undefined, {}, file, () => true);
+  await until("the first round", () => waiting(file).length === 23);
+  await b.clearPaid();
+  assert.deepEqual(waiting(file).toSorted(), all.filter((to) => Number(to) % 3).toSorted());
+  assert.equal(most <= 20, true, `${most} at once in two rounds`);
+  await b.stop();
+});
+
+/** Every order of what can happen to payouts, against sums of our own. */
+test("whatever happens, a payout is made once, and payouts are held only while Stellar holds too little", async () => {
+  let seed = 7;
+  const dice = (sides: number) => (seed = (seed * 48271) % 2147483647) % sides;
+  for (let round = 0; round < 5; round++) {
+    const [hub, engine, file] = [new PretendHub(), new PretendEngine(), owing([])];
+    const accounts = [1, 2, 3, 4].map(account);
+    const barred = new Set<string>();
+    hub.delay = 0;
+    hub.refusesPayment = ({ to }) => barred.has(to);
+    hub.trouble = () => (["before", "after"] as const)[dice(5)];
+    let s = counted(hub, engine, file);
+    s.count();
+    for (let step = 0; step < 25; step++) {
+      const to = accounts[dice(4)]!;
+      const what = dice(6);
+      if (what < 2) engine.exit(to, coins(1));
+      else if (what === 2) barred.has(to) ? barred.delete(to) : barred.add(to);
+      else if (what === 3) {
+        barred.add(to);
+        engine.exit(to, coins(1));
+        // One whose last try got lost can wait long for its next.
+        for (let i = 0; i < 50 && hub.signed.get(to) !== engine.exits.get(to); i++) await sleep(10);
+        // Someone else sends what was signed, once the account can take it.
+        const signed = hub.signed.get(to) ?? 0n;
+        if (signed > (hub.paid.get(to) ?? 0n)) hub.paid.set(to, signed);
+      } else if (what === 4) {
+        await s.stop();
+        // All it saved was lost, so all is read again.
+        s = counted(hub, engine, file);
+      }
+      await sleep(dice(3) * 60);
+      await s.clearPaid();
+      for (let i = 0; i < 2; i++) s.count();
+      assert(s.state.held === false, `${round}/${step}`);
+      for (const [to, paid] of hub.paid) assert(paid <= engine.exits.get(to)!, "more was paid than was cashed out");
+    }
+    s.state.stolen = coins(100);
+    for (let i = 0; i < 2; i++) s.count();
+    assert(s.state.held, "a theft goes unseen");
+    s.state.stolen = 0n;
+    barred.clear();
+    hub.trouble = () => undefined;
+    // Those that were refused wait for up to ten minutes, but not after a start.
+    await s.stop();
+    s = counted(hub, engine, file);
+    s.state.held = false;
+    await until("all to be paid", () => !waiting(file).length && [...engine.exits].every(([to, total]) => hub.paid.get(to) === total));
+    await s.stop();
+  }
 });
 
 test("payments nobody can take do not keep a small one from its turn", async (t) => {
