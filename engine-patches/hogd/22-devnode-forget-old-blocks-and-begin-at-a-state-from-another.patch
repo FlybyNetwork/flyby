@@ -6,24 +6,48 @@ snapshots, so old blocks are kept only to be looked up.
 The owner writes the first block to keep into events/keep-from. The node
 then hides older ones from queries, removes their records and events files
 oldest first, and lets RocksDB drop their rows as it compacts. The newest
-2048 always stay. A start takes a history that begins after its origin only
-if it begins no later than keep-from says, so without the file nothing is
-different, and a gap is still refused. Before records go, keep-from and the
-index are synced, as a power cut could else leave an index that asks for
-them again. An index that is made again begins with the oldest record there
-is.
+2048 always stay. Before records go, the index is synced, as a power cut
+could else leave one that asks for them again, and the node notes the height
+below which records may be missing in events/removed-below. A start takes a
+history that begins after its origin only up to that height, so without the
+file nothing is different, and a gap is still refused. An index that is made
+again begins with the oldest record there is.
 
 The claims in memory on a block's events file and root go with the block.
 
 A node can also go on from a snapshot of another one's state, without the
-blocks before it. The owner puts it into the ramdb folder of a fresh chain
-and adds an empty file begin-at-state. The node works out the hash of the
+blocks before it. The owner puts it into the ramdb folder of a chain that has
+no events and no indexer folder yet, beside the metadata file of a chain with
+the same configuration, and adds an empty file begin-at-state. The node works out the hash of the
 whole state, refuses it if its block says another one, writes height and
 hash into that file, and begins its records and index with the next block.
 It does so once: if its history is lost later, it stops.
 
+
+diff --git a/docs/indexer-block-queries.md b/docs/indexer-block-queries.md
+index ca10eb153..a6ebd850f 100644
+--- a/docs/indexer-block-queries.md
++++ b/docs/indexer-block-queries.md
+@@ -27,7 +27,7 @@ Block queries seek directly to the height or cursor key and read at most the pag
+ 
+ ## Coverage
+ 
+-Block queries cover heights 1 through the highest contiguous indexed block. Height 0 is excluded because the event source supplies the genesis hash, not its full consensus value. Event and address history retain a lower bound of 0; use each method's returned bounds.
++Block queries cover the oldest kept block, which is 1 unless old blocks are forgotten, through the highest contiguous indexed block. Height 0 is excluded because the event source supplies the genesis hash, not its full consensus value. Until then event and address history have a lower bound of 0; use each method's returned bounds.
+ 
+ | State | Block lookup | Block transaction page |
+ | --- | --- | --- |
+@@ -36,7 +36,7 @@ Block queries cover heights 1 through the highest contiguous indexed block. Heig
+ 
+ An empty page does not prove block existence: check metadata and coverage. The consensus tip may exceed indexed coverage.
+ 
+-History is not pruned. Future pruning must update records, references, metadata, coverage and cursor validity together.
++With `events/keep-from` in the data directory old blocks are forgotten. An event or transaction query whose anchor or cursor is a height below the oldest kept block is answered with `HistoryUnavailable`.
+ 
+ ## Block pagination
+ 
 diff --git a/hogd/devnode/hog_devnode_node.cc b/hogd/devnode/hog_devnode_node.cc
-index 948f082d7..52744d4ef 100644
+index 948f082d7..b8520629d 100644
 --- a/hogd/devnode/hog_devnode_node.cc
 +++ b/hogd/devnode/hog_devnode_node.cc
 @@ -2,6 +2,7 @@
@@ -98,7 +122,8 @@ index 948f082d7..52744d4ef 100644
    }
    IndexDB &db = db_status.value();
    indexer_db_ = std::make_unique<IndexDB>(std::move(db));
-+  indexer_db_->set_oldest_block(first_kept_block());
++  indexer_db_->set_oldest_block(
++      event_ctx_.indexer_outbox_store().removed_below());
 +}
 +
 +void
@@ -160,19 +185,18 @@ index 948f082d7..52744d4ef 100644
 +  std::condition_variable_any wake;
 +  while (!stop.stop_requested()) {
 +    BlockHeight upto = is_one_epoch ? first_kept_block() : 0;
-+    indexer_db_->set_oldest_block(upto);
 +    if (upto > 0 && !first) {
 +      first = store.first_committed_height().value_or(std::nullopt);
 +    }
 +    milliseconds pause(1000);
-+    // After a power cut the index asks again for what it lost, and only the
-+    // owner's word lets a history begin late.
++    // After a power cut the index asks again for what it lost.
 +    if (first && *first < upto &&
-+        !(store.sync_keep_from() && indexer_db_->sync())) {
-+      warn("old blocks stay, as the index can't be synced");
++        !(indexer_db_->sync() && store.allow_removal_below(upto))) {
++      warn("old blocks stay, as what they need can't be written");
 +      upto = 0;
 +      pause = milliseconds(60'000);
 +    }
++    indexer_db_->set_oldest_block(upto);
 +    for (int count = 0; first && *first < upto; ++*first) {
 +      if (!event_ctx_.forget_block(*first)()) {
 +        // Never past one that stays, as a start takes no gap.
@@ -313,10 +337,10 @@ index dc475ed6d..b5319b99f 100644
  
  } // namespace hogd
 diff --git a/hogd/devnode/hog_devnode_test.cc b/hogd/devnode/hog_devnode_test.cc
-index a40adc2dd..9b5a31cf3 100644
+index a40adc2dd..b35cf30c6 100644
 --- a/hogd/devnode/hog_devnode_test.cc
 +++ b/hogd/devnode/hog_devnode_test.cc
-@@ -4566,6 +4566,139 @@ TEST(HogDevnode, DataDirServesIdenticalCommittedStateAfterCleanRestart)
+@@ -4566,6 +4566,170 @@ TEST(HogDevnode, DataDirServesIdenticalCommittedStateAfterCleanRestart)
    }
  }
  
@@ -346,7 +370,8 @@ index a40adc2dd..9b5a31cf3 100644
 +  };
 +  constexpr BlockHeight kKept = 2048;
 +  BlockHeight tip = 0;
-+  for (const BlockHeight first : {30, 60}) {
++  // The first are more than the node lets go in one round.
++  for (const BlockHeight first : {300, 330}) {
 +    HogDevnodeProcess process = HogDevnodeProcess::start(args);
 +    Readiness readiness = process.wait_for_readiness();
 +    sched_coord_client_t scheduler = connect_scheduler(readiness);
@@ -399,8 +424,22 @@ index a40adc2dd..9b5a31cf3 100644
 +    expect_killed_exit(process);
 +  }
 +
-+  // Without the word of its owner a history that begins late is refused.
++  // Its owner may want more kept from now on. But a history that begins late,
++  // though this node removed nothing, is refused.
 +  std::filesystem::remove(data_dir / "events" / "keep-from");
++  {
++    HogDevnodeProcess process = HogDevnodeProcess::start(args);
++    Readiness readiness = process.wait_for_readiness();
++    EXPECT_EQ(readiness.chain_state, "recovered");
++    auto reader = create_client<IndexerBlockExplorer1>(readiness.indexer.host,
++                                                       readiness.indexer.port,
++                                                       /*retry=*/true)()
++                      .value();
++    EXPECT_EQ(reader.get_block_by_height(1)().outcome(),
++              BlockLookupOutcome::BlockNotFound);
++    expect_killed_exit(process);
++  }
++  std::filesystem::remove(data_dir / "events" / "removed-below");
 +  expect_startup_failure(args,
 +                         "recovered event outbox does not reconcile with HogDB "
 +                         "tip");
@@ -416,7 +455,9 @@ index a40adc2dd..9b5a31cf3 100644
 +    Readiness readiness = process.wait_for_readiness();
 +    sched_coord_client_t scheduler = connect_scheduler(readiness);
 +    commit_wallet_deploy(scheduler, readiness, /*nonce=*/51);
-+    ASSERT_EQ(committed_tip_height(scheduler), 2);
++    // The given state is that of a block without events.
++    submit_and_commit(scheduler, {});
++    ASSERT_EQ(committed_tip_height(scheduler), 3);
 +    expect_clean_exit(process);
 +  }
 +  std::filesystem::remove_all(data_dir / "events");
@@ -425,7 +466,21 @@ index a40adc2dd..9b5a31cf3 100644
 +
 +  const std::filesystem::path begin = data_dir / "begin-at-state";
 +  write_file(begin, "");
-+  BlockHeight tip = 2;
++  BlockHeight tip = 3;
++  {
++    // Killed with its first block proposed, and not committed.
++    HogDevnodeProcess process = HogDevnodeProcess::start(args);
++    Readiness readiness = process.wait_for_readiness();
++    sched_coord_client_t scheduler = connect_scheduler(readiness);
++    const SchedulerGetTipResult given = scheduler.schedcoord_get_tip()();
++    ASSERT_EQ(given.outcome(), SchedulerGetTipOutcome::SchedulerGetTipOK);
++    ASSERT_EQ(scheduler
++                  .schedulercoord_propose_block(given.db_tip().id,
++                                                ProposalContext{})()
++                  .outcome(),
++              SchedulerProposalOutcome::SchedulerProposalOK);
++    expect_killed_exit(process);
++  }
 +  for (int start = 0; start < 2; ++start) {
 +    HogDevnodeProcess process = HogDevnodeProcess::start(args);
 +    Readiness readiness = process.wait_for_readiness();
@@ -434,7 +489,7 @@ index a40adc2dd..9b5a31cf3 100644
 +    ASSERT_EQ(committed_tip_height(scheduler), tip);
 +    std::string said;
 +    std::getline(std::ifstream(begin), said);
-+    EXPECT_TRUE(said.starts_with("2 ")) << said;
++    EXPECT_TRUE(said.starts_with("3 ")) << said;
 +    EXPECT_EQ(said.size(), 2U + 64U) << said;
 +    submit_and_commit(scheduler, {});
 +    ASSERT_EQ(committed_tip_height(scheduler), ++tip);
@@ -457,26 +512,27 @@ index a40adc2dd..9b5a31cf3 100644
  {
    std::filesystem::path data_dir = make_test_data_dir();
 diff --git a/hogd/hog_event/indexer_outbox.cc b/hogd/hog_event/indexer_outbox.cc
-index 69ae5588d..0ea7343fa 100644
+index 69ae5588d..59004aea1 100644
 --- a/hogd/hog_event/indexer_outbox.cc
 +++ b/hogd/hog_event/indexer_outbox.cc
-@@ -59,6 +59,7 @@ constexpr std::string_view kEpochOriginPrefix = "epoch-origin-";
+@@ -59,6 +59,8 @@ constexpr std::string_view kEpochOriginPrefix = "epoch-origin-";
  constexpr std::string_view kOutboxSuffix = ".outbox";
  constexpr std::string_view kTempMarker = ".tmp.";
  constexpr std::string_view kOutboxDirectory = "indexer-outbox";
 +constexpr const char *kKeepFromFile = "keep-from";
++constexpr const char *kRemovedFile = "removed-below";
  constexpr size_t kIdentityDigits = 20;
  static_assert(x23::detail::xdr_size_bounds<ConsensusValue>().max_ <
                kIndexerRpcMaxMessageSize);
-@@ -1353,6 +1354,7 @@ IndexerOutboxStore::validate_committed_history_unlocked(
+@@ -1353,6 +1355,7 @@ IndexerOutboxStore::validate_committed_history_unlocked(
      }
    }
  
-+  const BlockHeight kept_from = keep_from();
++  const BlockHeight may_begin_at = removed_below();
    size_t record_index = 0;
    std::optional<IndexerOutboxCommittedRecordInfo> previous;
    std::optional<IndexerOutboxCanonicalBoundary> canonical_boundary;
-@@ -1390,8 +1392,12 @@ IndexerOutboxStore::validate_committed_history_unlocked(
+@@ -1390,8 +1393,12 @@ IndexerOutboxStore::validate_committed_history_unlocked(
        const bool follows_gap = !first_record &&
                                 previous->block_height != INT64_MAX &&
                                 record.block_height > previous->block_height + 1;
@@ -484,21 +540,21 @@ index 69ae5588d..0ea7343fa 100644
 -                            record.prev_hash != origin.first_prev_hash)) ||
 +      const bool begins_later = record_index == 0 &&
 +                                record.block_height > origin.first_height &&
-+                                record.block_height <= kept_from;
++                                record.block_height <= may_begin_at;
 +      if ((first_record && !begins_later &&
 +           (record.block_height != origin.first_height ||
 +            record.prev_hash != origin.first_prev_hash)) ||
            (!first_record && !follows_gap &&
             (previous->block_height == INT64_MAX ||
              record.block_height != previous->block_height + 1 ||
-@@ -1540,6 +1546,50 @@ IndexerOutboxStore::has_committed(BlockHeight block_height) const
+@@ -1540,6 +1547,73 @@ IndexerOutboxStore::has_committed(BlockHeight block_height) const
    return has_regular_file(committed_filename(block_height));
  }
  
 +BlockHeight
-+IndexerOutboxStore::keep_from() const
++IndexerOutboxStore::height_in(const char *name) const
 +{
-+  UniqueFd fd(openat(events_directory_fd_.get(), kKeepFromFile,
++  UniqueFd fd(openat(events_directory_fd_.get(), name,
 +                     O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
 +  std::array<char, 20> text{};
 +  const ssize_t size =
@@ -510,14 +566,37 @@ index 69ae5588d..0ea7343fa 100644
 +  return std::max(height, BlockHeight{0});
 +}
 +
-+IndexerOutboxStatus<void>
-+IndexerOutboxStore::sync_keep_from() const
++BlockHeight
++IndexerOutboxStore::keep_from() const
 +{
-+  UniqueFd fd(openat(events_directory_fd_.get(), kKeepFromFile,
-+                     O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
-+  if (fd.get() < 0 || fsync(fd.get()) != 0 ||
++  return height_in(kKeepFromFile);
++}
++
++BlockHeight
++IndexerOutboxStore::removed_below() const
++{
++  return height_in(kRemovedFile);
++}
++
++IndexerOutboxStatus<void>
++IndexerOutboxStore::allow_removal_below(BlockHeight height) const
++{
++  if (height <= removed_below()) {
++    return {};
++  }
++  const std::string temporary = std::string(kRemovedFile) + ".new";
++  const std::string text = std::to_string(height);
++  UniqueFd fd(openat(events_directory_fd_.get(), temporary.c_str(),
++                     O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW,
++                     0600));
++  if (fd.get() < 0 ||
++      write(fd.get(), text.data(), text.size()) !=
++          static_cast<ssize_t>(text.size()) ||
++      fsync(fd.get()) != 0 ||
++      renameat(events_directory_fd_.get(), temporary.c_str(),
++               events_directory_fd_.get(), kRemovedFile) != 0 ||
 +      fsync(events_directory_fd_.get()) != 0) {
-+    return std::unexpected(system_error("fsync keep-from", errno));
++    return std::unexpected(system_error("note what may be removed", errno));
 +  }
 +  return {};
 +}
@@ -542,7 +621,7 @@ index 69ae5588d..0ea7343fa 100644
  IndexerOutboxStatus<std::vector<BlockHeight>>
  IndexerOutboxStore::enumerate_committed_heights_raw() const
  {
-@@ -2280,6 +2330,44 @@ events_file_basename(const EventsHash &event_root)
+@@ -2280,6 +2354,44 @@ events_file_basename(const EventsHash &event_root)
  
  } // namespace
  
@@ -588,19 +667,21 @@ index 69ae5588d..0ea7343fa 100644
  IndexerOutboxStore::assemble_committed_payload(
      const IndexerOutboxRecordHeader &header,
 diff --git a/hogd/hog_event/indexer_outbox.h b/hogd/hog_event/indexer_outbox.h
-index 3d562f2f4..2e3d6684a 100644
+index 3d562f2f4..c4c8bca1b 100644
 --- a/hogd/hog_event/indexer_outbox.h
 +++ b/hogd/hog_event/indexer_outbox.h
-@@ -205,6 +205,20 @@ public:
+@@ -205,6 +205,22 @@ public:
    IndexerOutboxStatus<IndexerOutboxCommittedRecordInfo>
    load_committed_record_info_raw(BlockHeight block_height) const;
  
 +  // The first block that the owner of this folder wants kept, as written in
-+  // <events directory>/keep-from, or 0. What is below it may be missing.
++  // <events directory>/keep-from, or 0.
 +  BlockHeight keep_from() const;
-+  // Makes that file safe from a power cut. Without it, a history that begins
-+  // late is refused.
-+  IndexerOutboxStatus<void> sync_keep_from() const;
++  // Notes durably that records below this height may be missing. Without that,
++  // a history that begins late is refused.
++  IndexerOutboxStatus<void> allow_removal_below(BlockHeight height) const;
++  // That height, or 0.
++  BlockHeight removed_below() const;
 +  // The first height with a record, or nothing.
 +  IndexerOutboxStatus<std::optional<BlockHeight>>
 +  first_committed_height() const;
@@ -612,15 +693,24 @@ index 3d562f2f4..2e3d6684a 100644
    // Raw filename enumeration only. It sorts recognized committed identities
    // but intentionally does not assert contiguity or canonical-chain semantics;
    // callers load at most one payload at once.
+@@ -281,6 +297,8 @@ private:
+   enumerate_committed_edges_raw(
+       const std::vector<IndexerOutboxEpochOriginInfo> &origins) const;
+   IndexerOutboxStatus<std::vector<std::string>> list_names() const;
++  // The number in a file of the events directory, or 0.
++  BlockHeight height_in(const char *name) const;
+   // kSynced is the crash-safe sequence: the bytes are fsynced before the final
+   // name is linked, and the directory is fsynced after. kDeferred links the
+   // name with neither fsync.
 diff --git a/hogd/hog_event/indexer_outbox_test.cc b/hogd/hog_event/indexer_outbox_test.cc
-index a1282c8d7..57ec88d57 100644
+index a1282c8d7..8e1e66615 100644
 --- a/hogd/hog_event/indexer_outbox_test.cc
 +++ b/hogd/hog_event/indexer_outbox_test.cc
-@@ -742,6 +742,69 @@ TEST_F(IndexerOutboxTest, CommittedAppendScansHistoryOnceAndRebuildsOnReopen)
+@@ -742,6 +742,73 @@ TEST_F(IndexerOutboxTest, CommittedAppendScansHistoryOnceAndRebuildsOnReopen)
    EXPECT_EQ(reopened.committed_history_scan_count_for_test()(), 1UL);
  }
  
-+TEST_F(IndexerOutboxTest, HistoryBeginsLaterOnlyWhereItsOwnerSaysSo)
++TEST_F(IndexerOutboxTest, HistoryBeginsLaterOnlyWhereRecordsMayBeRemoved)
 +{
 +  const auto keep_from = [&](std::string_view height) {
 +    auto file = File::open(dir_.directory() + "/keep-from",
@@ -659,6 +749,7 @@ index a1282c8d7..57ec88d57 100644
 +    EXPECT_EQ(store.keep_from(), 0);
 +    keep_from("4\n");
 +    EXPECT_EQ(store.keep_from(), 4);
++    ASSERT_TRUE(store.allow_removal_below(4).has_value());
 +
 +    EXPECT_FALSE(store.remove_committed(6)().has_value());
 +    EXPECT_EQ(store.first_committed_height().value(), 1);
@@ -674,12 +765,15 @@ index a1282c8d7..57ec88d57 100644
 +    EXPECT_TRUE(store.load_committed(5)().has_value());
 +  }
 +  EXPECT_TRUE(is_valid());
-+  // A stop in the middle leaves more than asked for.
-+  keep_from("5");
++  // Whatever becomes of the owner's file, also in the middle of a write.
++  keep_from("");
 +  EXPECT_TRUE(is_valid());
-+  keep_from("3");
-+  EXPECT_FALSE(is_valid());
-+  std::filesystem::remove(dir_.directory() + "/keep-from");
++  // A stop in the middle leaves more than what may be gone.
++  ASSERT_TRUE(open_store(dir_).allow_removal_below(5).has_value());
++  EXPECT_TRUE(is_valid());
++  ASSERT_TRUE(open_store(dir_).allow_removal_below(3).has_value());
++  EXPECT_TRUE(is_valid());
++  std::filesystem::remove(dir_.directory() + "/removed-below");
 +  EXPECT_FALSE(is_valid());
 +}
 +
@@ -687,10 +781,27 @@ index a1282c8d7..57ec88d57 100644
  {
    auto first = make_committed(1, {}, {});
 diff --git a/hogd/hog_event/rpc_context.cc b/hogd/hog_event/rpc_context.cc
-index 5e783472a..a7c713054 100644
+index 5e783472a..8d0b62a8a 100644
 --- a/hogd/hog_event/rpc_context.cc
 +++ b/hogd/hog_event/rpc_context.cc
-@@ -956,6 +956,7 @@ EventRPCContext::reconcile_outbox_tip(BlockID block_id,
+@@ -726,8 +726,15 @@ EventRPCContext::reconcile_outbox_tip(BlockID block_id,
+   // file simply means there is nothing to promote. A file that exists but does
+   // not parse is fatal, and is rejected here in the validation phase so that no
+   // durable state changes first; commit_block() re-reads it to promote.
++  //
++  // A tip that the origin only links to never has a record. Its file may still
++  // be there, as all blocks without events have the same one.
++  const bool is_before_origin =
++      *current_origin && tip_height != INT64_MAX &&
++      (*current_origin)->origin.first_height == tip_height + 1 &&
++      (*current_origin)->origin.first_prev_hash == tip_hash;
+   bool promotion_needed = false;
+-  if (!committed_under_any_protocol && tip_height >= 0) {
++  if (!committed_under_any_protocol && !is_before_origin && tip_height >= 0) {
+     const std::string events_file = EventBlockContext::final_events_filename(
+         work_directory_, consensus_value.proposal_header.events_hash);
+     if (std::filesystem::exists(events_file)) {
+@@ -956,6 +963,7 @@ EventRPCContext::reconcile_outbox_tip(BlockID block_id,
      current_indexer_origin_ = (**current_origin).origin;
    }
    indexer_origins_ = std::move(*origins);
@@ -698,7 +809,7 @@ index 5e783472a..a7c713054 100644
    outbox_reconciled_.store(true, std::memory_order_release);
    // A pull parked across a re-reconcile must re-read the tail it installed.
    publish_indexer_wake();
-@@ -1427,6 +1428,46 @@ EventRPCContext::close_events_file_async(x23::UniqueFd events_file)
+@@ -1427,6 +1435,46 @@ EventRPCContext::close_events_file_async(x23::UniqueFd events_file)
    co_await pool->async([fd] { x23::UniqueFd closer(fd); });
  }
  
@@ -851,7 +962,7 @@ index e76a77195..47327d0b7 100644
    std::unique_ptr<rocksdb::Iterator> iter(
        db_->NewIterator(options, db_->DefaultColumnFamily()));
 diff --git a/hogd/hog_indexer/db.cc b/hogd/hog_indexer/db.cc
-index c1aefdf4b..1fec8733c 100644
+index c1aefdf4b..7e4e22942 100644
 --- a/hogd/hog_indexer/db.cc
 +++ b/hogd/hog_indexer/db.cc
 @@ -53,6 +53,7 @@
@@ -1134,7 +1245,7 @@ index c1aefdf4b..1fec8733c 100644
    BlockHeight max_block_;
    IndexerKeyFormat::RecordKind kind_;
    std::string kind_prefix_;
-@@ -2124,16 +2257,25 @@ valid_event_position(const IndexDB::TxRecord &record, const Position &position,
+@@ -2124,16 +2257,24 @@ valid_event_position(const IndexDB::TxRecord &record, const Position &position,
           valid_event(record.events.events[position.seq]);
  }
  
@@ -1149,12 +1260,15 @@ index c1aefdf4b..1fec8733c 100644
 +
  // Resolves a query's anchor to the block height a scan starts from, or
  // nullopt when the anchor/order combination selects nothing and the
- // caller returns an empty page.  A height below the retained range
+-// caller returns an empty page.  A height below the retained range
 -// starts an ascending scan at oldest_block() and leaves a descending one
-+// starts an ascending scan at `oldest` and leaves a descending one
- // nothing to visit, per protocol/indexer.x's oldest_block contract;
- // rejecting it here also keeps the signed height from wrapping to
- // all-0xFF in the seek key.
+-// nothing to visit, per protocol/indexer.x's oldest_block contract;
+-// rejecting it here also keeps the signed height from wrapping to
+-// all-0xFF in the seek key.
++// caller returns an empty page.  Callers refuse a height that is no longer
++// kept before this, see is_forgotten().  A negative one starts an ascending
++// scan at `oldest` and leaves a descending one nothing to visit, which also
++// keeps the signed height from wrapping to all-0xFF in the seek key.
  std::optional<BlockHeight>
  resolve_anchor_block(BlockAnchor const &anchor, IterationOrder order,
 -                     BlockHeight max_serve_block)
@@ -1162,7 +1276,7 @@ index c1aefdf4b..1fec8733c 100644
  {
    switch (anchor.kind()) {
    case BlockAnchorKind::AnchorAtBeginning:
-@@ -2141,7 +2283,7 @@ resolve_anchor_block(BlockAnchor const &anchor, IterationOrder order,
+@@ -2141,7 +2282,7 @@ resolve_anchor_block(BlockAnchor const &anchor, IterationOrder order,
      if (order == IterationOrder::IterationOrderDescending) {
        return std::nullopt;
      }
@@ -1171,7 +1285,7 @@ index c1aefdf4b..1fec8733c 100644
    case BlockAnchorKind::AnchorAtEnd:
      // Nothing to iterate toward above the highest indexed block.
      if (order == IterationOrder::IterationOrderAscending) {
-@@ -2149,11 +2291,11 @@ resolve_anchor_block(BlockAnchor const &anchor, IterationOrder order,
+@@ -2149,11 +2290,11 @@ resolve_anchor_block(BlockAnchor const &anchor, IterationOrder order,
      }
      return max_serve_block;
    case BlockAnchorKind::AnchorAtHeight:
@@ -1185,7 +1299,7 @@ index c1aefdf4b..1fec8733c 100644
      }
      return anchor.height();
    }
-@@ -2220,7 +2362,8 @@ IndexDB::get_events(EventQuery const &query,
+@@ -2220,7 +2361,8 @@ IndexDB::get_events(EventQuery const &query,
          decoded->query_hash != query_hash) {
        return IndexerError(IndexerErrorCode::kInvalidCursor);
      }
@@ -1195,7 +1309,7 @@ index c1aefdf4b..1fec8733c 100644
        return IndexerError(IndexerErrorCode::kHistoryUnavailable);
      }
      order = decoded->order;
-@@ -2237,8 +2380,12 @@ IndexDB::get_events(EventQuery const &query,
+@@ -2237,8 +2379,12 @@ IndexDB::get_events(EventQuery const &query,
      if (!is_valid_iteration_order(order)) {
        return page;
      }
@@ -1209,7 +1323,7 @@ index c1aefdf4b..1fec8733c 100644
      if (!resolved) {
        return page;
      }
-@@ -2264,7 +2411,8 @@ IndexDB::get_events(EventQuery const &query,
+@@ -2264,7 +2410,8 @@ IndexDB::get_events(EventQuery const &query,
        }
        else {
          iters.emplace_back(db_.get(), contract_cf_handle_, addr, order,
@@ -1219,7 +1333,7 @@ index c1aefdf4b..1fec8733c 100644
          iters.back().add_filter(fidx);
        }
      }
-@@ -2444,7 +2592,8 @@ IndexDB::get_transactions(TransactionQuery const &query) const
+@@ -2444,7 +2591,8 @@ IndexDB::get_transactions(TransactionQuery const &query) const
          decoded->query_hash != SHA256Hash{}) {
        return IndexerError(IndexerErrorCode::kInvalidCursor);
      }
@@ -1229,7 +1343,7 @@ index c1aefdf4b..1fec8733c 100644
        return IndexerError(IndexerErrorCode::kHistoryUnavailable);
      }
      order = decoded->order;
-@@ -2461,8 +2610,12 @@ IndexDB::get_transactions(TransactionQuery const &query) const
+@@ -2461,8 +2609,12 @@ IndexDB::get_transactions(TransactionQuery const &query) const
      if (!is_valid_iteration_order(order)) {
        return page;
      }
@@ -1243,7 +1357,7 @@ index c1aefdf4b..1fec8733c 100644
      if (!resolved) {
        return page;
      }
-@@ -2517,7 +2670,7 @@ IndexDB::get_transactions(TransactionQuery const &query) const
+@@ -2517,7 +2669,7 @@ IndexDB::get_transactions(TransactionQuery const &query) const
      if (block_height < 0) {
        return IndexerError(IndexerErrorCode::kInternal);
      }
@@ -1252,7 +1366,7 @@ index c1aefdf4b..1fec8733c 100644
        continue;
      }
  
-@@ -2635,7 +2788,8 @@ IndexDB::get_transactions_by_address(AddressTransactionQuery const &query) const
+@@ -2635,7 +2787,8 @@ IndexDB::get_transactions_by_address(AddressTransactionQuery const &query) const
          decoded->query_hash != query_hash) {
        return IndexerError(IndexerErrorCode::kInvalidCursor);
      }
@@ -1262,7 +1376,7 @@ index c1aefdf4b..1fec8733c 100644
        return IndexerError(IndexerErrorCode::kHistoryUnavailable);
      }
      order = decoded->order;
-@@ -2654,8 +2808,12 @@ IndexDB::get_transactions_by_address(AddressTransactionQuery const &query) const
+@@ -2654,8 +2807,12 @@ IndexDB::get_transactions_by_address(AddressTransactionQuery const &query) const
      if (!is_valid_iteration_order(order)) {
        return page;
      }
@@ -1276,7 +1390,7 @@ index c1aefdf4b..1fec8733c 100644
      if (!resolved) {
        return page;
      }
-@@ -2679,7 +2837,8 @@ IndexDB::get_transactions_by_address(AddressTransactionQuery const &query) const
+@@ -2679,7 +2836,8 @@ IndexDB::get_transactions_by_address(AddressTransactionQuery const &query) const
    }
  
    ContractIter iter(db_.get(), contract_cf_handle_, query.address, order,

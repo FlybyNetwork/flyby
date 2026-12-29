@@ -122,7 +122,7 @@ block can run side by side, even when they change the same data, and have no fee
 it will relate to Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
 
 - **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank them for it.
-- **Ours:** the hub, the port, the gateway, the council, our SDKs, and [30 patches](engine-patches) for how a session uses the engine.
+- **Ours:** the hub, the port, the gateway, the council, our SDKs, and [33 patches](engine-patches) for how a session uses the engine.
   The public session runs [with them](https://flyby.network/docs/operator/#our-engine), `npm start` with Thruput's release.
 
 ## What's real, what's a stand-in
