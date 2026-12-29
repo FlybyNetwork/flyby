@@ -23,8 +23,10 @@ export interface Count {
   paid: string;
   held: string;
   owed: string;
-  /** In milliseconds. Another market on the same board has another. */
+  /** When it was made, in milliseconds. */
   since: number;
+  /** Its address. A board's market can be replaced, and come back. */
+  app: string;
 }
 export interface Note {
   at: number;
@@ -52,7 +54,7 @@ export interface Flow {
 /** The notes in a file, without what can't be counted: such a board is missing there, and the others stay. */
 export function readNotes({ notes }: { notes?: unknown }): Note[] {
   if (!Array.isArray(notes)) throw new Error("no notes in it");
-  const isCount = (one: Count) => [one.taps, one.staked, one.paid, one.held, one.owed].every((sum) => /^-?\d+$/.test(sum)) && Number.isFinite(one.since);
+  const isCount = (one: Count) => [one.taps, one.staked, one.paid, one.held, one.owed].every((sum) => /^-?\d+$/.test(sum)) && Number.isFinite(one.since) && typeof one.app === "string";
   return notes.filter((note) => Number.isFinite(note?.at)).map(({ at, boards }) => ({ at, boards: Object.fromEntries(Object.entries(boards ?? {}).filter(([name, one]) => name in PAIRS && one && isCount(one as Count))) }));
 }
 
@@ -66,19 +68,19 @@ const usable = (notes: Note[], names: Board[]) =>
   notes.filter(({ at, boards }) => names.every((name) => boards[name] || (firstOf(notes, name)?.since ?? 0) >= at));
 
 /** When the first market of these boards was made. */
-const startOf = (notes: Note[], names: Board[]) => Math.min(...names.map((name) => firstOf(notes, name)?.since ?? Infinity));
+export const startOf = (notes: Note[], names: Board[]) => Math.min(...names.map((name) => firstOf(notes, name)?.since ?? Infinity));
 
 /** What came in and went out on these boards between two usable notes, or since their markets were made. */
 export function flow(notes: Note[], from: Note | undefined, until: Note, names: Board[]): Flow {
   const all = names.map((name) => {
     const sum = { taps: 0n, staked: 0n, paid: 0n };
-    let last = from?.boards[name];
+    /** The last of each market. One that took the place of another began at nothing, and the other may come back. */
+    const last = new Map<string, Count>();
     for (const { at, boards } of notes) {
       const one = boards[name];
-      if (!one || at <= (from?.at ?? 0) || at > until.at) continue;
-      // A market that took the place of another began at nothing.
-      for (const part of ["taps", "staked", "paid"] as const) sum[part] += BigInt(one[part]) - BigInt(last?.since === one.since ? last[part] : 0);
-      last = one;
+      if (!one || at > until.at) continue;
+      if (at > (from?.at ?? 0)) for (const part of ["taps", "staked", "paid"] as const) sum[part] += BigInt(one[part]) - BigInt(last.get(one.app)?.[part] ?? 0);
+      last.set(one.app, one);
     }
     return sum;
   });
@@ -136,7 +138,7 @@ export function trim({ boards, notes }: Income) {
   const together = usable(notes, boards).at(-1);
   return notes.filter((note, i) => {
     /** A market's last one so far, as nothing after it has its sums. */
-    const isLast = boards.some((name) => note.boards[name] && note.boards[name].since !== firstOf(notes.slice(i + 1), name)?.since);
+    const isLast = boards.some((name) => note.boards[name] && note.boards[name].app !== firstOf(notes.slice(i + 1), name)?.app);
     return i >= notes.length - KEPT || isMidnight(note) || isLast || note === together;
   });
 }

@@ -1,9 +1,9 @@
 // Notes the totals of each market once an hour, for the page.
 
-import { copyFileSync, existsSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { Flyby } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { load, save } from "../../saved.ts";
 import { type Board, BOARDS, type Count, FILE, HOUR, type Income, readNotes, trim } from "../src/income.ts";
 import { Tapline } from "../src/tapline.ts";
@@ -20,8 +20,9 @@ interface Options {
   report: (event: Record<string, unknown>) => void;
 }
 
-/** Where the notes of a data folder are: beside it, as it is moved away when the contracts change, and the notes go on then. */
-export const fileFor = (dir: string, port: string | number) => join(resolve(dir), "..", `income-${basename(resolve(dir))}-${port}.json`);
+/** Where the notes of a session are: beside the data folder, as that is moved away when the contracts change, and the notes go on then.
+ * Another session has another port, and a file of its own. */
+export const fileFor = (dir: string, port: string) => join(resolve(dir), "..", `income-${basename(resolve(dir))}-${port}.json`);
 
 /** Resolves once the first note is made, or could not be. */
 export async function startIncome({ client }: Pick<Flyby, "client">, { file, markets, pages, report }: Options, clock = Date.now) {
@@ -34,14 +35,17 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   };
   const raw = attempt("read the notes, so they start again", () => load<Partial<Income> | null>(file, () => ({ notes: [] })));
   const read = raw !== undefined ? attempt("read the notes, so they start again", () => readNotes(raw ?? {})) : undefined;
+  /** Not over a file that is still the only one there is. */
+  let canSave = true;
   // What can be counted goes on.
-  if (!read || JSON.stringify(read) !== JSON.stringify(raw?.notes)) attempt("put the old notes aside", () => {
-    if (!existsSync(file)) return;
+  if (existsSync(file) && (!read || JSON.stringify(read) !== JSON.stringify(raw?.notes))) {
     const aside = `${file}.${clock()}.broken`;
-    copyFileSync(file, aside);
-    save(file, { notes: read ?? [] });
-    report({ kind: "warning", why: `Some notes can't be counted. The file as it was is ${aside}` });
-  });
+    canSave = !!attempt("put the old notes aside, so no new ones are saved until the next start", () => (renameSync(file, aside), true));
+    if (canSave) {
+      report({ kind: "warning", why: `Some notes can't be counted. The file as it was is ${aside}` });
+      attempt("save the notes", () => save(file, { notes: read ?? [] }));
+    }
+  }
   let notes = read ?? [];
   const boards = BOARDS.filter((board) => markets.some(({ name }) => name === board) || notes.some((note) => note.boards[board]));
   /** Also into a page that was built without them. */
@@ -56,13 +60,16 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
 
   async function count({ name, app }: Options["markets"][number]): Promise<[Board, Count]> {
     const { value: { taps, staked, paid, held, owed, since } } = await Tapline.v0_1.totals.view({ client, address: app, args: undefined });
-    return [name, { taps: String(taps), staked: String(staked), paid: String(paid), held: String(held), owed: String(owed), since: Number(since) * 1000 }];
+    return [name, { taps: String(taps), staked: String(staked), paid: String(paid), held: String(held), owed: String(owed), since: Number(since) * 1000, app: toBase58(app) }];
   }
 
-  /** Whether this hour needs no more: it has a note of every market, or two. After that those that did not answer can wait. */
+  /** Whether this hour needs no more: it has a note of every market. One that did not answer twice can wait, but not one that took another's place. */
   function isNoted() {
     const its = notes.filter(({ at }) => hourOf(at) >= hourOf(clock()));
-    return its.length > 1 || markets.every(({ name }) => its[0]?.boards[name]);
+    return markets.every(({ name, app }) => {
+      const last = its.findLast(({ boards }) => boards[name])?.boards[name];
+      return last ? last.app === toBase58(app) : its.length > 1;
+    });
   }
 
   async function note() {
@@ -72,7 +79,7 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
     if (!counted.length) return;
     notes = trim({ boards, notes: [...notes, { at: clock(), boards: Object.fromEntries(counted) }] });
     // If it can't now, the next one saves this one too.
-    attempt("save the notes", () => save(file, { boards, notes } satisfies Income));
+    if (canSave) attempt("save the notes", () => save(file, { boards, notes } satisfies Income));
     publish();
   }
 

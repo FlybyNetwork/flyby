@@ -21,7 +21,7 @@ function setUp(t: { after: (done: () => void) => void }) {
   const its = { sums, down, warnings: [] as string[], file: join(dir, "notes.json") };
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOON + 1000 });
   const view = mock.method(Tapline.v0_1.totals, "view", (async ({ address }: { address: Uint8Array }) => {
-    if (down.has(address[0] === 1 ? "btc" : "xlm")) throw new Error("no answer");
+    if (down.has(address[0] === 2 ? "xlm" : "btc")) throw new Error("no answer");
     return { value: { ...sums } };
   }) as never);
   t.after(() => {
@@ -29,8 +29,10 @@ function setUp(t: { after: (done: () => void) => void }) {
     view.mock.restore();
     rmSync(dir, { recursive: true });
   });
+  /** What Bitcoin's market has as its address. */
+  let btc = 1;
   const start = (boards = ["btc", "xlm"]) => startIncome({ client: {} } as never, {
-    file: its.file, markets: ([["btc", 1], ["xlm", 2]] as const).map(([name, n]) => ({ name, app: new Uint8Array(32).fill(n) as ContractAddress })).filter(({ name }) => boards.includes(name)),
+    file: its.file, markets: ([["btc", btc], ["xlm", 2]] as const).map(([name, n]) => ({ name, app: new Uint8Array(32).fill(n) as ContractAddress })).filter(({ name }) => boards.includes(name)),
     pages: [dir, join(dir, "served"), join(dir, "not there")],
     report: ({ kind, market, why }) => kind === "warning" && market !== "xlm" && its.warnings.push(String(why)),
   });
@@ -40,7 +42,11 @@ function setUp(t: { after: (done: () => void) => void }) {
   };
   const play = (staked: number, paid: number) => Object.assign(sums, { taps: sums.taps + 1n, staked: sums.staked + BigInt(staked) * DOLLAR, paid: sums.paid + BigInt(paid) * DOLLAR, held: sums.held + BigInt(staked - paid) * DOLLAR });
   const notes = () => (JSON.parse(readFileSync(its.file, "utf8")) as Income).notes;
-  return { its, dir, start, pass, play, notes };
+  const replace = () => {
+    btc += 2;
+    Object.assign(sums, { taps: 0n, staked: 0n, paid: 0n, since: BigInt(Math.floor(Date.now() / 1000)) });
+  };
+  return { its, dir, start, pass, play, replace, notes };
 }
 
 test("a note comes at the start and at each full hour, and goes on after a restart", async (t) => {
@@ -113,17 +119,35 @@ test("but only once an hour, however often it starts", async (t) => {
 });
 
 test("the notes go on when the data folder is moved away", async (t) => {
-  const { its, dir, start, pass, notes } = setUp(t);
+  const { its, dir, start, pass, replace, notes } = setUp(t);
   const folder = join(dir, "data/testnet");
   mkdirSync(folder, { recursive: true });
-  its.file = fileFor(folder, 8787);
+  its.file = fileFor(folder, "9xPort");
   (await start()).stop();
   renameSync(folder, `${folder}-old`);
   await pass(HOUR);
-  its.sums.since += 3600n;
+  replace();
   (await start()).stop();
   assert.equal(notes().length, 2);
-  assert.notEqual(fileFor("data/local", 8787), fileFor("data/testnet/", 8787));
+  assert.equal(fileFor("data/testnet/", "9xPort"), fileFor("data/testnet", "9xPort"));
+  assert.notEqual(fileFor("data/testnet", "9xPort"), fileFor("data/testnet", "Hw2Port"), "but another session has notes of its own");
+});
+
+test("a market that is replaced twice in an hour is noted each time", async (t) => {
+  const { start, pass, play, replace, notes } = setUp(t);
+  for (const staked of [10, 20, 30]) {
+    const income = await start();
+    play(staked, 0);
+    income.stop();
+    (await start()).stop();
+    await pass(300_000);
+    replace();
+  }
+  assert.equal(new Set(notes().map(({ boards }) => boards.btc!.app)).size, 3);
+  assert.equal(notes().length, 3, "and once each");
+  await pass(HOUR);
+  (await start()).stop();
+  assert.equal(notes().at(-1)!.boards.btc!.staked, "0");
 });
 
 test("the page goes by the markets that run or have notes", async (t) => {
@@ -137,13 +161,13 @@ test("the page goes by the markets that run or have notes", async (t) => {
 });
 
 test("another market goes on after the notes of the one before", async (t) => {
-  const { its, start, pass, play, notes } = setUp(t);
+  const { start, pass, play, replace, notes } = setUp(t);
   const income = await start();
   play(10, 18);
   await pass(HOUR);
   income.stop();
   await pass(HOUR);
-  Object.assign(its.sums, { taps: 0n, staked: 0n, paid: 0n, since: its.sums.since + 7000n });
+  replace();
   (await start()).stop();
   assert.deepEqual(notes().map(({ boards }) => boards.btc!.staked), ["0", String(10n * DOLLAR), "0"]);
   assert.deepEqual(days(notes(), ["btc"]).map(({ staked, paid }) => [staked, paid]), [[10, 18]]);
@@ -163,6 +187,24 @@ test("a broken file of notes, or a folder that can't be written, stops nothing",
   (await start()).stop();
   assert.equal(notes().filter(({ boards }) => boards.btc).length, 1, "a good note between bad ones stays");
   assert.match(its.warnings.splice(0).join(), /^Some notes can't be counted\. The file as it was is .*\.broken$/);
+  // It can't be read, but moved.
+  writeFileSync(its.file, "secret");
+  chmodSync(its.file, 0);
+  (await start()).stop();
+  const aside = `${its.file}.${Date.now()}.broken`;
+  chmodSync(aside, 0o600);
+  assert.equal(readFileSync(aside, "utf8"), "secret");
+  // Nor moved: it stays as it is, and the page has the new notes.
+  its.warnings.splice(0);
+  writeFileSync(its.file, "{ no");
+  chmodSync(dir, 0o500);
+  const other = await start();
+  chmodSync(dir, 0o700);
+  await pass(HOUR);
+  other.stop();
+  assert.equal(readFileSync(its.file, "utf8"), "{ no");
+  assert.ok((JSON.parse(readFileSync(join(dir, "served/income.json"), "utf8")) as Income).notes.length > 0);
+  assert.match(its.warnings.splice(0).join(), /Could not put the old notes aside, so no new ones are saved until the next start/);
   rmSync(its.file);
   chmodSync(dir, 0o500);
   const income = await start();

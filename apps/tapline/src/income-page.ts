@@ -1,4 +1,4 @@
-import { type Board, dayAgain, days, FILE, type Flow, type Income, lastDay, type Note, pool, readNotes, sinceStart, TESTED } from "./income.ts";
+import { type Board, dayAgain, days, FILE, type Flow, type Income, lastDay, type Note, pool, readNotes, sinceStart, startOf, TESTED } from "./income.ts";
 import { PAIRS } from "./market.ts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -25,13 +25,19 @@ export function named({ from, until }: Flow) {
 /** How long a flow was, if that is not a day. */
 function spanOf({ from, until }: Flow) {
   const minutes = Math.round((until - from) / 60_000);
-  return Math.abs(minutes - 1440) > 10 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : "";
+  return minutes !== 1440 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : "";
+}
+
+/** What the pools kept of every $100 in our tests: for more than one board by what was staked on each in the same time. */
+export function testedOf(names: Board[], flow?: Flow) {
+  const share = names.length === 1 ? TESTED[names[0]!] : flow?.staked && flow.stakes.reduce((sum, its, i) => sum + (its && its * (TESTED[names[i]!] ?? NaN)), 0) / flow.staked;
+  return share ? dollars(share) : "–";
 }
 
 /** Not a number if one of them is not known. */
 const add = (names: Board[], of: (name: Board) => number | undefined) => names.reduce((sum, name) => sum + (of(name) ?? NaN), 0);
 
-/** The last 24 hours and all since the start, with a column for each board and one for all together. */
+/** The last 24 hours and all in this session, with a column for each board and one for all together. */
 export function tableOf({ boards, notes }: Income) {
   const columns = [...boards.map((name) => [name]), boards];
   const day = columns.map((names) => lastDay(notes, names)), all = columns.map((names) => sinceStart(notes, names));
@@ -41,9 +47,8 @@ export function tableOf({ boards, notes }: Income) {
     row(flows, "Paid out", ({ paid }) => dollars(paid)),
     row(flows, "Kept", ({ kept }) => dollars(kept)),
     row(flows, "Kept per $100", ({ kept, staked }) => shareOf(kept, staked)),
+    ["In our tests", ...columns.map((names, i) => testedOf(names, flows[i]))],
   ];
-  // For all together: by what each board had of the stakes.
-  const tested = (names: Board[], { staked, stakes }: Flow) => stakes.reduce((sum, its, i) => sum + (its && its * (TESTED[names[i]!] ?? NaN)), 0) / staked;
   const pools = columns.map((names) => ({ holds: add(names, (name) => pool(notes, name)?.holds), given: add(names, (name) => pool(notes, name)?.given) }));
   return {
     heads: ["Last 24 hours", ...boards.map((name) => PAIRS[name].name), "Together"],
@@ -51,11 +56,10 @@ export function tableOf({ boards, notes }: Income) {
     under: [`until ${on(notes.at(-1)!.at, TIME)}`, ...day.map((flow) => (flow ? spanOf(flow) : ""))],
     day: [
       ...sums(day),
-      row(day, "In our tests", (flow, i) => shown(tested(columns[i]!, flow))),
       ["Pool", ...pools.map(({ holds }) => (Number.isNaN(holds) ? "–" : `$${Math.floor(holds).toLocaleString("en-US")}`))],
       ["Of what it was given", ...pools.map(({ holds, given }) => (given > 0 ? `${((100 * holds) / given).toFixed(1)}%` : "–"))],
     ],
-    start: ["Since the start", ...all.map((flow) => (flow ? named(flow) : ""))],
+    start: ["In this session", ...all.map((flow) => (flow ? named(flow) : ""))],
     all: sums(all),
   };
 }
@@ -70,8 +74,6 @@ export function notedOn({ boards, notes }: Income) {
   if (waiting.length) says.push(`There is no note from about a day before for ${waiting.map(({ name }) => name).join(", ")}. The last 24 hours should be back on ${on(Math.max(...waiting.map(({ names }) => dayAgain(notes, names))), TIME)} UTC.`);
   return says.join(" ");
 }
-const shown = (sum: number) => (Number.isNaN(sum) ? "–" : dollars(sum));
-
 /** Round numbers around what the bars reach, with nothing between them. */
 export function scaleOf(sums: number[]) {
   const [high, low] = [Math.max(0, ...sums), Math.min(0, ...sums)];
@@ -83,8 +85,13 @@ export function scaleOf(sums: number[]) {
 
 /** The day of a flow, and which part of it if it is not the whole. */
 export function partOf(flow: Flow) {
-  const [from, until] = [flow.from, flow.until].map((at) => at % 86_400_000 > 600_000 && on(at, TIME).split(", ").at(-1));
-  return `${named(flow)}${from ? `, from ${from}` : ""}${until ? `, until ${until}` : ""}${from || until ? " UTC" : ""}`;
+  const name = named(flow);
+  const [from, until] = [flow.from, flow.until].map((at) => {
+    // A note that came late ends the day before a little into the next.
+    const time = on(at, TIME).split(", ").at(-1)!;
+    return time === "00:00" ? "" : name.endsWith(on(at)) || at === flow.from ? time : on(at, TIME);
+  });
+  return `${name}${from ? `, from ${from}` : ""}${until ? `, until ${until}` : ""}${from || until ? " UTC" : ""}`;
 }
 
 export const saysOf = (flow: Flow) => {
@@ -129,13 +136,17 @@ function draw(all: Flow[]) {
 
 const rowed = (cells: string[]) => {
   const line = document.createElement("tr");
-  line.append(...cells.map((text, i) => element(i ? "td" : "th", i ? "n" : "", text)));
+  line.append(...cells.map((text, i) => {
+    const [first, small] = text.split("\n"), cell = element(i ? "td" : "th", i ? "n" : "", first);
+    if (small) cell.append(element("small", "", small));
+    return cell;
+  }));
   return line;
 };
 
 /** All boards together, and each by itself. */
 const tablesOf = ({ boards, notes }: Income) => {
-  return [{ name: "all boards", days: days(notes, boards) }, ...boards.map((name) => ({ name: PAIRS[name].name, days: days(notes, [name]) }))];
+  return [{ name: "all boards", names: boards }, ...boards.map((name) => ({ name: PAIRS[name].name, names: [name] }))].map((one) => ({ ...one, days: days(notes, one.names) }));
 };
 
 async function show() {
@@ -155,13 +166,13 @@ async function show() {
   $("h-days").replaceChildren(...tables.filter((one) => one.days.length).map((one) => {
     const table = $<HTMLTemplateElement>("h-table").content.cloneNode(true) as DocumentFragment;
     table.querySelector("summary")!.textContent = `Every day in numbers, ${one.name}`;
-    table.querySelector("tbody")!.replaceChildren(...one.days.toReversed().map((flow) => rowed([partOf(flow), dollars(flow.staked), dollars(flow.paid), dollars(flow.kept), shareOf(flow.kept, flow.staked)])));
+    table.querySelector("tbody")!.replaceChildren(...one.days.toReversed().map((flow) => rowed([partOf(flow), dollars(flow.staked), dollars(flow.paid), dollars(flow.kept), `${shareOf(flow.kept, flow.staked)}\n${testedOf(one.names, flow)}`])));
     return table;
   }));
   $("h-all").hidden = false;
   $("h-bars").hidden = !together!.days.length;
   if (together!.days.length) draw(together!.days);
-  $("h-note").textContent = notedOn(its);
+  $("h-note").textContent = `This session's first market was made on ${on(startOf(notes, its.boards))}, and all figures begin there. ${notedOn(its)}`;
 }
 if (typeof document !== "undefined") show().catch((e) => {
   console.warn(e);
