@@ -305,6 +305,10 @@ test("an engine whose runner was killed is ended by the stop too", { timeout: 60
 
 const MEMBER = `import { existsSync } from "node:fs";
 if (existsSync(process.argv[process.argv.indexOf("--dir") + 1] + "/bad")) throw new Error("seen.db is missing");
+if (existsSync(process.argv[process.argv.indexOf("--dir") + 1] + "/slow")) {
+  console.log("starting");
+  await new Promise((next) => setTimeout(next, 60_000));
+}
 ${READY}`;
 /** A session whose council has two members here, the first of which refuses to start. */
 async function council(threshold: number) {
@@ -316,7 +320,7 @@ async function council(threshold: number) {
   });
   const start = join(dir, "start.ts");
   writeFileSync(start, readFileSync(start, "utf8").replace("8790 + 2 * i", `[${ports}, 1, 2, 3][i]!`));
-  return { dir, bad: join(dir, `gateway/data/member-testnet-${ports[0]}/bad`), name: `member ${ports[0]}` };
+  return { dir, bad: join(dir, `gateway/data/member-testnet-${ports[0]}/bad`), name: `member ${ports[0]}`, other: ports[1] };
 }
 
 test("a member that refuses to start holds up no session that has enough others", { timeout: 60_000 }, async () => {
@@ -341,6 +345,28 @@ test("a session waits for a member that it can't do without", { timeout: 60_000 
   await until("Ctrl-C stops everything");
   child.kill("SIGTERM");
   assert.equal(await over, 0);
+});
+
+test("fewer members than the session has are left to the session to refuse", { timeout: 60_000 }, async () => {
+  const { dir, bad, name } = await council(3);
+  const { child, over, until } = run(dir, "--council", "1", "--apps", "budget");
+  await until(`${name} did not start`);
+  rmSync(bad);
+  await until("Opening a session");
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("a stop while a member starts opens nothing any more", { timeout: 60_000 }, async () => {
+  const { dir, bad, name, other } = await council(2);
+  rmSync(bad);
+  mkdirSync(join(dir, `gateway/data/member-testnet-${other}/slow`), { recursive: true });
+  const { child, over, until, said } = run(dir, "--apps", "budget");
+  await until(`${name}: {"kind":"ready"}`);
+  await until(`member ${other}: starting`);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+  assert.doesNotMatch(said(), /did not start|Opening a session/);
 });
 
 test("a start beside a session that is still opening says so, and starts nothing", { timeout: 60_000 }, async () => {

@@ -264,11 +264,14 @@ for (const i of members) {
   off.set(name, ready);
   // It is started again by itself. The others don't wait for that.
   await Promise.race([ready, new Promise((ends) => sessions.get(name)!.child.once("close", ends))]);
+  // It may have been the stop that ended it, which ends this too.
+  if (stopping) await new Promise(() => {});
 }
 if (off.size) {
   const isEnough = () => members.length - off.size >= enough;
   say(`${[...off.keys()].join(" and ")} did not start, for the reason above, and is tried again every few seconds. ${isEnough() ? "The session opens without it, as the others are enough" : "The session waits for it, as the others are not enough"}`);
-  while (!isEnough()) await Promise.race(off.values());
+  // If fewer were asked for than the session has, it says so itself.
+  while (off.size && !isEnough()) await Promise.race(off.values());
 }
 say(`Opening a session on ${network}`);
 // Its database of cash-outs is a part of Node that still warns that it is new.

@@ -89,8 +89,9 @@ assert(!cashOuts.held, "Payouts are held: Stellar has less than the session owes
 assert(cashOuts.seconds < 300, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);
 console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");
 for (const { url } of council?.members ?? []) {
-  const { state, block: seen } = (await (await get(url)).json()) as { state: string; block: number };
+  const { state, block: seen, signs } = (await (await get(url)).json()) as { state: string; block: number; signs?: boolean };
   assert.equal(state, "watching", url);
+  assert(signs !== false, `The hub does not have the key of ${url}, or still has the one before it`);
   console.log("ok", url, block - seen, "blocks behind");
 }
 

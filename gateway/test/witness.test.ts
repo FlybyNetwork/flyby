@@ -15,6 +15,7 @@ import { Seen, startMember } from "../src/member.ts";
 import { type Compared, Differs, ENDS, verdict } from "../src/verdict.ts";
 import { THRUPUT } from "../src/version.ts";
 import { commitIn, OnStellar, witness } from "../src/witness.ts";
+import { joined } from "./joined.ts";
 import { registered } from "./registered.ts";
 
 const contract = (n: number) => StrKey.encodeContract(Buffer.alloc(32, n));
@@ -710,13 +711,6 @@ test("the command says what it couldn't do with a code of its own", async (t) =>
     assert.match(stdout, /COULDN'T CHECK: /);
   }
 });
-
-/** Leaves the folder as one that has joined the session. */
-function joined(dir: string, status: object) {
-  new Seen(join(dir, "seen.db")).close();
-  writeFileSync(join(dir, "key.json"), JSON.stringify({ signer: Buffer.from(Keypair.random().rawSecretKey()).toString("hex") }));
-  writeFileSync(join(dir, "session.json"), JSON.stringify({ ...status, signer: Keypair.random().publicKey(), code: {} }));
-}
 
 test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps them", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-stop-"));
