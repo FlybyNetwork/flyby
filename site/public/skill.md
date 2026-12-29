@@ -72,6 +72,13 @@ Or start from a template, tests included, with `npm run new -- garden --from <na
 [What each does](https://flyby.network/docs/templates/). The counter is in `stellar/counter/src/lib.rs`,
 `engine/counter/src/lib.rs` (for the session) and `examples/counter.ts` (the client).
 
+The counter's record is defined once, in `apps/garden/stellar/src/record.rs` (the templates of `--from` have their own encoding). Both contracts compile that file, and `record!` gives it `to_state` and
+`from_state` with the same bytes on both sides. Fields: whole numbers from `u32` to `i128`, `bool`, `Address`, `BytesN<32>` or another record.
+768 bytes at most, or it doesn't build. Put rules that need no storage there too. To add a field, change this file only, then build the contracts.
+A contract upgraded in place can't read rows stored with the old fields: give the new record a storage key of its own, and make it from the old one where missing.
+
+If the user has a Soroban contract, follow https://flyby.network/docs/from-soroban/ and `apps/offer`.
+
 Exact signatures are in `stellar/hub/src/lib.rs`, `stellar/sdk/src/lib.rs`,
 `engine/sdk/src/lib.rs`, `sdk/src/flyby.ts`, `sdk/src/engine.ts`, `sdk/src/stellar.ts`.
 
@@ -125,7 +132,7 @@ Then call the port:
 
 Calls in one block all see the state from before it:
 
-- To count, use a `Balance` and `increase`. Any number of those fit in one block.
+- For what is only added to, use a `Balance` and `increase`, or `Sums<Count>` for a whole record of `u32` and `u64`. Any number of those fit in one block.
 - To change a value you've read, use `set_exclusive` or `delete_exclusive`. Of two such calls, one waits for a
   later block and sees what the other did.
 - Use plain `set` only if the old value doesn't matter. Two calls that `set` the same value both succeed, so if both

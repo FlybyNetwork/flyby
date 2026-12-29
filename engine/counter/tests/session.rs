@@ -1,6 +1,6 @@
 //! The port, the token and the counter working together on one session.
 
-use ::flyby_counter::{Config, CounterClient, CounterError};
+use ::flyby_counter::{Config, CounterClient, CounterError, record::Count};
 use flyby_engine::*;
 use flyby_token::{ERC20Client, ERC20Error};
 use thruput_sdk::*;
@@ -24,8 +24,10 @@ fn token() -> ERC20Client {
     ERC20Client::new(&who("token"))
 }
 
-fn count_bytes<const N: u32>(count: u64) -> types::BytesM<N> {
-    count.to_be_bytes().as_slice().try_into().unwrap()
+fn counted(total: u64) -> State {
+    let mut count = Count::new();
+    count.add(total);
+    count.to_state()
 }
 
 fn key() -> Key {
@@ -76,14 +78,7 @@ impl Session {
         self.run("operator", move || {
             let player = who("alice");
             let data = player.as_slice().try_into().unwrap();
-            port().receive(
-                arrival,
-                &who("counter"),
-                &app,
-                key(),
-                count_bytes(count),
-                data,
-            )
+            port().receive(arrival, &who("counter"), &app, key(), counted(count), data)
         })
     }
 
@@ -138,6 +133,16 @@ fn commits(result: &TransactResult) -> Vec<(u64, u64, State, bool)> {
         .collect()
 }
 
+fn totals(result: &TransactResult) -> Vec<(u64, u64, u64, bool)> {
+    commits(result)
+        .into_iter()
+        .map(|(id, number, state, release)| {
+            let count = Count::from_state(&state).unwrap();
+            (id, number, count.total, release)
+        })
+        .collect()
+}
+
 #[test]
 fn a_record_runs_commits_and_goes_home() {
     let s = Session::new();
@@ -151,7 +156,7 @@ fn a_record_runs_commits_and_goes_home() {
 
     let saved = s.run("alice", || counter().commit(1));
     saved.assert_success();
-    assert_eq!(commits(&saved), [(1, 1, count_bytes(25), false)]);
+    assert_eq!(totals(&saved), [(1, 1, 25, false)]);
     assert_eq!(saved.filter_events::<ActionEvent>(&who("port")).len(), 1);
     s.next_block();
 
@@ -161,12 +166,25 @@ fn a_record_runs_commits_and_goes_home() {
         FlybyAppClient::new(&who("counter")).flyby_release(1)
     });
     gone.assert_success();
-    assert_eq!(commits(&gone), [(1, 2, count_bytes(26), true)]);
+    assert_eq!(totals(&gone), [(1, 2, 26, true)]);
     s.next_block();
     s.increment().assert_abort();
     s.run("alice", || counter().commit(1)).assert_abort();
     let left = s.run("alice", || port().delegation(1));
     assert_eq!(left.assert_return_as::<Option<Delegation>>(), None);
+}
+
+#[test]
+fn a_count_at_its_limit_stays_there_and_still_goes_home() {
+    let s = Session::new();
+    s.receive(1, HOME, u64::MAX).assert_success();
+    s.next_block();
+    s.increment().assert_success();
+    s.next_block();
+    let gone = s.run("operator", || {
+        FlybyAppClient::new(&who("counter")).flyby_release(1)
+    });
+    assert_eq!(totals(&gone), [(1, 1, u64::MAX, true)]);
 }
 
 #[test]
@@ -222,10 +240,8 @@ fn a_deferred_arrival_lets_others_pass_and_is_taken_once() {
     assert!(!s.receive(1, HOME, 5).is_success());
     s.next_block();
     s.receive(1, HOME, 5).assert_abort();
-    s.run("operator", || {
-        port().refuse(1, &HOME, key(), count_bytes(5))
-    })
-    .assert_abort();
+    s.run("operator", || port().refuse(1, &HOME, key(), counted(5)))
+        .assert_abort();
     assert_eq!((s.count(), s.next_arrival()), (5, 3));
 }
 
@@ -241,11 +257,9 @@ fn a_record_its_app_will_not_take_goes_straight_back() {
     s.next_block();
     assert_eq!(s.next_arrival(), 1);
 
-    let back = s.run("operator", || {
-        port().refuse(1, &HOME, key(), count_bytes(5))
-    });
+    let back = s.run("operator", || port().refuse(1, &HOME, key(), counted(5)));
     back.assert_success();
-    assert_eq!(commits(&back), [(1, 1, count_bytes(5), true)]);
+    assert_eq!(commits(&back), [(1, 1, counted(5), true)]);
     s.next_block();
     assert_eq!(s.next_arrival(), 2);
 }
@@ -258,15 +272,15 @@ fn only_the_right_caller_gets_through() {
     let port_refuses =
         |r: TransactResult, e: PortError| assert_eq!(r.assert_abort_as::<PortError>(), e);
     port_refuses(
-        s.run("mallory", || port().commit(1, count_bytes(999))),
+        s.run("mallory", || port().commit(1, counted(999))),
         PortError::NotYourRecord,
     );
     port_refuses(
-        s.run("mallory", || port().release(1, count_bytes(999))),
+        s.run("mallory", || port().release(1, counted(999))),
         PortError::NotYourRecord,
     );
     port_refuses(
-        s.run("mallory", || port().act(1, &HOME, count_bytes(999))),
+        s.run("mallory", || port().act(1, &HOME, Data::default())),
         PortError::NotYourRecord,
     );
     port_refuses(
@@ -294,8 +308,8 @@ fn only_the_right_caller_gets_through() {
             2,
             &HOME,
             key(),
-            count_bytes(999),
-            count_bytes(0),
+            counted(999),
+            Data::default(),
         )
     })
     .assert_abort();
@@ -436,8 +450,8 @@ fn the_largest_record_can_be_sent_home() {
 fn arrivals_say_what_they_brought() {
     use thruput_sdk::crypto::sha256;
     let s = Session::new();
-    let hash = |bytes: &'static [u8]| {
-        s.run("anyone", move || *sha256(bytes))
+    let hash = |state: State| {
+        s.run("anyone", move || *sha256(state.as_slice()))
             .assert_return_as::<[u8; 32]>()
     };
     let received = |r: TransactResult| {
@@ -450,14 +464,15 @@ fn arrivals_say_what_they_brought() {
     let player = who("alice");
     let data = s.run("anyone", move || *sha256(player.as_slice()));
     let data = data.assert_return_as::<[u8; 32]>();
-    let state = hash(&[0, 0, 0, 0, 0, 0, 0, 5]);
+    let state = hash(counted(5));
     assert_eq!(there, (who("counter"), HOME, key(), state, data));
     s.next_block();
-    let back = received(s.run("operator", || {
-        port().refuse(2, &HOME, key(), count_bytes(6))
-    }));
-    let state = hash(&[0, 0, 0, 0, 0, 0, 0, 6]);
-    assert_eq!(back, (who("port"), HOME, key(), state, hash(&[])));
+    let back = received(s.run("operator", || port().refuse(2, &HOME, key(), counted(6))));
+    let state = hash(counted(6));
+    assert_eq!(
+        back,
+        (who("port"), HOME, key(), state, hash(State::default()))
+    );
     s.next_block();
     let credited = s.credit(3, 70);
     let events = credited.filter_events::<CreditEvent>(&who("port"));

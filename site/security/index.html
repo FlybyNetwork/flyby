@@ -71,6 +71,10 @@
           For those two, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit, and for Tapline also what the market holds with what the hub has for everyone. If a price is too far off, or the hub has less, the contract keeps what it had.
         </p>
         <p>
+          The <a href="/docs/from-soroban/#floor">single offer</a> takes any price, but its seller sets a lowest one on Stellar when they lend it.
+          While the committed price is under that, nobody can trade. Otherwise a bad operator, or whoever has the seller's session key, could buy all of their tokens for almost nothing.
+        </p>
+        <p>
           The others have no rule yet: Dice, Coin flip, Roulette, %CELL%, Holdfast and the oracle. No rule reaches cash-outs,
           as the hub pays them from the operator's deposits and not from a record. And an operator can always leave a commit out.
         </p>

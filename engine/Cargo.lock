@@ -581,6 +581,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "offer"
+version = "0.1.0"
+dependencies = [
+ "flyby-engine",
+ "flyby-port",
+ "offer",
+ "thruput-sdk",
+]
+
+[[package]]
 name = "oracle"
 version = "0.1.0"
 dependencies = [

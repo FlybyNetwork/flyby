@@ -59,7 +59,7 @@ Next, with \`npm start\` running in another terminal:
 
   apps/${name}/stellar     the contract that owns the records
   apps/${name}/contract    the contract that changes them on the session
-  apps/${name}/src         the page`);
+${from ? "" : `  apps/${name}/stellar/src/record.rs   what a record is, for both and the page\n`}  apps/${name}/src         the page`);
 
 function counter() {
   copy("apps/starter", ".");
@@ -69,7 +69,7 @@ function counter() {
   change("stellar/Cargo.toml", ["flyby-counter", `flyby-${name}`]);
   change("contract/Cargo.toml", ["flyby-counter", name], ["flyby_counter", name]);
   change("contract/src/main.rs", ["flyby_counter", name]);
-  change("contract/src/lib.rs", ["`stellar/counter`", `\`apps/${name}/stellar\``]);
+  change("contract/src/lib.rs", ["`stellar/counter`", `\`apps/${name}/stellar\``], ["../../../stellar/counter/src/record.rs", "../../stellar/src/record.rs"]);
   change("contract/tests/session.rs", ["flyby_counter", name]);
   change("deploy.ts",
     ["@flyby/sdk/bindings/flyby_counter.ts", `./src/${name}.ts`],

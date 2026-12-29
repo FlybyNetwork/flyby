@@ -45,21 +45,19 @@ export async function connect(theme: object): Promise&lt;StellarSigner> {
   const id = await this.#delegate();
   await this.flyby.arrived(id);
   this.delegation = id;
-}
-
-/** Goes on with a counter that is still on the session. False once it is home. */
-async resume() {
-  const held = await this.#record();
-  if (!held) return false;
-  const isHome = async () => (await this.#record())?.delegation !== held.delegation;
+}</code></pre>
+<p><code>resume</code> goes on with a record that is still on the session:</p>
+<pre data-src="apps/lent.ts"><code>/** The number of a record that is still on the session, to go on with. Nothing once it is home. */
+export async function stillThere(flyby: Pick&lt;Flyby, "arrived">, record: () => Promise&lt;Held>) {
+  const held = await record();
+  if (!held) return;
+  const isHome = async () => (await record())?.delegation !== held.delegation;
   if (held.rollback_from) {
     // It was asked to come home, so the session lets go of it any moment.
     await until(500, isHome);
-    return false;
+    return;
   }
-  if (!(await this.flyby.arrived(held.delegation, isHome))) return false;
-  this.delegation = held.delegation;
-  return true;
+  return (await flyby.arrived(held.delegation, isHome)) ? held.delegation : undefined;
 }</code></pre>
 <p>Keep both keys in the browser and call <code>resume</code> when the page opens, so a reload loses nothing. If a lock was sent just before, call it until that has landed.</p>
 </section>

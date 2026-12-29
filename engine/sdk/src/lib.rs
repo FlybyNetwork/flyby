@@ -4,14 +4,158 @@
 //! [`FlybyPortClient`] to commit them to Stellar or send them home.
 //! A contract that uses neither still runs on a session unchanged; its state
 //! simply lives and ends there.
+//!
+//! [`record!`] defines a record once for this contract and the one on Stellar.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
 
 use alloc::vec::Vec;
+use core::marker::PhantomData;
 use thruput_sdk::crypto::sha256;
+use thruput_sdk::storage::{Balance, Deletable, Keypath};
 use thruput_sdk::types::BytesM;
 use thruput_sdk::*;
+
+#[doc(hidden)]
+pub mod codec;
+use codec::Field;
+
+/// What the fields of a [`record!`] are made of here.
+#[doc(hidden)]
+pub mod fields {
+    pub use crate::StellarAddress as Address;
+    pub use thruput_sdk::contract_type as stored;
+    pub type BytesN<const N: usize> = [u8; N];
+    pub type Env = ();
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __state {
+    ($name:ident $($field:ident: $type:ty),*) => {
+        #[allow(dead_code)]
+        impl $name {
+            pub fn to_state(&self) -> $crate::State {
+                let mut bytes = [0; <Self as $crate::codec::Field>::SIZE];
+                $crate::codec::Field::write(self, &mut bytes);
+                bytes.as_slice().try_into().ok().unwrap()
+            }
+            /// None if the bytes are something else.
+            pub fn from_state(state: &$crate::State) -> Option<Self> {
+                let bytes = state.as_slice();
+                if bytes.len() != <Self as $crate::codec::Field>::SIZE {
+                    return None;
+                }
+                $crate::codec::Field::read(&(), bytes)
+            }
+        }
+        // `for<'a>` has the compiler look at the bounds only where `Sums` asks, so other records are fine without them.
+        impl $crate::Summed for $name
+        where
+            $(for<'a> $type: $crate::Number),*
+        {
+            fn sums(&self, mut each: impl FnMut(i128)) {
+                $(each($crate::Number::sum(&self.$field));)*
+            }
+            fn of(mut next: impl FnMut() -> i128) -> Self {
+                Self { $($field: $crate::Number::of(next())),* }
+            }
+        }
+    };
+}
+
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(message = "`Sums` holds a `u32` or a `u64`, and not a `{Self}`")]
+pub trait Number {
+    fn sum(&self) -> i128;
+    fn of(sum: i128) -> Self;
+}
+
+macro_rules! sums {
+    ($($number:ty)*) => {$(
+        impl Number for $number {
+            fn sum(&self) -> i128 {
+                *self as i128
+            }
+            // Calls in one block can't see each other pass the limit, and a record that can't be read could never go home.
+            fn of(sum: i128) -> Self {
+                sum.try_into().unwrap_or(Self::MAX)
+            }
+        }
+    )*};
+}
+sums!(u32 u64);
+
+#[doc(hidden)]
+pub trait Summed {
+    fn sums(&self, each: impl FnMut(i128));
+    fn of(next: impl FnMut() -> i128) -> Self;
+}
+
+/// A record of numbers that are only added to, in a `Map<_, Node<Sums<_>>>`. Any number of calls that add fit in one block.
+#[derive(Debug)]
+pub struct Sums<T> {
+    at: Keypath,
+    of: PhantomData<fn() -> T>,
+}
+
+impl<T> From<Keypath> for Sums<T> {
+    fn from(at: Keypath) -> Self {
+        Self {
+            at,
+            of: PhantomData,
+        }
+    }
+}
+
+impl<T: Summed> Sums<T> {
+    /// Zeros if nothing was added. A number that has passed its type's limit stays there.
+    pub fn get(&self) -> T {
+        let mut n = 0u32..;
+        T::of(|| Balance::from(self.at.child(&n.next().unwrap())).get())
+    }
+
+    /// Adds what `rule` makes of zeros. So the rule can add, but not read the record, or take away.
+    pub fn add(&mut self, rule: impl FnOnce(&mut T)) {
+        let mut more = T::of(|| 0);
+        rule(&mut more);
+        let mut n = 0u32..;
+        more.sums(|sum| Balance::from(self.at.child(&n.next().unwrap())).increase(sum));
+    }
+}
+
+impl<T: Summed> Deletable for Sums<T> {
+    fn delete_internal(&mut self, exclusive: bool) {
+        let mut n = 0u32..;
+        T::of(|| {
+            Balance::from(self.at.child(&n.next().unwrap())).delete_internal(exclusive);
+            0
+        });
+    }
+}
+
+/// As Stellar's `to_xdr` writes it, and zeros up to the length of the longer kind.
+impl Field for StellarAddress {
+    const SIZE: usize = 44;
+    fn write(&self, bytes: &mut [u8]) {
+        let xdr = self.to_stellar();
+        bytes[..xdr.as_slice().len()].copy_from_slice(xdr.as_slice());
+    }
+    fn read(_: &(), bytes: &[u8]) -> Option<Self> {
+        Self::from_stellar(bytes).or_else(|| Self::from_stellar(&bytes[..40]))
+    }
+}
+
+impl<const N: usize> Field for [u8; N] {
+    const SIZE: usize = N;
+    fn write(&self, bytes: &mut [u8]) {
+        bytes.copy_from_slice(self);
+    }
+    fn read(_: &(), bytes: &[u8]) -> Option<Self> {
+        bytes.try_into().ok()
+    }
+}
 
 /// Sizes match the limits of the hub on Stellar.
 pub type Key = BytesM<128>;
@@ -719,8 +863,40 @@ pub trait FlybyKeys {
 }
 
 #[cfg(test)]
+#[path = "../../../stellar/sdk/src/every.rs"]
+mod every;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::every::{BYTES, Every, Inner};
+
+    #[test]
+    fn a_record_is_the_same_bytes_as_on_stellar() {
+        let every = Every {
+            a: 1,
+            b: -2,
+            c: 3,
+            d: -4,
+            e: 5,
+            f: -6,
+            g: true,
+            account: StellarAddress::Account([7; 32]),
+            contract: StellarAddress::Contract([8; 32]),
+            h: [9; 3],
+            inner: Inner { last: 10 },
+        };
+        assert_eq!(every.to_state().as_slice(), BYTES);
+        let read = |bytes: &[u8]| Every::from_state(&bytes.try_into().unwrap());
+        assert_eq!(read(&BYTES), Some(every));
+        assert_eq!(read(&BYTES[1..]), None);
+        for (at, wrong) in [(56, 2), (60, 1), (108, 9)] {
+            let mut bytes = BYTES;
+            bytes[at] = wrong;
+            assert_eq!(read(&bytes), None);
+        }
+    }
 
     #[test]
     fn stellar_addresses_read_as_stellar_writes_them() {

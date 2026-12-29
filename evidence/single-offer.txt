@@ -1,0 +1,41 @@
+29 December 2026, 11:31 to 13:01 UTC. One record of a contract that isn't ours goes to a session: the prices of single_offer, from
+https://github.com/stellar/soroban-examples at 2c482d3e. The result is apps/offer. Apple M1 Max with 10 cores that had much else to do (a load of
+75 to 130), Node 24.6.0. Our own session on that machine with Thruput's release, and Stellar testnet. The times are the computer's, not the time
+to write the code. Cargo and npm had most packages from before.
+
+   8 s  npm run new -- offer
+  15 s  cargo test -p flyby-offer, with their contract and their test in place of the counter's, nothing changed: 1 passed
+  13 s  the same after the change, with their test as it was and four of ours: 5 passed
+  18 s  cargo test -p offer, the contract on the session: 3 passed
+  44 s  npm run contracts -- offer
+
+Lines, with comments and empty ones. "New" are those that differ from the original, or from what npm run new made:
+
+  stellar/src/lib.rs         302, 166 before   137 added, 1 taken out
+  stellar/src/record.rs       12               all
+  stellar/tests/lent.rs      193               all
+  contract/src/lib.rs        117               38 new
+  contract/tests/session.rs  157               69 new
+  src/trip.ts                101               43 new
+  src/main.ts                100               59 new
+  index.html                  28               7 new
+  deploy.ts                   14               5 new
+
+The seconds above and the trip below are from before the contract on Stellar kept a lowest price and an error for trades without a valid one,
+which is in the lines. gateway/test/offer.test.ts makes the trip with both, and trades, on a private Stellar network.
+
+$ node evidence/single-offer.ts
+Deploy both contracts              32.96 s
+Make an offer of XLM at $0.250     10.86 s   session –, Stellar $0.250
+Lend its prices                     7.90 s   session $0.250, Stellar $0.250
+50 changes, one after the other    25.54 s   session $0.300, Stellar $0.250
+Commit                              6.61 s   session $0.300, Stellar $0.300
+One more change                     0.82 s   session $0.333, Stellar $0.300
+Bring them home                     7.88 s   session –, Stellar $0.333
+
+On Stellar      CCGCOWMHTYAOJ47OPCCU3ZSOK5XYMWQQDYSLMUJH3ZDPWQNVF364M5WL
+On the session  GfDYWhj13dY6VqkUEadgmw9WNAWJxSvYviHHVAWY36uY
+delegated  https://testnet.steexp.com/tx/a5d7630d6c5883e3533572760c8b4fb905feb1fdd9c4d469901fbf4004ad931b
+committed  https://testnet.steexp.com/tx/2debd497979ceb8aabeae1c116c48d51eef8759e5f52828c10c0e47e1a088058
+undelegation_requested  https://testnet.steexp.com/tx/66367449aabc123bb03fcf3a03de3c01145683e97e60bf4434d7691a8f16eb80
+committed  https://testnet.steexp.com/tx/93549b5151fe55cb1ee42b3f912ac4f3e9a32a095da923b64116d3df304593a5

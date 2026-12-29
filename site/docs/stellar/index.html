@@ -45,6 +45,37 @@ pub trait Hub {
 <li><code>delegate_checked</code> does the same, and then <a href="#check">your contract is asked about every commit</a>.</li>
 <li>Your contract must not change a locked record.</li>
 </ul>
+<section id="record">
+<h2>Define the record</h2>
+<p>Write the record's fields once, in a file that both contracts compile. This is the counter's:</p>
+<pre data-src="stellar/counter/src/record.rs"><code>super::record! {
+    pub struct Count {
+        pub total: u64,
+    }
+}
+
+impl Count {
+    pub fn new() -> Self {
+        Self { total: 0 }
+    }
+
+    pub fn add(&amp;mut self, amount: u64) {
+        self.total += amount;
+    }
+}</code></pre>
+<p>The contract on Stellar has it as <code>mod record</code>. The one on the session names the same file:</p>
+<pre data-name="apps/garden/contract/src/lib.rs"><code>#[path = "../../stellar/src/record.rs"]
+pub mod record;</code></pre>
+<ul>
+<li><code>record!</code> comes from <code>flyby-stellar</code> in one and from <code>flyby-engine</code> in the other. It adds <code>to_state</code> and <code>from_state</code>, with the same bytes on both sides.</li>
+<li>A field is a <code>u32</code>, <code>i32</code>, <code>u64</code>, <code>i64</code>, <code>u128</code>, <code>i128</code>, <code>bool</code>, <code>Address</code>, <code>BytesN&lt;32></code> of any length, or another record. A list needs an encoding of your own.</li>
+<li>Rules that need no storage, such as <code>add</code>, can go there too. Then both contracts have the same ones.</li>
+<li id="record-size">A record has 768 bytes at most, or it doesn't build. That's what an <a href="/docs/commits/">action</a> can carry. A session function that returns it can answer with 1,024, where a <code>bool</code> or a short <code>BytesN</code> takes at least 4. The hub itself takes up to 4,096, for an encoding of your own.</li>
+<li>If a function of each contract returns the record, the clients that <code>npm run contracts</code> writes for your page have its type.</li>
+<li>A field you add changes the bytes. Release the records that are on a session first, and deploy both contracts together.</li>
+<li>If you upgrade your contract in place, it can't read what it stored with the old fields. Keep the new record under a storage key of its own, and where it has none yet, make it from the old one.</li>
+</ul>
+</section>
 <section id="check">
 <h2>Check each commit</h2>
 <p>The hub knows who signed a commit, not what your app allows. If you lock a record with <code>delegate_checked</code>, the hub calls this before each commit and before the release:</p>
@@ -58,7 +89,7 @@ pub trait Check {
 }</code></pre>
 <p>The counter's rule is that a count never goes down:</p>
 <pre data-src="stellar/counter/src/lib.rs"><code>pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result&lt;(), Error> {
-    if decode(&amp;new)? &lt; decode(&amp;old)? {
+    if decode(&amp;new)?.total &lt; decode(&amp;old)?.total {
         return Err(Error::GoesDown);
     }
     Ok(())
@@ -89,7 +120,7 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64
         .instance()
         .get(&amp;Key::Session)
         .ok_or(Error::NoSession)?;
-    let state = Bytes::from_array(&amp;env, &amp;stored(&amp;env, &amp;user).to_be_bytes());
+    let state = stored(&amp;env, &amp;user).to_state(&amp;env);
     Ok(hub(&amp;env).delegate_checked(
         &amp;env.current_contract_address(),
         &amp;user.to_xdr(&amp;env),
@@ -124,7 +155,7 @@ pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
     let state = hub(&amp;env).rollback(&amp;env.current_contract_address(), &amp;user.clone().to_xdr(&amp;env));
     let count = decode(&amp;state)?;
     env.storage().persistent().set(&amp;Key::Count(user), &amp;count);
-    Ok(count)
+    Ok(count.total)
 }</code></pre>
 <ul>
 <li><code>rollback</code> returns the last committed state. It doesn't call <code>flyby_undelegate</code>.</li>
