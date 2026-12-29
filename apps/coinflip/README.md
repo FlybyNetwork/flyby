@@ -42,7 +42,11 @@ own. If the session was away for more than 30 seconds, the hour starts again, so
 anything. After three hours in which the session was there it's over in any case.
 
 One timer in the contract sees to all these coins, up to 16 a second, so nobody can take the timers that others need. If it was
-dropped, the next call starts it again. If it still doesn't come, `give_back` ends the coin once its hour is over.
+dropped, the next call starts it again. A coin that can't end because of what others do in the same blocks is set aside for a minute,
+and the next one comes first. So each such coin costs those behind it about 15 seconds.
+
+If the timer doesn't run at all, anybody's calls show that the session is there, as long as they come less than 30 seconds apart. The
+house makes them, and `give_back` ends the coin once its hour is over.
 
 ## What you have to trust
 
