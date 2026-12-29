@@ -20,6 +20,7 @@ test("the status page is not green while Stellar refuses cash-outs for no known 
   assert.deepEqual(now({ waiting: 2, seconds: 300 }), [false, "2 waiting, the first for 300 s"]);
   // Their accounts' own.
   assert.deepEqual(now({ failed: 12, noTrustline: 12 }), [true, "12 refused by Stellar and tried again: 12 to accounts that can't receive the token yet"]);
+  assert.deepEqual(now({ failed: 12, fullOrFrozen: 12 }), [true, "12 refused by Stellar and tried again: 12 to accounts that take no more of the token, being full or frozen"]);
   assert.deepEqual(now({ failed: 1 }), [null, "1 refused by Stellar and tried again"]);
   assert.deepEqual(now({ failed: 12, noTrustline: 3 })[0], null);
   assert.deepEqual(now({ failed: 10 }), [false, "10 refused by Stellar and tried again"]);

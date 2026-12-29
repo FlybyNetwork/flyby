@@ -33,13 +33,15 @@ export function startAlarm(log: (event: { kind: string; why: string }) => void, 
       };
       timers.push(setInterval(() => void read().catch(onError), CHECK_MS));
     },
-    /** Says when something is `wrong`, once, and when it no longer is. */
-    going(wrong: () => string | undefined, back: string) {
-      let was = false;
+    /** Says when something is `wrong`, once, and when it no longer is. With a count of how much is, also when that gets to 10, 100 and so on. */
+    going(wrong: () => string | undefined, back: string, count = () => 1) {
+      let told = 0;
       const look = async () => {
         const why = wrong();
-        if (!!why !== was) log(why ? { kind: "warning", why } : { kind: "note", why: back });
-        was = !!why;
+        const size = why ? String(count()).length : 0;
+        if (why && size > told) log({ kind: "warning", why });
+        else if (told && !why) log({ kind: "note", why: back });
+        told = size && Math.max(told, size);
       };
       timers.push(setInterval(() => void look().catch(onError), CHECK_MS));
     },

@@ -5,10 +5,10 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
-import { Address, Asset, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, Asset, AuthClawbackEnabledFlag, AuthRevocableFlag, Contract, contract, Keypair, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { assetContract, bundleMessage, hubCalls, payRent, Refused, runsOurs, signersMessage, uploadCode } from "../src/stellar.ts";
+import { assetContract, bundleMessage, FULL_OR_FROZEN, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -140,6 +140,40 @@ test("a call Stellar refuses is told apart from one that did not get through", a
     signer: signer!,
   });
   await assert.rejects(lost.cashOut(out), (e) => !(e instanceof Refused));
+});
+
+test("an account that takes no more of a token is told from a hub that has too little of it itself", async () => {
+  const { operator } = calls;
+  const hub = openHub(net, calls.hub.options.contractId, owner!);
+  const [issuer, full, frozen, fine] = [1, 2, 3, 4].map(() => Keypair.random()) as [Keypair, Keypair, Keypair, Keypair];
+  await Promise.all([issuer, full, frozen, fine].map((k) => friendbot(net, k.publicKey())));
+  const server = openRpc(net);
+  const send = async (key: Keypair, operation: xdr.Operation) => {
+    const tx = new TransactionBuilder(await server.getAccount(key.publicKey()), { fee: "1000", networkPassphrase: net.passphrase }).addOperation(operation).setTimeout(60).build();
+    tx.sign(key);
+    assert.equal((await server.pollTransaction((await server.sendTransaction(tx)).hash)).status, "SUCCESS");
+  };
+  await send(issuer, Operation.setOptions({ setFlags: AuthRevocableFlag | AuthClawbackEnabledFlag }));
+  const asset = new Asset("COIN", issuer.publicKey());
+  const token = await assetContract(net, app, asset);
+  await Promise.all([full, frozen, fine].map((k) => send(k, Operation.changeTrust({ asset, ...(k === full && { limit: "0.0000005" }) }))));
+  const coin: any = await contract.Client.from({ ...clientOptions(net, issuer), contractId: token });
+  await (await coin.set_authorized({ id: frozen.publicKey(), authorize: false })).signAndSend();
+  (await (await hub.set_cap({ operator, token, cap: 1000n })).signAndSend()).result.unwrap();
+  const deposit = { from: issuer.publicKey(), operator, token, player: randomBytes(32), amount: 100n };
+  (await (await hub.deposit(deposit, clientOptions(net, issuer))).signAndSend()).result.unwrap();
+
+  const why = (to: Keypair) =>
+    calls.cashOut({ token, player: deposit.player, to: to.publicKey(), total: 6n, amount: 6n }).then(() => "paid", refusedWith);
+  assert.deepEqual([await why(full), await why(frozen)], [FULL_OR_FROZEN, FULL_OR_FROZEN]);
+  const from = hub.options.contractId;
+  await (await coin.clawback({ from, amount: 95n })).signAndSend();
+  assert.deepEqual([await why(fine), await why(full)], [10, 10], "the hub has 5 left");
+  await (await coin.mint({ to: from, amount: 95n })).signAndSend();
+  await (await coin.set_authorized({ id: from, authorize: false })).signAndSend();
+  assert.deepEqual([await why(fine), await why(frozen)], [11, 11], "the hub itself is frozen");
+  await (await coin.set_authorized({ id: from, authorize: true })).signAndSend();
+  assert.equal(await why(fine), "paid");
 });
 
 test("an operator announces new signers, and its owner's account sends nothing for it", async () => {

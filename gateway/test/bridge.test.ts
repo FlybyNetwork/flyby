@@ -23,6 +23,7 @@ import {
   NO_TRUSTLINE,
   type Queued,
   Refused,
+  FULL_OR_FROZEN,
   TOO_LITTLE,
 } from "../src/stellar.ts";
 
@@ -1035,10 +1036,10 @@ test("a payment that was too small for a new account goes at once when more is o
 });
 
 test("the last reason Stellar gave for a refused cash-out is kept until it is paid", () => {
-  const file = owing([cashOut("line", 5n), cashOut("small", 5n), cashOut("odd", 5n)]);
+  const file = owing(["line", "small", "full", "odd"].map((to) => cashOut(to, 5n)));
   let payments = new Payments(file);
-  const why: Record<string, number> = { line: NO_TRUSTLINE, small: TOO_LITTLE, odd: 0 };
-  for (let i = 0; i < 3; i++) {
+  const why: Record<string, number> = { line: NO_TRUSTLINE, small: TOO_LITTLE, full: FULL_OR_FROZEN, odd: 10 };
+  for (let i = 0; i < 4; i++) {
     const out = payments.next(false)!;
     payments.failed(out, true, why[out.to]);
     // That Stellar could not be reached says nothing of the account.
@@ -1046,10 +1047,10 @@ test("the last reason Stellar gave for a refused cash-out is kept until it is pa
   }
   payments.close();
   payments = new Payments(file);
-  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 3, noTrustline: 1, tooLittle: 1 });
+  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 4, noTrustline: 1, tooLittle: 1, fullOrFrozen: 1 });
   payments.failed(cashOut("small", 5n), true, 0);
   payments.paid(cashOut("line", 5n));
-  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 2 });
+  assert.deepEqual(payments.health(), { waiting: 0, seconds: 0, failed: 3, fullOrFrozen: 1 });
   payments.close();
 });
 

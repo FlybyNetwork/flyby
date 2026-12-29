@@ -13,11 +13,16 @@ gb=$(number freeGb) memory=$(number memory)
 [ -n "$gb" ] || { echo "now: $1 doesn't answer"; exit; }
 # In seconds. Cash-outs go one a ledger, so a minute or two is only a queue.
 SLOW=300
+# Refused for a reason that is not known, so many are hardly each account's own fault: site/src/refused.ts.
+MANY=10
 part() { printf '%s' "$status" | sed -n "s/.*\"$1\":{\([^}]*\)}.*/\1/p"; }
-late() { [ "$(part "$1" | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0)" -ge "$SLOW" ]; }
+of() { part "$1" | sed -n "s/.*\"$2\":\([0-9]*\).*/\1/p" | grep . || echo 0; }
+late() { [ "$(of "$1" "$2")" -ge "$SLOW" ]; }
 stuck=
 case $(part cashOuts) in *'"held":true'*) stuck="$stuck, payouts are held as the hub's books have less than the session owes" ;; esac
 late cashOuts seconds && stuck="$stuck, someone has waited five minutes for a payout"
+odd=$(($(of cashOuts failed) - $(of cashOuts noTrustline) - $(of cashOuts tooLittle) - $(of cashOuts fullOrFrozen)))
+[ $odd -ge $MANY ] && stuck="$stuck, Stellar refuses $odd payouts for no known reason"
 late link seconds && stuck="$stuck, no commit has landed on Stellar for five minutes"
 late link heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
 seen=$({ cat "$2" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 >= day')

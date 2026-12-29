@@ -93,6 +93,17 @@ test("what goes wrong is told of within a minute, once, and so is its end", asyn
   assert.deepEqual(said, ["warning: nobody is paid", "note: paid again"]);
 });
 
+test("what grows tenfold is told of again, and not when it shrinks and comes back", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const said: string[] = [];
+  let refused = 0;
+  const { going, stop } = startAlarm(({ kind, why }) => said.push(`${kind}: ${why}`), assert.ifError);
+  t.after(stop);
+  going(() => (refused ? `${refused} refused` : undefined), "none refused", () => refused);
+  for (refused of [0, 3, 9, 10, 11, 9, 99, 1000, 5, 1200, 0, 0, 2]) t.mock.timers.tick(60_000);
+  assert.deepEqual(said, ["warning: 3 refused", "warning: 10 refused", "warning: 1000 refused", "note: none refused", "warning: 2 refused"]);
+});
+
 test("a look that fails is an error like any other, and the next one is made", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const [said, errors]: [string[], unknown[]] = [[], []];

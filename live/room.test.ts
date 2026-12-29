@@ -52,13 +52,15 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(100, [], 0.51), /^now: 100 GB free, no growth to tell yet, 51% of the memory in use$/);
   assert.equal(await says(100, [], 0, "http://127.0.0.1:1"), "now: http://127.0.0.1:1 doesn't answer");
   // Whoever is owed money has to be paid.
-  const [cashOuts, link] = [{ waiting: 1, seconds: 299, failed: 400 }, { waiting: 400, seconds: 299, refused: 400, heard: 1 }];
+  const [cashOuts, link] = [{ waiting: 1, seconds: 299, failed: 418, noTrustline: 200, tooLittle: 100, fullOrFrozen: 109 }, { waiting: 400, seconds: 299, refused: 400, heard: 1 }];
   more = { cashOuts, link };
   assert.match(await says(100, [], 0), /^ok: .* 0% of the memory in use$/);
   more = { cashOuts: { ...cashOuts, held: true }, link };
   assert.match(await says(100, [], 0), /^now: 100 GB free, .* in use, payouts are held as the hub's books have less than the session owes$/);
   more = { cashOuts: { ...cashOuts, seconds: 300 }, link };
   assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout$/);
+  more = { cashOuts: { ...cashOuts, failed: 419 }, link };
+  assert.match(await says(100, [], 0), /^now: .* in use, Stellar refuses 10 payouts for no known reason$/);
   more = { cashOuts, link: { ...link, seconds: 300, heard: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, no commit has landed on Stellar for five minutes, nothing was heard from Stellar for five minutes$/);
   more = {};

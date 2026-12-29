@@ -6,11 +6,13 @@ import {
   Address,
   Asset,
   Contract,
+  contract,
   hash,
   type Keypair,
   nativeToScVal,
   Operation,
   rpc,
+  scValToNative,
   scvSortedMap,
   SorobanDataBuilder,
   type Transaction,
@@ -18,6 +20,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { askCouncil, type Claim, type Council } from "./council.ts";
+import { answered } from "./within.ts";
 
 const ARTIFACTS = new URL("../../contracts/stellar/", import.meta.url);
 
@@ -66,14 +69,25 @@ function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
   return submit(openRpc(net), net.passphrase, key, operation);
 }
 
-/** Stellar looked at the transaction and will not take it as it is. */
-export class Refused extends Error {}
+/** Stellar looked at the transaction and will not take it as it is. `why` is the number of the error that a contract refused with, if
+ * one did. From 9 on, those of a cash-out are the token's. */
+export class Refused extends Error {
+  readonly why: number;
+  constructor(message: string, why = errorCode(message) || 0) {
+    super(message);
+    this.why = why;
+  }
+}
 
-/** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
-export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
+export const refusedWith = (e: unknown) => (e instanceof Refused ? e.why : 0);
+/** What the token says of whoever has too little or is frozen, which can be the hub, or takes no more. */
+const BALANCE = 10;
+const DEAUTHORIZED = 11;
 export const NO_TRUSTLINE = 13;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;
+/** Our own number: one of the first two, and it isn't the hub. */
+export const FULL_OR_FROZEN = 100;
 
 /** Refusals that say nothing about the call itself. */
 const PASSING = new Set([
@@ -86,6 +100,8 @@ const PASSING = new Set([
   "txTooLate",
 ]);
 const VALID_SECONDS = 60;
+/** How long the token may take to say what the hub has of it: the other cash-outs wait meanwhile. */
+const ASK_MS = 5000;
 /** In stroops: 1 XLM. We pay for whatever the apps' code does, storage rent included. */
 const MAX_FEE = 10_000_000n;
 /** More than any network takes. An RPC server answers half a megabyte in base64 with
@@ -251,6 +267,15 @@ export function hubCalls(o: {
     { signer: 0, signature: o.signer.sign(message) },
     ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
   ];
+  /** Whether the hub could pay this. Throws if the token's contract isn't Stellar's own, whose errors could mean anything. */
+  const canPay = async ({ token, amount }: CashOut) => {
+    const ask = async <T>(method: string) => {
+      const of = { ...hub.options, publicKey: undefined, contractId: token, method, args: [new Address(contractId).toScVal()], parseResultXdr: scValToNative };
+      return (await answered(contract.AssembledTransaction.build<T>(of), ASK_MS)).result;
+    };
+    const [isFree, holds] = await Promise.all([ask<boolean>("authorized"), ask<bigint>("balance")]);
+    return isFree && holds >= amount;
+  };
   return {
     hub,
     operator,
@@ -260,7 +285,13 @@ export function hubCalls(o: {
     },
     cashOut: async (out, signal) => {
       const signatures = await sign({ out }, cashOutMessage(hub, operator, out), signal);
-      return send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
+      try {
+        return await send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
+      } catch (e) {
+        const code = refusedWith(e);
+        if ((code !== BALANCE && code !== DEAUTHORIZED) || !(await canPay(out).catch(() => false))) throw e;
+        throw new Refused((e as Refused).message, FULL_OR_FROZEN);
+      }
     },
   };
 }

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { type ContractAddress } from "@thruputchain/client";
-import { type CashOut, NO_TRUSTLINE, TOO_LITTLE } from "./stellar.ts";
+import { type CashOut, FULL_OR_FROZEN, NO_TRUSTLINE, TOO_LITTLE } from "./stellar.ts";
 
 type Row = { token: string; player: Uint8Array; recipient: string; total: string; amount: string; refusals: number; tries: number };
 
@@ -127,13 +127,14 @@ export class Payments {
     return !!this.#db.prepare("SELECT 1 FROM payment WHERE refusals = 0 LIMIT 1").get();
   }
 
-  /** How many wait and for how long the first of them, and how many Stellar has refused, with the two reasons that are the account's. */
+  /** How many wait and for how long the first of them, and how many Stellar has refused, with the reasons that are the account's. */
   health() {
-    const { fresh, first, failed, noTrustline, tooLittle } = this.#db
+    const { fresh, first, failed, noTrustline, tooLittle, fullOrFrozen } = this.#db
       .prepare(`SELECT COUNT(*) FILTER (WHERE refusals = 0) AS fresh, MIN(since) FILTER (WHERE refusals = 0) AS first, COUNT(*) FILTER (WHERE refusals > 0) AS failed,
-        COUNT(*) FILTER (WHERE refusals > 0 AND why = ${NO_TRUSTLINE}) AS noTrustline, COUNT(*) FILTER (WHERE refusals > 0 AND why = ${TOO_LITTLE}) AS tooLittle FROM payment`)
-      .get() as { fresh: number; first: number | null; failed: number; noTrustline: number; tooLittle: number };
-    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }) };
+        COUNT(*) FILTER (WHERE refusals > 0 AND why = ${NO_TRUSTLINE}) AS noTrustline, COUNT(*) FILTER (WHERE refusals > 0 AND why = ${TOO_LITTLE}) AS tooLittle,
+        COUNT(*) FILTER (WHERE refusals > 0 AND why = ${FULL_OR_FROZEN}) AS fullOrFrozen FROM payment`)
+      .get() as { fresh: number; first: number | null; failed: number; noTrustline: number; tooLittle: number; fullOrFrozen: number };
+    return { waiting: fresh, seconds: first === null ? 0 : Math.max(0, Math.round((Date.now() - first) / 1000)), failed, ...(noTrustline && { noTrustline }), ...(tooLittle && { tooLittle }), ...(fullOrFrozen && { fullOrFrozen }) };
   }
 
   paid(out: CashOut) {

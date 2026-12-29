@@ -47,8 +47,8 @@ export interface Status {
   full?: boolean;
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a
-   * trustline, and `tooLittle` would open one with less than 1 XLM. */
-  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; held?: boolean };
+   * trustline, `tooLittle` would open one with less than 1 XLM, and `fullOrFrozen` go to one that takes no more of the token. */
+  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; held?: boolean };
   /** The link to Stellar: for how many seconds commits wait without any landing, how many records
    * Stellar refuses, and how long ago its events were read. With `reset`, Stellar's network has begun again and the
    * session's hub is gone. Older gateways do not say. */
