@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Keypair, StrKey } from "@stellar/stellar-sdk";
 import { type CouncilReport, isCouncilReport } from "@flyby/sdk";
-import { askedBy, hashOf, MEMBER, said, whatIsAsked } from "./council.ts";
+import { askedBy, hashOf, MEMBER, MOST_BODY, said, whatIsAsked } from "./council.ts";
 import { load, save } from "./text.ts";
 import { within } from "./within.ts";
 
@@ -73,7 +73,12 @@ export function openLine(file?: string) {
       line.at = performance.now();
       told.set(key, { said, by, at: Date.now() });
       for (const answer of answers) line.asked.get(answer?.hash)?.done(answer);
-      const open = () => [...line.asked].filter(([hash]) => !have.includes(hash)).map(([, { question }]) => question);
+      const open = () => {
+        let size = 0;
+        return [...line.asked].filter(([hash]) => !have.includes(hash)).map(([, { question }]) => question)
+          // A member reads only so much at once. The next call, which comes at once, gets the rest.
+          .filter(({ body }) => (size += body.length) <= MOST_BODY || size === body.length);
+      };
       // One call is held at a time: a newer one ends the wait of the one before.
       line.wake();
       if (!open().length) await within(signal, HOLD_MS, (over) => new Promise<void>((done) => {
