@@ -2,7 +2,7 @@
 
 import { type ContractSigner, engineAddress, type Flyby, type Kept, openRpc, type StellarSigner } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { scValToNative } from "@stellar/stellar-sdk";
+import { Keypair, scValToNative } from "@stellar/stellar-sdk";
 import { type Account, inTurn } from "./account.ts";
 import { Told } from "./money.ts";
 import type { SignedIn } from "./signin.ts";
@@ -16,6 +16,11 @@ const after = (first: () => Promise<void>, signer: Signer): Signer => "payer" in
   : { ...signer, signTransaction: (...tx) => first().then(() => signer.signTransaction(...tx)) };
 /** Signs nothing, for what goes on by itself. */
 export const silent = (signer: Signer, why: Error = new WalletError("Nobody was there to approve it")) => after(() => Promise.reject(why), signer);
+/** In place of the account while nothing is to be signed: opening a passkey's takes answers that may not come. */
+const absent = ({ address, how }: SignedIn): Signer => {
+  const no = async () => { throw new WalletError("Nobody was there to approve it"); };
+  return how === "passkey" ? { address, payer: Keypair.random(), approve: no } : { address, signTransaction: no };
+};
 
 /** What a deposit tells, and what it needs to be a new one. */
 export interface Steps {
@@ -49,7 +54,7 @@ export interface Bringing {
  * other tab is at it, and so it does if another tab is when this is called. Returns whether this tab saw one through. */
 export async function bringMore(it: Bringing, { prepare, asks, waits, sent }: Steps = {}): Promise<boolean> {
   const { flyby, me, who, token, deposit } = it;
-  const signer = await who.signer();
+  const signer = prepare ? await who.signer() : absent(who);
   let [isFree, isDone] = [false, false];
   await inTurn(deposit.place, async () => {
     isFree = true;
@@ -71,7 +76,7 @@ export async function bringMore(it: Bringing, { prepare, asks, waits, sent }: St
 }
 
 /** Waits until the session has the deposit that Stellar has in this transaction. */
-async function arrives({ client, status: { network, port } }: Flyby, me: Pick<Account, "changed">, hash: string) {
+export async function arrives({ client, status: { network, port } }: Flyby, me: Pick<Account, "changed">, hash: string) {
   const call = { client, address: engineAddress(port), args: undefined };
   let arrival: bigint | undefined;
   for (const end = Date.now() + 90_000; ; await new Promise((done) => setTimeout(done, 300))) {
