@@ -226,13 +226,14 @@ async function address(t: TestContext) {
     return { engine, journal, make };
   }));
   const hub = StrKey.encodeContract(Buffer.alloc(32, 1));
-  const is = { shown: 0, asked: 0, given: 0, from: 0, lagMs: 0, statusLagMs: 0, first: 0, wrong: 0, refused: 0 };
+  const is = { shown: 0, asked: 0, given: 0, from: 0, lagMs: 0, statusLagMs: 0, first: 0, wrong: 0, refused: 0, answered: 0, pauses: [] as number[] };
   const server = createServer(async (request, response) => {
     const url = new URL(request.url!, "http://session");
     if (url.pathname === "/status") {
       await sleep(is.statusLagMs);
       return void response.end(JSON.stringify({ network: NETWORKS.testnet, hub, operator: 1 + is.shown, block: 5000 }));
     }
+    if (is.answered) is.pauses.push(performance.now() - is.answered);
     const from = Number(url.searchParams.get("from"));
     const blocks = await chains[is.shown]!.journal.blocks(from, 100);
     is.from = from;
@@ -244,6 +245,7 @@ async function address(t: TestContext) {
     if (wrong) wrong.eventsHash = wrong.storageHash;
     await sleep(is.lagMs);
     response.end(JSON.stringify(blocks));
+    is.answered = performance.now();
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(async () => {
@@ -327,13 +329,15 @@ test("a witness asks a session in use for its blocks about once a second, and a 
   for (const [isWitness, tip] of [[true, () => made], [true, () => 1_000_000], [false]] as const) {
     const member = await startMember({ ...options, host: "127.0.0.1", isWitness, tip, report: () => {}, onExit: (why) => assert.fail(why) });
     for (const since = Date.now(); (member.at?.block ?? 0) < made - 20; await sleep(50)) assert(Date.now() - since < 30_000, "it doesn't catch up");
-    [is.asked, is.given] = [0, 0];
+    [is.asked, is.given, is.answered, is.pauses] = [0, 0, 0, []];
     const { block } = member.at!;
-    await sleep(5000);
-    const { asked, given } = is;
+    const rests = tip?.() === made;
+    // From an answer to the next question, so however slow the engine and the answers are.
+    for (const since = Date.now(); is.pauses.length < (rests ? 5 : 15); await sleep(50)) assert(Date.now() - since < 30_000, `it asked ${is.asked} times`);
+    const { asked, given } = is, pauses = is.pauses.map(Math.round).sort((a, b) => a - b);
     await member.stop();
     assert(member.at!.block > block && given > asked, `${asked} times for ${given} blocks`);
-    assert(tip?.() === made ? asked <= 7 : asked > 15, `${asked} times`);
+    assert(rests ? pauses[0]! > 900 : pauses[7]! < 150, `it asks after ${pauses} ms`);
   }
   isOver = true;
   await goesOn;
