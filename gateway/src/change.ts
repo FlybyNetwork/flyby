@@ -41,6 +41,11 @@ const presentOn = async (hub: ReturnType<typeof openHub>, operator: number) => {
   const { signers, threshold } = (await hub.operator({ operator })).result.unwrap();
   return { signers: signers.map((key) => StrKey.encodeEd25519PublicKey(Buffer.from(key))), threshold };
 };
+type Announced = { number: bigint; signers: Uint8Array[]; threshold: number };
+const isNumbered = ({ number }: Proposal, last: Announced) => String(last.number) === number;
+/** Two that were proposed before either was announced have the same number. */
+const isIt = ({ signers, threshold }: Proposal, last: Announced) =>
+  last.threshold === threshold && last.signers.map((key) => StrKey.encodeEd25519PublicKey(Buffer.from(key))).join() === signers.join();
 const netOf = (passphrase: string): StellarNetwork => {
   const net = Object.values(NETWORKS).find((net) => net.passphrase === passphrase);
   if (!net) throw new Error("That is for a network we don't know");
@@ -129,13 +134,15 @@ export async function propose(dir: string, net: StellarNetwork, { add, drop, thr
   const { signer } = load(join(dir, "keys.json"));
   const own = secret(signer);
   const signers = [own.publicKey(), ...members.map(({ key }) => key)];
-  const last = (await hub.signer_change({ operator })).result;
+  if (new Set(signers).size < signers.length) throw new Error("Two of them have the same key, or one has the operator's own");
+  const last = (await hub.signer_change({ operator })).result ?? undefined;
   if (existsSync(join(dir, FILE))) {
     const open = openChange(dir);
     const isSame = open.proposal.signers.join() === signers.join() && open.proposal.threshold === wanted;
-    const from = String(last?.number ?? 0n) === open.proposal.number ? last!.from ?? undefined : undefined;
+    const isAnother = !!last && isNumbered(open.proposal, last) && !isIt(open.proposal, last);
+    const from = last && isNumbered(open.proposal, last) ? last.from ?? undefined : undefined;
     const isOver = from ? (await openRpc(net).getLatestLedger()).sequence >= from + OPEN : BigInt(open.proposal.number) <= (last?.number ?? 0n);
-    if (isSame && !isOver) {
+    if (isSame && !isOver && !isAnother) {
       // Where a member is asked is between it and the gateway, so nobody has to sign again.
       save(join(dir, FILE), { ...open, council: { threshold: wanted, members } });
       return { text: told(open.proposal, present), line: toLine(open.proposal), ...missing(open, present) };
@@ -193,9 +200,12 @@ export async function gather(dir: string, net: StellarNetwork, lines: string[], 
   }
   save(join(dir, FILE), change);
   if (!change.from) {
-    const last = (await reader.signer_change({ operator })).result;
+    const last = (await reader.signer_change({ operator })).result ?? undefined;
+    if (last && isNumbered(proposal, last) && !isIt(proposal, last)) {
+      throw new Error(`The hub has announced another change than the one proposed here. To go on with that one, put the ${FILE} it was announced with into ${dir}. Or begin again with propose --instead, and the day starts over`);
+    }
     // It was announced, and we were stopped before that was written down.
-    if (String(last?.number) === proposal.number) change.from = last!.from ?? undefined;
+    if (last && isNumbered(proposal, last)) change.from = last.from ?? undefined;
     else if (!missing(change, present).more) {
       // Better now than after a day of waiting.
       for (const key of proposal.signers.filter((key) => !present.signers.includes(key))) {
@@ -252,7 +262,7 @@ export async function finish(dir: string, net: StellarNetwork, anyway = false) {
         const { report, at = 0, written = 0 } = lastWord(dir, key) ?? {};
         // The gateway wrote that down as it stopped.
         const silent = Math.round((written - at) / 1000);
-        if (!anyway && !(report && silent < 60 && isAtWork({ ...report, signs: true }, Number(session.progress.block)))) {
+        if (!anyway && !(report && silent < 60 && isAtWork({ ...report, signs: true }, Number(session.progress.block), session))) {
           throw new Error(`${key} is not ready: it was ${report ? `${report.state} at block ${report.block} of ${session.progress.block}${report.why ? ` (${report.why})` : ""}, last heard ${silent} seconds before the gateway stopped` : "never heard here"}. Start the gateway again and wait, or add --anyway`);
         }
       }

@@ -131,7 +131,7 @@ async function council() {
     !here ? draw(own) : readCouncil(GATEWAY, here).then((its) => {
       if (!its.members.length) show("council", null, NOBODY);
       else {
-        const [on, need] = [its.members.filter((m) => works(m, here.block)).length, its.threshold - 1];
+        const [on, need] = [its.members.filter((m) => works(m, here.block, its.time)).length, its.threshold - 1];
         const lost = its.members.find((m) => m.report?.state === "stopped" || m.report?.state === "stuck");
         its.isOnHub === false ? show("council", false, "The hub on Stellar has other keys, see below") : show("council", on >= need && !lost, `${on} of ${its.members.length} members at work, ${need} needed${lost ? ". One signs nothing more, see below" : ""}`);
       }
@@ -171,7 +171,7 @@ function draw(title: string, block?: number, its?: Council) {
     const body = add(table, "tbody");
     for (const seat of seats) {
       const row = add(body, "tr");
-      for (const text of seatText(seat, block)) add(row, "td", text);
+      for (const text of seatText(seat, block, its.time)) add(row, "td", text);
       if (its.joining.includes(seat)) row.lastElementChild!.textContent = "Joining, signs nothing yet";
     }
   }

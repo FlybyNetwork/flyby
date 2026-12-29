@@ -24,12 +24,12 @@
       <li>It takes about a seventh of a processor core at 30 blocks a second. Catching up takes a whole core. On a very busy day it downloads about 5&nbsp;GB and sends 2&nbsp;GB.</li>
       <li>It keeps every block. On the disk that the script makes, a million take about 5.5&nbsp;GB, by what our session's own disk took. That's 2&nbsp;GB a day with nobody there, 16 at our session's average so far, and 48 at 100 blocks a second all day. So for nine days have 20, 150 or 430&nbsp;GB. On ext4 it takes at least twice as much.</li>
       <li>It has no money and no keys of yours. Its own key only signs results that its own engine got too.</li>
-      <li>If your computer restarts, it goes on by itself. After a long time off it first has to catch up, and signs nothing until then.</li>
-      <li>With under 1&nbsp;GB of disk free it stops, and says so. It goes on once there are 1.5.</li>
-      <li>If it's asked to sign what its own engine didn't get, it refuses, says so on the status page, and keeps the question in <code>refused.jsonl</code>. The operator's signature is on it, so it's a proof.</li>
+      <li>If your computer restarts, it goes on by itself. After some time off it first has to catch up, and signs nothing new until then. After a day off that takes about 15 minutes if nobody was in the session, 2 hours at our session's average so far, and 7 if it made 100 blocks a second all day. We worked that out from <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness-speed.txt">429 blocks a second</a>, on a desktop PC with an AMD Ryzen 7 9850X3D that had the blocks already. On a slower processor or line it takes longer. If its engine has to begin again from the first block, count the same for each day that the session has run.</li>
+      <li>With under 1&nbsp;GB of disk free it stops, and says so. It goes on once there are 1.5. A disk that the script made grows if you run that again as before, with a larger <code>GB=…</code> in front of <code>sh</code>. The computer needs that much more, and 10&nbsp;GB besides.</li>
+      <li>If it's asked to sign what its own engine didn't get, it refuses, says so on the status page, and keeps the question in <code>refused.jsonl</code>. The operator's signature is on it, so it's a proof. While it's still behind the session, it only answers that it hasn't seen that yet.</li>
       <li>Without the script, to update it run <code>docker rm -f flyby-member</code> and then the same command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
       <li>A session can also start with your member on its council. Then nobody has to add it later. Send its key before the session starts, and start it that day. <code>--key</code> in place of <code>--by "Your name"</code> makes the script print the key and start nothing. Without the script, it's the same Docker command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
-      <li>One member watches one session. Our session in the US has no council.</li>
+      <li>One member watches one session, and its key can't sign for another. <code>--key</code> refuses in the folder of one that has begun. For a new session give the script another <code>NAME=…</code>, or Docker another volume. Our session in the US has no council.</li>
       <li>The commands take the newest version of Flyby. A session that was opened with other contracts needs the version from then for your first start, or the member says "is not our flyby_hub" and signs nothing. Its operator can tell you which. Put it before <code>sh</code> as <code>VERSION=…</code>, in the Docker command after <code>flyby.git#</code>, or check it out in a clone. Later you can update to the newest.</li>
     </ul>
     <p>Without Docker, on Linux, in a clone of the repository with Node 22.18 or newer: first get <a href="/docs/operator/#our-engine">our engine</a>, up to <code>tar</code>. A member of a session on testnet doesn't start with another. Then:</p>
@@ -141,7 +141,7 @@ ln -s ../hog-devnode .engine/quick/
 printf '#!/bin/sh\nexec eatmydata "%s/.engine/thruput" "$@"\n' "$PWD" &gt; .engine/quick/thruput
 chmod +x .engine/quick/thruput</code></pre>
     <p>Then put <code>FLYBY_ENGINE=$PWD/.engine/quick</code> before the command that starts the member. After a power cut its engine may have to run every block again, and the member can't
-      sign what it hasn't reached. The session's own engine skipped the disk in that test too. Never do that for a session
+      sign what it hasn't reached. An engine that waits for the disk ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness-speed.txt">57 blocks a second</a> on a desktop PC. A busy session makes more than that, so such a member may never catch up. The session's own engine skipped the disk in that test too. Never do that for a session
       that people use: its engine's data says what they own there, and nobody can make it again.</p>
   </section>
   <section id="when-a-member-is-away">

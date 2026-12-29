@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -33,7 +35,16 @@ test("a member stops on a full disk, waits for room however long, and goes on", 
   const [quick, room] = [join(dir, "quick.mjs"), join(dir, "room")];
   writeFileSync(quick, QUICK);
   writeFileSync(room, "9e9");
-  const child = spawn(process.execPath, ["--import", quick, join(root, "gateway/src/member-main.ts"), "--json", "--session", "http://127.0.0.1:9/", "--dir", join(dir, "member"), "--port", "0"],
+  const said: string[] = [];
+  const session = createServer(async (request, response) => {
+    if (request.method !== "POST") return void response.writeHead(503).end();
+    said.push(JSON.parse(JSON.parse(await new Response(request as never).text()).said).why ?? "");
+    await sleep(100);
+    response.end('{"start":"","ask":[]}');
+  }).listen(0, "127.0.0.1");
+  await once(session, "listening");
+  t.after(() => (session.close(), session.closeAllConnections()));
+  const child = spawn(process.execPath, ["--import", quick, join(root, "gateway/src/member-main.ts"), "--json", "--session", `http://127.0.0.1:${(session.address() as AddressInfo).port}/`, "--dir", join(dir, "member"), "--port", "0"],
     { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ROOM: room } });
   t.after(() => child.kill("SIGKILL"));
   const ended = once(child, "exit");
@@ -54,6 +65,7 @@ test("a member stops on a full disk, waits for room however long, and goes on", 
   // Its folder is looked at too meanwhile, every six hours.
   await sleep(1000);
   await until("full");
+  assert(said.some((why) => /disk is nearly full, with 0\.9 GB free/.test(why)), "it tells the session why");
   assert(!kinds.includes("progress"));
   writeFileSync(room, "9e9");
   await until("progress");

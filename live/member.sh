@@ -2,7 +2,8 @@
 # Starts a member of a session's council on an Ubuntu server with an Intel or AMD processor, or updates the one that is there. As root:
 #   curl -fsSL https://raw.githubusercontent.com/FlybyNetwork/flyby/main/live/member.sh | sh -s -- --by "Your name"
 # What follows the -- goes to the member. With only --key it makes the disk and the key, prints the key and starts nothing. In front of sh:
-#   GB=150         the size of its disk, which it never outgrows. Unless told, all that is free but 20 GB
+#   GB=150         the size of its disk, which it never outgrows. Unless told, all that is free but 20 GB. A larger one makes the disk
+#                  that is there grow, with all that is on it
 #   SESSION=…      another session than the public one in Europe
 #   NAME=…         another name for its container and its folder
 #   VERSION=…      the version of Flyby that the session was opened with, a tag or a commit, for the first start. Unless told, the newest
@@ -48,6 +49,19 @@ mkdir -p "$disk"
 grep -q " $disk " /etc/fstab || echo "$img $disk xfs loop,noatime,nofail,X-fstrim.notrim 0 0" >> /etc/fstab
 systemctl daemon-reload
 mountpoint -q "$disk" || mount "$disk"
+if [ -n "${GB:-}" ]; then
+  has=$(($(stat -Lc %s "$img") / 1073741824))
+  [ "$GB" -ge "$has" ] || no "Its disk has $has GB, and can only grow. Nothing was changed"
+  if [ "$GB" -gt "$has" ]; then
+    free=$(df -BG --output=avail "$img" | tail -1 | tr -dc 0-9)
+    [ "$free" -ge $((GB - has + 10)) ] || no "Its disk has $has GB. Only $free GB are free beside it, and 10 have to stay so. Nothing was changed"
+    fallocate -l "${GB}G" "$img"
+  fi
+  # Also after a stop between the two. It does nothing to a disk that fills its file.
+  losetup -c "$(findmnt -no SOURCE "$disk")"
+  said=$(xfs_growfs -d "$disk" 2>&1) || no "$said"
+  [ "$GB" -eq "$has" ] || echo "Its disk had $has GB, and has $GB now"
+fi
 chown 1000:1000 "$disk"
 docker volume inspect "$NAME" > /dev/null 2>&1 || docker volume create -d local -o type=none -o o=bind -o "device=$disk" "$NAME" > /dev/null
 [ "$(docker volume inspect -f '{{.Options.device}}' "$NAME")" = "$disk" ] || no "There is a volume $NAME already that is not on $disk. If a member ran in it, its key is there, so don't delete it"
@@ -59,7 +73,7 @@ elif [ -z "$IMAGE" ]; then
   IMAGE=$(docker build -q -f live/member.Dockerfile "https://github.com/FlybyNetwork/flyby.git#$VERSION")
 fi
 if [ "$*" = --key ]; then
-  key=$(docker run --rm -v "$NAME:/data" "$IMAGE" --key) || no "Its key can't be read, for the reason above. If the member runs already, this shows it: docker logs $NAME"
+  key=$(docker run --rm -v "$NAME:/data" "$IMAGE" --key) || no "No key for a new session, for the reason above. That needs another NAME=… in front of sh, which gets a disk of its own. If the member runs already, this shows its key: docker logs $NAME"
   echo "This member's key: $key"
   exit
 fi
