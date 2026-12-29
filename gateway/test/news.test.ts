@@ -44,7 +44,7 @@ async function engine(t: TestContext, knows = true) {
     until,
     async block(...transactions: string[]) {
       await until(() => held.length);
-      say(held.shift()!, { result: { blockHeight: String(++height), transactions, receipts: transactions.map((hash) => ({ of: hash })) } });
+      say(held.shift()!, { result: { blockHeight: String(++height), transactions, receipts: transactions.map((hash) => (hash === "large" ? null : { of: hash })) } });
     },
   };
 }
@@ -89,13 +89,27 @@ test("an engine that tells of nothing is asked once", async (t) => {
 test("an engine that hangs up is heard of again, and meanwhile the gateway asks by itself", async (t) => {
   const { news, held, until, errors, block } = await engine(t);
   await until(() => held.length);
+  const began = performance.now();
+  const waits = news.after(7n, 60_000);
   held.shift()!.destroy();
+  await waits;
+  assert(performance.now() - began < 5000);
   await until(() => !news.isOn());
   await until(news.isOn);
   assert.equal(errors.length, 1);
   const receipt = news.receipt("a", 5000);
   await block("a");
   assert.deepEqual(await receipt, { of: "a" });
+});
+
+test("who waits for a receipt that is too large to be told asks for it at once", async (t) => {
+  const { news, block, until } = await engine(t);
+  await until(news.isOn);
+  const large = news.receipt("large", 60_000);
+  await block("a", "large");
+  assert.equal(await large, null);
+  assert.deepEqual(await news.receipt("a", 0), { of: "a" });
+  assert.equal(await news.receipt("large", 20), undefined);
 });
 
 test("an engine that tells of its blocks no more is no longer said to", async (t) => {

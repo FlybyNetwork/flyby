@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { address } from "../../pretend.ts";
 import type { Flyby } from "@flyby/sdk";
-import { toBase58 } from "@thruputchain/client";
+import { ThruputError, toBase58 } from "@thruputchain/client";
 import { Budgets, budget } from "../src/budget.ts";
 import { Buyer } from "../src/buyer.ts";
 import { MOST_OPEN, type Payment, payments, PRICE, settled, type Sold } from "../src/shop.ts";
@@ -478,6 +478,22 @@ test("only open budgets that pay this shop are settled, and only once the sessio
   assert.equal(its.lag, 0);
   its.to = address(5);
   assert.deepEqual(await budgets.standing(), []);
+});
+
+test("blocks that are gone before the open budgets were looked for in them are named, and the rest is read", async (t) => {
+  t.mock.method(budget.v0_1.FundEvent, "decode", (id: bigint) => ({ topics: { budget: id } }));
+  t.mock.method(budget.v0_1.FundEvent, "filter", () => "fund");
+  const spent = { to: address(2), over: false, spent: PRICE };
+  t.mock.method(Budgets.v0_1.budget, "view", async () => ({ value: spent, stateBlockHeight: 899n }));
+  const tip = 900n + lifeOf({ blockMs: 100 } as Flyby["status"]), missed: bigint[][] = [];
+  const getEvents = async ({ limit, start }: { limit: number; start: { anchor: { blockHeight: bigint } } }) => {
+    if (limit > 1 && start.anchor.blockHeight < 1000n) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 1000n } } } as never);
+    return { events: limit > 1 ? [{ event: 7n, blockHeight: 1000n }] : [], nextCursor: null, latestIndexedBlockHeight: tip };
+  };
+  const budgets = standing({ client: { getEvents }, status: { blockMs: 100 } } as unknown as Flyby, address(1), address(2), (...range) => void missed.push(range));
+  await assert.rejects(budgets.find());
+  await budgets.find();
+  assert.deepEqual([missed, await budgets.standing()], [[[900n, 1000n]], [{ budget: 7n, spent: PRICE, block: 899n }]]);
 });
 
 test("what waits is not missed, nor what is paid after the budgets were read, and payments in blocks that a crash took are", async () => {

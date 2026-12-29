@@ -46,3 +46,10 @@ export async function replaceAside(file: string, text: string) {
   const folder = await open(dirname(file), "r");
   await folder.sync().finally(() => folder.close());
 }
+
+/** What `--keep-hours` says. Nothing, or an empty text as from a compose file, keeps all blocks. */
+export function hours(given = "") {
+  const all = Number(given);
+  if (!(all >= 0 && all < 100_000)) throw new Error(`Give --keep-hours a number of hours, not ${given}`);
+  return all || undefined;
+}

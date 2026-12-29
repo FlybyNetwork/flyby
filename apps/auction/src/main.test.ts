@@ -478,7 +478,7 @@ test("a player is told to stay unless our program is there, and what became of a
   others["11"] = [{ name: "You", isMine: true }];
   await again();
   assert.equal(part("#mine").textContent, "The 50 XLM you set aside is back.");
-  assert.doesNotMatch(part("#phase").textContent, /Nobody bid/);
+  assert.equal(part("#phase").textContent, "No bid was opened. The bids are from too long ago for this session to show.");
   reader = {};
   delete others["11"];
 });

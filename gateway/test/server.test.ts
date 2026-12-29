@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { type ClientRequest, createServer, type IncomingMessage, request } from "node:http";
 import { connect as connectSocket } from "node:net";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -38,6 +38,7 @@ import { ContractType } from "@thruputchain/protocol";
 import { Callers } from "../src/callers.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER } from "../src/council.ts";
+import { openLine } from "../src/line.ts";
 import { type Block, Journal, waysOut } from "../src/journal.ts";
 import { startNames } from "../src/names.ts";
 import { startNode } from "../src/node.ts";
@@ -75,6 +76,8 @@ before(async () => {
     port: 9621,
     node: node.url,
     journal,
+    oldest: () => 1,
+    packs: { blocks: async () => [] }, state: async () => undefined,
     client,
     pace,
     behindProxy: true,
@@ -1128,6 +1131,38 @@ test("a stream tells twice a second that the session goes on, and no more once i
   }
 });
 
+test("blocks that the engine let go come from where they were put, and one that isn't there either is said to be gone", async (t) => {
+  const [journal, packs] = ["engine", "packs"].map((from) => ({ blocks: async (height: number) => (height < 100 ? [] : [{ height, from, calls: [] }]) }));
+  t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => 500, port: 9634 }));
+  const ask = async (path: string) => {
+    const answer = await fetch(`http://127.0.0.1:9634/${path}`);
+    return [answer.status, await answer.text()] as const;
+  };
+  for (const [height, from] of [[499, "packs"], [500, "engine"]]) assert.equal(JSON.parse((await ask(`blocks?from=${height}`))[1])[0].from, from);
+  assert.deepEqual(await ask("blocks?from=99"), [410, "Block 99 is older than this session keeps. The oldest that it has is 500"]);
+  assert.equal(JSON.parse((await ask("status"))[1]).oldestBlock, 500);
+});
+
+test("blocks that go while they are read come from where they were put", async (t) => {
+  let oldest = 500, isLost = false;
+  const journal = { blocks: async (height: number) => {
+    if (height === 500) oldest = 600;
+    if (isLost) throw new Error("The signature of a call is lost");
+    return [{ height, from: "engine", calls: [] }];
+  } };
+  const packs = { blocks: async (height: number) => [{ height, from: "packs", calls: ["0x00"] }] };
+  t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => oldest, port: 9634 }));
+  const ask = async (height: number) => {
+    const answer = await fetch(`http://127.0.0.1:9634/blocks?from=${height}`);
+    return [answer.status, answer.ok && (await answer.json())[0].from];
+  };
+  assert.deepEqual(await ask(500), [200, "packs"]);
+  assert.deepEqual(await ask(600), [200, "engine"]);
+  [oldest, isLost] = [500, true];
+  assert.deepEqual(await ask(500), [200, "packs"]);
+  assert.equal((await ask(600))[0], 502, "that one is still there, so it's a fault");
+});
+
 test("the council reads blocks however busy the visitors are", async (t) => {
   const [one, stranger] = [Keypair.random(), Keypair.random()];
   let letGo = () => {};
@@ -1149,6 +1184,46 @@ test("the council reads blocks however busy the visitors are", async (t) => {
   assert.equal(await ask("?from=2", "9.9.9.9", one), 200);
   letGo();
   await Promise.all(taken);
+});
+
+test("a member's call to the session doesn't count with those of its address", async (t) => {
+  const [one, stranger] = [Keypair.random(), Keypair.random()];
+  const council = { threshold: 2, members: [{ key: one.publicKey() }] };
+  t.after(await startServer({ ...options, line: openLine(), port: 9647, status: { ...options.status, council }, limits: { callsPerSecond: 40, faucet: 1 } }));
+  const call = async (from: string, by?: Keypair) => {
+    const said = JSON.stringify({ state: "watching", block: 7, signs: true, time: 1, start: "", n: 1 });
+    const headers = { "x-forwarded-for": from, ...(by && { [MEMBER]: askedBy(by, "?n=1") }) };
+    return (await fetch("http://127.0.0.1:9647/council?n=1", { method: "POST", headers, body: JSON.stringify({ said, by: askedBy(one, said), have: [], answers: [] }) })).status;
+  };
+  assert.deepEqual([await call("8.8.8.8"), await call("8.8.8.8", stranger), await call("8.8.8.8", one)], [403, 403, 200]);
+  await Promise.all(Array.from({ length: 200 }, () => call("9.9.9.9")));
+  assert.equal(await call("9.9.9.9"), 429);
+  assert.equal(await call("9.9.9.9", one), 200);
+});
+
+test("the session tells how many of its council are at work, without those who join", async (t) => {
+  const [one, two, three, late, joins] = Array.from({ length: 5 }, () => Keypair.random());
+  const members = [one, two, three, late].map((key) => ({ key: key!.publicKey() }));
+  const line = openLine();
+  const status = { ...options.status, council: { threshold: 4, members } };
+  t.after(await startServer({ ...options, line, port: 9648, status, joining: () => [joins!.publicKey()] }));
+  const say = async (by: Keypair, more = {}) => {
+    const said = JSON.stringify({ state: "watching", block: 5000, signs: true, time: Date.now(), start: "", n: 1, ...more });
+    const headers = { [MEMBER]: askedBy(by, "?n=1") };
+    return (await fetch("http://127.0.0.1:9648/council?n=1", { method: "POST", headers, body: JSON.stringify({ said, by: askedBy(by, said), have: [], answers: [] }) })).json();
+  };
+  for (const [by, more] of [[one!, {}], [two!, { state: "stopped", why: "Block 7" }], [late!, { signs: false }], [joins!, {}]] as const) {
+    const { start } = await say(by);
+    // This one is held, as nobody asks anything.
+    say(by, { start, n: 2, ...more }).catch(() => {});
+  }
+  await sleep(500);
+  const now = await (await fetch("http://127.0.0.1:9648/status")).json();
+  assert.deepEqual([now.council.on, now.council.refusing], [1, 1]);
+  const council = await (await fetch("http://127.0.0.1:9648/council")).json();
+  assert.equal(council.threshold, 4);
+  assert.deepEqual(council.members.map((m: any) => [m.key, !!m.said]), [[one!, true], [two!, true], [three!, false], [late!, true]].map(([key, is]) => [(key as Keypair).publicKey(), is]));
+  assert.deepEqual(council.joining.map((m: any) => m.key), [joins!.publicKey()]);
 });
 
 test("without a proxy, whoever is on this machine gets what an app needs to start, and nobody else does", async (t) => {
@@ -2403,6 +2478,34 @@ test("blocks are told with every call signed, except the newest", async () => {
   assert((await ask(1)).blocks.length <= 100);
   assert.deepEqual((await ask(from + 1_000_000)).blocks, []);
   for (const bad of ["0", "-1", "x", "1.5", ""]) assert.equal((await ask(bad)).status, 400);
+});
+
+test("blocks that are gone and a state that isn't there are said to be, and a state is given whole", async (t) => {
+  const before = { ...options };
+  t.after(() => Object.assign(options, before));
+  const get = (path: string, from: string) => fetch(`${url}${path}`, { headers: { "x-forwarded-for": from } });
+  options.oldest = () => 5;
+  const gone = await get("/blocks?from=4", "9.9.1.1");
+  assert.deepEqual([gone.status, (await gone.text()).includes("Block 4 is older than this session keeps")], [410, true]);
+  assert.equal((await get("/state", "9.9.1.1")).status, 404);
+  const path = join(dir, "0-7.snap");
+  options.state = async () => ({ name: "0-7.snap", path });
+  assert.equal((await get("/state", "9.9.1.1")).status, 502);
+  const content = randomBytes(300_000);
+  writeFileSync(path, content);
+  const given = await get("/state", "9.9.1.1");
+  assert.deepEqual([given.status, given.headers.get("content-disposition")], [200, 'attachment; filename="0-7.snap"']);
+  assert(content.equals(Buffer.from(await given.arrayBuffer())));
+  // One at a time.
+  let go = () => {}, asked = () => {};
+  const isAsked = new Promise<void>((done) => { asked = done; });
+  options.state = () => (asked(), new Promise((done) => { go = () => done(undefined); }));
+  const first = get("/state", "9.9.1.1");
+  await isAsked;
+  assert.equal((await get("/state", "9.9.1.1")).status, 429);
+  go();
+  assert.equal((await first).status, 404);
+  errors.length = 0;
 });
 
 test("the status says that the session rests, without waking it, and hears that something is open", async (t) => {

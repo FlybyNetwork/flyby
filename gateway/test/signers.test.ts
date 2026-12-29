@@ -50,6 +50,7 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
   let session: Awaited<ReturnType<typeof startSession>> | undefined;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url!, "http://session");
+    if (request.method === "POST") return void response.writeHead(403).end();
     const answer = url.pathname === "/status"
       ? session && {
           network: net, hub: session.hub.options.contractId, operator: session.operator, account: session.account, networkHash: session.networkHash,

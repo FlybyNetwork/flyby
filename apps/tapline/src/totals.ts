@@ -75,10 +75,10 @@ const settledBy = ({ client }: Session, app: ContractAddress) =>
 /** When the market settled the first of its latest `count` taps, in seconds. */
 async function settledAt({ client }: Session, app: ContractAddress, count: number) {
   const { SettleEvent } = tapline.v0_1;
-  let isCut = false;
-  const blocks = await past(client, [SettleEvent.filter({ addresses: [app] })], (event, block) => (SettleEvent.decode(event) ? { block } : undefined), (seen) => seen.length >= count, 5, () => (isCut = true));
-  // So many since then: it was long ago.
-  if (isCut) return 0;
+  let isCut = false, isGone = false;
+  const blocks = await past(client, [SettleEvent.filter({ addresses: [app] })], (event, block) => (SettleEvent.decode(event) ? { block } : undefined), (seen) => seen.length >= count, 5, () => (isCut = true), undefined, () => (isGone = true));
+  // So many since then, or its block is gone: it was long ago.
+  if (isCut || (isGone && blocks.length < count)) return 0;
   const first = blocks[Math.min(count, blocks.length) - 1];
   const block = first && (await client.getBlockByHeight({ blockHeight: first.block }));
   return block ? Number(BigInt(block.blockTimepoint) / 1_000_000_000n) : undefined;

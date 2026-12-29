@@ -13,7 +13,7 @@ npm start        # then open http://localhost:5172/fly/
 - It needs 8 GB of memory and over 10 GB of free disk. `npm start -- --apps site,tapline` starts less.
 - Without starting anything: `npm ci`, then `npm run example -- https://session.flyby.network`. It takes a record through our public session in about a minute and links each transaction on Stellar.
 
-The [README](README.md#whats-real-whats-a-stand-in) says what's real and what's a stand-in, and [what isn't built](README.md#unfinished).
+[The project's page](site/docs/project/index.html) says what's real and what's a stand-in, and the README [what isn't finished](README.md#unfinished).
 
 ## Changing things
 

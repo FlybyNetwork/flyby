@@ -5,8 +5,11 @@
 # With CAP=--cap=XLM=5000000 in front, the hub holds no more than that for the session, until another is given. For two
 # tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=5000000".
 # With TAKE_OVER=--take-over=<number> in front, it goes on after its owner's key was used outside: see /docs/operator/#take-over.
-# With ONLY_FROM="1.2.3.4/32" in front, only that address gets in. Without it, the server is open to everybody at once.
-# With COUNCIL=2 in front, its first start makes a council of two, which runs beside it. Leave it out once a member was dropped.
+# With KEEP_HOURS=72 in front, the session keeps the blocks of its last 72 hours, and its disk doesn't fill: see /docs/operator/#old-blocks.
+# With ONLY_FROM="1.2.3.4/32" in front, only that address gets in, until it is opened. Without it, the server is open to everybody at once.
+# MEMBERS_FROM="5.6.7.8/32" with it lets a council member there reach the session, and no page.
+# With COUNCIL=G…,G…,G…,G… in front, its first start makes a council of the members with these keys, wherever they run: see member.yaml.
+# Start them first, and take the keys from what they print. Leave it out once the council was changed.
 name: flyby-live
 x-names: &names
   VITE_FLYBY: https://flyby.network
@@ -36,7 +39,7 @@ services:
   flyby:
     build: ..
     # A list would pass an empty CLOSING on as an argument.
-    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-} ${CAP:-} ${TAKE_OVER:-}
+    command: node start.ts --host 0.0.0.0 --live --council=${COUNCIL:-} ${CLOSING:-} ${CAP:-} ${TAKE_OVER:-} --keep-hours=${KEEP_HOURS:-}
     init: true
     logging: { driver: local }
     restart: unless-stopped
@@ -72,6 +75,7 @@ services:
     environment:
       <<: *names
       ONLY_FROM: ${ONLY_FROM:-0.0.0.0/0 ::/0}
+      MEMBERS_FROM: ${MEMBERS_FROM:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./region.Caddyfile:/etc/caddy/region.Caddyfile:ro

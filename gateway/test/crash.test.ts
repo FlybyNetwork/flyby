@@ -1,5 +1,8 @@
 // The gateway is killed without warning, again and again, while people use it.
 // Needs a local Stellar network; see NETWORKS.local in the SDK.
+// With TRIMS=20, and FLYBY_ENGINE for an engine that can, it also goes on until old blocks went that many times, with a kill
+// each time, and then checks the session as a witness does: its first blocks, and all since its newest state. The engine has
+// written one down after some 150,000 blocks.
 
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -23,6 +26,7 @@ import {
   friendbot,
   gas,
   NETWORKS,
+  oldestKept,
   openFlyby,
   openHub,
   openRpc,
@@ -32,8 +36,12 @@ import {
   TOKEN,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
+import type { Block } from "../src/journal.ts";
+import { whole } from "../src/member.ts";
 import { XLM_LOW } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
+import { type Compared, ENDS, verdict } from "../src/verdict.ts";
+import { witness } from "../src/witness.ts";
 import { keysIn, stocked } from "./stocked.ts";
 
 const net = NETWORKS.local;
@@ -44,10 +52,25 @@ let gateway: ChildProcess;
 let log = "";
 let ending = false;
 let since = 0;
+const TRIMS = Number(process.env.TRIMS ?? 0);
+/** Blocks are kept for 36 seconds, and let go in parts of a second and a half. */
+const KEEPS = TRIMS ? ["--keep-hours", "0.01"] : [];
+/** Some blocks as the session gave them before they went, by height. */
+const live = new Map<number, Block>();
+
+/** What the session gives of its blocks from one on. */
+async function givenFrom(height: number) {
+  const ask = async (from: number, call = 0): Promise<Block[]> => {
+    const answer = await fetch(`${URL}/blocks?from=${from}&call=${call}`);
+    assert.equal(answer.status, 200, `block ${from}`);
+    return answer.json();
+  };
+  return whole(await ask(height), ask);
+}
 
 /** Like Docker, starts the gateway again whenever it stops. */
 function launch() {
-  gateway = spawn("node", [main, "--dir", dir, "--port", "9640"], {
+  gateway = spawn("node", [main, "--dir", dir, "--port", "9640", ...KEEPS], {
     stdio: ["ignore", "pipe", "pipe"],
   });
   for (const out of [gateway.stdout!, gateway.stderr!]) {
@@ -158,6 +181,20 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
     flyby = await start();
     wallet = flyby.wallet(seed);
   }
+  const oldest = async () => (await (await fetch(`${URL}/status`)).json()).oldestBlock as number;
+  for (let [i, last] = [0, 1]; i < TRIMS; i++) {
+    let now = last;
+    await until("old blocks to go", async () => (now = await oldest().catch(() => 0)) > last, 300);
+    t.diagnostic(`The oldest block is ${now}`);
+    last = now;
+    for (let next = now; next < now + 500; next += 1) {
+      if (!live.has(next)) for (const block of await givenFrom(next)) live.set(block.height, block);
+    }
+    await sleep(Math.random() * 3000);
+    await kill(i % 2 === 1);
+    flyby = await start();
+    wallet = flyby.wallet(seed);
+  }
   const taps = async () =>
     (await count.view({ client: flyby.client, address: game, args: { delegation } })).value;
   await until("some more play", async () => (await taps().catch(() => 0n)) > 20n, 240);
@@ -180,6 +217,46 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   await sleep(3000);
   assert.deepEqual((await pool()).paid, paid);
   assert.equal((await balance()) + paid, deposited);
+});
+
+test("old blocks that went can still be checked, from the first one or from a state", { skip: !TRIMS }, async (t) => {
+  const { block: tip, oldestBlock } = await (await fetch(`${URL}/status`)).json();
+  assert(oldestBlock > 1);
+  for (let next = 1; next < tip; ) {
+    const answer = await fetch(`${URL}/blocks?from=${next}`);
+    assert.equal(answer.status, 200, `block ${next}`);
+    const [first, ...more]: Block[] = await answer.json();
+    assert.equal(first!.height, next);
+    for (const [i, { height }] of more.entries()) assert.equal(height, next + 1 + i);
+    next += 1 + more.length;
+  }
+  const left = new Set(live.keys());
+  assert(left.size > 500);
+  for (const height of left) {
+    for (const block of await givenFrom(height)) {
+      if (left.delete(block.height)) assert.deepEqual(block, live.get(block.height));
+    }
+  }
+  // Somebody whose page was closed all the while asks what became of a call.
+  const flyby = await openFlyby(URL);
+  for (const blockHeight of [2n, BigInt(oldestBlock) - 1n]) {
+    await assert.rejects(
+      flyby.client.getEvents({ filters: [{ addresses: [engineAddress(flyby.status.port)] }], limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight } } }),
+      (e) => Number(oldestKept(e)) >= oldestBlock,
+    );
+  }
+  const hasState = (await fetch(`${URL}/state`)).ok;
+  if (!hasState) t.diagnostic("The engine has written down no state, so only the first way is checked");
+  for (const recent of hasState ? [false, true] : [false]) {
+    const folder = mkdtempSync(join(tmpdir(), "flyby-witness-"));
+    t.after(() => rmSync(folder, { recursive: true, force: true }));
+    let done: Compared | undefined;
+    const began = Date.now();
+    await witness({ session: `${URL}/`, dir: folder, port: 9642, stellar: net, upTo: recent ? tip - 1 : Math.min(tip - 1, 20_000), recent, say: (text) => t.diagnostic(text), onCompared: (now) => (done = now) }, AbortSignal.timeout(3_600_000));
+    t.diagnostic(`${Math.round((Date.now() - began) / 1000)} s: ${verdict(done).text}`);
+    assert.equal(verdict(done).code, ENDS.right);
+    assert.equal(!!done!.from, recent);
+  }
 });
 
 test("a kill in the middle of a refill leaves the faucet all that it brought", async () => {

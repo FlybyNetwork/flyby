@@ -1,6 +1,6 @@
 // A council at work on Stellar testnet: a session of its own, whose four members sign its commits and refuse a wrong one.
 // Usage: node evidence/council.ts [port] [milliseconds between blocks]
-// It takes about twelve minutes. It needs the engine, which `npm start` installs, some 7 GB of memory, and 16 free ports from 9881 on.
+// It takes about twelve minutes. It needs our build of the engine, flyby.2 or newer, in the folder that FLYBY_ENGINE names, some 7 GB of memory, and 14 free ports from 9881 on.
 // One person runs all of it here, so it shows that the check works, and not that its members are independent.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -15,14 +15,17 @@ import { Keypair, scValToNative } from "@stellar/stellar-sdk";
 import { engineAddress, friendbot, gas, openFlyby, openHub, run, TOKEN } from "@flyby/sdk";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
-import { askCouncil, type Claim } from "../gateway/src/council.ts";
+import { askCouncil, type Claim, hashOf } from "../gateway/src/council.ts";
 import type { Block } from "../gateway/src/journal.ts";
+import type { Call } from "../gateway/src/line.ts";
+import { checkForCouncil } from "../gateway/src/node.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "../gateway/src/stellar.ts";
 import { BAD_SIGNATURE, callOf, check, family, landed, link, net, newCounter, refused, say, server, txOf, until } from "./testnet.ts";
 
+checkForCouncil("testnet");
 const COUNT = 4;
 const port = Number(process.argv[2] ?? 9881);
-/** Slower than our public session: with the engine that `npm start` installs, members on one machine can't follow a block every 10 ms. */
+/** Slower than our public session: on most disks, members on one machine can't follow a block every 10 ms. */
 const blockMs = Number(process.argv[3] ?? 100);
 const root = join(import.meta.dirname, "..");
 const dir = mkdtempSync(join(tmpdir(), "flyby-council-"));
@@ -51,8 +54,8 @@ process.once("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(1));
 
-/** Stands between two of them and passes everything on, so that this script can time it, hold it back or change it. */
-function door(from: number, to: string, pass: (path: string, ask: () => Promise<{ status: number; body: string }>) => Promise<{ status: number; body: string }>) {
+/** Stands between a member and the gateway and passes everything on, so that this script can time it, hold it back or change it. */
+function door(from: number, to: string, pass: (path: string, ask: () => Promise<{ status: number; body: string }>, sent: string) => Promise<{ status: number; body: string }>) {
   createServer(async (request, response) => {
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(part);
@@ -61,7 +64,7 @@ function door(from: number, to: string, pass: (path: string, ask: () => Promise<
       const answer = await fetch(new URL(request.url!.slice(1), to), { method: request.method!, headers, ...(parts.length && { body: Buffer.concat(parts) }) });
       return { status: answer.status, body: await answer.text() };
     };
-    const { status, body } = await pass(request.url!, ask).catch((e) => ({ status: 502, body: JSON.stringify({ error: String(e) }) }));
+    const { status, body } = await pass(request.url!, ask, Buffer.concat(parts).toString()).catch((e) => ({ status: 502, body: JSON.stringify({ error: String(e) }) }));
     response.writeHead(status, { "content-type": "application/json" }).end(body);
   }).listen(from, "127.0.0.1");
 }
@@ -71,32 +74,41 @@ let holding = false;
 let answers: { member: number; ms: number }[] = [];
 /** Shown to the last member only. */
 let falsify = (blocks: Block[]) => blocks;
-const lastSees = port + 15;
-door(lastSees, at(port), async (path, ask) => {
-  const answer = await ask();
-  if (!path.startsWith("/blocks") || answer.status !== 200) return answer;
-  return { ...answer, body: JSON.stringify(falsify(JSON.parse(answer.body))) };
-});
 
 const members = Array.from({ length: COUNT }, (_, i) => {
   const name = `member ${i + 1}`;
-  const [own, through] = [port + 2 + 2 * i, port + 10 + i];
+  const [own, sees] = [port + 2 + 2 * i, port + 10 + i];
   const rpc = SERVERS[i % SERVERS.length]!;
-  door(through, at(own), async (path, ask) => {
-    if (path !== "/sign") return ask();
-    if (holding) return { status: 503, body: '{"error":"held back"}' };
-    const began = performance.now();
+  /** When each question passed. */
+  const asked = new Map<string, number>();
+  door(sees, at(port), async (path, ask, sent) => {
+    if (path.startsWith("/council")) {
+      for (const { hash, signature } of (JSON.parse(sent) as Call).answers) {
+        if (signature && asked.has(hash)) answers.push({ member: i + 1, ms: performance.now() - asked.get(hash)! });
+        asked.delete(hash);
+      }
+    }
     const answer = await ask();
-    if (answer.status === 200) answers.push({ member: i + 1, ms: performance.now() - began });
+    if (answer.status !== 200) return answer;
+    if (path.startsWith("/blocks") && i === COUNT - 1) return { ...answer, body: JSON.stringify(falsify(JSON.parse(answer.body))) };
+    if (!path.startsWith("/council")) return answer;
+    const said = JSON.parse(answer.body) as { ask?: { body: string }[] };
+    if (holding && said.ask?.length) {
+      // The gateway answers at once while a question waits, so a member that gets none of them would call without end.
+      await sleep(500);
+      return { ...answer, body: JSON.stringify({ ...said, ask: [] }) };
+    }
+    for (const { body } of said.ask ?? []) if (!asked.has(hashOf(body))) asked.set(hashOf(body), performance.now());
     return answer;
   });
-  const begin = () => start(name, ["gateway/src/member-main.ts", "--network", "testnet", "--session", at(i === COUNT - 1 ? lastSees : port),
+  const begin = () => start(name, ["gateway/src/member-main.ts", "--network", "testnet", "--session", at(sees),
     "--rpc", rpc, "--dir", join(dir, name), "--port", String(own)]);
   const look = async () => (await (await fetch(at(own))).json()) as { key: string; state: string; why?: string; block: number };
-  return { name, url: at(own), through: at(through), rpc, begin, look, process: begin() };
+  return { name, url: at(own), rpc, begin, look, process: begin() };
 });
+const keys = await Promise.all(members.map((m) => until(`${m.name}'s key`, async () => (await m.look()).key)));
 const open = (...more: string[]) => start("gateway", ["gateway/src/main.ts", "--network", "testnet", "--dir", join(dir, "gateway"), "--port", String(port), "--block-ms", String(blockMs),
-  "--council", members.map((m) => m.through).join(), ...more]);
+  "--council", keys.join(), ...more]);
 let gateway = open();
 await until("the session", async () => {
   if (gateway.child.exitCode !== null) {
@@ -123,7 +135,6 @@ const there = performance.now();
 await until("the members to catch up", async () => (await behind()) < 100, 900);
 const caughtUp = ((performance.now() - there) / 1000).toFixed(0);
 const { signers, threshold } = (await hub.operator({ operator })).result.unwrap();
-const keys = await Promise.all(members.map(async (m) => (await m.look()).key));
 check(keys.every((key, i) => Keypair.fromPublicKey(key).rawPublicKey().every((b, n) => signers[i + 1]![n] === b)), "the hub knows the members' keys");
 say(`The hub wants ${threshold} signatures from operator ${operator}: its own, and those of any ${threshold - 1} of these ${signers.length - 1} members`);
 for (const [i, m] of members.entries()) say(`  ${m.name}  ${keys[i]}, asks ${new URL(m.rpc).host}`);

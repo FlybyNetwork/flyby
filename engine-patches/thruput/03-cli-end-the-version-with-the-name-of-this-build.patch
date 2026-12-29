@@ -1,7 +1,7 @@
 cli: end the version with the name of this build
 
 A program that starts the node must know before that whether it takes the
-new options: the version now ends in "flyby.1".
+new options: the version now ends in "flyby.2".
 
 diff --git a/crates/cli/src/app.rs b/crates/cli/src/app.rs
 index 6d00514..ac47b14 100644
@@ -13,7 +13,7 @@ index 6d00514..ac47b14 100644
  
 +/// Ends the version, so that who starts this program knows what it can do:
 +/// blocks on demand and `flyby_next`.
-+const BUILD_NAME: &str = "flyby.1";
++const BUILD_NAME: &str = "flyby.2";
 +
  #[derive(Parser)]
  #[command(name = "thruput", about = "Thruput smart contract development tools")]
@@ -37,7 +37,7 @@ index 08e0bce..7afe1c2 100644
          stdout,
 -        format!("thruput {} (commit {commit})\n", expected.crate_version())
 +        format!(
-+            "thruput {} (commit {commit}) flyby.1\n",
++            "thruput {} (commit {commit}) flyby.2\n",
 +            expected.crate_version()
 +        )
      );

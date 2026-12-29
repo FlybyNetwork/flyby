@@ -169,7 +169,7 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   broke = async ({ session }: Place) => (compared.push(session), isBroken);
 } } });
 /** Whether the page can see what Stellar pays back. */
-let isSeen = true;
+let isSeen: boolean | "too old" = true;
 /** Whether Stellar gave the budget to another session. */
 let isOfAnother = false;
 /** Whether Stellar says that more was spent than was signed. */
@@ -821,6 +821,10 @@ test("if the page can't see the rest arrive, it says where to look", async () =>
   now = over();
   for (await again(); !/can't see/.test(text("state")); await again()) await wait(5);
   assert.match(text("state"), /The other 4 XLM goes back to your Stellar account\. This page can't see if it's there yet, so look at your account\.$/);
+  isSeen = "too old";
+  await visit(over(), { id: 0n, session: 7n });
+  for (await again(); !/longer ago/.test(text("state")); await again()) await wait(5);
+  assert.match(text("state"), /The other 4 XLM goes back to your Stellar account\. That was longer ago than this session keeps, so look at your account to see it there\.$/);
   isSeen = true;
 });
 

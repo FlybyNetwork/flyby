@@ -42,6 +42,27 @@ test("what a budget and a stream owe is counted in XLM, and a contract that can'
   assert.match(said[3]!, /^ok stream .* holds 5\.0000000 XLM, owes 4\.0000000/);
 });
 
+test("a contract whose first events are gone isn't said to hold all that it owes", async (t) => {
+  const app = toBase58(address(2));
+  const { flyby } = session();
+  Object.assign(flyby.status, { account: toBase58(address(3)) });
+  Object.assign(flyby.client, {
+    getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
+    getEvents: async () => ({ events: [], nextCursor: null, oldestIndexedBlockHeight: 900n }),
+    readViews: async ({ calls }: { calls: object[] }) => ({ results: calls.map(() => ({ kind: "return", value: 50_000_000n })) }),
+  });
+  t.mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
+  const said: string[] = [];
+  t.mock.method(console, "log", (...words: unknown[]) => void said.push(words.join(" ")));
+  t.mock.method(process, "exit", () => undefined as never);
+  const { argv } = process;
+  process.env.VITE_GATEWAY = "http://127.0.0.1:1";
+  process.argv = ["node", "owed.ts", `budget=${app}`];
+  t.after(() => { process.argv = argv; });
+  await assert.rejects(import(`./owed.ts?${"old"}`), { message: "1 may owe more than the session can still tell" });
+  assert.match(said.find((line) => line.startsWith("OLD"))!, /^OLD budget .* from before block 900,/);
+});
+
 test("what Roulette says that it owes players has to be what its rounds that are over come to", async (t) => {
   const { flyby } = session();
   const app = toBase58(address(1));
@@ -50,13 +71,14 @@ test("what Roulette says that it owes players has to be what its rounds that are
   const balls = [{ stage: 2n, number: 17n }, { stage: 3n, number: 0n }, { stage: 1n, number: 0n }];
   const { ball, bank, betsOf, owed } = Roulette.v0_1;
   const of = (view: { viewRequest(o: never): object }) => view.viewRequest({ address: address(1), args: { round: 1n, player: address(2) } } as never) as { method: object };
+  let isCut = false;
   /** Nothing is as a table from before it counted that. */
   let says: bigint | undefined;
   Object.assign(flyby.status, { account: toBase58(address(3)) });
   Object.assign(flyby.client, {
     getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }),
     getEvents: async ({ filters }: { filters: { addresses: ContractAddress[] }[] }) =>
-      ({ events: toBase58(filters[0]!.addresses[0]!) === app ? bets.map(({ round }) => ({ event: round, blockHeight: 1n })) : [], nextCursor: null }),
+      ({ ...(isCut && { oldestIndexedBlockHeight: 900n }), events: toBase58(filters[0]!.addresses[0]!) === app ? bets.map(({ round }) => ({ event: round, blockHeight: 1n })) : [], nextCursor: null }),
     readViews: async ({ calls }: { calls: { request: { address: ContractAddress; calldata: Uint8Array }; method: object }[] }) => ({ results: calls.map(({ request, method }) => {
       const its = bets.findIndex(({ round }) => String(request.calldata) === String((ball.viewRequest({ address: address(1), args: { round } })).request.calldata)
         || String(request.calldata) === String(betsOf.viewRequest({ address: address(1), args: { round, player: address(2) } }).request.calldata));
@@ -85,6 +107,13 @@ test("what Roulette says that it owes players has to be what its rounds that are
   says = 2n * 10_000_000n;
   await assert.rejects(import(`./owed.ts?${says}`), { message: "1 count wrongly what they owe" });
   assert.match(said.find((line) => line.startsWith("OFF"))!, /^OFF roulette .* says that it owes 2\.0000000, and what is open comes to 38\.0000000$/);
+  // It also owes for rounds whose events are gone.
+  isCut = true;
+  said.length = 0;
+  says = 50n * 10_000_000n;
+  await assert.rejects(import(`./owed.ts?${says}`), { message: "1 may owe more than the session can still tell" });
+  says = 3n * 10_000_000n;
+  await assert.rejects(import(`./owed.ts?${says}`), { message: "1 count wrongly what they owe, 1 may owe more than the session can still tell" });
 });
 
 test("what Up or down owes is twice every open bet, and what the contract before it owes are its stakes", async (t) => {

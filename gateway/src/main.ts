@@ -1,23 +1,27 @@
 // Runs a Flyby session and its public gateway.
 // Usage: npm start -- [--network local|testnet] [--rpc https://…] [--dir data/local] [--hub C...]
 //   [--feed ETH/USD=ethusdt[,alone]] [--url https://my.gateway] [--council http://one:8790,http://two:8790 [--threshold 3]] [--closing]
-//   [--cap XLM=5000000] [--take-over <number>] [--app-fees <XLM a day>] [--cash-outs <number a day>]
+//   [--cap XLM=5000000] [--take-over <number>] [--app-fees <XLM a day>] [--cash-outs <number a day>] [--keep-hours 72]
 
+import { existsSync } from "node:fs";
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { fund, NETWORKS, NotTaken, readBacking, TOKEN } from "@flyby/sdk";
+import { fund, isAtWork, NETWORKS, NotTaken, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
 import { Callers, listedIn } from "./callers.ts";
 import { waysOut } from "./journal.ts";
+import { joiningIn } from "./change.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
+import { openLine } from "./line.ts";
 import { changes, startAlarm } from "./alarm.ts";
 import { backed, checked, seconded, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
+import { checkForCouncil } from "./node.ts";
 import { EACH_SECOND_MS, binance, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
@@ -25,6 +29,7 @@ import { GIFT, newAccount, startServer } from "./server.ts";
 import { clockFault, clockOff, FEEDS, startSession } from "./session.ts";
 import { NothingGiven } from "./stock.ts";
 import { indexLag } from "./tail.ts";
+import { hours, load } from "./text.ts";
 import { THRUPUT } from "./version.ts";
 import { listenFor } from "./within.ts";
 
@@ -45,6 +50,7 @@ const { values } = parseArgs({
     closing: { type: "boolean", default: false },
     cap: { type: "string", multiple: true, default: [] },
     "take-over": { type: "string" },
+    "keep-hours": { type: "string" },
     "app-fees": { type: "string" },
     "cash-outs": { type: "string" },
   },
@@ -140,8 +146,21 @@ const checkRoom = async () => {
   if (isNews && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
   if (short.low && (isNews || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
 };
+const saved = join(dir, "session.json");
+if (council || (existsSync(saved) && load(saved).council)) checkForCouncil(network);
+const line = openLine(join(dir, "members.json"));
+/** It only feeds a page, so a full disk must not end the session over it. */
+const keepSaid = () => {
+  try {
+    line.keep();
+  } catch (e) {
+    onError(e);
+  }
+};
+const keeping = setInterval(keepSaid, 60_000);
 const session = await startSession({
   dir,
+  line,
   isFull: () => short.full,
   isLow: () => !!short.low,
   onEngine: () => {
@@ -161,6 +180,7 @@ const session = await startSession({
   closing: values.closing,
   caps,
   takeOver: takeOver ? BigInt(takeOver) : undefined,
+  keepHours: hours(values["keep-hours"]),
   appFees: appFees === undefined ? undefined : BigInt(appFees) * STROOPS,
   cashOuts,
   holdFirst: true,
@@ -175,12 +195,14 @@ const session = await startSession({
     void shutDown(1);
   },
 });
-parts.push(session.stop);
+parts.push(async () => { clearInterval(keeping); keepSaid(); }, session.stop);
 const { council: signers, client } = session;
+let newest = 0;
 const behind = signers && signers.threshold > 1
   ? async () => {
-      const at = await reachedBy(signers);
-      return at === undefined ? undefined : Number((await client.getChainTip()).blockHeight) - at;
+      newest = Number((await client.getChainTip()).blockHeight);
+      const at = await reachedBy(signers, line);
+      return at === undefined ? undefined : newest - at;
     }
   : undefined;
 const pace = startPace(session.url, blockMs, onError, undefined, behind, session.onDemand, () => session.journal.sent, session.owes);
@@ -191,7 +213,7 @@ pace.spare(!!short.low);
 const { type } = await statfs(dir);
 let early: string | undefined;
 const checkBlocks = async () => {
-  const why = endsEarly(type, Number((await client.getChainTip()).blockHeight));
+  const why = endsEarly(type, Number((await client.getChainTip()).blockHeight) - session.oldest());
   if (why && (isEarlyNews(false) || why !== early)) log({ kind: "warning", why });
   early = why;
 };
@@ -251,6 +273,30 @@ const unclear = (e: unknown) => onError(new Error(`stopped-feeds.json can't be r
 await checkFeeds().catch(unclear);
 const checkingFeeds = setInterval(() => void checkFeeds().catch(unclear), 10_000);
 parts.push(() => clearInterval(checkingFeeds));
+for (const { key } of signers?.members ?? []) {
+  const name = () => line.last(key)?.name ?? `${key.slice(0, 6)}…`;
+  let heard = performance.now();
+  going(() => {
+    const now = line.report(key);
+    if (now && isAtWork(now, newest)) heard = performance.now();
+    return performance.now() > heard + SLOW * 1000 ? `Council member ${name()} ${now ? now.why ? `signs nothing new (${now.why})` : "is too far behind to sign" : "is away"}, for five minutes now` : undefined;
+  }, `Council member ${key.slice(0, 6)}… is at work again`);
+  // By itself, as it would go unseen of one that was away before.
+  going(() => {
+    const said = line.last(key);
+    return said?.state === "stopped" || said?.state === "stuck" ? `Council member ${name()} signs nothing new: ${said.why}` : undefined;
+  }, `Council member ${key.slice(0, 6)}… signs again`);
+  going(() => {
+    const { refused } = line.last(key) ?? {};
+    return refused && Date.now() - refused.time < SLOW * 1000 ? `Council member ${name()} got something else than it was asked to sign: ${refused.why}` : undefined;
+  }, `Council member ${key.slice(0, 6)}… was asked for nothing else that it didn't get, for five minutes now`);
+}
+/** Whoever a change of the council brings in has to catch up first. */
+let joining: string[] = [];
+const lookForJoining = () => joiningIn(dir, signers?.members.map(({ key }) => key) ?? []).then((keys) => void (joining = keys)).catch(onError);
+await lookForJoining();
+const lookingForJoining = setInterval(lookForJoining, 10_000);
+parts.push(() => clearInterval(lookingForJoining));
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, from: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
@@ -332,7 +378,12 @@ const stopServer = await startServer({
   port: Number(values.port),
   node: session.url,
   journal: session.journal,
+  oldest: session.oldest,
+  packs: session.packs,
+  state: session.state,
   client: session.client,
+  line,
+  joining: () => joining,
   pace,
   behindProxy: values["behind-proxy"],
   room: () => room,

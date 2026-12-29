@@ -106,6 +106,43 @@ test("a bet that was sent without an answer is found by its time, and nothing ol
   assert.deepEqual([settled.map(({ bet }) => bet.id), isWhole], [ids.slice(2, 5), true]);
 });
 
+test("a bet that isn't found is undone only if the session still has all blocks since it began", async () => {
+  const { flyby } = session(), player = new Player(flyby, { app });
+  let oldest = 1n;
+  Object.assign(flyby.client, {
+    getEvents: async () => ({ events: [], nextCursor: null, oldestIndexedBlockHeight: oldest }),
+    // One each 100 ms.
+    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: blockHeight * 100_000_000n }),
+  } as unknown as Flyby["client"]);
+  mock.method(SettleEvent, "filter", () => ({}));
+  const isWhole = async (...ids: bigint[]) => (await player.ended(ids)).isWhole;
+  assert.equal(await isWhole(700_000n), true);
+  oldest = 7000n;
+  assert.deepEqual([await isWhole(700_000n), await isWhole(699_999n), await isWhole(800_000n, 600_000n)], [true, false, false]);
+});
+
+test("of a bet that was sent without an answer, it is told if the session may have let go of what came of it", async () => {
+  const { flyby } = session(), player = new Player(flyby, { app }), SENT = 1_000_000;
+  let [oldest, found, next]: [bigint, bigint[], string | null] = [1n, [], null];
+  Object.assign(flyby.client, {
+    getEvents: async () => ({ events: found.map((id) => ({ event: { bet: told(id), end: 2n, paid: 0n }, blockHeight: 1n })), nextCursor: next, oldestIndexedBlockHeight: oldest }),
+    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: blockHeight * 100_000_000n }),
+  } as unknown as Flyby["client"]);
+  mock.method(SettleEvent, "filter", () => ({}));
+  mock.method(SettleEvent, "decode", (fields: unknown) => ({ fields }));
+  const unknown = async () => (await player.ended([], [SENT])).unknown;
+  // All is there, so it never landed.
+  assert.equal(await unknown(), 0);
+  oldest = 9000n;
+  assert.equal(await unknown(), 0);
+  oldest = 10_001n;
+  assert.equal(await unknown(), 1);
+  found = [BigInt(SENT) + 40n];
+  assert.equal(await unknown(), 0);
+  [oldest, found, next] = [1n, [], "more"];
+  assert.equal(await unknown(), 1);
+});
+
 /** A player with stakes on old rounds: 1 won 13, 2 lost, 3 never landed, 4 is not over, and bets are taken on 5. */
 function owed(of: string, rounds: string[]) {
   const { flyby } = session(), player = new Player(flyby, { app }), claimed: string[] = [], { client } = flyby;

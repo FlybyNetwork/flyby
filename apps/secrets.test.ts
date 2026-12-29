@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import * as sdk from "@flyby/sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
@@ -38,7 +38,7 @@ const TERMS = address(9);
 type Asked = { count: bigint; hashes: Uint8Array[]; secrets: (Uint8Array | null)[]; part?: Uint8Array };
 
 /** A session whose random contract has one request, with tag 5, and the events of all it had. */
-function session(prove = prover.prove) {
+function session(prove = prover.prove, oldest = 0n) {
   const events: object[] = [];
   let request: Asked | undefined, count = 0n, opens = 0;
   const { RandomRequestEvent, RandomSealEvent, RandomEvent, RandomOpenEvent } = flyby_engine.v0_1;
@@ -53,7 +53,13 @@ function session(prove = prover.prove) {
   const say = (name: string, fields: object) => events.unshift({ event: { name, topics: { app: APP }, fields: { tag: 5n, count, ...fields } }, blockHeight: BigInt(events.length + 1) });
   const flyby = {
     status: { random: toBase58(RANDOM) },
-    client: { getEvents: async () => ({ events, nextCursor: null }) },
+    client: {
+      getEvents: async ({ start }: { start: { anchor: { blockHeight?: bigint } } }) => {
+        const data = { kind: "historyUnavailable", oldestIndexedBlockHeight: oldest };
+        if ((start.anchor.blockHeight ?? oldest) < oldest) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: data.kind, rpcMessage: "gone", data } } as never);
+        return { events, nextCursor: null, oldestIndexedBlockHeight: oldest };
+      },
+    },
   } as unknown as sdk.Flyby;
   return {
     flyby,
@@ -175,6 +181,25 @@ test("the check tells what this browser can't rule out, and what is wrong", asyn
   const place = `test-secret-${hash}`;
   kept.set(place, JSON.stringify({ ...JSON.parse(kept.get(place)!), part: "00".repeat(32) }));
   assert.equal((await it.secrets.check(5n, hash))?.is, "wrong");
+});
+
+test("one from before the blocks that a session keeps can't be checked, and is not called missing", async () => {
+  const it = session(prover.prove, 50n);
+  const hash = hex(await it.secrets.make());
+  await assert.rejects(it.secrets.check(5n, hash, 49n), /is older than this session keeps/);
+  await assert.rejects(it.secrets.check(5n, hash, 50n), /no longer has this one, or never got it/);
+  await assert.rejects(it.secrets.check(5n, hash), /is older than this session keeps/);
+});
+
+test("one that the session still has is checked, also if the page last looked at it before the oldest block there is", async () => {
+  const it = session(prover.prove, 50n);
+  await it.secrets.readKey();
+  const hash = await it.secrets.make();
+  await it.ask(hash);
+  assert.equal(await it.secrets.check(5n, hex(hash), 49n), undefined, "it has no number yet");
+  await it.answer();
+  await it.secrets.open(5n, (args) => it.open(args as never));
+  assert.equal((await it.secrets.check(5n, hex(hash), 49n))?.is, "same");
 });
 
 test("secrets of long ago are forgotten", async () => {

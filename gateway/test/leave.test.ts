@@ -86,7 +86,7 @@ test("a browser puts a secret on Stellar as it is, in the memo of a payment to t
   t.mock.method(globalThis, "fetch", async () => answer);
   try {
     globalThis.Buffer = undefined as never;
-    await putSecret({ network: NETWORKS.testnet, hub, operator: 1 }, Uint8Array.from({ length: 32 }, (_, i) => i));
+    await putSecret({ network: NETWORKS.testnet, hub, operator: 1 }, Uint8Array.from({ length: 32 }, (_, i) => i), { get: () => null, set: () => {} });
   } finally {
     globalThis.Buffer = kept;
   }

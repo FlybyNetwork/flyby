@@ -29,6 +29,7 @@
 <li>A new account has no session tokens, and every call needs some. Call <code>flyby.faucet</code> once.</li>
 <li>A contract pays for its storage. Give it tokens in <code>deploy</code>, or later with <code>fund</code>.</li>
 <li>You can't call the port from <code>flyby_receive</code>, or the tasks contract from <code>flyby_tick</code>. Do it in the next call.</li>
+<li>"The engine dropped the transaction: expired", each time: with <a href="/docs/operator/#our-engine">our engine</a>, look for <code>TryInvoke</code> in your contract. A transaction runs out of time if such a call in it never gets what it locks, or works and is then undone because the call around it fails.</li>
 </ul>
 </section>
 <section id="a-commit-does-not-show">

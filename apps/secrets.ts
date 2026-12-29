@@ -1,7 +1,7 @@
 // Secrets that this browser sent the hash of. The operator gives its part of the number without knowing them, and then they are
 // opened. Kept in the browser until then, as whoever loses one loses what it was for.
 
-import { checkSealed, engineAddress, type Flyby, gas, openedNumber, putSecret, randomKeyOf, randomSecret, type run, secretHash } from "@flyby/sdk";
+import { checkSealed, engineAddress, type Flyby, gas, oldestKept, openedNumber, putSecret, randomKeyOf, randomSecret, type run, secretHash } from "@flyby/sdk";
 import { FlybyRandom, flyby_engine } from "@flyby/sdk/bindings/flyby_random.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { Told } from "./money.ts";
@@ -195,7 +195,7 @@ export class Secrets {
   async check(tag: bigint, hash: string, since?: bigint) {
     const kept = this.#kept(hash);
     const about = { addresses: [this.#random], topics: { app: this.#app } };
-    let isCut = false;
+    let isCut = false, isGone = false;
     const tell = (event: Parameters<typeof RandomEvent.decode>[0], block: bigint) => {
       const one = { block, asked: RandomRequestEvent.decode(event), seal: RandomSealEvent.decode(event), answered: RandomEvent.decode(event), opened: RandomOpenEvent.decode(event) };
       const { fields } = one.asked ?? one.seal ?? one.answered ?? one.opened ?? {};
@@ -208,12 +208,19 @@ export class Secrets {
       return { seal, asked: its.find((one) => one.asked), answered: its.find((one) => one.answered), opens: its.filter((one) => one.opened), last: its.find((one) => one.opened?.fields.value) };
     };
     const filters = [RandomRequestEvent, RandomSealEvent, RandomEvent, RandomOpenEvent].map((kind) => kind.filter(about));
-    const seen = await past(this.#flyby.client, filters, tell, (seen) => {
+    const look = (from?: bigint) => past(this.#flyby.client, filters, tell, (seen) => {
       const { asked, answered, last } = find(seen);
       return !!asked && !!answered && !!last;
-    }, undefined, () => { isCut = true; }, since);
+    }, undefined, () => { isCut = true; }, from, () => { isGone = true; });
+    const seen = await look(since).catch((e) => {
+      if (oldestKept(e) === undefined) throw e;
+      isGone = true;
+      // It can have come long after `since`.
+      return look();
+    });
     const { seal, asked, answered, opens, last } = find(seen);
     if (!seal || !asked || !answered || !last) {
+      if (isGone && !asked) throw new Told("This one is older than this session keeps, so it can't be checked any more.");
       if (isCut) throw new Told("The page couldn't find this one among so many others, so it can't check it.");
       if (seal) return;
       throw new Told("The session no longer has this one, or never got it, so it can't be checked.");

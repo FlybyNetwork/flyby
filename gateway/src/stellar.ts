@@ -19,7 +19,8 @@ import {
   TransactionBuilder,
   xdr,
 } from "@stellar/stellar-sdk";
-import { askCouncil, type Claim, type Council } from "./council.ts";
+import { askCouncil, type Claim, type Council, OTHER_STATE, UNLIKE } from "./council.ts";
+import type { Line } from "./line.ts";
 import { answered } from "./within.ts";
 
 const ARTIFACTS = new URL("../../contracts/stellar/", import.meta.url);
@@ -56,8 +57,8 @@ export interface Results {
   number: bigint;
   tokens: TokenResults[];
   block: bigint;
-  /** The hash of all that the session's contracts stored after it. Not with a council: each new engine makes a first block of its own, so
-   * its members come to another one. */
+  /** The hash of all that the session's contracts stored after it. A council's members come to another one if the session's engine began
+   * with a first account of its own. */
   state?: Uint8Array;
 }
 
@@ -348,8 +349,11 @@ export function hubCalls(o: {
    * be given at any time. */
   channels?: () => Keypair[];
   council?: Council;
+  line?: Line;
   /** What `letsLeave` says of the hub. */
   hasResults?: boolean;
+  /** The session's engine began as each member's does, so they come to the same states. */
+  isAlike?: boolean;
   /** Told of each transaction before it is sent. */
   sending?: (tx: Transaction) => Promise<void>;
 }): HubCalls {
@@ -388,7 +392,7 @@ export function hubCalls(o: {
   const landed = ({ txHash, resultXdr, ledger }: rpc.Api.GetSuccessfulTransactionResponse) => ({ hash: txHash, fee: BigInt(resultXdr.feeCharged), ledger });
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
     { signer: 0, signature: o.signer.sign(message) },
-    ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
+    ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal, o.line) : []),
   ];
   /** Whether the hub could pay this. Throws if the token's contract isn't Stellar's own, whose errors could mean anything. */
   const canPay = async ({ token, amount }: CashOut) => {
@@ -405,8 +409,13 @@ export function hubCalls(o: {
       return { ...result, ledger: simulation!.latestLedger };
     },
     post: async (given, signal) => {
-      const results = o.council ? { ...given, state: undefined } : given;
-      const signatures = await sign({ results }, resultsMessage(hub, operator, results), signal);
+      const all = (results: Results) => sign({ results }, resultsMessage(hub, operator, results), signal);
+      let results = o.council && !o.isAlike ? { ...given, state: undefined } : given;
+      const signatures = await all(results).catch((e) => {
+        // Players' money waits for this, and the hash is only for those who check later. But one whose engine came to another state is heard.
+        if (!results.state || !String(e).includes(UNLIKE) || String(e).includes(OTHER_STATE)) throw e;
+        return all(results = { ...given, state: undefined });
+      });
       const { number, block, state, tokens } = results;
       return landed(await send(o.payer, call("post_results", { operator, number, block, state, tokens, signatures }), false, { signal, maxFee: MAX_RESULTS_FEE }));
     },

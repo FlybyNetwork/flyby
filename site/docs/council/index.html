@@ -3,13 +3,61 @@
 <article>
   <h1>A council</h1>
   <p class="lede">Members run every block again on their own engines, and sign a commit, a cash-out or results only if theirs came out the same. Stellar takes nothing the operator signs alone.</p>
+  <section id="run">
+    <h2>Run a member</h2>
+    <p>This starts a member for our public session in Europe, on a rented server with Ubuntu 24.04 and an Intel or AMD processor. Run it as root:</p>
+    <pre data-name="On the server"><code>curl -fsSL https://raw.githubusercontent.com/FlybyNetwork/flyby/main/live/member.sh | sh -s -- --by "Your name"</code></pre>
+    <p>It installs Docker, gives the member a disk of its own, builds it and prints its key. To update it, run the same again: its key and blocks stay. To read what it says:</p>
+    <pre data-name="On the server"><code>docker logs -f flyby-member</code></pre>
+    <p>To try one for a day or two, on Linux or on Windows with Docker Desktop, this is enough:</p>
+    <pre data-name="In a terminal, with Docker"><code>docker run -d --name flyby-member --restart unless-stopped -v flyby-member:/data $(docker build -q -f live/member.Dockerfile https://github.com/FlybyNetwork/flyby.git) --session https://session.flyby.network --by "Your name"</code></pre>
+    <p>It keeps its blocks on the computer's own disk. On ext4, which Docker Desktop uses too, one folder takes about 8.4 million blocks: a day at 100 a second. <a href="/docs/operator/#disk">Why</a></p>
+    <p>Then:</p>
+    <ol>
+      <li>It prints its key, <code>G…</code>. Send that to whoever runs the session. The key is no secret.</li>
+      <li>It runs every block since the session began, which can take hours.</li>
+      <li>The operator <a href="#change">adds the key</a>. You approve that with one more command, and it takes about a day. The log then says <code>Watching and signing</code>, and the <a href="/status/#councils">status page</a> shows your member.</li>
+    </ol>
+    <ul>
+      <li>It opens no port and needs no address, as it calls the session itself.</li>
+      <li>Have 8&nbsp;GB of memory, or 16 on Windows, where Docker gets half of it. It takes 1 to 2&nbsp;GB, and could come to need 5: it stores all that the session's contracts store, and our public session may use as much.</li>
+      <li>It takes about a seventh of a processor core at 30 blocks a second. Catching up takes a whole core. On a very busy day it downloads about 5&nbsp;GB and sends 2&nbsp;GB.</li>
+      <li>It keeps every block. On the disk that the script makes, a million take about 5.5&nbsp;GB, by what our session's own disk took. That's 2&nbsp;GB a day with nobody there, 16 at our session's average so far, and 48 at 100 blocks a second all day. So for nine days have 20, 150 or 430&nbsp;GB. On ext4 it takes at least twice as much.</li>
+      <li>It has no money and no keys of yours. Its own key only signs results that its own engine got too.</li>
+      <li>If your computer restarts, it goes on by itself. After a long time off it first has to catch up, and signs nothing until then.</li>
+      <li>With under 1&nbsp;GB of disk free it stops, and says so. It goes on once there are 1.5.</li>
+      <li>If it's asked to sign what its own engine didn't get, it refuses, says so on the status page, and keeps the question in <code>refused.jsonl</code>. The operator's signature is on it, so it's a proof.</li>
+      <li>Without the script, to update it run <code>docker rm -f flyby-member</code> and then the same command again. Its key and what it signed stay in the volume <code>flyby-member</code>. Never delete that.</li>
+      <li>A session can also start with your member on its council. Then nobody has to add it later. Send its key before the session starts, and start it that day. <code>--key</code> in place of <code>--by "Your name"</code> makes the script print the key and start nothing. Without the script, it's the same Docker command, up to <code>flyby.git)</code>, with <code>--rm</code> in place of <code>-d --name flyby-member --restart unless-stopped</code> and with <code>--key</code> at the end.</li>
+      <li>One member watches one session. Our session in the US has no council.</li>
+      <li>The commands take the newest version of Flyby. A session that was opened with other contracts needs the version from then for your first start, or the member says "is not our flyby_hub" and signs nothing. Its operator can tell you which. Put it before <code>sh</code> as <code>VERSION=…</code>, in the Docker command after <code>flyby.git#</code>, or check it out in a clone. Later you can update to the newest.</li>
+    </ul>
+    <p>Without Docker, on Linux, in a clone of the repository with Node 22.18 or newer: first get <a href="/docs/operator/#our-engine">our engine</a>, up to <code>tar</code>. A member of a session on testnet doesn't start with another. Then:</p>
+    <pre data-name="In the repository"><code>npm ci &amp;&amp; FLYBY_ENGINE=$PWD/.engine ENGINE_MEMORY=4G npm run member -- --session https://session.flyby.network --network testnet --by "Your name"</code></pre>
+    <p>On most disks that's too slow for a busy session. <a href="#disk">What makes it faster</a></p>
+  </section>
+  <section id="who">
+    <h2>Who has to agree</h2>
+    <p>The operator can run members too. How much that leaves to trust depends on how many others there are. With three members of the operator's own:</p>
+    <table class="few">
+      <thead><tr><th>Others</th><th>Members</th><th>Must sign</th><th>What the others can do</th><th>May be off</th></tr></thead>
+      <tbody>
+        <tr><td>0</td><td>3</td><td>3</td><td>There are none</td><td>0</td></tr>
+        <tr><td>1</td><td>4</td><td>3</td><td>See a wrong result and say so. The operator's three are enough without it</td><td>1</td></tr>
+        <tr><td>2</td><td>5</td><td>4</td><td>Stop it: one of them has to agree</td><td>1</td></tr>
+        <tr><td>3</td><td>6</td><td>4</td><td>Stop it: one of them has to agree</td><td>2</td></tr>
+        <tr><td>4</td><td>7</td><td>5</td><td>Stop it: two of them have to agree</td><td>2</td></tr>
+      </tbody>
+    </table>
+    <p>A running session gets from one row to the next by <a href="#change">adding a member</a>. With two others or more, commits and cash-outs wait if all of them are off.</p>
+  </section>
   <section id="what-a-member-checks">
     <h2>Checks</h2>
     <ul>
       <li>The users' signatures on every call in <a href="/docs/reference/http/#blocks">the blocks</a>, so the operator can't make one up.</li>
       <li>Every record and deposit, against the hub's events on a Stellar server of its own choice.</li>
       <li>That tokens are made only for a deposit on Stellar.</li>
-      <li>That the hub, port, tokens, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. So join with the version the session was opened with, and update later.</li>
+      <li>That the hub, port, tokens, prices, timers, random values and keys run this repository's code, byte for byte, as the member had it when it joined. A price that the operator adds later is checked within ten minutes. So join with the version the session was opened with, and update later.</li>
       <li>That a block it has seen never changes.</li>
       <li>That no <a href="/docs/random/sealed/#limits">sealed number</a> ended without a secret that had been on Stellar for half an hour.</li>
       <li>The time. A block from over five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
@@ -18,12 +66,9 @@
   </section>
   <section id="start-one">
     <h2>Setup</h2>
-    <p>Each member runs this on its own machine, which needs Node and Rust, and <code>npm ci</code> once before. It makes a key, installs the engine if it's missing, and waits for the session:</p>
-    <pre data-name="A member, in the repository"><code>npm run member --workspace gateway -- --session https://my.gateway \
-  --network testnet --rpc https://a.stellar.server --host 0.0.0.0 --port 8790</code></pre>
-    <p>The operator names them, but not itself, when it first opens the session:</p>
+    <p>Each member <a href="#run">starts first</a>, with the address the session will have, and prints its key. <code>--rpc</code> names the Stellar server that it asks. The operator names the keys, but not its own, when it first opens the session:</p>
     <pre data-name="The operator, in the repository"><code>npm start --workspace gateway -- --network testnet \
-  --council https://a.example,https://b.example,https://c.example,https://d.example</code></pre>
+  --council GA…,GB…,GC…,GD…</code></pre>
     <p>How many have to sign:</p>
     <table class="few">
       <thead><tr><th>Members</th><th>Must sign</th><th>May be away</th><th>Threshold</th></tr></thead>
@@ -33,19 +78,38 @@
         <tr><td>3</td><td>3</td><td>0</td><td>4</td></tr>
         <tr><td>4</td><td>3</td><td>1</td><td>4</td></tr>
         <tr><td>5</td><td>4</td><td>1</td><td>5</td></tr>
+        <tr><td>6</td><td>4</td><td>2</td><td>5</td></tr>
       </tbody>
     </table>
     <p>The hub takes no fewer. <code>--threshold</code>, which counts the operator too, can ask for more. To get two different histories signed, an operator needs two dishonest members, or the only one there is.</p>
     <ul>
       <li>A member watches one session for good, and so does its key. For a new session, start it with an empty folder, and it makes a new key. It doesn't start without <code>seen.db</code>, which holds what the key signed, or with one from another session. A key from elsewhere is only taken in place of one that the hub had and that the operator has <a href="/docs/operator/#new-keys">replaced</a>. Otherwise it could sign for the same deposit twice. For the same reason, never announce a key that signed in another folder, such as an old one that was found again.</li>
       <li>If a member emptied its folder and kept its <code>key.json</code> before 29 December 2026, nobody knows any more what that key signed. Have the operator replace it.</li>
-      <li>Someone new can join at any time, as the hub keeps what came in. On <a href="/docs/operator/#new-keys">an older hub</a> that's only possible in a session's first seven days. Before the new keys are accepted, its address has to answer <code>"state": "watching"</code> with a <code>block</code> close to the session's.</li>
+      <li>Someone new can join at any time, as the hub keeps what came in. They run every block first, which takes longer the older the session is. On <a href="/docs/operator/#new-keys">an older hub</a> that's only possible in a session's first seven days. Before the new keys are accepted, the <a href="/status/#councils">status page</a> has to show it as <code>Caught up</code>.</li>
       <li>Keep its folder safe. Without it, a member can't sign again. Never start it from an older copy: it has forgotten what it signed since, could sign another history, and can't notice that by itself.</li>
-      <li>Give the gateway and its members <code>https</code> addresses. What they ask each other is signed, but it names no time, so whoever reads it on the way could send it again.</li>
+      <li>Give the gateway an <code>https</code> address. A member can have one too, with <code>--host</code> and <code>--port</code>, and the operator then names that instead of its key. The gateway asks there only while the member doesn't call it. What they ask each other is signed, but it names no time, so whoever reads it on the way could send it again.</li>
       <li>When you update Flyby, update the gateway and all its members together. If their versions differ, a member may answer <code>Only the operator may ask</code>.</li>
       <li>The operator can <a href="/docs/operator/#new-keys">replace keys</a>, if as many sign as for a payment. With up to three members that's all of them, so a member's lost key can't be replaced. Sign that only for an operator you've talked to: whoever stole its key can ask too.</li>
       <li>Read the keys and the threshold on Stellar with <a href="/docs/reference/hub/"><code>operator</code></a>, or in <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a>.</li>
     </ul>
+  </section>
+  <section id="change">
+    <h2>Change who sits on it</h2>
+    <p>The operator does this while the session runs. It takes about a day, as the hub gives everyone that long to leave.</p>
+    <ol>
+      <li>Propose it. <code>--add</code> and <code>--drop</code> together put one in the other's place:
+        <pre data-name="The operator, in the repository"><code>node gateway/src/change-main.ts propose --add GE… --drop GB…</code></pre></li>
+      <li>It prints a command for the members. As many as have to sign a payment must agree, and so must everyone who is on the new council. Each runs it, reads who joins and leaves, says yes, and sends back the line it prints. In Docker that is:
+        <pre data-name="A member"><code>docker exec -it flyby-member node gateway/src/member-main.ts --dir /data --approve eyJ…</code></pre>
+        Say yes only if the operator told you about it in a way you trust. Whoever stole its key could ask too.</li>
+      <li>Give the lines to <code>gather</code>. With enough of them it announces the change on the hub, and says from when it counts. From then on <code>propose</code> begins another change only with <code>--instead</code>:
+        <pre data-name="The operator, in the repository"><code>node gateway/src/change-main.ts gather eyJ… eyJ…</code></pre></li>
+      <li>A new member runs the session's blocks meanwhile. The status page shows it below the others, and <code>Caught up</code> once it's ready for <code>finish</code>.</li>
+      <li>After that day, and within six more, stop the gateway, finish, and start it again without <code>--council</code>:
+        <pre data-name="The operator, in the repository"><code>node gateway/src/change-main.ts finish</code></pre>
+        It refuses if someone hasn't agreed or a new member hasn't caught up. If it's stopped halfway, run it again.</li>
+    </ol>
+    <p>One member can always be dropped if the others are enough to sign. A new one that needs longer than the day to catch up still has the six days after it.</p>
   </section>
   <section id="at-work">
     <h2>One at work</h2>
@@ -64,10 +128,9 @@
     </table>
     <p>Each transaction lists its signatures by number: 0 is the operator, 1 to 4 are the members. The hub's
       <a href="/docs/reference/hub/"><code>operator</code></a> says which keys they are and how many it wants. To repeat all of it in about
-      twelve minutes, with new keys and a block every 100 ms:</p>
-    <pre data-name="In the repository, after npm start has installed the engine"><code>node evidence/council.ts</code></pre>
-    <p>It uses Thruput's release, and a member's answer took about half a second there. The run in the table made a block every 10 ms:
-      <code>node evidence/council.ts 9881 10</code>, with <a href="/docs/operator/#our-engine">our patched engine</a>.
+      twelve minutes, with new keys and a block every 100 ms, get <a href="/docs/operator/#our-engine">our engine</a>, <code>flyby.2</code> or newer, and then:</p>
+    <pre data-name="In the repository, on Linux"><code>npm ci &amp;&amp; FLYBY_ENGINE=$PWD/.engine node evidence/council.ts</code></pre>
+    <p>The run in the table made a block every 10 ms, with <code>evidence/council.ts 9881 10</code>.
       The members kept up. They ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council.txt">100 blocks a second</a>, and answered in 12 ms at the median and 880 at most.
       None of the engines waited for the disk, not even the session's own. When they did, the members ran 21 a second on that PC, and the session slowed down for them.</p>
     <h3 id="disk">Which part may skip the disk</h3>
@@ -83,16 +146,17 @@ chmod +x .engine/quick/thruput</code></pre>
   </section>
   <section id="when-a-member-is-away">
     <h2>Downtime</h2>
-    <p><b>A member can be off for more than seven days.</b> Stellar's servers have then forgotten what it missed, and it asks the hub. On an older hub it can't sign again, and neither can a new one in its place. One that loses <code>seen.db</code> starts again with an empty folder and a new key, which the operator <a href="/docs/operator/#new-keys">puts in place of the old</a>. If enough others are left, the operator can also go on without it.</p>
+    <p><b>A member can be off for more than seven days.</b> Stellar's servers have then forgotten what it missed, and it asks the hub. On an older hub it can't sign again, and neither can a new one in its place. One that loses <code>seen.db</code> starts again with an empty folder and a new key, which the operator <a href="/docs/operator/#lost-member">puts in place of the old</a>. If enough others are left, the operator can also go on without it.</p>
     <ul>
-      <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, and players can <a href="/security/#money">leave with what the last results say</a> after a day. So have at least four members, and watch <a href="/status/">the status page</a>.</li>
+      <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, and anyone can ask to close the operator, which takes a day. Once it's closed the session is over, and players <a href="/security/#money">leave with what the last results say</a>. So have at least four members, <a href="/docs/operator/#lost-member">replace a lost one the same day</a>, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up. One that refuses, or sends a wrong signature, counts as off too, and the others are enough.</li>
-      <li>If a member's engine can't start, it runs every block again from the first. So never give it less memory than before.</li>
+      <li>If a member's engine can't start, it runs every block again from the first, or from the state it <a href="#recent">began with</a>. So never give it less memory than before.</li>
       <li>While too few are up, the session goes on but nothing reaches Stellar.</li>
       <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
       <li>A commit or a cash-out waits until enough of them have run its block. If the members start late, the first
         commit can take several minutes on one machine, as they first have to run every block made without them.</li>
     </ul>
+    <p>A member takes <a href="/docs/operator/#old-blocks"><code>--keep-hours</code></a> too, for its own disk, whatever the session does.</p>
     <p>A member needs as much memory, disk and speed as the session. For a block every 10 ms, see <a href="#disk">which part may skip the disk</a>. Start them together.</p>
   </section>
   <section id="witness">
@@ -115,6 +179,24 @@ chmod +x .engine/quick/thruput</code></pre>
         <tr><td>21</td><td><b>Couldn't check:</b> this proves nothing about the operator, for or against. It names what is missing: a server that didn't answer, a transaction that is still open, or a block that can't be run the way it arrived or came differently when asked for again, which may be the line's fault. It ends so too if another session answers at the address by then. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it within the seven days that they keep events, the operator made that deposit or record up</td></tr>
       </tbody>
     </table>
+    <h3 id="recent">Begin in the middle</h3>
+    <p>A session that has run for weeks has more blocks than you can run again soon. With <code>--recent</code>, a witness or a member begins with the newest
+      state that the session gives, and goes on from its block. It needs <a href="/docs/operator/#our-engine">our engine</a>, <code>flyby.3</code> or newer:</p>
+    <pre data-name="In the repository"><code>npm run witness -- --session https://session.flyby.network --recent</code></pre>
+    <ul>
+      <li><b>Everything before that block is taken on trust.</b> Your engine works out the hash of the whole state and compares it with the one in the session's block.
+        So the state fits the block. But the operator made both.</li>
+      <li><b>A later state may stand on Stellar.</b> With the results of players, the hub's event holds a block and the hash of its state, signed by the operator and its council.
+        Your engine has to come to the same one, and the verdict names the transaction. A forged state can't lead there. Results are posted only when somebody's changed, so if nobody played since, none is there yet.</li>
+      <li>It prints the block and the hash. Compare the hash with that of somebody who ran every block, or of another member: it's the <code>storageHash</code> of that block in their engine.
+        In a session that began with an older version than this one, the engines of those who ran every block have other hashes, as each made up a first account of its own.</li>
+      <li>What reached Stellar and can be from before that block is counted, and not compared. If it landed more than five minutes after the block, it's named, and the check ends with 21.</li>
+      <li>A member that began so signs commits and cash-outs that its own engine has said since. It signs none from before: a cash-out that still waits for its signature then waits until its player cashes out again, and a record until it commits again. So let what waits go through first. It signs no results either, as it can't know what was won before. So have enough members that began with the first block, or what players win can't be paid out.</li>
+      <li>The engine writes down such a state now and then, and a young session has none yet. Then the command says so.</li>
+      <li>If the engine can't start from the state it got, because the file was damaged on the disk, each new start tries that file again. Stop the program, and take it away together with the engine's folder. The next start gets the newest state:
+        <pre data-name="In the repository"><code>rm -r gateway/data/member/state gateway/data/member/engine</code></pre>
+        A witness has them in <code>data/witness</code>, and with <code>--dir</code> they're in the folder you named. If it had already run blocks from that state, begin with an empty folder instead. A member then makes a new key, which the operator has to put on the council.</li>
+    </ul>
     <p><b>A witness doesn't stop a wrong commit.</b> It shows it afterwards, to whoever runs one. Only a council stops it. Tokens that were
       paid out wrongly don't come back.</p>
     <p>We tried it on testnet with a session of our own. It found the session right. Then we used the operator's own key to commit a count of
@@ -131,7 +213,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <li><b>Whether the blocks tell the right time.</b> It prints the time of the last one, and what landed on Stellar after that isn't
         checked yet. If a transaction landed one to five minutes before the block that says it, a clock may be wrong, so that counts as "couldn't check".
         After more than five minutes it counts as a difference, even if a later block does say it. Otherwise an operator could make
-        that block up afterwards. So an honest session whose clock is over five minutes fast ends with 20 too, and the message says so.</li>
+        that block up afterwards. So an honest session whose clock is over five minutes fast ends with 20 too, and the message says so. The same goes for a clock that's over five minutes slow, which shows when a block takes in a deposit that was not on Stellar yet by the block's own time.</li>
       <li><b>Anything about a session of another version.</b> The hub, the contracts and the engine have to be the ones in your copy of the
         repository. If they aren't, it says which one differs and ends with 21. Then take the version that the session was opened with. Older ones
         may not have this command yet.</li>
@@ -149,14 +231,14 @@ chmod +x .engine/quick/thruput</code></pre>
         same: <code>--dir /dev/shm/witness</code>. After a power cut, start again with an empty folder.</li>
       <li>So with these patches and <code>eatmydata</code>, a day at that pace takes three to six hours. With the engine that <code>npm start</code>
         installs, check a session's first hours, with <code>--to</code>.</li>
-      <li>It needs up to 2 GB of memory, and 10 to 13 GB of disk for <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness.txt">a million blocks</a>. If the session's engine has more memory, as our public one
+      <li>It needs up to 2 GB of memory, and 10 to 13 GB of disk for <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/witness.txt">a million blocks</a> on ext4. If the session's engine has more memory, as our public one
         with 4 GB, its records may outgrow that. Then put <code>ENGINE_MEMORY=4G</code> before the command. On ext4 the engine stops at about
         <a href="/docs/operator/">8.4 million</a>.</li>
       <li>With <code>--to</code> it goes on for one to five minutes of blocks after the one you name, to settle what landed just before it.
         If the session or the Stellar server gives nothing new for five minutes in which your computer was awake, it ends with 21. Without <code>--to</code> it waits an hour,
         once it has compared something.</li>
       <li>Each start reads Stellar again from where the operator was registered, and Stellar's servers keep events for about seven days. So an
-        older session can't be checked, and a check can't be continued after that, except with a Stellar server that keeps more. If a session is
+        older session can't be checked from its first block, and a check can't be continued after that, except with a Stellar server that keeps more. <a href="#recent">From a newer state</a> it can. If a session is
         nearly that old, a slow check can run out of events halfway, and ends with 21.</li>
     </ul>
   </section>
@@ -165,8 +247,10 @@ chmod +x .engine/quick/thruput</code></pre>
     <ul>
       <li>If one person runs all the members, they don't catch that person lying, only bugs and break-ins.</li>
       <li>Members see that a price was posted, not whether it was right.</li>
+      <li>They check each record by itself. If an app changes two in one call, an operator could commit one and leave the other out. What must never land apart belongs in one record.</li>
+      <li>A block has to come out the same on every engine. With Thruput's release a contract can see which of two calls in the same block came first, and that can differ from one engine to the next. One such call stops every member. So a session with a council needs <a href="/docs/operator/#our-engine">our engine</a>, <code>flyby.2</code> or newer, which lets no contract see it. On testnet neither the session nor a member starts without it. A witness does, so check with ours before you believe that a block came out differently.</li>
       <li>They don't notice a deposit that the operator never lets in. The hub counts it all the same, so its player gets it back once the operator is closed.</li>
-      <li>They check every result that they are asked to sign, but don't say if the operator leaves somebody out.</li>
+      <li>They check every result that they are asked to sign, and sign none ahead of the hub's next, but don't say if the operator leaves somebody out.</li>
       <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and cash-outs then wait until that one has caught up.</li>
       <li>The operator sees each quick <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
       <li>Of a <a href="/docs/random/sealed/#limits">sealed number</a> they notice a refused secret only if a request ends without it, and while their Stellar server still has the payment, for about a week. They don't notice a roll in Dice that never ends, or a Stellar ledger that was kept out.</li>

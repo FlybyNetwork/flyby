@@ -5,7 +5,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { Account } from "../../account.ts";
 import { Told } from "../../money.ts";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { Secrets } from "../../secrets.ts";
 import { fund } from "../../storage.ts";
 import { Coinflip, coinflip } from "./coinflip.ts";
@@ -43,6 +43,8 @@ export interface Older {
   seat?: Waiting;
   flip?: Flip;
   landed?: Landed;
+  /** The session has let go of how it ended. */
+  isOld?: true;
 }
 
 /** One that landed, with what this browser sent for it, if it did, and how long the answer took, if this page saw it. */
@@ -178,10 +180,12 @@ export class Flipper extends Account {
       const seat = there.seats.find(({ player }) => same(player, this.address));
       if (seat) return { app, seat: { heads: seat.heads, stake, app } };
       if (there.flip) this.#flew = { place, flip: there.flip, at: Date.now() };
-      const landed = there.flip ? undefined : await this.landed(sent, app);
+      let isOld = false;
+      const landed = there.flip ? undefined : await this.landed(sent, app, () => { isOld = true; });
       if (!landed && this.#flew?.place === place && Date.now() - this.#flew.at < GONE_MS) return { app, flip: this.#flew.flip };
       localStorage.removeItem(place);
       if (landed) return { app, landed };
+      if (isOld) return { app, isOld };
     }
   }
 
@@ -251,8 +255,10 @@ export class Flipper extends Account {
     return other && toBase58(other.address);
   }
 
-  /** How this player's flip ended, for a page that did not hear of it: this one, or the one that a stake went on. */
-  async landed(one: Sent | Flip, app = this.app): Promise<Landed | undefined> {
+  /** How this player's flip ended, for a page that did not hear of it: this one, or the one that a stake went on. `old` is called if
+   * the session may have let go of that. */
+  async landed(one: Sent | Flip, app = this.app, old = () => {}): Promise<Landed | undefined> {
+    let oldest = undefined as bigint | undefined;
     const isKnown = "player" in one;
     const is = ({ flip }: Landed) => (isKnown ? idOf(flip) === idOf(one) : this.isMine(flip) && this.hashIn(flip) === one.hash);
     const all = await past(this.flyby.client, [LandEvent.filter({ addresses: [app] })], (e, block) => {
@@ -263,8 +269,10 @@ export class Flipper extends Account {
       if (!isKnown) return seen.at(-1)!.block < one.block;
       // Few coins are in the air for longer, as after the session was away. So where all began long before this one, it isn't further back.
       return seen.length >= MANY && seen.slice(-MANY).every(({ flip }) => began(flip) < began(one) - LONG_MS);
-    });
-    return all.find(is);
+    }, undefined, undefined, undefined, (block) => { oldest = block; });
+    const found = all.find(is);
+    if (!found && oldest !== undefined && (isKnown ? began(one) < await beganAt(this.flyby.client, oldest) : one.block < oldest)) old();
+    return found;
   }
 
   /** The number behind a flip, and what it `is`: wrong also if it lands on the other side, or if the flip is not the one that

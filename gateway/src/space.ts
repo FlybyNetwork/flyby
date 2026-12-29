@@ -116,9 +116,10 @@ const EXT4 = 0xef53;
 const EXT4_BLOCKS = 8_400_000;
 
 /** What to say of a disk that takes no more blocks long before it is full. Linux does not tell us whether it was made with `large_dir`. */
-export function endsEarly(type: number, blocks: number) {
+export function endsEarly(type: number, blocks: number, isMember = false) {
   if (type !== EXT4) return;
-  const why = "The session's folder is on ext4. Unless that was made with large_dir, the engine stops for good at about 8.4 million blocks, a day at full speed";
+  const why = `The ${isMember ? "member" : "session"}'s folder is on ext4. Unless that was made with large_dir, the engine stops for good at about 8.4 million blocks, a day at full speed`;
+  if (isMember) return `${why}. It has ${(blocks / 1e6).toFixed(1)} million. On a server with Ubuntu, live/member.sh gives a new member a disk that takes them all. Its folder can't move there, so do it before this one signs, or have the operator put the new one in its place`;
   return blocks < EXT4_BLOCKS * 0.7 ? `${why}. Use XFS for a session that is to last` : `${why}, and it is past ${EXT4_BLOCKS * 0.7 / 1e6} million. Start a new session on XFS soon`;
 }
 

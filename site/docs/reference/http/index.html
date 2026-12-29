@@ -41,6 +41,7 @@
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
 <li><code>"resting": true</code>: nobody is there. If blocks come as calls do, it then posts prices once a second, unless something is open or a payout waits. The market maker's offers and Tapline's squares are gone meanwhile. The first call without <a href="#background"><code>background</code></a> brings all of it back, after fresh prices.</li>
 <li><code>"hoursLeft": 7</code>: how long the disk lasts, until the session takes only cash-outs, if it goes on filling as in the last hour.</li>
+<li><code>"oldestBlock": 48201</code>: the events and receipts of older blocks <a href="/docs/operator/#old-blocks">are gone</a>. A missing receipt doesn't tell then whether an older call ran.</li>
 <li><code>"full": true</code>: the session is short of room and takes only cash-outs.</li>
 </ul>
 </section>
@@ -84,7 +85,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </section>
 <section id="blocks">
 <h2><code>GET /blocks</code></h2>
-<p>Up to 100 blocks from the one you name, with every call as it was signed. The newest is left out, as a crash can still undo it. A very long block comes alone and in parts: <code>more</code> is the call to go on from, as in <code>/blocks?from=2&amp;call=40</code>.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
+<p>Up to 100 blocks from the one you name, with every call as it was signed. The newest is left out, as a crash can still undo it. A very long block comes alone and in parts: <code>more</code> is the call to go on from, as in <code>/blocks?from=2&amp;call=40</code>. Of a session that <a href="/docs/operator/#old-blocks">lets old blocks go</a> they come from packed files. If those are gone too, the answer is 410, with the oldest block there is.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
   "height": 2,
   "time": "1798072177437073000",
   "txsHash": "EwFP…t4jJE",
@@ -114,6 +115,10 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
   }
 }</code></pre>
 </section>
+<section id="state">
+<h2><code>GET /state</code></h2>
+<p>The newest state that the engine wrote down: one file with all that contracts store, from which another engine <a href="/docs/council/#recent">can go on</a>. 404 while there is none.</p>
+</section>
 <section id="faucet">
 <h2><code>POST /faucet</code></h2>
 <p>Test networks only.</p>
@@ -126,6 +131,21 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <li>An address gets tokens for a third of what can still be stored, at most 600 for each 2 GB that the engine has, and those 600 again over each day. A request for fewer than 6 tokens counts as one for 6, so on the public session, with 4 GB, up to 130 new users can share an address at once.</li>
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
   -d '{ "engine": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG", "stellar": "G…", "xlm": 100 }'</code></pre><pre data-name="Answer"><code>{ "xlm": true }</code></pre>
+</section>
+<section id="council">
+<h2><code>GET /council</code></h2>
+<p>Who signs with the operator, in the order the hub knows them. <code>joining</code> are those whom a change that the operator has proposed would bring in. They watch, and sign nothing yet.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/council"</code></pre><pre data-name="Answer, shortened"><code>{ "threshold": 4, "members": [{
+  "key": "GDTW…",
+  "said": "{\"name\":\"Attic\",\"by\":\"Ada\",\"state\":\"watching\",\"block\":2350114,\"signs\":true,…}",
+  "by": "5d01…9c.kZ0r…Bg==",
+  "on": true,
+  "ago": 0
+}, …], "joining": [] }</code></pre>
+<p><code>said</code> is a <a href="/docs/reference/typescript/#CouncilReport"><code>CouncilReport</code></a> that the member wrote. <code>by</code> is the SHA-256 of it in hex, a dot, and the signature of <code>flyby question &lt;hash&gt;</code> by its key, in base64. Check that, or the operator could have made it up. Whether it's <code>on</code> is the operator's word.</p>
+</section>
+<section id="council-line">
+<h2><code>POST /council</code></h2>
+<p>For members only, whose calls <code>npm run member</code> makes. The answer brings what the operator asks them, so they need no open port. Anybody else gets a 403.</p>
 </section>
 <section id="names">
 <h2><code>GET /names</code></h2>

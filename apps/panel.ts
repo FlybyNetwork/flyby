@@ -273,7 +273,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...all.map((out) => {
       const to = toOf(out), old = purse.from(out);
       const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.isOver ? `${sumOf(out)} to ${to}: ${neverPaid(!!old)} ` : out.total ? isWaiting(out) ? `${sumOf(out)} ${waits(out)} ` : `${sumOf(out)} ${onWay(out)} `
-        : purse.isLost(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account${mayGo(old) ? ", and remove this once you know" : ""}. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
+        : purse.isLost(out) ? `${sumOf(out)} to ${to}: ${out.isGone ? "it is older than this session keeps, so " : ""}we can't tell whether it went out. Look at the account${mayGo(old) ? ", and remove this once you know" : ""}. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
       const unkept = purse.isUnkept(out) && !hasEnd(out) ? "This browser has no room to keep this line, so it's gone once you reload or close the page. What was sent arrives all the same. " : "";
       const look: (string | Node)[] = !isTestnet || !(out.isPaid || purse.isLost(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
       if (isWaiting(out) && out.to !== me.account) look.push(link(pageOf(out.to), "See the account"));

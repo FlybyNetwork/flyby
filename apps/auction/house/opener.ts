@@ -1,7 +1,7 @@
 // Opens all bids as soon as bidding is over, on every lot, so that no bidder has to be there. Only the key in its file can read
 // them before. After a restart it asks the contract what is still sealed.
 
-import { bytes32, engineAddress, type Flyby, gas, run } from "@flyby/sdk";
+import { bytes32, engineAddress, type Flyby, gas, oldestKept, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import nacl from "tweetnacl";
 import { few } from "../../bring.ts";
@@ -114,7 +114,14 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     do {
       const page: Awaited<ReturnType<typeof client.getEvents>> = await soon(() => client.getEvents(
         cursor ? { filters, limit: 200, cursor } : { filters, limit: 200, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: heard } } },
-      ));
+      )).catch((e) => {
+        const oldest = oldestKept(e);
+        if (oldest !== undefined && oldest > heard) {
+          if (heard) report({ kind: "unseen", from: Number(heard), until: Number(oldest) });
+          heard = oldest;
+        }
+        throw e;
+      });
       for (const { event, blockHeight: block } of page.events) {
         const bid = BidEvent.decode(event);
         if (bid && !lots.has(bid.topics.auction)) lots.set(bid.topics.auction, { block, pages: [], bids: new Map(), at: 0 });

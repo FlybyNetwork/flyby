@@ -4,7 +4,7 @@ import { engineAddress, type Flyby, gas, needsTokens, NotTaken, run, TOKEN } fro
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { DefaultWallet } from "@thruputchain/client/contracts";
 import { Account } from "../../account.ts";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { fund } from "../../storage.ts";
 import { Told as Late } from "../../money.ts";
 import { due } from "./bet.ts";
@@ -111,15 +111,22 @@ export class Player extends Account {
     localStorage.setItem(this.mine(TOLD + toBase58(this.app)), JSON.stringify(ids.map(String)));
   }
 
-  /** How these bets ended, and those sent at these times, for a page that did not hear of it. `isWhole` is false if there was more to look through. */
+  /** How these bets ended, and those sent at these times, for a page that did not hear of it. `isWhole` is false if there was more to look through,
+   * or if the session has let go of blocks from after one of them began. `unknown` is how many of those without an answer that hides. */
   async ended(ids: readonly bigint[], sent: readonly number[] = []) {
-    let isWhole = true;
+    let isWhole = true, oldest = undefined as bigint | undefined, hidden: readonly number[] = [];
     const { told } = this, isAsked = (id: bigint) => ids.includes(id) || (sent.some((at) => isFrom(at, id)) && !told.includes(id));
     const all = await past(this.flyby.client, [SettleEvent.filter({ addresses: [this.app], topics: { player: this.address } })],
       (e) => SettleEvent.decode(e)?.fields as Settled | undefined,
       // A bet can be settled long after newer ones, so an old one here doesn't mean that all newer ones were seen.
-      (seen) => !sent.length && ids.every((id) => seen.some(({ bet }) => bet.id === id)), 20, () => { isWhole = false; });
-    return { settled: all.filter(({ bet }) => isAsked(bet.id)), isWhole };
+      (seen) => !sent.length && ids.every((id) => seen.some(({ bet }) => bet.id === id)), 20, () => { isWhole = false; }, undefined, (block) => { oldest = block; });
+    if (oldest !== undefined) {
+      const began = await beganAt(this.flyby.client, oldest);
+      isWhole = ids.every((id) => Number(id) >= began);
+      hidden = sent.filter((at) => at - AHEAD_MS < began);
+    } else if (!isWhole) hidden = sent;
+    const settled = all.filter(({ bet }) => isAsked(bet.id));
+    return { settled, isWhole, unknown: hidden.filter((at) => !settled.some(({ bet }) => isFrom(at, bet.id))).length };
   }
 
   #rounds = (key: string): bigint[] => JSON.parse(localStorage.getItem(key) ?? "[]").map(BigInt);

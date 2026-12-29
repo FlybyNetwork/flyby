@@ -70,8 +70,9 @@
 	header Strict-Transport-Security max-age=31536000
 	route {
 		# The gateway asks its council by this name, and comes from the containers' own network. A member signs for nobody else.
+		# MEMBERS_FROM are the addresses of members elsewhere: they need the session, and no page.
 		@stranger {
-			not remote_ip {$ONLY_FROM:0.0.0.0/0 ::/0}
+			not remote_ip {$ONLY_FROM:0.0.0.0/0 ::/0} {$MEMBERS_FROM}
 			not {
 				path /council/*
 				remote_ip private_ranges

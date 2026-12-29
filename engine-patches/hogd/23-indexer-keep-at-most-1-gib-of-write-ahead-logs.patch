@@ -1,0 +1,30 @@
+indexer: keep at most 1 GiB of write-ahead logs
+
+RocksDB keeps a log until every column family has written the rows it has
+in it to a table. The default family gets only a few small rows a block, its
+identity and the progress, so it fills a write buffer long after the others
+and holds on to all their logs until then. The only limit was RocksDB's own,
+four times all write buffers together: 18 GiB with three families of six
+buffers of 256 MiB. All of it stays on the disk and is read again when the
+index is opened.
+
+At 1 GiB, four full buffers, the family that holds the oldest log is written
+to a table. For the default one that is little.
+
+diff --git a/hogd/hog_indexer/db.cc b/hogd/hog_indexer/db.cc
+index c1aefdf4..c13cf878 100644
+--- a/hogd/hog_indexer/db.cc
++++ b/hogd/hog_indexer/db.cc
+@@ -94,6 +94,12 @@ indexer_options(rocksdb::CompressionType compression_algorithm)
+   options.write_buffer_size = 256_MiB;
+   options.max_write_buffer_number = 6;
+   options.target_file_size_base = 256_MiB;
++
++  // A log is kept while any column family has rows in it that are in no table
++  // yet, and the default one gets only a few small rows a block, so it holds
++  // on to logs that the others are long done with. RocksDB's own limit is
++  // four times all write buffers together, 18 GiB, read back at each open.
++  options.max_total_wal_size = 1_GiB;
+   return options;
+ }
+ 

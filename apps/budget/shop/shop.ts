@@ -82,10 +82,10 @@ export const lifeOf = ({ blockMs }: Flyby["status"]) => blocksIn(BigInt(LIFE_MS 
 export interface Standing { budget: bigint; spent: bigint; block: bigint }
 
 /** Reads how each open budget stands that pays `shop`. Whoever looks for payments after `standing` finds all that it counts. `find` goes
- * through three days of the session's events the first time, which can take minutes. */
-export function standing({ client, status }: Pick<Flyby, "client" | "status">, app: ContractAddress, shop: ContractAddress) {
+ * through three days of the session's events the first time, which can take minutes. `gone` is told which blocks it could not look through. */
+export function standing({ client, status }: Pick<Flyby, "client" | "status">, app: ContractAddress, shop: ContractAddress, gone?: (from: bigint, until: bigint) => void) {
   const filters = [budget.v0_1.FundEvent.filter({ addresses: [app] })];
-  const funded = since(client, filters, (event) => budget.v0_1.FundEvent.decode(event)?.topics.budget, { blocks: lifeOf(status) });
+  const funded = since(client, filters, (event) => budget.v0_1.FundEvent.decode(event)?.topics.budget, { blocks: lifeOf(status), gone });
   const open = new Set<bigint>();
   const find = async () => { for (const id of await funded()) open.add(id); };
   const read = async () => {

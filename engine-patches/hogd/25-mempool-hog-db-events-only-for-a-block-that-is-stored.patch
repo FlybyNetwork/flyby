@@ -1,0 +1,185 @@
+mempool, hog_db: events only for a block that is stored, small tables for views
+
+The answer of the database was looked at only after the block's events were
+committed, from where readers take them at once. It is now looked at before.
+
+Each open view had two lock tables for a whole block, 16 MB that the limit
+for views did not count. A view is one call and gets small ones.
+
+diff --git a/hogd/container/concurrent_map.h b/hogd/container/concurrent_map.h
+index 9681f25a6..b9ae1c9a7 100644
+--- a/hogd/container/concurrent_map.h
++++ b/hogd/container/concurrent_map.h
+@@ -625,6 +625,13 @@ private:
+     std::scoped_lock g(pool.mutex);
+     if (pool.storages.size() < kMaxPooledStorages) {
+       pool.storages.push_back(std::move(storage));
++      return;
++    }
++    // The larger ones save more.
++    const auto least = std::ranges::min_element(
++        pool.storages, {}, [](const Storage &s) { return s.buckets.size(); });
++    if (least->buckets.size() < storage.buckets.size()) {
++      std::swap(*least, storage);
+     }
+   }
+ 
+diff --git a/hogd/container/concurrent_map_test.cc b/hogd/container/concurrent_map_test.cc
+index 869342516..a1a2d3bc6 100644
+--- a/hogd/container/concurrent_map_test.cc
++++ b/hogd/container/concurrent_map_test.cc
+@@ -347,6 +347,9 @@ struct RecycleAfterSlowClear {
+ struct RecycleBounded {
+   int v;
+ };
++struct RecycleLarger {
++  int v;
++};
+ struct RecycleStaticOwner {
+   int v;
+ };
+@@ -783,6 +786,22 @@ TEST(ConcurrentMap, RecyclingPastThePoolBound)
+   EXPECT_EQ(counts.frees_since(), 2 * kExcess);
+ }
+ 
++TEST(ConcurrentMap, ThePoolKeepsTheLargerArrays)
++{
++  using map_t = counting_map_t<RecycleLarger>;
++  {
++    const map_t large(1024);
++    std::vector<std::unique_ptr<map_t>> small;
++    for (size_t i = 0; i < map_t::kMaxPooledStorages; i++) {
++      small.push_back(std::make_unique<map_t>(16));
++    }
++  }
++  map_t::wait_for_background_recycling();
++  BucketArrayCounts counts;
++  const map_t large(1024);
++  EXPECT_EQ(counts.allocs_since(), 0U);
++}
++
+ namespace {
+ // Set after the map destructor returns; values wait on it, so an inline clear
+ // is reported as a failure instead of hanging.
+diff --git a/hogd/hog_db/block_tx.h b/hogd/hog_db/block_tx.h
+index 273c2b460..f2946a0b5 100644
+--- a/hogd/hog_db/block_tx.h
++++ b/hogd/hog_db/block_tx.h
+@@ -41,6 +41,8 @@ public:
+           uint32_t max_savepoint_depth, bool keeps_state = false)
+     : view_db_(keeps_state ? std::optional(db.open_view()) : std::nullopt),
+       db_(view_db_ ? *view_db_ : db), cost_model_(cost_model),
++      addr_balance_locks_(keeps_state ? kViewBuckets : kBlockBuckets),
++      item_locks_(keeps_state ? kViewBuckets : kBlockBuckets),
+       background_commit_worker_(background_commit_worker),
+       block_height_(block_height), mode_(mode),
+       max_savepoint_depth_(max_savepoint_depth)
+@@ -135,6 +137,10 @@ private:
+     return {};
+   }
+ 
++  // Many views can be open at once, each of only one call.
++  static constexpr size_t kViewBuckets = 1024;
++  static constexpr size_t kBlockBuckets = 1'048'576;
++
+   struct SipHash24Hasher {
+     size_t operator()(const Address &key) const
+     {
+diff --git a/hogd/hog_db/rpc_context_lifetime_test.cc b/hogd/hog_db/rpc_context_lifetime_test.cc
+index d96c134f4..4808aabb2 100644
+--- a/hogd/hog_db/rpc_context_lifetime_test.cc
++++ b/hogd/hog_db/rpc_context_lifetime_test.cc
+@@ -5,10 +5,13 @@
+ 
+ #include <atomic>
+ #include <cstddef>
++#include <fstream>
+ #include <memory>
+ #include <thread>
+ #include <utility>
+ 
++#include <unistd.h>
++
+ #include "rpc_types.hh"
+ 
+ #include "hogd/base/io.h"
+@@ -135,4 +138,26 @@ TEST(RPCContextLifetimeTest, TeardownWithOutstandingInvokeTxOnAbandonedBlock)
+   ctx.reset();
+ }
+ 
++// Anyone can have many views open at once.
++TEST(RPCContextLifetimeTest, AnOpenViewTakesLittleMemory)
++{
++  const auto resident_bytes = [] {
++    size_t pages = 0;
++    size_t resident = 0;
++    std::ifstream("/proc/self/statm") >> pages >> resident;
++    return resident * static_cast<size_t>(sysconf(_SC_PAGESIZE));
++  };
++  std::unique_ptr<RPCContext> ctx = make_context();
++  DbTip tip = ctx->get_tip();
++  tip.value.proposal_header.block_height = 1;
++  ctx->set_tip(tip);
++
++  constexpr BlockTXID kViews = 64;
++  const size_t before = resident_bytes();
++  for (BlockTXID bid = 1; bid <= kViews; ++bid) {
++    ASSERT_TRUE(ctx->open_viewing_snapshot(bid)().has_value());
++  }
++  EXPECT_LT(resident_bytes(), before + (kViews << 20));
++}
++
+ } // namespace hogd
+diff --git a/hogd/hog_mempool/rpc_from_coord.cc b/hogd/hog_mempool/rpc_from_coord.cc
+index 2b1f7c27f..2953e7497 100644
+--- a/hogd/hog_mempool/rpc_from_coord.cc
++++ b/hogd/hog_mempool/rpc_from_coord.cc
+@@ -1639,6 +1639,7 @@ MempoolCoordinatorRpc::commit_block(const PendingBlock &cache)
+   // block has to be durable in the database before that.
+   JointCommitResult result;
+   result.db = co_await commit_snapshot(cache.block_id, cache.db_tip.value);
++  CHECK_EQ(result.db.result(), DbSchedResult::DbSchedResultOK);
+   result.event_commit =
+       co_await eventsched_commit_block(cache.block_id, cache.db_tip.value);
+   co_return result;
+diff --git a/hogd/hog_mempool/test/infra.h b/hogd/hog_mempool/test/infra.h
+index f8b01b33e..106ed4678 100644
+--- a/hogd/hog_mempool/test/infra.h
++++ b/hogd/hog_mempool/test/infra.h
+@@ -297,6 +297,8 @@ public:
+     return *coordinator_sched_server_->impl();
+   }
+ 
++  HogDbSchedRpc &db_sched_rpc() { return *db_scheduler_server_->impl(); }
++
+   TestEventAggregatorSchedRpc &event_sched_rpc()
+   {
+     return *event_sched_server_->impl();
+diff --git a/hogd/hog_mempool/test/mempool_test.cc b/hogd/hog_mempool/test/mempool_test.cc
+index f2bbd847d..3b3a9df8a 100644
+--- a/hogd/hog_mempool/test/mempool_test.cc
++++ b/hogd/hog_mempool/test/mempool_test.cc
+@@ -1970,6 +1970,23 @@ TEST(Mempool, NominateCommit)
+   EXPECT_EQ(res_commit, SchedulerCommitOutcome::SchedulerCommitOK);
+ }
+ 
++// Readers take a block's events as soon as they are committed.
++TEST(Mempool, EventsAreNotCommittedForABlockThatTheDatabaseRefuses)
++{
++  GTEST_FLAG_SET(death_test_style, "threadsafe");
++  X23_EXPECT_DEATH(
++      {
++        MempoolTestInfra server;
++        const DbTip parent =
++            server.mempool_coord_rpc().schedcoord_get_tip()().db_tip();
++        const auto proposal = propose_block(server, parent);
++        const SchedulerProposedBlock &block = proposal.proposed_block();
++        server.db_sched_rpc().dbsched_abandon_snapshot(block.block_id)();
++        commit_block(server, parent, block);
++      },
++      "CHECK FAILED: result.db.result");
++}
++
+ TEST(Mempool, CommitRecordsLatencyHistograms)
+ {
+   // The fixture clears the metrics registry, then commits the genesis

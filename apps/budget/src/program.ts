@@ -1,4 +1,4 @@
-import { blocksIn, type Flyby, gas, needsTokens, NoAnswer, refusal, run } from "@flyby/sdk";
+import { blocksIn, type Flyby, gas, needsTokens, NoAnswer, oldestKept, refusal, run } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { fund } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
@@ -175,7 +175,7 @@ export class Program {
             told.done(id, runs ? "Stopped" : "NotHere");
           }));
         } catch (e) {
-          told.trouble(e);
+          told.trouble(oldestKept(e) === undefined ? e : new Error("A budget that got its money before this session's oldest block can't be found any more. Open a new one if yours is missing"));
         }
       }
       for (const one of all.values()) {

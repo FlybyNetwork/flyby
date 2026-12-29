@@ -2,9 +2,9 @@ import { engineAddress, FaucetEmpty, type Flyby, gas, NotTaken, run } from "@fly
 import type { ContractAddress } from "@thruputchain/client";
 import { Account, TIMES } from "../../account.ts";
 import { type Arrival, SHORT } from "../../arrival.ts";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { STORAGE } from "../../storage.ts";
-import { COLUMNS, DOLLAR, dollarOf, inUnits, STAKES } from "./market.ts";
+import { columnAt, COLUMNS, DOLLAR, dollarOf, inUnits, STAKES } from "./market.ts";
 import { Tapline, tapline } from "./tapline.ts";
 import { decodeTap } from "./taps.ts";
 
@@ -127,12 +127,12 @@ export class Player extends Account {
   }
 
   /** This player's latest taps, oldest first, and what became of them. `isWhole` says that no tap of theirs is
-   * missing: others can have made so many since that the look back ends before. */
+   * missing: others can have made so many since that the look back ends before. The session may have let go of taps for columns before `from`. */
   async history() {
     const { TapEvent, SettleEvent } = tapline.v0_1;
     const { client } = this.flyby;
     type Seen = { event: NonNullable<ReturnType<typeof decodeTap>>; block: bigint };
-    let isWhole = true;
+    let isWhole = true, oldest = undefined as bigint | undefined;
     const read = (kind: typeof TapEvent | typeof SettleEvent, enough: (oldest: Seen, newest: Seen) => boolean) =>
       past<Seen>(
         client,
@@ -144,6 +144,8 @@ export class Player extends Account {
         (seen) => enough(seen.at(-1)!, seen[0]!),
         20,
         () => void (isWhole = false),
+        undefined,
+        (block) => { oldest = block; },
       );
     // Two minutes back from the newest one, which may be for a column well ahead.
     const since = (newest: Seen) => newest.event.fields.column - 24n;
@@ -152,7 +154,9 @@ export class Player extends Account {
     // Read after the taps, so one settled meanwhile counts as settled.
     const settlements = recent.length ? await read(SettleEvent, ({ block }) => block < recent[0]!.block) : [];
     const [taken, settled] = [recent, settlements].map((seen) => seen.map(({ event }) => event));
-    return { taps: taken!, settlements: settled!, isWhole };
+    // Taps go so many columns ahead.
+    const from = oldest === undefined ? 0 : columnAt(await beganAt(client, oldest)) + 1 + COLUMNS;
+    return { taps: taken!, settlements: settled!, isWhole, from };
   }
 
   tap(column: number, row: number, stake: bigint, least: bigint) {
