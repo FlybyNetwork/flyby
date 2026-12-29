@@ -46,7 +46,7 @@ export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false, 
 /** What the faucet gives at once, at most. */
 const MOST_XLM = 1000n * TOKEN;
 /** So many times what a player starts with an app may take, before it is let take more. */
-const TIMES = 10n;
+export const TIMES = 10n;
 
 /** What the faucet gave, or may have given, is not here after all that time. */
 export class Late extends Told {
@@ -203,10 +203,9 @@ export class Account {
     return (await ERC20.v0_1.allowance.view({ client: this.flyby.client, address: token, args })).value;
   }
 
-  /** What the app may still take of a token. That is `TIMES` as much as they start with, or all they hold if that is more. It is brought
+  /** What the app may still take of a token. That is `TIMES` as much as they `start` with, or all they hold if that is more. It is brought
    * back there behind this, once half of it is used up, so that play never stops for it, and also where it is far more. */
-  async allowed(token = this.coin) {
-    const { start } = this.options;
+  async allowed(token = this.coin, start = this.options.start) {
     if (!start) return this.mayTake(token);
     const [may, held] = await Promise.all([this.mayTake(token), this.flyby.balance(token, this.address, this.since)]);
     const [most, name] = [start * TIMES > held ? start * TIMES : held, toBase58(token)];

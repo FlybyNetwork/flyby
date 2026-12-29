@@ -30,7 +30,7 @@ function fresh() {
     balances[DOLLARS]! += 1000n * DOLLAR;
     return false;
   };
-  return { flyby, asked, balances, done };
+  return { flyby, asked, balances, done, leave: (now?: bigint) => (now === undefined ? may : (may = now)) };
 }
 
 test("a new player gets dollars and lets the game take them once, however many taps wait for it", async () => {
@@ -42,6 +42,19 @@ test("a new player gets dollars and lets the game take them once, however many t
   assert.deepEqual([done.gifts, done.leaves, balances[DOLLARS]], [1, 1, 1000n * DOLLAR]);
   // Fewer tokens for storage, so that more players behind one address get in.
   assert(done.tokens[0]! < 20);
+});
+
+test("the game may take ten times what a player starts with, and what it could take before comes down to that", async () => {
+  const { flyby, leave } = fresh();
+  const player = new Player(flyby, address(1));
+  await player.ready();
+  assert.equal(leave(), 10_000n * DOLLAR);
+  for (const had of [100_000n, 4999n]) {
+    leave(had * DOLLAR);
+    await player.funds();
+    await new Promise((done) => setTimeout(done));
+    assert.equal(leave(), 10_000n * DOLLAR, `${had} before`);
+  }
 });
 
 test("the sign-in brings the dollars once, together with a tap, and none to one who can still tap", async () => {
