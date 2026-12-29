@@ -13,7 +13,7 @@ export interface Kept {
   /** Newest first, and none before the first ball. */
   numbers: number[];
   round?: number;
-  /** The SHA-256 of the request and the proof behind that round. */
+  /** The SHA-256 of the key and the random value behind that round. */
   digest?: string;
   /** Balls that landed so far, and what was bet on the last one and paid for it. */
   spins: bigint;
