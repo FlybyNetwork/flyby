@@ -126,6 +126,7 @@ A session runs the engine of [Project Thruput](https://www.thruput.network/), wh
 [introduced](https://stellar.org/blog/foundation-news/introducing-stellar-project-thruput) as a preview on 28 October 2026. Transactions in one
 block can run side by side, even when they change the same data, and have no fee. Thruput has only a development network so far, and how
 it will relate to Stellar's network [isn't decided](https://www.thruput.network/docs/architecture/).
+[If Thruput changes](https://flyby.network/docs/if-thruput-changes/) says what of an app stays on Stellar, and what would be written again.
 
 - **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank them for it.
 - **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](engine-patches) for how a session uses the engine.
