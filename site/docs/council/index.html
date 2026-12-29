@@ -2,7 +2,7 @@
 <meta name="description" content="Let others run every block again, and have Stellar take nothing from an operator that they do not sign as well." />
 <article>
   <h1>A council</h1>
-  <p class="lede">Members run every block again on their own engines, and sign a commit or a cash-out only if theirs came out the same. Stellar takes nothing the operator signs alone.</p>
+  <p class="lede">Members run every block again on their own engines, and sign a commit or a withdrawal only if theirs came out the same. Stellar takes nothing the operator signs alone.</p>
   <section id="what-a-member-checks">
     <h2>Checks</h2>
     <ul>
@@ -89,7 +89,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>If a member's engine can't start, it runs every block again from the first. So never give it less memory than before.</li>
       <li>While too few are up, the session goes on but nothing reaches Stellar.</li>
       <li>If they fall behind, the session waits for them, slowing to ten blocks a second at the least.</li>
-      <li>A commit or a cash-out waits until enough of them have run its block. If the members start late, the first
+      <li>A commit or a withdrawal waits until enough of them have run its block. If the members start late, the first
         commit can take several minutes on one machine, as they first have to run every block made without them.</li>
     </ul>
     <p>A member needs as much memory, disk and speed as the session. For a block every 10 ms, see <a href="#disk">which part may skip the disk</a>. Start them together.</p>
@@ -97,19 +97,19 @@ chmod +x .engine/quick/thruput</code></pre>
   <section id="witness">
     <h2>Check a session yourself</h2>
     <p>You don't have to be a member. Anybody can be a witness: this command runs a session's blocks again on your own engine, with the
-      <a href="#what-a-member-checks">checks above</a>, and compares every commit and cash-out that reached Stellar with the result.
+      <a href="#what-a-member-checks">checks above</a>, and compares every commit and withdrawal that reached Stellar with the result.
       Nobody has to name you, and you don't need a key.</p>
     <pre data-name="In the repository, with Node and Rust"><code>npm run witness -- --session https://session.flyby.network \
   --to 10000 --rpc https://soroban-rpc.testnet.stellar.gateway.fm</code></pre>
     <p>If you never ran <code>npm start</code> in this folder, run <code>npm ci</code> first. The first check installs the engine, if it's missing, which takes a few minutes. The check of these 10,000 blocks then took 15 minutes on a PC, or
-      5 with <code>--dir /dev/shm/witness</code>, which is a folder in memory on Linux. By then 22 commits, 2 actions and 3 cash-outs had reached
+      5 with <code>--dir /dev/shm/witness</code>, which is a folder in memory on Linux. By then 22 commits, 2 actions and 3 withdrawals had reached
       Stellar, and all of them match. A larger number checks more.</p>
     <p>The last address is a Stellar server. Name any that you trust and that the operator doesn't choose for you. Without <code>--to</code> it goes on with every new block. Stop it with
       Ctrl-C, and it goes on from there the next time. It ends with a number that a script can read:</p>
     <table class="few">
       <thead><tr><th>It ends with</th><th>What that proves</th></tr></thead>
       <tbody>
-        <tr><td>0</td><td><b>All right</b> up to a block: every commit, action and cash-out that the operator brought to Stellar by then follows from the blocks that the session gives</td></tr>
+        <tr><td>0</td><td><b>All right</b> up to a block: every commit, action and withdrawal that the operator brought to Stellar by then follows from the blocks that the session gives</td></tr>
         <tr><td>20</td><td><b>Differs:</b> a transaction on Stellar doesn't follow from the blocks made up to five minutes after it. Or a block's calls make something else than the block says. Or a block takes in another deposit or record than Stellar shows, or tokens that came from nowhere. It names which</td></tr>
         <tr><td>21</td><td><b>Couldn't check:</b> this proves nothing about the operator, for or against. It names what is missing: a server that didn't answer, a transaction that is still open, or a block that can't be run the way it arrived or came differently when asked for again, which may be the line's fault. It ends so too if another session answers at the address by then. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it within the seven days that they keep events, the operator made that deposit or record up</td></tr>
       </tbody>
@@ -123,7 +123,7 @@ chmod +x .engine/quick/thruput</code></pre>
     <h3>What it can't tell</h3>
     <ul>
       <li><b>Whether it's your session.</b> It prints the hub and the operator. Compare them with the ones that your app names.</li>
-      <li><b>What the operator left out.</b> Calls, deposits and records that it never let in aren't in its blocks. A commit, an action or a cash-out
+      <li><b>What the operator left out.</b> Calls, deposits and records that it never let in aren't in its blocks. A commit, an action or a withdrawal
         that the blocks make and that never reached Stellar isn't reported either, unless not one of them did.</li>
       <li><b>What an operator commits through another contract.</b> It can't read such a transaction. It names the first one and ends with 21, and
         nothing after it is compared. An honest operator's gateway never sends one.</li>
@@ -165,7 +165,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>If one person runs all the members, they don't catch that person lying, only bugs and break-ins.</li>
       <li>Members see that a price was posted, not whether it was right.</li>
       <li>They don't notice a deposit that the operator never lets in. Its tokens then stay in the hub.</li>
-      <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and cash-outs then wait until that one has caught up.</li>
+      <li>The session waits for members that say they are behind. If one says it's further than it is and doesn't sign, the session may not wait for a slower one that is needed. Commits and withdrawals then wait until that one has caught up.</li>
       <li>The operator sees each <a href="/docs/random/">random value</a> first. It can hold one back, and steer one that several users share, with a last bet of its own.</li>
       <li>The operator can still leave a call out, stop, or release a record when nobody asked. That would call off an <a href="/docs/templates/auction/">auction</a>.</li>
       <li>Nobody loses money for signing something wrong, and Stellar settles no disputes.</li>

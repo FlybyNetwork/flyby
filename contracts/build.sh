@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
 version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
 thruput --version 2>/dev/null | grep -qF " $version " || {
-  echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --root .tools" >&2
+  echo "This needs version $version of the session engine. \`npm start\` puts it into .tools, and so does: cargo install thruput --version $version --locked --force --root .tools" >&2
   exit 1
 }
 

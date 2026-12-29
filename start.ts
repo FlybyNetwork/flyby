@@ -13,8 +13,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
-import { folderIn, ourBuild } from "./gateway/src/build.ts";
-import { freeOf, installEngine, isInstalled, unfit } from "./gateway/src/install.ts";
+import { ourBuild } from "./gateway/src/build.ts";
+import { freeOf, installEngine, isInstalled, unfit, use } from "./gateway/src/install.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
 import { membersHere } from "./live/members.ts";
 
@@ -238,25 +238,21 @@ const takesOurs = !isRelease && !live && !process.env.FLYBY_ENGINE;
 const freeIn = (dir: string) => Math.floor(freeOf(statfsSync(dir)) / 1e9);
 // The session goes by the same numbers, but says so only once everything is installed. Its folder can be on a disk of its own.
 const freeGb = freeIn(existsSync(join(root, "gateway/data")) ? join(root, "gateway/data") : root);
-const isFetched = takesOurs && existsSync(folderIn(tools) ?? "");
 // Packages and engine come to 1 GB, and building the engine takes more for a while.
-const [left, least] = freeIn(root) < 5 && !(existsSync(join(root, "node_modules")) && (isInstalled() || isFetched)) ? [freeIn(root), 5] : [freeGb, 2];
+const [left, least] = freeIn(root) < 5 && !(existsSync(join(root, "node_modules")) && isInstalled(isRelease)) ? [freeIn(root), 5] : [freeGb, 2];
 if (left < least && !existsSync(session)) {
-  console.error(`Only ${left} GB of disk are free, and a new session needs ${least} to start. Below 2 GB it takes only cash-outs. Make room, best over 10 GB, and start again.`);
+  console.error(`Only ${left} GB of disk are free, and a new session needs ${least} to start. Below 2 GB it takes only withdrawals. Make room, best over 10 GB, and start again.`);
   process.exit(1);
 }
-if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only cash-outs.`);
+if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only withdrawals.`);
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
 if (takesOurs) {
   const ours = await ourBuild(tools, say);
-  if (ours) {
-    process.env.FLYBY_ENGINE = ours;
-    process.env.PATH = [ours, process.env.PATH].join(delimiter);
-  }
+  if (ours) use(ours);
 }
 try {
-  installEngine(say, ", or use `docker compose up`");
+  installEngine(say, { instead: ", or use `docker compose up`", release: isRelease });
 } catch (e) {
   console.error((e as Error).message);
   process.exit(1);

@@ -165,7 +165,7 @@ test("a counter that came home while the page was closed has no number of ledger
   const again = await open(t, store, { ledger: 15 });
   for (let i = 0; i < 50; i++) await new Promise(setImmediate);
   again.take([RELEASED]);
-  assert.match(again.at("log").textContent, /^Back on Stellar with \d\|$/);
+  assert.match(again.at("log").textContent, /^Released, in ledger 14\|cc\|Back on Stellar with \d\|$/);
 });
 
 /** What can be pressed on it, of the controls that take each other's place. */
@@ -282,32 +282,70 @@ test("a trip whose release came before its count is kept too", async (t) => {
   assert.equal((await open(t, store)).last()?.length, STEPS.length);
 });
 
-test("once another trip is over the one before it isn't the last, though the page was not told of the release", async (t) => {
+/** The page's own lines of a trip, without those that Stellar tells. */
+const LANDED = STEPS.slice(2, 4);
+
+test("a trip stays from its landing on, and gets its release from the next page if this one closed before it was told", async (t) => {
   const store = new Map<string, string>();
   const page = await open(t, store);
   page.take([LOCKED]);
   await page.press("go");
   await page.press("home");
-  page.take([RELEASED]);
-  await page.press("go");
-  await page.press("home");
-  assert.equal((await open(t, store)).last(), undefined);
+  const again = await open(t, store, { number: 8n });
+  assert.deepEqual(timeless(again.last()), STEPS.slice(2));
+  // It hears of others, of what it has already, and then of the release.
+  again.take([event("d", "Released", 13, { delegation: 8n, released: true }), LOCKED]);
+  assert.deepEqual(timeless(again.last()), STEPS.slice(2));
+  again.take([RELEASED]);
+  assert.deepEqual(timeless(again.last()), STEPS);
+  assert.match(again.at("ended").textContent, /^Ended with 5, .*14/);
+  assert.deepEqual(timeless((await open(t, store)).last()), STEPS);
 });
 
-test("a counter found home after a reload isn't the last trip shown, and neither is the one before it", async (t) => {
+test("once another trip is over the one before it isn't the last, and each gets only its own release", async (t) => {
+  const store = new Map<string, string>();
+  const page = await open(t, store);
+  page.take([LOCKED]);
+  await page.press("go");
+  await page.press("home");
+  await page.press("go");
+  page.take([RELEASED]);
+  const kept = JSON.parse(store.get("counter-last")!);
+  assert.deepEqual([kept.lines.length, kept.waits], [STEPS.length, undefined], "told while the next one was away");
+  await page.press("home");
+  page.take([RELEASED]);
+  const later = await open(t, store);
+  assert.deepEqual(timeless(later.last()), LANDED);
+  later.take([event("b", "Locked", 20, { arrival: 8n }, "delegated"), event("d", "Released", 26, { delegation: 8n, released: true })]);
+  assert.deepEqual(timeless(later.last())?.slice(0, 2), [["Stellar ledgers closed while it was away|6", undefined], ["Released, in ledger 26|dd", tx("d")]]);
+});
+
+test("a counter found home after a reload is the last trip too, with what Stellar tells of it", async (t) => {
   const store = new Map<string, string>();
   const page = await open(t, store);
   page.take([LOCKED]);
   await page.press("go");
   await page.press("home");
   page.take([RELEASED]);
-  keep({ hub: "HUB", operator: 1, home: "HOME", app: "APP" }, { owner: Keypair.random(), key: new Uint8Array(32) }, true);
+  const mine = { owner: Keypair.random(), key: new Uint8Array(32) };
+  keep({ hub: "HUB", operator: 1, home: "HOME", app: "APP" }, { ...mine, delegation: 9n }, true);
   const found = await open(t, store);
+  found.take([event("b", "Locked", 20, { arrival: 9n }, "delegated")]);
   // It looks three times, two seconds apart, before it's sure.
   for (let i = 0; !/Back on Stellar/.test(found.at("log").textContent) && i < 100; i++) await sleep(100);
-  assert.match(found.at("log").textContent, /^Back on Stellar with/);
-  assert.equal(found.last(), undefined);
-  assert.equal((await open(t, store)).last(), undefined);
+  assert.match(found.at("log").textContent, /^Back on Stellar with 0\|\|Locked, in ledger 20/);
+  assert.equal(found.last(), undefined, "the list of steps has it");
+  const lines = [["Back on Stellar with 0|", undefined], ["Locked, in ledger 20|bb", tx("b")]];
+  assert.deepEqual((await open(t, store)).last(), lines);
+  found.take([event("d", "Released", 26, { delegation: 9n, released: true })]);
+  assert.deepEqual((await open(t, store)).last(), [["Stellar ledgers closed while it was away|6", undefined], ["Released, in ledger 26|dd", tx("d")], ...lines]);
+
+  // One that an older page kept has no number to look for.
+  keep({ hub: "HUB", operator: 1, home: "HOME", app: "APP" }, mine, true);
+  const old = await open(t, store);
+  for (let i = 0; !/Back on Stellar/.test(old.at("log").textContent) && i < 100; i++) await sleep(100);
+  assert.equal(old.last(), undefined);
+  assert.deepEqual((await open(t, store)).last(), lines.slice(0, 1));
 });
 
 test("a tab that sees an older trip home late doesn't put it in the place of a newer one", async (t) => {

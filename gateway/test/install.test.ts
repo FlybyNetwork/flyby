@@ -29,11 +29,11 @@ function folder(t: TestContext, ...names: string[]) {
 
 test("the engine is installed once, and without Rust it says what to do", (t) => {
   const { dir, bin } = folder(t);
-  writeFileSync(join(dir, "run.ts"), 'import { installEngine } from "./gateway/src/install.ts"; try { installEngine(console.log, ", or not"); } catch (e) { console.log((e as Error).message); }');
-  const run = (FLYBY_ENGINE = "") => spawnSync(process.execPath, ["run.ts"], { cwd: dir, encoding: "utf8", env: { PATH: bin, FLYBY_ENGINE } }).stdout;
+  writeFileSync(join(dir, "run.ts"), 'import { installEngine, use } from "./gateway/src/install.ts"; if (process.argv[2] === "use") use(process.argv[3]!); else try { installEngine(console.log, { instead: ", or not", release: process.argv[2] === "release" }); } catch (e) { console.log((e as Error).message); }');
+  const run = (FLYBY_ENGINE = "", ...args: string[]) => spawnSync(process.execPath, ["run.ts", ...args], { cwd: dir, encoding: "utf8", env: { PATH: bin, FLYBY_ENGINE } }).stdout;
 
   assert.equal(run(), "Install Rust first (https://rustup.rs), or not.\n");
-  // It is given `--root .tools` last, and puts the engine there.
+  // It is given its folder last, and puts the engine there.
   writeFileSync(join(bin, "cargo"), `#!/bin/sh
 [ "$1" = --version ] && exit
 echo "cargo $1 $2 $4"
@@ -45,6 +45,36 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
   assert.match(run("elsewhere"), /^FLYBY_ENGINE names .*elsewhere, which has no thruput/);
   assert.equal(run(), `Installing Thruput ${THRUPUT}. This takes a few minutes, once.\ncargo install thruput ${THRUPUT}\n`);
   assert.equal(run(), "");
+  const runs = (env = {}) => spawnSync("thruput", ["--version"], { encoding: "utf8", env: { PATH: `${join(dir, ".tools/bin")}:/usr/bin:/bin`, ...env } }).stdout;
+  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
+
+  // Our build takes its place for everything that looks there, also from a clone that was moved, and the release takes it again without another install.
+  const engine = (folder: string, version: string) => {
+    mkdirSync(join(dir, folder), { recursive: true });
+    writeFileSync(join(dir, folder, "thruput"), `#!/bin/sh\necho "thruput ${version} $# $2"\n`, { mode: 0o755 });
+    return join(dir, folder);
+  };
+  const ours = engine(".tools/engine-1", `${THRUPUT} (test) flyby.1`);
+  run("", "use", ours);
+  assert.equal(run(), "");
+  assert.match(runs(), / flyby\.1 1 \n$/);
+  assert.match(spawnSync(join(dir, ".tools/bin/thruput"), ["a", "b  c"], { encoding: "utf8" }).stdout, / flyby\.1 2 b  c\n$/);
+  const moved = `${dir}-moved`;
+  t.after(() => rmSync(moved, { recursive: true, force: true }));
+  cpSync(dir, moved, { recursive: true });
+  rmSync(join(moved, ".tools/engine-1/thruput"));
+  assert.equal(spawnSync(join(moved, ".tools/bin/thruput"), { encoding: "utf8" }).stdout, "", "it runs the one of its own clone");
+  assert.equal(run("", "release"), "");
+  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
+
+  // One that is gone, or of another version, isn't in the way.
+  run("", "use", ours);
+  rmSync(ours, { recursive: true });
+  assert.equal(run(), "");
+  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
+  run("", "use", engine(".tools/engine-0", "0.1.0"));
+  assert.equal(run(), "");
+  assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
 });
 
 test("a Mac with an Intel chip is told so before anything is built, and no other computer is", () => {
@@ -120,7 +150,7 @@ await installUntil(process.argv[2] ? AbortSignal.abort() : stop.signal, console.
   const begins = `Installing Thruput ${THRUPUT}. This takes a few minutes, once.`;
   const stopped = `The install of Thruput ${THRUPUT} was stopped. The same command begins it again`;
   for (const [how, end] of [["exit 101", `Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`], ["kill -INT $$", stopped], ["kill -HUP $$", stopped], ["exit 0", "installed"]] as const) {
-    writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || ${how}\n`, { mode: 0o755 });
+    writeFileSync(join(bin, "cargo"), `#!/bin/sh\n[ "$1" = --version ] || { /bin/mkdir -p .tools/release/bin; ${how}; }\n`, { mode: 0o755 });
     assert.deepEqual(run(), [begins, end]);
   }
 });

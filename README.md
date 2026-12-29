@@ -212,7 +212,7 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran all four. It only helps if different people do.
 - **Check it yourself.** [One command](https://flyby.network/docs/council/#witness) runs the session's blocks again on your machine, and
-  compares every commit and cash-out on Stellar. It shows a wrong one afterwards. Start it in the session's first seven days, as Stellar's
+  compares every commit and withdrawal on Stellar. It shows a wrong one afterwards. Start it in the session's first seven days, as Stellar's
   servers keep events for about that long.
 - **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator).
 - **The engine:** a session is one node of it, which its own help calls "a local development node". Which engine and code it runs

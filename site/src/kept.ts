@@ -15,7 +15,7 @@ export const SURE = 3;
 export const EVERY_MS = 2000;
 
 type Contracts = { hub: string; operator: number; home: string; app: string };
-type Mine = Pick<Trip, "owner" | "key">;
+type Mine = Pick<Trip, "owner" | "key"> & Partial<Pick<Trip, "delegation">>;
 export interface Kept {
   owner: Keypair;
   key: Uint8Array<ArrayBuffer>;
@@ -23,14 +23,18 @@ export interface Kept {
   sent: number;
   /** Whether it was seen on the session. */
   wasUp: boolean;
+  /** Its number on the hub, by which Stellar's events tell of it. Known once it was up. */
+  delegation?: bigint;
 }
 
 const placeOf = ({ hub, operator, home, app }: Contracts) => [hub, operator, home, app].join();
 
+const isNumber = (value: unknown): value is string => typeof value === "string" && /^\d{1,20}$/.test(value);
+
 function read(): (Kept & { place: string }) | undefined {
   try {
-    const { place, owner, key, sent, wasUp } = JSON.parse(localStorage.getItem(NAME)!);
-    return { place, owner: Keypair.fromSecret(owner), key: Uint8Array.from(key), sent, wasUp };
+    const { place, owner, key, sent, wasUp, delegation } = JSON.parse(localStorage.getItem(NAME)!);
+    return { place, owner: Keypair.fromSecret(owner), key: Uint8Array.from(key), sent, wasUp, ...(isNumber(delegation) && { delegation: BigInt(delegation) }) };
   } catch {
     // There is none, or the browser keeps nothing for this page.
   }
@@ -53,12 +57,12 @@ export function keptOf(contracts: Contracts, mine: Mine) {
 /** To call before it's locked, and again once it's up. False if another tab has locked one meanwhile, whose keys must
  * not be lost. One of a wallet has none to keep: whoever has the wallet can release it. */
 export function keep(contracts: Contracts, mine: Mine, wasUp = false) {
-  const { owner, key } = mine;
+  const { owner, key, delegation } = mine;
   if (!(owner instanceof Keypair)) return true;
   const found = kept(contracts);
   if (found && !isOf(found, mine)) return false;
   try {
-    localStorage.setItem(NAME, JSON.stringify({ place: placeOf(contracts), owner: owner.secret(), key: [...key], sent: wasUp && found ? found.sent : Date.now(), wasUp }));
+    localStorage.setItem(NAME, JSON.stringify({ place: placeOf(contracts), owner: owner.secret(), key: [...key], sent: wasUp && found ? found.sent : Date.now(), wasUp, delegation: delegation?.toString() }));
   } catch (e) {
     console.warn("A reload will lose the counter:", e);
   }
@@ -77,12 +81,21 @@ export function leftBehind(contracts: Contracts) {
   return true;
 }
 
-/** A trip that finished, and what its list of steps said then: each line, and its transaction if it has one. */
-interface Last { session: string; count: string; at: number; lines: { what: string; value: string; tx?: string }[] }
+/** A line of a trip's list of steps, and its transaction if it has one. */
+export interface Line { what: string; value: string; tx?: string }
+/** A trip that finished, and what its list of steps said then, the newest first. */
+interface Last {
+  session: string;
+  count: string;
+  at: number;
+  lines: Line[];
+  /** Until Stellar has told of its release: its number on the hub, and the ledger it was locked in. */
+  waits?: { delegation: string; lockedIn?: number };
+}
 
-export function keepLast(last?: Last) {
+export function keepLast(last: Last) {
   try {
-    localStorage.setItem(LAST, JSON.stringify(last ?? null));
+    localStorage.setItem(LAST, JSON.stringify(last));
   } catch (e) {
     console.warn("A reload will lose the last trip:", e);
   }
@@ -92,8 +105,9 @@ export function lastTrip(session: string): Last | undefined {
   try {
     const last: Last = JSON.parse(localStorage.getItem(LAST)!);
     const isText = (value: unknown, form = /^.{0,99}$/) => typeof value === "string" && form.test(value);
-    const isLine = ({ what, value, tx }: Last["lines"][number]) => isText(what) && isText(value) && (tx === undefined || isText(tx, /^[0-9a-f]{64}$/));
-    if (last.session === session && isText(last.count, /^\d+$/) && Number.isFinite(last.at) && Math.abs(last.at) < 8e15 && last.lines.every(isLine)) return last;
+    const isLine = ({ what, value, tx }: Line) => isText(what) && isText(value) && (tx === undefined || isText(tx, /^[0-9a-f]{64}$/));
+    if (last.session === session && isText(last.count, /^\d+$/) && Number.isFinite(last.at) && Math.abs(last.at) < 8e15 && last.lines.every(isLine)
+      && (!last.waits || (isNumber(last.waits.delegation) && (last.waits.lockedIn === undefined || Number.isInteger(last.waits.lockedIn))))) return last;
   } catch {
     // There is none, or it isn't one of ours.
   }

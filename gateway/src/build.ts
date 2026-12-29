@@ -1,9 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { THRUPUT } from "./version.ts";
 
 const FROM = "https://github.com/FlybyNetwork/flyby/releases/download/engine-flyby.1/";
@@ -26,43 +24,56 @@ function system() {
 /** Where it's put, by its hash, so another one never mixes with it. */
 export const folderIn = (tools: string, build = BUILDS[system()]) => (build ? join(tools, `engine-${build.sha256.slice(0, 12)}`) : undefined);
 
-/** The folder with our build of the engine, fetched once. Nothing if there is none for this system or it can't be had: Thruput's release does then. */
+/** The folder with our build of the engine, fetched once, and again if it's damaged. Nothing if there is none for this system or it can't be had. */
 export async function ourBuild(tools: string, say: (text: string) => void, { from = FROM, build = BUILDS[system()], quietMs = QUIET_MS } = {}) {
-  if (!build) return;
+  if (!build) return void say("There's no build of the engine with our patches for this system. Going on with Thruput's release.");
   const { file, sha256, mb } = build;
   const dir = folderIn(tools, build)!;
-  const part = `${dir}.part`;
-  const instead = "Using Thruput's release instead";
-  if (!existsSync(dir)) {
-    say(`Fetching Thruput's engine with our patches (${mb} MB, once). They're in engine-patches. FLYBY_ENGINE=release takes Thruput's own release.`);
-    const stop = new AbortController();
-    const timer = setTimeout(() => stop.abort(new Error("no answer")), quietMs);
+  const runs = () => {
     try {
-      rmSync(part, { recursive: true, force: true });
-      mkdirSync(part, { recursive: true });
-      const answer = await fetch(from + file, { signal: stop.signal });
-      if (!answer.ok) throw new Error(`${answer.status}`);
-      const hash = createHash("sha256");
-      const passing = new Transform({ transform(chunk, _, done) { timer.refresh(); hash.update(chunk); done(null, chunk); } });
-      await pipeline(answer.body!, passing, createWriteStream(join(part, file)), { signal: stop.signal });
-      // Before anything of it is unpacked or run.
-      const got = hash.digest("hex");
-      if (got !== sha256) throw new Error(`it isn't the file that this repository names: its SHA-256 is ${got}`);
-      execFileSync("tar", ["-xzf", file], { cwd: part });
-      rmSync(join(part, file));
-      renameSync(part, dir);
-    } catch (e) {
-      rmSync(part, { recursive: true, force: true });
-      say(`It can't be fetched (${stop.signal.aborted ? "no answer" : (e as Error).message}). ${instead}.`);
-      return;
-    } finally {
-      clearTimeout(timer);
+      const version = (name: string) => execFileSync(join(dir, name), ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+      version("hog-devnode");
+      return version("thruput").includes(` ${THRUPUT} `);
+    } catch {
+      return false;
     }
-  }
+  };
+  if (runs()) return dir;
+  // Or .tools/bin would go on naming a damaged one.
+  const drop = () => rmSync(dir, { recursive: true, force: true });
+  drop();
+  say(`Fetching Thruput's engine with our patches (${mb} MB, once). They're in engine-patches. FLYBY_ENGINE=release takes Thruput's own release.`);
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(new Error("no answer")), quietMs);
+  let part: string | undefined;
   try {
-    const version = (name: string) => execFileSync(join(dir, name), ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-    version("hog-devnode");
-    if (version("thruput").includes(` ${THRUPUT} `)) return dir;
-  } catch {}
-  say(`Our build of the engine doesn't run on this computer. ${instead}.`);
+    const answer = await fetch(from + file, { signal: stop.signal });
+    if (!answer.ok) throw new Error(`${answer.status}`);
+    const chunks: Uint8Array[] = [];
+    for await (const chunk of answer.body!) {
+      timer.refresh();
+      chunks.push(chunk);
+    }
+    const archive = Buffer.concat(chunks);
+    // Before anything of it is unpacked or run.
+    const got = createHash("sha256").update(archive).digest("hex");
+    if (got !== sha256) throw new Error(`it isn't the file that this repository names: its SHA-256 is ${got}`);
+    mkdirSync(tools, { recursive: true });
+    part = mkdtempSync(`${dir}.`);
+    execFileSync("tar", ["-xzf", "-"], { cwd: part, input: archive });
+    // Another start may have put it there meanwhile.
+    if (!runs()) {
+      drop();
+      renameSync(part, dir);
+    }
+  } catch (e) {
+    say(`It can't be fetched (${stop.signal.aborted ? "no answer" : (e as Error).message}). Going on without it.`);
+    return;
+  } finally {
+    clearTimeout(timer);
+    if (part) rmSync(part, { recursive: true, force: true });
+  }
+  if (runs()) return dir;
+  drop();
+  say("Our build of the engine doesn't run on this computer. Going on without it.");
 }

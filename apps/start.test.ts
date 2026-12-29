@@ -474,17 +474,19 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
 
 const ours = folderIn(".tools");
 test("our build of the engine runs once it's there, unless Thruput's release is asked for", { timeout: 60_000, skip: !ours && "There is none for this system" }, async () => {
-  for (const [asked, folderOf] of [["", (dir: string) => join(dir, ours!)], ["release", () => ""]] as const) {
+  // Whoever runs a public session picks its engine, so nothing is fetched there either.
+  for (const [asked, runs, ...args] of [["", "(ours) flyby.0"], ["release", "(test)"], ["", "(test)", "--live"]] as const) {
     const dir = await folder({
-      [`${ours}/thruput`]: `#!/bin/sh\necho "thruput ${THRUPUT} (ours)"\n`,
+      [`${ours}/thruput`]: `#!/bin/sh\necho "thruput ${THRUPUT} (ours) flyby.0"\n`,
       [`${ours}/hog-devnode`]: "#!/bin/sh\n",
-      "gateway/src/main.ts": `(await import("node:fs")).writeFileSync("which", process.env.FLYBY_ENGINE ?? "");\n${GATEWAY}`,
     });
     for (const name of ["thruput", "hog-devnode"]) chmodSync(join(dir, ours!, name), 0o755);
-    const { child, over, until, said } = runOn(asked, dir, "--apps", "site");
-    await until("Ctrl-C stops everything");
-    assert.equal(readFileSync(join(dir, "gateway/which"), "utf8"), folderOf(dir));
-    assert.doesNotMatch(said(), /Fetching|instead/);
+    const { child, over, said } = runOn(asked, dir, "--apps", "site", ...args);
+    // The gateway starts once the engine is there. A public session gets no further without its pages.
+    while (!existsSync(join(dir, "gateway/gateway.pid"))) await sleep(20);
+    // Where the contracts' build, the tests and a gateway by itself look, too.
+    assert.equal(spawnSync(join(dir, ".tools/bin/thruput"), { encoding: "utf8" }).stdout, `thruput ${THRUPUT} ${runs}\n`);
+    assert.doesNotMatch(said(), /Fetching|without it/);
     child.kill("SIGINT");
     await over;
   }

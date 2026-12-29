@@ -66,14 +66,27 @@ function showLast() {
   for (const { what, value, tx } of last.lines.toReversed()) log(what, tx ? txLink(tx) : value, undefined, $("steps"));
 }
 
-/** Once it's home. The one before is no longer the last then, also if Stellar hasn't told of this one's release yet, or this page didn't see the
- * trip. One that finished after this one began was in another tab, and is the later one. */
+/** Once it's home, also if Stellar hasn't told of its release yet: `tellLast` adds that. One that finished after this one began was in another
+ * tab, and is the later one. */
 function keepTrip() {
   const before = lastTrip(session);
   if (before && before.at > (releasedAt ? +releasedAt : beganAt)) return;
   const lines = [...$("log").children].map(({ children: [what, value] }) => (
     { what: what!.textContent!, value: value!.textContent!, tx: (value!.children[0] as HTMLAnchorElement | undefined)?.href.slice(-64) }));
-  keepLast(releasedAt && { session, count: String(onStellar), at: +releasedAt, lines });
+  keepLast({ session, count: String(onStellar), at: releasedAt ? +releasedAt : Date.now(), lines, ...(!releasedAt && lastFlight! >= 0n && { waits: { delegation: String(lastFlight), lockedIn } }) });
+}
+
+/** Writes the event into the last trip that was kept, if it's about that one and came after it. */
+function tellLast(e: Entry) {
+  const last = lastTrip(session);
+  if (!last?.waits || String(flightOf(e)) !== last.waits.delegation) return;
+  const link = txLink(e.tx);
+  const line = { what: said(e), value: link.textContent!, tx: (link as HTMLAnchorElement).href?.slice(-64) };
+  const lines = last.lines.some(({ what, tx }) => what === line.what && tx === line.tx) ? last.lines : [line, ...last.lines];
+  const lockedIn = e.name === "delegated" ? e.ledger : last.waits.lockedIn;
+  if (!isEnd(e)) keepLast({ ...last, lines, waits: { ...last.waits, lockedIn } });
+  else keepLast({ session, count: last.count, at: +e.at, lines: lockedIn ? [{ what: MEANWHILE, value: String(e.ledger - lockedIn) }, ...lines] : lines });
+  showLast();
 }
 
 function show() {
@@ -240,11 +253,15 @@ function earlier(flyby: Flyby, contracts: Contracts) {
   return found && new Trip(flyby, contracts, found.owner, found.key);
 }
 
+function follow(delegation?: bigint) {
+  [lastFlight, lockedIn, releasedAt] = [delegation, undefined, undefined];
+  // Stellar's events may have told of it before this page knew its number.
+  recent.forEach(logFlight);
+}
+
 function aboard(flying: Trip) {
   hero.away();
-  [lastFlight, lockedIn, releasedAt] = [flying.delegation, undefined, undefined];
-  // Stellar's events may have told of it before the call returned.
-  recent.forEach(logFlight);
+  follow(flying.delegation);
   after("Your counter is on Flyby.", "Use it", () => {
     $("go").hidden = true;
     $("aboard").hidden = false;
@@ -258,7 +275,12 @@ async function goOn(flying: Trip, contracts: Contracts) {
   if (!found) return "never";
   beganAt = found.sent;
   const where = await whereIs(flying, found);
-  if (where === "home") landed(await flying.there());
+  if (where === "home") {
+    const count = await flying.there();
+    // None is known of one that an older page kept.
+    follow(found.delegation ?? -1n);
+    landed(count);
+  }
   if (where !== "up") return where;
   keep(contracts, flying, true);
   [onStellar, onSessionNow] = await Promise.all([flying.there(), flying.here()]);
@@ -414,26 +436,30 @@ let releasedAt: Date | undefined;
 let beganAt = 0;
 let session = "";
 
+const MEANWHILE = "Stellar ledgers closed while it was away";
+const said = (e: Entry) => `${nameOf(e)}, in ledger ${e.ledger}`;
+const isEnd = (e: Entry) => !!e.fields.released || e.name === "rolled_back";
+/** A hand-over's place in line is the record's number from then on. */
+const flightOf = (e: Entry) => e.fields.delegation ?? (e.name === "delegated" ? e.fields.arrival : undefined);
+
 /** Writes the event in the visitor's log if it is about their flight. */
 function logFlight(e: Entry) {
-  // A hand-over's place in line is the record's number from then on.
-  const flight = e.fields.delegation ?? (e.name === "delegated" ? e.fields.arrival : undefined);
+  const flight = flightOf(e);
   if (flight === undefined || flight !== lastFlight) return;
   if (e.name === "delegated" || e.fields.released) hero.told(e.ledger, !!e.fields.released);
-  log(`${nameOf(e)}, in ledger ${e.ledger}`, txLink(e.tx), e.id);
-  const isEnd = e.fields.released || e.name === "rolled_back";
-  if (isEnd) releasedAt = e.at;
+  log(said(e), txLink(e.tx), e.id);
+  if (isEnd(e)) releasedAt = e.at;
   if (e.name === "delegated") lockedIn = e.ledger;
-  if (isEnd && lockedIn) log("Stellar ledgers closed while it was away", String(e.ledger - lockedIn), "meanwhile");
-  if (isEnd && !trip) keepTrip();
+  if (isEnd(e) && lockedIn) log(MEANWHILE, String(e.ledger - lockedIn), "meanwhile");
   if (trip?.delegation !== flight) return;
-  if (isEnd) void landLate(trip);
+  if (isEnd(e)) void landLate(trip);
   else if (e.name === "committed") void reread(trip);
 }
 
 function takeEntries(entries: Entry[]) {
   for (const e of entries) {
     logFlight(e);
+    tellLast(e);
   }
   recent.push(...entries);
   recent.splice(0, recent.length - SHOWN);

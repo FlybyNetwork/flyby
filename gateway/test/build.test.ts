@@ -7,6 +7,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BUILDS, ourBuild } from "../src/build.ts";
 import { THRUPUT } from "../src/version.ts";
 
@@ -51,7 +52,7 @@ test("a file that the repository doesn't name is neither unpacked nor kept", asy
   const { tools, get } = await release(t);
   const { at, said } = await get({ sha256: "0".repeat(64) });
   assert.equal(at, undefined);
-  assert.match(said, /isn't the file that this repository names: its SHA-256 is [0-9a-f]{64}\)\. Using Thruput's release instead\.$/);
+  assert.match(said, /isn't the file that this repository names: its SHA-256 is [0-9a-f]{64}\)\. Going on without it\.$/);
   assert.ok(isEmpty(tools));
 });
 
@@ -67,21 +68,69 @@ test("without the file, or with half of it, Thruput's release is used, and the n
     const { at, said } = await get({}, quietMs);
     assert.equal(at, undefined);
     assert.match(said, why);
-    assert.match(said, /Using Thruput's release instead\.$/);
+    assert.match(said, /Going on without it\.$/);
     assert.ok(isEmpty(tools));
   }
   serve((r) => void r.end(archive));
   assert.ok((await get()).at);
 });
 
-test("a build that doesn't run here, or is of another version, isn't used and isn't fetched again", async (t) => {
-  const { get, asked } = await release(t, "0.1.0");
-  for (let i = 0; i < 2; i++) {
-    const { at, said } = await get();
-    assert.equal(at, undefined);
-    assert.match(said, /doesn't run on this computer\. Using Thruput's release instead\.$/);
+test("a build that doesn't run here, or is of another version, isn't used", async (t) => {
+  const { get } = await release(t, "0.1.0");
+  const { at, said } = await get();
+  assert.equal(at, undefined);
+  assert.match(said, /doesn't run on this computer\. Going on without it\.$/);
+});
+
+test("a damaged build is fetched again", async (t) => {
+  const { tools, get, asked, serve } = await release(t);
+  const { at } = await get();
+  for (const damage of [() => writeFileSync(join(at!, "hog-devnode"), ""), () => rmSync(join(at!, "thruput"))]) {
+    damage();
+    assert.equal((await get()).at, at);
+    assert.deepEqual(readdirSync(at!).sort(), ["hog-devnode", "thruput"]);
   }
-  assert.equal(asked(), 1);
+  assert.equal(asked(), 3);
+  assert.equal(readdirSync(tools).length, 1);
+  // Nothing goes on with half of it.
+  rmSync(join(at!, "hog-devnode"));
+  serve((r) => void r.writeHead(404).end());
+  assert.equal((await get()).at, undefined);
+  assert.ok(isEmpty(tools));
+});
+
+test("a slow download goes on for as long as something comes", async (t) => {
+  const { archive, get, serve } = await release(t);
+  serve(async (r) => {
+    const size = Math.ceil(archive.length / 8);
+    for (let i = 0; i < 8; i++) {
+      r.write(archive.subarray(i * size, (i + 1) * size));
+      await sleep(250);
+    }
+    r.end();
+  });
+  assert.ok((await get({}, 1000)).at);
+});
+
+test("two starts at once both get it", async (t) => {
+  const { tools, archive, get, serve } = await release(t);
+  const waiting: ServerResponse[] = [];
+  serve((r) => {
+    if (waiting.push(r) === 2) for (const one of waiting) one.end(archive);
+  });
+  const [one, two] = await Promise.all([get(), get()]);
+  assert.ok(one.at);
+  assert.equal(two.at, one.at);
+  assert.equal(readdirSync(tools).length, 1);
+});
+
+test("a system without a build is told so", async (t) => {
+  const real = Object.getOwnPropertyDescriptor(process, "platform")!;
+  t.after(() => Object.defineProperty(process, "platform", real));
+  Object.defineProperty(process, "platform", { ...real, value: "freebsd" });
+  const said: string[] = [];
+  assert.equal(await ourBuild("nowhere", (text) => said.push(text)), undefined);
+  assert.deepEqual(said, ["There's no build of the engine with our patches for this system. Going on with Thruput's release."]);
 });
 
 test("the page for operators names the same files and hashes", () => {

@@ -32,7 +32,9 @@ test("a reload finds the same keys, from before the lock until the counter is ho
   const before = kept(here)!;
   assert.deepEqual([before.owner.secret(), [...before.key], before.wasUp], [mine.owner.secret(), [...mine.key], false]);
   keep(here, mine, true);
-  assert.deepEqual([kept(here)!.wasUp, kept(here)!.sent], [true, before.sent]);
+  assert.deepEqual([kept(here)!.wasUp, kept(here)!.sent, kept(here)!.delegation], [true, before.sent, undefined]);
+  keep(here, { ...mine, delegation: 7n }, true);
+  assert.equal(kept(here)!.delegation, 7n);
   forget(mine);
   assert.equal(kept(here), undefined);
 });
@@ -116,13 +118,14 @@ test("no answer is no news: the page says so and keeps the keys", async () => {
   await assert.rejects(look(9000, true, false, "error").where, /out of reach/);
 });
 
-test("the last trip is given back as it was kept, and not to another session or once it's forgotten", () => {
+test("the last trip is given back as it was kept, and not to another session", () => {
   const last = { session: "S", count: "5", at: 1000, lines: [{ what: "Released, in ledger 14", value: "aaaaaaaa…", tx: "a".repeat(64) }, { what: "Added 1, 5 times", value: "60 ms each" }] };
   keepLast(last);
   assert.deepEqual(lastTrip("S"), last);
   assert.equal(lastTrip("S2"), undefined);
-  keepLast();
-  assert.equal(lastTrip("S"), undefined);
+  const waits = { delegation: "7", lockedIn: 10 };
+  keepLast({ ...last, waits });
+  assert.deepEqual(lastTrip("S")?.waits, waits);
 });
 
 test("a last trip that isn't as this page writes it is not shown", () => {
@@ -130,6 +133,6 @@ test("a last trip that isn't as this page writes it is not shown", () => {
   const put = (last: unknown) => (store.set("counter-last", JSON.stringify(last)), lastTrip("S"));
   assert(put(good));
   const lines = [{ tx: "../x" }, { tx: "A".repeat(64) }, { tx: ["a".repeat(64)] }, { tx: null }, { value: undefined }, { what: 1 }, { what: "x".repeat(100) }].map((odd) => ({ lines: [{ ...good.lines[0], ...odd }] }));
-  for (const odd of [...lines, { lines: [null] }, { lines: undefined }, { count: 5 }, { count: "five" }, { at: "now" }, { at: 9e15 }, { session: 1 }]) assert.equal(put({ ...good, ...odd }), undefined, JSON.stringify(odd));
+  for (const odd of [...lines, { lines: [null] }, { lines: undefined }, { count: 5 }, { count: "five" }, { at: "now" }, { at: 9e15 }, { session: 1 }, { waits: 7 }, { waits: { delegation: 7 } }, { waits: { delegation: "-1" } }, { waits: { delegation: "7", lockedIn: "10" } }]) assert.equal(put({ ...good, ...odd }), undefined, JSON.stringify(odd));
   for (const odd of [null, 1, "x", []]) assert.equal(put(odd), undefined);
 });

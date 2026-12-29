@@ -31,7 +31,7 @@ npm run example    # in a second terminal: one record and one token, all the way
 ```
 
 - It's ready when it prints `Ctrl-C stops everything.` The gateway listens on `http://127.0.0.1:8787`.
-- The first run compiles the engine for some minutes. `CARGO_BUILD_JOBS=4 npm start` spares some cores.
+- The first run downloads the engine. On a system without a build of ours it compiles Thruput's release for some minutes, and `CARGO_BUILD_JOBS=4 npm start` spares some cores.
 - `npm start -- --network local` uses a private Stellar network in Docker, and only prices come from outside.
 - All the apps want 8 GB of memory. For your own you need none of them: `npm start -- --apps site`.
 - Ignore price source warnings.

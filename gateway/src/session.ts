@@ -45,7 +45,7 @@ import { came, startStock } from "./stock.ts";
 import { assetContract, hubCalls, isThere, land, payRent, uploadCode } from "./stellar.ts";
 import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
-import { load, replaceAside, save, toText } from "./text.ts";
+import { kept, load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
 import { whole } from "./whole.ts";
 import { answered } from "./within.ts";
@@ -621,15 +621,6 @@ export async function deployHub(net: StellarNetwork, owner: Keypair) {
 }
 
 const paymentsFile = (dir: string, { port }: Pick<Saved, "port">) => join(dir, `payments-${port}.db`);
-
-/** What a file holds, or nothing if it is missing or was cut short. */
-function kept(file: string) {
-  try {
-    return existsSync(file) ? load(file) : undefined;
-  } catch (e) {
-    if (!(e instanceof SyntaxError)) throw e;
-  }
-}
 
 /** What says that a session was at work here, whatever else is gone. */
 function traceOf(dir: string) {

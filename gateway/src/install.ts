@@ -1,10 +1,14 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { delimiter, join, resolve } from "node:path";
+import { mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { THRUPUT } from "./version.ts";
 
 const root = join(import.meta.dirname, "../..");
+const tools = join(root, ".tools");
+/** Where cargo puts Thruput's release. */
+const RELEASE = join(tools, "release/bin");
 
 /** The bytes that are free on a disk. Some can hold only so many files, and a block is two of about 6 KB. */
 export const freeOf = ({ bavail, bsize, files, ffree }: { bavail: number; bsize: number; files: number; ffree: number }) => Math.min(bavail * bsize, files ? ffree * 6000 : Infinity);
@@ -19,9 +23,19 @@ export function unfit({ platform, arch }: { platform: string; arch: string } = p
   return "The engine doesn't run on a Mac with an Intel chip";
 }
 
-/** What installs the engine that fits our contracts in .tools, unless it's there. `instead` is another way for somebody without Rust. */
-function installing(say: (text: string) => void, instead = "") {
-  const tools = join(root, ".tools");
+/** Makes this folder's engine the one that everything in this repository runs, as all of it looks in .tools/bin first. */
+export function use(folder: string) {
+  const bin = join(tools, "bin");
+  mkdirSync(bin, { recursive: true });
+  const mine = join(bin, `thruput.${process.pid}`);
+  // Not a link: on a Mac the engine would look for its other files beside that.
+  writeFileSync(mine, `#!/bin/sh\nexec "\${0%/*}/${relative(realpathSync(bin), realpathSync(folder))}/thruput" "$@"\n`, { mode: 0o755 });
+  renameSync(mine, join(bin, "thruput"));
+}
+
+/** What installs the engine that fits our contracts in .tools, unless it's there. `instead` is another way for somebody without Rust.
+ * With `release` our own build isn't enough. */
+function installing(say: (text: string) => void, { instead = "", release = false } = {}) {
   const named = process.env.FLYBY_ENGINE && resolve(process.env.FLYBY_ENGINE);
   const env = { ...process.env, PATH: [named, join(tools, "bin"), process.env.PATH].filter(Boolean).join(delimiter) };
   const version = (command: string) => {
@@ -31,28 +45,38 @@ function installing(say: (text: string) => void, instead = "") {
       return undefined;
     }
   };
-  if (version("thruput")?.includes(` ${THRUPUT} `)) return;
+  const fits = (command: string) => {
+    const found = version(command);
+    return !!found?.includes(` ${THRUPUT} `) && !(release && found.includes("flyby."));
+  };
+  if (fits("thruput")) return;
   if (named) throw new Error(`FLYBY_ENGINE names ${named}, which has no thruput ${THRUPUT}. Build it again from engine-patches, or start without it.`);
+  // It would stand in the way of a good one on the PATH.
+  rmSync(join(tools, "bin/thruput"), { force: true });
+  if (fits("thruput")) return;
+  if (fits(join(RELEASE, "thruput"))) return use(RELEASE);
   const why = unfit();
   if (why) throw new Error(`${why}. Use Linux or a Mac with an Apple chip.`);
   if (version("cargo") === undefined) throw new Error(`Install Rust first (https://rustup.rs)${instead}.`);
   say(`Installing Thruput ${THRUPUT}. This takes a few minutes, once.`);
-  return ["cargo", ["install", "thruput", "--version", THRUPUT, "--locked", "--root", tools], { env, cwd: root, stdio: "inherit" }] as const;
+  return ["cargo", ["install", "thruput", "--version", THRUPUT, "--locked", "--root", join(RELEASE, "..")], { env, cwd: root, stdio: "inherit" }] as const;
 }
 
 /** Whether it's there already. */
-export function isInstalled() {
+export function isInstalled(release = false) {
   try {
-    return !installing(() => {});
+    return !installing(() => {}, { release });
   } catch {
     return false;
   }
 }
 
 /** Installs it if it's missing, and nothing else runs meanwhile. */
-export function installEngine(say: (text: string) => void, instead?: string) {
-  const how = installing(say, instead);
-  if (how) execFileSync(...how);
+export function installEngine(say: (text: string) => void, asked?: { instead?: string; release?: boolean }) {
+  const how = installing(say, asked);
+  if (!how) return;
+  execFileSync(...how);
+  use(RELEASE);
 }
 
 /** The same beside everything else, until `signal` ends it. */
@@ -85,6 +109,7 @@ export async function installUntil(signal: AbortSignal, say: (text: string) => v
     signal.throwIfAborted();
     if (by) throw new Error(`The install of Thruput ${THRUPUT} was stopped. The same command begins it again`);
     if (code !== 0) throw new Error(`Thruput ${THRUPUT} couldn't be installed. What cargo says about it is above`);
+    use(RELEASE);
   } finally {
     process.off("exit", atOnce);
     signal.removeEventListener("abort", end);

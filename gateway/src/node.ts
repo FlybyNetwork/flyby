@@ -10,8 +10,7 @@ import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
 import { isAnswered } from "./ports.ts";
 import { THRUPUT } from "./version.ts";
 
-/** Where `npm start` installs the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names a folder
- * with our own build of it. */
+/** Where `npm start` puts the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names the folder of another build. */
 const TOOLS = process.env.FLYBY_ENGINE ? resolve(process.env.FLYBY_ENGINE) : join(import.meta.dirname, "../../.tools/bin");
 /** How our own build names itself. It makes blocks on demand. */
 const OURS = /\bflyby\.\d/;
