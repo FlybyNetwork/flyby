@@ -22,8 +22,9 @@ npm start        # then open http://localhost:5172/fly/ and send the counter up
 
 This starts a session on Stellar testnet, the site and eleven apps. The terminal prints the address of every page, and `Ctrl-C` stops them.
 
-- You need Node 22.18 or newer and [Rust](https://rustup.rs), or only Docker and `docker compose up`.
-- It takes 8 GB of memory and well over 10 GB of free disk. `npm start -- --apps site,tapline` starts less.
+- You need Node 22.18 or newer and [Rust](https://rustup.rs), or only Docker and `docker compose up`. On a Mac with an Intel chip only Docker works.
+- It takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads. `npm start -- --apps site,tapline` starts less.
+- On an ext4 disk, which Docker usually has, the engine stops for good at about 8.4 million blocks, [a day at full speed](https://flyby.network/docs/operator/#disk).
 - It needs no environment variables ([two are optional](https://flyby.network/docs/local/#three-ways)) and no keys. Testnet's faucet pays.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 
@@ -82,7 +83,8 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 | An offer on Exchange, placed from a home | [65 ms](evidence/offers.txt) at the median |
 | A tap on Tapline, from a home | [67 ms](evidence/taps.txt) at the median |
 | Locking a record on testnet | [0.018 to about 0.10 XLM](https://flyby.network/docs/project/#costs), and 2.75 the first time with our counter's code |
-| `npm start` in a fresh clone on a clean Linux PC, until every page was up | [3 minutes and 38 seconds](evidence/first-start.txt) |
+| `docker compose up` in a fresh clone on a 2016 laptop with 4 cores, until every page was up | [10 minutes and 27 seconds](evidence/first-start.txt) |
+| The same with `npm start`, on 6 threads of a Ryzen 7 9850X3D | [3 minutes and 38 seconds](evidence/first-start.txt) |
 
 [How we measured, and the rest](evidence/README.md)
 

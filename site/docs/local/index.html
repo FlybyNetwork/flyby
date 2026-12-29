@@ -14,7 +14,8 @@
 <li>All twelve pages want 8&nbsp;GB of memory. A container with 3&nbsp;GB ran out after ten.</li>
 <li>Have well over 10&nbsp;GB of disk free. With less than 10 left, a session slows down.</li>
 <li>On a clean Linux PC every page was up 3 minutes and 38 seconds after the first command. 86 seconds of that went into the engine, which is built once.</li>
-<li>With <code>docker compose up</code> the first start compiles the session engine too: every page was up after 3 minutes and 21 seconds on a PC with 16 threads. A smaller machine takes longer.</li>
+<li>With <code>docker compose up</code> the first start compiles the session engine too: every page was up after 3 minutes and 21 seconds on a PC with 16 threads, and after 10 minutes and 27 seconds on a 2016 laptop with 4 cores.</li>
+<li>On a Mac with an Intel chip only Docker works.</li>
 <li>You need no environment variables. Two are optional: <code>FLYBY_ENGINE</code> names <a href="/docs/operator/#our-engine">another build of the engine</a>, and <code>ENGINE_MEMORY=8G</code> gives it more memory than 2&nbsp;GB.</li>
 <li>Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on.</li>
 <li>Three packages of the wallet kit, for WalletConnect, Reown and HOT Wallet, are replaced by an empty one, as no page here loads them. <a href="https://github.com/FlybyNetwork/flyby/blob/main/SECURITY.md#packages-we-leave-out">How to get them back</a>.</li>
