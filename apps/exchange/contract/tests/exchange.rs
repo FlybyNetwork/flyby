@@ -89,21 +89,27 @@ impl Market {
 
     fn with(names: &[&'static str]) -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
-        let token = flyby_token::register_mock_contract(&env);
-        token.deploy_contract_to(&who("base"));
-        token.deploy_contract_to(&who("quote"));
         if std::env::var("BUILT").is_ok() {
-            // What is shipped, for `costs`.
-            let built = concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../contracts/engine/exchange.rv32a"
-            );
-            let contract = load_rv32_contract(built);
-            env.setup_create_contract(&contract);
-            env.setup_create_deployment(&who("exchange"), &contract);
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, places) in [
+                ("flyby_port", &["port"][..]),
+                ("flyby_feed", &["feed"]),
+                ("flyby_token", &["base", "quote"]),
+                ("exchange", &["exchange"]),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                for at in places {
+                    env.setup_create_deployment(&who(at), &contract);
+                }
+            }
         } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_feed::register_mock_contract(&env).deploy_contract_to(&who("feed"));
+            let token = flyby_token::register_mock_contract(&env);
+            token.deploy_contract_to(&who("base"));
+            token.deploy_contract_to(&who("quote"));
             exchange::register_mock_contract(&env).deploy_contract_to(&who("exchange"));
         }
         let m = Market {
