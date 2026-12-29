@@ -32,3 +32,11 @@ it("shows the reason, a reload where that can help, and the game as a film", asy
   const insecure = noGpuPanel({ why: "insecure", detail: "" });
   await vi.waitFor(() => expect(tags(insecure)).toEqual(["h1", "p", "p", "p", "video"]));
 });
+
+it("names the browsers it runs in to one without WebGPU, and shows no film beside the recorded match", () => {
+  vi.stubGlobal("document", { readyState: "complete", createElement: (tag: string) => new El(tag) });
+  vi.stubGlobal("navigator", { userAgent: "", platform: "" });
+  const kids = (noGpuPanel({ why: "missing", detail: "" }, true) as unknown as El).kids as El[];
+  expect(kids.map((kid) => kid.tag)).toEqual(["h2", "p", "p", "button", "p", "p"]);
+  expect(kids[2].textContent).toMatch(/Chrome and Edge.*Safari.*Firefox/);
+});

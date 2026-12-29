@@ -50,6 +50,10 @@ const CSS = `
 .hf-door .hf-load p{margin:0}
 .hf-door .hf-load [role=alert]{color:var(--loss)}
 .hf-door .hf-failed{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.hf-door .hf-nogpu{display:grid;justify-items:start;gap:10px;color:var(--text)}
+.hf-door .hf-nogpu :is(h2,p){margin:0;color:inherit}
+.hf-door .hf-nogpu h2{font:500 18px/1.3 var(--sans);color:var(--ink)}
+.hf-door .hf-nogpu .hf-nogpu-code{font:12px/1.4 var(--mono);color:var(--soft);overflow-wrap:anywhere}
 .hf-door .hf-voice{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .hf-door .hf-stage{position:absolute;inset:28px 0 0 calc(clamp(24px,4.4vw,96px) + 372px);opacity:0;transition:opacity .5s}
 .hf-door .hf-stage.on{opacity:1}

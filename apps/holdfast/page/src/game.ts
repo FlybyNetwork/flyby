@@ -92,7 +92,7 @@ async function boot(door: Door | null, store: Promise<SettingsStore>): Promise<v
     () => new Worker(new URL("./render/saltline/bakeWorker.ts", import.meta.url), { type: "module" }),
     (line) => console.warn(line),
   );
-  // No WebGPU: the page says what to do, in place of the door too, and no WebGL picture is drawn that no check has measured.
+  // No WebGPU: the page says what to do, and no WebGL picture is drawn that no check has measured.
   const gpuStart = await startGpu();
   if ("why" in gpuStart) return noWebGPU(door, gpuStart);
   const { card: gpu, started } = gpuStart;
@@ -640,14 +640,18 @@ let gpuTold = false;
 
 function noWebGPU(door: Door | null, no: NoGpu): void {
   gpuTold = true;
-  door?.close();
   const el = document.getElementById("boot");
   if (!el) return;
-  el.classList.remove("done");
-  const top = document.createElement("b");
-  top.className = "hf-name";
-  top.append(gameName());
-  el.replaceChildren(top, noGpuPanel(no));
+  // At the door it stands beside the recorded match, which needs no graphics card.
+  if (door?.account.isConnected && el.classList.contains("done")) door.fail(noGpuPanel(no, true));
+  else {
+    door?.close();
+    el.classList.remove("done");
+    const top = document.createElement("b");
+    top.className = "hf-name";
+    top.append(gameName());
+    el.replaceChildren(top, noGpuPanel(no));
+  }
   console.error(noGpuLine(no));
   loadBar?.stop();
   endLoad("failed");
