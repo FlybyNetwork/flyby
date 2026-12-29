@@ -36,7 +36,7 @@ export async function canReceive(to: string, { net, token, symbol, amount }: Ask
   const [entry, memo, room] = await Promise.all([entryOf(net, to), needsMemo(net, to), isXlm(net, token) ? undefined : roomFor(net, to, token)]).catch((e) => {
     throw new Told("Stellar didn't answer, so we couldn't check that address. Nothing was sent. Try again in a moment.", { cause: e });
   });
-  if (memo) throw new Told("That address needs a memo, as an exchange's does, and we can't send one. The money would be lost there. Use an account of your own.");
+  if (memo) throw new Told("This account needs a note with each payment, and we can't add one. Use another address.");
   if (!entry) {
     if (!isXlm(net, token)) throw new Told(`There's no account at that address yet, so it can't take ${symbol}. Check the address.`);
     if (amount < OPENS) throw new Told("There's no account at that address yet. Check it, or send at least 1 XLM, which opens it.");

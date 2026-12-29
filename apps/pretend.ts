@@ -37,7 +37,7 @@ export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) 
   mock.method(rpc.Server.prototype, "getAccountEntry", async () => entry);
   mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: 10n ** 20n }));
   const flyby = {
-    client: { getBalance: async () => ({ rawBalance: 0n }), getEvents: async () => ({ events: [], nextCursor: null }), getChainTip: async () => ({ blockHeight: blockHeight++ }) },
+    client: { getBalance: async () => ({ rawBalance: 0n }), getEvents: async () => ({ events: [], nextCursor: null, latestIndexedBlockHeight: blockHeight }), getChainTip: async () => ({ blockHeight: blockHeight++ }) },
     status: {
       hub: "hub", operator: 1, blockMs: 10, port: toBase58(address(6)), network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" },
       tokens: [
@@ -68,18 +68,24 @@ export function session(entry = { balance: 10_000n * TOKEN, numSubEntries: 0 }) 
 
 /** A call that sends money, the hash it was signed with, and the last block it can run in. */
 export interface Exits { token: ContractAddress; to: string; amount: bigint; hash: string; until: bigint; player: ContractAddress }
+/** The receipts of all that ran, by the hash. */
+const ran = new Map<string, object>();
 /** Has the session's wallets send money as `send` says, which gives the receipt. For players that are made after this. */
 export function exiting(flyby: Flyby, send: (it: Exits) => Promise<object>) {
   type Call = { invocation: Omit<Exits, "hash" | "until" | "player">; blockExpiryHeight: bigint };
   // Once: of two over each other, one would stay behind.
   if (!("mock" in FlybyToken.v0_1.exit.invocation)) mock.method(FlybyToken.v0_1.exit, "invocation", ((token: ContractAddress, _gas: unknown, { to, amount }: { to: Uint8Array; amount: bigint }) => ({ token, to: fromEngine(to as never), amount })) as never);
   const { wallet } = flyby;
+  // A test's own comes before it.
+  if (!flyby.client.getTransactionReceipt) flyby.client.getTransactionReceipt = (async ({ transactionHash }: { transactionHash: Uint8Array }) => ran.get(toBase58(transactionHash)) ?? null) as never;
   flyby.wallet = ((seed: Uint8Array) => {
     const its = wallet(seed);
     return { ...its, executeAndWait: async ({ invocation, blockExpiryHeight: until }: Call, wait?: CallWait) => {
       const hash = crypto.getRandomValues(new Uint8Array(32));
       await wait?.onSigned?.(hash);
-      return { receipt: await send({ ...invocation, hash: toBase58(hash), until, player: its.account.address }) };
+      const receipt = await send({ ...invocation, hash: toBase58(hash), until, player: its.account.address });
+      ran.set(toBase58(hash), { ...receipt, execution: { result: "return" } });
+      return { receipt };
     } };
   }) as never;
 }

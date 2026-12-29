@@ -22,7 +22,7 @@ const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
   return give();
 };
-mock.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: answer(() => stellar.memo), openHub: () => ({ paid: answer(() => ({ result: stellar.paid })) }) } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: answer(() => stellar.memo), openHub: () => ({ paid: answer(() => ({ result: stellar.paid })) }) } });
 const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
@@ -33,7 +33,7 @@ mock.module("./trust.ts", { namedExports: {
 const { startMoney } = await import("./panel.ts");
 import type { Call } from "./account.ts";
 import type { Out } from "./purse.ts";
-const { NoWord, Purse } = await import("./purse.ts");
+const { Elsewhere, NoWord, Purse } = await import("./purse.ts");
 
 const called: Call[] = [{ hash: "1".repeat(32), from: "1", until: "301" }];
 /** The page of somebody who has 100 of each coin in the app, with the panel open. */
@@ -46,6 +46,7 @@ async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coin
   mock.method(rpc.Server.prototype, "getEvents", async () => ({ events: [] }));
   mock.method(flyby_engine.v0_1.ExitEvent, "singleFromReceipt", ({ total }: { total: bigint }) => ({ fields: { total } }));
   const held = { XLM: 100n * TOKEN, TESTUSD: 0n }, went: { to: string; amount: bigint; symbol: string }[] = [], said: string[] = [];
+  const totalTo = (to: string) => went.filter((one) => one.to === to).reduce((sum, one) => sum + one.amount, 0n);
   const symbolOf = (token: ContractAddress) => (token[0] === 8 ? "XLM" : "TESTUSD");
   const player = {
     address: address(2), changed() {}, isDeaf: false,
@@ -59,9 +60,11 @@ async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coin
       await before(amount, called[0]!);
       went.push({ to, amount, symbol: symbolOf(token) });
       held[symbolOf(token)] -= amount;
-      return { total: went.filter((one) => one.to === to).reduce((sum, one) => sum + one.amount, 0n) };
+      return { total: totalTo(to) };
     },
   };
+  // What the session has of the last call: that it ran, once it has paid something out.
+  Object.assign(flyby.client, { getTransactionReceipt: async () => (went.length ? { execution: { result: "return" }, total: totalTo(went.at(-1)!.to) } : null) });
   let change = (_?: object) => {};
   const signIn = { who: who as object | undefined, need: async () => signIn.who, onChange: (then: typeof change) => void (change = then) };
   const money = startMoney({ flyby, me: player as never, signIn: signIn as never, name: "app", coins, say: (text) => said.push(text), ...more });
@@ -112,7 +115,8 @@ test("an address is looked up and shown in full, and only the press after that s
   await go(page);
   assert.deepEqual(page.went, []);
   assert.ok(shown().some(({ textContent }) => textContent.replaceAll(" ", "") === friend && textContent !== friend));
-  assert.ok(shown().some(({ textContent }) => /can't be undone.*memo/.test(textContent)));
+  const warning = shown().findIndex(({ tag, textContent }) => tag === "p" && /can't be undone.*memo/.test(textContent));
+  assert.ok(warning >= 0 && warning < shown().indexOf(page.go()), "nobody gets to the button without passing the warning");
   assert.equal(page.go().textContent, "Send 5 XLM to this address");
   await go(page);
   assert.deepEqual(page.went, [{ to: friend, amount: 5n * TOKEN, symbol: "XLM" }]);
@@ -150,7 +154,7 @@ test("an address that can't be paid by then, though it could when it was looked 
   await go(page);
   stellar.memo = true;
   await go(page);
-  assert.match(page.status(), /needs a memo/);
+  assert.match(page.status(), /needs a note with each payment/);
   assert.deepEqual(page.went, []);
 });
 
@@ -297,9 +301,8 @@ test("what the app owes them is collected as it opens, and what can't leave yet 
 
 test("money that comes is told step by step, and what went wrong with it too", async (t) => {
   const page = await open(), bring = t.mock.method(Purse.prototype, "bring", async () => 20n * TOKEN);
-  const coming = t.mock.method(Purse.prototype, "coming", () => 0n);
   t.mock.method(Purse.prototype, "resume", async () => {});
-  await press("Add money");
+  await press("← Add to this app");
   await turns();
   page.type("money-amount", "71");
   await go(page);
@@ -316,6 +319,8 @@ test("money that comes is told step by step, and what went wrong with it too", a
   bring.mock.mockImplementation(async () => 0n);
   await go(page);
   assert.match(page.status(), /^Your other tab is done, so nothing was sent from this one\./);
+  assert.equal(page.field("money-amount").value, "", "or the next press would add it twice");
+  page.type("money-amount", "20");
   for (const [error, says] of [
     [new Told("Your account on Stellar has less than that to send, so nothing was sent."), /has less than that to send/],
     [new Error("The wallet did not sign this transaction for G on this network"), /another account or network/],
@@ -327,8 +332,7 @@ test("money that comes is told step by step, and what went wrong with it too", a
     await go(page);
     assert.match(page.status(), says);
   }
-  coming.mock.mockImplementation(() => 20n * TOKEN);
-  bring.mock.mockImplementation(async () => { throw new sdk.NoAnswer("no answer"); });
+  bring.mock.mockImplementation(async () => { throw new NoWord("No answer yet for your 20 XLM. This page goes on asking, also if you open it again later."); });
   await go(page);
   assert.match(page.status(), /^No answer yet for your 20 XLM\. This page goes on asking/);
 });
@@ -342,10 +346,21 @@ test("nobody is asked to approve it once they have closed the panel", async (t) 
     approved++;
     return true;
   });
-  await press("Add money");
+  await press("← Add to this app");
   page.type("money-amount", "20");
   await go(page);
   dialog()!.close();
+  ready();
+  await turns();
+  assert.equal(approved, 0);
+  assert.match(page.status(), /Nothing was sent, as you closed this/);
+  // Nor if they have opened it again by then.
+  await page.money.open();
+  await press("← Add to this app");
+  page.type("money-amount", "20");
+  await go(page);
+  dialog()!.close();
+  await page.money.open();
   ready();
   await turns();
   assert.equal(approved, 0);
@@ -443,7 +458,7 @@ test("what fails once the panel is closed is said on the page, and once more as 
   await page.money.open();
   await turns();
   assert.equal(page.status(), why);
-  assert.ok(says(/^\d\d:\d\d 5 XLM to your account wasn't sent\./));
+  assert.ok(says(/^\d+ \w+, \d\d:\d\d 5 XLM to your account wasn't sent\./));
   dialog()!.close();
   await page.money.open();
   assert.equal(page.status(), "");
@@ -460,7 +475,7 @@ test("a record that is gone once the call was sent never has the page say that n
       if (!hasAnswer) throw new sdk.NoAnswer("no answer");
       return receipt;
     };
-    mock.method(Purse.prototype, "look" as never, async () => undefined);
+    if (!hasAnswer) mock.method(Purse.prototype, "look" as never, async () => undefined);
     page.type("money-amount", "5");
     await go(page);
     const status = page.status();
@@ -527,6 +542,128 @@ test("closing the panel stops a withdrawal also while an earlier one is looked u
   await turns();
   await turns();
   assert.deepEqual([page.went, page.said], [[], ["Nothing was sent, as you closed this before it was ready."]]);
+});
+
+test("a press ends with the opening it was made in, and nothing can be picked while it runs", async (t) => {
+  const page = await open({ coins: ["XLM", "TESTUSD"] });
+  const looks: ((went: boolean) => void)[] = [];
+  t.mock.method(Purse.prototype, "settle" as never, () => new Promise<boolean>((done) => looks.push(done)));
+  keep(page.money.purse, { id: "a", symbol: "XLM", to: me, amount: String(TOKEN), calls: called, at: Date.now() });
+  page.type("money-amount", "5");
+  await go(page);
+  const pick = (name: string) => shown().find(({ textContent }) => textContent === name)!;
+  for (const name of ["Withdraw to Stellar →", "← Add to this app", "Test XLM", "Test dollars"]) assert.equal(pick(name).ariaDisabled, "true", name);
+  // One that has the keyboard still takes a press.
+  pick("← Add to this app").press();
+  pick("Test dollars").press();
+  assert.equal(page.go().textContent, "Withdraw 5 XLM");
+  dialog()!.close();
+  await page.money.open();
+  for (const look of looks) look(false);
+  await turns();
+  await turns();
+  assert.deepEqual([page.went, page.status()], [[], "Nothing was sent, as you closed this before it was ready."]);
+  assert.equal(pick("← Add to this app").ariaDisabled, "false");
+});
+
+test("what was said of one without an answer is not said again once it has arrived", async () => {
+  const page = await open(), { payOut } = page.player;
+  let lose = () => {};
+  page.player.payOut = async (...how) => {
+    await payOut(...how);
+    return new Promise((_, failed) => (lose = () => failed(new sdk.NoAnswer("no answer"))));
+  };
+  const look = mock.method(Purse.prototype, "look" as never, async () => undefined);
+  page.type("money-amount", "5");
+  await go(page);
+  dialog()!.close();
+  lose();
+  await turns();
+  assert.match(page.said.join(), /^No answer yet for your 5 XLM/);
+  look.mock.restore();
+  const { purse } = page.money;
+  purse["keep"]({ ...purse.outs[0]!, total: String(5n * TOKEN), isPaid: true });
+  assert.equal(page.said.at(-1), "5 XLM has arrived at your account.");
+  await page.money.open();
+  await turns();
+  assert.equal(page.status(), "");
+});
+
+test("what was done, and what arrived meanwhile, is said on the page if the panel is closed by then", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open(), { purse } = page.money, { payOut } = page.player;
+  page.type("money-amount", "5");
+  await go(page);
+  let answer = () => {};
+  page.player.payOut = async (...how) => {
+    const receipt = await payOut(...how);
+    await new Promise<void>((done) => (answer = done));
+    return receipt;
+  };
+  page.type("money-amount", "20");
+  await go(page);
+  purse["keep"]({ ...purse.outs.find(({ amount }) => amount === String(5n * TOKEN))!, isPaid: true });
+  dialog()!.close();
+  answer();
+  await turns();
+  assert.deepEqual(page.said, ["20 XLM is on its way to your account. 5 XLM has arrived at your account."]);
+});
+
+test("with nothing left to withdraw the button is off, and the panel says where new test money comes from", async () => {
+  const page = await open();
+  page.type("money-amount", "100");
+  await go(page);
+  await until(() => page.go().ariaDisabled === "true");
+  assert.equal(page.go().textContent, "Withdraw");
+  assert.equal(page.status(), "100 XLM is on its way to your account.");
+  page.type("money-amount", "1");
+  await go(page);
+  assert.deepEqual([page.status(), says(/^Nothing to withdraw right now\. The app gives you new test money when you go on\.$/)], ["", true]);
+});
+
+test("what the panel says of a withdrawal is not said again in the list, and is once something else is typed", async () => {
+  const page = await open({ coins: ["TESTUSD"] });
+  page.held.TESTUSD = 1000n * TOKEN;
+  await until(() => says(/^\$1,000\.00$/));
+  await press("Send to another address");
+  page.type("money-amount", "978.5");
+  page.type("money-address", friend);
+  await go(page);
+  assert.equal(page.go().textContent, "Send $978.50 to this address");
+  await go(page);
+  const to = `${friend.slice(0, 4)}…${friend.slice(-4)}`, row = () => dialog()!.all.find(({ tag, textContent }) => tag === "li" && textContent.includes("$978.50"))!.textContent;
+  assert.equal(page.status(), `$978.50 is on its way to ${to}.`);
+  assert.match(row(), /^\d+ \w+, \d\d:\d\d \$978\.50 to \w{4}…\w{4}\. /);
+  assert.deepEqual([page.field("money-amount").value, page.field("money-address").value], ["", ""]);
+  page.type("money-amount", "1");
+  assert.equal(page.status(), "");
+  assert.match(row(), /\$978\.50 is on its way to/);
+});
+
+test("a tab whose other one is withdrawing says that only until there is news", async (t) => {
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open(), { purse } = page.money;
+  page.type("money-amount", "5");
+  await go(page);
+  const refuse = t.mock.method(Purse.prototype, "withdraw", async () => { throw new Elsewhere("Your other tab is withdrawing right now, so nothing was sent from this one."); });
+  page.type("money-amount", "25");
+  await go(page);
+  assert.equal(page.status(), "Your other tab is withdrawing right now, so nothing was sent from this one.");
+  purse["keep"]({ ...purse.outs[0]!, isPaid: true });
+  assert.equal(page.status(), "5 XLM has arrived at your account.");
+  assert.equal(refuse.mock.callCount(), 1);
+});
+
+test("a press that began in the box, as text is selected, closes nothing", async () => {
+  await open();
+  const box = dialog()!, press = (from: unknown, to: unknown) => {
+    (box as unknown as { onpointerdown(e: object): void }).onpointerdown({ target: from });
+    (box.onclick as (e: object) => void)({ target: to });
+  };
+  press(box.children[0], box);
+  assert.equal(box.open, true);
+  press(box, box);
+  assert.equal(box.open, false);
 });
 
 test("one that nobody can tell the end of stays until the player removes it", async (t) => {
@@ -620,7 +757,7 @@ test("the coin that was picked stays, whatever comes or goes meanwhile, and the 
       tell("storage");
     }
     await until(() => meanwhile === "test money comes" || says(/^0$/));
-    assert.equal(page.go().textContent, "Withdraw 50 XLM", meanwhile);
+    assert.equal(page.go().textContent, meanwhile === "test money comes" ? "Withdraw 50 XLM" : "Withdraw", meanwhile);
     await go(page);
     if (meanwhile === "test money comes") {
       await turns();
@@ -629,7 +766,12 @@ test("the coin that was picked stays, whatever comes or goes meanwhile, and the 
       leave();
       continue;
     }
-    assert.deepEqual([page.went, page.go().textContent], [[], "Withdraw 50 XLM"], page.status());
+    assert.deepEqual([page.went, page.field("money-amount").value], [[], "50"], page.status());
+    page.held.XLM = 100n * TOKEN;
+    tell("storage");
+    await until(() => page.go().textContent === "Withdraw 50 XLM");
+    page.held.XLM = 0n;
+    await until(() => page.go().textContent === "Withdraw");
     // Once it closes, what is typed goes with the coin.
     dialog()!.close();
     await page.money.open();

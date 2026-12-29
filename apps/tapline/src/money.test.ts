@@ -18,7 +18,7 @@ const PASSKEY = { address: "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZI
 class WalletError extends Error {}
 /** Apart from the others, which end with each test. */
 const modules = new (mock.constructor as new () => typeof mock)();
-modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => false, openHub: () => ({ paid: async () => ({ result: 10n ** 18n }) }) } });
+modules.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: async () => false, openHub: () => ({ paid: async () => ({ result: 10n ** 18n }) }) } });
 modules.module("../../trust.ts", { namedExports: { isXlm: (_net: unknown, token: string) => token === "XLM", heldThere: async () => 0n, entryOf: async () => undefined, roomFor: async () => undefined, payable: () => world.pay() } });
 // It would ask for names for as long as the test runs.
 modules.module("../../names.ts", { namedExports: { ...await import("../../names.ts"), playAs() {} } });
@@ -82,7 +82,7 @@ async function open(pay: () => Promise<void> = async () => {}) {
       const pick = has(({ textContent }) => textContent === coin);
       if (pick) pick.press();
       has(({ textContent }) => textContent === "All").press();
-      if (has(({ id }) => id === "money-amount").value) has(({ className }) => className === "money-go").press();
+      if (has(({ id }) => id === "money-amount").value) has(({ className, textContent }) => className === "money-go" && textContent!.startsWith("Withdraw")).press();
       await turns();
     },
   };
@@ -108,7 +108,7 @@ const reopen = (who?: Who, pay?: Parameters<typeof open>[0]) => {
   signs(who);
   return open(pay);
 };
-const NOTHING = /^You have no TESTUSD here\.$/;
+const NOTHING = /^You have no test dollars here\.$/;
 
 test("a passkey's account that signs in gets all of it, dollars and the XLM from before", async () => {
   const tab = await open();
@@ -120,6 +120,7 @@ test("a passkey's account that signs in gets all of it, dollars and the XLM from
   await turns();
   await need;
   await tab.send();
+  while (!/ (on its way|arrived) /.test(tab.status())) await new Promise((done) => setTimeout(done, 5));
   await tab.send("Test XLM");
   assert.deepEqual(world.exits, [{ of: tab.me, to: PASSKEY.address, amount: FIFTY }, { of: tab.me, to: PASSKEY.address, amount: 7n * DOLLAR }]);
 });

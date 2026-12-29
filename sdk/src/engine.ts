@@ -130,9 +130,11 @@ export async function connect(rpcUrl: string, options?: HttpTransportOptions) {
 /** A time counted in blocks of 10 ms, in those of a session that may make them this much sooner. */
 export const blocksIn = (blocks: bigint, blockMs: number) => (blocks * 10n) / BigInt(Math.min(10, blockMs));
 
-/** How to wait for a call. `onSigned` gets the hash of the signed call before it is sent, to look it up by later with
- * `client.getTransactionReceipt`. The call is sent once that is done, and not at all if it throws. */
-export type CallWait = WaitForTransactionReceiptOptions & { onSigned?: (transactionHash: Uint8Array) => void | Promise<void> };
+/** How `executeAndWait` waits for a call. `onSigned` gets the call's hash before it is sent. Keep it, and after a `NoAnswer` look the
+ * call up with `client.getTransactionReceipt`. If `onSigned` throws, nothing is sent. */
+export interface CallWait extends WaitForTransactionReceiptOptions {
+  onSigned?: (transactionHash: Uint8Array) => void | Promise<void>;
+}
 
 export function openWallet(client: Client, signer: Ed25519Signer, blockMs = 10) {
   const account = createPubkeyAccount({ signer, nonce: 0n });

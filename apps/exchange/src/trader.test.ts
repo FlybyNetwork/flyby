@@ -51,9 +51,7 @@ test("the deposit comes from the account that signed in, and all XLM goes back t
   // It was all dollars for a while, and then they bought more than they brought.
   [balances[XLM], balances[DOLLAR]] = [0n, 200n * TOKEN];
   await trader.bring(who, ready);
-  await assert.rejects(trader.cashOut(second), /only to/);
-  assert.deepEqual(asked.exits, []);
-  await trader.cashOut(who.address);
+  await trader.payOut(trader.account, address(8), await trader.held(), async () => {});
   assert.deepEqual([asked.exits, balances[XLM]], [[first], 0n]);
 });
 
@@ -116,8 +114,7 @@ test("the first test money comes once, and not to one who has dollars or offers,
   balances[XLM] = 0n;
   assert.equal(await isHere(), true, "what is spent does not come back by itself");
   balances[XLM] = TOKEN;
-  await assert.rejects(trader.cashOut(second), /only to/);
-  await trader.cashOut(who.address);
+  await trader.payOut(trader.account, address(8), await trader.held(), async () => {});
   assert.deepEqual(asked.exits, [first]);
 });
 

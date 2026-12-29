@@ -137,7 +137,8 @@ async function begin(of: number) {
   painter.cut();
   // It would lie on the arena. What arrived is said again after it.
   if (isOnCash()) notice("", 0);
-  // What would lie on the arena: the card of somebody in the list, or the list of apps.
+  // What would lie on the arena: their money, the card of somebody in the list, or the list of apps.
+  purses?.close();
   for (const open of document.querySelectorAll<HTMLElement>(".sign-card, #apps-list")) open.hidePopover?.();
   play("in");
   canvas.focus({ preventScroll: true });

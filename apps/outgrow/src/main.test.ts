@@ -70,7 +70,7 @@ let arrive!: () => void;
 let isOnMoney = false;
 mock.module("../../panel.ts", { namedExports: { startMoney: ({ say }: { say: (text: string) => void }) => {
   arrive = () => say("95 XLM has arrived at your account.");
-  return { open: async () => {}, isInUse: () => isOnMoney };
+  return { open: async () => {}, isInUse: () => isOnMoney, close: () => void (isOnMoney = false) };
 } } });
 mock.module("./game.ts", { namedExports: { ...real, best: async () => standing, Game: class extends real.Game {
   constructor(watcher: real.Watcher) {
@@ -551,18 +551,20 @@ test("whoever comes to an empty arena is not told to wait for the next round", a
   game.round = before;
 });
 
-test("a name card or the list of apps that is open does not stay on the arena, but the account's menu does", async (t) => {
+test("their money, a name card or the list of apps that is open does not stay on the arena, but the account's menu does", async (t) => {
   let hidden = 0;
   const card = { hidePopover: () => void hidden++ };
   t.mock.method(page, "querySelectorAll", (of: string) => (assert.equal(of, ".sign-card, #apps-list"), [card, card]));
   await reconnect([]);
   await press();
+  isOnMoney = true;
   assert.equal(hidden, 0);
   game.sitters[0]!.isIn = true;
   on.seats!();
   await settled();
   assert.ok(part("panel").hidden);
   assert.equal(hidden, 2);
+  assert.equal(isOnMoney, false, "nor does their money, behind which no key steers");
   assert.ok(part("name").inert, "nor can it be opened there");
   out("left");
   await settled();

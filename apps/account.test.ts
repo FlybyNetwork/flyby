@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import { addressOf, engineAddress, type Flyby, NoAnswer, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Keypair, rpc } from "@stellar/stellar-sdk";
+import { Keypair, rpc, StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Account, TooLittle } from "./account.ts";
 import { Told } from "./money.ts";
@@ -10,6 +10,8 @@ import { address, localStorage, session, signer } from "./pretend.ts";
 import { isSure } from "./why.ts";
 
 const none = () => {};
+/** Sends all of a player's money to their own account, as the money panel does. */
+const leave = async (player: Account) => player.payOut(player.account, address(8), await player.held(), async () => {});
 
 /** Of an app that takes 100 XLM to start with, and may hold more of the player's. */
 class Player extends Account {
@@ -34,12 +36,12 @@ test("a wallet's deposit still on its way comes back to the wallet, even if test
   await assert.rejects(player.start(none, none, signer(wallet)));
   flyby.deposit = deposit;
   await player.start(none, none);
-  await player.cashOut(player.account);
+  await leave(player);
   assert.deepEqual(asked.exits, [wallet]);
   // It may still land, until it is too old for Stellar.
   await player.start(none, none);
   assert.equal(player.account, wallet);
-  await player.cashOut(player.account);
+  await leave(player);
   const later = Date.now() + 16 * 60_000;
   mock.method(Date, "now", () => later);
   await player.start(none, none);
@@ -67,7 +69,7 @@ test("a deposit the wallet has yet to approve goes back to it, though test money
   balances[toBase58(address(8))] = 0n;
   approve();
   await paying;
-  await tab.cashOut(tab.account);
+  await leave(tab);
   assert.deepEqual(asked.exits, [wallet]);
 });
 
@@ -91,18 +93,18 @@ test("a cash-out goes to the account the player last put money in from", async (
   const throwaway = player.account;
   await player.start(none, none, signer(mine));
   const reopened = new Player(flyby);
-  assert.equal(await reopened.cashOut(reopened.account), 100n * TOKEN);
+  await leave(reopened);
 
   // Chosen while the cash-out waits its turn, so too late for that one.
   await player.start(none, none, signer(mine));
-  const leaving = player.cashOut(player.account);
+  const leaving = leave(player);
   await player.start(none, none, signer(other));
   await leaving;
   await player.start(none, none);
-  await player.cashOut(player.account);
+  await leave(player);
   // Only now is no one else's money in play.
   await player.start(none, none);
-  await player.cashOut(player.account);
+  await leave(player);
   assert.deepEqual(asked.deposits, [mine, mine, other, throwaway]);
   assert.deepEqual(asked.exits, asked.deposits);
 });
@@ -117,17 +119,17 @@ test("a wallet's money already in play goes back to the wallet after a start wit
   await player.balance();
   flyby.approve = async () => ({}) as never;
   await player.start(none, none);
-  await player.cashOut(player.account);
+  await leave(player);
   assert.deepEqual(asked, { deposits: [wallet], exits: [wallet], funded: [undefined, undefined] });
 });
 
 test("money from a passkey's account goes back there, never to the account that paid the fee", async () => {
   const { flyby, asked } = session();
   mock.method(rpc.Server.prototype, "getAccount", async () => { throw new Error("not found"); });
-  const from = { address: `C${"A".repeat(55)}`, payer: Keypair.random(), approve: async () => {} };
+  const from = { address: StrKey.encodeContract(Buffer.alloc(32, 1)), payer: Keypair.random(), approve: async () => {} };
   await new Player(flyby).start(none, none, from);
   const reopened = new Player(flyby);
-  await reopened.cashOut(reopened.account);
+  await leave(reopened);
   assert.deepEqual(asked, { deposits: [from.address], exits: [from.address], funded: [undefined] });
 });
 
@@ -316,9 +318,7 @@ test("money leaves only to whoever signed in, whatever account it came from", as
   const player = new Signed(flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
   await player.start(none, none, signer(second));
   assert.equal(player.account, first);
-  await assert.rejects(player.cashOut(second), /only to/);
-  assert.deepEqual(asked.exits, []);
-  await player.cashOut(player.account);
+  await leave(player);
   assert.deepEqual(asked.exits, [first]);
 });
 
@@ -360,8 +360,7 @@ test("test XLM comes from the session's faucet at once, without Stellar, and lea
   const steps: number[] = [];
   await player.start((step) => steps.push(step), none, undefined, () => steps.push(-1));
   assert.deepEqual([gave, asked.deposits, steps], [[100], [], [0, 3]]);
-  await assert.rejects(player.cashOut(second), /only to/);
-  await player.cashOut(player.account);
+  await leave(player);
   assert.deepEqual(asked.exits, [first]);
 });
 
@@ -397,7 +396,7 @@ test("an account whose money came another way gets none unasked either, once tha
   const engine = toBase58(address(8));
   balances[engine] = 60n * TOKEN;
   assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
-  await open().cashOut(first);
+  await leave(open());
   balances[engine] = 0n;
   assert.equal(await open().arrival({} as HTMLElement).isHere(), true);
   assert.deepEqual(gave, []);
@@ -472,61 +471,19 @@ test("a call that cannot wait goes beside a cash-out without an answer, and any 
   const { flyby, balances } = session();
   balances[toBase58(address(8))] = TOKEN;
   const sent: string[] = [];
-  flyby.wallet = () => ({ account: { address: address(2) }, executeAndWait: async ({ invocation }: { invocation: string }) => (sent.push(invocation), { receipt: { success: true, events: [], blockHeight: 1n } }) }) as never;
   let answer = () => {};
-  flyby.withdraw = () => new Promise((done) => { answer = () => done({ receipt: { blockHeight: 1n } } as never); });
-  const player = new Player(flyby) as unknown as { account: string; cashOut(to: string): Promise<bigint>; call(what: string): Promise<void>; callNow(what: string): Promise<void> };
-  const leaving = player.cashOut(player.account);
+  flyby.wallet = () => ({ account: { address: address(2) }, executeAndWait: async ({ invocation }: { invocation: unknown }) => {
+    if (typeof invocation === "string") sent.push(invocation);
+    else await new Promise<void>((done) => (answer = done));
+    return { receipt: { success: true, events: [], blockHeight: 1n } };
+  } }) as never;
+  const player = new Player(flyby) as Player & { call(what: string): Promise<void>; callNow(what: string): Promise<void> };
+  const leaving = player.payOut(player.account, address(8), TOKEN, async () => {});
   const later = player.call("later");
   await player.callNow("now");
+  await new Promise((done) => setTimeout(done, 5));
   assert.deepEqual(sent, ["now"]);
   answer();
   await Promise.all([leaving, later]);
   assert.deepEqual(sent, ["now", "later"]);
-});
-
-/** What the SDK throws if a contract said no. */
-const refused = () => Object.assign(new Error("Transaction failed (abort)"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
-
-test("a cash-out that something else got ahead of sends what is left, once", async () => {
-  const { flyby, asked, balances } = session(), coin = toBase58(address(8)), player = new Player(flyby), tried: bigint[] = [];
-  await player.start(none, none);
-  const { withdraw } = flyby;
-  flyby.withdraw = async (wallet, token, to, amount) => {
-    tried.push(amount);
-    // A bet of another tab lands after the balance was read.
-    if (tried.length === 1) balances[coin]! -= 5n * TOKEN;
-    if (amount > balances[coin]!) throw refused();
-    return withdraw(wallet, token, to, amount);
-  };
-  assert.equal(await player.cashOut(player.account), 95n * TOKEN);
-  assert.deepEqual([tried, asked.exits.length, balances[coin]], [[100n * TOKEN, 95n * TOKEN], 1, 0n]);
-});
-
-test("a cash-out is sent again only after a refusal, and only if there is less than before", async () => {
-  const { flyby, balances } = session(), coin = toBase58(address(8)), player = new Player(flyby);
-  await player.start(none, none);
-  let tries = 0, why: Error = refused(), takes = 0n;
-  flyby.withdraw = async () => {
-    tries++;
-    balances[coin]! -= takes;
-    throw why;
-  };
-  await assert.rejects(player.cashOut(player.account), (e) => e instanceof Told && isSure(e) && /refused the cash-out, so nothing was sent/.test(e.message));
-  assert.equal(tries, 1, "the same again would be refused again");
-  [tries, takes] = [0, TOKEN];
-  await assert.rejects(player.cashOut(player.account), Told);
-  assert.equal(tries, 2, "and not for ever");
-  // It may have landed, and a second one would send what came in since.
-  [tries, why] = [0, new NoAnswer("lost")];
-  await assert.rejects(player.cashOut(player.account), NoAnswer);
-  assert.equal(tries, 1);
-});
-
-test("a cash-out of nothing is not sent, and says so", async () => {
-  const { flyby, asked, balances } = session(), player = new Player(flyby);
-  await player.start(none, none);
-  balances[toBase58(address(8))] = 0n;
-  await assert.rejects(player.cashOut(player.account), (e) => e instanceof Told && e.message === "There is nothing left to cash out.");
-  assert.deepEqual(asked.exits, []);
 });

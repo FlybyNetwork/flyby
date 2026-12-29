@@ -16,7 +16,7 @@ const MEANS: [said: RegExp, means: string][] = [
   [/Another session/, "A new session has started. Reload the page to join it."],
   [/pays nobody out/, "The session has paused withdrawals, so it takes no deposits either. Try again later."],
   [/OverCap/, "The session holds as much of this token as it may, so it can't take more. Try again later."],
-  [/needs a memo/, "Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's."],
+  [/needs a memo/, "Your account needs a note with each payment, and we can't add one. Log in with another account."],
   [/did not sign this transaction/, "Your wallet signed for another account or network, so nothing was sent. Set it to testnet and the account you logged in with."],
   [/did not (confirm|approve) it/, ALONE],
   [/has not arrived/, "Your test XLM hasn't arrived yet. Try again in a moment."],

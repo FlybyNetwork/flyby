@@ -430,7 +430,7 @@ const xlmOnStellar = tokens[0]!.stellar;
 const hasPasskey = () => signIn.who?.how === "passkey";
 const confirm = ({ how }: SignedIn) => (how === "wallet" ? "approve it in your wallet." : "confirm it with your passkey.");
 
-const { open } = startMoney({ flyby, me, signIn, name: "budget", coins: ["XLM"], say, changed: () => void again().catch(console.warn), inPlay: () => (isOpen() ? `${exact(now!.left)} XLM is in your budget. What it doesn't spend goes back to your account on Stellar.` : "") });
+const { open } = startMoney({ flyby, me, signIn, name: "budget", coins: ["XLM"], say: (text) => { isOfBudget = false; say(text); }, changed: () => void again().catch(console.warn), inPlay: () => (isOpen() ? `${exact(now!.left)} XLM is in your budget. What it doesn't spend goes back to your account on Stellar.` : "") });
 $("out").onclick = () => void open();
 // What didn't work is not pressed again by a reload.
 on("open", "", () => openOne().catch((e) => { keepOpening(false); throw e; }));

@@ -34,6 +34,8 @@ mock.module("./trust.ts", { namedExports: {
   },
   entryOf: async () => ({ numSubEntries: 1, ext: stellar.more ? { type: "v1", v1: { ext: { type: "v2", v2: stellar.more } } } : { type: "v0" } }),
 } });
+// It would ask for names for as long as the test runs.
+mock.module("./names.ts", { namedExports: { ...await import("./names.ts"), playAs() {} } });
 const { isOld, isUnknown, NoWord, Purse } = await import("./purse.ts");
 const { Account, inTurn } = await import("./account.ts");
 
@@ -43,6 +45,9 @@ const FIFTY = 50n * TOKEN;
 
 type Exit = { to: string; amount: bigint; total: bigint; block: bigint; hash?: string };
 let sessions = 0;
+/** Whether nobody looks at the tab. */
+const page = { hidden: false };
+Object.assign(globalThis, { document: page });
 /** A player with 100 of each coin. `next` says what becomes of the next call that sends money, and whether it runs. */
 function playing() {
   const { flyby, balances } = session();
@@ -50,7 +55,7 @@ function playing() {
   flyby.status.operator = ++sessions;
   flyby.status.tokens.forEach((token, i) => Object.assign(token, { stellar: [XLM, DOLLARS][i] }));
   const exits: Exit[] = [];
-  const world = { exits, tip: 10n, runs: true, fails: undefined as Error | undefined, isSilent: false, indexes: 500n, late: 0n, refused: new Set<string>() };
+  const world = { exits, tip: 10n, runs: true, fails: undefined as Error | undefined, isSilent: false, indexes: 500n, late: 0n, refused: new Set<string>(), unread: new Set<string>() };
   for (const token of Object.keys(balances)) balances[token] = 100n * TOKEN;
   const { ExitEvent } = flyby_engine.v0_1;
   mock.method(ExitEvent, "singleFromReceipt", (it: Exit) => ({ fields: it }));
@@ -65,6 +70,7 @@ function playing() {
     getTransactionReceipt: async ({ transactionHash }: { transactionHash: Uint8Array }) => {
       if (world.isSilent) throw new Error("no receipt");
       const hash = toBase58(transactionHash);
+      if (world.unread.has(hash)) throw new Error("no receipt of this one");
       if (world.refused.has(hash)) return { execution: { result: "abort" } };
       const exit = exits.find((one) => one.hash === hash && one.block <= world.tip);
       return exit ? { ...exit, execution: { result: "return" } } : null;
@@ -162,11 +168,13 @@ test("while nobody can say what became of one, no second one goes to another add
   Object.assign(world, { isSilent: true, fails: new NoAnswer("no answer") });
   await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /No answer yet for your 50 XLM/);
   assert.equal(purse.outs[0]!.total, undefined);
+  world.unread.add(purse.outs[0]!.calls[0]!.hash);
+  world.isSilent = false;
   await assert.rejects(open().withdraw(xlm!, friend, FIFTY), /don't know yet what became of the 50 XLM/);
   assert.equal(exits.length, 1);
   await purse.withdraw(xlm!, me, TOKEN);
   assert.deepEqual(exits.map(({ to }) => to), [friend, me]);
-  world.isSilent = false;
+  world.unread.clear();
   await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /50 XLM from before did go out, so nothing more was sent/);
   assert.equal(exits.length, 2);
   await purse.withdraw(xlm!, friend, TOKEN);
@@ -204,7 +212,7 @@ test("a press in two tabs at once sends it once", async () => {
   const { open, exits } = playing(), [xlm] = open().coins;
   const both = await Promise.allSettled([open(), open()].map((tab) => tab.withdraw(xlm!, friend, FIFTY)));
   assert.deepEqual(both.map(({ status }) => status), ["fulfilled", "rejected"]);
-  assert.match(String((both[1] as PromiseRejectedResult).reason), /other tab is busy with a withdrawal/);
+  assert.match(String((both[1] as PromiseRejectedResult).reason), /other tab is withdrawing right now/);
   assert.equal(exits.length, 1);
 });
 
@@ -473,6 +481,8 @@ test("one without an end stays known behind any number of later ones, and is loo
   Object.assign(world, { isSilent: true, fails: new NoAnswer("no answer") });
   await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), NoWord);
   stellar.paid = 10n ** 18n;
+  world.unread.add(purse.outs[0]!.calls[0]!.hash);
+  world.isSilent = false;
   for (let i = 1; i <= 7; i++) {
     const { id } = await purse.withdraw(xlm!, me, BigInt(i) * TOKEN);
     await settled(() => !!purse.outs.find((out) => out.id === id)!.isPaid);
@@ -480,7 +490,7 @@ test("one without an end stays known behind any number of later ones, and is loo
   assert.equal(purse.outs.filter(({ to }) => to === friend).length, 1);
   assert.equal(purse.outs.length, 6);
   await assert.rejects(open().withdraw(xlm!, friend, FIFTY), /We don't know yet what became of the 50 XLM from before/);
-  world.isSilent = false;
+  world.unread.clear();
   await assert.rejects(open().withdraw(xlm!, friend, FIFTY), /did go out, so nothing more was sent/);
   assert.equal(exits.filter(({ to }) => to === friend).length, 1);
 });
@@ -493,11 +503,13 @@ test("of two alike each has its own exit: one that never ran is not taken for th
     Object.assign(world, { runs: false, isSilent: true, fails: new NoAnswer("no answer") });
     await assert.rejects(purse.withdraw(xlm!, me, FIFTY), NoWord);
     const old = purse.outs[0]!;
+    world.unread.add(old.calls[0]!.hash);
+    world.isSilent = false;
     // Slow blocks, so that the second one runs while the first still could.
     world.tip = isEarly ? BigInt(old.calls[0]!.from) : 5000n;
     await purse.withdraw(xlm!, me, FIFTY);
     clock.mock.restore();
-    world.isSilent = false;
+    world.unread.clear();
     void open().resume(who);
     await settled(() => !!purse.outs.find(({ id }) => id === old.id)!.isBack);
     assert.deepEqual([exits.length, purse.outs[0]!.total], [1, String(FIFTY)]);
@@ -575,7 +587,7 @@ test("one look at a time in all tabs, and whoever waited for it takes what it fo
     slow(it, () => 5);
     const asks = mock.method(flyby.client, "getTransactionReceipt");
     assert.deepEqual(await Promise.all(tabs.map((tab) => tab["settle"](out))), [went, went, went]);
-    assert.equal(asks.mock.callCount(), 1);
+    assert.equal(asks.mock.callCount(), 2, "once more after the next blocks");
   }
 });
 
@@ -609,10 +621,9 @@ test("while the faucet is asked before a call is signed again, no other tab ends
   await rest(60);
   assert.deepEqual([there.said, there.purse.outs[0]!.isBack], [[], undefined]);
   give();
-  stellar.paid = FIFTY;
   await sent;
-  there.hears();
-  await settled(() => there.paid.length > 0 && here.paid.length > 0);
+  stellar.paid = FIFTY;
+  await settled(() => (there.hears(), here.hears(), there.paid.length > 0 && here.paid.length > 0));
   assert.deepEqual([exits.length, there.said, there.paid, here.paid], [1, [], [String(FIFTY)], [String(FIFTY)]]);
 });
 
@@ -665,6 +676,72 @@ test("a reload at any moment of a withdrawal never has the next press send the s
   }
 });
 
+test("a press after a reload sends nothing more if another tab found meanwhile that the one before went out", async () => {
+  for (const isPaid of [false, true]) {
+    stellar.paid = 0n;
+    const it = playing(), { world, exits } = it, [before, other] = twoTabs(it), [xlm] = before.purse.coins, now = Date.now();
+    let ahead = 0;
+    const clock = mock.method(Date, "now", () => now + (ahead += 1000));
+    Object.assign(world, { isSilent: true, fails: new NoAnswer("no answer") });
+    await assert.rejects(before.purse.withdraw(xlm!, friend, FIFTY), NoWord);
+    clock.mock.restore();
+    // The other tab is behind the new one, so what it says is said to nobody.
+    page.hidden = true;
+    if (isPaid) stellar.paid = FIFTY;
+    other.hears();
+    world.isSilent = false;
+    await settled(() => (other.hears(), isPaid ? other.paid.length > 0 : !!other.purse.outs[0]!.total));
+    page.hidden = false;
+    const [reloaded] = twoTabs(it);
+    if (isPaid) {
+      reloaded.hears();
+      reloaded.hears();
+      assert.deepEqual(reloaded.paid, [String(FIFTY)], "it is told here, once");
+      const [next] = twoTabs(it);
+      next.hears();
+      assert.deepEqual(next.paid, []);
+    } else {
+      await assert.rejects(reloaded.purse.withdraw(xlm!, friend, FIFTY), /did go out, so nothing more was sent\. Press again/);
+      assert.equal(exits.length, 1);
+    }
+    await reloaded.purse.withdraw(xlm!, friend, FIFTY);
+    assert.equal(exits.length, 2);
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  }
+});
+
+test("a withdrawal that a crash of the engine undid is not on its way, and never said to have arrived", async () => {
+  const { flyby, world, exits, account } = playing(), paid: string[] = [];
+  const purse = new Purse(flyby, "app", account, () => {}, ({ id }) => paid.push(id)), [xlm] = purse.coins, { getChainTip } = flyby.client;
+  world.indexes = 60n;
+  // The answer comes, and then the engine starts again without its newest block.
+  let asks = 0;
+  flyby.client.getChainTip = async () => {
+    if (++asks === 2) exits.splice(0);
+    return getChainTip();
+  };
+  await assert.rejects(purse.withdraw(xlm!, friend, FIFTY), /It didn't go through, so nothing was sent/);
+  assert.deepEqual([purse.outs[0]!.isBack, purse.outs[0]!.total], [true, undefined]);
+  await purse.withdraw(xlm!, friend, FIFTY);
+  stellar.paid = FIFTY;
+  await settled(() => paid.length > 0);
+  await rest(30);
+  assert.deepEqual([exits.length, paid], [1, [purse.outs[0]!.id]]);
+});
+
+test("each tab hears the end of an old one, however many came after it", async () => {
+  const it = playing(), [here, there] = twoTabs(it), [xlm] = here.purse.coins, old: Out = { id: "old", symbol: "XLM", to: friend, amount: String(FIFTY), calls: called(), at: Date.now() - 5000 };
+  mock.method(Purse.prototype, "follow" as never, async () => {});
+  keep(here.purse, { ...old, total: String(FIFTY) });
+  for (let i = 0; i < 6; i++) keep(here.purse, { ...old, id: `new${i}`, at: Date.now(), total: String(FIFTY), isPaid: true });
+  for (const tab of [here, there]) tab.hears();
+  here.purse["note"](old, { isPaid: true });
+  there.hears();
+  assert.deepEqual([here.paid, there.paid], [[String(FIFTY)], [String(FIFTY)]]);
+  await here.purse.withdraw(xlm!, me, TOKEN);
+  assert.deepEqual([here.purse.outs.length, here.purse.outs.some(({ id }) => id === "old")], [5, false]);
+});
+
 test("a session that goes silent and comes back pays each press once at most, whichever tab looks or presses", async () => {
   const now = Date.now();
   let [ahead, seed] = [0, 20_261_229];
@@ -707,9 +784,10 @@ test("a session that goes silent and comes back pays each press once at most, wh
   assert.ok(Object.keys(ways).length >= 5, JSON.stringify(ways));
 });
 
-test("without locks, one turn within another of another name is not waited for by itself", async () => {
-  const { locks } = navigator;
+test("on a page without https money can leave, and one turn within another of another name is not waited for by itself", async () => {
+  const { locks } = navigator, { randomUUID } = crypto;
   Object.defineProperty(navigator, "locks", { value: undefined, configurable: true });
+  Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true });
   try {
     const { open, exits } = playing(), purse = open(), [xlm] = purse.coins, order: string[] = [];
     await purse.withdraw(xlm!, friend, FIFTY);
@@ -717,6 +795,7 @@ test("without locks, one turn within another of another name is not waited for b
     await Promise.all([1, 2].map((n) => inTurn("one", async () => { order.push(`${n} begins`); await rest(5); order.push(`${n} ends`); })));
     assert.deepEqual(order, ["1 begins", "1 ends", "2 begins", "2 ends"]);
   } finally {
+    Object.defineProperty(crypto, "randomUUID", { value: randomUUID, configurable: true });
     Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
   }
 });
@@ -849,22 +928,41 @@ test("never more comes than the account can send, and of XLM it keeps what it ne
 test("a deposit whose answer was lost is finished by itself, never made twice, and a new one waits for it", async () => {
   const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it);
   seen.isSilent = true;
-  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoAnswer);
+  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoWord);
   assert.equal(it.open().coming(dollar!), FIFTY);
-  await assert.rejects(purse.bring(who, dollar!, TOKEN, {}, fill), /Your 50 TESTUSD from before is still on its way/);
+  await assert.rejects(purse.bring(who, dollar!, TOKEN, {}, fill), /Your \$50\.00 from before is still on its way/);
   const said: string[] = [];
   const resumed = it.open().resume({ ...who, signer: async () => ({ ...signer(me), signTransaction: () => assert.fail("nobody is asked again") }) }, (text) => said.push(text));
   await new Promise((done) => setTimeout(done, 30));
   assert.deepEqual(said, [], "it goes on asking");
   seen.isSilent = false;
   await resumed;
-  assert.deepEqual([seen.signed, seen.sent.length, said, purse.coming(dollar!)], [1, 1, ["50 TESTUSD from Stellar is here."], 0n]);
+  assert.deepEqual([seen.signed, seen.sent.length, said, purse.coming(dollar!)], [1, 1, ["$50.00 from Stellar is here."], 0n]);
+});
+
+test("a deposit whose record is gone once it was sent is never called unsent, and is seen through", async () => {
+  const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it), { deposit } = it.flyby;
+  seen.isSilent = true;
+  it.flyby.deposit = async (...how) => deposit(...how).finally(() => {
+    for (const key of Object.keys(localStorage)) localStorage.removeItem(key);
+  });
+  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), (e: Error) => e instanceof NoWord && e.message === "No answer yet for your $50.00. This page goes on asking, also if you open it again later.");
+  assert.equal(purse.coming(dollar!), FIFTY);
+  // And once more while the page goes on with it by itself.
+  await assert.rejects(purse.bring(who, dollar!), NoWord);
+  assert.equal(purse.coming(dollar!), FIFTY);
+  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), /still on its way/);
+  it.flyby.deposit = deposit;
+  seen.isSilent = false;
+  const said: string[] = [];
+  await purse.resume(who, (text) => said.push(text));
+  assert.deepEqual([said, seen.sent.length, purse.coming(dollar!)], [["$50.00 from Stellar is here."], 1, 0n]);
 });
 
 test("one that Stellar can't say anything of any more is told of and forgotten", async () => {
   const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it);
   seen.isSilent = true;
-  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoAnswer);
+  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoWord);
   for (const [error, says] of [["Stellar cannot say whether the transaction ab landed", /don't know yet whether it went through/]] as const) {
     it.flyby.deposit = async (...how) => {
       how[4]!.set();
@@ -880,7 +978,7 @@ test("one that Stellar can't say anything of any more is told of and forgotten",
 test("a deposit that was approved and can't be sent any more asks nobody anew", async () => {
   const it = playing(), purse = it.open(), [, dollar] = purse.coins, { seen, fill } = bringing(it);
   seen.isSilent = true;
-  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoAnswer);
+  await assert.rejects(purse.bring(who, dollar!, FIFTY, {}, fill), NoWord);
   it.flyby.deposit = async (from, ...rest) => {
     rest[3]!.set();
     await (from as sdk.StellarSigner).signTransaction("", {} as never);
@@ -900,7 +998,9 @@ test("a wallet that says no leaves everything as it was", async () => {
   const no = { ...who, signer: async () => ({ ...signer(me), signTransaction: async () => { throw new WalletError("The wallet did not approve it"); } }) };
   await assert.rejects(purse.bring(no, dollar!, FIFTY, {}, fill), WalletError);
   assert.deepEqual([purse.coming(dollar!), seen.sent], [0n, []]);
-  assert.equal(await purse.bring(who, dollar!, FIFTY, {}, fill), FIFTY);
+  const steps: string[] = [];
+  assert.equal(await purse.bring(who, dollar!, FIFTY, { asks: () => steps.push("asks"), signed: () => steps.push("signed"), sent: () => steps.push("sent") }, fill), FIFTY);
+  assert.deepEqual(steps, ["asks", "signed", "sent"]);
 });
 
 test("two tabs bring it once", async () => {
@@ -923,7 +1023,7 @@ test("a tab that waited for another, and then finishes that one's deposit, says 
   it.flyby.deposit = (...how) => deposit(...how).finally(() => (seen.isSilent = false));
   const first = one.bring(who, dollar!, FIFTY, { prepare: () => new Promise((done) => (approve = done)) }, fill);
   await new Promise((done) => setTimeout(done, 20));
-  const lost = assert.rejects(first, NoAnswer);
+  const lost = assert.rejects(first, NoWord);
   const second = other.bring(who, dollar!, 5n * TOKEN, {}, fill);
   await new Promise((done) => setTimeout(done, 20));
   approve();
@@ -941,12 +1041,12 @@ test("a tab whose deposit another one sees through says so once, and its own is 
     if (turns++) seen.isSilent = false;
     return deposit(...how);
   };
-  await assert.rejects(here.purse.bring(who, dollar!, FIFTY, {}, fill), NoAnswer);
+  await assert.rejects(here.purse.bring(who, dollar!, FIFTY, {}, fill), NoWord);
   there.hears();
   here.hears();
   await settled(() => here.said.length > 0 && there.said.length > 0);
   await new Promise((done) => setTimeout(done, 40));
-  assert.deepEqual([there.said, here.said, seen.sent.length], [["50 TESTUSD from Stellar is here."], ["Your other tab is done with your 50 TESTUSD from Stellar. Your balance shows what came."], 1]);
+  assert.deepEqual([there.said, here.said, seen.sent.length], [["$50.00 from Stellar is here."], ["Your other tab is done with your $50.00 from Stellar. Your balance shows what came."], 1]);
   // One that this page brings itself is told by whoever asked for it.
   const mine = here.purse.bring(who, dollar!, FIFTY, {}, fill);
   await settled(() => !!here.purse.coming(dollar!) || seen.sent.length > 1);
@@ -964,6 +1064,6 @@ test("a deposit that Roulette or Tapline kept before they had this is seen throu
     localStorage.setItem(`${name}-back-${hub}-${operator}-${whose}`, kept);
     const said: string[] = [];
     await new Purse(it.flyby, name, it.account).resume(who, (text) => said.push(text));
-    assert.deepEqual([said, seen.sent.length, Object.keys(localStorage).filter((key) => /-(back|in)-/.test(key))], [["50 TESTUSD from Stellar is here."], 1, []], name);
+    assert.deepEqual([said, seen.sent.length, Object.keys(localStorage).filter((key) => /-(back|in)-/.test(key))], [["$50.00 from Stellar is here."], 1, []], name);
   }
 });

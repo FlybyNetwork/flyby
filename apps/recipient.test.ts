@@ -75,7 +75,7 @@ test("test dollars go only to an account that can hold that many", async () => {
 
 test("an account that asks for a memo gets nothing, and neither does one that Stellar says nothing of", async () => {
   stellar({ needsMemo: true });
-  await assert.rejects(ask("XLM", TOKEN), /needs a memo/);
+  await assert.rejects(ask("XLM", TOKEN), /needs a note with each payment/);
   stellar({ isDown: true });
   for (const symbol of ["XLM", "TESTUSD"] as const) await assert.rejects(ask(symbol, TOKEN), /Stellar didn't answer.*Nothing was sent/);
 });
