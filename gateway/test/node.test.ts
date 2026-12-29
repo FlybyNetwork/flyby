@@ -387,19 +387,36 @@ test("an engine that hangs is over too, and another version is not started", asy
 });
 
 /** The processes of the engine in this folder. */
-const engineIn = (dir: string) => execFileSync("pgrep", ["-f", "--", `--data-dir ${dir}/chain( |$)`], { encoding: "utf8" }).trim().split("\n").map(Number);
+function engineIn(dir: string) {
+  try {
+    return execFileSync("pgrep", ["-f", "--", `--data-dir ${dir}/chain( |$)`], { encoding: "utf8" }).trim().split("\n").map(Number);
+  } catch {
+    return [];
+  }
+}
 
 test("an engine that answers but makes no block at its start is ended and started again", { timeout: 180_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-stall-"));
   const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  t.after(() => {
+    for (const pid of engineIn(dir)) process.kill(pid, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
   const start = () => startNode({ dir, operator, port: 9658, blockMs: 2000, stuckMs: 3000 });
   await (await start()).stop();
   const said = t.mock.method(console, "warn", () => {});
-  const started = start();
-  while (!(await connect("http://127.0.0.1:9658").then((client) => client.getChainTip()).catch(() => {}))) await sleep(20);
-  for (const pid of engineIn(dir)) process.kill(pid, "SIGSTOP");
-  await (await started).stop();
+  const plain = globalThis.fetch;
+  let isPaused = false;
+  t.mock.method(globalThis, "fetch", (...ask: Parameters<typeof plain>) => {
+    // It answered what came before this.
+    if (!isPaused && String(ask[1]?.body).includes("getEvents")) {
+      isPaused = true;
+      for (const pid of engineIn(dir)) process.kill(pid, "SIGSTOP");
+    }
+    return plain(...ask);
+  });
+  await (await start()).stop();
+  assert(isPaused);
   assert.match(said.mock.calls.map(({ arguments: [...all] }) => all.join(" ")).join("\n"), /trying once more:.*It answered, and then indexed no new block for 30 s/s);
 });
 
@@ -409,17 +426,10 @@ test("an engine that spent a day on reading its blocks back is not started again
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const started = startNode({ dir, operator, port: 9658, blockMs: 10_000 });
   const ended = assert.rejects(started, /did not read its blocks back in 24 hours/);
-  const pids = () => {
-    try {
-      return engineIn(dir);
-    } catch {
-      return [];
-    }
-  };
-  while (!pids().length) await sleep(10);
+  while (!engineIn(dir).length) await sleep(10);
   const now = performance.now.bind(performance);
   t.mock.method(performance, "now", () => now() + 86_400_000);
-  for (const pid of pids()) process.kill(pid, "SIGKILL");
+  for (const pid of engineIn(dir)) process.kill(pid, "SIGKILL");
   await ended;
-  assert.deepEqual(pids(), []);
+  assert.deepEqual(engineIn(dir), []);
 });
