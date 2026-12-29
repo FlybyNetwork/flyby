@@ -146,6 +146,8 @@ export class Purse {
   private isBefore: boolean;
   /** Of a session before: whether its hub lets players leave by themselves, which older ones don't. Undefined until Stellar has said so. */
   canLeave?: boolean;
+  /** And what that hub counts for the player there, as of the last results. */
+  due: { symbol: string; sum: bigint }[] = [];
   private isSaved = false;
   private file: string;
   private lists: string;
@@ -165,9 +167,10 @@ export class Purse {
     this.file = `${name}-file-${whose}`;
     this.lists = `${name}-tokens-${hub}-${operator}`;
     this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
+    // The note of a session's tokens is there also if nothing of it is on its way. Whoever plays here now may not have played then.
     const sessions = Object.keys(localStorage).flatMap((key) => {
-      const [, hub, operator, ...whose] = key.startsWith(`${name}-`) ? /^(?:outs|in|more-\d+|back)-(\w+)-(\d+)-(\w+)-(\w+)/.exec(key.slice(name.length + 1)) ?? [] : [];
-      return whose.includes(toBase58(me.address)) && (hub !== flyby.status.hub || Number(operator) !== flyby.status.operator) ? `${hub}-${operator}` : [];
+      const [, what, hub, operator, ...whose] = key.startsWith(`${name}-`) ? /^(outs|in|more-\d+|back|tokens)-(\w+)-(\d+)(?:-(\w+))?(?:-(\w+))?/.exec(key.slice(name.length + 1)) ?? [] : [];
+      return (what === "tokens" || whose.includes(toBase58(me.address))) && (hub !== flyby.status.hub || Number(operator) !== flyby.status.operator) ? `${hub}-${operator}` : [];
     });
     this.before = isBefore ? [] : [...new Set(sessions)].map((one) => {
       const [hub, operator] = one.split("-");
@@ -234,21 +237,34 @@ export class Purse {
     }
     this.changed();
   }
-  /** Asks Stellar until it says whether this session's hub can be left with the file. */
+  /** Asks Stellar until it says whether this session's hub can be left with the file, and once what it counts for the player there. */
   private async asksHub() {
     const { network, hub, operator } = this.flyby.status;
     if (this.isAsking) return;
     this.isAsking = true;
-    while (this.canLeave === undefined) {
+    for (;;) {
       try {
-        const { simulation } = await openHub(network, hub).standing({ operator });
+        const on = openHub(network, hub), { simulation } = await on.standing({ operator });
         this.canLeave = !!simulation && !("error" in simulation);
         this.changed();
+        if (!this.canLeave) return;
+        const counted = await Promise.all(this.session.status.tokens.map(async ({ stellar }) => {
+          const { deposited, result, paid } = (await on.account({ operator, token: stellar, player: this.me.address })).result;
+          return { symbol: isXlm(network, stellar) ? "XLM" : "TESTUSD", sum: deposited + result - paid };
+        }));
+        this.due = counted.filter(({ sum }) => sum > 0n);
+        return this.changed();
       } catch (e) {
         console.warn("Stellar does not say what the hub of an earlier session can do:", e);
         await pause(AGAIN_MS);
       }
     }
+  }
+
+  /** The sessions before of which nothing is listed, though their hub still counts something for the player. */
+  get left(): Purse[] {
+    const { lost } = this;
+    return this.before.filter((old) => old.canLeave && old.due.length && !old.outs.some((out) => !hasEnd(out) || out.isOver) && !lost.some((one) => one.old === old));
   }
 
   /** Whether the browser had no room for its record, which is gone with the page then. */
@@ -363,10 +379,7 @@ export class Purse {
   }
   /** The player looked for themselves, and wants no more word of it. */
   dismiss(id: string) {
-    for (const one of [this, ...this.before]) {
-      one.drop(id);
-      one.following.delete(id);
-    }
+    for (const one of [this, ...this.before]) one.drop(id);
     this.open.delete(id);
     this.changed();
   }
@@ -551,7 +564,8 @@ export class Purse {
     this.following.add(out.id);
     const whose = { operator, token, player: this.me.address };
     let isShort = false;
-    for (let tries = 0, isPaid = false; !isPaid && this.following.has(out.id) && !hasEnd(this.now(out)); tries++) {
+    // Not once it is off the list, in whichever tab.
+    for (let tries = 0, isPaid = false; !isPaid && this.outs.some((one) => one.id === out.id && !hasEnd(one)); tries++) {
       try {
         const on = openHub(network, hub);
         // Both count everything this player ever sent there.
@@ -750,8 +764,7 @@ export class Purse {
     } catch (e) {
       console.warn("This browser has no room to note this session's tokens:", e);
     }
-    const { lost } = this;
-    for (const old of this.before) if (old.outs.some(({ isPaid, isBack }) => !isPaid && !isBack) || lost.some((one) => one.old === old)) void old.asksHub();
+    for (const old of this.before) void old.asksHub();
     for (const one of [this, ...this.before]) for (const out of one.outs) void (out.isPaid ? one.link(out) : one.follow(out));
     void this.settleAll();
     await Promise.all(this.coins.map(async (coin) => {
