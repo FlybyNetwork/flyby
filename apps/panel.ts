@@ -5,7 +5,6 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
-import { notRefused } from "./passkey.ts";
 import { whyLate } from "./payouts.ts";
 import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
@@ -385,11 +384,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     // Asked again, as the account may have changed since it was shown.
     if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum, before: owedTo(to, coin) });
     stillOpen();
-    const out = await purse.withdraw(coin, to, sum, tell, () => {
-      stillOpen();
-      // An answer about a passkey's account can come late.
-      if (isOwn) notRefused(to);
-    });
+    const out = await purse.withdraw(coin, to, sum, tell, stillOpen);
     amount.value = address.value = "";
     // It has left, and nothing from here on may say otherwise.
     try {
@@ -522,23 +517,15 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     opens.hidden = true;
     asks(it, "Is this your account?", "It's the one you're logged in with, but this app hasn't sent money there from this browser. So compare the whole address once.", `Send ${amountOf(it.amount, it.coin.symbol)} to my account`);
   }
-  /** They said that an account is theirs, and a passkey shows it too. */
-  async function owns(to: string) {
-    const { who } = signIn;
-    if (who?.prove) tell("Confirm it with your passkey");
-    await who?.prove?.();
-    know(name, to);
-  }
   last.onclick = () => {
     const it = confirmed, now = asking;
-    if (now) return void at(async () => {
-      await owns(now.it.to);
-      if (asking !== now) return;
+    if (it?.to === me.account) know(name, it.to);
+    if (now) {
       asking = confirmed = undefined;
       dialog.close();
-      now.done();
-    });
-    if (it) void at(() => (it.to === me.account ? owns(it.to).then(() => withdraw(it)) : withdraw(it)).finally(() => {
+      return now.done();
+    }
+    if (it) void at(() => withdraw(it).finally(() => {
       confirmed = undefined;
       draw();
       if (dialog.open) title.focus();

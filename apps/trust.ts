@@ -133,15 +133,18 @@ export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
   return Promise.race([question, over]).finally(() => clearTimeout(timer));
 }
 
+/** Said before a passkey is asked for though nothing is paid with it. */
+export const CONFIRM = "Confirm it with your passkey. Each app now asks for that once, also if you've used it before, so it only pays the account that is really yours";
+
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
  * where Stellar doesn't answer: the memo was looked up when they first signed in too, and what an account can't take yet waits at the hub. It asks
- * everything at once and waits `ANSWER_MS` at most. A passkey's account has to be theirs alone. Once this app has seen that, a withdrawal goes on
- * without Stellar's answer too, and none needs the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
+ * everything at once and waits `ANSWER_MS` at most. A passkey's account has to be theirs alone, so nothing goes there without Stellar's answer.
+ * It doesn't need the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
  * take, if Stellar says so. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false): Promise<bigint | undefined> {
   if (who.how === "passkey") {
     step(isWithdrawal ? "Looking up your account on Stellar" : "Getting your account on Stellar ready. The first time takes a few seconds");
-    await (isWithdrawal && who.takesPayment ? who.takesPayment() : who.signer());
+    await (isWithdrawal && who.takesPayment ? who.takesPayment(() => step(CONFIRM)) : who.signer());
     return;
   }
   step(`Looking up ${brief(who.address)}`);

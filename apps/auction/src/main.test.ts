@@ -148,7 +148,7 @@ class NotSignedIn extends Error {}
 const signIn = { who: {} as object | undefined, need: async () => { asked.push("to sign in"); throw new NotSignedIn(); }, wanted: () => undefined, onChange() {}, money: bring("by itself"), moneyAgain: bring("pressed") };
 mock.module("../../signin.ts", { namedExports: { startSignIn: () => signIn, NotSignedIn, pageOf: (address: string) => `see ${address}` } });
 mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {}, sure: (why: string) => sure(why) }) } });
-mock.module("../../trust.ts", { namedExports: { payable: async () => {} } });
+mock.module("../../trust.ts", { namedExports: { CONFIRM: "Confirm it", payable: async () => {} } });
 /** Asks whether the account is theirs. */
 let sure = async (_: string) => {};
 /** An account that somebody else can use, too. */
@@ -246,13 +246,19 @@ test("nobody bids with a refused account, as what they win would go there", asyn
   assert.deepEqual([bids, part("#notice").textContent], [[], "Somebody else may be able to spend from it."]);
 });
 
-test("nobody bids with a passkey's account that this app never looked up and that isn't theirs", async () => {
+test("nobody bids with a passkey's account that isn't theirs, also if this app knows it", async () => {
   await choose("Lot 1");
   part("#amount").value = "10";
-  [bids.length, signIn.who] = [0, { address: "CNEW", seenLately: async () => { throw new Told("Somebody else may be able to spend from it."); } }];
+  // The panel asks nothing about an account that the app knows.
+  let asks = "";
+  [bids.length, signIn.who] = [0, { address: "CNEW", seenLately: async (asked: () => void) => {
+    asked();
+    asks = part("#notice").textContent;
+    throw new Told("Somebody else may be able to spend from it.");
+  } }];
   await press(part("#bid"));
   signIn.who = {};
-  assert.deepEqual([bids, part("#notice").textContent], [[], "Somebody else may be able to spend from it."]);
+  assert.deepEqual([bids, asks, part("#notice").textContent], [[], "Confirm it.", "Somebody else may be able to spend from it."]);
 });
 
 test("nobody bids for an account that they didn't say is theirs, or that was refused while they were asked", async (t) => {

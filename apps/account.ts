@@ -6,6 +6,7 @@ import { blockHeight, type ContractAddress, isThruputError, toBase58 } from "@th
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
+import { onlyTheirs } from "./passkey.ts";
 import { fund, STORAGE } from "./storage.ts";
 import { inTime, tied } from "./trust.ts";
 import { brief, know, playsFor } from "./who.ts";
@@ -232,7 +233,7 @@ export class Account {
   }
 
   /** What the app may still take of a token. That is `TIMES` as much as they `start` with, or all they hold if that is more. It is brought
-   * back there behind this, once half of it is used up, so that play never stops for it, and also where it is far more. */
+   * back there behind this, once half of it is used up or they hold more than it, so that play never stops for it, and also where it is far more. */
   async allowed(token = this.coin, start = this.options.start) {
     if (!start) return this.mayTake(token);
     const name = toBase58(token), read = async () => {
@@ -476,10 +477,16 @@ export class Account {
       const send = async (sum: bigint) => {
         const { blockHeight: from } = await client.getChainTip(), until = from + blocksIn(CALL_BLOCKS, status.blockMs);
         let no: { why: unknown } | undefined;
-        const onSigned = (hash: Uint8Array) => before(sum, { hash: toBase58(hash), from: String(from), until: String(until) }).catch((why) => {
-          no = { why };
-          throw why;
-        });
+        // The last moment before it leaves.
+        const onSigned = async (hash: Uint8Array) => {
+          try {
+            onlyTheirs(to);
+            await before(sum, { hash: toBase58(hash), from: String(from), until: String(until) });
+          } catch (why) {
+            no = { why };
+            throw why;
+          }
+        };
         const executeAndWait: typeof this.wallet.executeAndWait = ({ expiryBlocks: _, ...call }, wait) =>
           this.wallet.executeAndWait({ ...call, blockExpiryHeight: blockHeight(until) } as never, { ...wait, onSigned });
         const { receipt } = await run({ ...this.wallet, executeAndWait }, FlybyToken.v0_1.exit.invocation(token, gas(), { to: toEngine(to), amount: sum }))

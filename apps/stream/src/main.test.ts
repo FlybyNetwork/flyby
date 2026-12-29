@@ -192,9 +192,10 @@ const flyby = {
 mock.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app: "11111111111111111111111111111111", home: "CHOMEOFSTREAMS" } }) } });
 mock.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date.now, heard() {}, get isTold() { return isTold; } }) } });
 mock.module("../../past.ts", { namedExports: { past: async () => [] } });
+let seenLately: ((asks: () => void) => Promise<void>) | undefined;
 mock.module("../../signin.ts", { namedExports: {
   NotSignedIn: class extends Error {}, EXPLORER: "https://explorer.test", pageOf: (address: string) => `see ${address}`,
-  startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { get address() { return me; }, how }, need: async () => ({ address: "ME", how }), moneyAgain: async () => { did.push("money"); await topUp(); }, wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
+  startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { get address() { return me; }, how, get seenLately() { return seenLately; } }, need: async () => ({ address: "ME", how }), moneyAgain: async () => { did.push("money"); await topUp(); }, wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
 } });
 /** For each page whether it brings money to start with. */
 const brings: boolean[] = [];
@@ -202,9 +203,6 @@ const brings: boolean[] = [];
 let ending = Promise.resolve();
 mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
 mock.module("../../trust.ts", { namedExports: { ...await import("../../trust.ts"), payable: async () => void stellarAsked.push("payable") } });
-/** An account that somebody else can use, too. */
-let refused: string | undefined;
-mock.module("../../passkey.ts", { namedExports: { notRefused: (address?: string) => { if (address && address === refused) throw new Told("Somebody else may be able to spend from it."); } } });
 mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
 
@@ -309,11 +307,18 @@ test("a pause stops the count and the coins at once, and says how long this pres
   stream = { ...stream, from };
   await look();
   assert.deepEqual([part("fund").hidden, part("fund").disabled], [false, false]);
-  [refused, did.length] = [me, 0];
+  let asked = "";
+  did.length = 0;
+  seenLately = async (asks) => {
+    asks();
+    asked = part("notice").textContent;
+    throw new Told("Somebody else may be able to spend from it.");
+  };
   part("fund").press();
   await settled();
-  refused = undefined;
+  seenLately = undefined;
   assert.deepEqual([did, part("notice").textContent], [[], "Somebody else may be able to spend from it."]);
+  assert.match(asked, /^Confirm it with your passkey\. .*really yours\.$/);
   // No pay runs yet, so there's none to stop.
   let signed = () => {};
   ending = new Promise((done) => { signed = done; });

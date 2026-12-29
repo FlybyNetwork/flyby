@@ -30,7 +30,7 @@ modules.module("./beside.ts", { namedExports: { pressBeside } });
 const prompt = (_net: unknown, _name: unknown, until?: AbortSignal) => (prompts++, makes(until));
 modules.module("@flyby/sdk", { namedExports: { ...sdk, needsMemo: async () => asksMemo ?? new Promise(() => {}) } });
 modules.module("./passkey.ts", { namedExports: {
-  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, takesPayment: async (_: unknown, _name: string, { address }: Who) => void paid.push(address), notRefused, seenLately: async () => {}, prove: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => { behind.push(`${name}: ${who.address}`); await readies(); }, NoAccount,
+  createPasskey: prompt, findPasskey: prompt, loadPasskeys: async () => {}, ready: async () => {}, takesPayment: async (_: unknown, _name: string, { address }: Who) => void paid.push(address), notRefused, onlyTheirs: () => {}, seenLately: async () => {}, readyBehind: async (_: unknown, name: string, who: Who) => { behind.push(`${name}: ${who.address}`); await readies(); }, NoAccount,
 } });
 modules.module("./wallet.ts", { namedExports: {
   loadWallets: async () => {}, listWallets: async () => [{ id: "xbull", name: "xBull", isHere: true }], pickWallet: () => picks(),

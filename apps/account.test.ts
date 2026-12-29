@@ -7,7 +7,7 @@ import { Account as Stellar, Asset, Keypair, nativeToScVal, Operation, rpc, StrK
 import { toBase58 } from "@thruputchain/client";
 import { Account, inTurn, TooLittle } from "./account.ts";
 import { Told } from "./money.ts";
-import { address, localStorage, session, signer } from "./pretend.ts";
+import { address, localStorage, session, showTheirs, signer } from "./pretend.ts";
 import { isKnown } from "./who.ts";
 import { isSure } from "./why.ts";
 
@@ -126,12 +126,18 @@ test("a wallet's money already in play goes back to the wallet after a start wit
   assert.deepEqual(asked, { deposits: [wallet], exits: [wallet], funded: [undefined, undefined] });
 });
 
-test("money from a passkey's account goes back there, never to the account that paid the fee", async () => {
+test("money from a passkey's account goes back there once that is shown to be theirs, never to the account that paid the fee", async () => {
+  Object.assign(globalThis, { location: { hostname: "localhost" } });
   const { flyby, asked } = session();
   mock.method(rpc.Server.prototype, "getAccount", async () => { throw new Error("not found"); });
   const from = { address: StrKey.encodeContract(Buffer.alloc(32, 1)), payer: Keypair.random(), approve: async () => {} };
   await new Player(flyby).start(none, none, from);
   const reopened = new Player(flyby);
+  // The deposit made it known here, which says nothing of whose it is.
+  assert(isKnown("app", from.address));
+  await assert.rejects(leave(reopened), /couldn't check that this account is yours, so nothing was sent/);
+  assert.deepEqual(asked.exits, []);
+  showTheirs(from.address);
   await leave(reopened);
   assert.deepEqual(asked, { deposits: [from.address], exits: [from.address], funded: [undefined] });
 });

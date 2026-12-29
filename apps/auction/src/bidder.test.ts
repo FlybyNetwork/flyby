@@ -3,7 +3,7 @@ import { mock, test } from "node:test";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import nacl from "tweetnacl";
-import { address, localStorage, session, signer } from "../../pretend.ts";
+import { address, localStorage, session, showTheirs, signer } from "../../pretend.ts";
 import { Auction, auction } from "./auction.ts";
 
 /** As the contract: ids count up from nought, and a page is twenty lots at most. */
@@ -300,6 +300,20 @@ test("nothing is approved if Stellar's server asks for more than the sale", asyn
   await assert.rejects(bidder.sell(signer(seller.publicKey()), "A postcard", 10_000_000n, 20_000), /nothing was signed/);
   assert.deepEqual([signed, opened.length], [before, sold]);
   asks = [];
+});
+
+test("no bid is sealed for a passkey's account before that is shown to be theirs, whatever the page has asked", async (t) => {
+  Object.assign(globalThis, { location: { hostname: "localhost" } });
+  const bidder = new Bidder(session().flyby, { home, app }), account = StrKey.encodeContract(Buffer.alloc(32, 7));
+  const called = t.mock.fn(async () => {});
+  t.mock.method(bidder, "call" as never, called);
+  t.mock.method(reader, "view", async () => ({ value: undefined }));
+  t.mock.getter(bidder, "account", () => account);
+  await assert.rejects(bidder.bid({ id: 0n, auction: 77n }, 5n), /couldn't check that this account is yours, so nothing was sent/);
+  assert.equal(called.mock.callCount(), 0);
+  showTheirs(account);
+  await bidder.bid({ id: 0n, auction: 77n }, 5n);
+  assert.equal(called.mock.callCount(), 1);
 });
 
 test("each player has lots and sealed bids of their own, and the first one those from before there was a sign-in", async () => {

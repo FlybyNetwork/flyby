@@ -12,7 +12,7 @@ import { startMoney } from "../../panel.ts";
 import { notRefused } from "../../passkey.ts";
 import { ended, unsure } from "../../send.ts";
 import { pageOf, startSignIn } from "../../signin.ts";
-import { payable } from "../../trust.ts";
+import { CONFIRM, payable } from "../../trust.ts";
 import { Bidder, LEAST, MOST_BIDS, NAME, opensAlone, type Owner } from "./bidder.ts";
 
 const clock = sessionClock();
@@ -515,13 +515,13 @@ on("older", "Looking further back", async () => {
 async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "title" | "top">, amount: bigint) {
   // What they win is this account's on Stellar.
   notRefused(signIn.who?.address);
-  await signIn.who?.seenLately?.();
   if (!ready) {
     await here(signIn.moneyAgain(say));
     say("Sealing your bid");
   }
   // Another app of ours may have said who is signed in, and no wallet or passkey is asked for a bid. The rest is read after it.
   if (signIn.who) await isTheirs("If you win, the lot goes to this account on Stellar.");
+  await signIn.who?.seenLately?.(() => say(`${CONFIRM}.`));
   const { sale } = await me.look(auction);
   if (!sale || sale.over || time() >= sale.ends) return miss(amount, title.toString());
   if (balance < top) return `Every bidder sets the top price of ${xlm(top)} XLM aside, and you have ${xlm(balance)}. Pick one with a lower top price.`;

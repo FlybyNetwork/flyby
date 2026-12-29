@@ -4,7 +4,7 @@ import { beforeEach, mock, test } from "node:test";
 import type { StellarNetwork } from "@flyby/sdk";
 import { Account, Address, Asset, contract, Keypair, nativeToScVal, Operation, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
-import { isRefused, signedIn, whoIs } from "./who.ts";
+import { isRefused, signedIn, type Who, whoIs } from "./who.ts";
 
 const net: StellarNetwork = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test SDF Network ; September 2015", friendbot: "http://127.0.0.1:1/friendbot" };
 const VERIFIER = "CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F";
@@ -70,7 +70,7 @@ modules.module("smart-account-kit", {
     },
   },
 });
-const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, prove, ready, readyBehind, seenLately, takesPayment } = await import("./passkey.ts");
+const { createPasskey, findPasskey, NoAccount, notRefused, NotTheirs, onlyTheirs, ready, readyBehind, seenLately, takesPayment } = await import("./passkey.ts");
 const { WalletError } = await import("./wallet.ts");
 
 /** Stellar as far as a passkey's account needs it. */
@@ -144,11 +144,31 @@ async function device(id = crypto.getRandomValues(new Uint8Array(16))) {
 }
 type Device = Awaited<ReturnType<typeof device>>;
 
-/** Has the device's passkey made in this browser, with whatever address the kit gives it. */
+const someContract = () => Address.contract(crypto.getRandomValues(new Uint8Array(32))).toString();
+/** Has the device's passkey made in this browser. Its address comes from the credential, whatever is said of it. */
 async function made({ id, publicKey }: Device) {
-  next = { credential: { credentialId: text(id), publicKey, contractId: Address.contract(crypto.getRandomValues(new Uint8Array(32))).toString(), createdAt: 1 } };
+  next = { credential: { credentialId: text(id), publicKey, contractId: someContract(), createdAt: 1 } };
   return createPasskey(net, "App");
 }
+
+/** What this app keeps of an account, but for who is signed in. */
+const notesOf = ({ address }: { address: string }) => Object.keys(localStorage).filter((key) => key.startsWith("passkey-") && key.includes(address));
+/** As in another of our apps, which has only the shared sign-in. */
+function forget(who: { address: string }) {
+  for (const key of notesOf(who)) localStorage.removeItem(key);
+}
+/** Of somebody else, who made the account of this passkey first. */
+const signerOf = (theirs: Device, mine: Device) => Uint8Array.from([...theirs.publicKey, ...mine.id]);
+/** Pays, and gives how often the passkey was asked for. */
+async function pays(who: Who, how = takesPayment) {
+  let asked = 0;
+  await how(net, "App", who, () => void asked++);
+  onlyTheirs(who.address);
+  return asked;
+}
+/** Stellar says nothing from now on. Resolves once it is asked, and the clock for its answer starts in that same turn. */
+const silence = () => new Promise<void>((done) => mock.method(rpc.Server.prototype, "getContractData", () => (done(), new Promise(() => {}))));
+const OTHER = /isn't the passkey of this account, so nothing was sent/;
 
 beforeEach(() => saved.clear());
 
@@ -225,7 +245,7 @@ test("an account that somebody made with rules of their own is refused in plain 
     answer = await mine.answers();
     const found = await findPasskey(net, "App");
     assert(isRefused(found.address), what);
-    notRefused(who.address);
+    localStorage.removeItem("flyby-refused");
     await assert.rejects(ready(net, "App", who), refused, what);
     assert.throws(() => notRefused(who.address), refused, what);
     assert.deepEqual([seen.sent, seen.gifts.includes(who.address)], [0, false], what);
@@ -286,62 +306,154 @@ test("an account that is changed while the page is open is refused at the next n
   assert.equal(signed, undefined);
 });
 
-test("a withdrawal to an account that was theirs before needs no answer from Stellar, and none needs Friendbot's", async () => {
+test("nothing goes to an account while Stellar doesn't say whose it is, also if it was theirs before, and none needs Friendbot's XLM", async () => {
   const seen = stellar();
   const mine = await device();
   const who = await made(mine);
   seen.made = mine.signer;
+  assert.equal(await pays(who), 0);
   seen.isDown = true;
-  await assert.rejects(takesPayment(net, "App", who), /no connection/, "nobody knows whose it is");
-  seen.isDown = false;
-  await takesPayment(net, "App", who);
-  assert.deepEqual(seen.gifts, []);
-  seen.isDown = true;
-  await takesPayment(net, "App", who);
-  // Nor does it wait long for a server that says nothing at all.
-  mock.method(rpc.Server.prototype, "getContractData", () => new Promise(() => {}));
+  await assert.rejects(pays(who), /Stellar didn't answer, so nothing was sent/);
+  // Nor does it wait for ever for a server that says nothing at all.
   mock.timers.enable({ apis: ["setTimeout"] });
-  const silent = takesPayment(net, "App", who);
-  mock.timers.tick(5000);
+  const isAsked = silence();
+  const silent = assert.rejects(pays(who), /Stellar didn't answer, so nothing was sent/);
+  await isAsked;
+  mock.timers.tick(20_000);
   await silent;
   mock.timers.reset();
   mock.restoreAll();
   Object.assign(stellar(), { made: mine.signer, rule: { policies: [VERIFIER] } });
-  await assert.rejects(takesPayment(net, "App", who), NotTheirs);
-  await assert.rejects(takesPayment(net, "App", who), NotTheirs, "also from memory");
+  await assert.rejects(pays(who), NotTheirs);
+  await assert.rejects(pays(who), NotTheirs, "also from memory");
+  assert.throws(() => onlyTheirs(who.address), NotTheirs);
+  assert.deepEqual(seen.gifts, []);
 });
 
-test("a log-in that finds the account theirs is enough for a withdrawal without Stellar", async () => {
+test("an address, a key or a credential that isn't the passkey's own gets nothing, whatever the shared sign-in says", async () => {
   const seen = stellar();
-  const mine = await device();
+  const [mine, theirs] = [await device(), await device()];
   seen.made = mine.signer;
   answer = await mine.answers();
   const who = await findPasskey(net, "App");
-  seen.isDown = true;
-  await takesPayment(net, "App", who);
+  forget(who);
+  for (const isThere of [true, false]) {
+    seen.made = isThere ? mine.signer : undefined;
+    for (const lie of [{ address: someContract() }, { key: text(theirs.publicKey) }, { id: text(theirs.id) }]) {
+      for (const how of [takesPayment, seenLately]) await assert.rejects(pays({ ...who, ...lie }, how), OTHER, Object.keys(lie)[0]);
+      assert.throws(() => onlyTheirs({ ...who, ...lie }.address), /nothing was sent/);
+      assert.deepEqual([notesOf({ ...who, ...lie }), seen.sent], [[], 0]);
+    }
+  }
+  seen.made = mine.signer;
+  assert.deepEqual([await pays(who), await pays(who)], [1, 0]);
 });
 
-test("what one app has found is enough for a withdrawal in another one while Stellar is down, until the account is refused", async () => {
+test("a sign-in that lies about the key at first gives no proof for later, and one that lies later changes nothing", async () => {
   const seen = stellar();
-  const mine = await device();
+  const [mine, theirs] = [await device(), await device()];
   seen.made = mine.signer;
   answer = await mine.answers();
-  const who = await findPasskey(net, "App"), place = `passkey-checked-${who.address}`;
-  signedIn({ address: who.address, how: "passkey", id: who.id, key: who.key! });
-  // Another app has no note of its own, and gets nowhere before one has looked.
-  localStorage.removeItem(place);
+  const who = await findPasskey(net, "App"), lie = { ...who, key: text(theirs.publicKey) };
+  // The lie first: somebody else has made the account, and names their own key until this app has looked.
+  forget(who);
+  seen.made = signerOf(theirs, mine);
+  await readyBehind(net, "App", lie);
+  await ready(net, "App", lie);
+  assert.deepEqual(notesOf(who), []);
+  await assert.rejects(pays(who, seenLately), NotTheirs);
+  assert(isRefused(who.address));
+  localStorage.removeItem("flyby-refused");
+  // A lie about an account that is really theirs is over once the truth is back.
+  forget(who);
+  seen.made = mine.signer;
+  await assert.rejects(readyBehindNow(lie), NotTheirs);
+  assert(!isRefused(who.address));
+  assert.equal(await pays(who), 1);
+  // The truth first: from then on this app has its own word for the key.
+  assert.equal(await pays(lie), 0);
   seen.isDown = true;
-  await assert.rejects(takesPayment(net, "App", who), /no connection/);
-  seen.isDown = false;
-  await takesPayment(net, "App", who);
-  localStorage.removeItem(place);
-  seen.isDown = true;
-  await takesPayment(net, "App", who);
-  assert.equal(localStorage.getItem(place), null, "it still looks for itself");
-  Object.assign(seen, { isDown: false, rule: { policies: [VERIFIER] } });
-  await assert.rejects(takesPayment(net, "App", who), NotTheirs);
-  assert(!whoIs()!.isSeen);
+  await assert.rejects(pays(lie), /Stellar didn't answer/);
+  Object.assign(seen, { isDown: false, made: signerOf(theirs, mine) });
+  await assert.rejects(pays(lie), NotTheirs);
+});
+/** The look that `readyBehind` takes, with what comes of it. */
+const readyBehindNow = (who: Who) => (import("./passkey.ts?another" as string) as Promise<typeof import("./passkey.ts")>).then(({ ready }) => ready(net, "App", who)).catch((e: Error) => {
+  // This one has classes of its own.
+  throw e.constructor.name === "NotTheirs" ? new NotTheirs(String(e)) : e;
+});
+
+test("an app that knows an account without a proof asks the passkey, also after the test network began again", async () => {
+  const seen = stellar();
+  const [mine, theirs] = [await device(), await device()];
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App"), lie = { ...who, key: text(theirs.publicKey) };
+  // The notes as earlier versions wrote them: Stellar's word for a key that nobody had shown, and a proof that doesn't say of which passkey.
+  const old: Record<string, string>[] = [
+    { [`app-known-${who.address}`]: "1" },
+    { [`passkey-checked-${who.address}`]: `${Date.now()}.${lie.key}` },
+    { [`passkey-checked-${who.address}`]: `${Date.now()}.${lie.key}`, [`passkey-proven-${who.address}`]: lie.key },
+  ];
+  for (const notes of old) {
+    forget(who);
+    for (const [place, note] of Object.entries(notes)) localStorage.setItem(place, note);
+    seen.made = signerOf(theirs, mine);
+    assert.throws(() => onlyTheirs(who.address), /nothing was sent/);
+    await assert.rejects(pays(lie, seenLately), OTHER);
+    await assert.rejects(pays(who, seenLately), NotTheirs);
+    localStorage.removeItem("flyby-refused");
+    seen.made = mine.signer;
+    forget(who);
+    for (const [place, note] of Object.entries(notes)) localStorage.setItem(place, note);
+    assert.deepEqual([await pays(who), await pays(who)], [1, 0]);
+  }
+  // Stellar begins again: the proof stays, and whoever makes the account first with another key gets nothing.
+  seen.made = signerOf(theirs, mine);
+  await assert.rejects(pays(who), NotTheirs);
+});
+
+test("two apps at once each have their own proof, also if the shared sign-in changes between the passkey and the payment", async () => {
+  const seen = stellar();
+  const [mine, theirs] = [await device(), await device()];
+  seen.made = mine.signer;
+  answer = await mine.answers();
+  const who = await findPasskey(net, "App"), lie = { ...who, key: text(theirs.publicKey) }, first = notesOf(who).map((place) => [place, localStorage.getItem(place)!] as const);
+  forget(who);
+  signedIn(who);
+  // The second app is asked, though the first one isn't any more, and the sign-in turns false while it is.
+  let asked = 0;
+  await takesPayment(net, "Second", who, () => {
+    asked++;
+    signedIn(lie);
+  });
+  assert.equal(asked, 1);
+  onlyTheirs(who.address);
+  // It opens again with the lie, and so does the first one.
+  assert.equal(await pays(whoIs()!), 0);
+  forget(who);
+  for (const [place, note] of first) localStorage.setItem(place, note);
+  seen.made = signerOf(theirs, mine);
+  await assert.rejects(pays(whoIs()!), NotTheirs);
   signedIn();
+});
+
+test("a log-in with another passkey has to show its own key", async () => {
+  const seen = stellar();
+  const [one, two] = [await device(), await device()];
+  seen.made = one.signer;
+  answer = await one.answers();
+  const first = await findPasskey(net, "App");
+  assert.equal(await pays(first), 0);
+  seen.made = two.signer;
+  answer = await two.answers();
+  const second = await findPasskey(net, "App");
+  forget(second);
+  assert.throws(() => onlyTheirs(second.address), /nothing was sent/);
+  for (const mixed of [{ ...second, address: first.address }, { ...first, address: second.address }]) await assert.rejects(pays(mixed), OTHER);
+  assert.equal(await pays(second), 1);
+  seen.made = one.signer;
+  assert.equal(await pays(first), 0, "and the first one keeps its own");
 });
 
 test("whoever was signed in before is looked at once in each app, and no money is waited for then", async () => {
@@ -353,12 +465,11 @@ test("whoever was signed in before is looked at once in each app, and no money i
   localStorage.removeItem(`passkey-checked-${who.address}`);
   await readyBehind(net, "App", who);
   seen.isDown = true;
-  await takesPayment(net, "App", who);
-  await seenLately(net, "App", who);
+  assert.equal(await pays(who, seenLately), 0);
   localStorage.removeItem(`passkey-checked-${who.address}`);
-  await assert.rejects(seenLately(net, "App", who), /no connection/);
+  await assert.rejects(pays(who, seenLately), /Stellar didn't answer/);
   Object.assign(seen, { isDown: false, rule: { policies: [VERIFIER] } });
-  await assert.rejects(seenLately(net, "App", who), NotTheirs);
+  await assert.rejects(pays(who, seenLately), NotTheirs);
   assert.deepEqual([seen.sent, seen.gifts], [0, []]);
 });
 
@@ -381,35 +492,38 @@ test("an account is made only for a key that its passkey has shown here, whateve
   const [mine, theirs] = [await device(), await device()];
   answer = await mine.answers();
   seen.made = mine.signer;
-  const who = await findPasskey(net, "App"), notes = () => Object.keys(localStorage).filter((key) => key.includes(who.address));
-  // Another app of ours, which has only the sign-in.
-  for (const key of notes()) localStorage.removeItem(key);
+  const who = await findPasskey(net, "App"), lie = { ...who, key: text(theirs.publicKey) };
+  forget(who);
   seen.made = undefined;
-  for (const one of [who, { ...who, key: text(theirs.publicKey) }]) {
-    for (const asks of [takesPayment, ready]) await assert.rejects(asks(net, "App", one), /this app needs your passkey to make it\. Nothing was sent\./);
+  for (const asks of [takesPayment, ready]) {
+    await assert.rejects(asks(net, "App", lie), OTHER);
+    answer = await theirs.answers();
+    await assert.rejects(asks(net, "App", who), OTHER);
+    answer = await mine.answers();
   }
-  assert.deepEqual([seen.sent, saved.size], [0, 0]);
-  answer = await mine.answers();
-  await assert.rejects(prove(net, "App", { ...who, key: text(theirs.publicKey) }), /isn't the passkey of this account, so nothing was sent/);
-  answer = await theirs.answers();
-  await assert.rejects(prove(net, "App", who), /isn't the passkey of this account, so nothing was sent/);
-  assert.deepEqual(notes(), []);
-  answer = await mine.answers();
-  await prove(net, "App", who);
-  answer = undefined as never;
-  await prove(net, "App", who);
-  // Somebody else has made it, and the sign-in names their key.
-  seen.made = Uint8Array.from([...theirs.publicKey, ...mine.id]);
-  await assert.rejects(takesPayment(net, "App", { ...who, key: text(theirs.publicKey) }), NotTheirs);
-  localStorage.removeItem("flyby-refused");
-  seen.made = undefined;
+  assert.deepEqual([seen.sent, saved.size, notesOf(who)], [0, 0, []]);
+  // An earlier version may have kept a key that only the sign-in had named.
+  saved.set(who.id, { credentialId: who.id, publicKey: theirs.publicKey, contractId: who.address, createdAt: 1 });
   mock.method(rpc.Server.prototype, "sendTransaction", async () => {
     seen.sent++;
     seen.made = mine.signer;
     return { status: "PENDING" };
   });
-  await takesPayment(net, "App", who);
+  assert.equal(await pays(who), 1);
   assert.deepEqual([seen.sent, [...saved.values()].map(({ publicKey }) => text(publicKey))], [1, [who.key]]);
+});
+
+test("a page that opens asks nobody for a passkey, also if an account is still to be made", async () => {
+  const seen = stellar();
+  const mine = await device();
+  answer = await mine.answers();
+  seen.made = mine.signer;
+  const who = await findPasskey(net, "App");
+  forget(who);
+  localStorage.setItem(`passkey-unmade-${who.address}`, "yes");
+  [answer, seen.made] = [undefined as never, undefined];
+  await readyBehind(net, "App", who);
+  assert.deepEqual([seen.sent, notesOf(who)], [0, [`passkey-unmade-${who.address}`]]);
 });
 
 test("one who has just made a passkey hears at once that somebody else made its account", async () => {
@@ -459,10 +573,10 @@ test("whoever this app knows logs in while Stellar says nothing, and nobody else
   const who = await findPasskey(net, "App"), place = `passkey-checked-${who.address}`, note = localStorage.getItem(place);
   seen.isDown = true;
   assert.deepEqual(await findPasskey(net, "App"), who);
-  mock.method(rpc.Server.prototype, "getContractData", () => new Promise(() => {}));
   mock.timers.enable({ apis: ["setTimeout"] });
+  const isAsked = silence();
   const silent = findPasskey(net, "App");
-  for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+  await isAsked;
   mock.timers.tick(5000);
   assert.deepEqual(await silent, who);
   mock.timers.reset();

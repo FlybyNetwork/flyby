@@ -22,6 +22,12 @@ export class Store {
 export const localStorage = new Store();
 Object.assign(globalThis, { localStorage });
 
+/** The notes of an app where the passkey of this account has signed, and Stellar has then said that the account is its alone. */
+export function showTheirs(account: string) {
+  localStorage.setItem(`passkey-proven-${account}`, "credential.key");
+  localStorage.setItem(`passkey-checked-${account}`, `${Date.now()}.key`);
+}
+
 export const signer = (account: string) => ({
   address: account,
   signTransaction: async () => ({ signedTxXdr: "" }),

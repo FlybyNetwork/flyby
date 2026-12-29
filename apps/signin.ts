@@ -8,7 +8,7 @@ import { type Arrival, type Onlooker, type Places, scene, small } from "./arriva
 import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
-import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, prove, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
+import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
 import { patient, shareIsBack } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
 import { inTime } from "./trust.ts";
@@ -19,12 +19,11 @@ export interface SignedIn {
   how: "wallet" | "passkey";
   /** Ready to sign: opens the wallet again, or waits for the passkey's account to be made. */
   signer(): Promise<StellarSigner | ContractSigner>;
-  /** Of a passkey's account: sees to it that what they take out can go there, for which nothing has to be signed. */
-  takesPayment?(): Promise<void>;
-  /** Of a passkey's account: rejects if it isn't theirs alone. Stellar is asked only if it wasn't lately. */
-  seenLately?(): Promise<void>;
-  /** Of a passkey's account: has the passkey sign once in each app, as the address doesn't tell whose key is behind it. */
-  prove?(): Promise<void>;
+  /** Of a passkey's account: sees to it that what they take out can go there. The passkey signs once in each app for
+   * that, and `asks` is called just before. */
+  takesPayment?(asks?: () => void): Promise<void>;
+  /** The same for what goes there later on. Stellar is asked only if it wasn't lately. */
+  seenLately?(asks?: () => void): Promise<void>;
 }
 
 export interface SignIn {
@@ -487,9 +486,8 @@ export function startSignIn(options: SignInOptions): SignIn {
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
     if (how === "passkey") {
-      who.takesPayment = async () => takesPayment(await network(), name, kept);
-      who.seenLately = async () => seenLately(await network(), name, kept);
-      who.prove = async () => prove(await network(), name, kept);
+      who.takesPayment = async (asks) => takesPayment(await network(), name, kept, asks);
+      who.seenLately = async (asks) => seenLately(await network(), name, kept, asks);
     }
     openName = menuOf(button, who, out, stays, () => !!net && isTestnet(net), asksName, draw, options.keeps);
     draw();
