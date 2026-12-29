@@ -154,7 +154,8 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
     let age: number | undefined;
     for (;; await sleep(200)) {
       const [column, row] = [BigInt(Math.floor(Date.now() / 1000 / COLUMN) + 1), (await quote()).price / PAIRS.btc.row - 5n];
-      const { value: board } = await Tapline.v0_1.board.view({ client: reader, address: market, args: { column, columns: COLUMNS, row, rows: ROWS } });
+      // The gateway asks again too, but a machine that takes longer to read a board than to make a block can be refused every time.
+      const { value: board } = await whole(() => Tapline.v0_1.board.view({ client: reader, address: market, args: { column, columns: COLUMNS, row, rows: ROWS } }));
       age ??= await ageOf();
       const pays = board.map(Number), best = pays.indexOf(Math.min(...pays.filter((p) => p > 0)));
       assert(Date.now() - from < WAKES_MS, "no square is on sale");
