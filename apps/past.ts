@@ -8,6 +8,13 @@ type Answer = Awaited<ReturnType<Client["getEvents"]>>;
 /** The most that the engine gives at once. Unasked it gives 50, and each page is a trip there and back. */
 const PER_PAGE = 200;
 
+/** When a block began, in milliseconds on the session. */
+export async function beganAt(client: Pick<Client, "getBlockByHeight">, blockHeight: bigint) {
+  const block = await client.getBlockByHeight({ blockHeight });
+  if (!block) throw new Error(`The session has no block ${blockHeight} any more`);
+  return Number(BigInt(block.blockTimepoint) / 1_000_000n);
+}
+
 /** The newest events `filters` let through, newest first, until `enough` or `most` pages. With `from` those since that block, oldest
  * first. The engine looks through a thousand events for one page, and a contract can have millions. */
 export async function past<T>(

@@ -12,7 +12,32 @@ import { AGAIN_MS, choose, POOL, startHouse } from "./house.ts";
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const APP = toBase58(address(7));
-const ROUND = 1000;
+const ROUND = 100_000;
+interface World {
+  banked?: bigint;
+  faucet?: bigint;
+  gone?: boolean;
+  balls?: Record<number, bigint>;
+  /** Those of another table. */
+  others?: Record<number, bigint>;
+  /** When the session's oldest block began, if it let older ones go. */
+  oldest?: number;
+  /** Pages of other events that came after the rounds. */
+  pages?: number;
+  /** No ball ever ends, and there is always one more page. */
+  isEndless?: boolean;
+  isPoor?: boolean;
+  refuse?: number;
+  stop?: number;
+  isAlone?: () => boolean;
+  isCleared?: (round: number) => boolean;
+}
+interface Asked {
+  filters: { topics: { round: bigint } }[];
+  cursor?: string;
+  limit: number;
+  start?: { order: string; anchor: { blockHeight?: bigint } };
+}
 const [WAITING, ROLLING, LANDED, VOID] = [0n, 1n, 2n, 3n];
 
 test("a computer bets ten cents to five dollars on two or three spots, and risks little of the bank", () => {
@@ -28,7 +53,7 @@ test("a computer bets ten cents to five dollars on two or three spots, and risks
 });
 
 /** A house on a pretended session at a time of ours, with what an earlier run left in its file. */
-async function house(t: TestContext, at: number, left: object = {}, world: { banked?: bigint; faucet?: bigint; gone?: boolean; balls?: Record<number, bigint>; isPoor?: boolean; refuse?: number; stop?: number; isAlone?: () => boolean; isCleared?: (round: number) => boolean } = {}) {
+async function house(t: TestContext, at: number, left: object = {}, world: World = {}) {
   let now = at;
   t.mock.method(Date, "now", () => now);
   // The house's own turns come only when a test says so, or one of them could be under way when the test asks for one.
@@ -41,6 +66,7 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
   writeFileSync(file, JSON.stringify({ bank: key(1), players: [2, 3, 4].map(key), app: APP, next: ROUND, bets: [], ...left }));
   const held: Record<number, bigint> = { 1: 0n, 2: 500n * DOLLAR, 3: 500n * DOLLAR, 4: 500n * DOLLAR };
   const balls: Record<number, bigint> = { ...world.balls };
+  const ballsOf = (of: number) => (of === 5 ? world.others ?? balls : balls);
   const calls: string[] = [];
   const said: { kind: string; job?: string; why?: string }[] = [];
   let [banked, tip, gifts, refuse] = [world.banked ?? POOL, 0n, 0, world.refuse ?? 0];
@@ -48,8 +74,8 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
   const { table, ball, bank, betsOf, fund, bet, spin, collect, clear, void: giveBack } = Roulette.v0_1;
   t.mock.method(table, "view", async () => ({ value: world.gone ? null : new Uint8Array() }));
   t.mock.method(bank, "view", async () => ({ value: banked }));
-  t.mock.method(ball, "view", async ({ args }: { args: { round: bigint } }) => {
-    const stage = balls[Number(args.round)];
+  t.mock.method(ball, "view", async ({ address: [of], args }: { address: ContractAddress; args: { round: bigint } }) => {
+    const stage = ballsOf(of!)[Number(args.round)];
     return { value: stage === undefined ? null : { stage, number: 0 } };
   });
   t.mock.method(betsOf, "view", async ({ args }: { args: { round: bigint; player: ContractAddress } }) => ({
@@ -71,32 +97,47 @@ async function house(t: TestContext, at: number, left: object = {}, world: { ban
     bets.set(`${round}/${who}`, mine);
     balls[Number(round)] ??= WAITING;
   });
-  invoke(spin, (_of, { round }: { round: bigint }) => () => {
+  invoke(spin, (of, { round }: { round: bigint }) => () => {
     calls.push(`spin ${round}`);
-    balls[Number(round)] = ROLLING;
+    ballsOf(of)[Number(round)] = ROLLING;
   });
   invoke(giveBack, (of, { round }: { round: bigint }) => () => {
     calls.push(`void ${round} of ${of}`);
-    balls[Number(round)] = VOID;
+    ballsOf(of)[Number(round)] = VOID;
   });
   invoke(collect, (of, { round, spots }: { round: bigint; spots: bigint[] }) => (who) => {
     calls.push(`collect ${round} of ${of} by ${who}: ${spots}`);
     bets.delete(`${round}/${who}`);
   });
-  invoke(clear, (_of, { round, left }: { round: bigint; left: { player: ContractAddress; spots: bigint[] }[] }) => (who) => {
-    calls.push(`clear ${round} by ${who}: ${left.map(({ player, spots }) => `${player[0]} on ${spots.length > 5 ? spots.length : spots}`).join(", ")}`);
+  invoke(clear, (of, { round, left }: { round: bigint; left: { player: ContractAddress; spots: bigint[] }[] }) => (who) => {
+    calls.push(`clear ${round}${of === 7 ? "" : ` of ${of}`} by ${who}: ${left.map(({ player, spots }) => `${player[0]} on ${spots.length > 5 ? spots.length : spots}`).join(", ")}`);
     if (world.isCleared?.(Number(round))) throw new NotTaken("NothingToCollect");
   });
   t.mock.method(roulette.v0_1.BetEvent, "filter", ((about: object) => about) as never);
-  t.mock.method(roulette.v0_1.BetEvent, "decode", ((e: object) => e) as never);
-  /** Who bet on which spot of a round, the newest first. */
+  t.mock.method(roulette.v0_1.BetEvent, "decode", ((e: { fields?: object }) => (e.fields ? e : undefined)) as never);
+  t.mock.method(roulette.v0_1.BallEvent, "filter", ((about: object) => about) as never);
+  t.mock.method(roulette.v0_1.BallEvent, "decode", ((e: { fields?: object }) => (e.fields ? undefined : e)) as never);
+  /** Who bet on which spot of a round. */
   const placed: Record<number, [who: number, spot: number][]> = {};
   const answered: Record<number, number> = {};
   t.mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args }: { args: { tag: bigint } }) => ({ value: { answer: Number(args.tag) in answered ? { at: BigInt(answered[Number(args.tag)]!) } : null } }));
+  /** A block a second. The bets on a round come in its fourth, and its ball lands five after they closed. */
+  function pageOf({ filters, cursor, limit, start }: Asked) {
+    const round = Number(filters[0]!.topics.round), first = BigInt(Math.ceil((world.oldest ?? 1000) / 1000));
+    const from = start?.anchor.blockHeight ?? first;
+    if (from < first) throw new Error("the session has let go of it");
+    const bets = (placed[round] ?? []).map(([who, spot]) => ({ event: { fields: { player: address(who), spot: BigInt(spot) } }, blockHeight: BigInt(round * 18 + 3) }));
+    const isUp = start?.order === "ascending", ball = world.isEndless ? [] : [{ event: {}, blockHeight: BigInt(round * 18 + 16) }];
+    const events = (isUp ? [...bets, ...ball] : [...ball, ...bets]).filter(({ blockHeight }) => blockHeight >= from);
+    // Backwards from the end, what came since is in the way.
+    const page = Number(cursor ?? (isUp ? world.pages ?? 0 : 0)), isThere = page >= (world.pages ?? 0);
+    return {
+      events: limit === 1 || !isThere ? [] : events, nextCursor: isThere && !world.isEndless ? null : String(page + 1),
+      oldestIndexedBlockHeight: first, latestIndexedBlockHeight: BigInt(Math.floor(now / 1000)),
+    };
+  }
   const flyby = {
-    client: { getEvents: async ({ filters }: { filters: { topics: { round: bigint } }[] }) => ({
-      events: (placed[Number(filters[0]!.topics.round)] ?? []).map(([who, spot]) => ({ event: { fields: { player: address(who), spot: BigInt(spot) } }, blockHeight: 1n })), nextCursor: null,
-    }), getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 10n ** 12n }) },
+    client: { getEvents: async (asked: Asked) => pageOf(asked), getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: blockHeight * 1_000_000_000n }), getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 10n ** 12n }) },
     status: { account: toBase58(address(9)), random: toBase58(address(5)), tokens: [{ symbol: "XLM", engine: toBase58(address(6)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: (seed: Uint8Array) => {
       const who = seed[0]! & 15;
@@ -242,7 +283,7 @@ test("what players left on a round is cleared a minute later, once, and a ball i
   await it.house.act();
   await it.house.act();
   assert.deepEqual(cleared(), [`clear ${ROUND - 1} by 1: 20 on 17,5, 21 on 3`]);
-  assert.deepEqual([it.saved().clear, it.saved().aside], [ROUND, [ROUND - 2]]);
+  assert.deepEqual([it.saved().clear, it.saved().aside], [ROUND, [{ app: APP, round: ROUND - 2 }]]);
   // Its players' own pages were first.
   it.to(closes(ROUND) + CLEAR_MS + 1600);
   it.balls[ROUND - 2] = LANDED;
@@ -272,11 +313,11 @@ test("after a week's stop it first clears the last hour, a few rounds at a time,
   // A ball that is stuck comes before all of that.
   assert.equal(it.calls[0], `spin ${ROUND - 3}`);
   assert.deepEqual([cleared(first), cleared(first + 1)], [1, 1]);
-  assert.deepEqual(it.saved().aside, [first]);
-  assert.ok(it.saved().old[0][0] - first <= 10, "a few at a time");
+  assert.deepEqual(it.saved().aside, [{ app: APP, round: first }]);
+  assert.ok(it.saved().old[0].from - first <= 10, "a few at a time");
   for (let i = 0; i < 50; i++) await it.house.act();
   assert.equal(cleared(ROUND - 20), 1);
-  assert.ok(it.saved().clear > ROUND - 3 && it.saved().old[0][0] < ROUND - WEEK / 2, "the last hour is done long before the week");
+  assert.ok(it.saved().clear > ROUND - 3 && it.saved().old[0].from < ROUND - WEEK / 2, "the last hour is done long before the week");
   assert.equal(cleared(first), 1, "it isn't tried at every turn");
   it.to(late + 3 * CLEAR_MS);
   await it.house.act();
@@ -284,11 +325,11 @@ test("after a week's stop it first clears the last hour, a few rounds at a time,
   isBroken = false;
   it.to(late + 5 * CLEAR_MS);
   await it.house.act();
-  assert.ok(!it.saved().aside.includes(first));
+  assert.deepEqual(it.saved().aside, []);
 });
 
 test("it gets to the end of a long stop, also if it is started again or stops once more on the way", async (t) => {
-  const it = await house(t, late, { clear: ROUND - 1000, old: [[ROUND - 1200, ROUND - 1150]], aside: [ROUND - 1300] }, { balls: { [ROUND - 1300]: LANDED, [ROUND - 1200]: LANDED, [ROUND - 1100]: LANDED, [ROUND - 999]: LANDED, [ROUND - 230]: LANDED } });
+  const it = await house(t, late, { clear: ROUND - 1000, old: [{ app: APP, from: ROUND - 1200, to: ROUND - 1150 }], aside: [{ app: APP, round: ROUND - 1300 }] }, { balls: { [ROUND - 1300]: LANDED, [ROUND - 1200]: LANDED, [ROUND - 1100]: LANDED, [ROUND - 999]: LANDED, [ROUND - 230]: LANDED } });
   // What it had cleared between the two isn't looked at again.
   for (const round of [1300, 1200, 1100, 999, 230]) it.placed[ROUND - round] = [[20, 17]];
   for (let i = 0; i < 250 && (i < 2 || it.saved().old.length); i++) await it.house.act();
@@ -296,9 +337,58 @@ test("it gets to the end of a long stop, also if it is started again or stops on
   assert.deepEqual([it.saved().old, it.saved().aside], [[], []]);
 });
 
+const clears = ({ calls }: { calls: string[] }) => calls.filter((call) => call.startsWith("clear"));
+
+test("a bet is found however much came after its round", async (t) => {
+  const it = await house(t, late + CLEAR_MS, { clear: ROUND }, { balls: { [ROUND]: LANDED }, pages: 2000 });
+  it.placed[ROUND] = [[20, 17]];
+  await it.house.act();
+  assert.deepEqual(clears(it), [`clear ${ROUND} by 1: 20 on 17`]);
+  assert.deepEqual([it.said, it.saved().aside], [[], []]);
+});
+
+test("a round whose bets the session let go of, or that has too many, stays set aside, is told once and holds up no other", async (t) => {
+  const [first, half, whole] = [ROUND - 600, ROUND - 599, ROUND - 598];
+  const unseen = (round: number) => ({ app: APP, round, isUnseen: true });
+  const many = Array.from({ length: 100 }, (_, i) => unseen(i));
+  const world: World = { balls: Object.fromEntries([first, half, whole].map((round) => [round, LANDED])), oldest: half * ROUND_MS + 2000 };
+  const it = await house(t, late + CLEAR_MS, { clear: ROUND + 1, old: [{ app: APP, from: first, to: whole + 1 }], aside: many }, world);
+  // Of the second round the session still has what was bet after its first seconds, and all of the third.
+  for (const round of [first, half, whole]) it.placed[round] = [[20, 17]];
+  await it.house.act();
+  assert.deepEqual(clears(it), [half, whole].map((round) => `clear ${round} by 1: 20 on 17`));
+  assert.deepEqual(it.said, [first, half].map((round) => ({ kind: "unseen", job: `clear ${round}` })));
+  assert.deepEqual([it.saved().old, it.saved().aside], [[], [...many, unseen(first), unseen(half)]]);
+  it.house();
+  const next = await house(t, late + 3 * CLEAR_MS, it.saved(), world);
+  await next.house.act();
+  assert.deepEqual([clears(next), next.said, next.saved().aside.length], [[], [], 102]);
+  const endless = await house(t, late + CLEAR_MS, { clear: ROUND + 1, aside: [{ app: APP, round: first }] }, { balls: { [first]: LANDED }, isEndless: true });
+  endless.placed[first] = [[20, 17]];
+  await endless.house.act();
+  assert.deepEqual([clears(endless).length, endless.said, endless.saved().aside], [1, [{ kind: "unseen", job: `clear ${first}` }], [unseen(first)]]);
+});
+
+test("what is left at a table that was replaced is cleared there", async (t) => {
+  const old = toBase58(address(5));
+  const world: World = { balls: { [ROUND + 3]: LANDED }, others: { [ROUND - 600]: LANDED, [ROUND - 2]: LANDED, [ROUND - 1]: WAITING, [ROUND]: LANDED } };
+  const it = await house(t, late, { app: old, next: ROUND - 1, clear: ROUND - 3, aside: [{ app: old, round: ROUND - 600 }] }, world);
+  for (const round of [600, 2, 1, 0]) it.placed[ROUND - round] = [[20, 17]];
+  it.placed[ROUND + 3] = [[21, 5]];
+  for (let i = 0; i < 2; i++) await it.house.act();
+  // Of the others nothing can be cleared yet.
+  assert.deepEqual(clears(it), [`clear ${ROUND - 600} of 5 by 1: 20 on 17`]);
+  world.others![ROUND - 1] = LANDED;
+  it.to(closes(ROUND + 3) + CLEAR_MS + 1600);
+  // At the new one it looks through the last hour, a few rounds at a time.
+  for (let i = 0; i < 60; i++) await it.house.act();
+  assert.deepEqual(clears(it).slice(1).toSorted(), [`clear ${ROUND + 3} by 1: 21 on 5`, ...[0, 1, 2].map((round) => `clear ${ROUND - round} of 5 by 1: 20 on 17`)].toSorted());
+  assert.deepEqual([it.said.filter(({ kind }) => kind !== "stocked"), it.saved().old, it.saved().aside], [[], [], []]);
+});
+
 test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {
-  const old = ROUND - 2000, aside = Array.from({ length: 98 }, (_, i) => ROUND - 3000 + i);
-  const it = await house(t, late, { clear: ROUND, old: [[old, ROUND - 1000]], aside });
+  const old = ROUND - 2000, aside = Array.from({ length: 98 }, (_, i) => ({ app: APP, round: ROUND - 3000 + i }));
+  const it = await house(t, late, { clear: ROUND, old: [{ app: APP, from: old, to: ROUND - 1000 }], aside });
   const view = Roulette.v0_1.ball.view;
   let isDown = true;
   t.mock.method(Roulette.v0_1.ball, "view", async (call: Parameters<typeof view>[0]) => {
@@ -306,17 +396,17 @@ test("while nothing can be cleared it goes back only so far, and it makes up for
     return view(call);
   });
   for (let i = 0; i < 2; i++) await it.house.act();
-  assert.deepEqual([it.saved().old[0][0], it.saved().aside.length], [old + 2, 100]);
+  assert.deepEqual([it.saved().old[0].from, it.saved().aside.length], [old + 2, 100]);
   isDown = false;
   it.to(late + 2 * AGAIN_MS);
   for (let i = 0; i < 25; i++) await it.house.act();
   assert.deepEqual(it.saved().aside, []);
-  assert.ok(it.saved().old[0][0] > old + 50);
+  assert.ok(it.saved().old[0].from > old + 50);
 });
 
 test("a round that couldn't be cleared is in the file as soon as the house is past it", async (t) => {
   const open = ROUND + 5, now = open * ROUND_MS + 100, done = ROUND + 1;
-  for (const [first, left] of [[ROUND - 1, { clear: ROUND - 1 }], [ROUND - 600, { clear: done, old: [[ROUND - 600, ROUND - 590]] }]] as const) {
+  for (const [first, left] of [[ROUND - 1, { clear: ROUND - 1 }], [ROUND - 600, { clear: done, old: [{ app: APP, from: ROUND - 600, to: ROUND - 590 }] }]] as const) {
     let isDown = true;
     const world = { balls: { [first]: LANDED, [first + 1]: LANDED }, isCleared: () => {
       if (isDown) throw new Error("no connection");
@@ -345,15 +435,15 @@ test("a round that couldn't be cleared is in the file as soon as the house is pa
 });
 
 test("rounds that keep failing, each for long, take turns", async (t) => {
-  const aside = Array.from({ length: 12 }, (_, i) => ROUND - 3000 + i);
-  const it = await house(t, late, { clear: ROUND, aside }, { balls: Object.fromEntries(aside.map((round) => [round, LANDED])), isCleared: () => { throw new Error("no such page"); } });
-  for (const round of aside) it.placed[round] = [[20, 17]];
+  const rounds = Array.from({ length: 12 }, (_, i) => ROUND - 3000 + i), aside = rounds.map((round) => ({ app: APP, round }));
+  const it = await house(t, late, { clear: ROUND, aside }, { balls: Object.fromEntries(rounds.map((round) => [round, LANDED])), isCleared: () => { throw new Error("no such page"); } });
+  for (const round of rounds) it.placed[round] = [[20, 17]];
   for (let i = 1; i <= 3; i++) {
     await it.house.act();
     it.to(late + i * AGAIN_MS);
   }
   assert.equal(new Set(it.calls.filter((call) => call.startsWith("clear"))).size, 12);
-  assert.deepEqual(it.saved().aside.toSorted((a: number, b: number) => a - b), aside);
+  assert.deepEqual(it.saved().aside.toSorted((a: { round: number }, b: { round: number }) => a.round - b.round), aside);
 });
 
 test("it reads its bets again when blocks land while it reads them, and says nothing of it", async (t) => {
