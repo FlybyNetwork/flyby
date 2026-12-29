@@ -16,7 +16,7 @@ import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges, MARKETS } from "./exchanges.ts";
 import { startNames } from "./names.ts";
-import { calm, EACH_SECOND_MS, postPrices, type PriceSource, together } from "./prices.ts";
+import { calm, careful, EACH_SECOND_MS, postPrices, type PriceSource, together } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
 import { GIFT, startServer } from "./server.ts";
@@ -196,7 +196,7 @@ const poster = { execute: session.wallet.execute, join: together(session.wallet)
 const posted = new Map<string, PriceSource>();
 const post = (name: string, from: PriceSource, repeatMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
-  const source = calm(from);
+  const source = calm(careful(from, onError));
   posted.set(name, source);
   noticed(name, source, "not posted, as its source is silent or no sound second source agrees with it", "posted again");
   parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs));

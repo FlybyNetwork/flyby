@@ -126,12 +126,14 @@ const LOUD = "BTC";
 const ASK_MS = 500;
 /** One that hangs up on a coin does it within this time, so nothing else is asked until then. */
 const ANSWER_MS = 2000;
-/** A line without a word for this long is taken for dead. */
+/** A line without an offer for this long is opened anew. */
 const DEAD_MS = 10_000;
-/** A market counts as heard for this long, but its price for a coin only for `SILENT_MS`: if most lines stall, theirs are old ones. */
+/** A market counts as heard for this long, but its price only for `SILENT_MS`: if most lines stall, theirs are old ones. */
 const AWAY_MS = 3000;
 /** Two clocks part by less than this share of the time. */
 const DRIFT = 0.001;
+/** One message with a wrong time makes those after it seem this much later at most. */
+const FALL_MS = 100;
 /** A coin that a market hung up on is asked for again after this long. */
 const REFUSED_MS = 3_600_000;
 /** One whose offers have not changed for this long is left out: trade there may have been halted. */
@@ -154,7 +156,7 @@ const ODD = 0.05;
 /** What is usual is learned once a second, as the average of about ten minutes. */
 const LEARN_MS = 1000;
 export const LONG = 600;
-/** What USDT is worth is good for this long after it was last sure. */
+/** What USDT is worth is good for this long after somebody last agreed. */
 const RATE_MS = 60_000;
 const SAVE_MS = 60_000;
 /** What was learned is good for a day. */
@@ -212,14 +214,14 @@ function follow(market: Market, coins: string[]) {
     };
     mine.onmessage = ({ data }) => {
       if (mine !== socket) return;
-      reopen(DEAD_MS);
       try {
         const message = JSON.parse(String(data)), now = performance.now();
         const [pair, bid, ask] = market.read(message) ?? [];
-        // A word that is no offer only shows that the line is alive.
+        // A word that is no offer shows nothing of the market.
         if (!pair) return;
+        reopen(DEAD_MS);
         const took = now - (market.when?.(message) || now);
-        least = Math.min(took, least + (now - before) * DRIFT);
+        least = least === Infinity ? took : Math.max(Math.min(took, least + (now - before) * DRIFT), least - FALL_MS);
         before = now;
         const at = Date.now() - (took - least);
         heard = heard > Date.now() ? at : Math.max(heard, at);
@@ -305,6 +307,8 @@ export function together(spot: Said[], futures: Said[]) {
  * who is heard just now. The level is that of the markets for the coin itself. */
 export function blend(shares: Shares = new Map()) {
   let learnt = -Infinity;
+  /** Until so much is learned after a start with nothing, the price is unsettled. */
+  let looks = shares.size ? KEPT_TIMES : 0;
   const isFuture = (name: string) => !!MARKETS[name]!.isFuture;
   const isOdd = ({ share }: { share: number }) => Math.abs(share - 1) > ODD;
   const count = (said: Map<string, Said>) => {
@@ -317,7 +321,10 @@ export function blend(shares: Shares = new Map()) {
   const start = (said: Map<string, Said>, isWrong: boolean) => {
     const plain = middle([...said].filter(([name]) => !isFuture(name)).map(([, one]) => one), ENOUGH_SPOT);
     if (said.size < ENOUGH || !plain || plain.apart > CLOSE) return;
+    // What was learned is wrong only if all of them agree without it.
+    if (isWrong && middle([...said.values()])!.apart > CLOSE) return;
     if (isWrong) shares.clear();
+    if (!shares.size) looks = 0;
     for (const [name, { price }] of said) if (!shares.has(name)) shares.set(name, { share: price / plain.price, times: 1 });
   };
   const learn = (said: Map<string, Said>, now: number) => {
@@ -332,7 +339,6 @@ export function blend(shares: Shares = new Map()) {
   };
   return (said: Map<string, Said>) => {
     let now = count(said);
-    // What was learned is wrong if they disagree only with it.
     if (!now || now.apart > FAR) {
       start(said, !!now);
       now = count(said);
@@ -342,31 +348,45 @@ export function blend(shares: Shares = new Map()) {
     if (since(learnt) >= LEARN_MS) {
       learn(said, now.price);
       learnt = Date.now();
+      looks++;
     }
-    return now;
+    return { ...now, isUnsettled: now.isUnsettled || looks < KEPT_TIMES };
   };
 }
 
 /** What USDT is worth, by what Bitcoin costs in dollars at some exchanges and in USDT at others. It moves 13 of 16 markets at once, so it
- * follows slowly, and one exchange alone never moves it. */
+ * follows slowly, and one exchange alone never moves it.
+ *
+ * | Heard | It goes towards                            | There is a price while   | It is settled while |
+ * | ----- | ------------------------------------------ | ------------------------ | ------------------- |
+ * | three | the middle one                             | that one agrees          | that one agrees     |
+ * | two   | the nearer one, or none if it lies between | one of them agrees       | both agree          |
+ * | one   | none                                       | that one agrees          | never               |
+ * | none  | none                                       | never                    | never               |
+ *
+ * They agree within `RESTLESS` of what it was. A price goes on for `RATE_MS` after that, but ends at once if what it goes towards is `FAR`
+ * away. Two that are missed for less than `AWAY_MS` leave it settled. It starts once two agree with each other. */
 export function worth() {
   let rate: number | undefined;
-  let learnt = -Infinity, sure = -Infinity;
+  let learnt = -Infinity, sure = -Infinity, settled = -Infinity;
   return (dollars: number[], usdt: number[]) => {
     const now = usdt.length < ENOUGH_SPOT ? [] : dollars.map((price) => price / median(usdt));
     if (!rate) {
-      if (now.length < 2 || Math.max(...now) / Math.min(...now) - 1 > RESTLESS) return;
+      const sorted = now.toSorted((a, b) => a - b);
+      if (!sorted.some((one, i) => one / sorted[i - 1]! - 1 <= RESTLESS)) return;
       rate = median(now);
     }
-    // Who is missing votes for the rate as it was.
-    const off = median([...now.map((one) => one / rate! - 1), 0, 0, 0].slice(0, Math.max(3, now.length)));
-    const isSure = now.length > 1 && Math.abs(off) <= RESTLESS;
-    if (isSure) sure = Date.now();
-    if (since(learnt) >= LEARN_MS) {
-      rate *= 1 + Math.max(-FAR, Math.min(FAR, off)) / LONG;
+    const off = now.map((one) => one / rate! - 1);
+    // Who is missing votes for what it was.
+    const towards = median([...off, 0, 0, 0].slice(0, Math.max(3, off.length)));
+    const agree = (off.length > 2 ? [towards] : off).map((one) => Math.abs(one) <= RESTLESS);
+    if (agree.includes(true)) sure = Date.now();
+    if (off.length > 1 && !agree.includes(false)) settled = Date.now();
+    if (off.length > 1 && since(learnt) >= LEARN_MS) {
+      rate *= 1 + Math.max(-FAR, Math.min(FAR, towards)) / LONG;
       learnt = Date.now();
     }
-    return Math.abs(off) <= FAR && since(sure) < RATE_MS ? { rate, isSure } : undefined;
+    return Math.abs(towards) <= FAR && since(sure) < RATE_MS ? { rate, isSure: !agree.includes(false) && since(settled) < AWAY_MS } : undefined;
   };
 }
 
@@ -390,7 +410,7 @@ export function exchanges(coins: string[], file?: string, onError: (error: unkno
   const worthNow = worth();
   const usdt = () => {
     const [dollars, others] = [true, false].map((side) =>
-      all.flatMap(({ market, said }) => (!market.isFuture && !!market.inDollars === side && said(LOUD, AWAY_MS)?.price) || []));
+      all.flatMap(({ market, said }) => (!market.isFuture && !!market.inDollars === side && said(LOUD, SILENT_MS)?.price) || []));
     return worthNow(dollars!, others!);
   };
   const each = new Map(coins.map((coin) => {

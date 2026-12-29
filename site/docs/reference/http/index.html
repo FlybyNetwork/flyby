@@ -35,6 +35,7 @@
 <li><code>"closed": {"C…": {"why": "limit", "seconds": 40000}}</code>, in <code>cashOuts</code>: the tokens that the hub pays to nobody for now, and about how long. <code>limit</code> is the most that <a href="/docs/operator/#owner">the operator's owner</a> lets go in a day, and with <code>paused</code> they stopped all payouts for a while. What waits stays owed, and doesn't count in <code>seconds</code> meanwhile.</li>
 <li><code>"spaced": 3</code>, in <code>cashOuts</code>: how many more wait for their turn, as their player has had the operator's most for a day. They aren't in <code>waiting</code>.</li>
 <li><code>"over": 1</code>, in <code>link</code>: how many apps have commits that wait, as the app has cost its share of the day's fees.</li>
+<li><code>"unsettled": true</code>, in <code>feeds</code>: there's no price, or <a href="/docs/prices/#sources">the exchanges disagree about it</a>, or did within the last five seconds.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
 <li><code>"resting": true</code>: nobody is there. If blocks come as calls do, it then posts prices once a second, unless something is open or a payout waits. The market maker's offers and Tapline's squares are gone meanwhile. The first call without <a href="#background"><code>background</code></a> brings all of it back, after fresh prices.</li>
 <li><code>"hoursLeft": 7</code>: how long the disk lasts, until the session takes only cash-outs, if it goes on filling as in the last hour.</li>

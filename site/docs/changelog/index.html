@@ -7,6 +7,8 @@
 <h2>29 December 2026</h2>
 <h3>Affects your code</h3>
 <ul>
+<li><a href="/docs/prices/#sources">BTC/USD and XLM/USD</a> are now in dollars. Before, Bitcoin's was in USDT and called dollars. On 29 December the new price was about 0.1% lower for Bitcoin and 0.05% for XLM. Both come at most ten times a second. Bitcoin's used to come with every block.</li>
+<li>In <code>/status</code>, a feed can have <code>unsettled: true</code>. The exchanges then disagree more than usual, or there's no price. What your app sells on it should pay less meanwhile.</li>
 <li>In the <a href="/docs/templates/predict/#start">predict</a> template, a bet has a <code>start</code> of zero until a timer reads the price to beat, 0.2 seconds after the press. <code>BetEvent</code> then comes a second time. A win pays 1.95 times the stake instead of twice, and one player's open bets can be a tenth of what the bank has.</li>
 <li>In the <a href="/docs/templates/predict/">predict</a> template, the contract on Stellar takes a <code>guard</code>, which may be none, and <code>market</code> gives the record itself instead of a result. It's the last record that kept every rule, and it has <code>checked</code>. The session's contract also calls <code>act</code>, so deploy both again.</li>
 <li>In <a data-app="tapline">Tapline</a>'s contracts, the record on Stellar has 152 bytes instead of 136: the lowest and the highest price come after the hash. The contract there also takes the asset and a <code>guard</code>, which may be none. Its <code>Totals</code> have <code>low</code>, <code>high</code> and <code>compared</code>.</li>
