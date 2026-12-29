@@ -158,6 +158,8 @@ pub struct Chaos {
     stellar: Value<Validators>,
     walk: Value<Walk>,
     gaps: Value<Gaps>,
+    /// Chains that another one followed, by when they started.
+    left: Map<u64, Value<Walk>>,
     seconds: Map<u64, Value<Second>>,
     ledgers: Map<u64, Value<Taken>>,
 }
@@ -277,6 +279,9 @@ impl Chaos {
             .is_none_or(|old| old.shown == old.steps || old.is_silent(now_ms() / STEP_MS));
         ensure(is_over, ChaosError::TooEarly);
         let (slot, taken) = old.as_ref().map_or((0, 0), |old| (old.slot, old.taken));
+        if let Some(old) = old.as_ref().filter(|old| old.shown > 0) {
+            self.left.at_mut(&old.started).set_exclusive(old);
+        }
         self.walk.set_exclusive(&Walk {
             secret: end,
             shown: 0,
@@ -418,6 +423,11 @@ impl Chaos {
 
     pub fn walk(&self) -> Option<Walk> {
         self.walking()
+    }
+
+    /// An earlier chain as it was left, if it made any steps. All secrets that it showed follow from its last one.
+    pub fn left(&self, started: u64) -> Option<Walk> {
+        self.left.at(&started).try_get().none_if_missing()
     }
 
     /// The gaps that ended, and how many steps long they were together.

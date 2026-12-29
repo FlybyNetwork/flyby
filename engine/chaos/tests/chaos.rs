@@ -444,6 +444,16 @@ fn a_chain_can_be_left_only_after_a_silence_and_its_seconds_stay() {
     let told = told[0].payload();
     assert_eq!((told.end, told.steps), (end, LONG));
     assert_eq!(told.before.as_ref(), Some(&left));
+    let started = left.started;
+    let kept_of = |started: u64| {
+        t.env
+            .transact(|tx| tx.call(&who("anyone")).run(move || app().left(started)))
+            .assert_return_as::<Option<Walk>>()
+    };
+    assert_eq!(kept_of(started), Some(left));
+    // The one that goes on is not over.
+    let next = t.walk().started;
+    assert_eq!(kept_of(next), None);
     assert_eq!(t.quote(), None);
     assert_eq!(t.second(9000), kept);
     t.call("mallory", move || app().start(end, LONG))
@@ -451,6 +461,7 @@ fn a_chain_can_be_left_only_after_a_silence_and_its_seconds_stay() {
     // Another one before the first step. The gap lasts until that, and is one.
     t.at(100_000);
     t.start(t.chain[0]);
+    assert_eq!(kept_of(next), None);
     assert_eq!(t.gaps(), Gaps::default());
     t.at(200_000);
     t.bring(197_000);
