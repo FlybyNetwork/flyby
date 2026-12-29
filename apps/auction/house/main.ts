@@ -7,7 +7,7 @@ import { openFlyby } from "@flyby/sdk";
 import { signs } from "../../alive.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
-import { load, sameCode } from "../../saved.ts";
+import { load, sameCode, tellBots } from "../../saved.ts";
 import { leave, startHouse } from "./house.ts";
 import { startOpener } from "./opener.ts";
 
@@ -47,6 +47,7 @@ const stop = await startHouse(flyby, { app: app!, home: home! }, join(values.dir
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
 writeFileSync(new URL("house.json", page), JSON.stringify({ app, seller: stop.seller, bots: stop.bots }));
+tellBots(values.dir, "auction", stop.bots);
 log({ kind: "ready", app, seller: stop.seller, bots: stop.bots, buyers: stop.buyers });
 
 endAfter(() => {

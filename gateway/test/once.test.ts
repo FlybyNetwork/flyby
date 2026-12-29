@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Account, Address, Asset, type contract, Keypair, nativeToScVal, Operation, rpc, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { checkAllowed, type Kept, lateBy, NETWORKS, NoAnswer, sendOnce, sendSurely, signFor } from "@flyby/sdk";
+import { checkAllowed, type Kept, lateBy, NETWORKS, NoAnswer, NotTaken, sendOnce, sendSurely, signFor } from "@flyby/sdk";
 
 const net = NETWORKS.local;
 const key = Keypair.random();
@@ -259,4 +259,50 @@ test("someone who approved with a passkey is not asked again because an answer w
   looks = 0;
   await assert.rejects(wait(signFor(call(Infinity), from)), /lost/);
   assert.deepEqual([asked, looks], [2, 5]);
+});
+
+test("one that may not go yet waits, and one that may not go any more is waited for only if it may be on its way already", async () => {
+  const { state, sign, server, kept } = ledger();
+  let asked = 0;
+  await sendSurely(net, sign, kept, server, 60, async () => {
+    if (++asked < 3) throw new Error("no answer");
+    assert.equal(state.landed, 0);
+  });
+  assert.deepEqual([asked, state.landed], [3, 1]);
+
+  const no = async () => { throw new NotTaken("closed"); };
+  const other = ledger();
+  await assert.rejects(sendSurely(net, other.sign, other.kept, other.server, 60, no), /closed/);
+  assert.deepEqual([other.kept.get(), other.state.landed], [undefined, 0]);
+
+  // Sent by an earlier visit, whose page never heard so.
+  const before = ledger();
+  before.kept.set((await before.sign()).toXdr());
+  setTimeout(() => void before.server.sendTransaction(TransactionBuilder.fromXdr(before.kept.get()!, net.passphrase) as Transaction), 1500);
+  await sendSurely(net, before.sign, before.kept, before.server, 60, no);
+  assert.equal(before.state.landed, 1);
+});
+
+test("one that was never sent, as the session went silent, says that and not that Stellar was slow", async () => {
+  const { state, sign, server, kept } = ledger();
+  const silent = async () => {
+    state.late += 60;
+    throw new Error("The session doesn't answer");
+  };
+  const why = (e: Error) => e instanceof NotTaken && e.message === "The session doesn't answer";
+  await assert.rejects(sendSurely(net, sign, kept, server, 60, silent), why);
+  assert.deepEqual([kept.get(), state.landed], [undefined, 0]);
+
+  // Also if Stellar didn't answer either, right after.
+  const both = ledger();
+  let looks = 0;
+  const picky: typeof both.server = { ...both.server, getTransaction: async (hash) => {
+    if (++looks === 2) throw new Error("fetch failed");
+    return both.server.getTransaction(hash);
+  } };
+  await assert.rejects(sendSurely(net, both.sign, both.kept, picky, 60, async () => {
+    both.state.late += 60;
+    throw new Error("The session doesn't answer");
+  }), why);
+  assert.deepEqual([both.kept.get(), both.state.landed], [undefined, 0]);
 });

@@ -11,6 +11,7 @@ import {
 } from "@thruputchain/client";
 import { type Answer, post } from "./post.ts";
 import { isSigned } from "./signature.ts";
+import { isTorn, whole } from "./whole.ts";
 import { AuthClaimType, CryptographicScheme, type Invocation, sha256Hash } from "@thruputchain/protocol";
 
 /** What the engine says of a block, and the calls in it, signed, as `0x…`. */
@@ -65,9 +66,16 @@ export async function askAll(node: string, calls: Ask[], timeoutMs?: number) {
   return answers;
 }
 
+const NO_ROOM = /is full|ENOSPC|EDQUOT/;
+/** A file that took no signature for this long, and in so many goes, is taken for broken. */
+const FAILS_MS = 60_000;
+const FAILS = 10;
+
 export class Journal {
   /** Calls given to the engine so far, from anyone. */
   sent = 0;
+  /** Hears of each signed call before it is sent, and whether the operator's own programs send it. */
+  heard?: (call: Signed, own: boolean) => void;
   readonly #db: DatabaseSync;
   readonly #node: string;
   readonly #writer: Worker;
@@ -76,9 +84,14 @@ export class Journal {
   #waiting: Write[] = [];
   #writing: Write[] = [];
   #broken?: unknown;
+  #isClosing = false;
+  /** Since when each write failed, and not for want of room, and how many. */
+  #failsSince?: number;
+  #fails = 0;
   #network?: string;
 
-  constructor(file: string, node: string) {
+  /** `onBroken` hears of it once no signature can be kept any more, and so no call be sent, until the program starts again. */
+  constructor(file: string, node: string, onBroken?: (why: unknown) => void) {
     this.#node = node;
     this.#db = new DatabaseSync(file);
     this.#db.exec(`
@@ -90,15 +103,21 @@ export class Journal {
     `);
     this.#there = this.#db.prepare("SELECT 1 FROM signature WHERE call = ? AND signature = ?");
     this.#writer = new Worker(new URL("journal-writer.ts", import.meta.url), { workerData: file });
-    this.#writer.on("message", (why: string) => {
-      for (const { done, failed } of this.#writing.splice(0)) why ? failed(new Error(`A signature could not be kept: ${why}`)) : done();
-      this.#write();
-    });
     // A call whose signature is not kept must not be sent, now or later.
     const gone = (e: unknown) => {
+      if (!this.#broken && !this.#isClosing) onBroken?.(e);
       this.#broken ??= e;
       for (const { failed } of [...this.#writing.splice(0), ...this.#waiting.splice(0)]) failed(this.#broken);
     };
+    this.#writer.on("message", (why: string) => {
+      const error = why && new Error(`A signature could not be kept: ${why}`);
+      for (const { done, failed } of this.#writing.splice(0)) error ? failed(error) : done();
+      // A disk that is full can have room again, and a start would not make any.
+      this.#failsSince = error && !NO_ROOM.test(why) ? this.#failsSince ?? performance.now() : undefined;
+      this.#fails = this.#failsSince === undefined ? 0 : this.#fails + 1;
+      if (this.#fails >= FAILS && performance.now() - this.#failsSince! >= FAILS_MS) return gone(error);
+      this.#write();
+    });
     this.#writer.on("error", gone);
     this.#writer.on("exit", () => gone(new Error("The journal is closed")));
     this.#writer.unref();
@@ -115,23 +134,24 @@ export class Journal {
     if (isCall) {
       const signed = signedIn(body);
       if (!signed) throw new Error("A call whose signature cannot be read is not sent");
-      await this.#keep(signed);
+      await this.#keep(signed, true);
     }
     // A call is not sent again unasked: its wallet has to know that the first may have run.
-    const { status, text } = await post(String(url), body, request!.signal ?? undefined, !isCall);
+    const ask = () => post(String(url), body, request!.signal ?? undefined, !isCall);
+    const { status, text } = await (/"method":"simulate/.test(body) && !isCall ? whole(ask, (answer) => isTorn(answer.text)) : ask());
     return { ok: status >= 200 && status < 300, status, statusText: STATUS_CODES[status] ?? "", json: async () => JSON.parse(text) } as Response;
   };
 
   /** Asks the engine for strangers. The council runs what is kept here, so a signature
    * the engine would not take must be neither kept nor passed on. */
-  async askChecked(url: string, body: string, signal?: AbortSignal, heard?: (bytes: number) => void): Promise<Answer> {
+  async askChecked(url: string, body: string, signal?: AbortSignal, heard?: (bytes: number) => void, own = false): Promise<Answer> {
     if (!sends(body)) return post(url, body, signal, true, undefined, heard);
     const signed = signedIn(body);
     // Not looked up first: a read of the file can wait for the disk, and everyone with it.
     if (!signed || !(await this.#isValid(signed))) {
       return { status: 200, text: JSON.stringify(refused(JSON.parse(body).id, "The call is not signed by the key of the account it is for")) };
     }
-    await this.#keep(signed);
+    await this.#keep(signed, own);
     // Asked again if its connection breaks: it is the same signed call, which runs once.
     return post(url, body, signal);
   }
@@ -143,8 +163,10 @@ export class Journal {
     return { count: signed.tx.contracts_to_deploy.length ? 0 : exitsIn(signed.tx.invocation, ways), before: this.#has(signed) ? toBase58(signed.hash) : undefined, isSigned: () => this.#isValid(signed) };
   }
 
-  #keep({ hash, signature }: Signed) {
+  #keep(signed: Signed, own: boolean) {
+    const { hash, signature } = signed;
     this.sent++;
+    this.heard?.(signed, own);
     return new Promise<void>((done, failed) => {
       if (this.#broken) return failed(this.#broken);
       this.#waiting.push({ row: { hash, signature }, done, failed });
@@ -203,6 +225,7 @@ export class Journal {
   }
 
   async close() {
+    this.#isClosing = true;
     await this.#writer.terminate();
     this.#db.close();
   }

@@ -33,13 +33,14 @@ import { openBooks, type OpenBooks, stateAfter } from "./results.ts";
 import { bundleMessage, cashOutMessage, lacksCall, type Results, resultsMessage, runsOurs, wasTakenBack } from "./stellar.ts";
 import { type EngineEvent, groups, readEvents } from "./tail.ts";
 import { fromText, load, save, toText } from "./text.ts";
-import { within } from "./within.ts";
+import { answered, within } from "./within.ts";
 
 /** A secret that is on Stellar for this long, once it could be opened, has to be on the session. */
 const REFUSED_MS = 1_800_000;
 /** How long a question is held while we have not come to its block yet. */
 const HOLD_MS = 10_000;
 const LOOK_MS = 50;
+const ANSWER_MS = 30_000;
 /** The same for a witness, and how long that rests after a server refused as it was asked too often. */
 const WITNESS_LOOK_MS = 1000;
 const WITNESS_REST_MS = 10_000;
@@ -81,6 +82,8 @@ interface Session {
   hub: string;
   operator: number;
   account: string;
+  /** What its calls are signed for. Older gateways don't say. */
+  networkHash?: string;
   port: string;
   tasks: string;
   random: string;
@@ -298,13 +301,13 @@ export async function startMember(options: MemberOptions) {
   async function agree(claim: Claim) {
     if ("results" in claim) return agreeOn(claim.results);
     let looked = 0;
-    for (const end = Date.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
+    for (const end = performance.now() + HOLD_MS; ; await sleep(20, undefined, { signal })) {
       if (state === "stopped") throw new Error(`Signs nothing more: ${why}`);
       if (following && looked !== seen.height) {
         looked = seen.height;
         if (seen.supports(claim)) break;
       }
-      if (Date.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
+      if (performance.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, stellar, session: { operator } } = following;
     const refused = "bundle" in claim && seen.refusal(claim.bundle);
@@ -474,16 +477,29 @@ export async function startMember(options: MemberOptions) {
     }
   }
 
+  const asked = async () => {
+    const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
+    if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
+    return await said(answer, MOST_BODY) as Status;
+  };
+  let asking: Promise<string | undefined> | undefined;
+  /** Asks the session for its hash, which an older version of this program didn't keep. An older gateway doesn't say, and another session's is no use. */
+  const askHash = (own: Session) => (asking ??= patiently(asked).then((status) => {
+    if (!status.networkHash || nameOf(status) !== nameOf(own)) return;
+    own.networkHash = status.networkHash;
+    save(sessionFile, own);
+    return status.networkHash;
+  }));
+
   async function firstLook(): Promise<Session> {
-    if (session) return session;
-    const status = await patiently(async () => {
-      const answer = await fetch(new URL("status", options.session), { signal: AbortSignal.timeout(5000) });
-      if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
-      return await said(answer, MOST_BODY) as Status;
-    });
-    const { hub, operator, account, port, tasks, random, keys, tokens } = status;
+    if (session) {
+      if (!session.networkHash) askHash(session).catch(() => {});
+      return session;
+    }
+    const status = await patiently(asked);
+    const { hub, operator, account, networkHash, port, tasks, random, keys, tokens } = status;
     if (status.network.passphrase !== options.stellar.passphrase) throw new Error("The session is on another network");
-    session = { hub, operator, account, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
+    session = { hub, operator, account, networkHash, port, tasks, random, keys, tokens: tokens.map(({ stellar, engine }) => ({ stellar, engine })) };
     save(sessionFile, session);
     seen.session = nameOf(session);
     return session;
@@ -491,7 +507,7 @@ export async function startMember(options: MemberOptions) {
 
   /** Our engine holds nothing that cannot be made again, so when it will not start, or
    * went wrong before, it begins from the first block. What we signed is not forgotten. */
-  async function startEngine({ account }: Session) {
+  async function startEngine(of: Session) {
     const own = join(dir, "engine");
     if (seen.spoiled) {
       rmSync(own, { recursive: true, force: true });
@@ -502,7 +518,9 @@ export async function startMember(options: MemberOptions) {
       mkdirSync(own, { recursive: true });
       return await startNode({
         dir: own,
-        operator: account,
+        operator: of.account,
+        // A chain that is there has its own.
+        networkHash: of.networkHash ?? (existsSync(join(own, "chain")) ? undefined : await askHash(of)),
         port: options.port + 1,
         signal,
         onExit: (log) => {
@@ -524,8 +542,9 @@ export async function startMember(options: MemberOptions) {
       node = await start();
     }
     seen.spoiled = false;
-    const client = await connect(node.url);
-    return { client, tip: Number((await client.getChainTip()).blockHeight) };
+    // An engine that hangs from here on ends this member, which is then started again.
+    const client = await answered(connect(node.url), ANSWER_MS);
+    return { client, tip: Number((await answered(client.getChainTip(), ANSWER_MS)).blockHeight) };
   }
 
   const done = follow().catch((e) => {
@@ -1058,12 +1077,21 @@ export class Seen {
     return whys.length ? `Signs nothing more of ${whys.length} of the session's contracts. ${whys.join(". ")}`.slice(0, 1000) : undefined;
   }
 
+  #wentTo(delegation: bigint) {
+    const its = this.arrival(delegation) as { data: { engine_app?: Uint8Array } } | undefined;
+    return its?.data.engine_app && toBase58(its.data.engine_app as ContractAddress);
+  }
+
   /** Why a commit or an action of these records isn't signed, if one of them is at such a contract. */
   refusal({ app, commits, actions }: Extract<Sent, { bundle: unknown }>["bundle"]) {
-    const find = this.#db.prepare("SELECT why FROM refused JOIN held USING (app) WHERE delegation = ?");
+    const all = this.#db.prepare("SELECT app, why FROM refused ORDER BY app").all() as { app: string; why: string }[];
+    if (!all.length) return;
+    const find = this.#db.prepare("SELECT app FROM held WHERE delegation = ?");
     for (const { delegation } of [...commits, ...actions.flatMap(({ number }) => this.rest(app, number) ?? [])]) {
-      const found = find.get(String(delegation));
-      if (found) return found.why as string;
+      // An older version kept only what Stellar said of a record, and nothing if Stellar had forgotten it. Then it may be one of these.
+      const its = (find.get(String(delegation))?.app as string | undefined) ?? this.#wentTo(delegation);
+      const found = its === undefined ? all[0] : all.find(({ app }) => app === its);
+      if (found) return found.why;
     }
   }
 

@@ -121,7 +121,7 @@ test("an oracle and an app that cannot be set up are left out in one line each, 
     assert.equal(lines.length, 1, title);
     assert.ok(lines[0]!.includes(`${what} (1): no friendbot.`) && lines[0]!.includes(where!) === (title !== "The oracle"), lines[0]);
   }
-  assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http.*\nLeft out, for the reasons above: (?=.*Dice)(?=.*Auction).*\nCtrl-C/);
+  assert.match(said(), /\nFlyby +http.*\nBudget +http.*\nGateway +http:\/\/127\.0\.0\.1:\d+\/status\nLeft out, for the reasons above: (?=.*Dice)(?=.*Auction).*\nCtrl-C/);
   assert.doesNotMatch(said(), /^(Dice|Auction) +http/m);
   // The oracle is tried again by itself, and only something new is said of that.
   const ofOracle = () => said().split("\n").filter((line) => line.includes("oracle setup failed")).length;
@@ -301,6 +301,20 @@ ${READY}`),
   assert.equal(await over, 1);
   assert.match(said(), /The session has made no block for three minutes/);
   assert.doesNotMatch(said(), /Live: the pages/);
+});
+
+test("on a server an app that hangs before it is ready is started again, and then all is up", { timeout: 60_000 }, async () => {
+  const dir = await folder({
+    "apps/budget/shop/main.ts": `import { appendFileSync, readFileSync } from "node:fs"; appendFileSync("runs", "1"); if (readFileSync("runs", "utf8").length > 1) console.log('{"kind":"ready"}'); setTimeout(() => {}, 60_000);`,
+    "node_modules/vite/bin/vite.js": 'import { mkdirSync } from "node:fs"; mkdirSync(`${process.argv[process.argv.indexOf("--outDir") + 1]}/assets`, { recursive: true });',
+  });
+  const start = join(dir, "start.ts");
+  writeFileSync(start, readFileSync(start, "utf8").replace("LIVE_LIMIT_MS = 3_600_000", "LIVE_LIMIT_MS = 3000"));
+  const { child, until, over, said } = run(dir, "--live", "--apps", "site,budget");
+  await until("Live: the pages");
+  assert.match(said(), /budget was not ready after 0\.05 minutes/);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
 });
 
 test("an app whose port is taken, one that never gets ready and one without a page are left out, with their programs", { timeout: 60_000 }, async () => {

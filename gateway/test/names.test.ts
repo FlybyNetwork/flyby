@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { nameMessage, playerOf } from "@flyby/sdk";
-import { likeness, tidy, whyNotName } from "../src/name-rules.ts";
+import { likenesses, tidy, whyNotName } from "../src/name-rules.ts";
 import { profaneWords } from "@2toad/profanity";
 import { StrKey } from "@stellar/stellar-sdk";
 import { createPubkeyAccount, Ed25519Signer, toBase58 } from "@thruputchain/client";
@@ -59,7 +59,7 @@ test("bad words are refused, also in disguise", () => {
 });
 
 test("nobody can claim to be us, a wallet or a bot", () => {
-  const claims = ["Flyby", "FLYBY team", "fly by", "F1yby", "Tap-line", "Admin", "4dm1n", "administrator", "0fficial Ash", "Support", "Stellar Dev", "ste11ar", "Freighter", "LOBSTR", "Bot", "b0t 7", "The Computer", "You"];
+  const claims = ["Flyby", "FIyby", "TapIine", "SteIIar", "OfficiaI", "Offıcial", "Fłyby", "FLYBY team", "fly by", "F1yby", "Tap-line", "Admin", "4dm1n", "administrator", "0fficial Ash", "Support", "Stellar Dev", "ste11ar", "Freighter", "LOBSTR", "Bot", "b0t 7", "The Computer", "You"];
   assert.deepEqual(claims.filter((name) => !why(name)), []);
 });
 
@@ -112,6 +112,15 @@ test("an older signed name does not come back, nor one from another time", async
   for (const off of [-400_000, 400_000]) await assert.rejects(names.set(await player().sign("Bo", at + off), fine), refusedWith(409));
 });
 
+test("a name kept from before that the rules take for ours now is gone at the start", async () => {
+  const file = join(dir, "older.json");
+  writeFileSync(file, JSON.stringify([["a", { name: "FIyby", at: 1 }], ["b", { name: "Ash", at: 1 }]]));
+  const names = startNames(file, (e) => errors.push(e));
+  assert.deepEqual(names.of(["a", "b"]), { b: "Ash" });
+  await names.stop();
+  assert.deepEqual(startNames(file, (e) => errors.push(e)).of(["a", "b"]), { b: "Ash" });
+});
+
 test("whoever changes theirs too often waits, and the same name again costs nothing", async () => {
   const names = startNames(join(dir, "often.json"), (e) => errors.push(e));
   const ash = player(), at = Date.now();
@@ -121,6 +130,16 @@ test("whoever changes theirs too often waits, and the same name again costs noth
   await names.set(await ash.sign("Ash", at + 1), tooMany);
   await assert.rejects(names.set(await ash.sign("Bo", at + 2), tooMany), refusedWith(429));
   assert.equal(names.of([ash.account])[ash.account], "Ash");
+});
+
+test("a name signed while the clock ran ahead can be changed once that is set right", async (t) => {
+  const names = startNames(join(dir, "ahead.json"), (e) => errors.push(e));
+  const ash = player(), now = Date.now.bind(Date), hour = 3_600_000;
+  const clock = t.mock.method(Date, "now", () => now() + hour);
+  await names.set(await ash.sign("Ash", now() + hour), fine);
+  clock.mock.restore();
+  assert.equal(await names.set(await ash.sign("Bo", now()), fine), "Bo");
+  await names.stop();
 });
 
 test("names are there after a restart, and a taken one stays away", async () => {
@@ -140,6 +159,11 @@ test("names are there after a restart, and a taken one stays away", async () => 
   await again.stop();
   const third = startNames(file, (e) => errors.push(e));
   assert.deepEqual(third.of([ash.account, cy.account]), { [cy.account]: "Cleo" });
+  // Only that name goes, and not a shorter one.
+  await third.set(await bo.sign("Bi", at + 1), fine);
+  third.ban(["Bill"]);
+  assert.deepEqual(third.of([bo.account]), { [bo.account]: "Bi" });
+  await assert.rejects(third.set(await cy.sign("BiII", at + 2), fine), refusedWith(422));
   // Once off the list, the key may have a name again.
   third.ban([]);
   await third.set(await ash.sign("Ann", at + 1), fine);
@@ -153,6 +177,7 @@ test("only so many are kept: the one chosen longest ago goes first", async () =>
   await names.set(await ash.sign("Ash"), fine);
   assert.deepEqual(names.of(["old0", "old1", ash.account]), { old1: "Old 1", [ash.account]: "Ash" });
   assert.equal(JSON.parse(readFileSync(file, "utf8")).length, 20_000);
-  assert.equal(likeness("4.S h"), likeness("ash"));
+  assert(likenesses("4.S h").some((one) => likenesses("ash").includes(one)));
+  assert(likenesses("BiIIy").some((one) => likenesses("Bi11y").includes(one)));
   assert.deepEqual(errors, []);
 });

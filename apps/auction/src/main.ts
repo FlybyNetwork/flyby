@@ -564,7 +564,7 @@ on("cancel", "Asking Stellar to call it off", async () => {
   const sale = await ended(async () => (await me.look(auction)).sale);
   if (!sale) return "Stellar has your request, but the session hasn't acted on it. Until it does, the sale goes on.";
   await again();
-  if (sale.is_off) return "It's called off, and every bidder gets everything back.";
+  if (sale.is_off) return "It's called off, and every bidder gets their money back, less a tenth of the lowest price for a bid that was empty.";
   return `Too late to call it off: ${sale.best ? `it was sold for ${xlm(sale.best.amount)} XLM` : "bidding ended"} first.`;
 });
 

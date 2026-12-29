@@ -233,8 +233,8 @@ public sessions in the table above, so it shows that the check works, and not th
   one second ahead. 47 hours gave back 87.0%, give or take 0.7. The two squares beside the price gave back 98.8%, give or take 1.8, to
   whoever tapped them just before sales end, and one day can go either way. What someone gets who sees Binance's price first is from
   ten of these hours, in [xlm-prices.csv.gz](xlm-prices.csv.gz). The file also has the runs with the smaller squares of before.
-- **The build.** CI compares hashes of each contract's source and of the built files with `contracts/sources.txt`, which only a build writes. So it notices a source changed without a
-  build, but doesn't prove that a built file came from its source. To check that, rebuild with `npm run contracts` on a Mac with Apple
-  silicon, Rust 1.99.1 for the Stellar half and `stellar` 30.0.1. Another `stellar` version gives other bytes. On Linux (arm64)
-  all contracts of a session and its apps came out the same but three: the port, the token and Dice. On Linux (x86-64, 28 December)
-  all 19 did but Budget: the same size, with its functions in another order, as Cargo numbers the crates differently there.
+- **The build.** CI builds every contract and its bindings again and compares each byte (`.github/workflows/contracts.yml`). To do the same, run
+  `npm run contracts` on a Mac with Apple silicon, Rust 1.99.1 for the Stellar half and `stellar` 30.0.1. Another `stellar` version
+  gives other bytes. On Linux (x86-64, 29 December) 33 of the 36 contracts came out the same. Budget, `flyby_counter` and
+  `flyby_oracle` had the same functions in another order, as Cargo numbers the crates differently there. On Linux (arm64), earlier,
+  it was the port, the token and Dice that differed.

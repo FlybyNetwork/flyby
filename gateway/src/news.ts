@@ -18,8 +18,8 @@ const METHOD_NOT_FOUND = -32601;
 
 export type News = ReturnType<typeof startNews>;
 
-/** Follows the engine's blocks. While `on` is false, as with an engine that does not have it, ask as often as you must. */
-export function startNews(node: string, onError: (error: unknown) => void) {
+/** Follows the engine's blocks, and tells `inBlock` which calls are in them. While `on` is false, as with an engine that does not have it, ask as often as you must. */
+export function startNews(node: string, onError: (error: unknown) => void, inBlock: (hashes: string[]) => void = () => {}) {
   const stop = new AbortController();
   let on = false;
   let height = -1n;
@@ -40,7 +40,7 @@ export function startNews(node: string, onError: (error: unknown) => void) {
   }
 
   function take({ blockHeight, transactions, receipts: ran }: Next) {
-    const now = Date.now();
+    const now = performance.now();
     for (const [hash, { until }] of receipts) {
       if (until > now) break;
       receipts.delete(hash);
@@ -49,6 +49,7 @@ export function startNews(node: string, onError: (error: unknown) => void) {
       receipts.set(hash, { value: ran[i], until: now + KEEP_MS });
       for (const tell of wanted.get(hash) ?? []) tell(ran[i]);
     }
+    inBlock(transactions);
     const isNew = BigInt(blockHeight) !== height;
     height = BigInt(blockHeight);
     if (isNew) wake();
@@ -117,6 +118,7 @@ export function startNews(node: string, onError: (error: unknown) => void) {
       stop.abort();
       await following;
       wake();
+      for (const all of wanted.values()) for (const tell of [...all]) tell(undefined);
     },
   };
 }

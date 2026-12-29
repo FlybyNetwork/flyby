@@ -251,7 +251,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   let isShut = false;
   async function look() {
     try {
-      const { closing, full } = await (await fetch(`${flyby.url}/status`)).json() as Flyby["status"];
+      const { closing, full } = await (await fetch(`${flyby.url}/status`, { signal: AbortSignal.timeout(5000) })).json() as Flyby["status"];
       isShut = !!(closing || full);
       // Those aren't done any more.
       if (isShut) for (const job of ["stock", "renew", "fill"]) signs.over(job);

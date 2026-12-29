@@ -20,6 +20,8 @@
     "operator": "cd gateway && node src/operator-main.ts",
     "preexample": "node old-node.cjs",
     "example": "node examples/counter.ts",
+    "prematch": "node old-node.cjs",
+    "match": "node --disable-warning=ExperimentalWarning apps/holdfast/host/match.ts",
     "preleave": "node old-node.cjs",
     "leave": "node examples/leave.ts",
     "contracts": "contracts/build.sh",

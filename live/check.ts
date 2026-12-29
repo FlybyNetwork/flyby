@@ -75,7 +75,7 @@ else {
   console.log("ok", file.url, `and ${released.length} that stay`);
 }
 
-type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number }; council?: { threshold: number; members: { url: string }[] } };
+type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number; index?: number }; council?: { threshold: number; members: { url: string }[] } };
 const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as Status;
 const first = await height();
 await sleep(3000);
@@ -84,9 +84,13 @@ assert(block > first.block, "The session makes no blocks");
 assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
 assert(memory <= 0.35, `${Math.round(memory * 100)}% of the engine's memory is in use`);
 assert(link.seconds < 120 && link.heard < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
+assert(!link.index, `The engine's index of events is ${link.index} seconds behind, so nobody hears of new commits and cash-outs`);
 assert(!cashOuts.held, "Payouts are held: the hub's books have less than the session owes");
 // Those that Stellar refuses wait for their player, who may have no trustline.
 assert(cashOuts.seconds < 300, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);
+const { failed, noTrustline = 0, tooLittle = 0, fullOrFrozen = 0 } = cashOuts;
+// The same ten as in live/room.sh.
+assert(failed - noTrustline - tooLittle - fullOrFrozen < 10, `Stellar refuses payouts for no known reason: ${JSON.stringify(cashOuts)}`);
 console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");
 // The gateway compares only the hub's books with what it owes.
 if (!existsSync(new URL("../node_modules/@flyby/sdk", import.meta.url))) console.log("no", "comparison of the hub's tokens with its books, without the repository's packages");

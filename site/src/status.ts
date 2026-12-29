@@ -4,7 +4,7 @@ import { connect, engineAddress, isCrowded, readBacking, type Status } from "@fl
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
-import { cashOutsNow, recordsRefused, SLOW_S } from "./refused.ts";
+import { cashOutsNow, linkNow } from "./refused.ts";
 import { APPS } from "./shell.ts";
 import { watchChange } from "./signers.ts";
 
@@ -56,18 +56,9 @@ onSession((s, crowded) => {
   const { freeGb, hoursLeft, memory, cashOuts, link } = s.status;
   // An older gateway does not say.
   if (!cashOuts) show("cashouts", null, "It doesn't say how many wait");
-  else show("cashouts", ...cashOutsNow(cashOuts));
+  else show("cashouts", ...cashOutsNow(cashOuts, link));
   if (!link) show("link", null, "It doesn't say");
-  else {
-    const { waiting, seconds, heard, reset } = link;
-    // One app's fault, which holds up nobody else.
-    const own = recordsRefused(link);
-    show("link", !reset && seconds < SLOW_S && heard < SLOW_S,
-      reset ? "Stellar's network has begun again, and this session's hub is gone with all in it"
-      : heard >= SLOW_S ? `Nothing heard from Stellar for ${heard} s`
-      : seconds >= SLOW_S ? `${waiting.toLocaleString("en")} commits waiting, and none has landed for ${seconds} s`
-      : waiting ? `On its way: ${waiting.toLocaleString("en")}${own}` : `All saved${own}`);
-  }
+  else show("link", ...linkNow(link));
   show("disk", freeGb >= LOW_GB, `${freeGb >= LOW_GB ? "" : "Only "}${freeGb.toLocaleString("en")} GB free${lasts(freeGb, hoursLeft)}`);
   if (memory === undefined) show("memory", null, "It doesn't say");
   else show("memory", memory <= LOW_MEMORY, `${memory <= LOW_MEMORY ? "" : "Little left. "}${memory < 0.01 ? "Under 1" : Math.round(memory * 100)}% of the engine's memory is in use`);

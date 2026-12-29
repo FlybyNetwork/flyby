@@ -225,7 +225,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     mkdirSync(dirname(values.out), { recursive: true });
     const served = join("../../dist", basename(process.cwd()), basename(values.out));
     // A page that is up was built with this one's contracts, so it hears of no others before it's built again.
-    for (const at of [values.out, ...(told(served).app === saved.app ? [served] : [])]) writeFileSync(at, JSON.stringify({ network, hub, operator, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(isOld && { old: true }), ...(isShut && { stopped: true }) }));
+    for (const at of [values.out, ...(told(served).app === saved.app ? [served] : [])]) writeFileSync(at, JSON.stringify({ network, hub, operator, tokens, home: saved.home, app: saved.app, waysOut: waysOut?.map((call) => toBase58(call.entrypoint)), ...(isOld && { old: true }), ...(isShut && { stopped: true }) }));
   };
 
   /** What players still have in the contract on a session, which may be another one. */
@@ -233,8 +233,8 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     if (other === operator) return leftIn(flyby, owes!, app);
     const said = other === undefined ? undefined : (await openHub(network, hub).url({ operator: other })).result;
     for (const url of [said, gateway]) {
-      const there = url && (await openFlyby(url.replace(/\/+$/, ""), { background: true, expect: { hub, operator: other } }).catch(() => undefined));
-      if (there) return leftIn(there, owes!, app);
+      const there = url && (await openFlyby(url.replace(/\/+$/, ""), { background: true }).catch(() => undefined));
+      if (there && there.status.hub === hub && (other ?? there.status.operator) === there.status.operator) return leftIn(there, owes!, app);
     }
     return "Nobody can tell what players still have there: its session doesn't answer";
   }

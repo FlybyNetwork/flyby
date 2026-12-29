@@ -18,7 +18,7 @@ const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 const app = toBase58(address(7));
 
 /** Starts the services with an engine that has these events and accepts these calls. */
-function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client, isFull?: () => boolean, ledgers = [ledger(1, 0)], memos: Parameters<typeof startServices>[0]["memos"] = { read: async () => {}, find: () => undefined }) {
+function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invocation: any, wait?: any) => Promise<object> = async () => ({}), theirs: number | null = 5, proving = async () => {}, engine?: Client, isFull?: () => boolean, ledgers = [ledger(1, 0)], memos: Parameters<typeof startServices>[0]["memos"] = { read: async () => {}, find: () => undefined }, isLow?: () => boolean) {
   mock.method(FlybyRandom.v0_1.key, "view", async () => {
     if (theirs === null) throw new Error("No such method");
     return { value: address(theirs) };
@@ -34,7 +34,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
         nextCursor: null,
       }),
     } as unknown as Client,
-    wallet: { executeAndWait: call } as unknown as Wallet,
+    wallet: { executeAndWait: async (...asked: [any, any]) => ({ receipt: { events: [] }, ...(await call(...asked)) }) } as unknown as Wallet,
     tasks: address(1),
     random: address(2),
     port: address(3),
@@ -48,6 +48,7 @@ function start(t: TestContext, owed: Owed, events: unknown[] = [], call: (invoca
     memos,
     blockMs: 2,
     isFull,
+    isLow,
     owed: { seals: [], ...owed },
     save: (now) => saves.push(now),
     onError: () => {},
@@ -172,7 +173,197 @@ test("the calls of many apps together are held to a total", async (t) => {
   const stop = await start(t, { block: "50", tasks: [], requests: [], apps }, news, call).starting;
   await sleep(1500);
   await stop();
-  assert.equal(most, 2000);
+  // Each app has fewer the more there are, so that there is always a place for the next one.
+  assert(most > 1500 && most < 2000, `${most} at once`);
+});
+
+test("a hundred greedy apps that got a record leave another one its turns", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const timer = (app: ContractAddress, tag: number, every_ms: bigint) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms, left: 99n, due: 0n } } } },
+  });
+  const honest = address(99);
+  const news = [...Array.from({ length: 10_000 }, (_, i) => timer(address(100 + (i % 100)), i, 50n)), timer(honest, 0, 1000n)];
+  let [out, ran] = [0, 0];
+  const call = async ({ invocation }: any) => {
+    if (Buffer.from(invocation.calldata).includes(Buffer.from(honest))) return ran++, {};
+    out++;
+    // As long as one that never runs is waited for.
+    await sleep(3000);
+    throw new Error("The call was lost");
+  };
+  const apps = [honest, ...Array.from({ length: 100 }, (_, i) => address(100 + i))].map((app) => toBase58(app));
+  const stop = await start(t, { block: "50", tasks: [], requests: [], apps }, news, call).starting;
+  await until(() => out >= 1000);
+  const before = ran;
+  await sleep(5000);
+  await stop();
+  assert(ran >= before + 3, `${ran - before} in five seconds`);
+});
+
+test("an app whose timers log without end is slowed down, more so when little room is left, and no other app is", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const [loud, other] = [address(98), address(99)];
+  const news = [loud, other].flatMap((app) => Array.from({ length: app === loud ? 5 : 30 }, (_, tag) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms: 50n, left: 9999n, due: 0n } } } },
+  })));
+  const event = { address: address(98), topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
+  for (const [isLow, most] of [[false, 14], [true, 5]] as const) {
+    const ran = { loud: 0, other: 0 };
+    const call = async ({ invocation }: any) => {
+      const isLoud = Buffer.from(invocation.calldata).includes(Buffer.from(loud));
+      ran[isLoud ? "loud" : "other"]++;
+      return { receipt: { events: isLoud ? Array(1000).fill(event) : [] } };
+    };
+    const apps = [loud, other].map((app) => toBase58(app));
+    const stop = await start(t, { block: "50", tasks: [], requests: [], apps }, news, call, 5, async () => {}, undefined, undefined, undefined, undefined, () => isLow).starting;
+    await until(() => ran.other >= 200);
+    await stop();
+    // Those that were out together when it was found out.
+    assert(ran.loud <= most, `${ran.loud} megabytes`);
+  }
+});
+
+test("any number of apps whose timers log without end slow down no other app", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const event = { address: address(98), topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
+  const honest = address(99);
+  const timer = (app: ContractAddress, tag: number, every_ms: bigint) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app }, fields: { tag: BigInt(tag), task: { every_ms, left: 9999n, due: 0n } } } },
+  });
+  // With a record from Stellar all of them, or none.
+  for (const isKnown of [true, false]) for (const [isLow, loud] of [[false, 13], [true, 13], [true, 1]] as const) {
+    const louds = Array.from({ length: loud }, (_, n) => address(100 + n));
+    let ran = 0;
+    const call = async ({ invocation }: any) => {
+      if (Buffer.from(invocation.calldata).includes(Buffer.from(honest))) return ran++, {};
+      await sleep(20);
+      return { receipt: { events: Array(1000).fill(event) } };
+    };
+    const news = [...louds.flatMap((app) => Array.from({ length: 32 }, (_, tag) => timer(app, tag, 50n))), timer(honest, 0, 100n)];
+    const apps = isKnown ? [...louds, honest].map((app) => toBase58(app)) : [];
+    const stop = await start(t, { block: "50", tasks: [], requests: [], apps }, news, call, 5, async () => {}, undefined, undefined, undefined, undefined, () => isLow).starting;
+    await until(() => ran > 0);
+    const before = ran;
+    await sleep(3000);
+    const now = ran - before;
+    await stop();
+    assert(now >= 15, `${now} of 30, with ${loud} others`);
+  }
+});
+
+test("what an app's calls leave in the session's own contracts counts for the app, and for all apps together", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  // As one that sets a thousand timers with each of its own, each of which takes 105 bytes of the engine's memory.
+  const events = Array(1000).fill({ address: address(1), topics: [new Uint8Array(32), new Uint8Array(32)], data: new Uint8Array(17) });
+  const news = Array.from({ length: 12 * 20 }, (_, i) => ({
+    blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app: address(100 + (i % 12)) }, fields: { tag: BigInt(i), task: { every_ms: 50n, left: 9999n, due: 0n } } } },
+  }));
+  let ran = 0;
+  const call = async () => {
+    ran++;
+    await sleep(20);
+    return { receipt: { events } };
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [] }, news, call).starting;
+  await until(() => ran >= 200);
+  await sleep(4000);
+  await stop();
+  // Each timer ran twice at most before it showed what its app's calls leave.
+  assert(ran <= 480, `${ran} times a thousand entries`);
+});
+
+test("a game with a timer of 50 ms keeps its beat for good, with all that it logs", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  const events = [
+    { address: address(1), topics: [new Uint8Array(32), new Uint8Array(32)], data: new Uint8Array(17) },
+    // A full round of Outgrow says no more than this with each step.
+    ...Array(3).fill({ address: address(99), topics: [new Uint8Array(32)], data: new Uint8Array(910) }),
+  ];
+  const news = [{ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), task: { name: "TaskEvent", topics: { app: address(99) }, fields: { tag: 1n, task: { every_ms: 50n, left: 9999n, due: 0n } } } } }];
+  let ran = 0, isLow = true;
+  const call = async () => (ran++, { receipt: { events } });
+  const stop = await start(t, { block: "50", tasks: [], requests: [], apps: [toBase58(address(99))] }, news, call, 5, async () => {}, undefined, undefined, undefined, undefined, () => isLow).starting;
+  // What it may have at once is used up sooner that way.
+  await sleep(8000);
+  isLow = false;
+  await sleep(500);
+  const before = ran;
+  await sleep(4000);
+  const now = ran - before;
+  await stop();
+  assert(now >= 55, `${now} of 80`);
+});
+
+test("a timer whose call was lost or came too early is tried again at once, however long it is", async (t) => {
+  t.after(() => mock.restoreAll());
+  const [now, uptime] = [Date.now.bind(Date), performance.now.bind(performance)];
+  let passed = 0;
+  mock.method(Date, "now", () => now() + passed);
+  mock.method(performance, "now", () => uptime() + passed);
+  /** In steps, so that each is noticed. */
+  const pass = async (ms: number) => {
+    for (let i = 0; i < 100; i++) {
+      passed += ms / 100;
+      await sleep(5);
+    }
+  };
+  const HOUR = 3_600_000;
+  for (const [every, left] of [[720 * HOUR, 1], [HOUR, 99]] as const) for (const fault of ["lost", "refused"]) {
+    let task: object | null = { every_ms: BigInt(every), left: BigInt(left), due: BigInt(Date.now() + every) * 1_000_000n };
+    let calls = 0;
+    views(() => ({ task, at: 60n }));
+    const call = async () => {
+      if (calls++) {
+        task = left === 1 ? null : { every_ms: BigInt(every), left: BigInt(left - 1), due: BigInt(Date.now() + every) * 1_000_000n };
+        return {};
+      }
+      throw fault === "lost" ? new Error("The call was lost") : new ThruputError("transactionFailed", "No", { transaction: { outcome: "failed", hash: new Uint8Array(32) } as any });
+    };
+    const stop = await start(t, { block: "50", tasks: [{ app, tag: "1" }], requests: [] }, [], call).starting;
+    await pass(every * 0.98);
+    assert.equal(calls, 0);
+    await pass(every * 0.03);
+    await sleep(2000);
+    assert.equal(calls, 2, `${fault}, every ${every / HOUR} hours`);
+    await pass(every * 0.9);
+    assert.equal(calls, 2);
+    if (left > 1) {
+      await pass(every * 0.15);
+      await sleep(500);
+      assert.equal(calls, 3);
+    }
+    await stop();
+  }
+});
+
+test("a call that failed while the clock ran ahead is tried again as soon as ever once that is set right", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(random_engine.v0_1.RandomRequestEvent, "decode", (e: any) => e.request);
+  const now = Date.now.bind(Date);
+  let ahead = 3_600_000, ran = 0;
+  mock.method(Date, "now", () => now() + ahead);
+  const news = [{ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), request: { name: "RandomRequestEvent", topics: { app: address(99) }, fields: { tag: 2n, count: 1n, seed: new Uint8Array(32) } } } }];
+  const call = async () => {
+    ran++;
+    ahead = 0;
+    if (ran < 3) throw new Error("The call was lost");
+    return {};
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [] }, news, call).starting;
+  await until(() => ran >= 3);
+  await stop();
 });
 
 test("strangers' timers that never run leave places for everyone else's", async (t) => {
@@ -226,6 +417,28 @@ test("any number of apps without a record have only so many calls out, and one w
   await until(() => ran > before + 5);
   await stop();
   assert.equal(most, 500);
+});
+
+test("calls for apps without a record are looked after less often, and those for one with a record as often as before", async (t) => {
+  t.after(() => mock.restoreAll());
+  views(() => ({ task: null, at: 0n }));
+  mock.method(flyby_engine.v0_1.TaskEvent, "decode", (e: any) => e.task);
+  mock.method(random_engine.v0_1.RandomRequestEvent, "decode", (e: any) => e.request);
+  const event = (more: object) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), ...more } });
+  const news = [7, 8].flatMap((n) => [
+    event({ task: { name: "TaskEvent", topics: { app: address(n) }, fields: { tag: 1n, task: { every_ms: 60_000n, left: 5n, due: 0n } } } }),
+    event({ request: { name: "RandomRequestEvent", topics: { app: address(n) }, fields: { tag: 2n, count: 1n, seed: new Uint8Array(32) } } }),
+  ]);
+  const every: Record<number, number[]> = { 7: [], 8: [] };
+  const call = async ({ invocation }: any, wait?: any) => {
+    const of = [7, 8].find((n) => Buffer.from(invocation.calldata).includes(Buffer.from(address(n))))!;
+    every[of]!.push(wait.pollingIntervalMs);
+    return {};
+  };
+  const stop = await start(t, { block: "50", tasks: [], requests: [], apps: [app] }, news, call).starting;
+  await until(() => every[7]!.length >= 2 && every[8]!.length >= 2);
+  await stop();
+  assert.deepEqual([7, 8].map((n) => [...new Set(every[n])]), [[5], [25]]);
 });
 
 test("hundreds of apps with a backlog leave one that never had a record its turns", async (t) => {
@@ -430,8 +643,9 @@ test("a flood of events does not hold up the timers and requests of an app with 
 
 /** An engine that answers each call with the next of these, on a clock that leaps past every wait. */
 function answers(...list: ("lost" | "refused" | "done")[]) {
-  let clock = Date.now();
+  let [clock, uptime] = [Date.now(), performance.now()];
   mock.method(Date, "now", () => (clock += 700_000));
+  mock.method(performance, "now", () => (uptime += 700_000));
   const engine = {
     calls: 0,
     call: async () => {
@@ -583,6 +797,24 @@ test("a ledger that Stellar doesn't give yet is waited for, and a call that is l
   await until(() => calls === 3);
 });
 
+test("once its ledger is there a request is completed at once, also when this computer's clock is set back meanwhile", async (t) => {
+  t.after(() => mock.restoreAll());
+  const { now } = Date;
+  const answered = now() - 60_000;
+  seals({ 1: answered });
+  let calls = 0;
+  const call = async () => {
+    if (++calls > 1) return {};
+    mock.method(Date, "now", () => now() - 3_600_000);
+    throw new Error("The call was lost");
+  };
+  const at = performance.now();
+  const { starting } = start(t, { ...none, ledgers: [{ app, tag: "1" }] }, [], call, 5, undefined, undefined, undefined, [ledger(1, answered - 3000), ledger(2, answered + 6000)]);
+  await starting;
+  await until(() => calls === 2);
+  assert(performance.now() - at < 3000);
+});
+
 test("a secret that a player put on Stellar is taken in, also if its app refuses, and is found again after a restart", { timeout: 60_000 }, async (t) => {
   t.after(() => mock.restoreAll());
   const answered = Date.now() - 60_000;
@@ -654,6 +886,7 @@ test("an app that never lets its number in keeps neither its own secrets out nor
   t.after(() => mock.restoreAll());
   const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
   let ends = () => {};
+  t.after(() => ends());
   // As a call that expires, only longer.
   const calls = answered(() => hash, (name, tag) => (name === "open" && tag < 100n ? new Promise<void>((_, no) => { ends = () => no(new Error("It expired")); }) : undefined));
   const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now() - 50_000] }) };
@@ -663,29 +896,210 @@ test("an app that never lets its number in keeps neither its own secrets out nor
   await until(() => calls.includes("open 6 100"));
   assert.deepEqual(calls.filter((call) => call.startsWith("put")).sort(), ["put 6 100", ...[0, 1, 2, 3, 4].map((tag) => `put 7 ${tag}`)]);
   assert.deepEqual(calls.filter((call) => call.startsWith("open 7")), ["open 7 0"]);
-  await until(() => saves.at(-1)?.seals?.length === 0);
+  // Its own wait for it, also over a restart, and nobody else's.
+  await until(() => saves.at(-1)?.seals?.length === 5);
+  assert(saves.at(-1)!.seals!.every((seal) => seal.app === app));
   const stopped = (await starting)();
   ends();
   await stopped;
   assert.equal(calls.filter((call) => call.startsWith("open 7")).length, 1);
 });
 
+test("a number whose last secret came from Stellar is offered to its app until that has it, also after a restart", { timeout: 90_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  for (const name of ["RandomRequestEvent", "RandomSealEvent", "RandomOpenEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
+  const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
+  const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now() - 50_000] }) };
+  // The first two calls to the app are lost. So is the answer to the second one's `put`, which got in.
+  let lost = 0;
+  const calls = answered(() => hash, (name, tag) => {
+    if (name === "open" && tag === 1n && lost++ < 2) throw new Error("It expired");
+  });
+  let isLost = false;
+  const call = async (given: any) => {
+    const nth = calls.length;
+    await given.invocation();
+    if (calls[nth] === "put 7 2" && !isLost) {
+      isLost = true;
+      throw new Error("It expired");
+    }
+    return {};
+  };
+  const waiting = ["1", "2"].map((tag) => ({ app, tag }));
+  const first = start(t, { ...none, seals: waiting }, [], call, 5, undefined, undefined, undefined, undefined, memos);
+  const stop = await first.starting;
+  await until(() => calls.includes("open 7 1"));
+  await stop();
+  // Without news nothing is saved, and what was stays.
+  const seals = first.saves.at(-1)?.seals ?? waiting;
+  assert.deepEqual(seals, waiting);
+  // What `put` said on the session is read again now, and doesn't mean that the app has it.
+  const events = [1n, 2n].map((tag) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), random: { name: "RandomOpenEvent", topics: { app: address(7) }, fields: { tag, value: address(1) } } } }));
+  const second = start(t, { ...none, seals }, events, call, 5, undefined, undefined, undefined, undefined, memos);
+  await second.starting;
+  await until(() => second.saves.at(-1)?.seals?.length === 0);
+  assert.deepEqual(calls.filter((one) => one.startsWith("open")).sort(), ["open 7 1", "open 7 1", "open 7 1", "open 7 2"]);
+  assert.equal(calls.filter((one) => one.startsWith("put")).length, 2);
+});
+
+test("a request that others push out while its answer is on the way keeps its place among those that wait for secrets", async (t) => {
+  t.after(() => mock.restoreAll());
+  let land = () => {};
+  const landed = new Promise<void>((done) => (land = done));
+  t.after(() => land());
+  for (const name of ["RandomRequestEvent", "RandomSealEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
+  const calls = answered(() => address(0), () => {});
+  const said = (blockHeight: bigint, name: string, of: Uint8Array, tag: bigint, more = {}) => ({ blockHeight, event: { topics: [], data: new Uint8Array(), random: { name, topics: { app: of }, fields: { tag, ...more } } } });
+  const ask = (of: Uint8Array, tag: bigint) => [said(60n, "RandomRequestEvent", of, tag, { count: 1n, seed: address(0) }), said(60n, "RandomSealEvent", of, tag, { hashes: [address(1)] })];
+  const other = (n: number) => { const of = new Uint8Array(32); new DataView(of.buffer).setUint32(1, n); return of; };
+  // This app has the most, and its newest goes first.
+  const events = [...ask(address(7), 1n), ...ask(address(7), 2n)];
+  let tip = 60n;
+  const client = {
+    getEvents: async ({ start }: any) => ({ events: events.filter((e) => e.blockHeight >= start.anchor.blockHeight), latestIndexedBlockHeight: tip, nextCursor: null }),
+  } as unknown as Client;
+  const { starting, saves } = start(t, none, [], async ({ invocation }: any) => { await invocation(); await landed; return {}; }, 5, undefined, client);
+  await starting;
+  await until(() => calls.includes("fulfil 7 2"));
+  events.push(...Array.from({ length: 19_999 }, (_, n) => said(61n, "RandomRequestEvent", other(n), 1n, { count: 1n, seed: address(0) })));
+  tip = 61n;
+  await until(() => saves.at(-1)?.requests.length === 20_000);
+  assert(!saves.at(-1)!.requests.some((one) => one.app === app && one.tag === "2"));
+  assert.deepEqual(saves.at(-1)!.seals, [{ app, tag: "1" }, { app, tag: "2" }]);
+  land();
+});
+
+test("while the session is full a player's secret is taken in, and the app gets its number once there is room", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
+  const calls = answered(() => hash, () => {});
+  let isFull = true;
+  const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now()] }) };
+  const { starting } = start(t, { ...none, seals: [{ app, tag: "1" }] }, [], runs, 5, undefined, undefined, () => isFull, undefined, memos);
+  await starting;
+  await sleep(12_000);
+  assert.deepEqual(calls, ["put 7 1"]);
+  isFull = false;
+  await until(() => calls.length > 1);
+  assert.deepEqual(calls, ["put 7 1", "open 7 1"]);
+});
+
+test("an app that logs without end as it gets its numbers is slowed down, and no other app is", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const secret = address(9), hash = new Uint8Array(createHash("sha256").update(secret).digest());
+  const calls = answered(() => hash, () => {});
+  const event = { address: address(98), topics: [new Uint8Array(32)], data: new Uint8Array(1024) };
+  const ran = { loud: 0, other: 0 };
+  const call = async ({ invocation }: any) => {
+    const called = invocation(), [name, by] = calls.at(-1)!.split(" ");
+    await called;
+    const isLoud = by === "98";
+    if (name === "open") ran[isLoud ? "loud" : "other"]++;
+    return { receipt: { events: name === "open" && isLoud ? Array(1000).fill(event) : [] } };
+  };
+  const seals = [98, 99].flatMap((n) => Array.from({ length: 30 }, (_, tag) => ({ app: toBase58(address(n)), tag: String(tag) })));
+  const memos = { read: async () => {}, find: () => ({ secret, at: [Date.now()] }) };
+  await start(t, { ...none, seals }, [], call, 5, undefined, undefined, undefined, undefined, memos).starting;
+  await until(() => ran.other === 30);
+  await sleep(1000);
+  assert(ran.loud >= 5 && ran.loud <= 14, `${ran.loud} megabytes`);
+});
+
 test("Stellar is asked for secrets only once somebody who was there would have opened theirs", async (t) => {
   t.after(() => mock.restoreAll());
   let looks = 0;
-  mock.method(FlybyRandom.v0_1.sealed, "view", async () => { looks++; throw new Error("No answer"); });
+  mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
+    looks++;
+    if (tag === 3n) return { value: null };
+    throw new Error("No answer");
+  });
   for (const name of ["RandomRequestEvent", "RandomSealEvent", "RandomOpenEvent", "RandomTakenEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
   const said = (name: string, tag: bigint, more = {}) => ({ blockHeight: 60n, event: { topics: [], data: new Uint8Array(), random: { name, topics: { app: address(7) }, fields: { tag, ...more } } } });
   const ask = (tag: bigint) => [said("RandomRequestEvent", tag, { count: 1n, seed: address(0) }), said("RandomSealEvent", tag, { hashes: [address(1), address(2)] })];
   const events = [...ask(1n), ...ask(2n), said("RandomOpenEvent", 2n, { value: null }), ...ask(3n), said("RandomOpenEvent", 3n, { value: address(1) }), ...ask(4n), said("RandomTakenEvent", 4n)];
   const { starting, saves } = start(t, none, events);
   await starting;
-  await until(() => saves.at(-1)?.seals?.length === 2);
-  assert.deepEqual(saves.at(-1)!.seals, [{ app, tag: "1" }, { app, tag: "2" }]);
+  // The third has its number, and only a look says whether its app does.
+  await until(() => saves.at(-1)?.seals?.length === 3);
+  assert.deepEqual(saves.at(-1)!.seals, ["1", "2", "3"].map((tag) => ({ app, tag })));
   await sleep(5500);
   assert.equal(looks, 0);
-  await sleep(5500);
+  await until(() => saves.at(-1)?.seals?.length === 2);
+  assert.deepEqual(saves.at(-1)!.seals, ["1", "2"].map((tag) => ({ app, tag })));
   assert(looks > 0);
+});
+
+test("a request whose last secret comes in after it was looked at is looked at again", { timeout: 90_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  const sealed = (secret: Uint8Array | null) => ({ value: { answer: { at: BigInt(Date.now()) }, hashes: [address(1)], secrets: [secret] } });
+  const calls = answered(() => address(1), () => {});
+  const GONE = { value: null };
+  // The first is opened by its player, so its app has the number. The last secret of the second is put in by somebody else.
+  const now: Record<string, object> = { 1: sealed(null), 2: sealed(null), 3: sealed(null) };
+  const looks: string[] = [];
+  let land = () => {};
+  const landed = new Promise<void>((done) => (land = done));
+  t.after(() => land());
+  mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
+    const then = now[tag]!;
+    looks.push(String(tag));
+    // This answer is from before the opening, and gets here after it.
+    if (tag === 3n && then !== GONE) await landed;
+    return then;
+  });
+  mock.method(random_engine.v0_1.RandomOpenEvent, "decode", (e: any) => e.random);
+  for (const name of ["RandomRequestEvent", "RandomSealEvent"] as const) mock.method(random_engine.v0_1[name], "decode", () => null);
+  const events: object[] = [];
+  let tip = 60n;
+  const client = {
+    getEvents: async ({ start }: any) => ({ events: events.filter((e: any) => e.blockHeight >= start.anchor.blockHeight), latestIndexedBlockHeight: tip, nextCursor: null }),
+  } as unknown as Client;
+  const { starting, saves } = start(t, { ...none, seals: ["1", "2", "3"].map((tag) => ({ app, tag })) }, [], async ({ invocation }: any) => (await invocation(), {}), 5, undefined, client);
+  await until(() => looks.length === 3);
+  Object.assign(now, { 1: GONE, 2: sealed(address(4)), 3: GONE });
+  events.push(...[1n, 2n, 3n].map((tag) => ({ blockHeight: 61n, event: { topics: [], data: new Uint8Array(), random: { name: "RandomOpenEvent", topics: { app: address(7) }, fields: { tag, value: address(1) } } } })));
+  tip = 61n;
+  await sleep(500);
+  land();
+  await starting;
+  await until(() => saves.at(-1)?.seals?.length === 0);
+  assert.deepEqual(calls, ["open 7 2"]);
+  assert.deepEqual(looks.sort(), ["1", "1", "2", "2", "3", "3"]);
+});
+
+test("a request that is asked again or answered during a look is not forgotten, and its secret on Stellar is taken in", { timeout: 60_000 }, async (t) => {
+  t.after(() => mock.restoreAll());
+  for (const name of ["RandomRequestEvent", "RandomSealEvent", "RandomEvent"] as const) mock.method(random_engine.v0_1[name], "decode", (e: any) => (e.random.name === name ? e.random : null));
+  const calls = answered(() => address(1), () => {});
+  let looks = 0, land = () => {};
+  const landed = new Promise<void>((done) => (land = done));
+  t.after(() => land());
+  // The first had landed. The second is not answered yet, and is by the time that this gets here.
+  const waits = (answer: object | null) => ({ value: { answer, hashes: [address(1)], secrets: [null] } });
+  mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
+    if (++looks > 2) return waits({ at: BigInt(Date.now()) });
+    await landed;
+    return tag === 1n ? { value: null } : waits(null);
+  });
+  const said = (blockHeight: bigint, name: string, tag: bigint, more = {}) => ({ blockHeight, event: { topics: [], data: new Uint8Array(), random: { name, topics: { app: address(7) }, fields: { tag, ...more } } } });
+  const ask = (block: bigint, tag: bigint) => [said(block, "RandomRequestEvent", tag, { count: 1n, seed: address(0) }), said(block, "RandomSealEvent", tag, { hashes: [address(1)] })];
+  const events = [...ask(60n, 1n), ...ask(60n, 2n)];
+  let tip = 60n;
+  const client = {
+    getEvents: async ({ start }: any) => ({ events: events.filter((e) => e.blockHeight >= start.anchor.blockHeight), latestIndexedBlockHeight: tip, nextCursor: null }),
+  } as unknown as Client;
+  const memos = { read: async () => {}, find: () => ({ secret: address(9), at: [Date.now()] }) };
+  // No answer of ours goes out, as another one ends the wait here.
+  const call = async ({ invocation }: any) => { if (typeof invocation !== "function" || events.length < 7) throw new Error("It expired"); await invocation(); return {}; };
+  const { starting, saves } = start(t, none, [], call, 5, undefined, client, undefined, undefined, memos);
+  await starting;
+  await until(() => looks === 2);
+  events.push(...ask(61n, 1n), said(61n, "RandomEvent", 2n));
+  tip = 61n;
+  await until(() => saves.at(-1)?.block === "61");
+  land();
+  await until(() => saves.at(-1)?.seals?.length === 0);
+  assert.deepEqual(calls.filter((call) => !call.startsWith("fulfil")).sort(), ["open 7 1", "open 7 2", "put 7 1", "put 7 2"]);
 });
 
 test("a session whose random contract is not made for our key is not opened", async (t) => {

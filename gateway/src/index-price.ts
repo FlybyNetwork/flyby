@@ -1,4 +1,4 @@
-import type { PriceSource } from "./prices.ts";
+import { type PriceSource, since } from "./prices.ts";
 
 const API = "https://api.stellarindex.io/v1/price/tip/stream";
 /** It says something every five seconds. */
@@ -25,7 +25,7 @@ export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS, dea
     const { data, as_of, flags } = JSON.parse(field("data")!);
     const price = Number(data.price);
     // Its own clock says when it traded, and ours whether that is a word from long ago.
-    const fresh = Date.parse(as_of) - Date.parse(data.observed_at) < OLD_MS && Math.abs(Date.now() - Date.parse(as_of)) < LATE_MS;
+    const fresh = Date.parse(as_of) - Date.parse(data.observed_at) < OLD_MS && since(Date.parse(as_of)) < LATE_MS;
     const sound = price > 0 && fresh && !flags.stale;
     last = sound ? { price, at: Date.now(), isDoubted: !!flags.divergence_warning } : undefined;
   }
@@ -61,7 +61,7 @@ export function stellarIndex(asset: string, api = API, silentMs = SILENT_MS, dea
       });
   run();
   return {
-    latest: () => (last && Date.now() - last.at < silentMs ? last : undefined),
+    latest: () => (last && since(last.at) < silentMs ? last : undefined),
     stop: () => {
       clearTimeout(retry);
       stopped.abort();

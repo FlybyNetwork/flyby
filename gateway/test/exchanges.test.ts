@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { average, EXCHANGES, exchanges } from "../src/exchanges.ts";
+import { bothClocks } from "./clocks.ts";
 
 test("an exchange that is far from the others does not count, and one alone is no price", () => {
   /** Each heard a millisecond after the one before. */
@@ -27,6 +28,7 @@ const says: Record<string, (bid: string, bids: string, ask: string, asks: string
 
 function lines(t: TestContext) {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000 });
+  bothClocks(t);
   const sockets: (Partial<WebSocket> & { url: string; sent: string[] })[] = [];
   t.mock.property(globalThis, "WebSocket", class {
     sent: string[] = [];

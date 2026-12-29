@@ -22,6 +22,7 @@ test_snapshots/
 *.log
 apps/tapline/public/market.json
 apps/tapline/public/market-xlm.json
+apps/tapline/public/income.json
 apps/exchange/public/market.json
 apps/*/public/game.json
 # Bought models, moves and sounds, which may not be passed on as files.

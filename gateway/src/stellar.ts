@@ -6,6 +6,7 @@ import {
   Address,
   Asset,
   Contract,
+  contract,
   hash,
   type Keypair,
   nativeToScVal,
@@ -19,6 +20,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { askCouncil, type Claim, type Council } from "./council.ts";
+import { answered } from "./within.ts";
 
 const ARTIFACTS = new URL("../../contracts/stellar/", import.meta.url);
 
@@ -96,10 +98,16 @@ export async function tellRandomKey(net: StellarNetwork, owner: Keypair, port: s
   await land(server, tx);
 }
 
-/** Stellar looked at the transaction and will not take it as it is. */
+/** Stellar looked at the transaction and will not take it as it is. `why` is the number of the error that a contract refused with, if
+ * one did. From 9 on, those of a cash-out are the token's. */
 export class Refused extends Error {
+  why: number;
   /** What it cost all the same, in stroops, as one that fails on Stellar is paid for too. */
   fee = 0n;
+  constructor(message: string, why = errorCode(message) || 0) {
+    super(message);
+    this.why = why;
+  }
 }
 
 export { lacksCall };
@@ -115,8 +123,10 @@ export async function wasTakenBack(hub: Pick<Hub, "taken_back">, operator: numbe
   }
 }
 
-/** The number of the error that a contract refused with, if one did. From 9 on, those of a cash-out are the token's. */
-export const refusedWith = (e: unknown) => (e instanceof Refused ? errorCode(e.message) || 0 : 0);
+export const refusedWith = (e: unknown) => (e instanceof Refused ? e.why : 0);
+/** What the token says of whoever has too little or is frozen, which can be the hub, or takes no more. */
+export const BALANCE = 10;
+export const DEAUTHORIZED = 11;
 /** The hub does not know yet that the player won this. */
 export const WRONG_NUMBER = 32;
 export const NOT_COUNTED = 33;
@@ -127,6 +137,10 @@ export const NO_TRUSTLINE = 13;
 export const AGAINST_RULES = 40;
 /** A new account takes 1 XLM to open. */
 export const TOO_LITTLE = 14;
+/** Our own number: one of the first two, and it isn't the hub. */
+export const FULL_OR_FROZEN = 100;
+/** One of the first two, and nobody could be asked whose matter it is. */
+export const UNSURE = 101;
 /** The hub's own: its owner paused payouts, or a day's limit is reached. */
 export const PAUSED = 20;
 export const OVER_LIMIT = 22;
@@ -142,6 +156,8 @@ const PASSING = new Set([
   "txTooLate",
 ]);
 const VALID_SECONDS = 60;
+/** How long the token may take to say what the hub has of it: the other cash-outs wait meanwhile. */
+const ASK_MS = 5000;
 /** In stroops: 1 XLM. We pay for whatever the apps' code does, storage rent included. */
 const MAX_FEE = 10_000_000n;
 /** For results, which cost about 0.02 XLM for each new player. */
@@ -196,8 +212,9 @@ export async function land(
   const hash = Buffer.from(tx.hash()).toString("hex");
   const last = Number(tx.timeBounds!.maxTime);
   let [isIn, isUnsure] = [false, false];
-  // Stellar's own clock says when it is over, and ours only if Stellar says nothing.
-  for (; Date.now() < (last + 30) * 1000; await sleep(500, undefined, { signal })) {
+  // Stellar's own clock says when it is over, and ours only if Stellar says nothing. It may be set meanwhile, so what is left is counted.
+  const end = performance.now() + (last + 30) * 1000 - Date.now();
+  for (; performance.now() < end; await sleep(500, undefined, { signal })) {
     if (isIn || isUnsure) {
       const found = await server.getTransaction(hash).catch(() => undefined);
       if (found?.status === rpc.Api.GetTransactionStatus.SUCCESS) return found;
@@ -343,6 +360,15 @@ export function hubCalls(o: {
     { signer: 0, signature: o.signer.sign(message) },
     ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
   ];
+  /** Whether the hub could pay this. Throws if the token's contract isn't Stellar's own, whose errors could mean anything. */
+  const canPay = async ({ token, amount }: CashOut) => {
+    const ask = async <T>(method: string) => {
+      const of = { ...hub.options, publicKey: undefined, contractId: token, method, args: [new Address(contractId).toScVal()], parseResultXdr: scValToNative };
+      return (await answered(contract.AssembledTransaction.build<T>(of), ASK_MS)).result;
+    };
+    const [isFree, holds] = await Promise.all([ask<boolean>("authorized"), ask<bigint>("balance")]);
+    return isFree && holds >= amount;
+  };
   const results: ResultCalls = {
     standing: async () => {
       const { result, simulation } = await hub.standing({ operator }, { publicKey: undefined });
@@ -390,8 +416,16 @@ export function hubCalls(o: {
     },
     cashOut: async (out, signal) => {
       const signatures = await sign({ out }, cashOutMessage(hub, operator, out), signal);
-      const done = await send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
-      return { ...landed(done), paid: scValToNative(done.returnValue!) as bigint };
+      try {
+        const done = await send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
+        return { ...landed(done), paid: scValToNative(done.returnValue!) as bigint };
+      } catch (e) {
+        const code = refusedWith(e);
+        if (code !== BALANCE && code !== DEAUTHORIZED) throw e;
+        // On the same error, which also says whether it failed on the ledger.
+        (e as Refused).why = await canPay(out).then((can) => (can ? FULL_OR_FROZEN : code), () => UNSURE);
+        throw e;
+      }
     },
   };
 }

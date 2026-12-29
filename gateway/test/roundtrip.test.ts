@@ -507,6 +507,13 @@ test("a restart loses nothing and repeats nothing", async () => {
   await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
   await session.stop();
   const seen = events.length;
+  // Its files say which chain they are of. Another one's blocks are not theirs, though it is as long.
+  const file = join(dir, "session.json");
+  const saved = load(file);
+  assert.equal(saved.last.hash.length, 32);
+  save(file, { ...saved, last: { ...saved.last, hash: saved.last.hash.map((byte: number, i: number) => (i ? byte : byte ^ 1)) } });
+  await assert.rejects(open(), /has another block \d+ .* older copy/);
+  save(file, saved);
   session = await open();
   wallet = openWallet(session.client, player);
   await until("the commit", async () => (await onStellar()) === 10n);

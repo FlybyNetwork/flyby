@@ -602,7 +602,7 @@ pub struct Validators {
     pub keys: Vec<[u8; 32]>,
 }
 
-/// What the validators of Stellar agreed on for a ledger, signed by the one that proposed it.
+/// What one of Stellar's validators proposed for a ledger, and signed.
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ledger {

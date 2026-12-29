@@ -40,8 +40,9 @@ export function sentIn(events: EngineEvent[], tokens: Token[]) {
 /** Receivers that are looked up with one question. */
 const AT_ONCE = 5;
 
-/** The same with whoever paid them by `pay_out`, for which the exit names only the receiver. The token tells it by the transfer right before. */
-export async function withPayers(client: Client, tokens: Token[], exits: CashOut[], from: bigint) {
+/** The same with whoever paid them by `pay_out`, for which the exit names only the receiver. The token tells it by the transfer right before.
+ * The exits are those of the blocks `from` up to and including `upTo`. */
+export async function withPayers(client: Client, tokens: Token[], exits: CashOut[], from: bigint, upTo: bigint) {
   const id = ({ token, player, total }: Pick<CashOut, "token" | "player" | "total">) => `${token} ${toBase58(player as ContractAddress)} ${total}`;
   const receivers = new Map(exits.flatMap(({ player, to }) => {
     const one = standIn(to);
@@ -56,7 +57,15 @@ export async function withPayers(client: Client, tokens: Token[], exits: CashOut
       ExitEvent.filter({ addresses: contracts, topics: { player: { oneOf } } }),
     ]);
     const last = new Map<string, Uint8Array>();
-    for (const { event } of (await readEvents(client, wanted, from)).events) {
+    // One read stops after some thousands.
+    const events: EngineEvent[] = [];
+    for (let next = from; next <= upTo; ) {
+      const read = await readEvents(client, wanted, next);
+      if (read.upTo < next) throw new Error(`The engine is at block ${read.tip}, but was read up to ${upTo}`);
+      events.push(...read.events.filter((e) => e.blockHeight <= upTo));
+      next = read.upTo + 1n;
+    }
+    for (const { event } of events) {
       const token = tokens.find((t) => toBase58(t.engine) === toBase58(event.address))!.stellar;
       const transfer = TransferEvent.decode(event), exit = transfer ? null : ExitEvent.decode(event);
       if (transfer) last.set(`${token} ${toBase58(transfer.topics.to)}`, transfer.topics.from);

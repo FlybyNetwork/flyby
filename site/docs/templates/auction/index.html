@@ -56,14 +56,15 @@
   return new Uint8Array([...once.publicKey, ...nacl.box(pack(secret), nonce(once.publicKey, reader), reader, once.secretKey)]);
 }</code></pre>
     <p><code>house/opener.ts</code> has that key. It opens all bids at the end with <code>open_all</code>. <code>npm start</code> runs it, and two bots that bid. For your own copy, run <code>npm run house -w @flyby/garden</code>. It signs in with the contract every 10 seconds while somebody is there, and says when it stops. Without it each page opens its own bid, and tells its bidder to stay.</p>
-    <h3>Bids that can't be read</h3>
+    <h3 id="empty">Bids that can't be read</h3>
     <p>One person could seal ten bids from ten keys, wait for the others, and open only the cheapest that wins. So a bid whose copy doesn't open its seal goes back in a call before the others open. Only whoever deployed the contract can make that call.</p>
     <p>Such a bid costs a tenth of the lowest price, and so does one below that price. The seller gets it at the end. It's nobody's fault if a bid was sealed for a key that the program has lost, or if the program was down. Then all of it goes back.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>if is_right &amp;&amp; bid.seal == seal(auction, bidder, *amount, salt) {
     self.count(auction, &amp;mut sale, bidder, &amp;bid, *amount);
 } else {
     let is_known = since.is_some_and(|since| *bid.at >= since);
-    let kept = if is_known { sale.least / FORFEIT } else { 0 };
+    let part = (sale.least / FORFEIT).max(1);
+    let kept = if is_known { part } else { 0 };
     self.give_back(auction, bidder, &amp;mut sale, kept);
 }</code></pre>
     <p>So the program and the pages take turns. The times count from the end of bidding:</p>
@@ -105,9 +106,10 @@ sale.closes = TimePoint::new(*sale.ends.max(at) + OPENING_MS * MS);</code></pre>
       <li>Whoever runs the program can say of a real bid that it was empty. The bidder then loses a tenth of the lowest price, and nothing on Stellar shows that it was real.</li>
       <li>If the program's key is replaced while a lot runs, the open pages have four seconds to open their own bids. With more than about 63 bids that can be too short for some, and those go back.</li>
       <li>Someone can fill a lot with 150 bids of their own and keep everyone else out. Each of them ties up the top price until the end. If one of them is a real bid, the lot sells for its lowest price at least. The empty ones cost a tenth of that each.</li>
+      <li>Each lot has its own timer, and the session runs only 1,000 for one app. Somebody who opens that many lots leaves others without one. Anyone can then end a lot by hand with <code>settle</code>.</li>
       <li>A lot takes one bid a block. When 150 people bid at once in <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/bidders.txt">our tests</a>, all got in. On a quiet PC the last answer came after 6.3 seconds with Thruput's release, and after 2.6 with our patches to it, which the public session has. On a busy Mac with the release it took 5.5 to 18 seconds, and in the slowest test 3 or 4 of them never had one. In a rush like that a bid in the last seconds can come too late.</li>
-      <li>Until it's settled, the seller can call the sale off, even after bids were opened. Everyone gets everything back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
-      <li>Once you change the contracts, the program opens no more bids on the old ones, with or without <code>--replace</code>, though their page still takes bids. End the running lots first.</li>
+      <li>Until it's settled, the seller can call the sale off, even after bids were opened. Everyone gets their money back, and the seller keeps what <a href="#empty">empty bids</a> cost by then. The bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
+      <li>Once you change the contracts, the program opens no more bids on the old ones, with or without <code>--replace</code>, though their page still takes bids. End the running lots first, and replace both contracts together: the one on Stellar checks what the other kept of empty bids, and an older one can refuse the end of a lot.</li>
       <li>Stellar <a href="/docs/stellar/#check">refuses a sale</a> above the top price or below the lowest. It can't check that the highest bid won, that bidding ran its time, or that nobody bid when the lot comes back unsold.</li>
       <li>A lot is only a name. The contract doesn't hold or deliver what's sold, it records the buyer's address on Stellar. You deliver it.</li>
       <li>If only one person bids, they buy at their bid. The seller should set the lowest price to what they'd still take.</li>
@@ -115,7 +117,9 @@ sale.closes = TimePoint::new(*sale.ends.max(at) + OPENING_MS * MS);</code></pre>
       <li>Whoever bids the top price first can't be beaten. Sellers should set it well above what they expect.</li>
       <li>On our own lots the same program sells, runs two bots that bid, and has the key to every bid. The bots bid with the seller's money. What a bot bids follows from its own key and the lot's number, and each buys under an address of its own.</li>
       <li>If the operator goes silent, bidders can <a href="/security/#money">take out their money</a>, also what is set aside for their bids. The seller calls <code>cancel</code>, and after the operator is closed, about a day after somebody asked, <code>rollback</code> gives the lot back.</li>
-      <li>Nobody gets both a lot and its price. If the hub counts more for the seller than their lots sold for on Stellar, <code>rollback</code> is refused with <code>MaybePaid</code>, and the lot stays locked. That happens if the operator went silent after it posted the price and before the sale reached Stellar: the seller has the money, and the buyer has nothing to show for it on Stellar. It also happens to a seller who got money on that session from another contract, such as a stream.</li>
+      <li>If the operator went silent after it posted a lot's price and before the sale reached Stellar, the seller has the money, and the buyer has nothing to show for it on Stellar. <code>rollback</code> then refuses with <code>MaybePaid</code>, and the lot stays locked for good. The contract can't see which lot money is for. It refuses if the seller got more on that session than their lots sold for on Stellar, and at least this lot's lowest price.</li>
+      <li>So once an operator is closed, a lot can be locked though nobody bought it, if its seller got its lowest price or more on that session. A stranger can cause that by paying them. For a seller who sold there before, any small payment on top can be enough. What the seller got of empty bids on a running lot counts too, so ten of those can do it. The seller keeps the money.</li>
+      <li>In a rare case a seller with two lots gets one back that was paid for: if the operator goes silent when the price of one is posted without its sale, and the sale of the other is on Stellar without its price, and that one brought as much or more. The seller then has the first lot and its price, and never gets the price of the second.</li>
       <li>The other way round, a sale can reach Stellar in the last moments before the operator's results do. Then the lot is sold, and the price still counts for the buyer.</li>
       <li>The top price is at least 1 XLM, as the contract pays to store each bid.</li>
     </ul>

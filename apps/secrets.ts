@@ -245,4 +245,4 @@ export function sayDraw(draw: Draw, it: string) {
   return [text, draw === "same" ? "right" : draw === "wrong" ? "wrong" : "part"] as const;
 }
 
-type Call = (...call: Parameters<typeof run> extends [unknown, ...infer Rest] ? Rest : never) => Promise<unknown>;
+type Call = (invocation: Parameters<typeof run>[1], method?: Parameters<typeof run>[2], timeoutMs?: number) => Promise<unknown>;

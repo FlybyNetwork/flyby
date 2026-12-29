@@ -16,6 +16,22 @@ export async function within<T>(stop: AbortSignal, ms: number, work: (signal: Ab
   }
 }
 
+/** Calls `over` once nothing was `heard` for this long, unless it is `done` by then. */
+export function listenFor(ms: number, over: () => void) {
+  let late = setTimeout(over, ms);
+  let isDone = false;
+  return {
+    heard: () => {
+      clearTimeout(late);
+      if (!isDone) late = setTimeout(over, ms);
+    },
+    done: () => {
+      clearTimeout(late);
+      isDone = true;
+    },
+  };
+}
+
 /** The answer to a question that nothing can stop, or an error if it takes longer than this. */
 export const answered = <T>(work: Promise<T>, ms: number) => {
   const over = new AbortController();

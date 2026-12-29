@@ -5,13 +5,13 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
-import { Address, Asset, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, Asset, AuthClawbackEnabledFlag, AuthRevocableFlag, contract, Contract, Keypair, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, randomKeyOf, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { asOwner } from "../src/operator.ts";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { AGAINST_RULES, assetContract, bundleMessage, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, tellRandomKey, uploadCode } from "../src/stellar.ts";
+import { AGAINST_RULES, assetContract, bundleMessage, FULL_OR_FROZEN, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, tellRandomKey, UNSURE, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -143,6 +143,47 @@ test("a call Stellar refuses is told apart from one that did not get through", a
     signer: signer!,
   });
   await assert.rejects(lost.cashOut(out), (e) => !(e instanceof Refused));
+});
+
+test("an account that takes no more of a token is told from a hub that has too little of it itself", async (t) => {
+  const { operator } = calls;
+  const hub = openHub(net, calls.hub.options.contractId, owner!);
+  const [issuer, full, frozen, fine] = [1, 2, 3, 4].map(() => Keypair.random()) as [Keypair, Keypair, Keypair, Keypair];
+  await Promise.all([issuer, full, frozen, fine].map((k) => friendbot(net, k.publicKey())));
+  const server = openRpc(net);
+  const send = async (key: Keypair, operation: xdr.Operation) => {
+    const tx = new TransactionBuilder(await server.getAccount(key.publicKey()), { fee: "1000", networkPassphrase: net.passphrase }).addOperation(operation).setTimeout(60).build();
+    tx.sign(key);
+    assert.equal((await server.pollTransaction((await server.sendTransaction(tx)).hash)).status, "SUCCESS");
+  };
+  await send(issuer, Operation.setOptions({ setFlags: AuthRevocableFlag | AuthClawbackEnabledFlag }));
+  const asset = new Asset("COIN", issuer.publicKey());
+  const token = await assetContract(net, app, asset);
+  await Promise.all([full, frozen, fine].map((k) => send(k, Operation.changeTrust({ asset, ...(k === full && { limit: "0.0000005" }) }))));
+  const coin: any = await contract.Client.from({ ...clientOptions(net, issuer), contractId: token });
+  await (await coin.set_authorized({ id: frozen.publicKey(), authorize: false })).signAndSend();
+  (await (await hub.set_cap({ operator, token, cap: 1000n })).signAndSend()).result.unwrap();
+  const deposit = { from: issuer.publicKey(), operator, token, player: randomBytes(32), amount: 100n };
+  (await (await hub.deposit(deposit, clientOptions(net, issuer))).signAndSend()).result.unwrap();
+
+  const why = (to: Keypair) =>
+    calls.cashOut({ token, player: deposit.player, to: to.publicKey(), total: 6n, amount: 6n }).then(() => "paid", refusedWith);
+  assert.deepEqual([await why(full), await why(frozen)], [FULL_OR_FROZEN, FULL_OR_FROZEN]);
+  const build = contract.AssembledTransaction.build;
+  const silent = t.mock.method(contract.AssembledTransaction, "build", (async (o: any) => {
+    if (o.method === "balance") throw new Error("no answer");
+    return build.call(contract.AssembledTransaction, o);
+  }) as typeof build);
+  assert.equal(await why(full), UNSURE);
+  silent.mock.restore();
+  const from = hub.options.contractId;
+  await (await coin.clawback({ from, amount: 95n })).signAndSend();
+  assert.deepEqual([await why(fine), await why(full)], [10, 10], "the hub has 5 left");
+  await (await coin.mint({ to: from, amount: 95n })).signAndSend();
+  await (await coin.set_authorized({ id: from, authorize: false })).signAndSend();
+  assert.deepEqual([await why(fine), await why(frozen)], [11, 11], "the hub itself is frozen");
+  await (await coin.set_authorized({ id: from, authorize: true })).signAndSend();
+  assert.equal(await why(fine), "paid");
 });
 
 test("a commit that breaks a rule of its app is told from any other refusal", async () => {
@@ -300,13 +341,21 @@ test("an account that runs low is filled up, and only then", async () => {
   assert(await held() > full - 1_000_000n);
 });
 
-test("a bundle of any size too large for Stellar is refused, so that it is made smaller", async () => {
-  const app = probe.options.contractId;
-  // The network's limit is met first, then the server's own limits on a request.
-  for (const records of [13, 48, 100]) {
-    const commits = Array.from({ length: records }, (_, i) => commit(i, BigInt(i + 1), Buffer.alloc(4096), false));
-    await assert.rejects(calls.commit({ app, commits, actions: [] }), Refused, `${records} records`);
-  }
+test("a bundle too large for Stellar is refused, so that it is made smaller, and the same records in less land", async () => {
+  const app = probe.options.contractId, { hub, operator } = calls;
+  const [first, count] = [4, 20];
+  await (await probe.delegate({ hub: hub.options.contractId, operator, engine_app: randomBytes(32), first, count, state: Buffer.alloc(8) })).signAndSend();
+  const send = (from: number, records: number, bytes: number, number: bigint) => {
+    const commits = Array.from({ length: records }, (_, i) => ({ ...commit(from + i, BigInt(from + i + 1), randomBytes(bytes), false), after: number - 1n, number }));
+    return calls.commit({ app, commits, actions: [] });
+  };
+  const refuses = (why: RegExp) => (e: Error) => e instanceof Refused && why.test(e.message);
+  // Five at a time: their first large state costs so much rent that more would be refused for the fee.
+  for (let i = 0; i < count; i += 5) await send(first + i, 5, 4096, 1n);
+  // The network's limit is met first, then ours, before a server has to answer a request that large.
+  await assert.rejects(send(first, count, 4096, 2n), refuses(/txSorobanInvalid/));
+  for (const records of [48, 100]) await assert.rejects(send(first, records, 4096, 2n), refuses(/^It is too large$/));
+  await send(first, count, 8, 2n);
 });
 
 test("the hub's rent is paid before a commit or a cash-out would have to, and only then", async () => {

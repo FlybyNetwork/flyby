@@ -12,7 +12,7 @@ export const owes: Owing = async (address, { all, each }) => {
     parts: [
       ...[...tops].map(([id, top]) => ({
         ask: Auction.v0_1.sale.viewRequest({ address, args: { auction: id } }),
-        owes: (sale: { over: boolean; best: unknown }) => lumens(!sale.over && sale.best ? top : 0n),
+        owes: (sale: { over: boolean; best: unknown; kept: bigint }) => lumens(sale.over ? 0n : (sale.best ? top : 0n) + sale.kept),
       })),
       ...bids.map(({ auction: id, bidder }) => ({
         ask: Auction.v0_1.bidOf.viewRequest({ address, args: { auction: id, bidder } }),

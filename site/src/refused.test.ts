@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cashOutsNow, recordsRefused, refusedText } from "./refused.ts";
+import { cashOutsNow, linkNow, recordsRefused, refusedText } from "./refused.ts";
 
 test("cash-outs that Stellar refused are told with the reason, if the gateway knows it", () => {
   const text = (failed: number, more = {}) => refusedText({ waiting: 0, seconds: 0, failed, ...more });
@@ -23,10 +23,22 @@ test("the status page is not green while Stellar refuses cash-outs for no known 
   assert.deepEqual(xlm("limit", 60), [null, "The operator's limit for today is reached. They go on by themselves within the hour. 1 waiting"]);
   // Their accounts' own.
   assert.deepEqual(now({ failed: 12, noTrustline: 12 }), [true, "12 refused by Stellar and tried again: 12 to accounts that can't receive the token yet"]);
+  assert.deepEqual(now({ failed: 12, fullOrFrozen: 12 }), [true, "12 refused by Stellar and tried again: 12 to accounts that take no more of the token, being full or frozen"]);
   assert.deepEqual(now({ failed: 1 }), [null, "1 refused by Stellar and tried again"]);
   assert.deepEqual(now({ failed: 12, noTrustline: 3 })[0], null);
   assert.deepEqual(now({ failed: 10 }), [false, "10 refused by Stellar and tried again"]);
   assert.deepEqual(now({ waiting: 1, seconds: 400, failed: 1, held: true }), [false, "Paused, as the hub's books have less than the session owes. 1 waiting. 1 refused by Stellar and tried again"]);
+});
+
+test("the status page is not green while the session is behind with its own events", () => {
+  const link = { waiting: 0, seconds: 0, refused: 0, heard: 1 };
+  assert.deepEqual(linkNow(link), [true, "All saved"]);
+  assert.deepEqual(linkNow({ ...link, waiting: 2, refused: 1 }), [true, "On its way: 2. 1 record is refused by their own app"]);
+  assert.deepEqual(linkNow({ ...link, waiting: 2, seconds: 300 }), [false, "2 commits waiting, and none has landed for 300 s"]);
+  assert.equal(linkNow({ ...link, heard: 300 })[0], false);
+  const late = { ...link, index: 600 };
+  assert.deepEqual(linkNow(late), [false, "The session is 600 s behind in reading its own events, so new commits and cash-outs wait"]);
+  assert.deepEqual(cashOutsNow({ waiting: 0, seconds: 0, failed: 0 }, late), [null, "It can't tell of new ones"]);
 });
 
 test("records that break a rule of their app are told apart from those that their app does not take", () => {

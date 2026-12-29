@@ -10,6 +10,7 @@ import { crowdedOut } from "../../closing.ts";
 import { join } from "../../join.ts";
 import { startMoney } from "../../panel.ts";
 import { startSignIn } from "../../signin.ts";
+import { unanswered } from "../../why.ts";
 import { startWheel } from "./draw.ts";
 import { askingAgain, isShort, waiting } from "./gift.ts";
 import { layTable } from "./grid.ts";
@@ -241,7 +242,7 @@ $("undo").onclick = async () => {
     say(isShort(e) ? `Your account needs a free top-up first, so your ${sum} stays down. Getting it now.`
       : e instanceof Error && e.message.includes("Closed") ? `In the last 3 seconds all chips stay down. Yours is ${sum}.`
       : crowdedOut(e) ? `Too many calls from your network just now, so your ${sum} stays down. Wait a few seconds, then press Undo again.`
-      : refusal(e) || e instanceof NotTaken ? `The table didn't give your ${sum} back, so it stays down.` : "No answer to that. What is down shows on the table.");
+      : refusal(e) || e instanceof NotTaken ? `The table didn't give your ${sum} back, so it stays down.` : unanswered(e, "No answer to that. What is down shows on the table."));
     if (isShort(e)) gift.ready().catch(console.warn);
   } finally {
     isUndoing = false;
@@ -509,7 +510,7 @@ function why(e: unknown, isReady: boolean, sum: string) {
   if (e instanceof NotTaken) return plainly(e);
   if (refusal(e)) return whyNot((e as Error).message, sum);
   if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was bet. Wait a few seconds, then tap again.";
-  return isReady ? `No answer for your last ${sum}. What is down shows on the table.` : "The table didn't answer, so nothing was bet. Tap again.";
+  return isReady ? unanswered(e, `No answer for your last ${sum}. What is down shows on the table.`) : "The table didn't answer, so nothing was bet. Tap again.";
 }
 
 let current = -1;

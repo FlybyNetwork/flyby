@@ -3,10 +3,71 @@ import { test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
 import { gas, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { binance, EACH_SECOND_MS, postPrices, together } from "../src/prices.ts";
+import { binance, EACH_SECOND_MS, postPrices, stoppedIn, together, unless } from "../src/prices.ts";
+import { bothClocks } from "./clocks.ts";
+
+test("a stopped price is not posted, and is again once it's no longer stopped", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  bothClocks(t);
+  let isOff = false;
+  let posts = 0;
+  const source = unless(() => isOff, { latest: () => ({ price: 100 + posts, at: Date.now() }), stop: () => {} });
+  t.after(postPrices({ execute: async () => void posts++ } as never, new Uint8Array(32) as ContractAddress, source, { blockMs: () => 10 }, assert.ifError));
+  const pass = async () => {
+    for (let i = 0; i < 100; i++) {
+      t.mock.timers.tick(10);
+      await Promise.resolve();
+    }
+  };
+  await pass();
+  const before = posts;
+  assert(before > 50, `${before} posts`);
+  isOff = true;
+  await pass();
+  assert.equal(posts, before);
+  isOff = false;
+  await pass();
+  assert(posts > before);
+});
+
+test("a wrong name in the list of stopped prices doesn't keep the others going", () => {
+  const known = ["BTC/USD", "XLM/USD"];
+  assert.deepEqual(stoppedIn('["XLM/USD","BTC-USD"]', known), { stopped: ["XLM/USD"], unknown: ["BTC-USD"] });
+  assert.deepEqual(stoppedIn("[]", known), { stopped: [], unknown: [] });
+  assert.throws(() => stoppedIn('"BTC/USD"', known), /should be a list such as \["BTC\/USD"\]/);
+  assert.throws(() => stoppedIn('["BTC/USD"', known));
+});
+
+test("a clock that is set right by an hour neither keeps a dead price nor holds up the next post", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 10_000_000 });
+  const set = bothClocks(t);
+  let socket!: Partial<WebSocket>;
+  t.mock.property(globalThis, "WebSocket", class { constructor() { socket = this; } close() {} } as never);
+  const source = binance("btcusdt");
+  const say = () => socket.onmessage!.call(null as never, { data: '{"s":"BTCUSDT","b":"99","a":"101"}' } as MessageEvent);
+  let posts = 0;
+  t.after(source.stop);
+  t.after(postPrices({ execute: async () => void posts++ } as never, new Uint8Array(32) as ContractAddress, source, { blockMs: () => 10 }, assert.ifError));
+  const pass = async (ms: number, isHeard: boolean) => {
+    for (let i = 0; i < ms; i += 10) {
+      if (isHeard) say();
+      t.mock.timers.tick(10);
+      await Promise.resolve();
+    }
+  };
+  set(3_600_000);
+  await pass(3000, true);
+  const usual = posts;
+  assert(usual > 0);
+  set(-3_600_000);
+  assert.equal(source.latest(), undefined);
+  await pass(3000, true);
+  assert(posts >= 2 * usual - 1, `${usual} posts, then ${posts - usual}`);
+});
 
 test("a price is not passed on once its source has been quiet for half a second", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  bothClocks(t);
   const sockets: Partial<WebSocket>[] = [];
   t.mock.property(globalThis, "WebSocket", class { constructor() { sockets.push(this); } close() {} } as never);
   const source = binance("btcusdt");
@@ -33,6 +94,7 @@ test("a price is not passed on once its source has been quiet for half a second"
 
 test("a pair whose offers stand still has a price for as long as the busiest one is heard", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  bothClocks(t);
   const sockets: Partial<WebSocket>[] = [];
   const urls: string[] = [];
   t.mock.property(globalThis, "WebSocket", class { constructor(url: string) { sockets.push(this); urls.push(url); } close() {} } as never);
@@ -59,6 +121,7 @@ test("a pair whose offers stand still has a price for as long as the busiest one
 
 test("a price says until when it is worth taking", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  bothClocks(t);
   const feed = new Uint8Array(32) as ContractAddress;
   const sent: Uint8Array[] = [];
   const wallet = { execute: async ({ invocation }: { invocation: { calldata: Uint8Array } }) => sent.push(invocation.calldata) } as unknown as Wallet;
@@ -82,6 +145,7 @@ test("a price says until when it is worth taking", (t) => {
 
 test("a feed whose price stands still has a post in every second", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  bothClocks(t);
   for (const [blockMs, leastMs] of [[10, 0], [13, 0], [30, 0], [10, 100], [500, 0], [500, 100]] as const) {
     const start = Math.ceil(Date.now() / 1000) + 1;
     const seconds = new Set<number>();
@@ -97,6 +161,7 @@ test("a feed whose price stands still has a post in every second", (t) => {
 
 test("a price that stands still is posted within half a second, also if each look comes late", (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  bothClocks(t);
   for (let look = 100; look < 150; look++) {
     const at: number[] = [];
     const wallet = { execute: async () => at.push(Date.now()) } as unknown as Wallet;
@@ -110,6 +175,7 @@ test("a price that stands still is posted within half a second, also if each loo
 
 test("a pair that says nothing for a minute has no price, as its trade may have been halted", (t) => {
   t.mock.timers.enable({ apis: ["Date"] });
+  bothClocks(t);
   let socket!: Partial<WebSocket>;
   t.mock.property(globalThis, "WebSocket", class { constructor() { socket = this; } close() {} } as never);
   const source = binance("ethusdt");
@@ -128,6 +194,7 @@ test("a pair that says nothing for a minute has no price, as its trade may have 
 
 test("at rest each second has a price, soon after it began, and all feeds share one call", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_400 });
+  bothClocks(t);
   const calls: [second: number, ms: number][] = [];
   const pace = { blockMs: () => 1000, resting: () => true };
   const sent: Uint8Array[] = [];
@@ -149,6 +216,7 @@ test("at rest each second has a price, soon after it began, and all feeds share 
 
 test("whoever wakes the session has the price of now posted at once, though it did not change", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_400 });
+  bothClocks(t);
   let waker!: () => Promise<unknown>;
   let rests = true;
   const pace = { blockMs: () => (rests ? 1000 : 10), resting: () => rests, onWake: (w: typeof waker) => ((waker = w), () => {}) };

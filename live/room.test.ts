@@ -49,12 +49,15 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(29, [[12, 29]]), /^now: 29 GB free/);
   assert.match(await says(8, [[12, 20]]), /^now: 8 GB free, 0\.0 days/);
   assert.match(await says(100, [], 0.3), /^ok: /);
+  more = { link: { waiting: 0, seconds: 0, refused: 0, heard: 1, index: 300 } };
+  assert.match(await says(100, []), /^now: .*, the engine's index of events is five minutes behind$/);
+  more = {};
   assert.match(await says(100, [], 0.5), /^soon: /);
   assert.match(await says(100, [], 0.31), /^soon: /);
   assert.match(await says(100, [], 0.51), /^now: 100 GB free, no growth to tell yet, 51% of the memory in use$/);
   assert.equal(await says(100, [], 0, "http://127.0.0.1:1"), "now: http://127.0.0.1:1 doesn't answer");
   // Whoever is owed money has to be paid.
-  const [cashOuts, link] = [{ waiting: 1, seconds: 299, failed: 400, noTrustline: 390, tooLittle: 10 }, { waiting: 400, seconds: 299, refused: 400, heard: 1, results: { seconds: 3 } }];
+  const [cashOuts, link] = [{ waiting: 1, seconds: 299, failed: 418, noTrustline: 200, tooLittle: 100, fullOrFrozen: 109 }, { waiting: 400, seconds: 299, refused: 400, heard: 1, results: { seconds: 3 } }];
   more = { cashOuts, link };
   assert.match(await says(100, [], 0), /^ok: .* 0% of the memory in use$/);
   // Results are only posted when there are new ones, which says nothing of the commits.
@@ -64,11 +67,8 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(100, [], 0), /^now: 100 GB free, .* in use, payouts are held as the hub's books have less than the session owes$/);
   more = { cashOuts: { ...cashOuts, seconds: 300 }, link };
   assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout$/);
-  // Any other than those two is the operator's.
-  more = { cashOuts: { ...cashOuts, failed: 401 }, link };
-  assert.match(await says(100, [], 0), /^now: .* in use, Stellar refuses payouts, and not for a missing trustline or account$/);
-  more = { cashOuts: { waiting: 1, seconds: 0, failed: 1 }, link };
-  assert.match(await says(100, [], 0), /^now: .* Stellar refuses payouts/);
+  more = { cashOuts: { ...cashOuts, failed: 419 }, link };
+  assert.match(await says(100, [], 0), /^now: .* in use, Stellar refuses 10 payouts for no known reason$/);
   // Until it opens again, by the owner's own limit.
   const closed = { CDLZ: { why: "limit", seconds: 40_000 }, CAAA: { why: "limit", seconds: 40_000 } };
   more = { cashOuts: { ...cashOuts, closed }, link };
@@ -86,8 +86,9 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   const its = bridge.health();
   void bridge.stop().catch(() => {});
   const read = [...readFileSync(join(import.meta.dirname, "room.sh"), "utf8").matchAll(/late link\.(\w+) /g)].map(([, field]) => field!);
-  assert.deepEqual(read, ["seconds", "heard"]);
-  assert.deepEqual(read.filter((field) => !(field in its)), []);
+  // gateway/src/main.ts adds the index when it's behind.
+  assert.deepEqual(read, ["seconds", "index", "heard"]);
+  assert.deepEqual(read.filter((field) => !(field in its)), ["index"]);
   more = { cashOuts, link: its };
   assert.match(await says(100, [], 0), /^ok: .* 0% of the memory in use$/);
   more = { cashOuts, link, noPrice: ["BTC/USD", "XLM/USD"] };

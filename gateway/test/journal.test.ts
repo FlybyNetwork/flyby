@@ -94,6 +94,97 @@ test("the client hears from the engine through the journal what it would by itse
   assert.equal(await ask(`${url}/silent`, journal.fetch, left()), await ask(`${url}/silent`, undefined, left()));
 });
 
+test("a read of our own that a new block breaks off is asked again, and a call is not", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));
+  const refused = { error: { code: -32602, message: "invalid params: simulation refused: SyscallErrorCode::kSyscallErrorCodeInvalidSyscallInput" } };
+  let asked = 0;
+  const engine = createServer(async (request, answer) => {
+    const { id } = JSON.parse(await text(request));
+    answer.end(JSON.stringify({ jsonrpc: "2.0", id, ...(++asked % 4 ? refused : { result: "read" }) }));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  const url = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  const journal = new Journal(join(dir, "journal.db"), url);
+  t.after(async () => {
+    engine.close();
+    engine.closeAllConnections();
+    await journal.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const ask = (method: string) => new HttpTransport(url, { fetch: journal.fetch }).request(method, {}).catch((e) => e.message);
+  assert.equal(await ask("simulateInvocation"), "read");
+  assert.equal(asked, 4);
+  assert.match(await ask("getChainTip") as string, /simulation refused/);
+  assert.equal(asked, 5);
+});
+
+test("whoever keeps the signatures is told once that nothing can keep them any more, and not at a stop", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const told: unknown[] = [];
+  const open = (name: string) => new Journal(join(dir, name), "http://127.0.0.1:1", (why) => told.push(why));
+  await open("sound.db").close();
+  assert.deepEqual(told, []);
+  const broken = open("broken.db");
+  // Before its thread gets to it, which then ends.
+  const other = new DatabaseSync(join(dir, "broken.db"));
+  other.exec("DROP TABLE signature");
+  other.close();
+  for (let i = 0; i < 500 && !told.length; i++) await sleep(10);
+  await sleep(100);
+  assert.equal(told.length, 1);
+  assert.match(String(told[0]), /no such table/);
+  await broken.close();
+});
+
+test("a journal that takes no more signatures is told of after a minute, and one on a full disk isn't", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const told: unknown[] = [];
+  const journal = new Journal(join(dir, "journal.db"), "http://127.0.0.1:1", (why) => told.push(why));
+  t.after(async () => {
+    await journal.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const other = new DatabaseSync(join(dir, "journal.db"));
+  t.after(() => other.close());
+  let body = "";
+  const client = await connect("http://127.0.0.1:1", { fetch: async (_, request) => {
+    const { id, method } = JSON.parse(body = String(request!.body));
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id, result: SAYS[method] }), { status: method === "sendTransaction" ? 500 : 200 });
+  } });
+  await assert.rejects(openWallet(client, Ed25519Signer.fromSeed(Buffer.alloc(32, 7))).execute({ invocation: push(), gasLimit: gas(), expiryBlocks: 100n }));
+  assert.match(body, /sendTransaction/);
+  /** What comes of a call. Nothing listens there, so one whose signature was kept fails later. */
+  const send = () => journal.fetch("http://127.0.0.1:1", { body }).then(() => "", (e) => String(e));
+  assert.doesNotMatch(await send(), /could not be kept/);
+  other.exec("CREATE TRIGGER full BEFORE INSERT ON signature BEGIN SELECT RAISE(FAIL, 'database or disk is full'); END");
+  for (now of [1000, 200_000]) assert.match(await send(), /could not be kept: .*is full/);
+  other.exec("DROP TRIGGER full; ALTER TABLE signature RENAME TO gone");
+  for (now of [300_000, 359_000]) assert.match(await send(), /could not be kept: .*no such table/);
+  assert.deepEqual(told, []);
+  // It worked again meanwhile.
+  other.exec("ALTER TABLE gone RENAME TO signature");
+  now = 360_000;
+  assert.doesNotMatch(await send(), /could not be kept/);
+  other.exec("ALTER TABLE signature RENAME TO gone");
+  const fails = async (from: number, count: number) => {
+    for (now = from; now < from + count; now++) assert.match(await send(), /could not be kept: .*no such table/);
+  };
+  // Two single ones far apart are not yet a broken file, and nor are many at once.
+  await fails(400_000, 1);
+  await fails(500_000, 1);
+  assert.deepEqual(told, []);
+  other.exec("ALTER TABLE gone RENAME TO signature");
+  assert.doesNotMatch(await send(), /could not be kept/);
+  other.exec("ALTER TABLE signature RENAME TO gone");
+  await fails(600_000, 20);
+  assert.deepEqual(told, []);
+  await fails(660_000, 3);
+  assert.equal(told.length, 1);
+});
+
 // The engine takes 1000 requests at once, and answers with 10 MB at most.
 for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30, 400_000]] as const)
   test(`a block with ${what} than fit one request can be read and run again`, async (t) => {
@@ -116,20 +207,22 @@ for (const [what, count, bytes] of [["more calls", 1100, 0], ["longer calls", 30
     await assert.rejects(async () => whole(await journal.blocks(from + 1, 1), (height, call) => journal.blocks(height, 1, call)), /The signature of \w+ is lost/);
   });
 
+const SAYS: Record<string, object> = {
+  getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "faucet_requestAirdrop"] },
+  getNetworkInfo: { networkHash: "1".repeat(32) },
+  getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
+};
+const push = () => FlybyFeed.v0_1.push.invocation(contractAddress(new Uint8Array(32).fill(9)), gas(), { price: 1n, seen: 0n, until: 0n });
+
 test("a call of our own whose connection breaks is not sent again, while a question is asked again", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-journal-"));
   const asked: string[] = [];
-  const says: Record<string, object> = {
-    getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getChainTip", "sendTransaction", "faucet_requestAirdrop"] },
-    getNetworkInfo: { networkHash: "1".repeat(32) },
-    getChainTip: { blockHeight: "1000", blockHash: "1".repeat(32) },
-  };
   let breaks = "";
   const engine = createServer(async (req, res) => {
     const { id, method } = JSON.parse(Buffer.concat(await req.toArray()).toString());
     asked.push(method);
     if (method === breaks) return req.socket.resetAndDestroy();
-    res.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
+    res.end(JSON.stringify({ jsonrpc: "2.0", id, result: SAYS[method] }));
   }).listen(0, "127.0.0.1");
   await once(engine, "listening");
   const url = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
@@ -141,9 +234,8 @@ test("a call of our own whose connection breaks is not sent again, while a quest
   });
   const client = await connect(url, { fetch: journal.fetch });
   const wallet = openWallet(client, Ed25519Signer.fromSeed(Buffer.alloc(32, 7)));
-  const push = FlybyFeed.v0_1.push.invocation(contractAddress(new Uint8Array(32).fill(9)), gas(), { price: 1n, seen: 0n, until: 0n });
   breaks = "sendTransaction";
-  await assert.rejects(wallet.execute({ invocation: push, gasLimit: gas(), expiryBlocks: 100n }));
+  await assert.rejects(wallet.execute({ invocation: push(), gasLimit: gas(), expiryBlocks: 100n }));
   assert.equal(asked.filter((method) => method === breaks).length, 1);
   assert.equal(journal.sent, 1);
   await client.getChainTip();

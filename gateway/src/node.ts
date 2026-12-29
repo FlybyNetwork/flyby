@@ -4,11 +4,12 @@ import { copyFile, link, mkdir, readdir, rename, rm } from "node:fs/promises";
 import { delimiter, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractAddress } from "@thruputchain/client";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { TOKEN, connect } from "@flyby/sdk";
 import { GAP_MS, HEARTBEAT_MS } from "./pace.ts";
 import { isAnswered } from "./ports.ts";
 import { THRUPUT } from "./version.ts";
+import { answered } from "./within.ts";
 
 /** Where `npm start` installs the version of `thruput` that fits our contracts, unless FLYBY_ENGINE names a folder
  * with our own build of it. */
@@ -25,6 +26,8 @@ export interface NodeOptions {
   /** The public key of the account that starts with everything, in base58. */
   operator: string;
   port: number;
+  /** What a new chain's calls are signed for, in base58, so that none of them runs on another. A chain that a session was opened on keeps its own. */
+  networkHash?: string;
   /** Without it, blocks are made only when asked for. */
   blockMs?: number;
   /** An engine that makes no block for this long hangs, and is ended. */
@@ -62,7 +65,7 @@ export async function startNode(given: NodeOptions) {
   if (existsSync(before) && !existsSync(index)) await copyIndex(before, index);
   let why: unknown;
   try {
-    return await launch(options);
+    return await launchOwn(options);
   } catch (e) {
     if (!died(e) || options.signal?.aborted) throw e;
     why = e;
@@ -70,14 +73,15 @@ export async function startNode(given: NodeOptions) {
     // Only while no session was opened on it is there nothing to lose.
     if (/no public bootstrap metadata/.test(String(e))) {
       if (existsSync(join(dir, "session.json"))) throw e;
-      for (const name of ["chain", INDEX_BEFORE, INDEX_NEXT, INDEX_OLD, INDEX_ASIDE]) rmSync(join(dir, name), { recursive: true, force: true });
-      return await launch(options);
+      dropChain(dir);
+      return await launchOwn(options);
     }
-    if (!strayed(e)) {
+    // After a whole day it would only read them back once more.
+    if (!strayed(e) && !wasLate(e)) {
       // The first start on the events of a block that never was dies without saying why.
       console.warn("The engine stopped while starting, trying once more:", e);
       try {
-        return await launch(options);
+        return await launchOwn(options);
       } catch (again) {
         if (!died(again) || options.signal?.aborted) throw again;
         why = again;
@@ -94,13 +98,14 @@ export async function startNode(given: NodeOptions) {
       rmSync(index, { recursive: true, force: true });
       if (from) await copyIndex(from, index);
       else console.warn("The event index has to be made again, which can take hours:", why);
-      const node = await launch(options);
+      const node = await launchOwn(options);
       for (const old of from ? [aside] : [aside, before]) rmSync(old, { recursive: true, force: true });
       return node;
     } catch (e) {
       if (options.signal?.aborted) break;
       if (from) console.warn("The engine does not start with the copy of its index either:", e);
       else console.warn("Nor does it without one:", e);
+      if (wasLate(e)) break;
     }
   }
   // Something else is wrong, and the index may be good.
@@ -109,13 +114,37 @@ export async function startNode(given: NodeOptions) {
   throw why;
 }
 
+const READS_BACK_MS = 86_400_000;
+const dropChain = (dir: string) => {
+  for (const name of ["chain", INDEX_BEFORE, INDEX_NEXT, INDEX_OLD, INDEX_ASIDE]) rmSync(join(dir, name), { recursive: true, force: true });
+};
+
+/** The engine makes its folder a moment before it keeps the chain's hash. Cut short between the two, it would give the chain the
+ * hash that all chains share. So as long as no session was opened on it, one with another hash than asked for begins again. */
+async function launchOwn(options: Parameters<typeof launch>[0]) {
+  const { dir, networkHash } = options;
+  const node = await launch(options);
+  if (!networkHash || existsSync(join(dir, "session.json"))) return node;
+  try {
+    if (toBase58((await connect(node.url)).network.networkHash) === networkHash) return node;
+  } catch (e) {
+    await node.stop();
+    throw e;
+  }
+  await node.stop();
+  dropChain(dir);
+  return await launch(options);
+}
+
 const NOT_STARTED = "The Thruput node did not start";
+const LATE = `It did not read its blocks back in ${READS_BACK_MS / 3_600_000} hours`;
+const wasLate = (e: unknown) => String(e).includes(LATE);
 export const died = (e: unknown) => String(e).includes(NOT_STARTED);
 /** How the engine says that its index and its records disagree. */
 const strayed = (e: unknown) => /event outbox does not reconcile|conflicts with retained outbox/.test(String(e));
 
 const OUTBOX = "chain/events/indexer-outbox";
-/** The engine's index of all events, made from its records at about 80 blocks a second. */
+/** The engine's index of all events. It keeps up with the blocks, but made anew from its records it gets only about 80 a second. */
 const INDEX = "chain/indexer";
 const DB = "indexer-db";
 /** Copies of it made while the engine runs. A kill can spoil what was indexed last, and
@@ -125,6 +154,7 @@ const INDEX_NEXT = "index-next";
 const INDEX_OLD = "index-old";
 const INDEX_ASIDE = "index-aside";
 const KEEP_MS = 30_000;
+const ASK_MS = 5000;
 
 export function lastRecord(dir: string) {
   const outbox = join(dir, OUTBOX);
@@ -168,7 +198,8 @@ export async function keepIndex(dir: string) {
   await rm(old!, { recursive: true, force: true });
 }
 
-/** Its large files never change once written, so those are linked. */
+/** Its large files never change once written, so those are linked: its tables, and every log but the newest. The engine
+ * starts another log now and then, and keeps the finished ones for hours. */
 async function copyIndex(index: string, to: string) {
   const files = async () =>
     (await readdir(join(index, DB))).filter((f) => !/^LO(G|CK)/.test(f)).sort();
@@ -177,10 +208,12 @@ async function copyIndex(index: string, to: string) {
     await rm(made, { recursive: true, force: true });
     await mkdir(join(made, DB), { recursive: true });
     const names = await files();
+    const newest = Math.max(...names.filter((f) => f.endsWith(".log")).map((f) => parseInt(f)));
+    const isDone = (name: string) => name.endsWith(".sst") || (name.endsWith(".log") && parseInt(name) < newest);
     try {
       for (const name of names) {
         const [from, at] = [join(index, DB, name), join(made, DB, name)];
-        await (name.endsWith(".sst") ? link(from, at) : copyFile(from, at));
+        await (isDone(name) ? link(from, at) : copyFile(from, at));
       }
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
@@ -240,7 +273,7 @@ export async function clearPort(dir: string, port: number, signal?: AbortSignal)
   if (isTaken) throw new Error(`Port ${port} is taken`);
 }
 
-async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
+async function launch({ dir, operator, port, networkHash, blockMs, onDemand, stuckMs = 60_000, signal, onExit }: NodeOptions & { onDemand: boolean }) {
   signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
   await clearPort(dir, port, signal);
@@ -267,6 +300,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       ...["--host", "127.0.0.1", "--port", String(port), "--no-cors"],
       ...["--bootstrap-accounts", accounts],
       ...["--data-dir", join(dir, "chain")],
+      ...(networkHash && !existsSync(join(dir, "chain")) ? ["--init-network-hash", networkHash] : []),
       ...(onDemand
         ? ["--block-driver", "instant", "--block-min-gap-ms", String(GAP_MS), "--block-heartbeat-ms", String(HEARTBEAT_MS)]
         : blockMs
@@ -275,7 +309,7 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       // All that contracts store at the moment has to fit, or it stops until it is given more.
       ...["--ramdb-bytes", ENGINE_MEMORY],
       // A restart reads the chain's whole history back, which can take many minutes.
-      ...["--startup-timeout-secs", "86400"],
+      ...["--startup-timeout-secs", String(READS_BACK_MS / 1000)],
     ],
     {
       cwd: dir,
@@ -306,10 +340,16 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
     process.off("exit", interrupt);
     if (started && !stopping) onExit?.(log);
   });
-  while (child.exitCode === null && child.signalCode === null && !signal?.aborted) {
+  const spawned = performance.now(), longest = 10 * stuckMs;
+  let [seen, waited, isUp] = [-1n, 0, false];
+  // It ends by itself then, unless it hangs.
+  const isLate = () => performance.now() - spawned >= READS_BACK_MS;
+  while (child.exitCode === null && child.signalCode === null && !signal?.aborted && !isLate()) {
+    const asked = performance.now();
+    const at = await indexedTo(url);
     // Until it has indexed a block of its own, its last events may be of a block that never was.
     // One that makes none unasked can only be as far as it was.
-    if ((await indexedTo(url)) > (blockMs || last < 0n ? last : last - 1n)) {
+    if (at !== undefined && at > (blockMs || last < 0n ? last : last - 1n)) {
       started = true;
       let keeping: Promise<void> | undefined;
       const keeper = setInterval(() => {
@@ -338,7 +378,16 @@ async function launch({ dir, operator, port, blockMs, onDemand, stuckMs = 60_000
       };
     }
     await sleep(100);
+    isUp ||= at !== undefined;
+    if (at !== undefined && at > seen) [seen, waited] = [at, 0];
+    // A computer that slept meanwhile does not look like an engine that hangs.
+    else if (isUp) waited += Math.min(performance.now() - asked, 3 * ASK_MS);
+    if (waited > longest) {
+      log += `\nIt answered, and then indexed no new block for ${longest / 1000} s`;
+      break;
+    }
   }
+  if (isLate()) log += `\n${LATE}`;
   await stop(child);
   throw new Error(`${NOT_STARTED}:\n${log}`);
 }
@@ -368,14 +417,17 @@ export async function stopLeftover(chain: string) {
   }
 }
 
-/** The last block whose events the engine serves; before the first one, none. */
+/** The last block whose events the engine serves; before the first one, -1, also if it only hears us. Nothing while its port is closed,
+ * as it is until all blocks are read back. */
 async function indexedTo(url: string) {
   try {
+    const client = await answered(connect(url), ASK_MS);
     // It has to be asked about some contract, though none need be there.
     const filters = [{ addresses: [new Uint8Array(32) as ContractAddress] }];
     const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
-    return (await connect(url).then((c) => c.getEvents({ filters, start, limit: 1 }))).latestIndexedBlockHeight;
-  } catch {
+    return (await answered(client.getEvents({ filters, start, limit: 1 }), ASK_MS)).latestIndexedBlockHeight;
+  } catch (e) {
+    for (let why = e as Error & { code?: string } | undefined; why; why = why.cause as typeof why) if (why.code === "ECONNREFUSED") return;
     return -1n;
   }
 }

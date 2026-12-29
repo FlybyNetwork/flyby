@@ -70,7 +70,7 @@ async function set(saved: object, { page, ...app }: { page?: object; [part: stri
 }
 
 test("a page is told whether its contracts are older than the ones it would be built for", async () => {
-  const at = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HOME, operator: 1, home: HOME, app: toBase58(address(1)) };
+  const at = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HOME, operator: 1, tokens: flyby.status.tokens, home: HOME, app: toBase58(address(1)) };
   assert.deepEqual(await again({ hash: built }), at);
   assert.deepEqual(await again({ hash: "of other code" }), { ...at, old: true });
 });

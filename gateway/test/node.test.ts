@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, hashTransaction, type Invocation, toBase58 } from "@thruputchain/client";
 import { ERC20 } from "@thruputchain/client/contracts";
 import { NATIVE_TOKEN_ADDRESS } from "@thruputchain/protocol";
-import { connect, deploy, gas, openWallet, TOKEN } from "@flyby/sdk";
+import { connect, deploy, gas, NoAnswer, NotTaken, openWallet, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askAll } from "../src/journal.ts";
@@ -30,7 +30,7 @@ test("a second gateway cannot open a folder in use, and one after a kill can", (
   assert.throws(() => holdFolder(dir), /not a database/);
 });
 
-test("a call signed on one session runs on another too, until its last block and if its contract is there", { timeout: 280_000 }, async (t) => {
+test("a call signed on a session from before they had hashes of their own runs on another such one too, until its last block and if its contract is there", { timeout: 280_000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-two-"));
   const nodes: Awaited<ReturnType<typeof startNode>>[] = [];
   t.after(async () => {
@@ -86,6 +86,66 @@ test("a call signed on one session runs on another too, until its last block and
   for (let tip = 0n; tip <= last; tip = (await there.getChainTip()).blockHeight) await make(500);
   assert.equal(await copied(late), undefined);
   assert.equal(await held(), once);
+});
+
+test("a call signed for one session is refused by another, and a page that is still open when a new one takes its place says so", { timeout: 280_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-own-hash-"));
+  const nodes: Awaited<ReturnType<typeof startNode>>[] = [];
+  t.after(async () => {
+    await Promise.all(nodes.map((node) => node.stop()));
+    rmSync(root, { recursive: true, force: true });
+  });
+  const key = Ed25519Signer.fromSeed(randomBytes(32));
+  const start = async (name: string, port: number) => {
+    mkdirSync(join(root, name), { recursive: true });
+    const networkHash = toBase58(randomBytes(32));
+    const node = await startNode({ dir: join(root, name), operator: toBase58(key.publicKey.ed25519), port, blockMs: 10, networkHash });
+    nodes.push(node);
+    return [node.url, networkHash] as const;
+  };
+  const [[first, hash], [second, other]] = [await start("first", 9660), await start("second", 9662)];
+  const there = await connect(second);
+  assert.equal(toBase58(there.network.networkHash), other);
+
+  // As a gateway's address, where the second session takes the place of the first.
+  let [at, signed, isLost] = [first, "", false];
+  const page = await connect("http://127.0.0.1:1", { fetch: async (_, init) => {
+    const { method, params } = JSON.parse(String(init!.body));
+    if (method === "sendTransaction") {
+      signed = params.signedTransaction;
+      if (isLost) [at, isLost] = [second, false];
+      // It had taken the call, and ended before it could say more of it.
+      else return fetch(at, init);
+      return fetch(first, init);
+    }
+    return fetch(at, init);
+  } });
+  assert.equal(toBase58(page.network.networkHash), hash);
+  const wallet = openWallet(page, key);
+  const receiver = new Uint8Array(randomBytes(32)) as ContractAddress;
+  const pay = () => wallet.executeAndWait({ invocation: ERC20.v0_1.transfer.invocation(NATIVE_TOKEN_ADDRESS, gas(), { receiver, amount: TOKEN }), gasLimit: gas(), expiryBlocks: 1_000_000n });
+  await pay();
+  // The very bytes, to the other session.
+  await assert.rejects(there.sendTransaction({ signedTransaction: fromHex0x(signed) as Parameters<typeof there.sendTransaction>[0]["signedTransaction"] }));
+  const none = async () => assert.equal((await there.getBalance({ address: receiver })).rawBalance, 0n);
+  await sleep(300);
+  await none();
+
+  const timed = async (is: typeof NotTaken | typeof NoAnswer) => {
+    const began = performance.now();
+    await assert.rejects(pay(), (e: Error) => (assert(e instanceof is, String(e)), assert.match(e.message, /Another session runs here now/), true));
+    assert(performance.now() - began < 10_000, `${performance.now() - began} ms`);
+  };
+  isLost = true;
+  await timed(NoAnswer);
+  await timed(NotTaken);
+  await none();
+
+  // Started again without being told, it still has its own.
+  await nodes.pop()!.stop();
+  writeFileSync(join(root, "second/session.json"), "{}");
+  nodes.push(await startNode({ dir: join(root, "second"), operator: toBase58(key.publicKey.ed25519), port: 9662, blockMs: 10, networkHash: hash }));
+  assert.equal(toBase58((await connect(second)).network.networkHash), other);
 });
 
 for (const copied of ["index-before", "index-old", ""])
@@ -227,6 +287,90 @@ test("an engine with a damaged index starts from a copy of it, and without one i
   assert.notEqual(identity(), old);
 });
 
+/** Cuts a log of RocksDB in two, as if the engine had started another one there. */
+function cutLog(log: Buffer) {
+  const BLOCK = 32_768;
+  const HEADER = 7;
+  let at = 0;
+  // A record that fills the start of its block has room for the filler below in its place.
+  for (let next = 0; next < log.length * 0.5 || log[next + 6]! > 2 || next % BLOCK < HEADER; at = next) {
+    const left = BLOCK - (next % BLOCK);
+    next += left < HEADER ? left : HEADER + log.readUInt16LE(next + 4);
+  }
+  const rest = Buffer.from(log.subarray(at - (at % BLOCK)));
+  // One of a type that readers pass over, with its checksum.
+  const filler = rest.subarray(0, at % BLOCK);
+  filler.writeUInt16LE(filler.length - HEADER, 4);
+  filler[6] = 255;
+  let crc = ~0;
+  for (const byte of filler.subarray(6)) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = crc & 1 ? (crc >>> 1) ^ 0x82f63b78 : crc >>> 1;
+  }
+  crc = ~crc;
+  filler.writeUInt32LE((((crc >>> 15) | (crc << 17)) + 0xa282ead8) >>> 0, 0);
+  return [log.subarray(0, at), rest] as const;
+}
+
+test("a copy of the index links its finished logs, and a killed engine starts from it with the same balances and events", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-logs-"));
+  const operator = Ed25519Signer.fromSeed(Buffer.alloc(32, 7));
+  let node: Awaited<ReturnType<typeof startNode>> | undefined;
+  t.after(async () => {
+    await node?.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const start = async () => {
+    node = await startNode({ dir, operator: toBase58(operator.publicKey.ed25519), port: 9650, blockMs: 50 });
+    return connect(node.url);
+  };
+  const [index, before] = [join(dir, "chain/indexer/indexer-db"), join(dir, "index-before/indexer-db")];
+  const receiver = new Uint8Array(randomBytes(32)) as ContractAddress;
+  const state = async (client: Awaited<ReturnType<typeof connect>>) => {
+    const filters = [{ addresses: [NATIVE_TOKEN_ADDRESS] }];
+    const { events } = await client.getEvents({ filters, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } }, limit: 200 });
+    return { events, balance: (await client.getBalance({ address: receiver })).rawBalance };
+  };
+
+  let client = await start();
+  const wallet = openWallet(client, operator);
+  for (let i = 0; i < 20; i++) await wallet.executeAndWait({ invocation: ERC20.v0_1.transfer.invocation(NATIVE_TOKEN_ADDRESS, gas(), { receiver, amount: TOKEN }), gasLimit: gas() });
+  await sleep(1000);
+  const [was, { blockHeight }] = [await state(client), await client.getChainTip()];
+  assert(was.events.length >= 20 && was.balance > 19n * TOKEN);
+  const pids = execFileSync("pgrep", ["-f", "--", `${dir}/`], { encoding: "utf8" }).trim().split("\n");
+  for (const pid of pids) process.kill(Number(pid), "SIGKILL");
+  await sleep(500);
+
+  // An engine starts another log only after hours.
+  const [log] = readdirSync(index).filter((f) => f.endsWith(".log"));
+  const [first, rest] = cutLog(readFileSync(join(index, log!)));
+  const [second, third] = cutLog(rest);
+  const logs = { [log!]: first, "999999.log": second, "1000000.log": third };
+  // Killed while it wrote a table, which its next start makes again from the logs.
+  const files = { ...logs, "1000001.sst": Buffer.from("half a table") };
+  for (const [name, bytes] of Object.entries(files)) writeFileSync(join(index, name), bytes);
+  // What a kill in the middle of an earlier copy left, with the newest log linked.
+  const cut = join(dir, "index-next.made.new/indexer-db");
+  mkdirSync(cut, { recursive: true });
+  linkSync(join(index, "1000000.log"), join(cut, "1000000.log"));
+  for (let i = 0; i < 2; i++) await keepIndex(dir);
+  const isLinked = (name: string) => statSync(join(index, name)).ino === statSync(join(before, name)).ino;
+  assert.deepEqual(Object.keys(files).map(isLinked), [true, true, false, true]);
+
+  for (const file of readdirSync(index).filter((f) => f.startsWith("MANIFEST") || f === "1000000.log")) writeFileSync(join(index, file), "");
+  const identity = () => readFileSync(join(index, "IDENTITY"), "utf8");
+  const old = identity();
+  client = await start();
+  assert.equal(identity(), old);
+  const said = readFileSync(join(index, "LOG"), "utf8");
+  for (const name of Object.keys(logs)) assert.match(said, new RegExp(`Recovering log #${parseInt(name)} `));
+  assert.deepEqual(await state(client), was);
+  assert((await client.getChainTip()).blockHeight >= blockHeight);
+  // The engine changes nothing in the files that a copy shares with it.
+  for (const [name, bytes] of Object.entries(files)) assert(readFileSync(join(before, name)).equals(bytes), name);
+});
+
 test("an engine whose core dies is over, though calls to it are open", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-node-"));
   const operator = Ed25519Signer.fromSeed(Buffer.alloc(32, 7));
@@ -274,6 +418,34 @@ test("a first start that was cut short is made again, but never one that a sessi
   assert(existsSync(last));
 });
 
+test("a chain whose first start was cut short before it had its hash gets one of its own", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-half-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
+  for (const killedAfterMs of [undefined, 0, 5, 20]) {
+    const dir = join(root, String(killedAfterMs)), chain = join(dir, "chain");
+    mkdirSync(dir);
+    if (killedAfterMs === undefined) mkdirSync(chain);
+    else {
+      const stop = new AbortController();
+      const first = startNode({ dir, operator, port: 9651, blockMs: 50, networkHash: toBase58(randomBytes(32)), signal: stop.signal });
+      const ended = assert.rejects(first);
+      while (!existsSync(chain)) await sleep(1);
+      await sleep(killedAfterMs);
+      for (const pid of execFileSync("pgrep", ["-f", "--", `--data-dir ${chain}( |$)`], { encoding: "utf8" }).trim().split("\n")) process.kill(Number(pid), "SIGKILL");
+      stop.abort();
+      await ended;
+    }
+    const networkHash = toBase58(randomBytes(32));
+    const node = await startNode({ dir, operator, port: 9651, blockMs: 50, networkHash });
+    try {
+      assert.equal(toBase58((await connect(node.url)).network.networkHash), networkHash, `killed after ${killedAfterMs} ms`);
+    } finally {
+      await node.stop();
+    }
+  }
+});
+
 test("an engine that hangs is over too, and another version is not started", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-hang-"));
   const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
@@ -300,4 +472,84 @@ test("an engine that hangs is over too, and another version is not started", asy
   assert.equal(await Promise.race([ended, sleep(8000, "runs")]), "runs");
   for (const pid of pids) process.kill(pid, "SIGSTOP");
   assert.equal(await Promise.race([ended, sleep(30_000, "nobody noticed")]), "over");
+});
+
+/** The processes of the engine in this folder. */
+function engineIn(dir: string) {
+  try {
+    return execFileSync("pgrep", ["-f", "--", `--data-dir ${dir}/chain( |$)`], { encoding: "utf8" }).trim().split("\n").map(Number);
+  } catch {
+    return [];
+  }
+}
+
+test("an engine that answers but makes no block at its start is ended and started again", { timeout: 180_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-stall-"));
+  const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
+  t.after(() => {
+    for (const pid of engineIn(dir)) process.kill(pid, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const start = () => startNode({ dir, operator, port: 9658, blockMs: 2000, stuckMs: 3000 });
+  await (await start()).stop();
+  const said = t.mock.method(console, "warn", () => {});
+  const plain = globalThis.fetch;
+  let isPaused = false;
+  t.mock.method(globalThis, "fetch", (...ask: Parameters<typeof plain>) => {
+    // It answered what came before this.
+    if (!isPaused && String(ask[1]?.body).includes("getEvents")) {
+      isPaused = true;
+      for (const pid of engineIn(dir)) process.kill(pid, "SIGSTOP");
+    }
+    return plain(...ask);
+  });
+  await (await start()).stop();
+  assert(isPaused);
+  assert.match(said.mock.calls.map(({ arguments: [...all] }) => all.join(" ")).join("\n"), /trying once more:.*It answered, and then indexed no new block for 30 s/s);
+});
+
+test("an engine that hangs before it answers is ended after a day, and started again without its index", { timeout: 120_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-late-"));
+  const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
+  t.after(() => {
+    for (const pid of engineIn(dir)) process.kill(pid, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const start = () => startNode({ dir, operator, port: 9658, blockMs: 100 });
+  await (await start()).stop();
+  const said = t.mock.method(console, "warn", () => {});
+  const started = start();
+  while (!engineIn(dir).length) await sleep(1);
+  for (const pid of engineIn(dir)) process.kill(pid, "SIGSTOP");
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + 86_400_000);
+  await (await started).stop();
+  const all = said.mock.calls.map(({ arguments: [...all] }) => all.join(" ")).join("\n");
+  assert.match(all, /made again.*did not read its blocks back in 24 hours/s);
+  assert.doesNotMatch(all, /trying once more/);
+});
+
+test("an engine that hangs as soon as its port is open is ended within minutes", { timeout: 180_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-mute-"));
+  const operator = toBase58(Ed25519Signer.fromSeed(randomBytes(32)).publicKey.ed25519);
+  t.after(() => {
+    for (const pid of engineIn(dir)) process.kill(pid, "SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const start = () => startNode({ dir, operator, port: 9658, blockMs: 2000, stuckMs: 3000 });
+  await (await start()).stop();
+  const said = t.mock.method(console, "warn", () => {});
+  const plain = globalThis.fetch;
+  let isPaused = false;
+  t.mock.method(globalThis, "fetch", async (...ask: Parameters<typeof plain>) => {
+    const answer = await plain(...ask);
+    if (isPaused) return answer;
+    // The very first question that it hears gets no answer.
+    isPaused = true;
+    for (const pid of engineIn(dir)) process.kill(pid, "SIGSTOP");
+    return new Promise<Response>(() => {});
+  });
+  await (await start()).stop();
+  assert(isPaused);
+  assert.match(said.mock.calls.map(({ arguments: [...all] }) => all.join(" ")).join("\n"), /trying once more:.*indexed no new block for 30 s/s);
 });

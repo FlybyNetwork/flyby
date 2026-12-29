@@ -3,9 +3,13 @@ import { type Flyby, openHub, openRpc, readOptions } from "@flyby/sdk";
 import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
 import { toBase58 } from "@thruputchain/client";
 import { type rpc, scValToNative } from "@stellar/stellar-sdk";
-import type { Win } from "./link.ts";
 
 type Session = Pick<Flyby, "status">;
+export interface Win {
+  name: string;
+  /** How many they have with it. */
+  wins: number;
+}
 export interface Kept {
   /** Best first. */
   best: { name: string; wins: number }[];

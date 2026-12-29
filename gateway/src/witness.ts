@@ -45,9 +45,9 @@ interface Landed {
 
 /** The time that passed while it ran: a computer that slept does not look like a server that is silent. */
 function awake() {
-  let [sum, was] = [0, Date.now()];
+  let [sum, was] = [0, performance.now()];
   return () => {
-    const now = Date.now();
+    const now = performance.now();
     sum += Math.min(now - was, SAY_MS);
     was = now;
     return sum;

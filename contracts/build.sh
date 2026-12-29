@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds every contract, or those of some apps, keeps the results here, and regenerates the bindings.
 # Usage: npm run contracts [-- <app>...]
-# Needs Rust, and the `stellar` and `thruput` command-line tools. For the same bytes: Rust 1.99.1, `stellar` 30.0.1.
+# What a full build writes is in built.sh.
+# Needs Rust, and the `stellar` and `thruput` command-line tools. For the same bytes: Rust 1.99.1, `stellar` 30.0.1, and a Mac with an Apple chip.
 set -eu
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
@@ -15,7 +16,7 @@ if [ $# -gt 0 ]; then
   for app; do [ -d "apps/$app/contract" ] || { echo "apps/$app has no contract" >&2; exit 1; }; done
   engine="" apps=$* stellar=""
 else
-  engine="port token counter feed chaos tasks random keys"
+  engine="port token counter feed tasks random keys"
   apps=$(cd apps && ls -d */contract | cut -d/ -f1)
   stellar="hub counter guard worth standings"
 fi

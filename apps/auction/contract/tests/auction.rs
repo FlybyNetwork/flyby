@@ -69,19 +69,23 @@ impl House {
     /// One whose lowest price is so many stroops, this long after the opener got its key.
     fn with(least: i128, after_ms: u64) -> Self {
         let env = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
-        flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
         if std::env::var("BUILT").is_ok() {
-            // What is shipped, with the memory that it gets.
-            let built = concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../../contracts/engine/auction.rv32a"
-            );
-            let contract = load_rv32_contract(built);
-            env.setup_create_contract(&contract);
-            env.setup_create_deployment(&who("auction"), &contract);
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_tasks", "tasks"),
+                ("auction", "auction"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                env.setup_create_contract(&contract);
+                env.setup_create_deployment(&who(at), &contract);
+            }
         } else {
+            flyby_port::register_mock_contract(&env).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&env).deploy_contract_to(&who("token"));
+            flyby_tasks::register_mock_contract(&env).deploy_contract_to(&who("tasks"));
             ::auction::register_mock_contract(&env).deploy_contract_to(&who("auction"));
         }
         let mut h = House {
@@ -157,6 +161,13 @@ impl House {
     /// What the house says it has for each, in whole XLM.
     fn kept(&self) -> [i128; 3] {
         BIDDERS.map(|name| self.said.of(who("token"), who("auction"), who(name)) / ONE)
+    }
+
+    /// What the house says it has for the seller, in whole XLM.
+    fn kept_for_seller(&self) -> i128 {
+        let seller = self.run("operator", || SELLER.stand_in());
+        let seller = seller.assert_return_as();
+        self.said.of(who("token"), who("auction"), seller) / ONE
     }
 
     fn balance(&self, name: &'static str) -> i128 {
@@ -268,8 +279,12 @@ fn result(ended: &TransactResult) -> Vec<u8> {
     commits[0].payload().state.as_slice().to_vec()
 }
 
-/// In whole XLM, on Stellar.
+/// In whole XLM, on Stellar: all that the state for Stellar says, in one payment with it.
 fn seller_got(result: &TransactResult) -> i128 {
+    seller_got_units(result) / ONE
+}
+
+fn seller_got_units(result: &TransactResult) -> i128 {
     result.assert_success();
     let exits = result.filter_events::<ExitEvent>(&who("token"));
     // Theirs even while Stellar has not paid it, and not the contract's, which has no key.
@@ -277,7 +292,18 @@ fn seller_got(result: &TransactResult) -> i128 {
         assert_ne!(exit.topic(1).unwrap().as_ref(), who("auction").as_slice());
     }
     assert!(exits.iter().all(|e| e.payload().to == SELLER));
-    exits.iter().map(|e| e.payload().amount).sum::<i128>() / ONE
+    let ends = result.filter_events::<CommitEvent>(&who("port"));
+    let said = ends.iter().flat_map(|end| {
+        let state = &end.payload().state;
+        let numbers = state.as_slice().chunks_exact(16).take(2);
+        numbers
+            .map(|n| i128::from_be_bytes(n.try_into().unwrap()))
+            .collect::<Vec<_>>()
+    });
+    let due = said.sum::<i128>();
+    let paid: Vec<_> = exits.iter().map(|e| e.payload().amount).collect();
+    assert_eq!(paid, if due > 0 { vec![due] } else { vec![] });
+    due
 }
 
 #[test]
@@ -441,6 +467,19 @@ fn a_bid_that_cannot_be_read_or_is_too_low_loses_a_tenth_of_the_lowest_price_to_
 }
 
 #[test]
+fn a_bid_that_is_none_costs_something_however_low_the_lowest_price_is() {
+    for (least, part) in [(1, 1), (9, 1), (19, 1), (20, 2)] {
+        let h = House::with(least, SETTLED);
+        h.bid("alice", 200).assert_success();
+        h.bid("bob", 200).assert_success();
+        h.at(TIME);
+        let ended = h.open_all("operator", vec![("alice", 0), ("bob", 0)]);
+        assert_eq!(seller_got_units(&ended), 2 * part);
+        assert_eq!(result(&ended), (2 * part).to_be_bytes());
+    }
+}
+
+#[test]
 fn what_was_kept_is_the_sellers_also_if_nobody_buys() {
     for is_off in [false, true] {
         let h = House::with(100 * ONE, SETTLED);
@@ -449,8 +488,8 @@ fn what_was_kept_is_the_sellers_also_if_nobody_buys() {
         h.at(TIME);
         h.open_all("operator", vec![("alice", 0)]).assert_success();
         h.at(TIME + 1);
-        // Held for nobody until the end.
         assert_eq!((h.balance("auction"), h.kept()), (TOP + 10, [0, TOP, 0]));
+        assert_eq!(h.kept_for_seller(), 10);
         let ended = if is_off {
             h.call_off()
         } else {
@@ -462,6 +501,7 @@ fn what_was_kept_is_the_sellers_also_if_nobody_buys() {
         h.leap(CLOSED + 1);
         assert_eq!(h.balances(), [FUND - 10, FUND, FUND]);
         assert_eq!((h.balance("auction"), h.sale().best), (0, None));
+        assert_eq!(h.kept_for_seller(), 0);
     }
 }
 
@@ -699,8 +739,8 @@ fn costs() {
         gas(&h, "operator", Box::new(read))
     );
     h.at(TIME);
-    let opened = |salted: fn(&str) -> [u8; 32]| {
-        let all = crowd.iter().map(|&(name, amount)| Opened {
+    let opened = |some: usize, salted: fn(&str) -> [u8; 32]| {
+        let all = crowd[..some].iter().map(|&(name, amount)| Opened {
             bidder: who(name),
             amount: amount * ONE,
             salt: salted(name),
@@ -708,18 +748,28 @@ fn costs() {
         let all: Vec<_> = all.collect();
         Box::new(move || house().open_all(ID, all))
     };
-    println!("opening all: {} gas", gas(&h, "operator", opened(salt)));
-    let h = House::full(crowd);
-    h.at(TIME);
     println!(
-        "refusing all: {} gas",
-        gas(&h, "operator", opened(|_| [0; 32]))
+        "opening all: {} gas",
+        gas(&h, "operator", opened(bids, salt))
     );
-    let h = House::full(crowd);
     let off = || {
         let app = FlybyAppClient::new(&who("auction"));
         app.flyby_release(ID)
     };
+    // Late enough that a part of each is kept.
+    let full = || House::full_with(crowd, House::with(10 * ONE, SETTLED));
+    for some in [bids, bids / 2] {
+        let h = full();
+        h.at(TIME);
+        let refused = gas(&h, "operator", opened(some, |_| [0; 32]));
+        println!("refusing {some}: {refused} gas");
+        if some < bids {
+            h.at(TIME + 1);
+            let rest = gas(&h, "operator", Box::new(off));
+            println!("calling it off with the rest: {rest} gas");
+        }
+    }
+    let h = full();
     println!("calling it off: {} gas", gas(&h, "operator", Box::new(off)));
 }
 
@@ -1076,6 +1126,7 @@ fn the_money_always_adds_up() {
         let amounts = BIDDERS.map(|_| draw.below(4) as i128 * 100 + 100);
         let (mut now, mut paid, mut had) = (1, 0, [FUND; 3]);
         let mut gone = Vec::new();
+        let mut payments = 0;
         for turn in 0..25 {
             let i = draw.below(3) as usize;
             let (name, amount) = (BIDDERS[i], amounts[i]);
@@ -1097,7 +1148,9 @@ fn the_money_always_adds_up() {
                 _ => h.run("dave", || house().settle(ID)),
             };
             if call.is_success() {
-                paid += seller_got(&call);
+                let got = seller_got(&call);
+                payments += (got > 0) as u32;
+                paid += got;
                 gone.extend(lost(&call));
             }
             now += 1;
@@ -1109,7 +1162,9 @@ fn the_money_always_adds_up() {
             }
             let ticked = h.tick();
             if ticked.is_success() {
-                paid += seller_got(&ticked);
+                let got = seller_got(&ticked);
+                payments += (got > 0) as u32;
+                paid += got;
             } else {
                 // It is not due yet, or gone.
                 ticked.assert_abort_as::<TaskError>();
@@ -1128,7 +1183,11 @@ fn the_money_always_adds_up() {
             let is_open = sale.best.is_some() && !sale.over;
             let kept = if sale.over { 0 } else { sale.kept / ONE };
             assert_eq!(held, TOP * (sealed + is_open as i128) + kept);
+            assert_eq!(h.kept_for_seller(), kept);
             assert_eq!(held + alice + bob + carol + paid, 3 * FUND);
+            // The seller's price comes in one payment, and is never below the lowest.
+            assert!(payments <= 1);
+            assert!(!(sale.over && sale.best.is_some()) || paid >= 100);
             let has = [alice, bob, carol];
             // Nobody has less than before, but whoever bid just now.
             let less = |i: usize| had[i] - has[i];

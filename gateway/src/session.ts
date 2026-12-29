@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Asset, contract, hash, Keypair, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
+import { Asset, contract, hash, Keypair, type rpc, scValToNative, StrKey, Transaction } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import type { FixedBytes } from "@thruputchain/client/contract";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
@@ -52,7 +52,6 @@ import { GAP_MS } from "./pace.ts";
 import { startProver } from "./prover.ts";
 import { load, replaceAside, save, toText } from "./text.ts";
 import { Turns } from "./turns.ts";
-import { whole } from "./whole.ts";
 import { answered } from "./within.ts";
 
 const CLOSED = "This session's operator was closed on Stellar, as nothing came from it for a day after somebody asked. So the session is over, and players take out what the hub counts for them at https://flyby.network/leave/. Start a new one in another folder. See https://flyby.network/docs/operator/#closed";
@@ -116,11 +115,13 @@ export interface SessionOptions {
   holdFirst?: boolean;
   /** While its disk or memory is nearly full, timers and random values wait and records go back: what they call may store more. */
   isFull?: () => boolean;
+  /** While little is left of them, apps' timers and random values get less of it. */
+  isLow?: () => boolean;
   /** Once the engine runs, and before anything more is stored in it. */
   onEngine?: () => Promise<void>;
   report: (event: BridgeEvent) => void;
   onError: (error: unknown) => void;
-  /** The engine stopped by itself, and the session with it. */
+  /** The engine or the keeper of signatures stopped by itself, and the session with it. */
   onExit?: (log: string) => void;
   /** The operator was closed on the hub, so the session has to stop. */
   onClosed?: (why: string) => void;
@@ -146,9 +147,13 @@ interface Saved {
   raised?: boolean;
   /** Whether it takes no more deposits, as it is about to end. */
   closing?: boolean;
+  /** A block that the engine had made for good when this was written, as far as it had been read or later. */
+  last?: { height: bigint; hash: Uint8Array };
   /** Whether the hub took none of them any more after that. A limit there is then a later one of its owner's. */
   shut?: boolean;
 }
+
+const JOURNAL = "journal.db";
 
 /** Starts an engine, sets it up on first use, and links it to Stellar. */
 export async function startSession(options: SessionOptions) {
@@ -162,19 +167,22 @@ export async function startSession(options: SessionOptions) {
   const letGo = holdFolder(dir);
   let keys: Keys;
   let node: Awaited<ReturnType<typeof startNode>>;
+  let stellar: rpc.Server;
   try {
     keys = loadKeys(dir);
     checkRecords(dir, [keys.owner, keys.payer].map((key) => key.publicKey()));
     // Those of a session that is gone, and that the new one owes nothing. Before there is a chain, or they would seem to be of this one.
     if (!existsSync(join(dir, "session.json"))) rmSync(join(dir, "numbers.json"), { force: true });
-    node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519) });
+    stellar = openRpc(net);
+    await checkClock(stellar, options.onError);
+    node = await startNode({ ...options, dir, operator: toBase58(keys.engine.publicKey.ed25519), networkHash: toBase58(randomBytes(32)) });
   } catch (e) {
     letGo();
     throw e;
   }
   try {
     await options.onEngine?.();
-    const journal = new Journal(join(dir, "journal.db"), node.url);
+    const journal = new Journal(join(dir, JOURNAL), node.url, (why) => options.onExit?.(`It can keep no more signatures, so no call can be sent: ${why}`));
     const client = await connect(node.url, { fetch: journal.fetch });
     const wallet = openWallet(client, keys.engine, node.onDemand ? GAP_MS : options.blockMs || 10);
     const file = join(dir, "session.json");
@@ -182,6 +190,7 @@ export async function startSession(options: SessionOptions) {
     const isKnown = existsSync(file);
     if (!isKnown) save(file, await setUp(options, keys, wallet, numbersFile));
     const saved: Saved = load(file);
+    const tip = await checkChain(client, saved, dir);
     // Operators write them by hand too.
     for (const member of saved.council?.members ?? []) member.url = place(member.url);
     if (options.hub && options.hub !== saved.hub) {
@@ -196,16 +205,10 @@ export async function startSession(options: SessionOptions) {
     if (saved.code && saved.code !== sessionCode()) {
       options.onError(new Error("This session's own contracts were made from other code than is here, and stay as they are. If calls to them fail, go back to that code"));
     }
-    const stellar = openRpc(net);
     if (isKnown) await findHub(stellar, saved.hub, dir, options.onError);
     // It would miss deposits, and records asked for or taken back, while the hub sent it more.
     const { oldestLedger } = await patiently(() => stellar.getHealth(), options.onError);
     const wasOff = !remembered(saved.progress, oldestLedger);
-    // Its files are then from different moments, and what was cashed out in the blocks between would be lost.
-    const tip = (await client.getChainTip()).blockHeight;
-    if (tip < saved.progress.block - 1n) {
-      throw new Error(`The engine in ${dir} ends at block ${tip}, but this session was read up to ${saved.progress.block - 1n}: its chain is an older copy. Bring back files that were copied while it was stopped`);
-    }
     const { operator } = saved;
     const hasResults = await patiently(() => letsLeave(stellar, saved.hub), options.onError);
     // Before the numbers, as a rest that was paid by hand has used one.
@@ -214,7 +217,8 @@ export async function startSession(options: SessionOptions) {
       const account = await stellar.getAccount(key.publicKey());
       return [account.accountId(), BigInt(account.sequenceNumber())] as const;
     })), options.onError);
-    const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
+    const closed = Number((await patiently(() => stellar.getLatestLedger(), options.onError)).closeTime);
+    const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver }, closed ? closed * 1000 : Infinity);
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
     const hub = countedHub(net, saved.hub, keys.owner, async (tx) => {
@@ -314,7 +318,13 @@ export async function startSession(options: SessionOptions) {
     const passes = engineAddress(saved.keys);
     const saver = startSaver({
       height: async () => (await client.getChainTip()).blockHeight,
-      write: (text) => replaceAside(file, text),
+      write: async (text) => {
+        // As far as the text was read or further, and with a block after it, so no kill can undo it.
+        const height = saved.progress.block - 1n;
+        const hash = height > 0n ? await hashOf(client, height) : undefined;
+        // Of two by one name the later counts.
+        await replaceAside(file, hash ? `${text.slice(0, -1)},"last":${toText({ height, hash })}}` : text);
+      },
       onError: options.onError,
     });
     const prover = keys.draws(port);
@@ -332,6 +342,8 @@ export async function startSession(options: SessionOptions) {
       memos: new Memos(stellar, net.passphrase, async () => (await openHub(net, saved.hub).operator({ operator: saved.operator })).result.unwrap().owner, [keys.owner.publicKey()]),
       blockMs: options.blockMs,
       isFull: options.isFull,
+      isLow: options.isLow,
+      shared: [passes, ...tokens.map((token) => token.engine)],
       owed: saved.owed,
       save: (owed) => {
         saved.owed = owed;
@@ -462,6 +474,7 @@ export async function startSession(options: SessionOptions) {
       hub,
       operator: saved.operator,
       account: toBase58(keys.engine.publicKey.ed25519),
+      networkHash: toBase58(client.network.networkHash),
       council: saved.council,
       port,
       feeds,
@@ -531,7 +544,7 @@ export function raised(symbol: string, { passphrase }: StellarNetwork, cap: bigi
 }
 
 async function balanceOf(client: Client, token: ContractAddress, addr: ContractAddress) {
-  return (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } }))).value;
+  return (await ERC20.v0_1.getBalanceOf.view({ client, address: token, args: { addr } })).value;
 }
 
 /** Everyone's records and timers use up our contracts' storage. */
@@ -558,10 +571,58 @@ export async function patiently<T>(ask: () => Promise<T>, onError: (error: unkno
 /** Asks again for `ms` after the first no, as a Stellar server can be a few ledgers behind another. */
 export async function comesTrue(ask: () => Promise<boolean>, ms: number, pauseMs = 1000) {
   for (let end: number | undefined; !(await ask()); await sleep(pauseMs)) {
-    end ??= Date.now() + ms;
-    if (Date.now() > end) return false;
+    end ??= performance.now() + ms;
+    if (performance.now() > end) return false;
   }
   return true;
+}
+
+/** Seconds that this clock may be off Stellar's newest ledger. A server that counts as healthy can be half a minute late. */
+const MOST_OFF = 60;
+
+/** For how many seconds this clock is ahead of the Stellar server's own, which goes on while the network stands still. */
+export async function clockOff(url: string) {
+  const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"getHealth"}', signal: AbortSignal.timeout(10_000) });
+  await answer.body?.cancel();
+  return Math.floor((Date.now() - Date.parse(answer.headers.get("date") ?? "")) / 1000);
+}
+
+/** What to tell of a clock that is so many seconds ahead, or behind with less than none. */
+export const clockFault = (off: number) =>
+  off > MOST_OFF ? `This computer's clock is ${off} seconds ahead of the Stellar server's. The engine writes that time into its blocks for good, so streams pay out and sales end too early`
+  : off < -MOST_OFF ? `This computer's clock is ${-off} seconds behind Stellar. Until it's right, no commit or cash-out reaches Stellar`
+  : undefined;
+
+/** The engine writes this computer's time into its blocks for good, and by that streams pay out and sales end. */
+export async function checkClock(server: Pick<rpc.Server, "getLatestLedger" | "serverURL">, onError: (error: unknown) => void, ms = BEHIND_MS) {
+  let ahead = 0;
+  const isRight = async () => {
+    const closed = Number((await patiently(() => server.getLatestLedger(), onError)).closeTime);
+    ahead = closed ? Math.floor(Date.now() / 1000) - closed : 0;
+    return ahead <= MOST_OFF;
+  };
+  if (await comesTrue(isRight, ms)) {
+    const why = clockFault(ahead);
+    if (why) onError(new Error(why));
+    return;
+  }
+  const off = await clockOff(String(server.serverURL)).catch(() => NaN);
+  if (Math.abs(off) <= MOST_OFF) return onError(new Error(`Stellar's newest ledger is ${ahead} seconds old, though this computer's clock is right by its server. Commits and cash-outs wait until Stellar goes on`));
+  throw new Error(`This computer's clock is ${ahead} seconds ahead of Stellar's newest ledger. The engine would write that time into its blocks for good, and pay out streams and end sales too early. Set the clock right. If it is, then this Stellar server is behind, so start again later`);
+}
+
+const hashOf = async (client: Client, blockHeight: bigint) => (await client.getBlockByHeight({ blockHeight }))?.blockHash;
+
+/** The engine's newest block. Throws if its chain isn't the one that the session's files were written beside. What was cashed out in the blocks between
+ * would be lost, or paid twice. The engine makes blocks before anyone can look, so its height alone doesn't tell. */
+export async function checkChain(client: Client, { progress, last }: Pick<Saved, "progress" | "last">, dir: string) {
+  const tip = (await client.getChainTip()).blockHeight;
+  const needs = last && last.height >= progress.block ? last.height : progress.block - 1n;
+  const why = tip < needs
+    ? `ends at block ${tip}, but this session was read up to ${needs}`
+    : last && !Buffer.from(last.hash).equals((await hashOf(client, last.height)) ?? Buffer.alloc(0)) && `has another block ${last.height} than the one this session was read from`;
+  if (why) throw new Error(`The engine in ${dir} ${why}: its chain is an older copy. Bring back files that were copied while it was stopped`);
+  return tip;
 }
 
 class WrongHub extends Error {}
@@ -719,9 +780,10 @@ export function checkRecords(dir: string, accounts: string[]) {
   const missing = [
     ...(accounts.every((account) => known?.[account] !== undefined) ? [] : [`${numbers}, which says what this session last sent to Stellar,`]),
     ...(hasTable(paymentsFile(dir, saved), "payment") ? [] : [`${paymentsFile(dir, saved)}, which says who waits for a cash-out,`]),
+    ...(hasTable(join(dir, JOURNAL), "signature") ? [] : [`${join(dir, JOURNAL)}, which has the signatures of all calls,`]),
   ];
   if (missing.length) {
-    throw new Error(`${missing.join(" and ")} is missing or not complete. Without it a cash-out could be forgotten or paid twice, so the session doesn't start. Look for it where the folder was before, and bring back the whole folder as it was when the session last stopped, not an older copy. Delete nothing here`);
+    throw new Error(`${missing.join(" and ")} is missing or not complete. Without it a cash-out could be forgotten or paid twice, or the session's blocks never be checked again, so it doesn't start. Look for it where the folder was before, and bring back the whole folder as it was when the session last stopped, not an older copy. Delete nothing here. See https://flyby.network/docs/operator/#missing-files`);
   }
 }
 

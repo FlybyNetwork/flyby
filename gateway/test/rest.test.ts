@@ -18,9 +18,11 @@ import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { watchRest } from "../../apps/rest.ts";
 import { startKeeper } from "../../apps/tapline/keeper/keeper.ts";
+import { firstOnSale } from "../../apps/tapline/src/chart.ts";
 import { LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
 import { isSold } from "../../apps/tapline/src/odds.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
+import { Callers } from "../src/callers.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { Journal } from "../src/journal.ts";
 import { startNames } from "../src/names.ts";
@@ -42,6 +44,9 @@ const isInMemory = existsSync(MEMORY) && statfsSync(MEMORY).bavail * statfsSync(
 const [WAKES_MS, FRESH_MS, OLDEST_MS] = process.env.QUIET ? [1000, 500, 1200] : [30_000, isInMemory ? 500 : 3000, 2500];
 const COLUMN = 5;
 const COLUMNS = 8n;
+/** How much longer the column of a tap sells: a slow machine needs some of it from the look at the board to the tap,
+ * and in the columns before it this price, which moves fast, makes a square too sure or too unlikely to be sold within seconds. */
+const SELLS_MS = 14_000;
 const ROWS = 11n;
 
 /** The stock engine makes blocks on demand too, but takes no steady ones besides. */
@@ -114,13 +119,13 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   const url = "http://127.0.0.1:9715";
   const [btc, usd] = [feed, dollar].map((at) => toBase58(at));
   ends.push(await startServer({
-    host: "127.0.0.1", port: 9715, node: node.url, journal, client, pace, behindProxy: false, limits: { callsPerSecond: 2000, faucetPerHour: 1 }, onError: (e) => errors.push(e),
+    host: "127.0.0.1", port: 9715, node: node.url, journal, client, pace, behindProxy: false, limits: { callsPerSecond: 2000, faucet: 1 }, onError: (e) => errors.push(e),
     status: {
       network: NETWORKS.local, hub: "", operator: 0, account: "", port: "", tokens: [{ symbol: "TESTUSD", stellar: "", engine: usd! }], feeds: [{ name: PAIRS.btc.feed, engine: btc! }],
       tasks: "", random: "", keys: "", blockMs: 10,
     },
     room: () => ({ freeGb: 42, memory: 0.1 }), cashOuts: () => ({ waiting: 0, seconds: 0, failed: 0 }), link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
-    isLow: () => false, isFull: () => false, xlmLeft: async () => 0, waysOut: () => new Map(), names: startNames(join(dir, "names.json"), (e) => errors.push(e)), faucet: async () => false,
+    isLow: () => false, isFull: () => false, xlmLeft: async () => 0, waysOut: () => new Map(), names: startNames(join(dir, "names.json"), (e) => errors.push(e)), callers: new Callers(), faucet: async () => false,
   }));
   // Tapline's own keeper opens the columns and settles, as it does in a session.
   const [seed, file] = [randomBytes(32), join(dir, "keeper.json")];
@@ -154,13 +159,13 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   const ticks = (await counted()) - before.count;
   assert(Math.abs(ticks - seconds / 5) <= 1.5, `${ticks} ticks in ${seconds} s`);
 
-  /** Comes to the page, looks at the board as often as it does, and taps the likeliest square once there is one. */
+  /** Comes to the page, looks at the board as often as it does, and taps the likeliest square that sells for some seconds yet, once there is one. */
   const visit = async () => {
     const from = Date.now();
     const reader = await connect(`${url}/rpc`), player = openWallet(reader, signer);
     let age: number | undefined;
     for (;; await sleep(200)) {
-      const [column, row] = [BigInt(Math.floor(Date.now() / 1000 / COLUMN) + 1), (await quote()).price / PAIRS.btc.row - 5n];
+      const [column, row] = [BigInt(firstOnSale(Date.now() + SELLS_MS, LEAD * 1000)), (await quote()).price / PAIRS.btc.row - 5n];
       // The gateway asks again too, but a machine that takes longer to read a board than to make a block can be refused every time.
       const { value: board } = await whole(() => Tapline.v0_1.board.view({ client: reader, address: market, args: { column, columns: COLUMNS, row, rows: ROWS } }));
       age ??= await ageOf();

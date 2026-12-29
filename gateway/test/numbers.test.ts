@@ -1,15 +1,18 @@
 // Two copies of one session must not both pay. Needs nothing running.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
 import { Numbers } from "../src/numbers.ts";
+import { Journal } from "../src/journal.ts";
 import { Payments } from "../src/payments.ts";
-import { checkRecords, startSession } from "../src/session.ts";
-import { save } from "../src/text.ts";
+import { checkChain, checkClock, clockFault, clockOff, checkRecords, startSession } from "../src/session.ts";
+import { fromText, save, toText } from "../src/text.ts";
+import { bothClocks } from "./clocks.ts";
 
 const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
 
@@ -28,8 +31,8 @@ function world(t: TestContext) {
     ({ source, sequence: String(sequence), hash: () => Buffer.from(name) }) as unknown as Transaction;
   const land = (...all: Transaction[]) => all.forEach((one) => landed.add(Buffer.from(one.hash()).toString("hex")));
   /** G1 is the owner's. */
-  const open = (used: [string, bigint][], file = join(dir, "numbers.json"), takeOver?: bigint) =>
-    Numbers.open(file, new Map(used), server, { account: "G1", takeOver });
+  const open = (used: [string, bigint][], file = join(dir, "numbers.json"), takeOver?: bigint, now = Date.now()) =>
+    Numbers.open(file, new Map(used), server, { account: "G1", takeOver }, now);
   return { file: join(dir, "numbers.json"), stellar, tx, land, open };
 }
 
@@ -72,6 +75,7 @@ test("nobody can take over where another copy has paid", async (t) => {
 
 test("of two copies that send at the same moment, the one that lost sends nothing more", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
   const { tx, land, open, file, stellar } = world(t);
   const [one, two] = [open([["G1", 10n]]), open([["G1", 10n]], `${file}.copy`)];
   await one.sending(tx("G1", 11, "one"));
@@ -97,6 +101,34 @@ test("a transaction that Stellar has forgotten holds up nothing", async (t) => {
   await numbers.sending(tx("G1", 11));
   stellar.since = Date.now() / 1000 + 60;
   await numbers.sending(tx("G1", 12));
+});
+
+test("nor does one that was sent while the clock ran ahead, after a restart with the right time", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const set = bothClocks(t);
+  const { tx, open, stellar } = world(t);
+  set(86_400_000);
+  await open([["G1", 10n]]).sending(tx("G1", 11));
+  set(-86_400_000);
+  const back = open([["G1", 10n]]);
+  stellar.since = Date.now() / 1000 + 60;
+  await back.sending(tx("G1", 12));
+});
+
+test("a start with a clock that is days behind forgets no payment of another copy", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const set = bothClocks(t);
+  const { tx, open, file, stellar } = world(t);
+  const now = Date.now();
+  stellar.since = now / 1000 - 86_400;
+  await open([["G1", 10n]]).sending(tx("G1", 11, "lost"));
+  set(-3 * 86_400_000);
+  const back = open([["G1", 11n]], file, undefined, now);
+  set(3 * 86_400_000);
+  const refused = assert.rejects(back.sending(tx("G1", 12)), /another copy/);
+  while (stellar.asked < 1) await new Promise((done) => setImmediate(done));
+  t.mock.timers.tick(20_000);
+  await refused;
 });
 
 test("two of our own that take the same number are both ours", async (t) => {
@@ -163,6 +195,9 @@ test("a session without its records of money does not start, and any other does"
   // At work, also with numbers as an older version wrote them.
   save(session, { port: "P1", progress: { block: 9n } });
   new Payments(payments).close();
+  const journal = join(dir, "journal.db");
+  const makeJournal = () => new Journal(journal, "http://127.0.0.1:1").close();
+  await makeJournal();
   save(file, all);
   check();
   save(file, { [owner]: 5n, [payer]: 7n });
@@ -176,6 +211,14 @@ test("a session without its records of money does not start, and any other does"
   rmSync(payments);
   assert(!existsSync(payments) && !existsSync(join(dir, "chain")));
   new Payments(payments).close();
+  // Nor one whose blocks nobody could check any more.
+  for (const name of ["", "-wal", "-shm"]) rmSync(journal + name, { force: true });
+  await assert.rejects(start(), /journal\.db.* is missing.*doesn't start/);
+  writeFileSync(journal, "");
+  await assert.rejects(start(), /journal\.db.* not complete/);
+  assert(!existsSync(join(dir, "chain")));
+  rmSync(journal);
+  await makeJournal();
   save(file, { [owner]: 5n });
   await assert.rejects(start(), /numbers\.json.* not complete/);
   writeFileSync(file, '{"G');
@@ -209,4 +252,60 @@ test("a session without its records of money does not start, and any other does"
   check();
   rmSync(file);
   check();
+});
+
+test("a session starts only on the chain its files were written beside, however long another one is", async () => {
+  /** An engine whose blocks up to `same` are the session's own. */
+  const hashed = (text: string) => new Uint8Array(createHash("sha256").update(text).digest());
+  const chain = (tip: bigint, same = tip) => ({
+    getChainTip: async () => ({ blockHeight: tip }),
+    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => (blockHeight > tip ? null : { blockHash: hashed(`${blockHeight <= same ? "ours" : "other"} ${blockHeight}`) }),
+  }) as never;
+  const check = (engine: never, saved: object) => checkChain(engine, saved as never, "data");
+  // As it comes back from the file.
+  const { progress, last } = fromText(toText({ progress: { block: 101n }, last: { height: 120n, hash: hashed("ours 120") } }));
+  await check(chain(121n), { progress, last });
+  await check(chain(900n), { progress, last });
+  // An older copy, also once it made blocks of its own.
+  await assert.rejects(check(chain(119n), { progress, last }), /ends at block 119, .* up to 120: its chain is an older copy/);
+  await assert.rejects(check(chain(900n, 90n), { progress, last }), /has another block 120 .* older copy/);
+  await assert.rejects(check(chain(900n, 119n), { progress, last }), /another block 120/);
+  // As an earlier version wrote it, without its last block.
+  await check(chain(100n), { progress });
+  await assert.rejects(check(chain(99n), { progress }), /ends at block 99, .* up to 100/);
+  await check(chain(5n), { progress: { block: 0n } });
+});
+
+test("a session doesn't start while its clock is far ahead, and does while Stellar itself stands still", async (t) => {
+  const failed: unknown[] = [];
+  /** By the clock of the Stellar server, which goes on without new ledgers. */
+  let [date, isUp] = [() => Date.now() - 6 * 3_600_000, true];
+  t.mock.method(globalThis, "fetch", async () => (isUp ? new Response("{}", { headers: { date: new Date(date()).toUTCString() } }) : Promise.reject(new Error("down"))));
+  const check = (closed: () => number, ms = 0) => checkClock({ serverURL: new URL("http://127.0.0.1:1"), getLatestLedger: async () => ({ closeTime: String(closed()) }) } as never, (e) => failed.push(e), ms);
+  const now = () => Math.floor(Date.now() / 1000);
+  await check(() => now() - 45);
+  assert.deepEqual(failed, []);
+  // One that is behind writes nothing that can't be made up for, but nothing is paid with it.
+  await check(() => now() + 3600);
+  assert.match(String(failed.pop()), /clock is 3(600|599) seconds behind Stellar/);
+  await assert.rejects(check(() => now() - 6 * 3600), /clock is 2160\d seconds ahead/);
+  // It's put right, or another of Stellar's servers answers.
+  let looks = 0;
+  await check(() => now() - (++looks > 2 ? 5 : 90), 10_000);
+  assert.equal(looks, 3);
+  assert.deepEqual(failed, []);
+  // Its ledgers are as old, but its server has the same time as we do.
+  date = () => Date.now() - 20_000;
+  await check(() => now() - 6 * 3600);
+  assert.match(String(failed.pop()), /newest ledger is 2160\d seconds old, though/);
+  // While a session runs, only that clock is looked at.
+  const running = async () => clockFault(await clockOff("http://127.0.0.1:1"));
+  assert.equal(await running(), undefined);
+  date = () => Date.now() + 90_000;
+  assert.match((await running())!, /clock is (89|90) seconds behind Stellar/);
+  date = () => Date.now() - 90_000;
+  assert.match((await running())!, /clock is 9[01] seconds ahead of the Stellar server/);
+  // Nobody can tell.
+  isUp = false;
+  await assert.rejects(check(() => now() - 6 * 3600), /start again later/);
 });

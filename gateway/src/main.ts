@@ -6,23 +6,27 @@
 import { readFile, statfs } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { friendbot, fund, NETWORKS, readBacking, TOKEN } from "@flyby/sdk";
+import { fund, NETWORKS, NotTaken, readBacking, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { FlybyRandom } from "@flyby/sdk/bindings/flyby_random.ts";
 import { toBase58 } from "@thruputchain/client";
+import { Callers, listedIn } from "./callers.ts";
 import { waysOut } from "./journal.ts";
 import { leastThreshold, reachedBy } from "./council.ts";
-import { startAlarm } from "./alarm.ts";
+import { changes, startAlarm } from "./alarm.ts";
 import { backed, checked, seconded, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
-import { EACH_SECOND_MS, binance, postPrices, type PriceSource, together } from "./prices.ts";
+import { EACH_SECOND_MS, binance, postPrices, type PriceSource, stoppedIn, together, unless } from "./prices.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
-import { GIFT, startServer } from "./server.ts";
-import { FEEDS, startSession } from "./session.ts";
+import { GIFT, newAccount, startServer } from "./server.ts";
+import { clockFault, clockOff, FEEDS, startSession } from "./session.ts";
+import { NothingGiven } from "./stock.ts";
+import { indexLag } from "./tail.ts";
 import { THRUPUT } from "./version.ts";
+import { listenFor } from "./within.ts";
 
 const { values } = parseArgs({
   options: {
@@ -52,7 +56,11 @@ const blockMs = Number(values["block-ms"]);
 /** Of one XLM. */
 const STROOPS = 10_000_000n;
 
-const log = (event: object) =>
+/** From when the engine is up, as it may take hours to read its blocks back, until all is. It says each time that Stellar doesn't answer. */
+const SILENT_MS = 1_800_000;
+let opening: ReturnType<typeof listenFor> | undefined;
+const log = (event: object) => {
+  opening?.heard();
   console.log(
     new Date().toISOString(),
     JSON.stringify(event, (_, v) => {
@@ -60,6 +68,7 @@ const log = (event: object) =>
       return v instanceof Uint8Array ? toBase58(v) : v;
     }),
   );
+};
 const onError = (e: unknown) => log({ kind: "error", why: e instanceof Error ? e.message : e });
 
 /** What to stop, last started first. */
@@ -111,6 +120,7 @@ let short: ReturnType<typeof shortOf> = { low: undefined, full: false };
 let listed: Record<string, string[]> = {};
 let room: Room;
 const lastsFor = lasting();
+const isRoomNews = changes(), isEarlyNews = changes();
 const checkRoom = async () => {
   const was = short;
   const { free, ...now } = await roomIn(dir);
@@ -126,13 +136,21 @@ const checkRoom = async () => {
     if (e.code !== "ENOENT") onError(e);
     return listed;
   });
-  if (short.low && (!was.low || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
-  if (was.low && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
+  const isNews = isRoomNews(!short.low);
+  if (isNews && !short.low) log({ kind: "note", why: "There is room again, so the session runs at full speed" });
+  if (short.low && (isNews || short.full !== was.full)) log({ kind: "warning", why: `${short.low}, so the session ${short.full ? "takes only cash-outs" : "runs slowly"}` });
 };
 const session = await startSession({
   dir,
   isFull: () => short.full,
-  onEngine: checkRoom,
+  isLow: () => !!short.low,
+  onEngine: () => {
+    opening = listenFor(SILENT_MS, () => {
+      log({ kind: "error", why: "The session was not ready, and said nothing for half an hour" });
+      void shutDown(1);
+    });
+    return checkRoom();
+  },
   stellar,
   hub: values.hub,
   port: Number(values.port) + 1,
@@ -149,7 +167,7 @@ const session = await startSession({
   report: log,
   onError,
   onExit: (why) => {
-    log({ kind: "error", why: `The engine stopped: ${why}` });
+    log({ kind: "error", why: `The session stopped: ${why}` });
     void shutDown(1);
   },
   onClosed: (why) => {
@@ -174,7 +192,7 @@ const { type } = await statfs(dir);
 let early: string | undefined;
 const checkBlocks = async () => {
   const why = endsEarly(type, Number((await client.getChainTip()).blockHeight));
-  if (why && why !== early) log({ kind: "warning", why });
+  if (why && (isEarlyNews(false) || why !== early)) log({ kind: "warning", why });
   early = why;
 };
 await checkBlocks();
@@ -187,20 +205,51 @@ parts.push(stopAlarm);
 /** In seconds. Cash-outs go one a ledger, so a minute or two is only a queue. */
 const SLOW = 300;
 going(() => (session.cashOuts().seconds >= SLOW ? "Someone has waited five minutes for a cash-out" : undefined), "Nobody waits five minutes for a cash-out any more");
-going(() => {
-  const { failed, noTrustline = 0, tooLittle = 0 } = session.cashOuts();
-  return failed > noTrustline + tooLittle ? "Stellar refuses cash-outs, and not for a missing trustline or account" : undefined;
-}, "Stellar refuses no more cash-outs but for a missing trustline or account");
+const refused = () => {
+  const { failed, noTrustline = 0, tooLittle = 0, fullOrFrozen = 0 } = session.cashOuts();
+  return failed - noTrustline - tooLittle - fullOrFrozen;
+};
+going(() => (refused() ? `Cash-outs that Stellar refuses, and not known to be the matter of the account they go to: ${refused()}` : undefined), "Stellar refuses no more cash-outs, but for the account they go to", refused);
 going(() => (session.link().seconds >= SLOW ? "No commit has landed on Stellar for five minutes" : undefined), "Commits land on Stellar again");
 going(() => {
   const { failing = 0 } = session.link().results ?? {};
   return failing >= SLOW ? "No results have reached Stellar for five minutes. If somebody asks for a sign of life, the operator is closed after a day of that" : undefined;
 }, "Results reach Stellar again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
+let clock = 0;
+// Whether Stellar can be reached is told of above.
+const checkingClock = setInterval(() => void clockOff(stellar.rpcUrl).then((now) => (clock = now), () => {}), 60_000);
+parts.push(() => clearInterval(checkingClock));
+going(() => clockFault(clock), "This computer's clock is right again");
+const lag = indexLag(client);
+const looking = setInterval(() => void lag.look().catch(onError), 10_000);
+parts.push(() => clearInterval(looking));
+going(() => (lag.seconds() >= SLOW ? "The engine's index of events has stood still or been behind for five minutes, so nobody hears of new cash-outs and commits" : undefined), "The engine's index of events has caught up");
+/** Prices that the operator has stopped, for as long as their names are in this file. While nobody can tell which, a start posts none. */
+let off = session.feeds.map((f) => f.name);
+let told = "[]";
+const checkFeeds = async () => {
+  const text = await readFile(join(dir, "stopped-feeds.json"), "utf8").catch((e) => {
+    if (e.code !== "ENOENT") throw e;
+    return "[]";
+  });
+  const known = session.feeds.map((f) => f.name);
+  const { stopped, unknown } = stoppedIn(text, known);
+  off = stopped;
+  if (text === told) return;
+  told = text;
+  log({ kind: "note", why: stopped.length ? `Stopped by stopped-feeds.json: ${stopped.join(", ")}` : "No price is stopped" });
+  if (unknown.length) log({ kind: "warning", why: `stopped-feeds.json names what is no price here, and stops nothing by it: ${unknown.join(", ")}. The prices are ${known.join(", ")}` });
+};
+const unclear = (e: unknown) => onError(new Error(`stopped-feeds.json can't be read, so ${off.length ? `these prices stay stopped: ${off.join(", ")}` : "it stops no price"}. ${e}`));
+await checkFeeds().catch(unclear);
+const checkingFeeds = setInterval(() => void checkFeeds().catch(unclear), 10_000);
+parts.push(() => clearInterval(checkingFeeds));
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
-const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
+const post = (name: string, from: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
-  noticed(name, source, "not posted, as its source is silent or no sound second source agrees with it", "posted again");
+  const source = unless(() => off.includes(name), from);
+  noticed(name, source, "not posted, as it is in stopped-feeds.json, its source is silent or no sound second source agrees with it", "posted again");
   parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs, leastMs));
   taken(name, source, async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
@@ -263,6 +312,15 @@ const checkNames = async () => {
 await checkNames().catch(onError);
 const checkingNames = setInterval(() => void checkNames().catch(onError), 10_000);
 parts.push(() => clearInterval(checkingNames));
+const callers = new Callers();
+session.journal.heard = (call, own) => callers.heard(call, own);
+/** Written while the session runs, as apps are set up. One that cannot be read leaves the last list as it was. */
+const checkCallers = async () => {
+  callers.list(await listedIn(join(dir, "accounts")));
+};
+await checkCallers().catch(onError);
+const checkingCallers = setInterval(() => void checkCallers().catch(onError), 10_000);
+parts.push(() => clearInterval(checkingCallers));
 const stopServer = await startServer({
   host: values.host,
   port: Number(values.port),
@@ -273,10 +331,11 @@ const stopServer = await startServer({
   behindProxy: values["behind-proxy"],
   room: () => ({ ...room, ...(noPrice().length && { noPrice: noPrice() }) }),
   cashOuts: session.cashOuts,
-  link: session.link,
+  link: () => ({ ...session.link(), ...(lag.seconds() >= SLOW && { index: lag.seconds() }) }),
   isLow: () => !!short.low,
   isFull: () => short.full,
   names,
+  callers,
   waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), { ...listed, [toBase58(session.random)]: [toBase58(FlybyRandom.v0_1.open.entrypoint)] }),
   onError,
   status: {
@@ -285,6 +344,7 @@ const stopServer = await startServer({
     network: NETWORKS[network],
     engine: THRUPUT,
     account: session.account,
+    networkHash: session.networkHash,
     council: session.council,
     port: toBase58(session.port),
     feeds: session.feeds.map((f) => ({ name: f.name, engine: toBase58(f.engine) })),
@@ -299,9 +359,9 @@ const stopServer = await startServer({
   xlmLeft: session.xlmLeft,
   faucet: async (engine, account, own, tokens, xlm) => {
     // First, as it may fail, and nothing is paid twice when someone tries again.
-    if (account) await friendbot(stellar, account);
+    if (account) await newAccount(stellar, account);
     // A token pays for a megabyte of the engine's memory, which strangers must not fill.
-    await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN);
+    await fund(session.wallet, engine, BigInt(tokens ?? (own ? 200 : GIFT)) * TOKEN).catch((e) => { throw e instanceof NotTaken ? new NothingGiven("The faucet gave nothing", { cause: e }) : e; });
     // Second, so that whoever has dollars has what a call with them needs. Most apps can do without.
     const [, gave] = await Promise.all([
       session.giveDollars(engine).catch(onError),
@@ -311,4 +371,5 @@ const stopServer = await startServer({
   },
 });
 parts.push(stopServer);
+opening?.done();
 log({ kind: "ready", gateway: `http://${values.host}:${values.port}`, network });

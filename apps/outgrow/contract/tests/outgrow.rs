@@ -17,8 +17,9 @@ const ROOM: u64 = 1;
 const START: u64 = 1_899_999_000;
 const PURSE: i128 = 100 * STAKE as i128;
 
-/// What the gateway gives a step, or the call that sends the room home. It is `CALL_GAS` in `sdk/src/engine.ts`.
-const MOST_GAS: u64 = 25_000_000;
+/// The most that a step may take here, or the call that sends the room home. The gateway gives them 25 million, `CALL_GAS` in
+/// `sdk/src/engine.ts`.
+const MOST_GAS: u64 = 15_000_000;
 
 fn gas_for(call: impl FnOnce()) -> u64 {
     let before = gas_remaining();
@@ -55,15 +56,23 @@ impl Session {
 
     fn new_at(second: u64) -> Self {
         let chain = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&chain).deploy_contract_to(&who("token"));
-        flyby_tasks::register_mock_contract(&chain).deploy_contract_to(&who("tasks"));
-        // `BUILT=1 cargo test` plays what is shipped, in the memory it has there.
         if std::env::var("BUILT").is_ok() {
-            let contract = load_rv32_contract(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine/outgrow.rv32a"));
-            chain.setup_create_contract(&contract);
-            chain.setup_create_deployment(&who("game"), &contract);
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_tasks", "tasks"),
+                ("outgrow", "game"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                chain.setup_create_contract(&contract);
+                chain.setup_create_deployment(&who(at), &contract);
+            }
         } else {
+            flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&chain).deploy_contract_to(&who("token"));
+            flyby_tasks::register_mock_contract(&chain).deploy_contract_to(&who("tasks"));
             outgrow::register_mock_contract(&chain).deploy_contract_to(&who("game"));
         }
         let s = Session { chain, now: std::cell::Cell::new(second * 1_000_000_000), said: Holds::default() };

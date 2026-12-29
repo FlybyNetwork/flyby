@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { TOKEN } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { owes as ofAuction } from "./auction/owes.ts";
 import { leftIn, lumens, type Owes } from "./owed.ts";
 import { address, session } from "./pretend.ts";
 
@@ -56,4 +57,10 @@ test("nobody can tell of a contract that can't be read", async () => {
   Object.assign(flyby.client, { getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }) });
   const said = await leftIn(flyby, async () => { throw new Error("expected 3 topics, got 2"); }, toBase58(address(1)));
   assert.equal(said, "Nobody can tell what players still have there: expected 3 topics, got 2");
+});
+
+test("a lot that isn't over owes its best bid, and what it kept of false ones to its seller", async () => {
+  const sale = { top: 50n, over: false, best: {}, kept: 5n };
+  const { parts } = await ofAuction(address(1), { client: {} as never, all: async () => [{ auction: 1n, bidder: address(2) }], each: async () => [sale] });
+  assert.deepEqual([sale, { ...sale, best: null }, { ...sale, over: true }].map((it) => parts[0]!.owes(it)), [55n, 5n, 0n].map(lumens));
 });

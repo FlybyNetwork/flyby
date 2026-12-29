@@ -3,10 +3,12 @@ import { test, type TestContext } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
 import { startAlarm } from "../src/alarm.ts";
 import { postPrices } from "../src/prices.ts";
+import { bothClocks } from "./clocks.ts";
 
 /** A session at rest whose prices are posted and watched as in main.ts, and the time in it. */
 function resting(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_400 });
+  const set = bothClocks(t);
   const it = { hears: true, takes: true, isDoubted: false, posts: 0, answers: true };
   const source = { latest: () => (it.hears ? { price: 100, at: Date.now(), isDoubted: it.isDoubted } : undefined), stop: () => {} };
   let at: number | undefined;
@@ -27,7 +29,7 @@ function resting(t: TestContext) {
       await Promise.resolve();
     }
   };
-  return { it, said, pass, noPrice };
+  return { it, said, pass, set, noPrice };
 }
 
 test("an hour of rest raises no alarm", async (t) => {
@@ -49,6 +51,31 @@ test("a source that dies while the session rests is told of within eleven second
   it.hears = true;
   await pass(2);
   assert.deepEqual(said, ["warning: BTC/USD is not posted", "note: BTC/USD is posted again"]);
+});
+
+test("a source that stays silent and a contract that goes on taking no price are told of each day", async (t) => {
+  const { it, said } = resting(t);
+  it.hears = false;
+  for (let i = 0; i < 1470; i++) t.mock.timers.tick(60_000);
+  assert.deepEqual(said, Array(2).fill("warning: BTC/USD is not posted"));
+  [it.hears, it.takes] = [true, false];
+  for (let i = 0; i < 1470; i++, await Promise.resolve()) t.mock.timers.tick(60_000);
+  assert.deepEqual(said.filter((one) => one.includes("has taken no price")).length, 2);
+});
+
+test("a clock that is set right by an hour hides no silence, and is no silence itself", async (t) => {
+  const { it, said, pass, set } = resting(t);
+  set(3_600_000);
+  await pass(60);
+  set(-3_600_000);
+  await pass(5);
+  assert.deepEqual(said, []);
+  set(3_600_000);
+  await pass(5);
+  it.hears = false;
+  set(-3_600_000);
+  await pass(12);
+  assert.deepEqual(said, ["warning: BTC/USD is not posted"]);
 });
 
 test("a source that warns of its own price is told of like a silent one, and so is the end of it", async (t) => {
@@ -75,7 +102,7 @@ test("a contract that takes no more prices while the session rests is told of wi
   assert.equal(said.at(-1), "note: The contract for BTC/USD takes prices again");
 });
 
-test("what goes wrong is told of within a minute, once, and so is its end", async (t) => {
+test("what goes wrong is told of within a minute, once a day, and so is its end", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const said: string[] = [];
   let wrong: string | undefined;
@@ -88,9 +115,25 @@ test("what goes wrong is told of within a minute, once, and so is its end", asyn
   wrong = "nobody is paid";
   minutes(5);
   assert.deepEqual(said, ["warning: nobody is paid"]);
+  minutes(1440);
+  assert.deepEqual(said.splice(1), ["warning: nobody is paid"]);
   wrong = undefined;
   minutes(5);
   assert.deepEqual(said, ["warning: nobody is paid", "note: paid again"]);
+});
+
+test("what grows tenfold is told of again, and what shrinks and comes back after a day at the latest", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const said: string[] = [];
+  let refused = 0;
+  const { going, stop } = startAlarm(({ kind, why }) => said.push(`${kind}: ${why}`), assert.ifError);
+  t.after(stop);
+  going(() => (refused ? `${refused} refused` : undefined), "none refused", () => refused);
+  for (refused of [0, 3, 9, 10, 11, 9, 99, 1000, 5, 1200, 0, 0, 2]) t.mock.timers.tick(60_000);
+  assert.deepEqual(said, ["warning: 3 refused", "warning: 10 refused", "warning: 1000 refused", "note: none refused", "warning: 2 refused"]);
+  for (refused of [12, 1, 90]) t.mock.timers.tick(60_000);
+  for (let i = 0; i < 1440; i++) t.mock.timers.tick(60_000);
+  assert.deepEqual(said.slice(5), ["warning: 12 refused", "warning: 90 refused"]);
 });
 
 test("a look that fails is an error like any other, and the next one is made", async (t) => {

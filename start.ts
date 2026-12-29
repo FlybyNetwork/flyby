@@ -66,7 +66,7 @@ if (moved !== undefined) {
 
 const why = process.env.FLYBY_ENGINE ? undefined : unfit();
 if (why) {
-  console.error(`${why}. Use Docker there: \`docker compose up\`.`);
+  console.error(`${why}. Use Docker there, with its Compose and Buildx plugins: \`docker compose up\`.`);
   process.exit(1);
 }
 const say = (text: string) => console.log(`\x1b[1m${text}\x1b[0m`);
@@ -128,8 +128,9 @@ process.on("SIGHUP", () => void stop(0));
 process.stdout.on("error", () => {});
 process.stderr.on("error", () => {});
 
+const isCore = (part: string) => /^(flyby|member|site)\b/.test(part);
 /** Only the session and the site are needed by the rest. Another part that cannot start is left out, and says why in one line. A server keeps all it says. */
-const isNeeded = (part: string) => live || /^(flyby|member|site)\b/.test(part);
+const isNeeded = (part: string) => live || isCore(part);
 /** What could not be started. */
 const missing = new Set<string>();
 /** Apps with a part that stopped after it was ready. */
@@ -141,8 +142,10 @@ const isOver = (part: string) => stopping || (appOf(part) !== "oracle" && missin
 const NAMED = ["--import", new URL("apps/failed.ts", import.meta.url).href];
 /** How long such a part may take, or the list of the pages would not come. */
 const LIMIT_MS = 600_000;
+/** On a server an app has more to fill, is started again after this, and holds up only the end of the start. */
+const LIVE_LIMIT_MS = 3_600_000;
 const untilOver = (part: string) => ({
-  limit: isNeeded(part) ? undefined : LIMIT_MS, isStopping: () => isOver(part), stop: isNeeded(part) ? () => void stop(1) : undefined,
+  limit: isCore(part) ? undefined : live ? LIVE_LIMIT_MS : LIMIT_MS, isStopping: () => isOver(part), stop: isNeeded(part) ? () => void stop(1) : undefined,
 });
 /** Says how to see the whole error of an app that is left out. Not for the oracle, as two setups at once could make two. */
 const orLeftOut = <T>(part: Promise<T>, name: string, cwd: string, args: string[]) => part.catch((e: Error): never => {
@@ -456,7 +459,7 @@ if (comes.includes("auction")) await bringFirst(bring(["auction"])[0]!, auctionU
 else await Promise.all(bring(comes).map((one) => one()));
 for (const name of comes) if (lost.has(name)) drop(name);
 say(live ? "Live: the pages are in dist/" : `
-${wanted.filter((name) => !missing.has(name)).map((name) => `${titleOf(name).padEnd(12)}http://localhost:${ports[name as keyof typeof ports]}\n`).join("")}${"Gateway".padEnd(12)}http://127.0.0.1:8787${
+${wanted.filter((name) => !missing.has(name)).map((name) => `${titleOf(name).padEnd(12)}http://localhost:${ports[name as keyof typeof ports]}\n`).join("")}${"Gateway".padEnd(12)}http://127.0.0.1:8787/status${
   missing.size ? `\nLeft out, for the reasons above: ${[...missing].map(titleOf).join(", ")}` : ""}
 Ctrl-C stops everything.`);
 up = true;

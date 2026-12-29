@@ -153,10 +153,10 @@ class Patience {
     this.#most = most;
   }
   get waiting() {
-    return Date.now() < this.#until;
+    return performance.now() < this.#until;
   }
   failed() {
-    this.#until = Date.now() + Math.min(this.#first * 2 ** this.#failures++, this.#most);
+    this.#until = performance.now() + Math.min(this.#first * 2 ** this.#failures++, this.#most);
   }
 }
 
@@ -509,7 +509,7 @@ class Bridge {
   private async letGo(delegation: bigint) {
     const { client, port } = this.o;
     const held = () => FlybyPort.v0_1.delegation.view({ client, address: port, args: { delegation } });
-    for (const end = Date.now() + LET_GO_MS; Date.now() < end && (await held()).value; ) {
+    for (const end = performance.now() + LET_GO_MS; performance.now() < end && (await held()).value; ) {
       await sleep(100, undefined, { signal: this.stop.signal });
     }
   }
@@ -559,8 +559,8 @@ class Bridge {
       return;
     }
     // A view can be behind an arrival, so once is not enough.
-    r.missing ??= Date.now();
-    if (Date.now() - r.missing < 2000) return;
+    r.missing ??= performance.now();
+    if (performance.now() - r.missing < 2000) return;
     this.releases.delete(delegation);
     this.changed = true;
   }
@@ -589,7 +589,7 @@ class Bridge {
     if (upTo < from) return;
     const { bundles, exits } = sentIn(events, tokens);
     // First, since it may fail, and then all of these are read again.
-    this.o.payments.owe(await withPayers(client, tokens, exits, from));
+    this.o.payments.owe(await withPayers(client, tokens, exits, from, upTo));
     const waiting = new Map([...this.queues].map(([app, q]) => [app, weight(q.bundles)]));
     for (const b of bundles) waiting.set(b.app, (waiting.get(b.app) ?? 0) + weight([b]));
     const busy = [...waiting.values()].filter((bytes) => bytes > FEW_BYTES).length;

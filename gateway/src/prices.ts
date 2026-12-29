@@ -30,6 +30,19 @@ export interface PriceSource {
   stop(): void;
 }
 
+/** Milliseconds between a time by this clock and now, either way, as the clock can be set meanwhile: what was said before that counts as old. */
+export const since = (time: number) => Math.abs(Date.now() - time);
+
+/** A source that says nothing for as long as it is `off`. */
+export const unless = (off: () => boolean, source: PriceSource): PriceSource => ({ latest: () => (off() ? undefined : source.latest()), stop: source.stop });
+
+/** Which of the prices `known` a list in JSON stops, and what else it names. */
+export function stoppedIn(text: string, known: string[]) {
+  const names: unknown = JSON.parse(text);
+  if (!Array.isArray(names)) throw new Error(`stopped-feeds.json should be a list such as ${JSON.stringify(known.slice(0, 1))}`);
+  return { stopped: known.filter((name) => names.includes(name)), unknown: names.filter((name) => !known.includes(name)) };
+}
+
 function offers(data: unknown) {
   try {
     const { s, b, a } = JSON.parse(String(data));
@@ -66,9 +79,9 @@ export function binance(symbol: string): PriceSource {
       if (!now) return;
       if (now.pair === symbol) {
         said = now.bid > 0 && now.ask >= now.bid ? (now.bid + now.ask) / 2 : undefined;
-        saidAt = Date.now();
+        saidAt = performance.now();
       }
-      if (said !== undefined && Date.now() - saidAt < STANDS_MS) last = { price: said, at: Date.now() };
+      if (said !== undefined && performance.now() - saidAt < STANDS_MS) last = { price: said, at: Date.now() };
     };
     mine.onclose = () => {
       if (mine !== socket) return;
@@ -78,7 +91,7 @@ export function binance(symbol: string): PriceSource {
   };
   open();
   return {
-    latest: () => (last && Date.now() - last.at < SILENT_MS ? last : undefined),
+    latest: () => (last && since(last.at) < SILENT_MS ? last : undefined),
     stop: () => {
       clearTimeout(retry);
       const last = socket;
@@ -135,9 +148,9 @@ export function postPrices(
     const again = repeatMs > REPEAT_MS ? repeatMs : 0;
     const until = Math.max(now.at + SILENT_MS, Date.now() + Math.max(again, rests ? 0 : 2 * pace.blockMs()));
     const price = BigInt(Math.round(now.price * PRICE));
-    if (!wakes && price === posted && Date.now() - at < repeatMs) return;
+    if (!wakes && price === posted && performance.now() - at < repeatMs) return;
     posted = price;
-    at = Date.now();
+    at = performance.now();
     const invocation = FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: nanoseconds(now.at), until: nanoseconds(until) });
     // Only who wakes the session waits for it: the next block's price must not wait for this one's receipt.
     await (wallet.join && (rests || wakes) ? wallet.join(invocation) : wallet.execute({ invocation, gasLimit: gas(PUSH_GAS), expiryBlocks: 100n })).catch(onError);

@@ -2,7 +2,8 @@
 
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type Flyby, friendbot, lateBy, openRpc, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
@@ -28,6 +29,13 @@ export function save(file: string, value: unknown) {
   const folder = openSync(dirname(file), "r");
   fsyncSync(folder);
   closeSync(folder);
+}
+
+/** Tells the session beside these apps which accounts are an app's bots, so that nobody takes them for people. `dir` is the app's own
+ * folder, called as the session's is. For a session elsewhere there is no such folder, and its operator knows them. */
+export function tellBots(dir: string, app: string, bots: string[], sessions = fileURLToPath(new URL("../gateway/data/", import.meta.url))) {
+  const session = join(sessions, basename(dir));
+  if (existsSync(session)) save(join(session, "accounts", `${app}.json`), { bots });
 }
 
 /** Notes what an app is made from, or reports that what runs was made from something else.

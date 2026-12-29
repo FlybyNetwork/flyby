@@ -26,10 +26,12 @@ number() { of "$1" | grep . || echo 0; }
 late() { [ "$(number "$1")" -ge "$SLOW" ]; }
 stuck=
 [ "$(of cashOuts.held)" != true ] || stuck="$stuck, payouts are held as the hub's books have less than the session owes"
-# Those two are the player's to put right.
-[ "$(number cashOuts.failed)" -le $(($(number cashOuts.noTrustline) + $(number cashOuts.tooLittle))) ] || stuck="$stuck, Stellar refuses payouts, and not for a missing trustline or account"
+# Refused for a reason that is not known, so many are hardly each account's own fault: site/src/refused.ts.
+MANY=10 odd=$(($(number cashOuts.failed) - $(number cashOuts.noTrustline) - $(number cashOuts.tooLittle) - $(number cashOuts.fullOrFrozen)))
+[ $odd -ge $MANY ] && stuck="$stuck, Stellar refuses $odd payouts for no known reason"
 late cashOuts.seconds && stuck="$stuck, someone has waited five minutes for a payout"
 late link.seconds && stuck="$stuck, no commit has landed on Stellar for five minutes"
+late link.index && stuck="$stuck, the engine's index of events is five minutes behind"
 late link.heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
 late link.results.failing && stuck="$stuck, no results have reached Stellar for five minutes, which closes the operator after a day"
 none=$(of 'noPrice.[0-9]*' | paste -sd, -)

@@ -1,7 +1,7 @@
 // What players call themselves. Each name is signed by the key that plays, and kept beside the session.
 
 import { nameMessage, playerOf } from "@flyby/sdk";
-import { likeness, tidy, whyNotName } from "./name-rules.ts";
+import { isOfOurs, likenesses, tidy, whyNotName } from "./name-rules.ts";
 import { fromBase58 } from "@thruputchain/client";
 import { isSigned } from "./signature.ts";
 import { load, replaceAside, toText } from "./text.ts";
@@ -38,7 +38,15 @@ export function startNames(file: string, onError: (error: unknown) => void) {
     next = undefined;
     return replaceAside(file, toText([...names]));
   }));
-  const isBanned = (account: string, name: string) => banned.has(account) || (!!name && banned.has(likeness(name)));
+  /** Takes away the names that this holds for. */
+  const drop = (isGone: (account: string, name: string) => boolean) => {
+    const gone = [...names].filter(([account, { name }]) => name && isGone(account, name));
+    for (const [account, { at }] of gone) names.set(account, { name: "", at });
+    if (gone.length) save().catch(onError);
+  };
+  // An earlier version may have let it pass.
+  drop((_, name) => isOfOurs(name));
+  const isBanned = (account: string, name: string) => banned.has(account) || (!!name && likenesses(name).some((one) => banned.has(one)));
 
   return {
     /** The names of those who have one. */
@@ -65,7 +73,8 @@ export function startNames(file: string, onError: (error: unknown) => void) {
       if (!(await isSigned(nameMessage(given, time), signed, signer))) throw new NotNamed(403, "That name is not signed by its player.");
       const account = playerOf(signer);
       const before = names.get(account);
-      if (Math.abs(Date.now() - time) > OFF_MS || (before && time <= before.at)) throw new NotNamed(409, "That name is out of date. Try again.");
+      // One kept from the future was signed while the clock was wrong, and would hold for as long as that was off.
+      if (Math.abs(Date.now() - time) > OFF_MS || (before && time <= before.at && before.at <= Date.now() + OFF_MS)) throw new NotNamed(409, "That name is out of date. Try again.");
       const name = tidy(given);
       const why = name && whyNotName(name);
       if (why) throw new NotNamed(422, why);
@@ -83,10 +92,8 @@ export function startNames(file: string, onError: (error: unknown) => void) {
 
     /** Takes these names and those of these accounts away, and lets nobody have them, for as long as they are listed. */
     ban(list: string[]) {
-      banned = new Set(list.flatMap((one) => [one, likeness(one)]));
-      const gone = [...names].filter(([account, { name }]) => name && isBanned(account, name));
-      for (const [account, { at }] of gone) names.set(account, { name: "", at });
-      if (gone.length) save().catch(onError);
+      banned = new Set(list.flatMap((one) => [one, ...likenesses(one)]));
+      drop(isBanned);
     },
 
     stop: () => next ?? last.catch(() => {}),
