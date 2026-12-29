@@ -6,7 +6,7 @@ import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
 import { notRefused } from "./passkey.ts";
-import { amountOf, Before, type Coin, Elsewhere, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
+import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { isTrusting, payable } from "./trust.ts";
@@ -113,7 +113,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
 
   /** Draws what is said, always from the records: one that another tab removed is not spoken of any more. */
   function draws() {
-    const of = (it: Out) => purse.outs.filter(({ id }) => id === it.id).map((now) => word.text && it === word.out ? word.text : endOf(now)).join();
+    const of = (it: Out) => {
+      const now = purse.all.find(({ id }) => id === it.id);
+      return now && (word.text && it === word.out ? word.text : endOf(now));
+    };
     status.textContent = [...(isBusy ? [] : news).map((one) => typeof one === "string" ? one : of(one)), word.out ? of(word.out) : word.text].filter(Boolean).join(" ");
     drawMoves();
     if (isBusy) return;
@@ -137,7 +140,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   const link = (href: string, text: string, label = text) => el("a", { href, target: "_blank", rel: "noopener", ariaLabel: label }, text);
   /** Who is logged in is in a cookie that all our apps share, so the app shows the whole address until it has paid to that account, or has had
    * something from it. */
-  const isTheirs = (to: string) => isKnown(name, to) || purse.outs.some((out) => out.to === to && out.total);
+  const isTheirs = (to: string) => isKnown(name, to) || purse.all.some((out) => out.to === to && out.total);
   const accountText = (isWhole = false) => {
     const to = signIn.who!.address;
     if (isWhole && !isTheirs(to)) return inFours(to);
@@ -220,16 +223,18 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     draw();
   }
 
+  const remove = (what: string, gone: () => void) => el("button", { type: "button", className: "money-link", ariaLabel: `Remove ${what} from this list`, onclick: () => { gone(); title.focus(); } }, "Remove");
   function drawMoves() {
     const first = purse.coins.find(({ symbol }) => symbol === coins[0])!;
     // While one is being added, the panel tells how far it is.
     const coming = [...purse.coins.map((one) => [one, isBusy && way === "Add money" && one === coin ? 0n : purse.coming(one)] as const), [first, comes()] as const].filter(([, sum]) => sum);
     /** What the panel says of one right now isn't said again beside it. */
-    const said = purse.outs.find((out) => status.textContent === endOf(out));
-    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(purse.outs.map((out) => [out, purse.isLost(out), isWaiting(out)])), said?.id].join();
+    const all = purse.all.filter((out) => !purse.from(out) || !hasEnd(out)), said = all.find((out) => status.textContent === endOf(out));
+    const lost = purse.before.flatMap((old) => old.coins.map((one) => ({ old, one, sum: old.coming(one) }))).filter(({ sum }) => sum);
+    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(all.map((out) => [out, purse.isLost(out), isWaiting(out)])), said?.id, ...lost.map(({ one, sum }) => `${sum} ${one.symbol} lost`)].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
-    moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...purse.outs.map((out) => {
+    moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...all.map((out) => {
       const to = toOf(out);
       const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? isWaiting(out) ? `${sumOf(out)} ${WAITS} ` : `${sumOf(out)} is on its way to ${to}. `
         : purse.isLost(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
@@ -238,10 +243,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
         await payable(network, await signIn.need(), purse.coins.find(({ symbol }) => symbol === out.symbol)!.stellar, tell);
         return { text: "Your account can take it now. What waits arrives within ten minutes." };
       }) }, "Let my account take it"));
-      if (purse.isLost(out)) look.push(el("button", { type: "button", className: "money-link", ariaLabel: `Remove ${sumOf(out)} to ${to} from this list`, onclick: () => { purse.dismiss(out.id); title.focus(); } }, "Remove"));
+      if (purse.isLost(out) || purse.from(out)) look.push(remove(`${sumOf(out)} to ${to}`, () => purse.dismiss(out.id)));
       const when = new Date(out.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       return el("li", {}, `${when} `, says, ...look.flatMap((one) => [one, " "]));
-    }));
+    }), ...lost.map(({ old, one, sum }) => el("li", {}, `You approved ${amountOf(sum, one.symbol)} from Stellar in an earlier session, and we can't tell whether it was taken. Look at your account, and remove this once you know. `,
+      remove(`${amountOf(sum, one.symbol)} from Stellar`, () => old.forget(one)))));
   }
 
   /** Reads what they have here. */
@@ -263,7 +269,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   /** The hub pays everything of a coin at once, so all of it has to have room. */
   async function readWaiting() {
     await Promise.all(purse.coins.map(async ({ symbol, stellar }) => {
-      const sum = purse.outs.filter((out) => out.symbol === symbol && out.total && !out.isPaid && out.to === me.account).reduce((sum, out) => sum + BigInt(out.amount), 0n);
+      const sum = purse.all.filter((out) => out.symbol === symbol && out.total && !out.isPaid && out.to === me.account).reduce((sum, out) => sum + BigInt(out.amount), 0n);
       if (!sum || await isTrusting(network, me.account, stellar, sum)) waiting.delete(symbol);
       else waiting.add(symbol);
     })).catch((e) => console.warn("Stellar does not say whether the account can take it:", e));
@@ -365,10 +371,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   function over(out: Out) {
     if (document.hidden) return false;
     if (out.isPaid) void readThere();
-    if (!dialog.open) {
-      if (word.isShort) word = {};
-      return say(endOf(out));
-    }
+    if (!dialog.open) return say(endOf(out));
     // Beside a press that sent nothing its end would read as if that had paid.
     if (out.id === word.out?.id && !word.isShort) {
       if (!word.text) news = [];

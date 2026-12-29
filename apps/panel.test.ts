@@ -46,6 +46,8 @@ let sessions = 0;
 /** The page of somebody who has 100 of each coin in the app, with the panel open. */
 async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coins = ["XLM"], isNew = false, ...more }: { who?: object; isNew?: boolean; coins?: string[]; inPlay?: () => string; collect?: () => Promise<unknown>; changed?: () => void; comes?: () => bigint; sent?: () => void } = {}) {
   stellar = fresh();
+  // In a browser of its own, or what an earlier test left would be an earlier session's.
+  for (const key of Object.keys(localStorage)) if (/^app-(outs|in)-/.test(key)) localStorage.removeItem(key);
   // Most have had to do with this app before.
   if (!isNew) for (const account of [me, (who as Partial<Who>).address]) if (account) know("app", account);
   const { flyby } = session();
@@ -804,6 +806,14 @@ test("a tab whose other one is withdrawing says that only until there is news", 
   purse["keep"]({ ...purse.outs[0]!, isPaid: true });
   assert.equal(page.status(), "The 5 XLM from before has arrived at your account.");
   assert.equal(refuse.mock.callCount(), 1);
+  // Nor is it said if that news came while the press waited for the other tab.
+  refuse.mock.mockImplementation(async () => {
+    purse["keep"]({ ...purse.outs[0]!, id: "later", isPaid: true, isUntold: false });
+    throw new Elsewhere("Your other tab is withdrawing right now, so nothing was sent from this one.");
+  });
+  page.type("money-amount", "25");
+  await go(page);
+  assert.equal(page.status(), "The 5 XLM from before has arrived at your account.");
 });
 
 test("a press that began in the box, as text is selected, closes nothing", async () => {
@@ -1330,4 +1340,38 @@ test("an account that is refused while the money is about to leave gets nothing"
   assert.deepEqual([page.went, page.money.purse.outs], [[], []]);
   assert.doesNotMatch(page.status(), /on its way/);
   localStorage.removeItem("flyby-refused");
+});
+
+test("the list has what an earlier session left, to be removed by hand, and an arrival from there empties the form too", async (t) => {
+  const first = await open(), { flyby } = first.money.purse as unknown as { flyby: sdk.Flyby }, { status } = flyby, now = status.operator;
+  dialog()!.close();
+  status.operator = 1000 + now;
+  const then = first.tab();
+  keep(then.purse, lost({ at: Date.now() - 1000 }));
+  keep(then.purse, lost({ id: "b", to: me, amount: String(7n * TOKEN), total: "1", isUntold: false }));
+  localStorage.setItem(then.purse["deposit"](then.purse.coins[0]!).place, `${20n * TOKEN} signed`);
+  status.operator = now;
+  leave();
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const { purse, open: shows } = first.tab(), panel = dialogs().at(-1)!, all = () => panel.all.map(({ textContent }) => textContent);
+  await shows();
+  const rows = () => panel.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent), to = `${friend.slice(0, 4)}…${friend.slice(-4)}`;
+  assert.equal(rows().length, 3);
+  assert.match(rows()[0]!, new RegExp(`5 XLM to ${to}: we can't tell whether it went out\\. Look at the account, and remove this once you know\\.`));
+  assert.match(rows()[1]!, /7 XLM is on its way to your account\./);
+  assert.match(rows()[2]!, /^You approved 20 XLM from Stellar in an earlier session, and we can't tell whether it was taken\. Look at your account, and remove this once you know\./);
+  const amount = panel.all.find(({ id }) => id === "money-amount")!;
+  amount.value = "5";
+  // A page of that session is still open, and finds it.
+  const [old] = purse.before, noted = (id: string, more: Partial<Out>) => old!["note"](purse.all.find((out) => out.id === id)!, more);
+  noted("a", { total: "1" });
+  assert.deepEqual([all().includes(`The 5 XLM from before is on its way to ${to}.`), amount.value], [true, ""]);
+  noted("b", { isPaid: true });
+  assert.ok(all().includes(`The 7 XLM from before has arrived at your account. The 5 XLM from before is on its way to ${to}.`));
+  assert.equal(rows().length, 2);
+  for (let left = 2; left--; ) {
+    panel.all.find(({ textContent }) => textContent === "Remove")!.press();
+    await turns();
+    assert.equal(rows().length, left);
+  }
 });

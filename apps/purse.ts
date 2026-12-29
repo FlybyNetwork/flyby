@@ -65,7 +65,7 @@ export const sumOf = ({ amount, symbol }: Pick<Out, "amount" | "symbol">) => amo
 
 /** Whether nobody knows yet if it went out. */
 export const isUnknown = ({ total, isBack }: Out) => !total && !isBack;
-const hasEnd = ({ isPaid, isBack }: Out) => !!(isPaid || isBack);
+export const hasEnd = ({ isPaid, isBack }: Out) => !!(isPaid || isBack);
 /** And that for so long that the player may put an end to it. */
 export const isOld = (out: Out) => isUnknown(out) && Date.now() - out.at > OLD_MS;
 
@@ -126,8 +126,11 @@ export class Purse {
   /** Told once, in all tabs together, of each withdrawal that Stellar has paid, or that surely never left. As with `came`, `false` says that
    * nobody was there to hear it. */
   private over: (out: Out) => unknown;
+  /** The player's sessions before this one, as far as there is something of them. What is open there is shown and followed, and has no say in
+   * anything new. */
+  readonly before: Purse[];
 
-  constructor(flyby: Flyby, name: string, me: Player, changed = () => {}, over: (out: Out) => unknown = () => {}) {
+  constructor(flyby: Flyby, name: string, me: Player, changed = () => {}, over: (out: Out) => unknown = () => {}, isBefore = false) {
     this.flyby = flyby;
     this.name = name;
     this.me = me;
@@ -139,6 +142,14 @@ export class Purse {
     this.place = `${name}-outs-${whose}`;
     this.comes = `${name}-in-${whose}`;
     this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
+    const sessions = Object.keys(localStorage).flatMap((key) => {
+      const [, hub, operator, whose] = key.startsWith(`${name}-`) ? /^(?:outs|in)-(\w+)-(\d+)-(\w+)-/.exec(key.slice(name.length + 1)) ?? [] : [];
+      return whose === toBase58(me.address) && (hub !== flyby.status.hub || Number(operator) !== flyby.status.operator) ? `${hub}-${operator}` : [];
+    });
+    this.before = isBefore ? [] : [...new Set(sessions)].map((one) => {
+      const [hub, operator] = one.split("-");
+      return new Purse({ ...flyby, status: { ...flyby.status, hub: hub!, operator: Number(operator) } }, name, me, () => this.changed(), (out) => this.over(out), true);
+    });
   }
 
   private coinOf(symbol: string) {
@@ -152,6 +163,11 @@ export class Purse {
     const kept = Object.keys(localStorage).filter((key) => key.startsWith(start) && !this.unkept.has(key.slice(start.length)))
       .flatMap((key) => localStorage.getItem(key) ?? []).map((text) => JSON.parse(text) as Out);
     return [...kept, ...this.unkept.values()].sort((a, b) => b.at - a.at);
+  }
+
+  /** Those of the sessions before too, which come last. */
+  get all(): Out[] {
+    return [...this.outs, ...this.before.flatMap(({ outs }) => outs)];
   }
 
   private keep(out: Out, isNeeded = false) {
@@ -190,6 +206,7 @@ export class Purse {
         return false;
       }
     };
+    for (const old of this.before) old.tellEnds();
     for (const out of this.outs) {
       if (out.id === this.sending) continue;
       if (isUnknown(out)) this.open.set(out.id, out);
@@ -213,12 +230,20 @@ export class Purse {
     this.tellEnds();
   }
   /** Those that left, or surely didn't, without the player having seen that here, the oldest first. */
-  get untold() {
+  get untold(): Out[] {
+    return [...this.before.flatMap(({ untold }) => untold), ...this.mine];
+  }
+  private get mine() {
     return this.outs.filter((out) => !isUnknown(out) && !this.heard.has(out.id)).reverse();
   }
   /** The player has seen what became of these. */
   saw(outs: Out[]) {
     for (const out of outs) {
+      const old = this.from(out);
+      if (old) {
+        old.saw([out]);
+        continue;
+      }
       this.heard.add(out.id);
       this.open.delete(out.id);
       this.put({ ...this.now(out), isUntold: false, ...(hasEnd(out) && { isSaid: true }) });
@@ -226,11 +251,16 @@ export class Purse {
   }
   /** Whether nobody could tell for so long that the player may put an end to it. */
   isLost(out: Out) {
-    return isOld(out) && this.looked.has(out.id);
+    return this.from(out) ? isUnknown(out) : isOld(out) && this.looked.has(out.id);
+  }
+  /** The session before that it is of. */
+  from(out: Out) {
+    const holds = ({ outs }: Purse) => outs.some(({ id }) => id === out.id);
+    return holds(this) ? undefined : this.before.find(holds);
   }
   /** The player looked for themselves, and wants no more word of it. */
   dismiss(id: string) {
-    this.drop(id);
+    for (const one of [this, ...this.before]) one.drop(id);
     this.open.delete(id);
     this.changed();
   }
@@ -245,7 +275,7 @@ export class Purse {
         this.open.delete(gone.id);
         throw new Told(`The ${sumOf(gone)} from before ended or was removed in another tab, so nothing more was sent. Look at your balance, and press again to send this too.`);
       }
-      for (const earlier of [...this.outs.filter(isUnknown), ...this.untold]) {
+      for (const earlier of [...this.outs.filter(isUnknown), ...this.mine]) {
         step("One moment, looking up an earlier withdrawal");
         const went = await this.settle(earlier);
         if (went) throw new Before(earlier);
@@ -476,6 +506,12 @@ export class Purse {
     return deposit;
   }
 
+  /** The player looked for themselves what became of one that an earlier session never saw. */
+  forget(coin: Coin) {
+    this.deposit(coin).set();
+    this.changed();
+  }
+
   /** What was approved to come here, in any tab, and has not been seen on the session yet. */
   coming(coin: Coin) {
     return this.deposit(coin).sum;
@@ -538,8 +574,6 @@ export class Purse {
       if (!isOurs) {
         // Another tab's may be on its way.
         if (amount !== undefined) waits();
-        // Or it has seen it through, and says so itself.
-        else if (!this.coming(coin)) return 0n;
         throw unsent(e);
       }
       throw e;
@@ -554,7 +588,7 @@ export class Purse {
     this.came = came;
     this.takeOver();
     this.tellEnds();
-    for (const out of this.outs) void (out.isPaid ? this.link(out) : this.follow(out));
+    for (const one of [this, ...this.before]) for (const out of one.outs) void (out.isPaid ? one.link(out) : one.follow(out));
     void this.settleAll();
     await Promise.all(this.coins.map(async (coin) => {
       const { symbol } = coin;
