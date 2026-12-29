@@ -4,7 +4,7 @@ import { rpc, type Transaction } from "@stellar/stellar-sdk";
 import { load, save } from "./text.ts";
 
 /** The folder may be all that knows who the deposits belong to, so neither tells anyone to give it up. */
-const PAID = "The account that pays this session's cash-outs was used from outside this folder, so another copy of the folder runs, or ran since. Stop this one and go on with that copy, as this one would pay again whatever that one paid. Delete neither: they say what each user has";
+const PAID = "An account that only this session uses, for cash-outs or commits, was used from outside this folder, so another copy of the folder runs, or ran since. Stop this one and go on with that copy, as this one would pay again whatever that one paid. Delete neither: they say what each user has";
 const USED = (number: bigint) =>
   `The account of this session's owner was used from outside this folder. If another copy of the folder runs, or ran since, stop this one and go on with that copy, as both would pay the same cash-outs. If not, someone sent a transaction with the owner's key. Only then, start this one once with --take-over ${number}. Keep the folder in any case: it says what each user has`;
 
@@ -45,11 +45,12 @@ export class Numbers {
   static open(file: string, accounts: Map<string, bigint>, server: Server, owner: Owner) {
     const saved: Record<string, Last | bigint> = existsSync(file) ? load(file) : {};
     const last: Record<string, Last> = {};
-    for (const [account, used] of accounts) {
-      const old = saved[account] ?? used;
+    // Also those that are not in use this time.
+    for (const [account, old] of Object.entries({ ...Object.fromEntries(accounts), ...saved })) {
       last[account] = typeof old === "bigint" ? { number: old, hashes: [], at: 0 } : old;
-      if (account === owner.account && used === owner.takeOver && used >= last[account].number) last[account] = { number: used, hashes: [], at: 0 };
     }
+    const seen = accounts.get(owner.account)!;
+    if (seen === owner.takeOver && seen >= last[owner.account]!.number) last[owner.account] = { number: seen, hashes: [], at: 0 };
     const ahead = [...accounts].filter(([account, used]) => used > last[account]!.number);
     if (ahead.some(([account]) => account !== owner.account)) throw new Error(PAID);
     if (ahead[0]) throw new Error(USED(ahead[0][1]));

@@ -123,7 +123,7 @@ const address = engineAddress(app);
 for (let i = 0; i &lt; 10; i++) await run(player, increment.invocation(address, gas(), { delegation }));
 await run(player, commit.invocation(address, gas(), { delegation }));
 
-// Stellar has the new count a ledger or two later, or a few more while other apps commit too.
+// Stellar has the new count a ledger or two later, or a few more while many other apps commit too.
 const onStellar = async () => (await counter.count({ user: user.publicKey() })).result.unwrap();
 await until(async () => (await onStellar()) === 10n);
 console.log(await onStellar());

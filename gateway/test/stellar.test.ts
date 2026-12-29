@@ -121,6 +121,40 @@ test("an app's code cannot run up the operator's fees", async () => {
   await calls.commit({ app, commits, actions: [] });
 });
 
+test("commits go out side by side from accounts of their own, and none of them can be robbed", async () => {
+  const senders = [Keypair.random(), Keypair.random()];
+  await Promise.all(senders.map((k) => friendbot(net, k.publicKey())));
+  const stellar = openRpc(net);
+  const { hub, operator } = calls;
+  const sent: string[] = [];
+  const beside = hubCalls({ stellar, hub: hub as ReturnType<typeof openHub>, operator, owner: owner!, payer: payer!, signer: signer!, senders, sending: async (tx) => void sent.push(tx.source) });
+  assert.equal(beside.atOnce, 2);
+  const state = Buffer.alloc(8);
+  await (await probe.delegate({ hub: hub.options.contractId, operator, engine_app: randomBytes(32), first: 10, count: 2, state })).signAndSend();
+  const app = probe.options.contractId as string;
+  const key = (n: number) => Buffer.from([0, 0, 0, n]);
+  const before = [(await stellar.getAccount(owner!.publicKey())).sequenceNumber(), await balance()];
+  const xlm = await assetContract(net, stranger!);
+  const thefts = [owner!, ...senders].map((k, i) => ({
+    number: 10n + BigInt(i), contract: app, data: Buffer.concat([xlm, k.publicKey()].map((a) => Buffer.from(new Address(a).toScVal().toXdr()))),
+  }));
+  const { delegation } = (await hub.record({ app, key: key(10) })).result!;
+  const other = (await hub.record({ app, key: key(11) })).result!.delegation;
+  await Promise.all([
+    beside.commit({ app, commits: [commit(10, delegation, state, false)], actions: thefts }),
+    beside.commit({ app, commits: [commit(11, other, state, false)], actions: [] }),
+  ]);
+  for (const n of [10, 11]) assert.equal((await hub.record({ app, key: key(n) })).result!.commits, 1n);
+  // A server that has not come to an app's last commit would refuse the next.
+  const { sequence } = await stellar.getLatestLedger();
+  const next = { app, commits: [{ ...commit(10, delegation, state, false), after: 1n, number: 2n }], actions: [] };
+  await assert.rejects(beside.commit(next, undefined, sequence + 100), (e: Error) => !(e instanceof Refused) && /is behind/.test(e.message));
+  const { ledger } = await beside.commit(next, undefined, sequence);
+  assert(ledger > sequence);
+  assert.deepEqual(sent.slice(0, 2).sort(), senders.map((k) => k.publicKey()).sort());
+  assert.deepEqual([(await stellar.getAccount(owner!.publicKey())).sequenceNumber(), await balance()], before);
+});
+
 test("a call Stellar refuses is told apart from one that did not get through", async () => {
   const out = {
     token: await assetContract(net, app),

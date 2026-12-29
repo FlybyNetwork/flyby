@@ -78,6 +78,8 @@ const ANSWER_MS = 10_000;
  * it up, at about 800 entries a token, and a deposit waits while there is none; this is
  * more than the engine could write between two top-ups. */
 const STORAGE = 1_000_000n * TOKEN;
+/** Accounts that send commits, one each a ledger. */
+const SENDERS = 8;
 
 /** In the order `status.feeds` lists them, which apps may rely on. */
 export const FEEDS: readonly string[] = ["BTC/USD", "XLM/USD"];
@@ -197,10 +199,19 @@ export async function startSession(options: SessionOptions) {
     if (tip < saved.progress.block - 1n) {
       throw new Error(`The engine in ${dir} ends at block ${tip}, but this session was read up to ${saved.progress.block - 1n}: its chain is an older copy. Bring back files that were copied while it was stopped`);
     }
-    const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => {
-      const account = await stellar.getAccount(key.publicKey());
-      return [account.accountId(), BigInt(account.sequenceNumber())] as const;
-    })), options.onError);
+    const usedBy = async (key: Keypair) => BigInt((await stellar.getAccount(key.publicKey())).sequenceNumber());
+    const used = await patiently(() => Promise.all([keys.owner, keys.payer].map(async (key) => [key.publicKey(), await usedBy(key)] as const)), options.onError);
+    // Without some of them the others send the commits, and without any the owner's does, as before there were any.
+    const senders = (await Promise.all(keys.senders.map(async (key) => {
+      try {
+        const number = await usedBy(key).catch(() => friendbot(net, key.publicKey()).then(() => usedBy(key)));
+        return [{ key, number }];
+      } catch (e) {
+        options.onError(new Error(`An account that sends commits could not be made, so fewer go at once: ${e instanceof Error ? e.message : e}`));
+        return [];
+      }
+    }))).flat();
+    for (const { key, number } of senders) used.push([key.publicKey(), number]);
     const numbers = Numbers.open(numbersFile, new Map(used), stellar, { account: keys.owner.publicKey(), takeOver: options.takeOver });
     /** An order takes a while, and one that is still on its way to Stellar must not hold up a stop. */
     let stopped = false;
@@ -296,15 +307,15 @@ export async function startSession(options: SessionOptions) {
     const payments = new Payments(paymentsFile(dir, saved));
     /** Nobody has looked yet while it is undefined. */
     let held = options.holdFirst ? undefined : false;
-    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys });
-    /** Stellar takes one transaction of an account at a time. A commit that meets an order of the faucet's is lost, which shows only after a minute. */
+    const calls = hubCalls({ stellar, hub, operator: saved.operator, council: saved.council, sending: (tx) => numbers.sending(tx), ...keys, senders: senders.map((s) => s.key) });
+    /** Stellar takes one transaction of an account at a time. What meets an order of the faucet's is lost, which shows only after a minute. */
     const turns = new Turns(1, 1);
     const bridge = startBridge({
       held: () => held !== false,
       isFull: options.isFull,
       payments,
       stellar,
-      calls: { ...calls, commit: (bundle, signal) => turns.run("", () => calls.commit(bundle, signal), signal) },
+      calls: senders.length ? calls : { ...calls, commit: (bundle, signal, since) => turns.run("", () => calls.commit(bundle, signal, since), signal) },
       client,
       wallet,
       port,
@@ -317,7 +328,7 @@ export async function startSession(options: SessionOptions) {
       report: options.report,
     });
     const ours = [port, tasks, random, passes, ...[...feeds, ...tokens].map((c) => c.engine)];
-    const accounts = [keys.owner, keys.payer].map((key) => key.publicKey());
+    const accounts = used.map(([account]) => account);
     const fill = () => {
       void topUp(client, wallet, ours).catch(options.onError);
       for (const account of accounts) void refill(options.stellar, account).catch(options.onError);
@@ -664,6 +675,10 @@ export function checkRecords(dir: string, accounts: string[]) {
   }
 }
 
+/** They send the commits, which the owner signs too. Made from its key, so that a session from before has them as well. */
+export const sendersOf = (owner: string) =>
+  Array.from({ length: SENDERS }, (_, i) => Keypair.fromRawEd25519Seed(createHmac("sha256", Buffer.from(owner, "hex")).update(`flyby_sender/${i}`).digest()));
+
 function loadKeys(dir: string) {
   const file = join(dir, "keys.json");
   if (!existsSync(file)) {
@@ -680,6 +695,7 @@ function loadKeys(dir: string) {
     owner: stellar(seeds.owner),
     payer: stellar(seeds.payer),
     signer: stellar(seeds.signer),
+    senders: sendersOf(seeds.owner),
     engine: Ed25519Signer.fromSeed(Buffer.from(seeds.engine, "hex")),
   };
 }

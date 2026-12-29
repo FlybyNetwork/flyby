@@ -18,6 +18,7 @@ import {
   xdr,
 } from "@stellar/stellar-sdk";
 import { askCouncil, type Claim, type Council } from "./council.ts";
+import { Turns } from "./turns.ts";
 
 const ARTIFACTS = new URL("../../contracts/stellar/", import.meta.url);
 
@@ -63,7 +64,7 @@ export async function assetContract(net: StellarNetwork, key: Keypair, asset = A
 }
 
 function perform(net: StellarNetwork, key: Keypair, operation: xdr.Operation) {
-  return submit(openRpc(net), net.passphrase, key, operation);
+  return submit(openRpc(net), net.passphrase, [key], operation);
 }
 
 /** Stellar looked at the transaction and will not take it as it is. */
@@ -92,19 +93,20 @@ const MAX_FEE = 10_000_000n;
  * errors that look like its own trouble, which would be tried again unchanged. */
 const MOST_BYTES = 300_000;
 
-/** Sends one operation and waits for it. `key` pays, and its signature stands
+/** Sends one operation and waits for it. The first of `keys` pays, and their signatures stand
  * for nothing beyond what the operation itself says it authorises. */
 async function submit(
   server: rpc.Server,
   passphrase: string,
-  key: Keypair,
+  keys: [Keypair, ...Keypair[]],
   operation: xdr.Operation,
   signal?: AbortSignal,
   maxFee?: bigint,
   sending?: (tx: Transaction) => Promise<void>,
   footprint?: xdr.SorobanTransactionData,
+  since = 0,
 ) {
-  const builder = new TransactionBuilder(await server.getAccount(key.publicKey()), {
+  const builder = new TransactionBuilder(await server.getAccount(keys[0].publicKey()), {
     fee: BID,
     networkPassphrase: passphrase,
   });
@@ -113,16 +115,17 @@ async function submit(
   if (tx.toEnvelope().toXdr().length > MOST_BYTES) throw new Refused("It is too large");
   // "enforce" fails on a missing authorisation; the default would add it for us to sign.
   const simulated = await asked(server.simulateTransaction(tx, undefined, footprint ? undefined : "enforce"));
+  if (simulated.latestLedger < since) throw new Error("Stellar's server is behind");
   if (rpc.Api.isSimulationError(simulated)) throw new Refused(simulated.error);
   if (maxFee !== undefined && BigInt(simulated.minResourceFee) > maxFee) {
     throw new Refused(`It would cost ${simulated.minResourceFee} stroops, over the limit`);
   }
   const ready = rpc.assembleTransaction(tx, simulated).build();
-  ready.sign(key);
+  ready.sign(...keys);
   signal?.throwIfAborted();
   await sending?.(ready);
   signal?.throwIfAborted();
-  return (await land(server, ready, { signal })).txHash;
+  return land(server, ready, { signal });
 }
 
 /** Refusals that can also come when the same transaction has landed already. */
@@ -194,7 +197,7 @@ export async function payRent(
   const least = Math.min(...entries.map((e) => e.liveUntilLedgerSeq ?? 0)) - latestLedger;
   if (entries.length === 2 && least > (most * 2) / 3) return;
   const footprint = new SorobanDataBuilder().setReadOnly(keys).build();
-  await submit(server, net.passphrase, key, Operation.extendFootprintTtl({ extendTo: most }), undefined, undefined, sending, footprint);
+  await submit(server, net.passphrase, [key], Operation.extendFootprintTtl({ extendTo: most }), undefined, undefined, sending, footprint);
 }
 
 /** Whether Stellar has a contract. Throws if the server doesn't say, while `getAccount` calls that "not found" too. */
@@ -207,8 +210,11 @@ export async function isThere(server: Pick<rpc.Server, "getLedgerEntries">, cont
 export interface HubCalls {
   hub: Pick<Hub, "record" | "paid" | "parseEvent" | "spec" | "options">;
   operator: number;
-  /** Both throw `Refused`, or something else when it may work later or has worked unseen. */
-  commit(bundle: Bundle, signal?: AbortSignal): Promise<string>;
+  /** How many commits can be on their way at once. */
+  atOnce: number;
+  /** Both throw `Refused`, or something else when it may work later or has worked unseen. A server of Stellar's that has not
+   * come to ledger `since`, that of the app's last commit, is not believed. */
+  commit(bundle: Bundle, signal?: AbortSignal, since?: number): Promise<{ hash: string; ledger: number }>;
   cashOut(out: CashOut, signal?: AbortSignal): Promise<string>;
 }
 
@@ -219,6 +225,8 @@ export function hubCalls(o: {
   owner: Keypair;
   payer: Keypair;
   signer: Keypair;
+  /** Accounts that send the commits, as Stellar takes one transaction of each a ledger. Without them the owner's does. */
+  senders?: Keypair[];
   council?: Council;
   /** Told of each transaction before it is sent. */
   sending?: (tx: Transaction) => Promise<void>;
@@ -231,7 +239,8 @@ export function hubCalls(o: {
       functionName: method,
       args: hub.spec.funcArgsToScVals(method, args),
     });
-  const send = (key: Keypair, invocation: xdr.InvokeContractArgs, asOwner: boolean, signal?: AbortSignal) => {
+  const send = (sender: Keypair, invocation: xdr.InvokeContractArgs, asOwner: boolean, signal?: AbortSignal, since?: number) => {
+    const isForOwner = asOwner && sender !== o.owner;
     // A bundle runs code of apps we do not know. Signing for the hub call alone, with
     // nothing below it, means none of them can spend or act in the owner's name.
     const entry = new xdr.SorobanAuthorizationEntry({
@@ -242,25 +251,38 @@ export function hubCalls(o: {
       }),
     });
     const operation = Operation.invokeHostFunction({
+      source: isForOwner ? o.owner.publicKey() : undefined,
       func: xdr.HostFunction.hostFunctionTypeInvokeContract(invocation),
       auth: asOwner ? [entry] : [],
     });
-    return submit(o.stellar, networkPassphrase, key, operation, signal, MAX_FEE, o.sending);
+    return submit(o.stellar, networkPassphrase, isForOwner ? [sender, o.owner] : [sender], operation, signal, MAX_FEE, o.sending, undefined, since);
   };
   const sign = async (what: Claim, message: Uint8Array, signal?: AbortSignal) => [
     { signer: 0, signature: o.signer.sign(message) },
     ...(o.council ? await askCouncil(o.council, o.signer, what, message, signal) : []),
   ];
+  const free = o.senders?.length ? [...o.senders] : [o.owner];
+  const atOnce = free.length;
+  const turns = new Turns(atOnce, atOnce);
   return {
     hub,
     operator,
-    commit: async (bundle, signal) => {
+    atOnce,
+    commit: async (bundle, signal, since) => {
       const signatures = await sign({ bundle }, bundleMessage(hub, operator, bundle), signal);
-      return send(o.owner, call("commit", { operator, ...bundle, signatures }), true, signal);
+      return turns.run("", async () => {
+        const sender = free.shift()!;
+        try {
+          const { txHash, ledger } = await send(sender, call("commit", { operator, ...bundle, signatures }), true, signal, since);
+          return { hash: txHash, ledger };
+        } finally {
+          free.push(sender);
+        }
+      }, signal);
     },
     cashOut: async (out, signal) => {
       const signatures = await sign({ out }, cashOutMessage(hub, operator, out), signal);
-      return send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal);
+      return (await send(o.payer, call("cash_out", { operator, ...out, signatures }), false, signal)).txHash;
     },
   };
 }

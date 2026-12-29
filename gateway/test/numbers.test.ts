@@ -70,6 +70,15 @@ test("nobody can take over where another copy has paid", async (t) => {
   for (const owners of [10n, 11n]) assert.throws(() => open([["G1", owners], ["G2", 6n]], file, 6n), (e: Error) => /go on with that copy/.test(e.message) && !/take-over|new session/.test(e.message));
 });
 
+test("an account that sends commits tells of another copy too, also after a start without it", async (t) => {
+  const { tx, land, open } = world(t);
+  const numbers = open([["G1", 10n], ["G3", 5n]]);
+  await numbers.sending(tx("G3", 6));
+  land(tx("G3", 6));
+  open([["G1", 10n]]);
+  assert.throws(() => open([["G1", 10n], ["G3", 7n]]), /go on with that copy/);
+});
+
 test("of two copies that send at the same moment, the one that lost sends nothing more", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const { tx, land, open, file, stellar } = world(t);

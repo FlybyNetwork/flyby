@@ -42,7 +42,7 @@ class PretendHub {
   /** What happens to a call on its way: it may fail before landing, or after, or land
    * only once the next try has begun. */
   trouble: () => "before" | "after" | "late" | undefined = () => undefined;
-  late?: () => void;
+  late: (() => void)[] = [];
   /** The ledger its answers are from. */
   ledger = 1;
   behind = false;
@@ -64,12 +64,19 @@ class PretendHub {
 
   calls: HubCalls = {
     operator: 1,
+    atOnce: 1,
     hub: {
       record: async ({ app, key }: any) => {
         const found = this.records.get(`${app}/${key[0]}`);
         const result = this.behind ? undefined : found && { ...found, operator: 1 };
-        this.late?.();
-        this.late = undefined;
+        for (const change of this.late.splice(0)) {
+          try {
+            change();
+          } catch (e) {
+            // Stellar takes it and it fails, as another came first.
+            if (!(e instanceof Refused)) throw e;
+          }
+        }
         return { result, simulation: { latestLedger: this.behind ? this.behindAt : this.ledger } };
       },
       paid: async ({ to }: any) => ({ result: this.paid.get(to) ?? 0n }),
@@ -102,13 +109,14 @@ class PretendHub {
           this.ran.push(Buffer.from(a.data).toString());
         }
       }),
-    cashOut: (out) => {
+    cashOut: async (out) => {
       this.signed.set(out.to, out.total);
-      return this.land(() => {
+      const { hash } = await this.land(() => {
         if (this.refusesPayment(out)) throw new Refused("no trustline");
         if (out.total <= (this.paid.get(out.to) ?? 0n)) throw new Refused("NothingDue");
         this.paid.set(out.to, out.total);
       });
+      return hash;
     },
   };
 
@@ -129,13 +137,13 @@ class PretendHub {
     await sleep(this.delay);
     const trouble = this.trouble();
     if (trouble === "late") {
-      this.late = change;
+      this.late.push(change);
       throw new Error("no answer yet");
     }
     if (trouble === "before") throw new Error("lost on the way");
     change();
     if (trouble === "after") throw new Error("reply lost");
-    return "hash";
+    return { hash: "hash", ledger: ++this.ledger };
   }
 }
 
@@ -423,8 +431,9 @@ test("a refused payment waits, is not forgotten, and stops no other", async () =
   assert.deepEqual(waiting(file), []);
 });
 
-test("lost replies and restarts repeat nothing and lose nothing", async () => {
+for (const atOnce of [1, 4]) test(`lost replies and restarts repeat nothing and lose nothing, with ${atOnce} at once`, async () => {
   const hub = new PretendHub();
+  hub.calls.atOnce = atOnce;
   const bundles: Queued[] = [];
   const wanted: string[] = [];
   for (const app of ["a", "b", "c"]) {
@@ -433,9 +442,13 @@ test("lost replies and restarts repeat nothing and lose nothing", async () => {
       wanted.push(`${app}${n}`);
       bundles.push(bundle(app, (n % 5n) + 1n, n, `${app}${n}`));
     }
+    // The first goes home, which must not come before its actions.
+    const home = bundle(app, 1n, 201n);
+    home.commits[0]!.release = true;
+    bundles.push(home);
   }
   let i = 0;
-  hub.trouble = () => (["before", undefined, "after", undefined, "after"] as const)[i++ % 5];
+  hub.trouble = () => (["before", undefined, "after", undefined, "late", undefined, "after"] as const)[i++ % 7];
   let progress: Partial<Progress> = { bundles };
   const file = owing([cashOut("x", 3n), cashOut("y", 4n)]);
   for (let left = 1, runs = 0; left > 0; runs++) {
@@ -446,9 +459,65 @@ test("lost replies and restarts repeat nothing and lose nothing", async () => {
     progress = b.saved.current ?? progress;
     left = progress.bundles!.length + waiting(file).length;
   }
-  assert.deepEqual([...hub.ran].sort(), wanted.sort());
+  for (const app of ["a", "b", "c"]) assert.deepEqual(hub.ran.filter((name) => name.startsWith(app)), wanted.filter((name) => name.startsWith(app)));
+  assert.equal(hub.records.size, 12);
   for (const { commits } of hub.records.values()) assert(commits >= 196n);
   assert.deepEqual([...hub.paid].sort(), [["x", 3n], ["y", 4n]]);
+});
+
+/** Tells which bundles are on their way at each moment one more is sent. */
+function watch(hub: PretendHub) {
+  const under: Bundle[] = [];
+  const seen: Bundle[][] = [];
+  const { commit } = hub.calls;
+  hub.calls.commit = async (b) => {
+    under.push(b);
+    seen.push([...under]);
+    try {
+      return await commit(b);
+    } finally {
+      under.splice(under.indexOf(b), 1);
+    }
+  };
+  return seen;
+}
+
+test("as many apps commit at once as there are accounts, and each one after the other", async () => {
+  const hub = new PretendHub();
+  hub.delay = 50;
+  hub.calls.atOnce = 3;
+  const seen = watch(hub);
+  const apps = ["a", "b", "c", "d", "e"];
+  const engine = new PretendEngine();
+  const bundles = apps.flatMap((app) => {
+    hub.give(app, 1n);
+    // More than go into one.
+    return Array.from({ length: 100 }, (_, n) => bundle(app, 1n, BigInt(n + 1), `${app}${n}`));
+  });
+  const b = open(hub, { bundles }, engine);
+  await until("all of them", () => hub.ran.length === 500);
+  await b.stop();
+  assert.equal(Math.max(...seen.map((s) => s.length)), 3);
+  for (const s of seen) assert.equal(new Set(s.map((b) => b.app)).size, s.length);
+  for (const app of apps) assert.deepEqual(hub.ran.filter((name) => name.startsWith(app)), Array.from({ length: 100 }, (_, n) => `${app}${n}`));
+});
+
+test("two apps whose actions call one contract take turns, and others go beside them", async () => {
+  const hub = new PretendHub();
+  hub.delay = 50;
+  hub.calls.atOnce = 3;
+  const seen = watch(hub);
+  const bundles = ["a", "b", "c"].map((app) => {
+    hub.give(app, 1n);
+    const b = bundle(app, 1n, 1n, app);
+    if (app !== "c") b.actions[0]!.contract = "shared";
+    return b;
+  });
+  const b = open(hub, { bundles });
+  await until("all of them", () => hub.ran.length === 3);
+  await b.stop();
+  assert.equal(Math.max(...seen.map((s) => s.length)), 2);
+  for (const s of seen) assert(s.filter((b) => b.app !== "c").length <= 1);
 });
 
 test("a lost reply repeats no action while other records are held", async () => {
@@ -489,6 +558,42 @@ test("a server that is behind does not make a commit vanish", async () => {
   hub.behind = false;
   await until("the commit", () => hub.ran.length === 1);
   await b.stop();
+});
+
+test("a server from before an app's last commit is not believed, and nothing is refused for it", async () => {
+  const hub = new PretendHub();
+  hub.give(app, 1n);
+  const { commit, hub: { record } } = hub.calls;
+  /** How many more answers come from a server that has not seen the first commit. */
+  let old = 0;
+  const refusals: string[] = [];
+  hub.calls.commit = async (b, signal, since = 0) => {
+    try {
+      if (old) {
+        old--;
+        throw since > 1 ? new Error("Stellar's server is behind") : new Refused("WrongCommit");
+      }
+      return await commit(b, signal, since);
+    } catch (e) {
+      if (e instanceof Refused) refusals.push(e.message);
+      throw e;
+    }
+  };
+  hub.calls.hub.record = (async (of: never) => {
+    if (!old) return record(of);
+    old--;
+    return { result: { delegation: 1n, commits: 0n, operator: 1 }, simulation: { latestLedger: 1 } };
+  }) as never;
+  const engine = new PretendEngine();
+  const b = open(hub, {}, engine);
+  engine.commit([1n], 1n, ["first"]);
+  await until("the first", () => hub.ran.length === 1);
+  old = 2;
+  engine.commit([1n], 2n, ["second"]);
+  await until("the second", () => hub.ran.length === 2);
+  await b.stop();
+  assert.deepEqual([old, refusals], [0, []]);
+  assert.equal(hub.records.get(`${app}/1`)!.commits, 2n);
 });
 
 test("a server from before a record left Stellar does not make its last commit vanish", async () => {

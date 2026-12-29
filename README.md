@@ -220,19 +220,19 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 - **History is never trimmed:** about 2 GB a day idle ([measured](evidence/at-rest.txt)), far more in use. At full speed,
   [start a new session](https://flyby.network/docs/operator/) every two days.
 - **Not built:** [a way out for deposits](https://flyby.network/security/#way-out), private sessions, one session across regions, disputes.
-- **One transaction of commits a ledger** for each operator, for one app at a time. [All limits](https://flyby.network/docs/reference/limits/)
+- **Eight transactions of commits a ledger** for each operator, each for another app. [All limits](https://flyby.network/docs/reference/limits/)
 - **Tapline's odds** [can be beaten](https://tapline.trade/odds/) by someone who sees Binance's prices first. In Holdfast
   [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 
 ## Repository
 
-**The core is 2,935 lines in four files** (`wc -l`). Read them first:
+**The core is 2,948 lines in four files** (`wc -l`). Read them first:
 
 | File | Lines | What it does |
 |---|---|---|
 | [hub/lib.rs](stellar/hub/src/lib.rs) | 832 | The hub: locks records, checks commits, holds deposits |
 | [port/lib.rs](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session |
-| [bridge.ts](gateway/src/bridge.ts) | 901 | The bridge: carries records, commits and tokens between the two |
+| [bridge.ts](gateway/src/bridge.ts) | 914 | The bridge: carries records, commits and tokens between the two |
 | [member.ts](gateway/src/member.ts) | 1001 | A council member: runs every block again before it signs |
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.

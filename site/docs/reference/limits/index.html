@@ -14,7 +14,7 @@
               <tr><td>A session contract's answer to a call</td><td>1,024 bytes, a few of them for the length. Return more in parts</td></tr>
               <tr><td>Timer</td><td>Every 50 ms or slower</td></tr>
               <tr><td>Timers and random requests waiting, one app</td><td>1,000. More are dropped <a href="/docs/timers/">for good</a>. 32 are called at once, and 500 for all apps together that never got a record from Stellar, the last 100 of them only for an app with none under way</td></tr>
-              <tr><td>Commits and cash-outs</td><td>For each operator, one Stellar transaction of commits and one cash-out a ledger. Commits are joined. For cash-outs, the longest waiting and the largest of each token take turns. Refused ones get one turn in ten while others wait</td></tr>
+              <tr><td>Commits and cash-outs</td><td>For each operator, eight Stellar transactions of commits, each for another app, and one cash-out a ledger. Commits are joined. For cash-outs, the longest waiting and the largest of each token take turns. Refused ones get one turn in ten while others wait</td></tr>
               <tr><td>Transactions waiting for Stellar, one app</td><td>Over 200, records changed together may arrive apart. Over 1,000 with actions, new actions are dropped. The same goes for 1 MB waiting, or an equal share of 16 MB if more than 16 apps have over 16 KB waiting</td></tr>
               <tr><td>Your contract's answer when a record arrives</td><td>Nine seconds. Then that record and your app's others behind it are released back to Stellar</td></tr>
               <tr><td><a href="/security/#way-out">Way out</a></td><td>720 ledgers after you ask, about an hour</td></tr>

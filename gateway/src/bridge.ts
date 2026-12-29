@@ -140,6 +140,8 @@ interface Queue {
   bundles: Queued[];
   /** The last commit of each record on Stellar, as far as we are sure of it. */
   landed: Map<bigint, bigint>;
+  /** The ledger that its last commit landed in. */
+  ledger: number;
   /** How many bundles to try to send as one. */
   size: number;
   /** The bundle in front that was refused by itself, and how often in a row. */
@@ -149,6 +151,8 @@ interface Queue {
   held: Map<bigint, Patience>;
   /** The last try, counted over all queues. A new one goes behind those that wait, as anyone can bring any number of them. */
   tried: number;
+  /** Whether a loop is at work on it. Only one is, so that its commits arrive in order. */
+  sending: boolean;
 }
 
 interface Release {
@@ -185,7 +189,7 @@ export function startBridge(options: BridgeOptions) {
   const loops = [
     bridge.loop("Stellar to engine", 500, () => bridge.bringIn()),
     bridge.loop("engine to Stellar", 100, () => bridge.collect()),
-    bridge.loop("commits", 100, () => bridge.sendCommits()),
+    ...Array.from({ length: options.calls.atOnce }, () => bridge.loop("commits", 100, () => bridge.sendCommits())),
     bridge.loop("cash-outs", 100, () => bridge.sendCashOuts()),
     bridge.loop("asking who was paid", 10_000, () => bridge.clearPaid()),
     bridge.loop("releases", 100, () => bridge.askReleases()),
@@ -506,7 +510,7 @@ class Bridge {
   private queue(app: string) {
     let q = this.queues.get(app);
     if (!q) {
-      q = { bundles: [], landed: new Map(), size: 16, patience: patience(), held: new Map(), tried: this.tries };
+      q = { bundles: [], landed: new Map(), ledger: 0, size: 16, patience: patience(), held: new Map(), tried: this.tries, sending: false };
       this.queues.set(app, q);
     }
     return q;
@@ -570,10 +574,12 @@ class Bridge {
   private nextToSend(home: boolean) {
     let next: [string, Queue] | undefined;
     let leaving = false;
+    // Two at once may each change what the other's action was tried on, and Stellar then refuses one.
+    const acting = new Set([...this.queues.values()].filter((q) => q.sending).flatMap(actedOn));
     for (const [app, q] of this.queues) {
       const leaves = home && q.bundles.some((b) => b.commits.some((c) => c.release));
       const before = !next || (leaves !== leaving ? leaves : q.tried < next[1].tried);
-      if (!before || q.patience.waiting || !q.bundles.some((b) => maySend(q, b))) continue;
+      if (!before || q.sending || q.patience.waiting || actedOn(q).some((c) => acting.has(c)) || !q.bundles.some((b) => maySend(q, b))) continue;
       next = [app, q];
       leaving = leaves;
     }
@@ -597,6 +603,7 @@ class Bridge {
     for (let next; !this.stop.signal.aborted && (next = this.nextToSend(this.tries % 2 === 1)); ) {
       const [app, q] = next;
       q.tried = ++this.tries;
+      q.sending = true;
       try {
         if (await this.sendOne(app, q)) q.patience.failed();
         else q.patience = patience();
@@ -605,6 +612,8 @@ class Bridge {
         q.landed.clear();
         q.patience.failed();
         this.o.report({ kind: "retrying", what: `commits of ${app}`, why: message(e) });
+      } finally {
+        q.sending = false;
       }
     }
   }
@@ -702,7 +711,8 @@ class Bridge {
     const after = (c: Queued["commits"][number]) => q.landed.get(c.delegation)!;
     const bundle = { ...rest, commits: commits.map((c) => ({ ...c, after: after(c) })) };
     try {
-      const hash = await this.o.calls.commit(bundle, this.stop.signal);
+      const { hash, ledger } = await this.o.calls.commit(bundle, this.stop.signal, q.ledger);
+      q.ledger = ledger;
       q.bundles = q.bundles.filter((b) => !sent.includes(b));
       for (const c of commits) {
         q.held.delete(c.delegation);
@@ -729,8 +739,8 @@ class Bridge {
     for (const some of groups(commits, 10)) {
       const ask = some.map(async ({ key, delegation }) => {
         const { result: record, simulation } = await hub.record({ app, key });
-        // One of several servers may not have the record yet that another told us of.
-        if (simulation && simulation.latestLedger < this.read.ledger) {
+        // One of several servers may not have the record yet that another told us of, or our last commit.
+        if (simulation && simulation.latestLedger < Math.max(this.read.ledger, q.ledger)) {
           throw new Error("Stellar's server is behind");
         }
         const ours = record?.delegation === delegation && record.operator === operator;
@@ -876,6 +886,9 @@ function newestStates(bundles: Queued[]) {
 
 /** The records that a bundle's commits and actions belong to. */
 const about = (b: Queued) => [...b.commits, ...b.actions].map((x) => x.delegation);
+
+/** The contracts on Stellar that its actions call. */
+const actedOn = (q: Queue) => q.bundles.flatMap((b) => b.actions.map((a) => a.contract));
 
 const maySend = (q: Queue, b: Queued) => !about(b).some((d) => q.held.get(d)?.waiting);
 
