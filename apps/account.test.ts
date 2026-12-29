@@ -207,6 +207,25 @@ test("a deposit on its way goes on though other money came first, and makes room
   }
 });
 
+test("an app may take ten times what a player starts with, or all they hold, and gets that again before it runs out", async () => {
+  const { flyby, balances } = session();
+  const [xlm, more] = [toBase58(address(8)), [] as bigint[]];
+  let may = 0n;
+  mock.method(ERC20.v0_1.allowance, "view", async () => ({ value: may }));
+  flyby.approve = async (_wallet, _token, _app, amount) => (more.push(amount / TOKEN), (may += amount), {}) as never;
+  const player = new Player(flyby);
+  assert.equal(await player.allowed(), 0n);
+  assert.deepEqual(more, [], "nothing by itself before the first time");
+  await player.start(none, none);
+  assert.deepEqual(more.splice(0), [1000n]);
+  for (const [had, held, adds] of [[501n, 100n, []], [499n, 100n, [501n]], [1000n, 5000n, [4000n]], [100_000n, 100n, [-99_000n]]] as const) {
+    [may, balances[xlm]] = [had * TOKEN, held * TOKEN];
+    await Promise.all([player.allowed(), player.allowed()]);
+    await new Promise((done) => setTimeout(done));
+    assert.deepEqual(more.splice(0), [...adds], `${had} left, and they hold ${held}`);
+  }
+});
+
 test("what an app kept for its only player is never dropped unread", () => {
   const player = new Player(session().flyby);
   const mine = (both?: (a: string, b: string) => string) => localStorage.getItem(player["mine"]("app-lots", both));

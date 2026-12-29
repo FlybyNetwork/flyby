@@ -42,6 +42,8 @@ export function inTurn<T>(name: string, work: () => Promise<T>, ifFree = false, 
 }
 /** What the faucet gives at once, at most. */
 const MOST_XLM = 1000n * TOKEN;
+/** So many times what a player starts with an app may take, before it is let take more. */
+const TIMES = 10n;
 
 /** What the faucet gave, or may have given, is not here after all that time. */
 export class Late extends Told {
@@ -85,6 +87,8 @@ export class Account {
   private chosenAt: string;
   private askedAt: string;
   private queue: Promise<unknown> = Promise.resolve();
+  /** The tokens that the app is being let take more or less of. */
+  private renewing = new Set<string>();
   protected since = 0n;
 
   constructor(flyby: Flyby, app: ContractAddress, options: AccountOptions) {
@@ -191,10 +195,26 @@ export class Account {
     return isThruputError(e, "contractViewFailed") && this.flyby.client.getContractDeployment({ address: app }).then(({ deployment }) => !deployment, () => false);
   }
 
-  /** What the app may still take of a token. */
-  async allowed(token = this.coin) {
+  private async mayTake(token: ContractAddress) {
     const args = { owner: this.address, spender: this.app };
     return (await ERC20.v0_1.allowance.view({ client: this.flyby.client, address: token, args })).value;
+  }
+
+  /** What the app may still take of a token. That is `TIMES` as much as they start with, or all they hold if that is more. It is brought
+   * back there behind this, once half of it is used up, so that play never stops for it, and also where it is far more. */
+  async allowed(token = this.coin) {
+    const { start } = this.options;
+    if (!start) return this.mayTake(token);
+    const [may, held] = await Promise.all([this.mayTake(token), this.flyby.balance(token, this.address, this.since)]);
+    const [most, name] = [start * TIMES > held ? start * TIMES : held, toBase58(token)];
+    // Before the first time, `start` does it.
+    const isOff = may > 0n && (may < (held > most / 2n ? held : most / 2n) || may > 2n * most);
+    if (isOff && !this.renewing.has(name)) {
+      this.renewing.add(name);
+      void this.inTurn(() => this.flyby.approve(this.wallet, token, this.app, most - may))
+        .catch((e) => console.warn("What the app may take stays as it is:", e)).finally(() => this.renewing.delete(name));
+    }
+    return may;
   }
 
   /** Whether the app may take what a player starts with. If not, `start` lets it. */
@@ -314,7 +334,7 @@ export class Account {
     const isThere = async () => contract || stellar.getAccount(account).then(() => true, () => false);
     const allow = async () => {
       for (const token of this.options.spends) {
-        if ((await this.allowed(token)) < start) await this.flyby.approve(this.wallet, token, this.app, start * 1000n);
+        if ((await this.mayTake(token)) < start) await this.flyby.approve(this.wallet, token, this.app, start * TIMES);
       }
     };
     // It can leave only to an account that is there, as that of whoever signed in, and this page's own is made on the long way.
