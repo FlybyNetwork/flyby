@@ -12,7 +12,6 @@ import { address, session, toldOf } from "./pretend.ts";
 
 const root = join(import.meta.dirname, "..");
 const { flyby } = session();
-Object.assign(flyby.status, { account: toBase58(address(3)), feeds: [{ engine: toBase58(address(4)) }], tasks: toBase58(address(4)) });
 // A project asks our live session, unless this says otherwise.
 process.env.VITE_GATEWAY = "http://127.0.0.1:1";
 /** Which contract on the session is the newest, and how much XLM is in the only budget of the first. */
@@ -20,6 +19,7 @@ let [newest, left] = [0, 0n];
 /** The hash of the code that Stellar has. */
 let onStellar = "";
 const HOME = "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI";
+Object.assign(flyby.status, { hub: HOME, account: toBase58(address(3)), feeds: [{ engine: toBase58(address(4)) }], tasks: toBase58(address(4)) });
 Object.assign(flyby, { faucet: async () => {} });
 Object.assign(flyby.client, {
   getBalance: async () => ({ rawBalance: 1000n * sdk.TOKEN }),

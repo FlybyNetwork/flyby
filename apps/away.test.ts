@@ -70,7 +70,7 @@ test("a page that somebody is signed in on asks a session that is away about onc
   Object.assign(globalThis, {
     window: globalThis, addEventListener: page.addEventListener.bind(page), requestAnimationFrame: () => 0, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
     location: { hash: "", search: "", pathname: "/", href: "http://page.test/", origin: "http://page.test" }, innerWidth: 1000, innerHeight: 800, devicePixelRatio: 1,
-    getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, HTMLElement: class {},
+    getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, HTMLElement: class {}, Option: class {},
     document: anything({ hidden: false, addEventListener() {}, fonts: { ready: Promise.resolve(), load: async () => {} } }),
   });
   shows(ERC20.v0_1.getBalanceOf, 5n);
