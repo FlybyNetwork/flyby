@@ -61,4 +61,4 @@ await program.work(PRICE, {
     buyer.done(id);
   },
   trouble,
-}, { may: (id) => buyer.may(id) });
+}, { may: (id) => buyer.may(id), shop: () => buyer.shop });

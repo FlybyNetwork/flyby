@@ -57,6 +57,21 @@ test("each payment gets a second that the budget has not got yet: first the newe
   assert.deepEqual([seconds(files.read(2n)), prices.asked], [[1002], 0]);
 });
 
+test("one who paid for many holds up nobody: each budget gets a few answers in turn", async () => {
+  const prices = feed(() => true, 5000), at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(prices.from, files);
+  const many = Array.from({ length: 1000 }, (_, i) => pay(i + 1));
+  shop.take([...many, pay(1001, 2)]);
+  assert.equal(await shop.answer(), true);
+  assert.deepEqual([files.read(1n)!.count, files.read(2n)!.count], [10, 1]);
+  // And who comes while it's at it.
+  shop.take([pay(1002, 3)]);
+  assert.equal(await shop.answer(), true);
+  assert.deepEqual([files.read(1n)!.count, files.read(3n)!.count], [20, 1]);
+  let turns = 2;
+  while (await shop.answer()) turns++;
+  assert.deepEqual([turns, files.read(1n)!.count, files.read(1n)!.paid, shop.isBehind], [99, 1000, String(1000n * PRICE), false]);
+});
+
 test("a shop that starts again goes on where it was, and answers nothing twice", async () => {
   const prices = feed(() => true), at = folder(), files = new Files(at.kept, at.page, at.served, app);
   const before = new Shop(prices.from, files);
@@ -158,10 +173,26 @@ test("less than the price buys nothing, and counts as seen", async () => {
 test("only the newest answers stay in the file: more than a program that waits for them leaves open", async () => {
   const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files);
   shop.take(Array.from({ length: 200 }, (_, i) => pay(i + 1)));
-  await shop.answer();
+  while (await shop.answer());
   const sold = files.read(1n)!;
-  assert.deepEqual([sold.count, sold.bought.length, sold.first, sold.last, sold.bought.at(-1)!.second], [200, 96, 801, 1000, 801]);
-  assert(sold.bought.length > 8 * MOST_OPEN);
+  assert.deepEqual([sold.count, sold.bought.length, sold.first, sold.last, sold.bought.at(-1)!.second], [200, 24, 801, 1000, 801]);
+  assert(sold.bought.length > 2 * MOST_OPEN);
+});
+
+test("a program that can't read its answers for a while finds them all, however much the others of its budget buy", async () => {
+  const at = folder(), files = new Files(at.kept, at.page, at.served, app), shop = new Shop(feed(() => true).from, files), said: string[] = [];
+  const slow = new Buyer("slow", async (id) => files.read(id), async () => ({ app, address: "shop", at: Date.now() }), async () => settled(files.read(1n)), (text) => said.push(text));
+  slow.found(1n, "shop", 0n);
+  const its = Array.from({ length: MOST_OPEN }, (_, i) => i + 1);
+  for (const order of its) {
+    slow.paying(1n, BigInt(order));
+    slow.sent(1n, BigInt(order), true);
+  }
+  const from = (agent: string, paid: Payment) => ({ ...paid, agent });
+  shop.take([...its.map((i) => from("slow", pay(i, 1, PRICE, i))), ...Array.from({ length: 700 }, (_, i) => from(`other ${i % 7}`, pay(i + 100)))]);
+  while (await shop.answer());
+  await slow.look();
+  assert.deepEqual([said.filter((line) => line.includes("for order")).length, slow.may(1n)], [MOST_OPEN, true]);
 });
 
 test("the next second is found across a time without prices, and never one that has none", async () => {
@@ -346,13 +377,13 @@ for (const [others, more, hasNote, answered] of [
       files = new Files(at.kept, at.page, at.served, app);
       const shop = new Shop(prices.from, files), look = its.look(files), budgets = its.budgets();
       shop.take(await look(), look.upTo);
-      await shop.answer();
+      while (await shop.answer());
       shop.note();
       await budgets.find();
       const standings = await budgets.standing();
       shop.take(await look(), look.upTo);
       shop.settle(standings);
-      await shop.answer();
+      while (await shop.answer());
       shop.note();
     };
     await start();

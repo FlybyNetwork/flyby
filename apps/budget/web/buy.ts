@@ -27,8 +27,7 @@ const buyer = new Buyer(NETWORKS.testnet, budget, key, inFolder(join(data, "web-
 try {
   const { transaction, amount } = await buyer.buy(url, BigInt(Math.round(most)), ({ answer }) => print(answer));
   console.error(amount ? `Paid ${exact(amount)} XLM. The shop says in ${transaction ?? "no transaction"}` : "It cost nothing");
-  const { total, spent } = await buyer.look();
-  console.error(`${exact(total - spent)} XLM is left`);
+  console.error(await buyer.left());
 } catch (e) {
   console.error((e as Error).message);
   process.exitCode = 1;

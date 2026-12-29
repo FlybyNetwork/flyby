@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { NETWORKS } from "@flyby/sdk";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
-import { exact, typed } from "../../money.ts";
+import { typed } from "../../money.ts";
 import { load } from "../../saved.ts";
 import { Buyer, inFolder } from "./buyer.ts";
 import { type Purchase, served, work } from "./mind.ts";
@@ -34,5 +34,4 @@ try {
   say(`${(e as Error).message}\nWhat it bought is kept. Start the same task again, and it goes on with that.`);
   process.exitCode = 1;
 }
-const { total, spent } = await buyer.look();
-say(`The budget says ${exact(spent)} of ${exact(total)} XLM was spent.`);
+say(await buyer.left());

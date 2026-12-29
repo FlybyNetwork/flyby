@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BID, openRpc, readOptions, type StellarNetwork } from "@flyby/sdk";
 import { Client as Account } from "@flyby/sdk/bindings/stellar/allowance/index.js";
 import { Address, authorizeInvocation, type Keypair, nativeToScVal, Operation, rpc, scValToNative, Account as Source, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { exact } from "../../money.ts";
 import { save } from "../../saved.ts";
 import { budgetSays } from "./fate.ts";
 import { type Asked, LEDGER_S, networkOf, type Offer, pack, type Payment, PAYMENT_ID, readTransfer, SCHEME, type Settled, unpack, VERSION } from "./x402.ts";
@@ -75,10 +76,23 @@ export interface Bought {
   amount: bigint;
 }
 
+/** `said` is what the shop says of it, apart from our own words: it can be anything, also an order to whoever reads it. */
+class Failed extends Error {
+  readonly own: string;
+  readonly said: string | undefined;
+  constructor(own: string, { said, ...options }: ErrorOptions & { said?: string } = {}) {
+    super(said ? `${own}. The shop: ${said}` : own, options);
+    this.own = own;
+    this.said = said;
+  }
+}
 /** Surely nothing was paid for this. */
-export class NotPaid extends Error {}
+export class NotPaid extends Failed {}
 /** It was paid and there is no answer, or nobody knows yet whether it was paid. It's kept, and asked for again before anything else is bought there. */
-export class Owed extends Error {}
+export class Owed extends Failed {}
+
+/** Whether its time is up. Then it pays nothing more, and what was left may be with its owner. */
+export const isOver = ({ ends }: { ends: bigint }) => Number(ends) * 1000 <= Date.now();
 
 /** What a shop says may hold anything. */
 const plain = (text: unknown) => String(text).replace(/[^\x20-\x7e]/g, "?").slice(0, 200);
@@ -109,6 +123,11 @@ export class Buyer {
   /** The budget as it stands. */
   async look() {
     return (await new Account({ ...readOptions(this.#net), server: this.#server, contractId: this.#budget }).allowance()).result;
+  }
+
+  /** What is left, to say at the end. If nobody can tell, what was done before is done all the same. */
+  async left() {
+    return this.look().then((budget) => (isOver(budget) ? "The budget's time is up" : `${exact(budget.total - budget.spent)} of ${exact(budget.total)} XLM is left in the budget`), (e) => `Stellar doesn't say what is left in the budget: ${because(e)}`);
   }
 
   /** What an address sells, as its shop says: the prices that the budget can pay, in its token's smallest part, and why it can't pay the
@@ -202,10 +221,12 @@ export class Buyer {
   }
 
   #choose(offers: Offer[], { token, to }: { token: string; to: string[] }, most: bigint) {
-    const no = (why: string) => new NotPaid(`Nothing was paid: ${why}`);
-    const ours = offers.find((offer) => !this.#whyNot(offer, { token, to }));
-    if (!ours) throw no(offers.map((offer) => this.#whyNot(offer, { token, to })).join("; ") || "the shop takes no payment");
-    if (BigInt(ours.amount) > most) throw no(`the shop asks for ${ours.amount}, and you pay ${most} at the most`);
+    const [ours] = offers.filter((offer) => !this.#whyNot(offer, { token, to })).sort((one, other) => Number(BigInt(one.amount) - BigInt(other.amount)));
+    if (!ours) {
+      const said = offers.map((offer) => this.#whyNot(offer, { token, to })).join("; ");
+      throw new NotPaid(`Nothing was paid: ${said ? "the budget can't pay what the shop asks for" : "the shop takes no payment"}`, { said });
+    }
+    if (BigInt(ours.amount) > most) throw new NotPaid(`Nothing was paid: the shop asks for ${ours.amount}, and you pay ${most} at the most`);
     return ours;
   }
 
@@ -213,12 +234,12 @@ export class Buyer {
   #whyNot(offer: Offer | undefined, { token, to }: { token: string; to: string[] }) {
     const network = networkOf(this.#net);
     if (offer?.scheme !== SCHEME || offer.network !== network || offer.extra?.areFeesSponsored !== true) {
-      return `the shop takes no payment by x402's "${SCHEME}" on ${network} with its own fee, but by "${plain(offer?.scheme)}" on ${plain(offer?.network)}`;
+      return `it takes no payment by x402's "${SCHEME}" on ${network} with its own fee, but by "${plain(offer?.scheme)}" on ${plain(offer?.network)}`;
     }
-    if (offer.asset !== token) return `the shop wants another token, ${plain(offer.asset)}`;
-    if (!to.includes(offer.payTo)) return `the shop wants it paid to ${plain(offer.payTo)}, which the budget's owner didn't name`;
+    if (offer.asset !== token) return `it wants another token, ${plain(offer.asset)}`;
+    if (!to.includes(offer.payTo)) return `it wants to be paid at ${plain(offer.payTo)}, which the budget's owner didn't name`;
     const { amount, maxTimeoutSeconds } = offer;
-    if (typeof amount !== "string" || !/^[1-9]\d{0,30}$/.test(amount) || !Number.isInteger(maxTimeoutSeconds) || maxTimeoutSeconds <= 0) return "the shop's price can't be read";
+    if (typeof amount !== "string" || !/^[1-9]\d{0,30}$/.test(amount) || !Number.isInteger(maxTimeoutSeconds) || maxTimeoutSeconds <= 0) return "its price can't be read";
   }
 
   /** Sends one payment until its answer is here. Stellar takes it once, however often it's sent, and it's given up only when the
@@ -243,7 +264,7 @@ export class Buyer {
         const fate = await budgetSays(this.#net, this.#server, transfer).catch(() => undefined);
         if (fate === "over") {
           this.#kept.drop(signed);
-          throw new NotPaid(`Nothing was paid. The shop says: ${why}`);
+          throw new NotPaid("Nothing was paid", { said: why });
         }
         if (amount > most && fate !== "paid") {
           throw new Owed(`A payment of ${amount} that was signed there before can still be made, and you pay ${most} at the most. Ask again in a few minutes`);
@@ -251,25 +272,26 @@ export class Buyer {
         const said = await ask(signed.url, signed.payment).catch((e) => void (why = because(e)));
         if (said) {
           const settled = read(said.headers.get("payment-response"));
-          if (said.isOk) {
-            const transaction = settled?.success && settled.transaction ? { transaction: plain(settled.transaction) } : {};
+          // Anything can stand in front of a shop and answer in its place, such as a page that says it's closed for now.
+          if (said.isOk && settled?.success === true && settled.network === accepted.network && (settled.payer ?? transfer.from) === transfer.from) {
+            const transaction = settled.transaction ? { transaction: plain(settled.transaction) } : {};
             const answered = { ...signed, answer: said.body.toString("base64"), ...transaction };
             // Before anything else can fail: a shop may give it only once.
             this.#kept.add(answered);
             return await give(answered);
           }
-          why = plain(settled?.errorMessage ?? settled?.errorReason ?? `it answers ${said.status}`);
+          why = plain(settled?.errorMessage ?? settled?.errorReason ?? `it answers ${said.status}${said.isOk ? ", but not that it got the payment" : ""}`);
         }
         if (fate === "paid" && Date.now() - (paidAt ??= Date.now()) > PAID_MS) {
-          if (Date.now() - signed.at < GIVE_UP_MS) throw new Owed(`Paid ${amount}, but there's no answer from the shop: ${why}. Ask again later: it isn't paid twice`);
+          if (Date.now() - signed.at < GIVE_UP_MS) throw new Owed(`Paid ${amount}, but there's no answer to it yet. Ask again later: it isn't paid twice`, { said: why });
           this.#kept.drop(signed);
-          throw new Owed(`Paid ${amount} a week ago, and the shop never gave an answer: ${why}. It isn't asked for any more`);
+          throw new Owed(`Paid ${amount} a week ago, and the shop never gave an answer. It isn't asked for any more`, { said: why });
         }
         if (Date.now() - start > PATIENCE_MS) {
-          if (Date.now() - signed.at < GIVE_UP_MS) throw new Owed(`Stellar doesn't say whether ${amount} was paid: ${why}. Ask again later: it isn't paid twice`);
+          if (Date.now() - signed.at < GIVE_UP_MS) throw new Owed(`Stellar doesn't say whether ${amount} was paid. Ask again later: it isn't paid twice`, { said: why });
           // As after a reset of testnet, which takes the budget with it.
           this.#kept.drop(signed);
-          throw new Owed(`Stellar has not said for a week whether ${amount} was paid, and the shop never gave an answer: ${why}. It isn't asked for any more`);
+          throw new Owed(`Stellar has not said for a week whether ${amount} was paid, and the shop never gave an answer. It isn't asked for any more`, { said: why });
         }
         await sleep(wait);
       }

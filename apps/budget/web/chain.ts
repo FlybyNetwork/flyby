@@ -17,6 +17,8 @@ const DAY_LEDGERS = 17_280;
 const DAY_FEE = 5700;
 
 interface Limits {
+  /** In seconds. */
+  ends?: number;
   agent: Keypair;
   to: string[];
   atOnce: bigint;
@@ -140,9 +142,9 @@ export class Chain {
         const ready = { ...base, minResourceFee: String(this.fee), transactionData: new SorobanDataBuilder() };
         const at = Address.fromScAddress(contractAddress).toString();
         if (functionName.toString() === "allowance") {
-          const { agent, to, atOnce, total, spent } = this.budgets.get(at)!;
+          const { agent, to, atOnce, total, spent, ends = Math.floor(this.ms / 1000) + 3600 } = this.budgets.get(at)!;
           const { spec } = new Budget({ contractId: at, rpcUrl: NET.rpcUrl, networkPassphrase: NET.passphrase, allowHttp: true });
-          const value = { owner: contractAt(1), agent: Buffer.from(agent.rawPublicKey()), token: TOKEN_AT, to, per_minute: atOnce, total, spent, ends: 0n, full_at: 0n };
+          const value = { owner: contractAt(1), agent: Buffer.from(agent.rawPublicKey()), token: TOKEN_AT, to, per_minute: atOnce, total, spent, ends: BigInt(ends), full_at: 0n };
           return { ...ready, result: { auth: [], retval: spec.nativeToScVal(value, xdr.ScSpecTypeDef.scSpecTypeUdt(new xdr.ScSpecTypeUdt({ name: "Allowance" }))) } };
         }
         if (functionName.toString() === "paid") {

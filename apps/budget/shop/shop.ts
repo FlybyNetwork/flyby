@@ -7,7 +7,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { save } from "../../saved.ts";
 import { Budgets, budget } from "../src/budget.ts";
 import { LIFE_MS } from "../src/program.ts";
-import { MOST_OPEN, type Payment, PRICE, settled, type Sign, type Sold, spentAt } from "../src/shop.ts";
+import { type Bought, MOST_OPEN, type Payment, PRICE, settled, type Sign, type Sold, spentAt } from "../src/shop.ts";
 import { since } from "../src/since.ts";
 
 export interface Range { low: number; high: number }
@@ -19,8 +19,11 @@ export interface Feed {
   range(from: number, seconds: number): Promise<Range | undefined>;
 }
 
-/** So many answers are kept in a budget's file. Eight programs that each wait once `MOST_OPEN` payments are unanswered miss none. */
-const KEPT = 8 * MOST_OPEN + 16;
+/** So many answers of each program are kept in its budget's file, so that one misses none because others buy more. A program that waits once
+ * `MOST_OPEN` payments are unanswered misses none at all. */
+const KEPT = 2 * MOST_OPEN + 4;
+/** So many it answers for one budget before it's the next one's turn. */
+const TURN = 10;
 /** A longer time without prices ends the look back, in seconds. */
 const GAP = 600;
 /** So many the feed can look through in one call. From about 300 on, that costs too much. */
@@ -104,6 +107,12 @@ export function standing({ client, status }: Pick<Flyby, "client" | "status">, a
   return { find, standing: read };
 }
 
+/** With one more, and without the oldest of the same program if that has too many. */
+function add(bought: Bought[], one: Bought) {
+  const its = bought.filter(({ by }) => by === one.by);
+  return [...bought.filter((other) => its.length < KEPT || other !== its[0]), one];
+}
+
 export const nothing = (block = -1n): Sold => ({ low: Infinity, high: 0, count: 0, paid: "0", block: String(block), bought: [] });
 
 /** Answers payments in the order they came, each once, also after it was started again. */
@@ -174,11 +183,13 @@ export class Shop {
     this.#answered = undefined;
   }
 
-  /** Answers what it can. What has no second left to sell waits for the next, and so does what could not be written down. */
+  /** Answers some of what it can for each budget, and says whether there is more. What has no second left to sell waits for the next, and
+   * so does what could not be written down. */
   async answer() {
+    let isMore = false;
     for (const [budget, queue] of this.#waiting) {
       let [sold, done] = [this.#of(budget), 0];
-      for (; done < queue.length; done++) {
+      for (; done < Math.min(queue.length, TURN); done++) {
         const { agent, order, amount, block, nth } = queue[done]!;
         if (amount >= PRICE) {
           const found = await next(this.#feed, sold);
@@ -187,7 +198,7 @@ export class Shop {
           sold = {
             ...sold, first: Math.min(sold.first ?? second, second), last: Math.max(sold.last ?? second, second),
             low: Math.min(sold.low, low), high: Math.max(sold.high, high), count: sold.count + 1,
-            bought: [...sold.bought, { by: agent, order: String(order), second, low, high }].slice(-KEPT),
+            bought: add(sold.bought, { by: agent, order: String(order), second, low, high }),
           };
         }
         sold = { ...sold, paid: String(BigInt(sold.paid) + amount), block: String(block), nth };
@@ -198,8 +209,10 @@ export class Shop {
       const answered = queue.splice(0, done);
       this.#answered?.push(...answered);
       if (!queue.length) this.#waiting.delete(budget);
+      else if (done === TURN) isMore = true;
       this.#files.show(budget);
     }
+    return isMore;
   }
 
   /** Forgets budgets that got nothing lately. Their files have it all. */
@@ -278,7 +291,8 @@ export function open(
         found = await look();
         shop.take(found, look.upTo);
         found = [];
-        await shop.answer();
+        // Those that have paid meanwhile come in between.
+        if (await shop.answer()) isWanted = true;
         if (Math.abs(Date.now() - signed) >= SIGN_MS) {
           shop.note();
           alive((signed = Date.now()));
