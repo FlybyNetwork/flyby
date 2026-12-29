@@ -273,6 +273,8 @@ let announced = "";
 const LAST = 15;
 /** Says each phase once, as the text on the page changes every second. The clock is for the eye only, so this also says how long is left. */
 function announce() {
+  // By the device's own clock it could be more than is left.
+  if (phase() === "bidding" && !clock.isSet) return void clock.told();
   const left = phase() === "bidding" ? seconds(seen.sale!.ends) : 0;
   const now = `${chosen} ${phase()}${left && left <= LAST ? " last" : ""}`;
   if (now === announced) return;

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Told } from "../../money.ts";
 import { mock, test } from "node:test";
 import { register } from "node:module";
 import { setImmediate as turn, setTimeout as wait } from "node:timers/promises";
@@ -122,6 +123,7 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   prepare = async () => {};
   look = async (id: bigint) => (String(id) in others ? others[String(id)] : now);
   open = async (_who: unknown, terms: { total: bigint; perMinute: bigint }) => (opens?.(terms), await does.open(), place ?? mine);
+  check = async () => { if (isOfAnother) throw new Told("Stellar gave your budget to another session"); };
   fund = (_: bigint, amount: bigint) => does.fund(amount);
   find = async () => {
     await does.find();
@@ -136,6 +138,8 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
 } } });
 /** Whether the page can see what Stellar pays back. */
 let isSeen = true;
+/** Whether Stellar gave the budget to another session. */
+let isOfAnother = false;
 /** Whether Stellar says that more was spent than was signed. */
 let isBroken = false;
 /** The budgets that it was asked about. */
@@ -308,6 +312,10 @@ test("a budget takes no more than was signed, and what is missing of that can be
   part("amount").value = "3";
   const added: bigint[] = [];
   does.fund = async (amount?: bigint) => { added.push(amount!); };
+  isOfAnother = true;
+  await part("add").click();
+  assert.deepEqual([added, text("notice")], [[], "Stellar gave your budget to another session"]);
+  isOfAnother = false;
   await part("add").click();
   assert.deepEqual(added, [TOKEN]);
   part("amount").value = "5";

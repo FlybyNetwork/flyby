@@ -231,6 +231,10 @@ test("a budget that Stellar gave to another session gets no number to put money 
   const { done } = opening(me, asked, async () => {}, 2);
   await assert.rejects(done, /another session, so this page puts no money in/);
   assert.equal(me.place, undefined);
+  // Nor one that an older page kept.
+  const account = Keypair.random().publicKey(), kept = { id: 0n, session: 7n, owner: account };
+  await assert.rejects(me.check(kept, stellar({ operator: 9 })), /another session, so this page puts no money in/);
+  await me.check(kept, stellar({}));
 });
 
 test("a page that was reloaded while it opened a budget still has the key of its program", async () => {

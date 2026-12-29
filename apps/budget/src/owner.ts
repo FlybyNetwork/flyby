@@ -99,6 +99,11 @@ export class Owner extends Account {
     return { id, session, key: agent ? undefined : key, owner: who.address };
   }
 
+  /** Refuses a budget that Stellar gave to another session, which an older page may have kept here: money must not go into its number. */
+  async check({ id, owner = this.stellar.publicKey() }: Place, home: Pick<Home, "budget"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
+    ours(this.flyby, (await home.budget({ owner, id })).result.unwrap().operator, "budget");
+  }
+
   async fund(id: bigint, amount: bigint) {
     await this.call(fund.invocation(this.app, gas(), { id, amount }), fund);
   }

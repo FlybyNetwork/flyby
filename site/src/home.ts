@@ -42,11 +42,14 @@ async function watchPrice(quiet: Flyby) {
   let [asked, polled] = [-Infinity, -Infinity];
   // A little before it is seen, so that the line is there by then.
   new IntersectionObserver(([e]) => (visible = e!.isIntersecting), { rootMargin: "100% 0px" }).observe(price);
+  // Pause stops the figure together with the line above it, once that is there.
+  const rests = () => still.isPaused && line.isWhole;
   for (;;) {
-    if (visible && !document.hidden) {
+    if (visible && !document.hidden && !rests()) {
       if (performance.now() - polled > 5000) [line.marks, line.isWhole, asked] = [[], false, -Infinity];
       polled = performance.now();
       const value = await FlybyFeed.v0_1.quote.view(ask).then((q) => q.value, () => null);
+      if (rests()) continue;
       if (value && value.at !== last.at) last = { at: value.at, heard: performance.now() };
       // Some clocks are off by seconds, and a price that stopped long ago is new to this page.
       const stopped = performance.now() - last.heard > 5000 || Date.now() - Number(last.at / 1_000_000n) > 60_000;

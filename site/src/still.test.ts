@@ -37,5 +37,6 @@ test("all that moves by itself on the home page listens to its Pause button", ()
     assert.match(text, /import \{ still \} from "\.\/still\.ts"/, url);
   }
   assert(moving >= 5, `only ${moving} found`);
+  assert.match(files.get(new URL("./home.ts", import.meta.url).href)!, /if \(visible && !document\.hidden && !rests\(\)\)/, "nor does the price go on");
   assert.match(readFileSync(new URL("../index.html", import.meta.url), "utf8"), /<button id="pause" type="button">Pause<\/button>/);
 });

@@ -7,8 +7,9 @@ const main = readFileSync(new URL("./main.ts", import.meta.url), "utf8");
 
 test("each answer to a press comes into view, until they scroll or press something else", () => {
   const page = new EventTarget();
-  let shown = 0;
-  const answer = follower({ scrollIntoView: () => shown++ } as unknown as HTMLElement, "#send", page);
+  Object.assign(globalThis, { innerHeight: 600 });
+  let shown = 0, top = 700;
+  const answer = follower({ scrollIntoView: () => { shown++; top = 500; }, getBoundingClientRect: () => ({ top, bottom: top + 80 }) } as unknown as HTMLElement, "#send", page);
   /** `inside` is what the target is in. */
   const does = (kind: string, ...inside: string[]) => {
     const target = { closest: (of: string) => (of.split(", ").some((one) => inside.includes(one)) ? {} : null) };
@@ -24,8 +25,24 @@ test("each answer to a press comes into view, until they scroll or press somethi
   assert.equal(does("touchmove", "main"), 0);
   assert.equal(does("click", "main", "#send"), 2);
   assert.equal(does("click", "main"), 0);
+  assert.equal(does("click", "main", "#send"), 2);
+  assert.equal(does("focusin", "main", "#send"), 2, "the sign-in gives the focus back");
+  assert.equal(does("focusin", "main"), 0);
+  for (const kind of ["keydown", "wheel"]) {
+    assert.equal(does("click", "main", "#send"), 2);
+    assert.equal(does(kind, "main", "#send"), 0);
+  }
   answer.begin();
   assert.equal(does("wheel", "dialog"), 2);
+  page.dispatchEvent(new Event("scroll"));
+  assert.equal(does("wheel", "dialog"), 2, "its own scroll leaves it in view");
+  top = -300;
+  page.dispatchEvent(new Event("scroll"));
+  assert.equal(does("wheel", "dialog"), 0, "scrolled away by the scrollbar");
+  top = 900;
+  answer.begin();
+  page.dispatchEvent(new Event("scroll"));
+  assert.equal(does("wheel", "dialog"), 2, "it wasn't in view yet");
 });
 
 test("whatever writes the answer to a press brings it into view", () => {

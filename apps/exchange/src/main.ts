@@ -130,7 +130,7 @@ function say(head: string, text: string, { detail = "", time = false } = {}) {
   inView.show();
 }
 
-const inView = follower($("state"), "#send, #offers button, #deposit, #more, #holds button");
+const inView = follower($("state"), "#send, #deposit, #more, #holds button");
 
 /** Shows an order as sent. The frames count its time. */
 function sending(text: string) {
@@ -735,6 +735,8 @@ function drawMine() {
       guess.begin();
       await trader!.cancel(order.id).then(() => say(`${Math.round(performance.now() - from)} ms`, `Cancelled: ${order.buy ? "buy" : "sell"} ${xlmOf(order.lots)} XLM at ${priceOf(order.price)}. What it held is back.`, { time: true }), (e) => {
         console.warn(e);
+        // One that worked is gone from the list, and the page stays, as the next press may be another cancel.
+        inView.begin();
         say(...why(e));
         mine = mine.map((o) => (o === leaving ? order : o));
         back();

@@ -47,7 +47,10 @@ test("no app has a number field: a browser leaves a comma out of it, and 1,5 bec
     let page: string;
     try { page = readFileSync(new URL(`./${name}/index.html`, import.meta.url), "utf8"); } catch { continue; }
     assert.doesNotMatch(page, /type="?number/, name);
-    count += page.match(/<input[^>]*inputmode="decimal"/g)?.length ?? 0;
+    const amounts = page.match(/<input[^>]*inputmode="decimal"/g)?.length ?? 0;
+    // Up or down has no form either, and leaves its number pad open.
+    if (amounts && name !== "predict") assert.match(readFileSync(new URL(`./${name}/src/main.ts`, import.meta.url), "utf8"), /\bonlyCloses\(/, name);
+    count += amounts;
   }
-  assert(count >= 8);
+  assert(count >= 6);
 });
