@@ -1,6 +1,9 @@
 //! Stands in for an app in the tests of the port, tasks and random contracts.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
 use flyby_engine::*;
 use thruput_sdk::crypto::sha256;
 use thruput_sdk::storage::{Map, Value};
@@ -18,6 +21,10 @@ pub struct App {
 
 fn tasks() -> FlybyTasksClient {
     FlybyTasksClient::new(&ContractAddress::named("tasks"))
+}
+
+fn random() -> FlybyRandomClient {
+    FlybyRandomClient::new(&ContractAddress::named("random"))
 }
 
 #[contract]
@@ -44,7 +51,26 @@ impl App {
     }
 
     pub fn ask(&mut self, tag: u64, seed: [u8; 32]) {
-        FlybyRandomClient::new(&ContractAddress::named("random")).request(tag, seed);
+        random().request(tag, seed);
+    }
+
+    /// Without hashes, a ledger is what opens it.
+    pub fn ask_sealed(
+        &mut self,
+        tag: u64,
+        terms: [u8; 32],
+        hashes: &Vec<[u8; 32]>,
+        is_ledger: bool,
+    ) {
+        if is_ledger {
+            random().request_ledger(tag, terms);
+        } else {
+            random().request_sealed(tag, terms, hashes);
+        }
+    }
+
+    pub fn take_back(&mut self, tag: u64) -> Sealed {
+        random().take_back(tag)
     }
 }
 
