@@ -14,7 +14,7 @@ import type { Pace } from "./pace.ts";
 import { giftsFor, type Room, shortOf } from "./space.ts";
 import { Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
-import { TORN, VIEW_TRIES } from "./whole.ts";
+import { TORN, VIEW_MS, VIEW_TRIES } from "./whole.ts";
 import { within } from "./within.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
@@ -70,6 +70,8 @@ export const MAX_HELD_EACH = 64;
 export const MAX_HELD_ASKING = 32;
 /** Other questions to the engine at once from one place. */
 const MAX_ASKED_EACH = 100;
+/** With more than this, its reads that blocks keep breaking off give up, so that they keep no other out. */
+const MOST_LONG_EACH = MAX_ASKED_EACH / 2;
 /** Bytes of calls from one place, all of which stay on the disk: a second, and at once. */
 export const KEPT_BYTES = 300_000;
 const KEPT_BYTES_BURST = 10_000_000;
@@ -560,7 +562,7 @@ export async function startServer(options: ServerOptions) {
     let got = 0;
     try {
       return await within(left.signal, ANSWER_MS, async (signal) => {
-        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; });
+        const text = await answer(id, method, params, holdMs, signal, (more) => { got += more; }, () => asked.fits(who, MOST_LONG_EACH, 0));
         return settles ? await withReceipt(who, id, text, signal) : text;
       });
     } finally {
@@ -576,7 +578,7 @@ export async function startServer(options: ServerOptions) {
     return !NOT_TAKEN.has(JSON.parse(text).result.status);
   }
 
-  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void) {
+  async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void, hasRoom = () => false) {
     const began = Date.now();
     const ask = async (method: string, params: unknown) => {
       // Rebuilt from its parts, so nothing unchecked reaches the node.
@@ -598,7 +600,7 @@ export async function startServer(options: ServerOptions) {
       const isStatus = method === "getTransactionStatus";
       const again = isStatus
         ? UNFINISHED.test(text) && waited < holdMs
-        : method.startsWith("simulate") && TORN.test(text) && tries < VIEW_TRIES;
+        : method.startsWith("simulate") && TORN.test(text) && (tries < VIEW_TRIES || (waited < VIEW_MS && hasRoom()));
       if (!again) return text;
       // One whose block was told of already is about to show it.
       const waits = isStatus && news.isOn() && !(await news.receipt(String((params as { transactionHash?: string }).transactionHash), RESEND_MS));

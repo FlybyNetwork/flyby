@@ -1784,6 +1784,34 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
   node.close();
 });
 
+test("a read that blocks keep breaking off goes on for seconds, but leaves half of its address's places to others", { timeout: 30_000 }, async () => {
+  let isTorn = true;
+  const node = createServer((_, response) => {
+    const torn = { error: { code: -32050, message: "blocks committed; retry the view" } };
+    response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, ...(isTorn ? torn : { result: "read" }) }));
+  }).listen(9753);
+  const stopIt = await startServer({ ...options, port: 9752, node: "http://127.0.0.1:9753", behindProxy: true });
+  const read = async (from: string) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateInvocation", params: {} });
+    const { result } = await (await fetch("http://127.0.0.1:9752/rpc", { method: "POST", body, headers: { "x-forwarded-for": from } })).json() as { result?: string };
+    return result ?? "torn";
+  };
+  const answers: string[] = [];
+  const many = Array.from({ length: 80 }, () => read("7.7.7.7").then((is) => answers.push(is)));
+  const other = read("8.8.8.8");
+  await sleep(2500);
+  assert.deepEqual([answers.length, new Set(answers)], [30, new Set(["torn"])]);
+  isTorn = false;
+  await Promise.all(many);
+  assert.deepEqual([await other, answers.filter((is) => is === "read").length], ["read", 50]);
+  isTorn = true;
+  const began = Date.now();
+  assert.equal(await read("8.8.8.8"), "torn");
+  assert(Date.now() - began >= 4900 && Date.now() - began < 9000);
+  await stopIt();
+  node.close();
+});
+
 test("calls that clash in one block all land, each of them once", async (t) => {
   // By way of the gateway, and straight to the engine as the operator's own calls go.
   for (const [client, sent] of [[flyby.client, 0], [options.client, 100]] as const) {
