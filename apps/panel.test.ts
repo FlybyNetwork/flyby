@@ -16,7 +16,7 @@ import { know, refuse, type Who } from "./who.ts";
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
 /** Stellar: whether it answers, what the player has there, what the hub has paid, and what it says of other accounts. */
-const fresh = () => ({ isDown: false, lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
+const fresh = () => ({ isDown: false as boolean | "but for locks", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
 let stellar = fresh();
 const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
@@ -27,7 +27,7 @@ const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
 mock.module("./trust.ts", { namedExports: {
-  isXlm: real.isXlm, inTime: real.inTime, tied: real.tied, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
+  isXlm: real.isXlm, inTime: real.inTime, NEEDED_MS: real.NEEDED_MS, tied: real.tied, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
   payable: async (...how: Parameters<typeof real.payable>) => {
     stellar.asked.push(how[2]);
     await (stellar.ready ? stellar.ready() : real.payable(...how));
@@ -55,7 +55,7 @@ async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coin
   // One of its own, as the pages of an earlier test still go on asking.
   flyby.status.operator = ++sessions;
   flyby.status.tokens[0]!.stellar = XLM;
-  mock.method(rpc.Server.prototype, "getLedgerEntries", answer(() => ({ entries: stellar.has ? [{ val: { value: { numSubEntries: 0, ext: { type: "v0" } } } }] : [] })));
+  mock.method(rpc.Server.prototype, "getLedgerEntries", async () => (stellar.isDown === true ? Promise.reject(new Error("429")) : { entries: stellar.has ? [{ val: { value: { numSubEntries: 0, ext: { type: "v0" } } } }] : [] }));
   mock.method(rpc.Server.prototype, "getHealth", async () => ({ oldestLedger: 1, latestLedger: 2 }));
   mock.method(rpc.Server.prototype, "getEvents", async () => ({ events: [] }));
   mock.method(flyby_engine.v0_1.ExitEvent, "singleFromReceipt", ({ total }: { total: bigint }) => ({ fields: { total } }));
@@ -269,7 +269,7 @@ test("nothing leaves if the panel was closed before the account was ready, or if
   }
 });
 
-test("without an answer from Stellar they can still withdraw to their own account, and to no other", async () => {
+test("without an answer from Stellar nothing goes to any account, as it may be locked", async () => {
   const page = await open();
   stellar.isDown = true;
   await press("Send to another address");
@@ -280,16 +280,19 @@ test("without an answer from Stellar they can still withdraw to their own accoun
   assert.deepEqual(page.went, []);
   await press("Send to my own account");
   await go(page);
+  assert.deepEqual([page.went, page.status()], [[], "Stellar didn't answer, so nothing was sent. Try again in a moment."]);
+  stellar.isDown = false;
+  await go(page);
   assert.deepEqual(page.went.map(({ to }) => to), [me]);
 });
 
-test("without an answer from Stellar dollars go to their own account too, and wait there for what it lacks", async () => {
+test("dollars go to an account that isn't locked without any other answer from Stellar, and wait for what it lacks", async () => {
   const page = await open({ coins: ["TESTUSD"] });
   page.held.TESTUSD = 100n * TOKEN;
   dialog()!.close();
   await page.money.open();
   await until(() => page.go().ariaDisabled !== "true");
-  stellar.isDown = true;
+  stellar.isDown = "but for locks";
   page.type("money-amount", "30");
   await go(page);
   assert.deepEqual([page.went, page.status()], [[{ to: me, amount: 30n * TOKEN, symbol: "TESTUSD" }], "$30.00 is on its way to your account."]);

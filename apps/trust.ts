@@ -124,6 +124,8 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
 
 /** How long a person waits for what Stellar only might tell. */
 const ANSWER_MS = 5000;
+/** For an answer without which nothing is sent, so a slow connection gets longer. */
+export const NEEDED_MS = 10_000;
 /** Friendbot needs a ledger to make an account, and may be busy. */
 const FRIENDBOT_MS = 15_000;
 /** The answer to a question, or an error if it takes too long. What comes after that is dropped. */
@@ -137,9 +139,9 @@ export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
 export const CONFIRM = "Confirm it with your passkey. Each app now asks for that once, also if you've used it before, so it only pays the account that is really yours";
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
- * where Stellar doesn't answer: the memo was looked up when they first signed in too, and what an account can't take yet waits at the hub. It asks
- * everything at once and waits `ANSWER_MS` at most. A passkey's account has to be theirs alone, so nothing goes there without Stellar's answer.
- * It doesn't need the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
+ * without Stellar's answer about a memo, which was looked up when they first signed in too, and about what the account can't take yet, which waits
+ * at the hub. Nothing goes to a wallet's account that may be locked, or to a passkey's that may not be theirs alone, so that waits for the
+ * answer. A passkey's account doesn't need the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
  * take, if Stellar says so. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false): Promise<bigint | undefined> {
   if (who.how === "passkey") {
@@ -158,7 +160,9 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
     // Without an answer it goes on: what is sent to an account that isn't there yet waits for it.
     isCoin ? undefined : ask(entryOf(net, who.address)).then((entry) => !entry, unsaid("whether the account is there")),
     isCoin && isWithdrawal ? ask(roomFor(net, who.address, token)).then((room) => ({ room }), unsaid("how much the account can take")) : undefined,
-    isWithdrawal ? ask(isLocked(net, who.address)).catch(unsaid("whether the account is locked")) : undefined,
+    isWithdrawal ? inTime(isLocked(net, who.address), NEEDED_MS).catch((e) => {
+      throw new Told("Stellar didn't answer, so nothing was sent. Try again in a moment.", { cause: e });
+    }) : undefined,
   ]);
   if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
   if (isStuck) throw new Told("Your account on Stellar is locked: no key can move money out of it any more. Nothing was sent. Withdraw to another address.");
