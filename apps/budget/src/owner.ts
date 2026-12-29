@@ -1,4 +1,5 @@
-import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, NotTaken, oldestKept, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { clientOptions, type ContractSigner, engineAddress, type Flyby, gas, NotTaken, oldestKept, openHub, readOptions, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/budget/index.js";
 import { Address, type Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
@@ -6,14 +7,15 @@ import { Account } from "../../account.ts";
 import { sendAs } from "../../agree.ts";
 import { broke } from "../../broke.ts";
 import { ours } from "../../ours.ts";
-import { unsure } from "../../send.ts";
+import { ended, unsure } from "../../send.ts";
 import type { SignedIn } from "../../signin.ts";
 import { fund as fundCalls } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
-import { LIFE_MS, look, Program, through } from "./program.ts";
+import { LIFE_MS, look, partOf, Program, through } from "./program.ts";
 
 const { fund, close } = Budgets.v0_1;
 const { OverEvent } = budget.v0_1;
+const { ReceiveEvent } = flyby_engine.v0_1;
 export const START = 100;
 /** Before it asks once more whether the rest has arrived. */
 const AGAIN_MS = 1000;
@@ -211,10 +213,30 @@ export class Owner extends Account {
     (await sendAs(await this.#home(from).end({ owner: owner ?? this.stellar.publicKey(), id }), from)).unwrap();
   }
 
-  /** Stops one of a budget's programs for good, from any browser that its owner signs in with. The session does it once Stellar has it. */
-  async stop(who: SignedIn, { id, owner }: Place, agent: ContractAddress) {
+  /** Has Stellar tell the session to stop one of a budget's programs for good, from any browser that its owner signs in with. Gives the
+   * number of the record that tells it, for `stopped`. If one is still on its way, that is it, and nothing is signed. */
+  async stop(who: SignedIn, { id, owner }: Place, agent: ContractAddress, hub: Pick<ReturnType<typeof openHub>, "record"> = openHub(this.flyby.status.network, this.flyby.status.hub)) {
+    const by = owner ?? this.stellar.publicKey();
+    const key = xdr.ScVal.scvVec([new Address(by).toScVal(), nativeToScVal(id, { type: "u64" }), xdr.ScVal.scvBytes(agent)]).toXdr();
+    const { result: before } = await hub.record({ app: this.#contract, key });
+    if (before) return { arrival: before.delegation, isNew: false };
     const from = owner ? await who.signer() : this.stellar;
-    (await sendAs(await this.#home(from).stop({ owner: owner ?? this.stellar.publicKey(), id, agent }), from)).unwrap();
+    return { arrival: (await sendAs(await this.#home(from).stop({ owner: by, id, agent }), from)).unwrap(), isNew: true };
+  }
+
+  /** What the session did with a stop: a full one sends it back, and then the program goes on. Undefined if it did neither for a minute and a
+   * half: it can still do both. */
+  async stopped(session: bigint, agent: ContractAddress, arrival: bigint): Promise<"stopped" | "refused" | undefined> {
+    const { client, status } = this.flyby, port = engineAddress(status.port);
+    const filters = [ReceiveEvent.filter({ addresses: [port], topics: { arrival } })];
+    const seen = await ended(async () => {
+      const budget = await this.look(session);
+      if (budget && (budget.over || !partOf(budget, agent)?.per_minute)) return { over: true, how: "stopped" as const };
+      const { events: [event] } = await client.getEvents({ filters, limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
+      const isBack = !!event && toBase58(ReceiveEvent.decode(event.event)!.fields.engine_app) === toBase58(port);
+      return { over: isBack, how: "refused" as const };
+    });
+    return seen?.how;
   }
 
   /** Keeps the last budget. One that this browser gave programs to has their keys, which are never without a place: another tab may

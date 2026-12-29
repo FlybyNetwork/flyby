@@ -8,7 +8,7 @@ import { NETWORKS, TOKEN } from "@flyby/sdk";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import { load } from "../../saved.ts";
 import { exact } from "../src/shop.ts";
-import { Buyer, inFolder } from "./buyer.ts";
+import { alone, Buyer, inFolder } from "./buyer.ts";
 
 const data = join(import.meta.dirname, "../data");
 const { values, positionals: [budget, url] } = parseArgs({ allowPositionals: true, options: { most: { type: "string", default: "0.01" } } });
@@ -23,8 +23,9 @@ if (!budget || !StrKey.isValidContract(budget) || !url || !URL.canParse(url) || 
   process.exit(1);
 }
 const print = (answer: Buffer) => new Promise<void>((done, fail) => process.stdout.write(answer, (e) => (e ? fail(e) : done())));
-const buyer = new Buyer(NETWORKS.testnet, budget, key, inFolder(join(data, "web-program/payments")));
 try {
+  alone(join(data, "web-program"));
+  const buyer = new Buyer(NETWORKS.testnet, budget, key, inFolder(join(data, "web-program/payments")));
   const { transaction, amount } = await buyer.buy(url, BigInt(Math.round(most)), ({ answer }) => print(answer));
   console.error(amount ? `Paid ${exact(amount)} XLM. The shop says in ${transaction ?? "no transaction"}` : "It cost nothing");
   console.error(await buyer.left());

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { BID, openRpc, readOptions, type StellarNetwork } from "@flyby/sdk";
 import { Client as Account } from "@flyby/sdk/bindings/stellar/allowance/index.js";
 import { Address, authorizeInvocation, type Keypair, nativeToScVal, Operation, rpc, scValToNative, Account as Source, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
@@ -19,6 +20,8 @@ const [PAID_MS, PATIENCE_MS] = [30_000, (LONGEST_S + 60) * 1000];
 const GIVE_UP_MS = 7 * 24 * 60 * 60_000;
 /** The most that it reads of an offer, and of an answer that it paid for, in bytes. */
 const [OFFER_BYTES, ANSWER_BYTES] = [1_000_000, 100_000_000];
+/** What the lock of a folder says if another process has it. */
+const SQLITE_BUSY = 5;
 /** The transaction needs a sender until the shop puts its own in. Nobody has the key of this one. */
 const NOBODY = StrKey.encodeEd25519PublicKey(new Uint8Array(32));
 
@@ -65,6 +68,22 @@ export function inFolder<T extends { id: string } = Signed>(folder: string): Kep
     add: (one) => save(fileOf(one.id), one),
     drop: ({ id }) => rmSync(fileOf(id), { force: true }),
   };
+}
+
+/** Open for as long as the process is, which then lets go of the locks, however it ends. */
+const locks: DatabaseSync[] = [];
+/** Has this process be the only one with a folder, or throws. Two at once could take the answer to one payment for two purchases, and the
+ * one that forgets its own would pay again. */
+export function alone(folder: string) {
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const lock = new DatabaseSync(join(folder, "lock"));
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch (e) {
+    lock.close();
+    throw (e as { errcode?: number }).errcode === SQLITE_BUSY ? new Error("Nothing was bought: another program is buying with this key now. Start this one again once that has ended", { cause: e }) : e;
+  }
+  locks.push(lock);
 }
 
 export interface Bought {
