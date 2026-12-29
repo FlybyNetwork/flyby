@@ -6,13 +6,14 @@
 // about a day later, when it says so. The money goes to the account behind --to. Stellar's fees are paid by the account
 // in STELLAR_SECRET, or by a new one of the test network. An address that starts with C has to be the account of a passkey.
 // What the hub holds for an address itself goes there too, as it can go nowhere else. One that needs a memo gets nothing until its owner takes that entry away.
+// One without an account yet is only paid with --new, as it may be mistyped.
 
 import { readFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
-import { dueTo, friendbot, leave, type Left, NETWORKS } from "@flyby/sdk";
-import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { dueTo, friendbot, leave, type Left, NETWORKS, openRpc } from "@flyby/sdk";
+import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 
-const { positionals: [file], values } = parseArgs({ allowPositionals: true, options: { to: { type: "string" } } });
+const { positionals: [file], values } = parseArgs({ allowPositionals: true, options: { to: { type: "string" }, new: { type: "boolean" } } });
 if (!file || !values.to) {
   console.error("Call it like this: npm run leave -- <file> --to G… (or C…)");
   process.exit(1);
@@ -32,6 +33,13 @@ if (isRefused) {
 const isTest = [NETWORKS.local, NETWORKS.testnet].some(({ passphrase }) => passphrase === session.network.passphrase);
 const secret = process.env.STELLAR_SECRET;
 if (!secret && !isTest) throw new Error("Set STELLAR_SECRET to an account that pays Stellar's fees");
+if (StrKey.isValidEd25519PublicKey(values.to) && !values.new) {
+  const account = xdr.LedgerKey.account(new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(values.to).xdrAccountId() }));
+  if (!(await openRpc(session.network).getLedgerEntries(account)).entries.length) {
+    console.error("There's no account at this address yet. Sending this opens it, if it's 1 XLM or more. If it should be there already, the address is wrong. If it's right, run this again with --new.");
+    process.exit(1);
+  }
+}
 const payer = secret ? Keypair.fromSecret(secret) : Keypair.random();
 if (!secret) await friendbot(session.network, payer.publicKey());
 

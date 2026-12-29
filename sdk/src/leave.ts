@@ -59,7 +59,8 @@ export interface LeaveOptions {
   seed?: Uint8Array;
   /** Where on Stellar the money goes. It needs a trustline for each token but XLM. The player's own money goes to a contract only if it's the account
    * of one passkey alone, as Flyby's apps make them, and to no account that is locked. What the hub holds for this address itself is paid all the same,
-   * as it can go nowhere else, also before there is an account. One that needs a memo gets neither, as an exchange could not tell whose it is: what
+   * as it can go nowhere else. A contract's address gets it also before the contract is there. One that starts with G has to be open, or due 1 XLM
+   * or more, which opens it: less waits in the hub until then. One that needs a memo gets neither, as an exchange could not tell whose it is: what
    * the hub holds for it waits until its owner takes the entry `config.memo_required` away. Whose passkey it is can't be told here. */
   to: string;
   /** Pays Stellar's fees. */
@@ -72,6 +73,16 @@ export interface Leaving {
   paid: { token: string; amount: bigint }[];
   /** What could not be paid, and why. The rest was paid all the same, and calling again tries these once more. */
   failed: { token: string; why: string }[];
+}
+
+/** Why money that could go anywhere must not go there, also if Stellar can't say. */
+async function whyNotOwn(network: StellarNetwork, to: string) {
+  try {
+    if (await isLocked(network, to)) return new Error("This account is locked: no key can move money out of it any more. Use another one");
+    if (StrKey.isValidContract(to) && !(await passkeyOf(network, to))) return new Error("There is no account at this address on Stellar yet. Use another one");
+  } catch (e) {
+    return e instanceof NotOnePasskeys ? e : new Error("Stellar did not say who can spend from this address, so nothing that could go elsewhere goes there. Try again", { cause: e });
+  }
 }
 
 /** A ledger closes every five seconds or so. */
@@ -88,16 +99,9 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
   if (await needsMemo(network, to)) {
     throw new Error(`That address needs a memo, as an exchange's does, which this cannot carry. ${(await isHeld()) ? "What the hub holds for it waits there until its entry config.memo_required is taken away" : "Use an account of your own"}`);
   }
-  /** Why nothing of the player's own goes there. */
-  let refused = (await isLocked(network, to)) ? new Error("This account is locked: no key can move money out of it any more. Use another one") : undefined;
-  if (StrKey.isValidContract(to)) {
-    const isThere = await passkeyOf(network, to).catch((e) => {
-      if (!(e instanceof NotOnePasskeys)) throw e;
-      return (refused = e);
-    });
-    if (!isThere) refused = new Error("There is no account at this address on Stellar yet. Use another one");
-  }
-  if (refused && !(await isHeld())) throw refused;
+  /** Why nothing of the player's own goes there. What the hub holds for the address can go nowhere else, so it waits for none of this. */
+  const someHeld = await isHeld(), refused = seed || !someHeld ? await whyNotOwn(network, to) : undefined;
+  if (refused && !someHeld) throw refused;
   const { result: standing } = await hub.standing({ operator });
   if (!standing.closed) {
     let ledger = standing.close_from ?? undefined;
@@ -115,12 +119,17 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
   const [paid, failed]: [Leaving["paid"], Leaving["failed"]] = [[], []];
   const key = seed && keyOf(seed);
   for (const token of tokens) {
-    for (const own of key ? [true, false] : [false]) {
+    const parts = await Promise.all((key ? [true, false] : [false]).map(async (own) => {
       const player = own ? addressOf(key!) : (standIn(to) as Uint8Array);
       const account = async () => (await hub.account({ operator, token, player })).result;
+      return { own, player, account, now: await account().catch((e: unknown) => ({ e })) };
+    }));
+    // The larger one first, as it may open the account for the other.
+    const size = ({ now }: (typeof parts)[number]) => ("e" in now ? 0n : dueOf(now));
+    for (const { own, player, account, now } of parts.sort((a, b) => (size(a) < size(b) ? 1 : -1))) {
       let before: bigint | undefined;
       try {
-        const now = await account();
+        if ("e" in now) throw now.e;
         if (dueOf(now) <= 0n) continue;
         if (own && refused) throw refused;
         before = now.paid;
@@ -134,7 +143,10 @@ export async function leave(session: Left, { seed, to, payer }: LeaveOptions): P
         const got = before === undefined ? 0n : (await account().catch(() => undefined))?.paid ?? before;
         if (before !== undefined && got > before) paid.push({ token, amount: got - before });
         // One that cannot be paid must not hold up the others.
-        else failed.push({ token, why: e instanceof Error ? e.message : String(e) });
+        else {
+          const why = e instanceof Error ? e.message : String(e);
+          failed.push({ token, why: !own && /1 XLM or more to open/.test(why) ? `${why}. What the hub holds for it waits there until then` : why });
+        }
       }
     }
   }

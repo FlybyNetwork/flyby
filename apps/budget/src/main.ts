@@ -678,7 +678,7 @@ on("end", "Asking Stellar to end it", async () => {
   const place = shown()!, { session } = place;
   const who = await signIn.need();
   say(`Asking Stellar to end it: ${confirm(who)}`);
-  await sure(me.end(who, place));
+  await sure(me.end(who, place, () => say(`${CONFIRM}.`)));
   if (running?.session === session) stop();
   say("Stellar has your request. Waiting for the session to act on it");
   if (!(await ended(() => me.look(session)))) {

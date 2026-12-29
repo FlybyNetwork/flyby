@@ -5,9 +5,11 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { Told } from "./money.ts";
 import { LONGEST_MS } from "./passkey.ts";
 import { entryOf, inTime, isXlm, NEEDED_MS, roomFor } from "./trust.ts";
+import { TOO_SMALL } from "./why.ts";
 
 /** A payment of this much opens an account that is not there yet. */
-const OPENS = TOKEN;
+export const OPENS = TOKEN;
+export const OPENS_IT = "There's no account at this address yet. Sending this opens it. If it should be there already, the address is wrong.";
 
 export interface Asked {
   net: StellarNetwork;
@@ -63,7 +65,7 @@ export async function canReceive(to: string, { net, token, symbol, amount, befor
   if (memo) throw new Told("This account needs a note with each payment, and we can't add one. Use another address.");
   if (!entry) {
     if (!isXlm(net, token)) throw new Told(`There's no account at that address yet, so it can't take ${symbol}. Check the address.`);
-    if (amount < OPENS) throw new Told("There's no account at that address yet. Check it, or send at least 1 XLM, which opens it.");
+    if (amount < OPENS) throw new Told(TOO_SMALL);
     return { opens: true };
   }
   if (isStuck) throw new Told(`${LOCKED} Use another address.`);
