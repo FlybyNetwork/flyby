@@ -9,7 +9,7 @@ import { CryptographicScheme, ed25519PublicKey } from "@thruputchain/protocol";
 import { whole } from "../../../gateway/src/whole.ts";
 import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
-import { fund as supply, STORAGE } from "../../storage.ts";
+import { fund as supply, isEnding, STORAGE } from "../../storage.ts";
 import { past } from "../../past.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
 import { Roulette, roulette } from "../src/roulette.ts";
@@ -117,16 +117,19 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     store();
   }
 
+  const isHere = async () => !!(await table.view({ ...at, args: undefined })).value;
   /** Whether no bet is open, so that the bank has back all it set aside. */
   let isQuiet = false;
   async function fill() {
     const held = await banked();
     if (held >= LOW || (held && !isQuiet)) return;
-    // The table went home, and nobody could take it out again.
-    if (!(await table.view({ ...at, args: undefined })).value) return;
+    if (await isEnding(flyby)) return;
     for (let short = POOL - held; short > 0n; ) {
       const amount = short < PART ? short : PART;
+      // Once the table went home, nobody could take it out again. It can go at any time, and the faucet can take minutes.
+      if (!(await isHere())) return;
       await draw(owner.account.address, amount);
+      if (!(await isHere())) return;
       await run(owner, fund.invocation(at.address, gas(), { amount }), fund);
       await lasting(flyby);
       short -= amount;
@@ -292,9 +295,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   /** One sits down at once and the others later. So a round's first bet comes by itself: of several in one block, each of
    * which would open the round, only one gets through at once. */
   async function play(round: number) {
-    const { value } = await table.view({ ...at, args: undefined });
-    // The table went home.
-    if (!value) return;
+    if (!(await isHere())) return;
     players.forEach((_, i) => i && setTimeout(() => void sit(i, round), i * 3000 - 1500 + randomInt(2500)).unref());
     await sit(0, round);
   }
@@ -312,23 +313,27 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   }
 
   const hasBank = async () => saved.app === app && !!(await banked().catch(() => 0n));
+  /** After so many looks, a minute, there is no hurry. */
+  const SOON = 300;
   let isOpen = false;
   /** A table without a bank takes no bets, so there is nothing to play before. */
   const opened = (async () => {
     // Not until the bank is full: the first part of it is enough. One that fails is tried again after 5 s.
     for (let i = 0; !stopped && !(await hasBank()); i++) {
-      if (i % 25 === 0) {
+      if (i % 25 === 0 || i > SOON) {
         stocked = 0;
         void stock();
       }
-      await sleep(200);
+      // A table can stay closed for days.
+      await sleep(i > SOON ? 5000 : 200);
     }
     isOpen = true;
   })();
   let played = 0;
   const tick = setInterval(() => {
-    if (!isOpen) return;
+    // Also at a closed table, as there can be bets from before.
     void act();
+    if (!isOpen) return;
     const { round, into } = roundAt(Date.now());
     // Of a round that is half over, it leaves the rest to others.
     if (round === played || into > BETS_MS / 2 || isAlone()) return;
