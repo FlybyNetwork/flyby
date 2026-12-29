@@ -87,22 +87,19 @@ shasum -a 256 contracts/stellar/flyby_hub.wasm
 ## The way out
 
 On 28 December 2026 we killed an operator of our own for good, then used its keys to cheat. This was on
-[a new hub](https://testnet.steexp.com/contract/CDCESBC7UME2UTXBTYXHTHQFETNZZZ7UM2VTBTEL2VHVTHD6VC2KSKAP). It ran
-the hub's file of commit 4f2a6e8c, SHA-256 `c68a441865a1de0e140f4d6a28dd38005201ef1814fdedb786e9df4bd6ecd84d`.
+[a new hub](https://testnet.steexp.com/contract/CCKKE6RGMIE7KNSKZ2JF7GPE5L6ALM3WAGETQRAFQQFR2W7Q4FMJTEMJ). It runs
+the same file as our public session's hub, `contracts/stellar/flyby_hub.wasm`, SHA-256 `93782749f9a783c5e18f640939566c23b546b0ab325fd3b5204e79ea5743da31`.
 
 | Transaction | What it shows |
 |---|---|
-| [9ba9ccf3…](https://testnet.steexp.com/tx/9ba9ccf39ca51cf7e3a02e4559f8c04829b45eca822704da5451b2bc8ad0160d) | A counter is locked for the session |
-| [e7da08a1…](https://testnet.steexp.com/tx/e7da08a19da46a871b918eb2158c2db021bb304de2633d2fe4b0708e3320c052) | The operator commits 5. The session goes on to 8, and the operator is killed |
-| [1f700de4…](https://testnet.steexp.com/tx/1f700de40885cf6c4ab45409033582ce2295d48f0b2c08a2b0df2409ea10a4d0) | The owner asks for its release |
-| [8a1a9751…](https://testnet.steexp.com/tx/8a1a9751dfd3c37581cafa00edaeafcd1e5c0f58852fee935c7cc0bf1a0a131f) | An hour later the owner takes it back without the operator, at 5. What came after the last commit is lost |
+| [bcb611b5…](https://testnet.steexp.com/tx/bcb611b595a2e5dc94c027646ddf7124b09d139f20f0cca2549172fb1f909042) | A counter is locked for the session |
+| [8afaeed1…](https://testnet.steexp.com/tx/8afaeed14fd5a7ecfb90bff1da0ef4be79e0620ae29419ff6399b81427aeb563) | The operator commits 5. The session goes on to 8, and the operator is killed |
+| [e7cdc5b8…](https://testnet.steexp.com/tx/e7cdc5b8ae3b0e418f8edb92b4a9c6b1421f9e25c7daf9c48babd55f2e286f8c) | The owner asks for its release |
+| [409a3615…](https://testnet.steexp.com/tx/409a361510ab2a438ae41888503812e403f78e719a3c30a687eb3c00d1d869b0) | An hour later the owner takes it back without the operator, at 5. What came after the last commit is lost |
 
 Its owner also had 30 XLM on the session. They're still in the hub, as deposits have no way out without the operator. The hub can't tell a wrong
 state from a right one if the operator signed it. Nor does it know who owns what on the session, so an operator could pay everyone's
 deposits to one player.
-
-For this recording and the council's, the hub was `contracts/stellar/flyby_hub.wasm` as of commit 4f2a6e8c, from before an operator
-could replace its keys. Another try deploys the file as it is now.
 
 `way-out.ts` starts an operator of its own on testnet, with new keys and a new hub, and kills it. It takes about 65 minutes, as the hub
 gives an operator 720 ledgers to answer. It uses ports 9871 and 9872, or the one you name and the next.
@@ -112,14 +109,14 @@ diagnostic events:
 
 | Call | The hub says |
 |---|---|
-| [908c4b44…](https://testnet.steexp.com/tx/908c4b444e4d58d2a4c6e6dae83bddd01132ba030102ddd2fc76fa29e4e9042e), a commit with a forged signature | The signature check fails |
-| [85e15444…](https://testnet.steexp.com/tx/85e15444d29fef62cd867cf9f0993470e9d5406a8c1c4b0cdf3ac574c15f68d1), the operator's commit a second time, unchanged | `WrongCommit` |
-| [aa8502d7…](https://testnet.steexp.com/tx/aa8502d7d199fe5ddca370191cc3576fdfe5a3855fce8bd2375c982e8578e32b), a commit by operator 2 for a record lent to operator 1 | `WrongOperator` |
-| [26f123f5…](https://testnet.steexp.com/tx/26f123f5f9a797f6debb2a88090edc7bb3ec6c3e1c5ca79745661711c87febf6), a commit after the owner took the record back | `NotDelegated` |
-| [e1e42a42…](https://testnet.steexp.com/tx/e1e42a42c19193130b59ee241589368c262863a32cc5a94526b9d9b2100bf326), a cash-out signed by the owner instead of the operator | The signature check fails |
-| [1ee8e4b3…](https://testnet.steexp.com/tx/1ee8e4b3b4dd5a228e2d90bc12c293532b1e33b6d31b3618f0fe8f27a41558ef), a cash-out a second time, unchanged | `NothingDue` |
-| [9a8ba65c…](https://testnet.steexp.com/tx/9a8ba65cf5e9e409883ba965d36a7552d6a607011157ccf63882bcbff963731a), a cash-out of more than was deposited | `Underfunded` |
-| [86b62a56…](https://testnet.steexp.com/tx/86b62a565bf282fe9993d730a65396c55a2bcd56640e656f99d6a42788d9bb77), the owner takes the record before the hour is up | `TooEarly` |
+| [3188666e…](https://testnet.steexp.com/tx/3188666eb9edc3c8904454e134fe4c9270a6a5ab9abf4d05232eac39ea05d15d), a commit with a forged signature | The signature check fails |
+| [f4ad0ba7…](https://testnet.steexp.com/tx/f4ad0ba7f25418621ad1f5d0a8e535ea4875125fc5ce75c97a25da2104f54642), the operator's commit a second time, unchanged | `WrongCommit` |
+| [cd09e1e5…](https://testnet.steexp.com/tx/cd09e1e5b96b5dba531a686121731ff40276832624269925b1682af330dcfe21), a commit by operator 2 for a record lent to operator 1 | `WrongOperator` |
+| [8a93fdf4…](https://testnet.steexp.com/tx/8a93fdf498f664f92a7ead32244db7e794fd9b8f32de1319fdedef95a2c665a5), a commit after the owner took the record back | `NotDelegated` |
+| [befd569d…](https://testnet.steexp.com/tx/befd569d7d7c0652717756f4acc07c1b550fab7516a4d360f961ddd05decf441), a cash-out signed by the owner instead of the operator | The signature check fails |
+| [4acdcd94…](https://testnet.steexp.com/tx/4acdcd94ccb97e9feabb3f1596cd699d43858a064d6093a0e7094f1b1b9006ca), a cash-out a second time, unchanged | `NothingDue` |
+| [f701fe72…](https://testnet.steexp.com/tx/f701fe72d8ceb896a2a34b7dd9438a7dd574f2dc25b39e0dc3c1fbb7bc1182d5), a cash-out of more than was deposited | `Underfunded` |
+| [814eca91…](https://testnet.steexp.com/tx/814eca91c20074309c2c61c827871e179af82a9a681ebe7759a5b934a9235951), the owner takes the record before the hour is up | `TooEarly` |
 
 A player who asks for 31 XLM with 30 left is refused on the session, by its token contract. The hub only knows
 the total of an operator's deposits. In a dry run it accepted a wrong count and a cash-out of everybody's deposits, both signed by the operator.
@@ -162,6 +159,7 @@ call three times there. With the patches [eight aren't](one-address.txt), even i
 from the session's folder to cheat with them, and needs about 7 GB of memory. We had 6, and 1 GB of it went to swap, so the engines
 can use a little more than the file says.
 
+- **The hub** was `contracts/stellar/flyby_hub.wasm` as of commit 4f2a6e8c, from before an operator could replace its keys.
 - **Time.** A member's answer took 0.53 s at the median, as each has to run the commit's block first. A commit was on Stellar 5.2 s after the
   call, most of it Stellar's own ledger. That is once the members have caught up. If they start late, the first commit can take several
   minutes on one machine: here about three and a half passed between the time in the first line and 14:17:46, when Stellar saw the owner's account.

@@ -1,62 +1,63 @@
-Added later: the hub's file named below is the one of commit 4f2a6e8c, from before an operator could replace its keys.
-2026-12-28T02:19:28.244Z  Stellar testnet
-Hub CDCESBC7UME2UTXBTYXHTHQFETNZZZ7UM2VTBTEL2VHVTHD6VC2KSKAP, new, and byte for byte contracts/stellar/flyby_hub.wasm
-App CA2U5N45IJQGB2USED4NMVVCTNVA64CGIMXHXLKPMW5TGQWSWSFDFO2L
-Owner of the counter GBKLDJVLLFPDDVUAXM7X5TUCSMLYQN5O3GWVV66OXWWRIOMFQJWSV4MH
+Commit 69ce9c7a
+node evidence/way-out.ts 9851, with our engine
+2026-12-28T23:46:34.339Z  Stellar testnet
+Hub CCKKE6RGMIE7KNSKZ2JF7GPE5L6ALM3WAGETQRAFQQFR2W7Q4FMJTEMJ, new, and byte for byte contracts/stellar/flyby_hub.wasm
+App CBC3TSEBIG6N646SAT2WBBOM5JQAR2H3LVEEC7LKXSOSHEDWQ7AYLHMB
+Owner of the counter GDD4P2SXV6MHYSQZDBFAQLESA6NJKF5OAWCSK2OOONQVFPWOGKVR2ACS
 
 Before: the operator works
 The owner lends the counter to the session, at 0
-  https://testnet.steexp.com/tx/9ba9ccf39ca51cf7e3a02e4559f8c04829b45eca822704da5451b2bc8ad0160d
+  https://testnet.steexp.com/tx/bcb611b595a2e5dc94c027646ddf7124b09d139f20f0cca2549172fb1f909042
 Five taps on the session, and the operator commits 5
-  https://testnet.steexp.com/tx/e7da08a19da46a871b918eb2158c2db021bb304de2633d2fe4b0708e3320c052
+  https://testnet.steexp.com/tx/8afaeed14fd5a7ecfb90bff1da0ef4be79e0620ae29419ff6399b81427aeb563
 Three more taps, not committed: the session counts 8, Stellar 5
 The owner deposits 50 XLM
-  https://testnet.steexp.com/tx/8d7f1fe00cc4d0fad712b185c2ba5c79207329c5542b8383b14ce0d6a975f1ec
+  https://testnet.steexp.com/tx/f90239e2b87ecd7a1358f4730b3e2cd378531355d597370fbd400c2bd9b0e76f
 20 XLM of it are cashed out to a friend
-  https://testnet.steexp.com/tx/de1e6fbd72d6b09081b57cafbd4fad954130d65864de9ee9697589b685fd823c
+  https://testnet.steexp.com/tx/eaf2da3bdc35efc5308aff2c72118a57e46bd8c7e02763f3cd4f6c541fda8c4d
 A cash-out of 31 XLM with 30 left: the session's token contract refuses it, so nothing reaches Stellar
-  "Transaction 3KxQXZkY34CSu26YGhiWPn5i2XV1eKfYzE7peJkRZfCc execution failed (abort)"
+  "Transaction H5bSPjcD2zidCJZrTVjEJnToLihpdSiZkaEYm6TmG8Pr execution failed (abort)"
 
-2026-12-28T02:20:13.819Z  The operator's gateway and engine are killed for good (processes 2809488, 2809752, 2810389)
-The owner asks for the counter. The hub lets them take it from ledger 6480871, 720 after this one
-  https://testnet.steexp.com/tx/1f700de40885cf6c4ab45409033582ce2295d48f0b2c08a2b0df2409ea10a4d0
+2026-12-28T23:47:18.925Z  The operator's gateway and engine are killed for good (processes 1111565, 1112046, 1112096)
+The owner asks for the counter. The hub lets them take it from ledger 6496316, 720 after this one
+  https://testnet.steexp.com/tx/e7cdc5b8ae3b0e418f8edb92b4a9c6b1421f9e25c7daf9c48babd55f2e286f8c
 
 What the hub refuses. Each was sent to testnet and stands there as a failed transaction
 A commit of 1,000,000 with a forged signature
   refused: Crypto InvalidInput
-  https://testnet.steexp.com/tx/908c4b444e4d58d2a4c6e6dae83bddd01132ba030102ddd2fc76fa29e4e9042e
+  https://testnet.steexp.com/tx/3188666eb9edc3c8904454e134fe4c9270a6a5ab9abf4d05232eac39ea05d15d
 The operator's own commit of 5, sent a second time
   refused: WrongCommit
-  https://testnet.steexp.com/tx/85e15444d29fef62cd867cf9f0993470e9d5406a8c1c4b0cdf3ac574c15f68d1
+  https://testnet.steexp.com/tx/f4ad0ba7f25418621ad1f5d0a8e535ea4875125fc5ce75c97a25da2104f54642
 A commit by operator 2 for the counter, which was lent to operator 1
   refused: WrongOperator
-  https://testnet.steexp.com/tx/aa8502d7d199fe5ddca370191cc3576fdfe5a3855fce8bd2375c982e8578e32b
+  https://testnet.steexp.com/tx/cd09e1e5b96b5dba531a686121731ff40276832624269925b1682af330dcfe21
 The owner's 30 XLM, with the owner's signature in place of the operator's
   refused: Crypto InvalidInput
-  https://testnet.steexp.com/tx/e1e42a42c19193130b59ee241589368c262863a32cc5a94526b9d9b2100bf326
+  https://testnet.steexp.com/tx/befd569d7d7c0652717756f4acc07c1b550fab7516a4d360f961ddd05decf441
 The friend's cash-out of 20 XLM, sent a second time
   refused: NothingDue
-  https://testnet.steexp.com/tx/1ee8e4b3b4dd5a228e2d90bc12c293532b1e33b6d31b3618f0fe8f27a41558ef
+  https://testnet.steexp.com/tx/4acdcd94ccb97e9feabb3f1596cd699d43858a064d6093a0e7094f1b1b9006ca
 A cash-out, signed by the operator, of 0.0000001 XLM more than the 18050 XLM deposited with it
   refused: Underfunded
-  https://testnet.steexp.com/tx/9a8ba65cf5e9e409883ba965d36a7552d6a607011157ccf63882bcbff963731a
+  https://testnet.steexp.com/tx/f701fe72d8ceb896a2a34b7dd9438a7dd574f2dc25b39e0dc3c1fbb7bc1182d5
 The owner takes the counter before the time is up
   refused: TooEarly
-  https://testnet.steexp.com/tx/86b62a565bf282fe9993d730a65396c55a2bcd56640e656f99d6a42788d9bb77
+  https://testnet.steexp.com/tx/814eca91c20074309c2c61c827871e179af82a9a681ebe7759a5b934a9235951
 The record and the deposits on the hub are as before
 
 What it can't refuse. These went through a dry run only
 The same commit of 1,000,000, signed by the operator: the hub would take it
 A cash-out of all 18030 XLM left, everybody's, to the friend, signed by the operator: the hub would pay it
 
-Waiting for ledger 6480871, now 6480159
-2026-12-28T03:20:59.033Z  The owner takes the counter back, at 5, the last commit. The three taps after it are lost
-  https://testnet.steexp.com/tx/8a1a9751dfd3c37581cafa00edaeafcd1e5c0f58852fee935c7cc0bf1a0a131f
+Waiting for ledger 6496316, now 6495604
+2026-12-29T00:47:43.376Z  The owner takes the counter back, at 5, the last commit. The three taps after it are lost
+  https://testnet.steexp.com/tx/409a361510ab2a438ae41888503812e403f78e719a3c30a687eb3c00d1d869b0
 It counts on Stellar again: 6
-  https://testnet.steexp.com/tx/5d761069fb9f7454cc7fdb3dc2469f46750b9e9ce32484c31d1fa83e578ce138
+  https://testnet.steexp.com/tx/c980ece176dbecf98da61a8ab1d6a81fb35d2ada1ed3cf3d26727655af6d9538
 A late commit, signed by the operator, for the counter it no longer has
   refused: NotDelegated
-  https://testnet.steexp.com/tx/26f123f5f9a797f6debb2a88090edc7bb3ec6c3e1c5ca79745661711c87febf6
+  https://testnet.steexp.com/tx/8a93fdf498f664f92a7ead32244db7e794fd9b8f32de1319fdedef95a2c665a5
 
 The money
 The owner's other 30 XLM are still in the hub, which holds 18030 XLM for this operator.
