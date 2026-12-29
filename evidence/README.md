@@ -47,7 +47,7 @@ Our public session runs Thruput's engine [with our patches](https://flyby.networ
 | Half of a move at the exchanges is in our prices 0 to 50 ms later at the median, and within 150 ms in 90 of 100, over 26 moves of Bitcoin and 27 of XLM. In the prices we had before it took 1.9 seconds for Bitcoin and 0.35 for XLM | [late.txt](late.txt), made by [late.ts](late.ts) | The command is in the file, but the recording isn't in the project | A Mac, 29 December 2026, for 15 minutes |
 | In Up or down, a program that sees Binance first is right in up to 62 of 100 bets that don't end level, and in up to 76 if a bet started at the press and not 0.2 seconds later. Someone who holds off the end of a bet for a tenth of a second gains about 1.7% of a stake, and the bank keeps 2.5% | [updown-edge.txt](updown-edge.txt), made by [updown-edge.mjs](updown-edge.mjs) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 29 December |
 | Our public session runs a timer about 22 ms after it's due at the median, and 99 of 100 within 37 ms. We restarted it twice in those 105 minutes, and five timers ran 4 to 12 seconds late | [updown-late.txt](updown-late.txt), made by [updown-late.mjs](updown-late.mjs) | `node evidence/updown-late.mjs https://session.flyby.network 105` | Our public session, read from a Mac, 28 December 2026 |
-| The public session's own contracts are the ones in `contracts/engine`, byte for byte, by its own answer | Made by [code.mjs](code.mjs) | `node evidence/code.mjs https://session.flyby.network`, and an app's address after it to compare that too | Our public session, 28 December 2026 |
+| The public session's own contracts are the ones in `contracts/engine` of commit 427174a3, byte for byte, by its own answer | Made by [code.mjs](code.mjs) | `node evidence/code.mjs https://session.flyby.network` in a copy of that commit, and an app's address after it to compare that too | Our public session, 29 December 2026 |
 | We broke the hub's rules in 119 ways, one at a time. Tests caught 109, and the other 10 didn't build | [break-rules-hub.txt](break-rules-hub.txt) | `python3 contracts/break-rules.py stellar/hub`, in a copy of the repository | A PC with 4 of an AMD Ryzen 7 9850X3D's 16 threads, Linux under WSL2, 28 December 2026 |
 | Thruput's engine with our patches, built from an empty cache, gives the same three files again, in 50 minutes | [engine-build.txt](engine-build.txt), with the hashes | `docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches`. The file has the folder's older name | 4 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | All 36 contract files, built on a Mac in a fresh clone, came out with the same bytes | [build.txt](build.txt) | `npm run contracts`, then `git status` | Apple M1 Max, 29 December 2026 |
@@ -66,13 +66,13 @@ For the players behind one address, Holdfast's bots have to run too: `node host/
 ## Transactions
 
 These succeeded on Stellar testnet on 28 December 2026, on [our public session's hub in Europe](https://testnet.steexp.com/contract/CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X)
-unless a row says otherwise. A new session can have a new hub, which the [explorer](https://flyby.network/explorer/) names. This one runs
-`contracts/stellar/flyby_hub.wasm` byte for byte, so the last two lines print the same hash:
+unless a row says otherwise. A new session can have a new hub, which the [explorer](https://flyby.network/explorer/) names. This one is from
+commit 427174a3 and runs its `contracts/stellar/flyby_hub.wasm` byte for byte, so the last two lines print the same hash:
 
 ```sh
 hub=$(curl -s https://session.flyby.network/status | grep -o '"hub":"[^"]*' | cut -d'"' -f4)
 curl -s https://api.stellar.expert/explorer/testnet/contract/$hub | grep -o '"wasm":"[0-9a-f]*'
-shasum -a 256 contracts/stellar/flyby_hub.wasm
+git show 427174a3:contracts/stellar/flyby_hub.wasm | shasum -a 256
 ```
 
 `stellar contract info env-meta --wasm contracts/stellar/flyby_hub.wasm` prints the protocol it's built for.
