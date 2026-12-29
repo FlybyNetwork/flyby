@@ -250,6 +250,10 @@ export async function startSession(options: SessionOptions) {
     }
     // Once, as from then on the old limit is one that its operator chose.
     if (!closing && ((!saved.raised && isRaised) || saved.closing)) {
+      if (saved.closing) {
+        const limits = saved.tokens.map(({ symbol }) => `${caps.get(symbol)! / TOKEN} ${symbol}`).join(" and ");
+        options.report({ kind: "note", why: `This session was closed, and takes deposits again: the hub may now hold ${limits} for it` });
+      }
       saved.raised ||= isRaised;
       saved.closing = false;
       save(file, saved);

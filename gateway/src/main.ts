@@ -167,7 +167,7 @@ parts.push(stopAlarm);
 const poster = { execute: session.wallet.execute, join: together(session.wallet) };
 const post = (name: string, source: PriceSource, repeatMs?: number, leastMs?: number) => {
   const feed = session.feeds.find((f) => f.name === name)!.engine;
-  noticed(name, source, "not posted, as its source is silent or the others disagree", "posted again");
+  noticed(name, source, "not posted, as its source is silent or no sound second source agrees with it", "posted again");
   parts.push(source.stop, postPrices(poster, feed, source, pace, onError, repeatMs, leastMs));
   taken(name, source, async () => {
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
@@ -198,7 +198,7 @@ const where = {
   tokens: session.tokens.map((t) => ({ symbol: t.symbol, stellar: t.stellar, engine: toBase58(t.engine) })),
 };
 let lacking = 0;
-/** What this operator owes is held on Stellar. Less than that is a bug or a theft, so it must not go unseen. */
+/** The hub's books hold what this operator owes. Less than that is a bug or a theft, so it must not go unseen. */
 const count = async () => {
   // Those who wait for a cash-out are owed too, though their tokens are gone from the session. Read on both
   // sides, as one can be asked for or paid in between.
@@ -213,7 +213,7 @@ const count = async () => {
   lacking = lacks.length ? lacking + 1 : 0;
   // Paying on would give the first to ask what belongs to the others.
   if (lacking !== 1) session.hold(lacking > 1);
-  if (lacking > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `Stellar holds ${held} ${symbol} for ${owed} owed, so no cash-out is paid until that is right` });
+  if (lacking > 1) for (const { symbol, held, owed } of lacks) log({ kind: "error", why: `The hub's books hold ${held} ${symbol} for ${owed} owed, so no cash-out is paid until that is right` });
 };
 void count().catch(onError);
 const counting = setInterval(() => void count().catch(onError), CHECK_MS);

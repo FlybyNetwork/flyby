@@ -188,7 +188,7 @@ const accepted = next.map((k, i) => ({ signer: i, signature: k.sign(signersMessa
     <h2>End a session</h2>
     <p>Tokens left in a session that has stopped for good stay in the hub, so give users time to cash out.</p>
     <ol>
-      <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session, also after later starts, until you set a limit again with <code>--cap</code>. A session that an earlier version closed needs <code>--closing</code> once more. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>. Apps can still lend it records, so ask them to stop.</li>
+      <li>Restart the gateway with <code>--closing</code>. The hub then refuses deposits to this session, also after later starts, until you set a limit again with <code>--cap</code>. Each token needs its own <code>--cap</code>, or the hub goes on refusing it. A session that an earlier version closed needs <code>--closing</code> once more. Everything else goes on, and <code>/status</code> says <code>"closing": true</code>. Apps can still lend it records, so ask them to stop.</li>
       <li>Tell your users to cash out. Money in budgets, streams, bids, bets and offers has to come back first: <code>node live/owed.ts</code> says what each app's contract still owes. The status page shows what the hub still holds.</li>
       <li>Stop the session once that number stops falling. It won't reach zero, as our apps' own pools and bots leave their test money there.</li>
       <li>Move the folder away and start a new session.</li>
