@@ -626,7 +626,9 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   setTimeout(follow);
   signIn.alsoStays(() => [
     ...purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum).map(([{ symbol }, sum]) => `${amountOf(sum, symbol)} on its way`),
-    ...purse.outs.filter(isUnknown).map((out) => `a withdrawal of ${sumOf(out)} that has no answer yet`),
+    ...purse.lost.map(({ symbol, sum }) => `${amountOf(sum, symbol)} that you approved in an earlier session`),
+    // What only this account's key gets out. The rest Stellar pays whoever is logged in.
+    ...purse.all.filter((out) => isUnknown(out) || out.isOver || (purse.from(out) && !hasEnd(out))).map((out) => `a withdrawal of ${sumOf(out)} that ${isUnknown(out) ? "has no answer yet" : "isn't paid yet"}`),
   ].join(" and ") || undefined);
 
   async function open(to: Way = "Withdraw") {
