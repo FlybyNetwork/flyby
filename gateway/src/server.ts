@@ -521,7 +521,7 @@ export async function startServer(options: ServerOptions) {
           giveBack();
           if (e instanceof NothingGiven) {
             settleGift(Math.min(size, GAVE_NOTHING));
-            e = e.cause;
+            throw unsent(e.message === NO_ACCOUNT ? e : e.cause);
           }
           // The XLM goes last, so it was not sent. The tokens may have come, and one who asked for no more has to look.
           if (!(e instanceof NotTaken || (e instanceof NoAnswer && xlm !== undefined))) throw e;
