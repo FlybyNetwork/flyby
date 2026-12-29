@@ -35,15 +35,17 @@ The browser keeps the secret until the coin has landed, and opens it by itself, 
 from Stellar before the flip, and notes the operator's part before it opens its secret. The proof compares both. If it had no key
 from Stellar by then, it says that it can't rule out another number.
 
-If the operator doesn't answer within a minute, `give_back` returns both stakes. If it did and a secret is missing after an hour,
-whoever opened theirs gets both, or the bank if it's the other side. If neither did, each gets their own.
+If the operator doesn't answer within a minute, `give_back` returns both stakes. If it did and a secret is missing, `give_back`
+starts an hour, and a timer of the contract looks every ten seconds. After that hour whoever opened theirs gets both, or the bank if
+it's the other side. If neither did, each gets their own. If the session was away for more than 30 seconds, the hour starts again,
+so nobody loses a stake while they couldn't open anything.
 
 ## What you have to trust
 
 - The operator sees a player's secret as it is opened, and also runs the bot. If the player has won, it could keep the call out, and
   the bank would get the stake after an hour. The page puts such a secret on Stellar, as the memo of a tiny payment to the operator.
   An honest session takes it from there. If a dishonest one doesn't, everybody can prove it with
-  [a witness](https://flyby.network/docs/council/#witness), and a council stops signing. The contract can't force it.
+  [a witness](https://flyby.network/docs/council/#witness), and a council then signs nothing more of this game. The contract can't force it.
 - Against a person, one honest browser is enough: the operator gains nothing if it is the other player.
 - Whoever has the operator's key can choose a secret that wins against the bank. The bank is the operator's own.
 - Only the player's browser has the secret. Whoever closes the page for more than an hour with a coin in the air loses the stake.

@@ -7,6 +7,10 @@ import type { ContractAddress } from "@thruputchain/client";
 /** Round `n` begins `n` times this after 1970, takes bets first and spins for the rest. */
 export const ROUND_MS = 18_000;
 export const BETS_MS = 11_000;
+/** In the last of that nothing is taken back. */
+export const FIRM_MS = 3000;
+/** So long after bets closed anyone can clear a round that is over. */
+export const CLEAR_MS = 60_000;
 /** Without the operator's part so long after bets closed, or without a ledger so long after that part, all bets come back. */
 export const LOST_MS = 120_000;
 export const LAND_MS = 3_600_000;

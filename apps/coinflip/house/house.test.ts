@@ -22,6 +22,8 @@ interface World {
   tossed?: { player: { address: Uint8Array }; at: bigint }[];
   /** When the operator gave its part, by player. */
   answers?: Record<number, number>;
+  /** Whose hour to open their secret runs. */
+  hours?: number[];
   up?: number[];
   isOpen?: boolean;
   /** Empty pages before the coins. */
@@ -41,7 +43,7 @@ async function house(t: TestContext, left: object, world: World) {
   let tip = 0n;
   t.mock.method(Coinflip.v0_1.bank, "view", async () => ({ value: world.banked }));
   t.mock.method(Coinflip.v0_1.fund, "invocation", (_at: unknown, _gas: unknown, { amount }: { amount: bigint }) => calls.push(`fund ${amount / TOKEN}`));
-  const { look, meet, giveBack, count, save } = Coinflip.v0_1;
+  const { look, meet, giveBack, ends, count, save } = Coinflip.v0_1;
   t.mock.method(look, "view", async ({ args: { player } }: { args: { player: Uint8Array } }) => ({ value: {
     is_open: world.isOpen ?? true, most: 0n, seats: world.seats ?? [],
     flip: world.tossed?.filter((flip) => flip.player.address[0] === player[0] && world.up?.includes(player[0]!)).map((flip) => ({ ...flip, tag: BigInt(player[0]!) }))[0] ?? null,
@@ -50,6 +52,7 @@ async function house(t: TestContext, left: object, world: World) {
     const at = world.answers?.[Number(tag)];
     return { value: { answer: at ? { at: BigInt(at) } : null } };
   });
+  t.mock.method(ends, "view", async ({ args: { player } }: { args: { player: Uint8Array } }) => ({ value: world.hours?.includes(player[0]!) ? 1n : null }));
   t.mock.method(count, "view", async (asked: Parameters<typeof view>[0]) => {
     calls.push("count");
     if (!(world.count instanceof Uint8Array)) return { value: world.count ?? null };
@@ -120,7 +123,7 @@ test("a coin that never landed gives its stakes back, also if the players are go
   assert.deepEqual((await house(t, {}, { ...calm, tossed, up: [1, 3] })).calls, ["give back 3"]);
 });
 
-test("a coin that waits for somebody's secret is left alone for an hour, and looked for again", async (t) => {
+test("the hour for somebody's secret is begun once, and the coin looked for again", async (t) => {
   const toss = (player: number, ms: number) => ({ player: { address: address(player) }, at: ago(ms) });
   const tossed = [toss(1, LOST_MS + 5000), toss(2, 3_700_000)], answers = { 1: Date.now() - LOST_MS, 2: Date.now() - 3_610_000 };
   const { calls, saved, reports } = await house(t, {}, { ...calm, tossed, up: [1, 2], answers });
@@ -130,6 +133,9 @@ test("a coin that waits for somebody's secret is left alone for an hour, and loo
   const waits = await house(t, {}, { ...calm, tossed, up: [1], answers });
   assert.deepEqual([waits.calls, waits.reports], [[], []]);
   assert.ok(waits.saved().down.at <= Date.now() - LOST_MS - 5000);
+  const begun = await house(t, {}, { ...calm, tossed, up: [2], answers, hours: [2] });
+  assert.deepEqual([begun.calls, begun.reports], [[], []]);
+  assert.ok(begun.saved().down.at <= Date.now() - 3_700_000);
   assert.ok(saved().down.at <= Date.now() - 3_700_000);
 });
 

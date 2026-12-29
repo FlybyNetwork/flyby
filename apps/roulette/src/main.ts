@@ -17,7 +17,7 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { roundNow, seated, takes, tappedBefore, TRAVEL_MS } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { atTable, BETS_MS, broughtBy, called, CENT, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { atTable, BETS_MS, broughtBy, called, CENT, CHIPS, closes, DOLLAR, dollars, due, FIRM_MS, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** Stellar closes a ledger about every five seconds. A ball that runs for longer than this is said to wait for one. */
@@ -172,7 +172,7 @@ function draw() {
       ? [slow ? "Waiting for Stellar" : "The ball is still running", `${slow ? "Its next ledger is late, and the ball needs it. " : ""}${riding ? `${dollars(riding)} of yours rides on it. ` : ""}Bets are open for the next one.`]
       : before
       ? [called(before.number), `${before.brought}. Bets are open again.`]
-      : ["Tap the table to bet", "Undo takes your last chip back until bets close."]
+      : ["Tap the table to bet", "Undo takes your last chip back until 3 seconds before bets close."]
     : waits
     ? [hasLanded ? called(number) : "No more bets", `Still asking whether your ${dollars(waits)} was in time.`]
     : hasLanded
@@ -189,7 +189,7 @@ function draw() {
   put($("result"), net === undefined ? "–" : signed(net));
   $("result").className = net && net > 0n ? "up" : "";
   put($("people"), atTable(seen, computers.length > 0));
-  drawUndo(round, isOpen && left > TRAVEL_MS, total(seen.asked) > 0n);
+  drawUndo(round, isOpen && left > FIRM_MS + TRAVEL_MS, total(seen.asked) > 0n);
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   $("cash").hidden = !signIn.who || !purse;
   // A chip can be down before the dollars it is paid with are here.
@@ -225,9 +225,9 @@ function drawUndo(round: number, isInTime: boolean, isAsked: boolean) {
 }
 
 $("undo").onclick = async () => {
-  const { round, isOpen } = roundAt(clock.now());
+  const { round, left } = roundAt(clock.now());
   const one = me?.chips.last(round);
-  if (!me || !one || !isOpen || isUndoing || total(rounds.get(round)?.asked ?? [])) return;
+  if (!me || !one || left <= FIRM_MS || isUndoing || total(rounds.get(round)?.asked ?? [])) return;
   isUndoing = true;
   say("");
   draw();
@@ -239,7 +239,7 @@ $("undo").onclick = async () => {
     play("refused");
     const sum = dollars(one.amount);
     say(isShort(e) ? `Your account needs a free top-up first, so your ${sum} stays down. Getting it now.`
-      : e instanceof Error && e.message.includes("Closed") ? `Bets closed first. Your ${sum} stays down.`
+      : e instanceof Error && e.message.includes("Closed") ? `In the last 3 seconds all chips stay down. Yours is ${sum}.`
       : crowdedOut(e) ? `Too many calls from your network just now, so your ${sum} stays down. Wait a few seconds, then press Undo again.`
       : refusal(e) || e instanceof NotTaken ? `The table didn't give your ${sum} back, so it stays down.` : "No answer to that. What is down shows on the table.");
     if (isShort(e)) gift.ready().catch(console.warn);
