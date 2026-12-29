@@ -17,8 +17,9 @@ const ROOM: u64 = 1;
 const START: u64 = 1_899_999_000;
 const PURSE: i128 = 100 * STAKE as i128;
 
-/// What the gateway gives a step, or the call that sends the room home. It is `CALL_GAS` in `sdk/src/engine.ts`.
-const MOST_GAS: u64 = 25_000_000;
+/// The most that a step may take here, or the call that sends the room home. The gateway gives them 25 million, `CALL_GAS` in
+/// `sdk/src/engine.ts`.
+const MOST_GAS: u64 = 15_000_000;
 
 fn gas_for(call: impl FnOnce()) -> u64 {
     let before = gas_remaining();

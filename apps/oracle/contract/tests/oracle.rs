@@ -362,7 +362,7 @@ fn a_save_of_the_most_feeds_leaves_gas_to_spare() {
     assert_eq!(ran.filter_events::<CommitEvent>(&who("port")).len(), 1);
     let gas = ran.assert_return_as::<u64>();
     println!("{gas} gas");
-    assert!(gas < 18_000_000, "{gas}");
+    assert!(gas < 15_000_000, "{gas}");
 
     let config = |feeds: usize| Config {
         port: Address::new(who("port")),

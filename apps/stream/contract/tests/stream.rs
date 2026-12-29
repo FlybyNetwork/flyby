@@ -944,8 +944,8 @@ fn a_payer_who_calls_in_every_block_holds_up_nobody_elses_end() {
     assert_eq!(home(&w.tick_of(COUNTER)), 0);
 }
 
-/// What the gateway gives a call of a timer. It is `CALL_GAS` in `sdk/src/engine.ts`.
-const MOST_GAS: u64 = 25_000_000;
+/// The most that a call of a timer may take here. The gateway gives it 25 million, `CALL_GAS` in `sdk/src/engine.ts`.
+const MOST_GAS: u64 = 15_000_000;
 
 fn gas_for(call: impl FnOnce()) -> u64 {
     let before = gas_remaining();
