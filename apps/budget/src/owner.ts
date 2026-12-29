@@ -39,10 +39,10 @@ export interface Place {
 
 /** What the contract on the session writes to Stellar. */
 export function paid(agent: Uint8Array, to: Uint8Array, spent: bigint) {
-  const amount = Buffer.alloc(16);
-  amount.writeBigUInt64BE(BigInt.asUintN(64, spent >> 64n));
-  amount.writeBigUInt64BE(BigInt.asUintN(64, spent), 8);
-  return spent ? Buffer.concat([agent, to, amount]) : Buffer.alloc(0);
+  const amount = new Uint8Array(16), numbers = new DataView(amount.buffer);
+  numbers.setBigInt64(0, spent >> 64n);
+  numbers.setBigUint64(8, BigInt.asUintN(64, spent));
+  return Uint8Array.from(spent ? [...agent, ...to, ...amount] : []);
 }
 
 const fresh = () => crypto.getRandomValues(new Uint8Array(32));
@@ -174,12 +174,11 @@ export class Owner extends Account {
   }
 
   /** Whether Stellar refuses what the session says was spent, as it's more than the owner signed for. */
-  broke({ id, session, owner = this.stellar.publicKey() }: Place) {
-    const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract });
+  broke({ id, session, owner = this.stellar.publicKey() }: Place, home: Pick<Home, "budget" | "flyby_check"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
     const key = xdr.ScVal.scvVec([new Address(owner).toScVal(), nativeToScVal(id, { type: "u64" })]).toXdr();
     return broke(async () => (await home.budget({ owner, id })).result.unwrap(), async () => {
       const { agent, to, spent } = (await this.look(session))!;
-      return (await home.flyby_check({ key: Buffer.from(key), old: Buffer.alloc(0), new: paid(agent, to, spent) })).result.isOk();
+      return (await home.flyby_check({ key, old: new Uint8Array(), new: paid(agent, to, spent) })).result.isOk();
     });
   }
 

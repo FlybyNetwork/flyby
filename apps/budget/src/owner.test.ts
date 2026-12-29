@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
 import { TOKEN } from "@flyby/sdk";
 import { Account, Keypair, nativeToScVal, type Operation, rpc, scValToNative, SorobanDataBuilder, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { address, localStorage, session, signer } from "../../pretend.ts";
+import { address, inBrowser, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
 import { isWaiting, Owner } from "./owner.ts";
 import { Program } from "./program.ts";
@@ -315,4 +316,26 @@ test("whoever closes a budget on a new device first gets what the call costs, an
   Object.assign(flyby, { faucet: async () => { throw new Error("Too many faucet requests"); } });
   await me.close(7n);
   assert.deepEqual(did, ["faucet", "close", "close"]);
+});
+
+test("a browser asks Stellar about what was spent, in the bytes that the session sends", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { me } = owner();
+  t.mock.method(me, "look", async () => ({ agent: address(7), to: address(6), spent: (3n << 64n) + 10n }));
+  const asked: { key: Uint8Array; old: Uint8Array; new: Uint8Array }[] = [];
+  let said: boolean | undefined;
+  await inBrowser(async () => {
+    void me.broke({ id: 1n, session: 2n, owner: passkey }, {
+      budget: async () => ({ result: { unwrap: () => ({ over: false }) } }),
+      flyby_check: async (args: (typeof asked)[0]) => (asked.push(args), { result: { isOk: () => false } }),
+    } as unknown as Parameters<typeof me.broke>[1]).then((it) => { said = it; });
+    for (let i = 0; i < 60; i++) {
+      await turn();
+      t.mock.timers.tick(5000);
+    }
+  });
+  assert.equal(said, true);
+  const [{ key, old, new: state }] = asked as [(typeof asked)[0]];
+  assert.deepEqual([scValToNative(xdr.ScVal.fromXdr(key)), old.length], [[passkey, 1n], 0]);
+  assert.deepEqual(state, Uint8Array.from([...address(7), ...address(6), ...new Uint8Array(7), 3, ...new Uint8Array(7), 10]));
 });

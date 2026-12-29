@@ -27,15 +27,15 @@ export async function allows(flyby: Session, home: string, app: ContractAddress,
   const held = await flyby.record(home, RECORD);
   if (!held) return true;
   const { taps, staked, paid, held: has, owed, since } = (await Tapline.v0_1.totals.view({ client: flyby.client, address: app, args: undefined })).value;
-  const state = Buffer.alloc(152);
+  const state = new Uint8Array(152), numbers = new DataView(state.buffer);
   [taps, staked, paid, has, owed].forEach((sum, i) => {
-    state.writeBigInt64BE(sum >> 64n, i * 16);
-    state.writeBigUInt64BE(BigInt.asUintN(64, sum), i * 16 + 8);
+    numbers.setBigInt64(i * 16, sum >> 64n);
+    numbers.setBigUint64(i * 16 + 8, BigInt.asUintN(64, sum));
   });
-  state.writeBigUInt64BE(since, 80);
+  numbers.setBigUint64(80, since);
   // It's about the sums, so there are no prices in it since the last ones.
   if (held.state.length === state.length) for (const at of [88, 96]) state.set(held.state.subarray(96, 104), at);
-  return contract.flyby_check({ key: Buffer.from(RECORD), old: held.state, new: state }).then(({ result }) => result.isOk(), () => true);
+  return contract.flyby_check({ key: RECORD, old: held.state, new: state }).then(({ result }) => result.isOk(), () => true);
 }
 
 /** What Stellar made of a market's reports. One that breaks a rule never lands, and nothing there tells of it, so the contract is

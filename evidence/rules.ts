@@ -32,7 +32,7 @@ const count = (n: bigint) => {
   return state;
 };
 interface Lent { app: string; key: Buffer; delegation: bigint }
-interface Change { state: Buffer; release?: boolean; score?: bigint }
+interface Change { state: Uint8Array; release?: boolean; score?: bigint }
 /** The next commit of a record, signed by the operator. With `score`, the counter's action comes with it. */
 async function signed({ app, key, delegation }: Lent, { state, release = false, score }: Change) {
   const { commits } = (await hub.record({ app, key })).result!;

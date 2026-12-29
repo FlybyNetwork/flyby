@@ -144,7 +144,7 @@ export async function putSecret({ network, hub, operator }: { network: StellarNe
   const sign = async () => {
     const tx = new TransactionBuilder(await server.getAccount(from.publicKey()), { fee: BID, networkPassphrase: network.passphrase })
       .addOperation(Operation.payment({ destination: owner, asset: Asset.native(), amount: "0.0000001" }))
-      .addMemo(Memo.hash(Buffer.from(secret)))
+      .addMemo(Memo.hash(secret))
       .setTimeout(60 + (await lateBy(server)))
       .build();
     tx.sign(from);
