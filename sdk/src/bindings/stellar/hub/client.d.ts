@@ -58,8 +58,9 @@ export interface Client {
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
      * Applies commits of `app`'s records, then runs the actions that have not
-     * run yet. The commits land together or not at all. A failed action is
-     * reported in an event, does not undo them, and has had its turn.
+     * run yet. The commits land together or not at all, so one that its app
+     * refuses stops the others and the actions. A failed action is reported in
+     * an event, does not undo them, and has had its turn.
      *
      * Actions may come without commits, but only from an operator that holds
      * a record of `app`: that is what lets it speak for the app.
@@ -105,6 +106,13 @@ export interface Client {
         operator: number;
         number: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Arrival | null>>;
+    /**
+     * Whether the app has to allow each commit of this record.
+     */
+    checked(args: {
+        app: string | Address;
+        key: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<boolean>>;
     /**
      * Credits `amount` to `player`, any address on the session engine.
      */
@@ -272,6 +280,17 @@ export interface Client {
         most: number;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     /**
+     * The same, but the app's `flyby_check` has to allow each commit and the release.
+     */
+    delegate_checked(args: {
+        app: string | Address;
+        key: Uint8Array;
+        state: Uint8Array;
+        operator: number;
+        engine_app: Uint8Array;
+        data: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
+    /**
      * The first signer is the operator itself: nothing is taken without it. The
      * others are its council. `threshold` counts all of them. An operator could show
      * its members different histories and have each signed by some, so any two sets
@@ -317,6 +336,7 @@ export declare class Client extends ContractClient {
         sender: (json: string) => AssembledTransaction<Result<string, Error>>;
         account: (json: string) => AssembledTransaction<Account>;
         arrival: (json: string) => AssembledTransaction<Arrival | null>;
+        checked: (json: string) => AssembledTransaction<boolean>;
         deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -339,6 +359,7 @@ export declare class Client extends ContractClient {
         change_signers: (json: string) => AssembledTransaction<Result<number, Error>>;
         request_closing: (json: string) => AssembledTransaction<Result<number, Error>>;
         set_app_records: (json: string) => AssembledTransaction<Result<null, Error>>;
+        delegate_checked: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         register_operator: (json: string) => AssembledTransaction<Result<number, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<Result<number, Error>>;
     };
@@ -358,6 +379,7 @@ export declare class Client extends ContractClient {
         sender: (json: string) => AssembledTransaction<Result<string, Error>>;
         account: (json: string) => AssembledTransaction<Account>;
         arrival: (json: string) => AssembledTransaction<Arrival | null>;
+        checked: (json: string) => AssembledTransaction<boolean>;
         deposit: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         set_cap: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_url: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -380,6 +402,7 @@ export declare class Client extends ContractClient {
         change_signers: (json: string) => AssembledTransaction<Result<number, Error>>;
         request_closing: (json: string) => AssembledTransaction<Result<number, Error>>;
         set_app_records: (json: string) => AssembledTransaction<Result<null, Error>>;
+        delegate_checked: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         register_operator: (json: string) => AssembledTransaction<Result<number, Error>>;
         request_undelegation: (json: string) => AssembledTransaction<Result<number, Error>>;
     };

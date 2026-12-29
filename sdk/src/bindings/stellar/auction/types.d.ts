@@ -48,4 +48,10 @@ export declare const Error: {
     6: {
         message: string;
     };
+    /**
+     * The price is more than the seller signed as the most, or nothing at all.
+     */
+    7: {
+        message: string;
+    };
 };

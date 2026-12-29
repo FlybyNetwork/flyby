@@ -14,5 +14,9 @@ export const Error = {
      * The session's contract holds the money, so it cannot be paid with it.
      */
     6: { message: "BadPayee" },
-    7: { message: "BadTotal" }
+    7: { message: "BadTotal" },
+    /**
+     * More was spent than the owner signed for, or somebody else was paid.
+     */
+    8: { message: "NotSigned" }
 };

@@ -28,5 +28,9 @@ export const Error = {
     32: { message: "WrongNumber" },
     33: { message: "NotCounted" },
     34: { message: "Overdrawn" },
-    35: { message: "Unbalanced" }
+    35: { message: "Unbalanced" },
+    /**
+     * The app's `flyby_check` did not allow a commit.
+     */
+    40: { message: "Refused" }
 };
