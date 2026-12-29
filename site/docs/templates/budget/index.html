@@ -34,7 +34,7 @@ ensure(amount &lt;= budget.left, BudgetError::NotEnough);</code></pre>
   <section id="end">
     <h2>Closing</h2>
     <p>A <a href="/docs/timers/">timer</a> closes it on time. If that's late, the page calls <code>close</code>, as anyone may. The owner can also end it early on Stellar. What's left goes to the owner there, and the record is released with the amount spent.</p>
-    <pre data-src="apps/budget/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).exit(&amp;owner, returned);</code></pre>
+    <pre data-src="apps/budget/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).pay_out(&amp;owner, returned);</code></pre>
   </section>
   <section id="program">
     <h2>Program and shop</h2>

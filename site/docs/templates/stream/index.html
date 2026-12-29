@@ -44,7 +44,7 @@ stream.paused = Some(now);</code></pre>
   <section id="collect">
     <h2>Payouts</h2>
     <p><code>collect</code> sends what was earned so far to the worker on Stellar. Anyone may call it, as the money can go nowhere else. A payout is at least 0.1 XLM, because each one costs a transaction.</p>
-    <pre data-src="apps/stream/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).exit(&amp;stream.to, amount);</code></pre>
+    <pre data-src="apps/stream/contract/src/lib.rs"><code>FlybyTokenClient::new(&amp;token).pay_out(&amp;stream.to, amount);</code></pre>
   </section>
   <section id="end">
     <h2>Closing</h2>
