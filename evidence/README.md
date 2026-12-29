@@ -139,6 +139,20 @@ somebody else. [rules.txt](rules.txt) has the links.
 
 Stellar checks only the rules that the app wrote down. In a dry run it took a count of 1,000,000 that nobody tapped, as that breaks none.
 
+## What it uses of Stellar
+
+- **Protocol 30:** every contract in `contracts/stellar`, with [`soroban-sdk` 30.0.0](../stellar/Cargo.toml#L15) and
+  [`@stellar/stellar-sdk` 17.4.0](../sdk/package.json#L13).
+- **Passkey accounts** without a seed phrase: Smart Account Kit with [OpenZeppelin's account code, 0.8](../apps/passkey.ts#L8).
+  [The page pays the fees](../apps/passkey.ts#L183). [Stellar Wallets Kit](../apps/wallet.ts#L9) connects the other wallets.
+- **Calls across contracts:** a commit [calls another contract](../stellar/hub/src/lib.rs#L955) in the same transaction. If that
+  fails, the commit [stands](../stellar/hub/src/test.rs#L319).
+- **Oracles:** [ours](../apps/oracle/stellar/src/lib.rs#L152) answers through SEP-40. [A price guard](../stellar/guard/src/lib.rs#L186) gives the
+  median of those of Reflector, RedStone and Chainlink that [agree](https://flyby.network/docs/prices/#guard).
+  The contracts of [Up or down](../apps/predict/stellar/src/lib.rs) and [Tapline](../apps/tapline/stellar/src/lib.rs) refuse a record whose
+  prices are far from it.
+- **Storage rent:** the hub [extends a record's life](../stellar/hub/src/lib.rs#L1571) at every save.
+
 ## Speed
 
 With a page open, our public session made 104 blocks a second over ten minutes on 28 December, one every 9.6 ms ([the count](pace.txt)). With seven players in a Holdfast match, all ours and four of them bots, it made 83, one every 12 ms ([the count](pace-match.txt)).
@@ -182,8 +196,8 @@ from the session's folder to cheat with them, and needs about 7 GB of memory.
   members ran 21 blocks a second, an answer took 1.9 s, and the session slowed down for them. A member's engine can make its blocks again, and
   begins from the first one if its data is damaged. What a member has signed was written to the disk in both runs,
   and [has to be](https://flyby.network/docs/council/#disk).
-- **Another run.** `node evidence/council.ts` alone makes a block every 100 ms with Thruput's release. An answer took 0.5 s there (the file's end). The run in the file is
-  `node evidence/council.ts 9881 10` with our engine, and the file says how to keep the engines from waiting.
+- **Another run.** `FLYBY_ENGINE=$PWD/.engine node evidence/council.ts` makes a block every 100 ms, with
+  [our engine](https://flyby.network/docs/operator/#our-engine), `flyby.2` or newer. The run in the file has `9881 10` at its end, and the file says how to keep the engines from waiting.
 - **Memory.** About 1.4 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
 - **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.
 - **The changed block.** Member 4 stops signing and says why. Started again, it checks every block from the first.

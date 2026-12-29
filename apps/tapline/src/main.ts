@@ -462,11 +462,12 @@ async function resync() {
   void showBalance();
   if (!player.hasTapped) return;
   const asked = performance.now();
-  const { taps, settlements, isWhole } = await player.history();
+  const { taps, settlements, isWhole, from } = await player.history();
   for (const event of settlements) take(event);
   for (const event of taps) take(event);
-  const gone = isWhole ? undone(bets.mine, taps, asked) : [];
-  for (const key of gone) bets.drop(bets.mine.get(key)!);
+  const [gone, old] = isWhole ? undone(bets.mine, taps, asked, from) : [[], []];
+  for (const key of [...gone, ...old]) bets.drop(bets.mine.get(key)!);
+  if (old.length) notice("Your last tap is older than this session keeps, so this page can't show how it ended. What it paid is in your balance.");
   if (gone.length) notice("The session restarted and undid your last tap. You have your stake back.");
   void showBalance();
 }

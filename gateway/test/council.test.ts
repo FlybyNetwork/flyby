@@ -23,12 +23,13 @@ import {
   clientOptions, deploy, friendbot, fund, gas, NETWORKS, openWallet, run, toEngine, TOKEN, type Wallet,
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
-import { ASKED_BY, askedBy, type Claim, askCouncil, isCouncil, meetCouncil, reachedBy } from "../src/council.ts";
+import { ASKED_BY, askedBy, type Claim, askCouncil, hashOf, isCouncil, meetCouncil, reachedBy, whatIsAsked } from "../src/council.ts";
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, startMember } from "../src/member.ts";
 import { startSession } from "../src/session.ts";
+import { openBooks, stateAfter } from "../src/results.ts";
 import { bundleMessage, cashOutMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
-import { toText } from "../src/text.ts";
+import { fromText, toText } from "../src/text.ts";
 import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { witness } from "../src/witness.ts";
@@ -54,7 +55,7 @@ let counter: Counter;
 let game: Awaited<ReturnType<typeof deploy>>;
 const server = createServer(async (request, response) => {
   const url = new URL(request.url!, "http://session");
-  if (!session) return void response.writeHead(503).end();
+  if (!session || request.method === "POST") return void response.writeHead(503).end();
   if (url.pathname.endsWith("/status")) {
     const status = {
       network: net,
@@ -231,7 +232,7 @@ test("a witness never finds a session right that alters an answer", async (t) =>
   const [token] = session.tokens;
   const other = toBase58(session.wallet.account.address);
   for (const lie of [
-    { hub: token!.stellar }, { operator: session.operator + 1 }, { account: other }, { port: other }, { tasks: other }, { random: other }, { keys: other }, { networkHash: other },
+    { hub: token!.stellar }, { operator: session.operator + 1 }, { account: other }, { port: other }, { tasks: other }, { random: other }, { keys: other }, { networkHash: other }, { feeds: [{ name: "XLM/USD", engine: toBase58(session.tasks) }] },
     { tokens: [{ ...token, engine: other }] }, { tokens: [{ ...token, stellar: session.hub.options.contractId }] },
     { network: NETWORKS.testnet }, { block: rightTo }, { engine: "0.1.0" },
   ]) {
@@ -249,7 +250,7 @@ test("a witness never finds a session right that alters an answer", async (t) =>
     [(blocks: Block[]) => blocks.filter((b) => b.height !== 40), ENDS.unchecked, /Block 40 is missing/],
     [(blocks: Block[]) => blocks.map((b) => (b.calls.length ? { ...b, calls: [] } : b)), ENDS.unchecked, /Block \d+ comes out differently: the calls .* are not the ones in its own hash/],
     [second((b) => ({ eventsHash: b.storageHash })), ENDS.differs, /Block 2 comes out differently: its calls make something else/],
-    [second((b) => (came++ ? {} : { eventsHash: b.storageHash })), ENDS.unchecked, /Block 2 .* gave another one when it was asked again/],
+    [(blocks: Block[]) => (blocks[0]?.height === 2 && !came++ ? second((b) => ({ eventsHash: b.storageHash }))(blocks) : blocks), ENDS.unchecked, /Block 2 .* gave another one when it was asked again/],
   ] as const) {
     tamper = lie;
     const is = await witnessed("altered/", rightTo);
@@ -302,17 +303,38 @@ test("what a player won from another is on the hub, with the council's signature
   const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   const { number } = (await session.hub.standing({ operator: session.operator })).result;
   const block = (await session.client.getChainTip()).blockHeight - 1n;
-  const post = (result: bigint, state?: Uint8Array) => {
+  const post = (result: bigint, state?: Uint8Array, ahead = 1n) => {
     const players = [{ player: Buffer.from(winner.account.address), result }];
-    const results = { number: number + 1n, tokens: [{ token: xlm().stellar, players }], block, state };
+    const results = { number: number + ahead, tokens: [{ token: xlm().stellar, players }], block, state };
     return askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results));
   };
   await assert.rejects(post(3n * TOKEN + 1n), /says something else of what .* won/);
   await assert.rejects(post(3n * TOKEN, Buffer.alloc(32, 1)), /another state after block/);
   assert.equal((await post(3n * TOKEN)).length, 2);
+  assert.equal((await post(3n * TOKEN, await stateAfter(session.client, block))).length, 2);
+  // Signed ahead, they could answer for the operator when its members no longer do.
+  await assert.rejects(post(3n * TOKEN, undefined, 2n), new RegExp(`The hub takes results ${number + 1n} next, not ${number + 2n}`));
+  await assert.rejects(post(3n * TOKEN, undefined, 0n), /are on Stellar already/);
+  // Two questions at once: the later one doesn't move the count on under the earlier.
+  await run(wallet, ERC20.v0_1.transfer.invocation(xlm().engine, gas(), { receiver: winner.account.address, amount: TOKEN }));
+  const books = openBooks("http://127.0.0.1:9664", join(root, "books.db"), session.tokens);
+  t.after(books.stop);
+  const won = (result: bigint) => [{ token: xlm().stellar, player: toBase58(winner.account.address), result }];
+  // The transfer can be in the newest block, and that one doesn't count yet.
+  const { blockHeight: now } = await session.client.getChainTip();
+  await until("the block after it", async () => (await session.client.getChainTip()).blockHeight > now);
+  const settled = async (at: bigint, result: bigint) => {
+    for (;;) {
+      const found = await books.check(at, won(result));
+      if (found.at >= at) return found;
+    }
+  };
+  await settled(block - 1n, 3n * TOKEN);
+  assert.deepEqual(await Promise.all([books.check(block, won(3n * TOKEN)), books.check(now, won(4n * TOKEN))]), [{ at: block, wrong: undefined }, { at: now, wrong: undefined }]);
+  assert.equal((await books.check(now, won(3n * TOKEN))).wrong?.player, toBase58(winner.account.address));
   // An hour later that block says nothing of whether the session goes on.
-  const { now } = Date;
-  const clock = t.mock.method(Date, "now", () => now() + 3_700_000);
+  const { now: time } = Date;
+  const clock = t.mock.method(Date, "now", () => time() + 3_700_000);
   await assert.rejects(post(3n * TOKEN), /is from too long ago/);
   clock.mock.restore();
 });
@@ -325,6 +347,14 @@ test("a member signs neither more than was cashed out nor another state", async 
   const [commit] = committed.bundle.commits;
   const bundle = { ...committed.bundle, actions: [], commits: [{ ...commit, state: Buffer.alloc(8, 9) }] };
   await assert.rejects(askCouncil(council, operator(), { bundle } as Claim, Buffer.alloc(1)), /says something else of commit/);
+  // Each keeps it once, under the operator's signature, and tells the session.
+  const kept = readFileSync(join(root, "one", "refused.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+  // The two before are results that an earlier test made up.
+  assert.equal(kept.length, 3);
+  const { header, body } = kept.at(-1);
+  assert.equal(body, toText({ bundle }));
+  assert.equal(await whatIsAsked(header, operator().rawPublicKey(), members[0]!.key), hashOf(body));
+  assert.match(members[0]!.report().refused!.why, /says something else of commit/);
 });
 
 test("members sign nothing more of a contract that refused a secret, and go on with the others and with cash-outs", async (t) => {
@@ -476,6 +506,45 @@ test("a member stops when the random contract is not ours", async () => {
   }
 });
 
+test("a member takes the builds of a feed that it knew, and no other contract or session in its place", async () => {
+  tamper = (blocks) => blocks;
+  const feed = await deploy(session.wallet, engineCode("flyby_feed"), 10n * TOKEN);
+  const listed = (...engines: typeof feed[]) => ({ feeds: engines.map((engine) => ({ name: "ETH/USD", engine: toBase58(engine) })) });
+  /** A version with another build of the feed than the session's. */
+  const other = (name: string) => (asked: string) => engineCode(asked === "flyby_feed" ? name : asked);
+  const file = join(root, "late", "session.json");
+  const kept = () => JSON.parse(readFileSync(file, "utf8"));
+  const run = async (status: object, code: MemberOptions["code"], done = (block: number): unknown => kept().feeds?.length && block > kept().listedAt + 5) => {
+    altered = status;
+    const member = await watch("late", 9668, { session: `${shown}altered/`, code });
+    try {
+      await until("the feed's block", () => member.state === "stopped" || (member.state === "watching" && done(member.report().block)));
+      return member.why ?? member.state;
+    } finally {
+      await member.stop();
+    }
+  };
+  assert.equal(await run({ feeds: [] }, other("flyby_token"), (block) => block > 5), "watching");
+  // Found also if the first answer has no list.
+  let asked = 0;
+  assert.equal(await run({ get feeds() { return asked++ ? listed(feed).feeds : null; } }, engineCode), "watching");
+  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
+  // Started once with the address of another session.
+  const isTold = () => log.some((e: any) => e.name === "late" && /another session/.test(e.why ?? ""));
+  assert.equal(await run({ operator: 77, ...listed(feed, game) }, engineCode, () => isTold() || kept().feeds.length > 1), "watching");
+  assert.deepEqual(kept().feeds, [toBase58(feed)]);
+  // Folders from before the builds were kept, and from before feeds were checked.
+  const { passed, ...older } = kept();
+  assert(passed[toBase58(feed)]);
+  writeFileSync(file, JSON.stringify(older));
+  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
+  const { feeds, listedAt, code: { flyby_feed, ...code }, ...oldest } = older;
+  writeFileSync(file, JSON.stringify({ ...oldest, code }));
+  assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
+  assert.match(await run(listed(feed, game), engineCode), /is not our flyby_feed/);
+  altered = {};
+});
+
 test("a member does not follow a session into the future", async () => {
   const hour = 3_600_000_000_000n;
   tamper = (blocks) => blocks.map((b) => (b.height >= 40 ? { ...b, time: String(BigInt(b.time) + hour) } : b));
@@ -483,7 +552,9 @@ test("a member does not follow a session into the future", async () => {
   members.push(calm);
   await until("the wait", () => log.some((e: any) => e.name === "calm" && /clock is \d+ ms ahead/.test(e.why ?? "")));
   assert.equal(calm.state, "watching");
-  assert((await (await fetch(calm.url)).json()).block < 40);
+  const { block, why } = await (await fetch(calm.url)).json();
+  assert(block < 40);
+  assert.match(why, /clock is \d+ seconds ahead of this member's\. One of the two is wrong/);
 });
 
 test("a deposit the operator makes up is never paid out", async () => {

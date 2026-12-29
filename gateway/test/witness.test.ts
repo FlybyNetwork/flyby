@@ -35,7 +35,7 @@ const sent = (commits: Commit[], actions: Action[] = [], operator = 1, to = HUB)
   .addOperation(new Contract(to).call("commit", ...hub.spec.funcArgsToScVals("commit", { operator, app: APP, commits, actions, signatures: [] }))).setTimeout(0).build();
 
 /** What Stellar shows, a page of `size` events at a time, each in a ledger of its own. */
-type Shown = { hash: string; at: number } & ({ tx: Transaction; says?: Pick<Commit, "delegation" | "number"> } | { runs: bigint; tx: Transaction; ok: boolean } | { out: bigint } | { registers: true } | { other: string });
+type Shown = { hash: string; at: number } & ({ tx: Transaction; says?: Pick<Commit, "delegation" | "number"> } | { runs: bigint; tx: Transaction; ok: boolean } | { out: bigint } | { registers: true } | { signs: number; state?: string } | { other: string });
 const REGISTERED: Shown = { hash: "registered", at: FROM - 5 * MINUTE, registers: true };
 function shows(later: Shown[], { latest = FROM + 60 * MINUTE, size = 2, first = [REGISTERED] } = {}) {
   const events = [...first, ...later];
@@ -50,7 +50,7 @@ function shows(later: Shown[], { latest = FROM + 60 * MINUTE, size = 2, first = 
       return {
         events: page.map((e) => ({ txHash: e.hash, ledgerClosedAt: new Date(e.at).toISOString(), topic: [], value: e })),
         cursor: page.length ? place(from + page.length) : `${(BigInt(latestLedger + 1) << 32n) - 1n}-4294967295`,
-        latestLedger, latestLedgerCloseTime: String(latest / 1000),
+        latestLedger, latestLedgerCloseTime: String(latest / 1000), oldestLedgerCloseTime: String((events[0]?.at ?? FROM) / 1000),
       };
     },
     getTransaction: async (hash: string) => {
@@ -62,13 +62,14 @@ function shows(later: Shown[], { latest = FROM + 60 * MINUTE, size = 2, first = 
   };
 }
 const bundleIn = (tx: Transaction) => (commitIn(tx, HUB, 1) as Extract<Claim, { bundle: unknown }>).bundle;
-const reader = (stellar: object) => new OnStellar({
+const reader = (stellar: object, isRecent = false) => new OnStellar({
   options: hub.options, spec: hub.spec,
   parseEvent: (_: unknown, e: Shown) => "registers" in e ? { name: "OperatorRegistered", data: {} } : "out" in e
     ? { name: "CashedOut", data: { token: TOKEN, player: Buffer.alloc(32, 9), to: FRIEND, total: e.out, amount: 1n } }
-    : "runs" in e ? { name: "ActionRan", data: { number: e.runs, ok: e.ok } } : "other" in e ? { name: e.other, data: {} }
+    : "runs" in e ? { name: "ActionRan", data: { number: e.runs, ok: e.ok } } : "signs" in e ? { name: "ResultsPosted", data: { number: 1n, block: BigInt(e.signs), state: e.state && Buffer.from(e.state, "hex") } }
+    : "other" in e ? { name: e.other, data: {} }
     : { name: "Committed", data: e.says ?? bundleIn(e.tx).commits[0] },
-} as never, 1, stellar as never);
+} as never, 1, stellar as never, isRecent);
 
 type Bundle = { commits: Commit[]; actions?: Action[] };
 function engineSaid(t: TestContext, bundles: Bundle[], exits: bigint[] = []) {
@@ -87,10 +88,11 @@ function engineSaid(t: TestContext, bundles: Bundle[], exits: bigint[] = []) {
 }
 /** Block 2 is made at the start, and one more each minute. */
 const timeOf = async (block: number) => FROM + (block - 2) * MINUTE;
+const stateOf = async (block: number) => (block > 1000 ? undefined : String(block).padStart(64, "0"));
 /** Reads on until all is compared up to `time`. */
-async function compare(on: OnStellar, seen: Seen, time: number, isAll = false) {
+async function compare(on: OnStellar, seen: Seen, time: number, isAll = false, states: Parameters<OnStellar["step"]>[0]["stateOf"] = stateOf) {
   for (let i = 0; i < 5000; i++) {
-    await on.step({ seen, timeOf }, time, isAll ? Infinity : time);
+    await on.step({ seen, timeOf, stateOf: states }, time, isAll ? Infinity : time);
     if (on.isRead(time, isAll)) return on.upTo(isAll ? Infinity : time);
   }
   throw new Error("It never gets there");
@@ -206,7 +208,7 @@ test("what landed before a transaction that can't be read is compared, and nothi
     await assert.rejects(compare(on(right, nested, after), seen, FROM + 20 * MINUTE), isTrouble(/Transaction nested: .*another contract/));
     // While something before it is open, both are named.
     const waits = on(wrong, nested);
-    for (let i = 0; i < 5; i++) await waits.step({ seen, timeOf }, FROM + 3 * MINUTE);
+    for (let i = 0; i < 5; i++) await waits.step({ seen, timeOf, stateOf }, FROM + 3 * MINUTE);
     assert.deepEqual([waits.upTo(FROM + 3 * MINUTE).open, /Transaction nested/.test(waits.unread!)], [["wrong"], true]);
     // It says nothing about what is asked up to a block before it.
     assert.equal((await compare(on(right, nested), seen, at)).cashOuts, 1);
@@ -234,6 +236,92 @@ test("nothing that landed before a session's blocks is left out", async (t) => {
   for (const later of [[], [after]]) await assert.rejects(compare(reader(shows(later, { first: [] })), seen, FROM), unread);
 });
 
+test("a witness that begins with a state says what can be from before it, and still finds what can't be", async (t) => {
+  const start = async (after: Bundle[] = [], exits: bigint[] = []) => {
+    const { say, seen } = engineSaid(t, []);
+    // Block 3 is made a minute after the start.
+    seen.begin(3, FROM + MINUTE, (await stateOf(3))!);
+    say(after, exits);
+    return seen;
+  };
+  const inBlock = (block: number) => pays(BigInt(block) << 20n);
+  const later = FROM + 30 * MINUTE;
+  const run = (seen: Seen, ...landed: Shown[]) => compare(reader(shows(landed, { first: [] }), true), seen, later);
+  const fine = { actions: 0, cashOuts: 0, failed: [], open: [], early: [] };
+
+  const seen = await start([{ commits: [commit(5n)] }], [20n]);
+  assert.deepEqual(await run(seen,
+    { hash: "old", at: FROM - MINUTE, tx: sent([commit(3n)]) },
+    { hash: "both", at: FROM + 2 * MINUTE, tx: sent([commit(4n), commit(5n)]) },
+    { hash: "out", at: FROM + 2 * MINUTE, out: 19n },
+    { hash: "mine", at: FROM + 3 * MINUTE, out: 20n },
+  ), { ...fine, commits: 0, cashOuts: 1, last: "mine", before: 3 });
+
+  // It landed too long after to be one that was on its way.
+  const slow = await run(await start(), { hash: "slow", at: FROM + 10 * MINUTE, out: 7n });
+  assert.deepEqual(slow, { ...fine, commits: 0, last: undefined, open: ["slow"] });
+  assert.equal(verdict({ ...slow, block: 9, time: later, from: { block: 3, time: FROM + MINUTE }, isUnheard: false }).code, ENDS.unchecked);
+
+  const wrong: [Bundle[], bigint[], Shown][] = [
+    [[{ commits: [commit(5n)] }], [], { hash: "x", at: FROM, tx: sent([commit(5n, 99)]) }],
+    [[{ commits: [commit(5n)] }], [], { hash: "x", at: FROM, tx: sent([commit(4n), commit(5n, 99)]) }],
+    [[{ commits: [commit(5n)] }], [], { hash: "x", at: FROM, tx: sent([commit(6n)]) }],
+    [[], [20n], { hash: "x", at: FROM + 2 * MINUTE, out: 21n }],
+    [[], [], { hash: "x", at: FROM + 2 * MINUTE, tx: sent([commit(4n)], [inBlock(4)]) }],
+  ];
+  for (const [bundles, exits, landed] of wrong) await assert.rejects(run(await start(bundles, exits), landed), differs(/^Transaction x/));
+
+  assert.equal((await run(await start(), { hash: "x", at: FROM, tx: sent([commit(4n)], [inBlock(3)]) })).before, 1);
+});
+
+test("a state that was signed on Stellar has to be the one that the blocks lead to", async (t) => {
+  const { seen } = engineSaid(t, []);
+  const at = FROM + 5 * MINUTE, end = FROM + 30 * MINUTE;
+  const signs = async (block: number, by = block, hash = "a") => ({ hash, at, signs: block, state: (await stateOf(by))! });
+  const run = (landed: Shown[], time = end) => compare(reader(shows(landed)), seen, time);
+  const fine = { commits: 0, actions: 0, cashOuts: 0, failed: [], open: [], early: [] };
+  assert.deepEqual(await run([await signs(7, 7, "b"), await signs(6)]), { ...fine, last: "a", signed: { block: 6, hash: "a" } });
+  await assert.rejects(run([await signs(6, 7)]), differs(/Transaction a took the hash 0+7 of the state after block 6 to Stellar.*Our engine has another one, with the hash 0+6$/));
+  // A council whose members can't compare states signs results without one.
+  assert.deepEqual(await run([{ hash: "b", at, signs: 7 }, await signs(6)]), { ...fine, last: "a", signed: { block: 6, hash: "a" } });
+  // Signed results are no commit and no cash-out, so a witness that found nothing else says so.
+  for (const [landed, isEmpty] of [[[await signs(6)], true], [[await signs(6), { hash: "x", at, out: 20n }], false]] as const) {
+    const on = reader(shows([...landed], { size: 9 }));
+    await compare(on, seen, at - 1).catch(() => {});
+    assert.equal(on.isEmpty, isEmpty);
+  }
+  // The engine has not come to it, or it never will.
+  const far = { hash: "a", at, signs: 2000, state: "ab".repeat(32) };
+  assert.deepEqual((await run([far], at + MINUTE)).open, ["a"]);
+  await assert.rejects(run([far]), differs(/no block made by 5 minutes later says so/));
+
+  // One that began with block 3 has that one's state too, and none from before.
+  seen.begin(3, FROM + MINUTE, (await stateOf(3))!);
+  const later = await run([await signs(2, 9, "old"), await signs(6, 6, "b")]);
+  assert.deepEqual(later, { ...fine, last: "b", signed: { block: 6, hash: "b" }, before: 1 });
+  const { text } = verdict({ ...later, block: 9, time: end, from: { block: 3, time: FROM + MINUTE }, isUnheard: false });
+  assert.match(text, /can be from then\. The state after block 6 is the one that was signed on Stellar in b$/);
+
+  // The session's engine began with another first block, so no hash can be the same.
+  const unlike = await compare(reader(shows([await signs(6, 7)])), seen, end, false, async () => null);
+  assert.deepEqual(unlike, { ...fine, last: undefined, unlike: 1 });
+  assert.match(verdict({ ...unlike, block: 9, time: end, isUnheard: false }).text, /^ALL RIGHT.*1 state signed on Stellar can't be compared/);
+});
+
+test("a witness that began later says that it read from the first ledger it asked for, and not from the oldest", async (t) => {
+  const { seen } = engineSaid(t, []);
+  const on = reader(shows([{ hash: "a", at: FROM + MINUTE, signs: 6 }]), true);
+  await compare(on, seen, FROM + 30 * MINUTE);
+  // Ten ledgers take almost a minute.
+  assert(on.since! >= REGISTERED.at + MINUTE, `${on.since! - REGISTERED.at} ms after the oldest`);
+});
+
+test("what a witness took on trust is in its verdict", () => {
+  const { code, text } = verdict({ block: 9, time: FROM, commits: 2, actions: 0, cashOuts: 0, failed: [], open: [], early: [], isUnheard: false, from: { block: 3, time: FROM }, before: 1 });
+  assert.equal(code, ENDS.right);
+  assert.match(text, /It began with the state that the session gave of block 3, made at .*All before that is taken on trust, with 1 transaction on Stellar that can be from then\. No state since then was signed on Stellar$/);
+});
+
 test("the answer doesn't depend on how far the engine is by then, and names a block that says it too late", async (t) => {
   const { seen, say } = engineSaid(t, []);
   while (seen.height < 11) say([]);
@@ -257,8 +345,8 @@ test("the answer doesn't depend on how far the engine is by then, and names a bl
   await assert.rejects(compare(late(), early, said - 30_000), differs(/no block made by 5 minutes later says so\. If the session's clock is that far ahead/));
   // An engine that began again has not run that block yet.
   const again = reader(shows([{ hash: "a", at: said, out: 20n }]));
-  await again.step({ seen, timeOf: async () => undefined }, said);
-  await again.step({ seen, timeOf: async () => undefined }, said);
+  await again.step({ seen, timeOf: async () => undefined, stateOf }, said);
+  await again.step({ seen, timeOf: async () => undefined, stateOf }, said);
   assert.deepEqual(again.upTo(said).open, ["a"]);
 });
 
@@ -266,7 +354,7 @@ test("a witness doesn't call it different when it can't tell", async (t) => {
   const { seen } = engineSaid(t, []);
   const end = FROM + 10 * MINUTE;
   const behind = reader(shows([], { latest: end - MINUTE }));
-  await behind.step({ seen, timeOf }, end);
+  await behind.step({ seen, timeOf, stateOf }, end);
   assert.equal(behind.isRead(end), false);
 
   // A server a ledger behind refuses the place that another one gave, as does one that has forgotten it.
@@ -280,10 +368,10 @@ test("a witness doesn't call it different when it can't tell", async (t) => {
   };
   const other = reader(range);
   await other.begin(new AbortController().signal, () => {});
-  await other.step({ seen, timeOf }, FROM + 2 * 60 * MINUTE);
+  await other.step({ seen, timeOf, stateOf }, FROM + 2 * 60 * MINUTE);
   assert.equal(other.isRead(FROM + 2 * 60 * MINUTE), false);
   oldest = 1000;
-  await assert.rejects(async () => other.step({ seen, timeOf }, FROM + 2 * 60 * MINUTE), isTrouble(/has forgotten what comes next.*seven days/));
+  await assert.rejects(async () => other.step({ seen, timeOf, stateOf }, FROM + 2 * 60 * MINUTE), isTrouble(/has forgotten what comes next.*seven days/));
 
   const lost = shows([{ hash: "a", at: FROM + MINUTE, tx: sent([commit(1n)]) }]);
   const { getTransaction } = lost;
@@ -538,6 +626,15 @@ test("what holds up the next block stays named until that has run", async (t) =>
   }
 });
 
+test("one that landed long after the state it began with is named, and the check ends", async (t) => {
+  const { seen } = engineSaid(t, []);
+  seen.begin(3, FROM - 10 * MINUTE, (await stateOf(3))!);
+  const stellar = shows([{ hash: "slow", at: FROM - MINUTE, out: 7n }]);
+  const { code, text } = await (await run(t, { at: { block: 4500, time: FROM + 7 * MINUTE } }, { seen, upTo: 4000, stellar })).ending;
+  assert.equal(code, ENDS.unchecked);
+  assert.match(text, /Open, as no block explains it so far: slow/);
+});
+
 test("what comes in after a check is through doesn't change its answer", async (t) => {
   const is: Shape = { at: { block: 4500, time: FROM + 7 * MINUTE } };
   let isThrough = false;
@@ -766,7 +863,7 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   lagMs = 0;
   for (const main of [MAIN, join(import.meta.dirname, "../src/member-main.ts")]) {
     for (const [at, what] of [[port + 1, /EADDRINUSE/], [port, new RegExp(`Port ${port + 1} is taken`)], [port + 2, /FLYBY_ENGINE names .*old, which has no thruput .* Build it again/]] as const) {
-      const { stdout, stderr } = spawn(process.execPath, [main, "--session", url, "--dir", dir, "--network", "testnet", "--port", String(at), "--rpc", stellar],
+      const { stdout, stderr } = spawn(process.execPath, [main, "--session", url, "--dir", dir, "--network", main === MAIN ? "testnet" : "local", "--port", String(at), "--rpc", stellar],
         { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: old } });
       const all = (await Promise.all([text(stdout), text(stderr)])).join("");
       assert.match(all, what);

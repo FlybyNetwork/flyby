@@ -85,16 +85,20 @@
         <h2>Council</h2>
         <p>
           <a href="/docs/council/">Its members run every block again</a>, and sign only what their own engine got too. To commit a wrong state or pay
-          deposits out wrongly, a bad operator then needs the help of at least two members, or of the only one there is. On its own it can
+          deposits out wrongly, a bad operator then needs at least two members, or the only one there is. The ones it runs itself count too. On its own it can
           still post wrong prices, hold quick random values back, run the clock late and release records early.
         </p>
+        <p><b>Our public session now:</b> <span data-council>your browser is asking it.</span> <a href="/status/#councils">Each member, whose it is and what it does</a></p>
         <p>
-          The public session has none yet, so there Stellar asks for one signature, and it's ours. You can check that: the hub's
-          <a href="/docs/reference/hub/"><code>operator</code></a> lists the keys that sign and how many it wants, and each commit on Stellar lists who signed it.
-          The <a href="/status/">status page</a> says it too.
+          You needn't believe the page: the hub's <a href="/docs/reference/hub/"><code>operator</code></a> lists the keys that sign and how many it wants,
+          and each commit on Stellar lists who signed it. Whose key it is, only the people who run the members can tell you.
         </p>
         <p>
-          Until then you can check it without being asked. <a href="/docs/council/#witness">One command</a> runs every block again on your own
+          <a href="/docs/council/#run">Run a member yourself</a>. With enough members run by others, we can't settle anything without them.
+          <a href="/docs/council/#who">How many that takes</a>
+        </p>
+        <p>
+          You can also check a session without being asked. <a href="/docs/council/#witness">One command</a> runs every block again on your own
           machine, and compares each commit and cash-out on Stellar with the result. That doesn't stop a wrong one, it shows it afterwards. Tokens
           paid out wrongly don't come back. It has to read Stellar from the session's start, and Stellar's servers keep that for about seven days.
         </p>
@@ -132,7 +136,7 @@
           <li>If the hub has never counted anything for your account, what you won or were paid is only in it from 1 of a token on. Less than that stays in the hub if the operator is closed, unless you cashed it out before.</li>
           <li>What a session contract holds counts for a player if the contract <a href="/docs/tokens/#in-your-contract">says whose it is</a>, as those of our apps do. An open bet counts with its stake. The rest stays in the hub until the operator pays it out. In our apps that's the operator's own money, such as a game's bank. What a contract <a href="/docs/tokens/#underneath">pays out</a> to you is yours at once, and the money goes to your address on Stellar.</li>
           <li>You need the key that the app keeps in your browser. “Your money” saves it to a file. Without it, nobody can take your money out.</li>
-          <li>An operator that signs alone can sign wrong results. With a <a href="#council">council</a> it can't alone.</li>
+          <li>An operator that signs alone can sign wrong results. With a <a href="#council">council</a> it can't alone, unless it runs enough of the members itself.</li>
         </ul>
         <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
         <ul>
@@ -157,7 +161,7 @@
           <div><dt>Late actions</dt><dd>An action that Stellar keeps refusing, first with its commit and then alone, <a href="/docs/commits/#dropped">is dropped</a>. If Stellar refuses one of several records changed together, the others still land. If a contract refuses its record back, we retry at most ten minutes apart. The record's actions wait, and are dropped if a later one runs first.</dd></div>
           <div><dt>One transaction a ledger</dt><dd>An operator's apps take turns, and newer state replaces older that's still waiting. If more than about 350 records are released at once, yours may still wait after an hour. Your contract can then take it back at its last commit.</dd></div>
           <div><dt>Very busy apps</dt><dd>With over 200 of an app's transactions waiting, records it changed together may reach Stellar apart. With over 1,000 that have actions, new actions are dropped. 1 MB waiting does the same, or <a href="/docs/reference/limits/">less when more than 16 apps are busy</a>.</dd></div>
-          <div><dt>History is never trimmed</dt><dd>Every block stays on disk: about 2&nbsp;GB a day at rest, far more in use, and more again with many calls. A restart reads it all back. After two to three days at full speed that takes an hour, long enough for users to take records back, so start a new session before then.</dd></div>
+          <div><dt>Old blocks</dt><dd>Unless its operator sets <a href="/docs/operator/#old-blocks"><code>--keep-hours</code></a>, a session keeps every event and receipt: about 2&nbsp;GB a day at rest, and far more in use. A restart then looks through all of them. After two to three days at full speed that takes an hour, long enough for users to take records back. With the option older ones go, and the session can no longer tell what became of a call from before.</dd></div>
           <div><dt>Anyone can use an operator</dt><dd>It can't turn an app away, and pays Stellar fees of up to 1 XLM a transaction. A hostile app can spend that each ledger, and so can anyone who cashes out tiny amounts. On testnet that XLM costs nothing, and the session asks for more by itself. An operator can <a href="/docs/operator/#app-limits">limit each app</a>: its records a day in the hub, and its fees for commits in the gateway. An app past its share waits while the others go on, and its records still go home. It can limit the cash-outs of each player too, but someone with many addresses gets that many shares. None of these limits is on by default.</dd></div>
           <div><dt>Anyone can fill a session</dt><dd>What its contracts store shares one memory. The faucet gives everyone session tokens, and those pay for storage. Balances and timers in the session's own contracts are paid for by the operator. We limit what each network gets and sends, so one address or one app alone needs days. A few together can get tokens for all of it at once, and dozens of addresses, or ten apps and more, can fill it within hours. It then takes only cash-outs until its operator gives it more or starts another.</dd></div>
           <div><dt>Timers that lose their turn</dt><dd>The gateway tries again for a timer that loses to another call, and that takes work. A few apps with many such timers can slow a session down for everyone.</dd></div>
@@ -196,5 +200,6 @@ npm test    # needs Docker, and `npm start -- --network local` once</code></pre>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>
+    <script type="module" src="/src/council-now.ts"></script>
   </body>
 </html>

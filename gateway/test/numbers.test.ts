@@ -10,7 +10,7 @@ import { Keypair, rpc, type Transaction } from "@stellar/stellar-sdk";
 import { Numbers } from "../src/numbers.ts";
 import { Journal } from "../src/journal.ts";
 import { Payments } from "../src/payments.ts";
-import { checkChain, checkClock, clockFault, clockOff, checkRecords, startSession } from "../src/session.ts";
+import { checkChain, checkClock, clockFault, clockOff, checkRecords, neededFrom, startSession } from "../src/session.ts";
 import { fromText, save, toText } from "../src/text.ts";
 import { bothClocks } from "./clocks.ts";
 
@@ -274,6 +274,15 @@ test("a session starts only on the chain its files were written beside, however 
   await check(chain(100n), { progress });
   await assert.rejects(check(chain(99n), { progress }), /ends at block 99, .* up to 100/);
   await check(chain(5n), { progress: { block: 0n } });
+  // Once old blocks go, the one that is compared stays until a later one is written down.
+  const kept = (oldest: number) => ({
+    getChainTip: async () => ({ blockHeight: 900n }),
+    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => (blockHeight < oldest ? null : { blockHash: hashed(`ours ${blockHeight}`) }),
+  }) as never;
+  const saved = { progress: { block: 121n }, owed: { block: "300" }, last } as never;
+  await check(kept(neededFrom(saved)), saved);
+  await assert.rejects(check(kept(neededFrom(saved) + 1), saved), /older copy/);
+  assert.equal(neededFrom({ progress: { block: 121n }, owed: { block: "90" }, last } as never), 90);
 });
 
 test("a session doesn't start while its clock is far ahead, and does while Stellar itself stands still", async (t) => {

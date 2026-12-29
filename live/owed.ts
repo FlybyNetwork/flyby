@@ -36,6 +36,8 @@ const { maxInvocations } = (await client.getServerLimits()).simulationBatch!;
 const ABREAST = 8;
 
 const read = new Map<string, { events: any[]; until: bigint }>();
+/** The first block that the session still has, for each contract whose older events are gone. */
+const cut = new Map<string, bigint>();
 /** Every event of a kind that a contract ever sent. Asked again, only the newer ones are read. */
 async function all(address: ContractAddress, name: string, kind: Kind, topics?: object): Promise<any[]> {
   const key = `${toBase58(address)} ${name} ${topics ? Object.values(topics).map(toBase58) : ""}`;
@@ -46,6 +48,9 @@ async function all(address: ContractAddress, name: string, kind: Kind, topics?: 
     (event, block) => ({ block, ...kind.decode(event)! }),
     (seen) => seen.at(-1)!.block <= known.until,
     Infinity,
+    undefined,
+    undefined,
+    (oldest) => name !== "gifts" && known.until < 0n && cut.set(toBase58(address), oldest),
   );
   const events = newer.filter(({ block }) => block > known.until).map(({ topics, fields }) => ({ ...topics, ...fields }));
   read.set(key, { events: [...known.events, ...events], until: newer[0]?.block ?? known.until });
@@ -260,7 +265,8 @@ async function check(name: string, address: ContractAddress) {
       return { symbol, held, owes, gift, more, why: more ? loose?.(more) : "" };
     });
     const due = total(owed.flatMap((one, i) => (live[i]!.isDue ? Object.values(one) : [])));
-    const off = says && now.at(-1) !== due ? `says that it owes ${money(now.at(-1))}, and what is open comes to ${money(due)}` : undefined;
+    // It also counts what began in blocks that are gone.
+    const off = says && (cut.has(toBase58(address)) ? now.at(-1) < due : now.at(-1) !== due) ? `says that it owes ${money(now.at(-1))}, and what is open comes to ${money(due)}` : undefined;
     if (tries < 20 && (off || rows.some(({ why }) => why === undefined))) continue;
     return { rows, off, looked: parts.length, live: live.length };
   }
@@ -282,7 +288,7 @@ if (!asked.length) {
 }
 
 const money = (amount: bigint) => (Number(amount) / 1e7).toLocaleString("en", { minimumFractionDigits: 7 });
-let [short, unread, wrong] = [0, 0, 0];
+let [short, unread, wrong, old] = [0, 0, 0, 0];
 for (const [name, app] of asked) {
   assert(kinds[name], `There is no ${name} that holds money`);
   // One that is laid out in another way than this code expects must not keep the others from being checked.
@@ -302,8 +308,13 @@ for (const [name, app] of asked) {
     wrong++;
     console.log("OFF", name, app.slice(0, 8), off);
   }
+  const oldest = cut.get(app);
+  if (oldest !== undefined) {
+    old++;
+    console.log("OLD", name, app.slice(0, 8), `may owe more: the session has let go of the events from before block ${oldest}, so what began before isn't counted`);
+  }
   console.log("  ", `${looked} looked at, ${live} open`);
 }
-if (short || unread || wrong) throw new Error([short && `${short} hold less than they owe`, unread && `${unread} could not be read`, wrong && `${wrong} count wrongly what they owe`].filter(Boolean).join(", "));
+if (short || unread || wrong || old) throw new Error([short && `${short} hold less than they owe`, unread && `${unread} could not be read`, wrong && `${wrong} count wrongly what they owe`, old && `${old} may owe more than the session can still tell`].filter(Boolean).join(", "));
 console.log("Every contract holds what it owes");
 process.exit(0);

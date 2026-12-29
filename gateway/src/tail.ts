@@ -31,7 +31,7 @@ export function indexLag(client: Pick<Client, "getEvents" | "getChainTip">) {
       const { blockHeight: height } = await client.getChainTip();
       if (height > (missing.at(-1)?.height ?? -1n)) missing.push({ height, at: performance.now() });
       const filters = allOf([new Uint8Array(32) as ContractAddress]);
-      const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
+      const start = { order: "ascending", anchor: { kind: "atBeginning" } } as const;
       const { latestIndexedBlockHeight } = await client.getEvents({ filters, start, limit: 1 });
       missing = missing.filter((seen) => seen.height > latestIndexedBlockHeight);
     },

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { ThruputError } from "@thruputchain/client";
 import { add, type Candle, candlesOf, earlier, finder, followed, joined, keptRanges, type Point } from "./candles.ts";
 
 const point = (at: number, price: number): Point => ({ at, price, block: Math.round(at / 10) });
@@ -144,4 +145,26 @@ test("live candles take the place of the ones read before", () => {
   assert.deepEqual(joined([candle(0, 1), candle(1, 2)], [candle(1, 5), candle(2, 6)]).map((c) => c.close), [1, 5, 6]);
   assert.deepEqual(joined([candle(0, 1)], []).length, 1);
   assert.deepEqual(joined([candle(2, 3)], [candle(0, 1), candle(1, 2)]).map((c) => c.close), [1, 2, 3], "older ones take away none");
+});
+
+test("of a session that let old blocks go, all candles since then are read, and none is asked for again", async () => {
+  const { all, page, range } = feed(), cut = all.findIndex((p) => p.at > 8_123_000);
+  // Its oldest block can have no price, also for longer than a page goes back over.
+  for (const oldest of [all[cut]!.block, all[cut - 1]!.block + 1, all[cut]!.block - 5000]) {
+    const left = all.slice(cut);
+    let pages = 0;
+    const kept = async (upTo: number) => {
+      pages++;
+      if (upTo < oldest) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: BigInt(oldest) } } } as never);
+      return (await page(upTo)).filter((p) => p.block >= left[0]!.block).slice(0, 80);
+    };
+    for (const every of [60_000, 300_000, 900_000]) {
+      const { candles, failed } = await earlier({ find: finder(kept, left.slice(-200)), range }, every, 80, 11_000_000);
+      assert.equal(failed, undefined);
+      assert.deepEqual(candles, candlesOf(left, every).filter((c) => c.from >= 10_999_999 - (10_999_999 % every) - 80 * every), `${every}`);
+    }
+    assert(pages < 500, `${pages} pages`);
+  }
+  const find = finder(async () => { throw new Error("busy"); }, all.slice(-200));
+  assert.equal(String((await earlier({ find, range }, 900_000, 80, 11_000_000)).failed), "Error: busy");
 });

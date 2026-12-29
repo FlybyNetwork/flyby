@@ -6,7 +6,7 @@ import { test, type TestContext } from "node:test";
 import { type Flyby, gas, NETWORKS, NoAnswer } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { nativeToScVal, StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { sameCode } from "../../saved.ts";
 import { LEAD, PAIRS } from "../src/market.ts";
@@ -304,6 +304,96 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   await keeper.stop();
   assert(keeper.isDone());
   assert.equal(calls.length, 1, "the settlement alone");
+});
+
+test("a keeper that was away longer than the session keeps its events says so, and settles what it can still see", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app: toBase58(address(1)), funded: true, block: 3 }));
+  const ended = BigInt(Math.floor(Date.now() / 5000) - 100);
+  const [asked, calls, said]: [bigint[], number[], object[]] = [[], [], []];
+  let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected">;
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 6n } } } as never);
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async () => (calls.push(1), { receipt: { blockHeight: 9n } }),
+    }),
+    client: {
+      getEvents: async ({ start }: { start: { anchor: { blockHeight: bigint } } }) => {
+        asked.push(start.anchor.blockHeight);
+        if (start.anchor.blockHeight < 6n) throw gone;
+        return { events: [event("TapEvent", 1, ended)], nextCursor: null };
+      },
+    },
+    follow: (options: typeof stream) => ((stream = options), () => {}),
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: (e) => void said.push(e) });
+  stream.connected!();
+  for (let i = 0; !calls.length && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
+  await keeper.stop();
+  assert.deepEqual(asked, [3n, 6n]);
+  assert.deepEqual(said.filter((e) => (e as { kind: string }).kind === "unseen"), [{ kind: "unseen", from: 3, until: 6 }]);
+  assert.equal(calls.length, 1);
+});
+
+test("what was open when a keeper went away is settled and closed after the session let go of its events", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true, block: 3 }));
+  const ended = Math.floor(Date.now() / 5000) - 100;
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 60n } } } as never);
+  const start = async (events: object[], oldest: bigint, isOn: boolean) => {
+    const [done, tried]: [number[], Set<unknown>] = [[], new Set()];
+    let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
+    const flyby = {
+      status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [] },
+      wallet: () => ({
+        account: { address: address(7) },
+        executeAndWait: async () => {
+          if (!isOn) throw new Error("The session is going off");
+          return done.push(1), { receipt: { blockHeight: 90n } };
+        },
+      }),
+      client: {
+        getEvents: async ({ start }: { start: { anchor: { blockHeight: bigint } } }) => {
+          if (start.anchor.blockHeight < oldest) throw gone;
+          return { events, nextCursor: null };
+        },
+      },
+      follow: (options: typeof stream) => ((stream = options), () => {}),
+    } as unknown as Flyby;
+    const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: ({ job }) => tried.add(job) });
+    stream.connected!();
+    await new Promise((done) => setTimeout(done, 400));
+    const later = (block: number) => stream.take([{ contract: app, topics: [], data: new Uint8Array(), block, tx: "t" }]);
+    return { keeper, done, tried, later };
+  };
+  const first = await start([change("OpenEvent", ended), event("TapEvent", 1, BigInt(ended))], 1n, false);
+  first.later(10);
+  await new Promise((done) => setTimeout(done, 300));
+  first.later(11);
+  await new Promise((done) => setTimeout(done, 300));
+  await first.keeper.stop();
+  assert.equal(first.tried.size, 2, "it tried to close the column and to settle the tap");
+
+  const second = await start([], 60n, true);
+  await new Promise((done) => setTimeout(done, 1500));
+  second.later(91);
+  await new Promise((done) => setTimeout(done, 300));
+  second.later(92);
+  await new Promise((done) => setTimeout(done, 300));
+  await second.keeper.stop();
+  assert.equal(second.done.length, 2, "the column is closed and the tap settled");
+  assert(second.keeper.isDone());
+
+  const third = await start([], 60n, true);
+  await third.keeper.stop();
+  assert.equal(third.done.length, 0, "and neither is tried again");
 });
 
 /** The hub's log on Stellar, with its answers to the reports of any market. It gives two events a page. */

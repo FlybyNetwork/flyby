@@ -1,6 +1,8 @@
 // Candles of the feed's price. The latest come from its events, one by one. For older ones the first and the last price are read
 // from the events around their edges, and the lowest and highest from the feed contract, which keeps those of each second.
 
+import { oldestKept } from "@flyby/sdk";
+
 export interface Point {
   at: number;
   price: number;
@@ -81,13 +83,15 @@ export async function inParallel<T>(all: T[], job: (one: T) => Promise<void>, mo
 
 /** Finds the prices on both sides of a time. `page` gives some of the newest up to a block, or of all for `Infinity`, the newest
  * first. What it has seen is kept, so the next time is found from near by. `points` has to be without gaps, the oldest first. Of
- * a time before the first price it finds nothing. */
+ * a time before the first price it finds nothing, nor of one before the blocks that the session still has. */
 export function finder(page: (block: number) => Promise<Point[]>, points: Point[]) {
   const seen = new Map(points.map((p) => [p.block, p]));
   /** The price right before the one of a block, where that is known. */
   const previous = new Map(points.slice(1).map((p, i) => [p.block, points[i]!]));
   /** There is no price up to this block. */
   let empty = 0;
+  /** Whether the session has let its first blocks go. */
+  let isCut = false;
   /** Half the blocks that a page goes back over, so that a time is looked for in the middle of one. */
   let half = 40;
   const keep = (found: Point[]) => found.forEach((p, i) => {
@@ -114,19 +118,28 @@ export function finder(page: (block: number) => Promise<Point[]>, points: Point[
       if (right) return { before: right, after };
       const [a, b] = before ? [before, after] : [after, newest!];
       const rate = a.at === b.at ? 0.1 : (b.block - a.block) / (b.at - a.at);
-      const so = `${before?.block} ${after.block}`;
+      const so = `${before?.block} ${after.block} ${empty}`;
       // Where the last guess brought nothing new there were no prices for a while, and it goes on from the other end.
       const guess = so === known ? Infinity
         // Blocks come faster at some times than at others, so a guess by the time alone can stay on one side.
         : before && tries % 2 === 1 ? Math.round((before.block + after.block) / 2)
         : Math.round(a.block + (at - a.at) * rate) + half;
       known = so;
-      const block = Math.min(after.block - 1, guess);
+      // The time can be among the first prices that are left, also if the guess is from before them.
+      const block = Math.min(after.block - 1, isCut ? Math.max(guess, empty + 2 * half + 1) : guess);
       if (block <= empty) return {};
-      const found = await page(block);
+      const found = await page(block).catch((e) => {
+        const oldest = oldestKept(e);
+        if (oldest === undefined) throw e;
+        [isCut, empty] = [true, Math.max(empty, Number(oldest) - 1)];
+      });
+      if (!found) continue;
       if (!found.length) {
         empty = Math.max(empty, block);
-        return {};
+        if (!isCut) return {};
+        // No price in so many blocks: the next page has to go back over more.
+        half = 2 * half + 1;
+        continue;
       }
       if (block === after.block - 1) previous.set(after.block, found[0]!);
       half = Math.round((found[0]!.block - found.at(-1)!.block) / 2);

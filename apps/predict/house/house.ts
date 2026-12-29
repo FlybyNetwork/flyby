@@ -5,7 +5,7 @@ import { engineAddress, type Flyby, gas, lasting, NotTaken, refill, refusal, run
 import { Keypair } from "@stellar/stellar-sdk";
 import { load, save } from "../../saved.ts";
 import { fund as supply } from "../../storage.ts";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { predict, Predict } from "../src/predict.ts";
 import { Predict as Rounds } from "../src/rounds.ts";
 
@@ -33,8 +33,8 @@ interface Saved {
   deposit?: string;
   /** The market that may take its tokens. */
   app?: string;
-  /** No bet of this market from before this block is open. */
-  since?: { app: string; block: string };
+  /** No bet of this market from before this block is open. `at` is when that was read, if none was open at all. */
+  since?: { app: string; block: string; at?: number };
   /** When it filled the bank in the last hour. */
   fills?: number[];
   /** What it had on rounds, in the market before this one. */
@@ -150,22 +150,30 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   /** The open bets by id, with the block each is from and when it's tried next, and up to where the market's events were read. */
   const open = new Map<bigint, { block: bigint; next: number }>();
   let read = saved.since?.app === app ? BigInt(saved.since.block) - 1n : -1n, wroteAt = 0;
+  /** When it last read all there was. */
+  let looked = saved.since?.at ?? 0;
 
   /** Reads which bets began and ended since the last look. After a failure it reads the same ones again. */
   async function follow() {
+    const now = Date.now();
+    let oldest = undefined as bigint | undefined;
     const news = await past(client, [BetEvent, SettleEvent].map((kind) => kind.filter({ addresses: [at.address] })), (event, block) => {
       const [begun, ended] = [BetEvent.decode(event), SettleEvent.decode(event)];
       return begun ? { block, begun: begun.fields.bet } : ended ? { block, ended: ended.fields.bet } : undefined;
-    }, (seen) => seen.at(-1)!.block <= read, Infinity);
+    }, (seen) => seen.at(-1)!.block <= read, Infinity, undefined, undefined, (block) => { oldest = block; });
+    // In a quiet market the block that it was to go on from can be gone, and nothing missed.
+    if (read >= 0n && oldest !== undefined && oldest > read + 1n && (await beganAt(client, oldest)) > looked) report({ kind: "unseen", from: Number(read + 1n), until: Number(oldest) });
     for (const { block, begun, ended } of news.filter((one) => one.block > read).reverse()) {
       if (begun) open.set(begun.id, { block, next: Number(begun.ends) + OVERDUE_MS });
       if (ended) open.delete(ended.id);
     }
     if (news[0] && news[0].block > read) read = news[0].block;
+    looked = now;
     // An older one only makes the next start read more.
     if (read < 0n || Date.now() - wroteAt < AGAIN_MS) return;
     wroteAt = Date.now();
-    saved.since = { app, block: String([...open.values()].reduce((first, one) => (one.block < first ? one.block : first), read)) };
+    // With a bet open, the next start has to read more than what came since.
+    saved.since = { app, block: String([...open.values()].reduce((first, one) => (one.block < first ? one.block : first), read)), at: open.size ? undefined : looked };
     store();
   }
 

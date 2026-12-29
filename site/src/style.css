@@ -402,6 +402,9 @@ main > section > h2 + p { margin-top: 0.8rem; }
 #checks dt { font-weight: 500; }
 #checks dd { margin: 0; }
 #checks .bad dd { font-weight: 600; color: var(--ink); }
+#councils section { margin: 2rem var(--edge) 0; }
+#councils p { max-width: 44rem; margin-top: 0.7rem; }
+main.status > .after { max-width: 44rem; margin: 1.2rem var(--edge) 0; }
 main.status > .onward { margin: 1.4rem var(--edge) 0; }
 
 /* Not found */
@@ -498,6 +501,7 @@ footer nav a:hover { color: var(--ink); text-decoration: underline; }
   .exit li::before { top: 0.45rem; }
   #checks > div { grid-template-columns: 1.4rem 1fr; }
   #checks dd { grid-column: 2; }
+  table.few :is(th, td) { padding-inline: 0.4rem; }
   /* While a table has only a note, its headings would push that off the screen. */
   table:has(td[colspan]) thead { display: none; }
   /* Why an oracle is left out goes under its price. */

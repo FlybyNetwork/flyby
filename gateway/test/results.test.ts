@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { toBase58 } from "@thruputchain/client";
+import { ThruputError, toBase58 } from "@thruputchain/client";
 import { engineAddress } from "@flyby/sdk";
 import { flyby_engine, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Posting } from "../src/posting.ts";
-import { Books, type Change, countTo, idOf, pick } from "../src/results.ts";
+import { Books, type Change, countTo, idOf, openBooks, pick } from "../src/results.ts";
 import { Refused } from "../src/stellar.ts";
 import type { EngineEvent } from "../src/tail.ts";
 import { asOpen, PretendResults } from "./pretend-results.ts";
@@ -51,6 +51,34 @@ function open(t: TestContext, name = "results.db") {
 
 /** With what this session's own events say came from Stellar. */
 const poster = (books: Books, hub: PretendResults, block = () => books.height, everyMs = 0) => new Posting(asOpen(books, block), hub, block, async () => new Uint8Array(32), everyMs);
+
+test("a damaged count is put aside, as a session that let blocks go can't make it again", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-results-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "results.db");
+  for (const damaged of ["first ", "second "]) {
+    writeFileSync(file, damaged.repeat(1000));
+    const books = openBooks("http://127.0.0.1:1", file, []);
+    assert.equal(await books.number(), 0n);
+    await books.stop();
+    assert.equal(readFileSync(`${file}.damaged`, "utf8"), "first ".repeat(1000));
+  }
+});
+
+test("a count that lacks blocks that are gone says what to do", async (t) => {
+  const { books } = open(t);
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable" } } } as never);
+  let oldest = 5000n;
+  const getEvents = async ({ start }: { start: { order: string } }) => {
+    if (start.order === "ascending") throw gone;
+    return { events: [], oldestIndexedBlockHeight: oldest };
+  };
+  await assert.rejects(countTo(books, { getEvents } as never, TOKENS, 6000n, 50), /put that file back from the newest backup/);
+  // The engine says the same of a place that it has not come to yet.
+  oldest = 1n;
+  await assert.rejects(countTo(books, { getEvents } as never, TOKENS, 6000n, 50), gone);
+  assert.equal(books.height, 0n);
+});
 
 test("what came from Stellar and went back there is no result", (t) => {
   const { add, result } = open(t);

@@ -25,7 +25,8 @@ test("the index is as late as the oldest block that it hasn't got to, also while
   t.mock.method(performance, "now", () => now);
   const lag = indexLag({
     getChainTip: async () => ({ blockHeight: tip }),
-    getEvents: async () => (isUp ? { latestIndexedBlockHeight: indexed } : Promise.reject(new Error("down"))),
+    // A session that let old blocks go refuses to begin with block 0.
+    getEvents: async ({ start }: { start: { anchor: { kind: string } } }) => (isUp && start.anchor.kind === "atBeginning" ? { latestIndexedBlockHeight: indexed } : Promise.reject(new Error("down"))),
   } as never);
   /** Ten seconds at a time, in which the chain makes 1000 blocks. Says how late the index was at each look. */
   const pass = async (looks: number, index: (tip: bigint) => bigint) => {

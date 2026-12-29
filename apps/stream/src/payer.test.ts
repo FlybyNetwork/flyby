@@ -147,7 +147,7 @@ test("a pause waits for no other call of this player", async (t) => {
 /** A call's events: what it had the token send, and which stream that was for. */
 type Sent = { to: string; amount: bigint; total: bigint; player?: number } | { collected: bigint } | { over: bigint; returned: bigint };
 /** A page whose session shows these calls, the newest first. It tells how much of a stream's money is still to come, and which total it waits for. */
-function pageOf(t: TestContext, calls: Sent[][]) {
+function pageOf(t: TestContext, calls: Sent[][], oldest = 1n) {
   const { me } = payer();
   const events = <T>(turn: (sent: Sent) => T | undefined) => (({ events }: { events: Sent[] }) => events.flatMap((one) => turn(one) ?? [])) as never;
   t.mock.method(flyby_engine.v0_1.ExitEvent, "allFromReceipt", events((one) => ("to" in one ? { topics: { player: one.player ? address(one.player) : standIn(one.to) }, fields: { ...one, to: toEngine(one.to) } } : undefined)));
@@ -162,15 +162,15 @@ function pageOf(t: TestContext, calls: Sent[][]) {
     getEvents: async ({ cursor = 0 }: { cursor?: number }) => {
       const mine = calls.filter((call) => call.some((one) => ("collected" in one ? one.collected : "over" in one ? one.over : undefined) === asked));
       const isBehind = !cursor && indexed < 9n;
-      return { latestIndexedBlockHeight: indexed++, nextCursor: cursor < mine.length ? cursor + 1 : null, events: isBehind ? [{ transactionHash: calls.at(-1) }] : mine.slice(Math.max(0, cursor - 1), cursor).map((transactionHash) => ({ transactionHash })) };
+      return { oldestIndexedBlockHeight: oldest, latestIndexedBlockHeight: indexed++, nextCursor: cursor < mine.length ? cursor + 1 : null, events: isBehind ? [{ transactionHash: calls.at(-1) }] : mine.slice(Math.max(0, cursor - 1), cursor).map((transactionHash) => ({ transactionHash })) };
     },
     waitForTransactionReceipt: async (events: Sent[]) => ({ events }),
   });
   return async (id: bigint, to: string, paid: bigint) => {
     [asked, indexed] = [id, 8n];
     let left: bigint | undefined;
-    await me.landed(id, to, (amount) => { left = amount; }, { paid: async (of: { to: string }) => (assert.equal(of.to, to), { result: paid }) } as unknown as Parameters<typeof me.landed>[3]);
-    return [left, waitsFor];
+    const landed = await me.landed(id, to, (amount) => { left = amount; }, { paid: async (of: { to: string }) => (assert.equal(of.to, to), { result: paid }) } as unknown as Parameters<typeof me.landed>[3]);
+    return landed === undefined ? "too old" : [left, waitsFor];
   };
 }
 const [worker, other] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
@@ -186,6 +186,11 @@ test("money counts as with the worker only once Stellar has paid the call that s
   assert.deepEqual(await coming(2n, worker, 10n), [20n, 30n]);
   assert.deepEqual(await coming(2n, worker, 30n), [0n, 30n]);
   await assert.rejects(coming(2n, Keypair.random().publicKey(), 10n), /does not show/);
+});
+
+test("payouts from before the oldest block there is are called too old, and later ones still count", async (t) => {
+  const coming = pageOf(t, [[{ to: worker, amount: 20n, total: 30n }, { collected: 2n }], [{ to: other, amount: 5n, total: 5n }, { over: 3n, returned: 5n }]], 50n);
+  assert.deepEqual([await coming(1n, worker, 0n), await coming(3n, worker, 0n), await coming(2n, worker, 10n)], ["too old", "too old", [20n, 30n]]);
 });
 
 test("of two streams to one worker neither counts what the other paid, nor what it still has to", async (t) => {

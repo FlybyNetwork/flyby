@@ -2,7 +2,7 @@
 # SESSION=https://session-us.flyby.network HOLDFAST=https://holdfast-us.flyby.network \
 #   docker compose -f live/compose.yaml -f live/region.yaml up -d --build
 # and after a change to the Caddyfile the same with `--force-recreate web` at the end.
-# CLOSING, CAP, TAKE_OVER and ONLY_FROM work as in compose.yaml.
+# CLOSING, CAP, TAKE_OVER, KEEP_HOURS and ONLY_FROM work as in compose.yaml.
 # Then add it to VITE_HOLDFAST_REGIONS in compose.yaml, with the title that players read, such as "US West", and build
 # every region again from the same code.
 # A page of one region plays in all of them, so update them together: each opens a new arena when the contract has
@@ -12,7 +12,7 @@ x-names: &names
   VITE_HOLDFAST: ${HOLDFAST:?}
 services:
   flyby:
-    command: node start.ts --host 0.0.0.0 --live --apps holdfast --council=${COUNCIL:-} ${CLOSING:-} ${CAP:-} ${TAKE_OVER:-}
+    command: node start.ts --host 0.0.0.0 --live --apps holdfast --council=${COUNCIL:-} ${CLOSING:-} ${CAP:-} ${TAKE_OVER:-} --keep-hours=${KEEP_HOURS:-}
     environment: *names
   web:
     environment: *names
