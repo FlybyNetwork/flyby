@@ -8,7 +8,7 @@ import { test } from "node:test";
 const RIGHT: Record<string, [times: number, what: string]> = {
   "backup.ts": [1, "when a copy was made, only shown"],
   "callers.ts": [5, "when each was here, only in memory and told as it is"],
-  "clock.ts": [1, "the clock of whoever has no ledger to go by"],
+  "clock.ts": [4, "the clock of tests and scripts, as whatever keeps a time has to be given one"],
   "exchanges.ts": [2, "the age of prices, only in memory"],
   "index-price.ts": [1, "the age of a price, only in memory"],
   "main.ts": [1, "its log"],
@@ -27,7 +27,7 @@ const RIGHT: Record<string, [times: number, what: string]> = {
 test("the computer's time of day is read only where it does no harm if somebody sets it", () => {
   const src = join(import.meta.dirname, "../src");
   const found = readdirSync(src).flatMap((file) => {
-    const times = readFileSync(join(src, file), "utf8").match(/Date\.now\(\)|Date\.now\b(?!\()|new Date\(\)/g)?.length;
+    const times = readFileSync(join(src, file), "utf8").match(/Date\.now\(\)|Date\.now\b(?!\()|new Date\(\)|\brealClock\b/g)?.length;
     return times ? [[file, times]] : [];
   });
   assert.deepEqual(Object.fromEntries(found), Object.fromEntries(Object.entries(RIGHT).map(([file, [times]]) => [file, times])));

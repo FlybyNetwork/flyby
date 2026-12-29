@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { randomBytes } from "node:crypto";
 import { goBack, restoreCopy, saveCopy } from "../src/backup.ts";
+import { realClock } from "../src/clock.ts";
 import { holdFolder } from "../src/node.ts";
 import { Payments } from "../src/payments.ts";
 import { accountsIn, channelsIn, checkRecords } from "../src/session.ts";
@@ -25,7 +26,7 @@ function world(t: TestContext) {
   const [owner, payer] = accountsIn(dir) as [string, string];
   const channels = channelsIn(dir);
   write(join(dir, "numbers.json"), { [owner]: { number: 7n, hashes: [], at: 0 }, [payer]: 3n });
-  new Payments(join(dir, "payments-port.db")).close();
+  new Payments(join(dir, "payments-port.db"), undefined, realClock).close();
   const journal = new DatabaseSync(join(dir, "journal.db"));
   journal.exec("CREATE TABLE signature (call BLOB)");
   journal.close();

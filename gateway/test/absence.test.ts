@@ -12,6 +12,7 @@ import { toEngine } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type Missed, Unknown, whatCame } from "../src/absence.ts";
 import { type BridgeOptions, type Progress, startBridge } from "../src/bridge.ts";
+import { realClock } from "../src/clock.ts";
 import { Payments } from "../src/payments.ts";
 
 const app = StrKey.encodeContract(Buffer.alloc(32, 7));
@@ -79,6 +80,15 @@ test("what came while a session was off for long is read from the hub", async (t
     records.set(8, again);
     assert.deepEqual(names((await look()).events).filter((n) => n.endsWith(" 8")), ["Gone 8"]);
   }
+});
+
+test("a long look back says now and then that it goes on", async (t) => {
+  const { at, kept, look } = world(t);
+  at.arrivals = 1000n;
+  for (let n = 10n; n <= 1000n; n++) kept.set(n, { tag: "Deposit", values: [xlm, player, n] });
+  const said: string[] = [];
+  await look({}, { say: (text: string) => said.push(text) });
+  assert.deepEqual(said, [200, 400].map((n) => `Still reading what came while this session was off: ${n} questions so far`));
 });
 
 test("a record that was still to be offered is taken back too", async (t) => {
@@ -162,7 +172,7 @@ test("each arrival is taken in once and in order, though it stops in the middle"
   let saved: Progress = { ledger: 1, cursor: "1-1", block: 1n, bundles: [], offers: [], releases: [], takenBack: [], delegated: 5n };
   const start = async (until: () => boolean) => {
     const missed = await look(saved);
-    const payments = new Payments(join(dir, "payments.db"));
+    const payments = new Payments(join(dir, "payments.db"), undefined, realClock);
     const bridge = startBridge({
       stellar: { getEvents: async (query: object) => (asked.push(query), { events: [], cursor: "430000000000-1" }) },
       calls: { operator: 1, hub: { spec: { eventTopicFilter: () => [] }, options: { contractId: "hub" } } },

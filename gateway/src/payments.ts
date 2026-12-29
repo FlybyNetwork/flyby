@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { type ContractAddress } from "@thruputchain/client";
-import { type Clock, realClock } from "./clock.ts";
+import type { Clock } from "./clock.ts";
 import { isWithin, DAY_MS, use } from "./share.ts";
 import { BALANCE, type CashOut, DEAUTHORIZED, FULL_OR_FROZEN, NO_TRUSTLINE, TOO_LITTLE, UNSURE } from "./stellar.ts";
 
@@ -9,7 +9,6 @@ type Row = { token: string; player: Uint8Array; recipient: string; total: string
 
 /** Not refused by Stellar: its payer has had its share of today's cash-outs, and this one goes when its time comes. */
 const SPACED = -1;
-const AN_HOUR = 3_600_000;
 const WHICH = "WHERE token = ? AND player = ? AND recipient = ?";
 const which = ({ token, player, to }: CashOut) => [token, player, to] as const;
 const read = (r: Row): CashOut => ({
@@ -55,7 +54,7 @@ export class Payments {
 
   /** `most` is how many payouts a day each payer can have to one account. `since` is by the time of day, as it stays over a restart, but
    * never before that of one who waits already. `due` starts anew with each and is by the clock that nobody sets, but for those that are spaced. */
-  constructor(file: string, most?: number, clock: Pick<Clock, "now" | "time"> = realClock) {
+  constructor(file: string, most: number | undefined, clock: Pick<Clock, "now" | "time">) {
     this.#most = most;
     this.#clock = clock;
     this.#db = new DatabaseSync(file);
@@ -125,9 +124,10 @@ export class Payments {
       PRAGMA user_version = ${most ?? 0};
       COMMIT;
     `);
-    // Nobody waits for more than a day, so a turn well past that is from an earlier version while the computer's clock ran ahead, and has come.
-    this.#db.prepare(`UPDATE payment SET due = 0 WHERE why = ${SPACED} AND due > ?`).run(now + DAY_MS + AN_HOUR);
-    this.#db.prepare("UPDATE payment SET next = 0 WHERE next > ?").run(now + DAY_MS + AN_HOUR);
+    // Nobody waits for more than a day, however low the number is now, and whatever the computer's clock told an earlier version.
+    this.#db.prepare("UPDATE share SET until = MIN(until, ?)").run(now + 2 * DAY_MS);
+    this.#db.prepare(`UPDATE payment SET due = MIN(due, ?) WHERE why = ${SPACED}`).run(now + DAY_MS);
+    this.#db.prepare("UPDATE payment SET next = MIN(next, ?) WHERE next > 0").run(now + DAY_MS);
   }
 
   /** Says when one more payout may go: at once, or within a day. It counts, unless it has to wait and `goesAlong` with one that waits already. */

@@ -12,6 +12,8 @@ import { groups } from "./tail.ts";
 const AT_ONCE = 20;
 /** Notes for one answer. Stellar limits what a call may read. */
 const NOTES = 10;
+/** After so many questions it says that it is still at it, as whoever starts it takes a long silence for a fault. */
+const SAY_EVERY = 200;
 type Read = <T>(ask: () => Promise<{ result: T; simulation?: { latestLedger: number } }>) => Promise<T>;
 
 /** As the hub's events have it. `Gone` is a record that came and that its app has taken back since. */
@@ -53,13 +55,16 @@ export async function whatCame(o: {
   progress: Pick<Progress, "offers" | "delegated">;
   /** Asks until there is an answer. Each question by itself, as thousands in a row would hardly ever all go well. */
   patiently?: <T>(ask: () => Promise<T>) => Promise<T>;
+  say?: (text: string) => void;
 }): Promise<{ events: Missed[]; ledger: number }> {
-  const { hub, operator, client, port, progress, patiently = (ask) => ask() } = o;
+  const { hub, operator, client, port, progress, patiently = (ask) => ask(), say } = o;
+  let asked = 0;
   const { arrivals, ledger } = await patiently(async () => {
     const { result, simulation } = await hub.operator({ operator });
     return { arrivals: result.unwrap().arrivals, ledger: simulation!.latestLedger };
   });
   const read: Read = (ask) => patiently(async () => {
+    if (++asked % SAY_EVERY === 0) say?.(`Still reading what came while this session was off: ${asked.toLocaleString("en")} questions so far`);
     const { result, simulation } = await ask();
     // One of several servers can be behind the one that was asked first.
     if (simulation!.latestLedger < ledger) throw new Error("Stellar's server is behind");

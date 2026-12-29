@@ -518,7 +518,7 @@ test("a session without its records of money does not start, and any other does"
   check();
   // At work, also with numbers as an older version wrote them.
   save(session, { port: "P1", progress: { block: 9n } });
-  new Payments(payments).close();
+  new Payments(payments, undefined, realClock).close();
   const journal = join(dir, "journal.db");
   const makeJournal = () => new Journal(journal, "http://127.0.0.1:1").close();
   await makeJournal();
@@ -534,7 +534,7 @@ test("a session without its records of money does not start, and any other does"
   await assert.rejects(start(), /payments-P1\.db.* not complete/);
   rmSync(payments);
   assert(!existsSync(payments) && !existsSync(join(dir, "chain")));
-  new Payments(payments).close();
+  new Payments(payments, undefined, realClock).close();
   // Nor one whose blocks nobody could check any more.
   for (const name of ["", "-wal", "-shm"]) rmSync(journal + name, { force: true });
   await assert.rejects(start(), /journal\.db.* is missing.*doesn't start/);
