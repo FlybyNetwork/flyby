@@ -65,7 +65,7 @@
       <a href="/docs/reference/hub/"><code>operator</code></a> says which keys they are and how many it wants. To repeat all of it in about
       twelve minutes, with new keys and a block every 100 ms:</p>
     <pre data-name="In the repository, after npm start has installed the engine"><code>node evidence/council.ts</code></pre>
-    <p>It uses Thruput's release, and a member's answer took about half a second there. The run in the table made a block every 10 ms:
+    <p>It uses the engine that <code>npm start</code> took, and says which. With Thruput's release a member's answer took about half a second there. The run in the table made a block every 10 ms:
       <code>node evidence/council.ts 9881 10</code>, with <a href="/docs/operator/#our-engine">our patched engine</a>.
       The members kept up. They ran <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/council.txt">100 blocks a second</a>, and answered in 12 ms at the median and 880 at most.
       None of the engines waited for the disk, not even the session's own. When they did, the members ran 21 a second on that PC, and the session slowed down for them.</p>

@@ -41,8 +41,8 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 | Thruput's engine with our patches, built from an empty cache, gives the same three files again, in 50 minutes | [engine-build.txt](engine-build.txt), with the hashes | `docker build --platform linux/amd64 --build-arg JOBS=1 --output type=local,dest=.engine engine-patches`. The file has the folder's older name | 4 threads of an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, 28 December 2026 |
 | All 36 contract files, built on a Mac in a fresh clone, came out with the same bytes | [build.txt](build.txt) | `npm run contracts`, then `git status` | Apple M1 Max, 29 December 2026 |
 
-To time a session of your own, stop `npm start`, which has installed the engine, and run these in two terminals. For the
-engine with our patches, put `FLYBY_ENGINE=$PWD/.engine` before the first.
+To time a session of your own, stop `npm start` and run these in two terminals. They use the engine that it took last. For
+Thruput's release, start it once with `npm start -- --release` before.
 
 ```sh
 npm start --workspace gateway -- --network testnet --behind-proxy
@@ -169,7 +169,7 @@ from the session's folder to cheat with them, and needs about 7 GB of memory.
   members ran 21 blocks a second, an answer took 1.9 s, and the session slowed down for them. A member's engine can make its blocks again, and
   begins from the first one if its data is damaged. What a member has signed was written to the disk in both runs,
   and [has to be](https://flyby.network/docs/council/#disk).
-- **Another run.** `node evidence/council.ts` alone makes a block every 100 ms with Thruput's release. An answer took 0.5 s there (the file's end). The run in the file is
+- **Another run.** `node evidence/council.ts` alone makes a block every 100 ms. With Thruput's release an answer took 0.5 s there (the file's end). The run in the file is
   `node evidence/council.ts 9881 10` with our engine, and the file says how to keep the engines from waiting.
 - **Memory.** About 1.4 GB a member, 1 GB of it the engine, which takes that much before anything is stored in it.
 - **The theft.** The members say "Not seen" of the cash-out, as no such thing ever happened on the session.

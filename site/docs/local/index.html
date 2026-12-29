@@ -8,6 +8,7 @@
 <div class="wide" tabindex="0" role="region" aria-label="Ways to run Flyby"><table class="plain"><thead><tr><th>Command</th><th>What you get</th></tr></thead><tbody><tr><td><code>npm start</code></td><td>A session on Stellar testnet, this site and the apps</td></tr>
 <tr><td><code>npm start -- --network local</code></td><td>The same on a private Stellar network, in Docker</td></tr>
 <tr><td><code>docker compose up</code></td><td>The testnet one in a container, without Rust. It takes Docker's Compose and Buildx plugins, which some systems install separately</td></tr>
+<tr><td><code>npm start -- --release</code></td><td>Thruput's own release of the engine, and not <a href="/docs/operator/#our-engine">the build with our patches</a></td></tr>
 <tr><td><code>npm start -- --apps site,tapline</code></td><td>Only the pages you name, for a smaller machine</td></tr>
 </tbody></table></div>
 <ul>
@@ -15,7 +16,7 @@
 <li>Have well over 10&nbsp;GB of disk free. With less than 10 left, a session slows down.</li>
 <li>On a clean Linux PC every page was up 3 minutes and 38 seconds after the first command. 86 seconds of that went into building Thruput's release of the engine, once. Where there's <a href="/docs/operator/#our-engine">a build to download</a>, that isn't needed.</li>
 <li>With <code>docker compose up</code> the first start compiles the session engine too: every page was up after 3 minutes and 21 seconds on a PC with 16 threads. A smaller machine takes longer.</li>
-<li>You need no environment variables. Two are optional: <code>FLYBY_ENGINE</code> names <a href="/docs/operator/#our-engine">another build of the engine</a>, or with <code>release</code> takes Thruput's own release, and <code>ENGINE_MEMORY=8G</code> gives it more memory than 2&nbsp;GB.</li>
+<li>You need no environment variables. Two are optional: <code>FLYBY_ENGINE</code> names <a href="/docs/operator/#our-engine">another build of the engine</a>, and <code>ENGINE_MEMORY=8G</code> gives it more memory than 2&nbsp;GB.</li>
 <li>Holdfast needs a graphics card and a browser with WebGPU. Without them its page says what to turn on and plays a recorded match. <code>npm run match</code> has eight bots play a round on your session, in the terminal, and links the win on Stellar. With Docker that is <code>docker compose exec flyby npm run match</code>.</li>
 <li>Three packages of the wallet kit, for WalletConnect, Reown and HOT Wallet, are replaced by an empty one, as no page here loads them. <a href="https://github.com/FlybyNetwork/flyby/blob/main/SECURITY.md#packages-we-leave-out">How to get them back</a>.</li>
 <li>Names for <code>--apps</code>: <code>site</code>, <code>tapline</code>, <code>outgrow</code>, <code>exchange</code>, <code>holdfast</code>, <code>dice</code>, <code>auction</code>, <code>predict</code>, <code>budget</code>, <code>stream</code>, <code>roulette</code> and <code>coinflip</code>.</li>

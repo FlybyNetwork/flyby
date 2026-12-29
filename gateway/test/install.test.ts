@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo, createServer as createSocketServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -66,6 +66,24 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
   assert.equal(spawnSync(join(moved, ".tools/bin/thruput"), { encoding: "utf8" }).stdout, "", "it runs the one of its own clone");
   assert.equal(run("", "release"), "");
   assert.equal(runs(), `thruput ${THRUPUT} (test)\n`);
+
+  // Somebody without Rust keeps the engine that works, also if it was only a question.
+  const [cargo, release] = [join(bin, "cargo"), join(dir, ".tools/release")];
+  renameSync(cargo, `${cargo}.away`);
+  renameSync(release, `${release}.away`);
+  run("", "use", ours);
+  assert.equal(run("", "release"), "Install Rust first (https://rustup.rs), or not.\n");
+  assert.match(runs(), / flyby\.1 /);
+  renameSync(`${cargo}.away`, cargo);
+  // One that cargo put into .tools/bin itself is kept, and gone back to without another install.
+  rmSync(join(dir, ".tools/bin/thruput"));
+  writeFileSync(join(dir, ".tools/bin/thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (older)"\n`, { mode: 0o755 });
+  run("", "use", ours);
+  assert.match(runs(), / flyby\.1 /);
+  assert.equal(run("", "release"), "");
+  assert.equal(runs(), `thruput ${THRUPUT} (older)\n`);
+  rmSync(release, { recursive: true });
+  renameSync(`${release}.away`, release);
 
   // One that is gone, or of another version, isn't in the way.
   run("", "use", ours);

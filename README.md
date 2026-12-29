@@ -32,8 +32,9 @@ npm start        # then open http://localhost:5172/fly/ and send the counter up
 
 This starts a session on Stellar testnet, the site and eleven apps. The terminal prints the address of every page, and `Ctrl-C` stops them.
 
-- **Set-up:** Node 22.18 or newer and [Rust](https://rustup.rs). With only Docker, use `docker compose up`. Its first start
-  [takes longer](https://flyby.network/docs/local/) on a small machine.
+- **Set-up:** Node 22.18 or newer. `npm start` fetches the engine for Linux on x86-64 and for Macs with an Apple chip. On an
+  [older or other system](https://flyby.network/docs/operator/#our-engine) it builds Thruput's release, and needs [Rust](https://rustup.rs).
+  With only Docker, use `docker compose up`. Its first start [takes longer](https://flyby.network/docs/local/) on a small machine.
 - **Environment variables and keys:** none needed. Testnet's faucet pays for the test accounts.
 - **Machine:** 8 GB of memory and well over 10 GB of free disk.
 - **Time:** 3 minutes and 38 seconds on a clean Linux PC, until every page was up ([each step](evidence/first-start.txt)).

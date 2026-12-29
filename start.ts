@@ -1,8 +1,9 @@
 // Starts everything: Stellar if it is local, a Flyby session, its page, and the apps.
-// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--closing] [--cap XLM=5000000] [--take-over <number>] [--apps holdfast,tapline]
+// Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--release] [--closing] [--cap XLM=5000000] [--take-over <number>] [--apps holdfast,tapline]
 // --council runs that many members beside it, who check every block and sign too. A session keeps its own.
 // --closing takes no more deposits, before a session is ended. That stays until --cap sets a limit again, for each token its own.
 // --apps starts only those, for a session in another region. `site` is one of them.
+// --release runs Thruput's release of the engine, and not the build with our patches that this would fetch.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -13,15 +14,13 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
-import { ourBuild } from "./gateway/src/build.ts";
+import { hasBuild, ourBuild } from "./gateway/src/build.ts";
 import { freeOf, installEngine, isInstalled, unfit, use } from "./gateway/src/install.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
 import { membersHere } from "./live/members.ts";
 
 const root = import.meta.dirname;
 const tools = join(root, ".tools");
-const isRelease = process.env.FLYBY_ENGINE === "release";
-if (isRelease) delete process.env.FLYBY_ENGINE;
 // What this starts runs in other folders.
 if (process.env.FLYBY_ENGINE) process.env.FLYBY_ENGINE = resolve(process.env.FLYBY_ENGINE);
 process.env.PATH = [process.env.FLYBY_ENGINE, join(tools, "bin"), process.env.PATH].filter(Boolean).join(delimiter);
@@ -33,6 +32,7 @@ const { values } = parseArgs({
     hub: { type: "string" },
     council: { type: "string", default: "" },
     live: { type: "boolean", default: false },
+    release: { type: "boolean", default: false },
     closing: { type: "boolean", default: false },
     cap: { type: "string", multiple: true, default: [] },
     "take-over": { type: "string" },
@@ -234,16 +234,20 @@ if (!live) {
 }
 
 // Whoever runs a public session picks its engine, so that it doesn't change with what can be fetched that day.
-const takesOurs = !isRelease && !live && !process.env.FLYBY_ENGINE;
+const takesOurs = !values.release && !live && !process.env.FLYBY_ENGINE;
 const freeIn = (dir: string) => Math.floor(freeOf(statfsSync(dir)) / 1e9);
 // The session goes by the same numbers, but says so only once everything is installed. Its folder can be on a disk of its own.
 const freeGb = freeIn(existsSync(join(root, "gateway/data")) ? join(root, "gateway/data") : root);
-// Packages and engine come to 1 GB, and building the engine takes more for a while.
-const [left, least] = freeIn(root) < 5 && !(existsSync(join(root, "node_modules")) && isInstalled(isRelease)) ? [freeIn(root), 5] : [freeGb, 2];
-if (left < least && !existsSync(session)) {
+const needs = (least: number, left: number) => {
+  if (left >= least || existsSync(session)) return;
   console.error(`Only ${left} GB of disk are free, and a new session needs ${least} to start. Below 2 GB it takes only withdrawals. Make room, best over 10 GB, and start again.`);
   process.exit(1);
-}
+};
+/** Packages and engine come to 1 GB, and building the engine takes more for a while. */
+const BUILDING = 5;
+const isBuilt = isInstalled(values.release) || (takesOurs && hasBuild(tools));
+if (!isBuilt) needs(BUILDING, freeIn(root));
+needs(2, existsSync(join(root, "node_modules")) ? freeGb : Math.min(freeGb, freeIn(root)));
 if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only withdrawals.`);
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
 if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
@@ -251,12 +255,15 @@ if (takesOurs) {
   const ours = await ourBuild(tools, say);
   if (ours) use(ours);
 }
+if (!isInstalled(values.release)) needs(BUILDING, freeIn(root));
 try {
-  installEngine(say, { instead: ", or use `docker compose up`", release: isRelease });
+  installEngine(say, { instead: ", or use `docker compose up`", release: values.release });
 } catch (e) {
   console.error((e as Error).message);
   process.exit(1);
 }
+// It may be one that an earlier start left.
+if (live) say(`The engine of this session: ${output("thruput", "--version")?.trim()}`);
 if (network === "local" && !works("docker", "start", "flyby-stellar")) {
   if (!works("docker", "info")) {
     console.error("Start Docker first, or leave out `--network local` to use Stellar's testnet.");

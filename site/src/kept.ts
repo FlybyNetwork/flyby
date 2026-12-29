@@ -87,7 +87,10 @@ export interface Line { what: string; value: string; tx?: string }
 interface Last {
   session: string;
   count: string;
+  /** When it was released, by Stellar's clock. While it `waits`, when it landed, by this device's. */
   at: number;
+  /** When it landed, by this device's clock. */
+  keptAt?: number;
   lines: Line[];
   /** Until Stellar has told of its release: its number on the hub, and the ledger it was locked in. */
   waits?: { delegation: string; lockedIn?: number };
@@ -106,7 +109,7 @@ export function lastTrip(session: string): Last | undefined {
     const last: Last = JSON.parse(localStorage.getItem(LAST)!);
     const isText = (value: unknown, form = /^.{0,99}$/) => typeof value === "string" && form.test(value);
     const isLine = ({ what, value, tx }: Line) => isText(what) && isText(value) && (tx === undefined || isText(tx, /^[0-9a-f]{64}$/));
-    if (last.session === session && isText(last.count, /^\d+$/) && Number.isFinite(last.at) && Math.abs(last.at) < 8e15 && last.lines.every(isLine)
+    if (last.session === session && isText(last.count, /^\d+$/) && Number.isFinite(last.at) && Math.abs(last.at) < 8e15 && (last.keptAt === undefined || Number.isFinite(last.keptAt)) && last.lines.every(isLine)
       && (!last.waits || (isNumber(last.waits.delegation) && (last.waits.lockedIn === undefined || Number.isInteger(last.waits.lockedIn))))) return last;
   } catch {
     // There is none, or it isn't one of ours.

@@ -8,13 +8,12 @@ import { whyNot } from "../../apps/why.ts";
 import { hero } from "./hero.ts";
 import { forget, keep, keepLast, kept, keptOf, lastTrip, leftBehind, whereIs } from "./kept.ts";
 import { learnNames, nameOf, ownContracts, txLink } from "./entries.ts";
-import { type Entry, readHub } from "./ledger.ts";
+import { BACK, type Entry, readHub } from "./ledger.ts";
 import { GATEWAY, isLow, isResting, type Ledger, onBlock, onLedger, onSession, outOfReach, paceText, way } from "./pulse.ts";
 import { Practice } from "./practice.ts";
 import { noticeOn } from "./taps.ts";
 import { TIMER, Trip } from "../../apps/starter/src/trip.ts";
 
-const SHOWN = 8;
 const WALLET_LOOK = {
   background: "#0f1011",
   "background-secondary": "#1a1b1e",
@@ -40,6 +39,7 @@ let adds: number[] = [];
 /** What the page says an add takes. */
 let perTap = 0;
 let busy = false;
+/** All that this operator's users did in the last hour, as a counter found after a reload can be any of them. */
 const recent: Entry[] = [];
 
 const spent = (ms: number) => (ms < 1000 ? `${ms.toFixed(0)} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -70,10 +70,11 @@ function showLast() {
  * tab, and is the later one. */
 function keepTrip() {
   const before = lastTrip(session);
-  if (before && before.at > (releasedAt ? +releasedAt : beganAt)) return;
+  // Stellar's times go with Stellar's, and this device's with its own.
+  if (before && (releasedAt && !before.waits ? before.at > +releasedAt : (before.keptAt ?? 0) > beganAt)) return;
   const lines = [...$("log").children].map(({ children: [what, value] }) => (
     { what: what!.textContent!, value: value!.textContent!, tx: (value!.children[0] as HTMLAnchorElement | undefined)?.href.slice(-64) }));
-  keepLast({ session, count: String(onStellar), at: releasedAt ? +releasedAt : Date.now(), lines, ...(!releasedAt && lastFlight! >= 0n && { waits: { delegation: String(lastFlight), lockedIn } }) });
+  keepLast({ session, count: String(onStellar), at: releasedAt ? +releasedAt : Date.now(), keptAt: Date.now(), lines, ...(!releasedAt && lastFlight! >= 0n && { waits: { delegation: String(lastFlight), lockedIn } }) });
 }
 
 /** Writes the event into the last trip that was kept, if it's about that one and came after it. */
@@ -85,7 +86,7 @@ function tellLast(e: Entry) {
   const lines = last.lines.some(({ what, tx }) => what === line.what && tx === line.tx) ? last.lines : [line, ...last.lines];
   const lockedIn = e.name === "delegated" ? e.ledger : last.waits.lockedIn;
   if (!isEnd(e)) keepLast({ ...last, lines, waits: { ...last.waits, lockedIn } });
-  else keepLast({ session, count: last.count, at: +e.at, lines: lockedIn ? [{ what: MEANWHILE, value: String(e.ledger - lockedIn) }, ...lines] : lines });
+  else keepLast({ session, count: last.count, at: +e.at, keptAt: last.keptAt, lines: lockedIn ? [{ what: MEANWHILE, value: String(e.ledger - lockedIn) }, ...lines] : lines });
   showLast();
 }
 
@@ -462,7 +463,7 @@ function takeEntries(entries: Entry[]) {
     tellLast(e);
   }
   recent.push(...entries);
-  recent.splice(0, recent.length - SHOWN);
+  recent.splice(0, recent.findIndex((e) => e.ledger > recent.at(-1)!.ledger - BACK));
 }
 
 const NO_COUNTER = "The counter on this page isn't set up. Trying again.";

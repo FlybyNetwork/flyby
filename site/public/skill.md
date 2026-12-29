@@ -21,7 +21,7 @@ what Flyby uses: `thruput-sdk` 0.67.0 (https://docs.rs/thruput-sdk/0.67.0) and `
 
 ## Start
 
-Needs Node 22.18 or newer, and Rust with `rustup`. Work in a clone of the Flyby repository:
+Needs Node 22.18 or newer. To build contracts, and to start a session where there's no finished build of the engine (Linux on x86-64 with glibc 2.39, Macs with an Apple chip and macOS 26), also Rust with `rustup`. Work in a clone of the Flyby repository:
 
 ```sh
 git clone https://github.com/FlybyNetwork/flyby

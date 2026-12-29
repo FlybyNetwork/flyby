@@ -16,7 +16,7 @@ import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { hubCalls } from "../gateway/src/stellar.ts";
 import { ENDS } from "../gateway/src/verdict.ts";
-import { check, family, link, net, newCounter, say, txOf, until, server } from "./testnet.ts";
+import { check, engine, family, link, net, newCounter, say, txOf, until, server } from "./testnet.ts";
 
 const port = Number(process.argv[2] ?? 9861);
 const root = join(import.meta.dirname, "..");
@@ -26,6 +26,7 @@ const session = `http://127.0.0.1:${port}`;
 const RPC = "https://soroban-rpc.testnet.stellar.gateway.fm";
 const now = () => new Date().toISOString();
 
+say(engine());
 const log = openSync(join(dir, "gateway.log"), "a");
 const gateway = spawn(process.execPath, ["gateway/src/main.ts", "--network", "testnet", "--dir", join(dir, "gateway"), "--port", String(port), "--block-ms", "100"], { cwd: root, stdio: ["ignore", log, log] });
 let witnessing: number | undefined;

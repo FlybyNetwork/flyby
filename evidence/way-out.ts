@@ -12,12 +12,13 @@ import { engineAddress, friendbot, gas, openFlyby, openHub, run, TOKEN } from "@
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "../gateway/src/stellar.ts";
-import { BAD_SIGNATURE, callOf, check, family, landed, link, net, newCounter, operationOf, refused, say, server, txOf, until } from "./testnet.ts";
+import { BAD_SIGNATURE, callOf, check, engine, family, landed, link, net, newCounter, operationOf, refused, say, server, txOf, until } from "./testnet.ts";
 
 const port = Number(process.argv[2] ?? 9871);
 const root = join(import.meta.dirname, "..");
 const xlm = (amount: bigint) => `${Number(amount) / Number(TOKEN)} XLM`;
 
+say(engine());
 // The operator: a gateway and its engine, in a new folder with new keys.
 const dir = mkdtempSync(join(tmpdir(), "flyby-way-out-"));
 const log = openSync(join(dir, "gateway.log"), "w");

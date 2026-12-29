@@ -20,7 +20,7 @@ test("the page passes each block that it reads on to the session it calls, with 
   mocked(t, new URL("./shell.ts", import.meta.url).href, {});
   mocked(t, new URL("./hero.ts", import.meta.url).href, { hero: {} });
   mocked(t, new URL("../../apps/moved.ts", import.meta.url).href, { whenMoved() {} });
-  mocked(t, new URL("./ledger.ts", import.meta.url).href, { readHub() {} });
+  mocked(t, new URL("./ledger.ts", import.meta.url).href, { BACK: 720, readHub() {} });
   mocked(t, new URL("./kept.ts", import.meta.url).href, { forget() {}, keep() {}, keepLast() {}, kept() {}, keptOf() {}, lastTrip() {}, leftBehind() {}, whereIs() {} });
   mocked(t, new URL("./entries.ts", import.meta.url).href, { learnNames: async () => contracts, ownContracts: async () => contracts, nameOf() {}, txLink() {} });
   mocked(t, new URL("./pulse.ts", import.meta.url).href, {
@@ -110,7 +110,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
     [beside("../../apps/moved.ts"), { whenMoved() {} }],
     [beside("./practice.ts"), { Practice }],
     [beside("../../apps/starter/src/trip.ts"), { TIMER: {}, Trip }],
-    [beside("./ledger.ts"), { readHub: (_: unknown, on: typeof take) => (take = on)([], ledger) }],
+    [beside("./ledger.ts"), { BACK: 720, readHub: (_: unknown, on: typeof take) => (take = on)([], ledger) }],
     [beside("./entries.ts"), { learnNames: async () => contracts, ownContracts: async () => contracts, nameOf: (e: { called: string }) => e.called, txLink: (tx: string) => Object.assign(new Part(), { text: tx.slice(0, 2), href: tx }) }],
     [beside("./pulse.ts"), { GATEWAY: "", isLow() {}, isResting() {}, onBlock() {}, onLedger() {}, onSession() {}, outOfReach() {}, paceText() {}, way: { text: () => "" } }],
   ].map(([path, exports]) => mocked(t, path as string, exports as object));
@@ -353,7 +353,7 @@ test("a tab that sees an older trip home late doesn't put it in the place of a n
   const page = await open(t, store);
   page.take([LOCKED]);
   await page.press("go");
-  const newer = { session: "HUB", count: "9", at: Date.UTC(2099, 0), lines: [] };
+  const newer = { session: "HUB", count: "9", at: Date.UTC(2099, 0), keptAt: Date.UTC(2099, 0), lines: [] };
   const mine = () => JSON.parse(store.get("counter-last")!);
   await page.press("home");
   page.take([RELEASED]);
@@ -366,6 +366,29 @@ test("a tab that sees an older trip home late doesn't put it in the place of a n
   assert.deepEqual(mine(), newer, "nor with a release that it wasn't told of");
   late.take([RELEASED]);
   assert.deepEqual(mine(), newer);
+});
+
+test("a trip is kept after one that was released a moment before, also on a device whose clock is behind", async (t) => {
+  const store = new Map<string, string>();
+  const page = await open(t, store);
+  page.take([LOCKED]);
+  await page.press("go");
+  await page.press("home");
+  page.take([{ ...RELEASED, at: new Date(Date.now() + 600_000) }]);
+  await page.press("go");
+  await page.press("home");
+  assert.equal(JSON.parse(store.get("counter-last")!).waits?.delegation, "8");
+});
+
+test("a counter found home gets its transactions, whatever others did after it", async (t) => {
+  const store = new Map<string, string>();
+  await open(t, store);
+  keep({ hub: "HUB", operator: 1, home: "HOME", app: "APP" }, { owner: Keypair.random(), key: new Uint8Array(32), delegation: 9n }, true);
+  const others = (from: number) => Array.from({ length: 30 }, (_, i) => event(`f${from + i}`, "Saved", from + i, { delegation: 100n + BigInt(i) }));
+  const page = await open(t, store);
+  page.take([event("b", "Locked", 20, { arrival: 9n }, "delegated"), event("d", "Released", 26, { delegation: 9n, released: true }), ...others(30)]);
+  for (let i = 0; !/Back on Stellar/.test(page.at("log").textContent) && i < 100; i++) await sleep(100);
+  assert.match(page.at("log").textContent, /while it was away\|6\|Released, in ledger 26\|dd\|Locked, in ledger 20\|bb/);
 });
 
 test("a trip that its owner took back is kept too", async (t) => {

@@ -12,7 +12,7 @@ import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ended } from "./bring.ts";
 import { THRUPUT } from "../gateway/src/version.ts";
-import { folderIn } from "../gateway/src/build.ts";
+import { folderIn, listOf } from "../gateway/src/build.ts";
 
 const undo: (() => void)[] = [];
 after(() => undo.reverse().forEach((step) => step()));
@@ -92,12 +92,14 @@ async function folder(files: Record<string, string> = {}, port?: number) {
   return dir;
 }
 
+/** Where our build of the engine goes, on a system that has one. */
+const ours = folderIn(".tools");
 /** Starts it, and gives what it says. */
 function run(dir: string, ...args: string[]) {
-  return runOn("release", dir, ...args);
+  return runAny(dir, "--release", ...args);
 }
-function runOn(engine: string, dir: string, ...args: string[]) {
-  const child: ChildProcess = spawn(process.execPath, ["start.ts", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: engine } });
+function runAny(dir: string, ...args: string[]) {
+  const child: ChildProcess = spawn(process.execPath, ["start.ts", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: "" } });
   let said = "";
   for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (chunk) => (said += chunk));
   const over = new Promise<number | null>((done) => child.once("close", done));
@@ -452,7 +454,7 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
   cpSync(new URL("../old-node.cjs", import.meta.url), join(dir, "old-node.cjs"));
   rmSync(join(dir, "gateway/data"), { recursive: true });
   const says = (args: string[], env = {}) => {
-    const { status, stdout, stderr } = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", env: { ...process.env, FLYBY_ENGINE: "release", ...env } });
+    const { status, stdout, stderr } = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", env: { ...process.env, FLYBY_ENGINE: "", ...env } });
     return [status, stdout + stderr] as const;
   };
   assert.deepEqual(says(["old-node.cjs"]), [0, ""]);
@@ -464,29 +466,33 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
   assert.deepEqual([full, /^Only 1 GB of disk are free.*Make room/.test(disk)], [1, true], disk);
   // Without another engine on this computer.
   rmSync(join(dir, ".tools"), { recursive: true });
-  const [bare, most] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });
+  const [bare, most] = says(["-r", "./disk.cjs", "start.ts", "--release"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });
   assert.deepEqual([bare, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(most)], [1, true], most);
+  // Our build takes far less than building the release.
+  const [, less] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "1", PATH: "/usr/bin:/bin" });
+  assert.match(less, ours ? /^Only 1 GB .* needs 2 to start/ : /^Only 1 GB .* needs 5 to start/);
   rmSync(join(dir, "node_modules"), { recursive: true });
-  const [first, more] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4" });
+  const [first, more] = says(["-r", "./disk.cjs", "start.ts", "--release"], { FREE_GB: "4", PATH: "/usr/bin:/bin" });
   assert.deepEqual([first, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(more)], [1, true], more);
   assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
 });
 
-const ours = folderIn(".tools");
 test("our build of the engine runs once it's there, unless Thruput's release is asked for", { timeout: 60_000, skip: !ours && "There is none for this system" }, async () => {
   // Whoever runs a public session picks its engine, so nothing is fetched there either.
-  for (const [asked, runs, ...args] of [["", "(ours) flyby.0"], ["release", "(test)"], ["", "(test)", "--live"]] as const) {
+  for (const [runs, ...args] of [["(ours) flyby.0"], ["(test)", "--release"], ["(test)", "--live"]] as const) {
     const dir = await folder({
       [`${ours}/thruput`]: `#!/bin/sh\necho "thruput ${THRUPUT} (ours) flyby.0"\n`,
       [`${ours}/hog-devnode`]: "#!/bin/sh\n",
     });
     for (const name of ["thruput", "hog-devnode"]) chmodSync(join(dir, ours!, name), 0o755);
-    const { child, over, said } = runOn(asked, dir, "--apps", "site", ...args);
+    writeFileSync(join(dir, ours!, "files.txt"), listOf(join(dir, ours!)));
+    const { child, over, said } = runAny(dir, "--apps", "site", ...args);
     // The gateway starts once the engine is there. A public session gets no further without its pages.
     while (!existsSync(join(dir, "gateway/gateway.pid"))) await sleep(20);
     // Where the contracts' build, the tests and a gateway by itself look, too.
     assert.equal(spawnSync(join(dir, ".tools/bin/thruput"), { encoding: "utf8" }).stdout, `thruput ${THRUPUT} ${runs}\n`);
     assert.doesNotMatch(said(), /Fetching|without it/);
+    assert.equal(said().includes(`The engine of this session: thruput ${THRUPUT} (test)`), args[0] === "--live");
     child.kill("SIGINT");
     await over;
   }

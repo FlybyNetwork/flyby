@@ -18,11 +18,11 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { askCouncil, type Claim } from "../gateway/src/council.ts";
 import type { Block } from "../gateway/src/journal.ts";
 import { bundleMessage, cashOutMessage, runsOurs } from "../gateway/src/stellar.ts";
-import { BAD_SIGNATURE, callOf, check, family, landed, link, net, newCounter, refused, say, server, txOf, until } from "./testnet.ts";
+import { BAD_SIGNATURE, callOf, check, engine, family, landed, link, net, newCounter, refused, say, server, txOf, until } from "./testnet.ts";
 
 const COUNT = 4;
 const port = Number(process.argv[2] ?? 9881);
-/** Slower than our public session: with the engine that `npm start` installs, members on one machine can't follow a block every 10 ms. */
+/** Slower than our public session: with Thruput's release, members on one machine can't follow a block every 10 ms. */
 const blockMs = Number(process.argv[3] ?? 100);
 const root = join(import.meta.dirname, "..");
 const dir = mkdtempSync(join(tmpdir(), "flyby-council-"));
@@ -32,6 +32,7 @@ const now = () => new Date().toISOString();
 const SERVERS = ["https://soroban-rpc.testnet.stellar.gateway.fm", "https://rpc.ankr.com/stellar_testnet_soroban"];
 const median = (all: number[]) => [...all].sort((a, b) => a - b)[Math.floor(all.length / 2)]!;
 
+say(`${engine()}, a block every ${blockMs} ms at most`);
 const running = new Set<number>();
 function start(name: string, args: string[]) {
   const log = openSync(join(dir, `${name}.log`), "a");
@@ -153,8 +154,6 @@ const tap = async (times: number) => {
 const send = () => run(player, commit.invocation(game, gas(), { delegation }));
 const lands = (seconds = 180) => until(`${count} on Stellar`, async () => (await onStellar()) === count, seconds);
 
-const engine = execFileSync("thruput", ["--version"], { encoding: "utf8", env: { ...process.env, PATH: `${process.env.FLYBY_ENGINE ?? join(root, ".tools/bin")}:${process.env.PATH}` } }).trim();
-say(`Engine ${engine}, a block every ${blockMs} ms at most`);
 
 say("\nIt signs what is right");
 const delegation = (await (await counter.delegate({ user: owner.publicKey(), player: Buffer.from(me) })).signAndSend()).result.unwrap();

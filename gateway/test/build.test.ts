@@ -4,11 +4,12 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { syncBuiltinESMExports } from "node:module";
+import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BUILDS, ourBuild } from "../src/build.ts";
+import { BUILDS, folderIn, hasBuild, ourBuild } from "../src/build.ts";
 import { THRUPUT } from "../src/version.ts";
 
 /** A server with an archive whose thruput says this version, and a folder to put it in. */
@@ -18,6 +19,8 @@ async function release(t: TestContext, version = THRUPUT) {
   const [tools, packed] = [join(dir, "tools"), join(dir, "packed")];
   mkdirSync(packed);
   for (const name of ["thruput", "hog-devnode"]) writeFileSync(join(packed, name), `#!/bin/sh\necho "${name} ${version} (test)"\n`, { mode: 0o755 });
+  mkdirSync(join(packed, "contracts"));
+  writeFileSync(join(packed, "contracts/first.rv32a"), "code");
   execFileSync("tar", ["-czf", join(dir, "engine.tgz"), "-C", packed, "."]);
   const archive = readFileSync(join(dir, "engine.tgz"));
   const build = { file: "engine.tgz", sha256: createHash("sha256").update(archive).digest("hex"), mb: 1 };
@@ -41,9 +44,11 @@ const isEmpty = (dir: string) => !existsSync(dir) || !readdirSync(dir).length;
 test("our build is fetched once, and says what it is and how to do without", async (t) => {
   const { tools, get, asked } = await release(t);
   const { at, said } = await get();
-  assert.match(said, /^Fetching Thruput's engine with our patches \(1 MB, once\).*engine-patches.*FLYBY_ENGINE=release takes Thruput's own release\.$/);
+  assert.match(said, /^Fetching Thruput's engine with our patches \(1 MB, once\).*engine-patches.*`npm start -- --release` takes Thruput's own release\.$/);
   assert.deepEqual(readdirSync(tools), [at!.slice(tools.length + 1)]);
-  assert.deepEqual(readdirSync(at!).sort(), ["hog-devnode", "thruput"]);
+  assert.deepEqual(readdirSync(at!).sort(), ["contracts", "files.txt", "hog-devnode", "thruput"]);
+  // Something else in there is no damage.
+  writeFileSync(join(at!, ".DS_Store"), "");
   assert.deepEqual(await get(), { at, said: "" });
   assert.equal(asked(), 1);
 });
@@ -75,22 +80,31 @@ test("without the file, or with half of it, Thruput's release is used, and the n
   assert.ok((await get()).at);
 });
 
-test("a build that doesn't run here, or is of another version, isn't used", async (t) => {
-  const { get } = await release(t, "0.1.0");
+test("a build that doesn't run here, or is of another version, isn't used, and is fetched once", async (t) => {
+  const { tools, get, asked } = await release(t, "0.1.0");
   const { at, said } = await get();
   assert.equal(at, undefined);
-  assert.match(said, /doesn't run on this computer\. Going on without it\.$/);
+  const why = /^Our build of the engine doesn't run on this computer\. Going on without it\. To try it once more, delete (.*)$/m;
+  assert.match(said, why);
+  const again = await get();
+  assert.deepEqual([again.at, asked(), why.exec(again.said)?.[0]], [undefined, 1, again.said]);
+  const [, mark] = why.exec(said)!;
+  assert.deepEqual([hasBuild(tools, mark!.replace(/\.fails$/, "")), hasBuild(tools, "elsewhere"), hasBuild(tools, undefined)], [false, true, hasBuild(tools)]);
+  // Another version of the system may run it.
+  writeFileSync(mark!, "1.0.0");
+  await get();
+  assert.equal(asked(), 2);
 });
 
 test("a damaged build is fetched again", async (t) => {
   const { tools, get, asked, serve } = await release(t);
   const { at } = await get();
-  for (const damage of [() => writeFileSync(join(at!, "hog-devnode"), ""), () => rmSync(join(at!, "thruput"))]) {
+  for (const damage of [() => writeFileSync(join(at!, "hog-devnode"), ""), () => rmSync(join(at!, "thruput")), () => rmSync(join(at!, "contracts/first.rv32a")), () => rmSync(join(at!, "files.txt"))]) {
     damage();
     assert.equal((await get()).at, at);
-    assert.deepEqual(readdirSync(at!).sort(), ["hog-devnode", "thruput"]);
+    assert.ok(existsSync(join(at!, "contracts/first.rv32a")));
   }
-  assert.equal(asked(), 3);
+  assert.equal(asked(), 5);
   assert.equal(readdirSync(tools).length, 1);
   // Nothing goes on with half of it.
   rmSync(join(at!, "hog-devnode"));
@@ -124,10 +138,21 @@ test("two starts at once both get it", async (t) => {
   assert.equal(readdirSync(tools).length, 1);
 });
 
-test("a system without a build is told so", async (t) => {
+test("a system without a build is told so, and an older macOS fetches nothing", async (t) => {
   const real = Object.getOwnPropertyDescriptor(process, "platform")!;
   t.after(() => Object.defineProperty(process, "platform", real));
-  Object.defineProperty(process, "platform", { ...real, value: "freebsd" });
+  const is = (value: string) => Object.defineProperty(process, "platform", { ...real, value });
+  let kernel = "24.6.0";
+  t.mock.method(os, "release", () => kernel);
+  syncBuiltinESMExports();
+  is("darwin");
+  const older = folderIn("tools");
+  kernel = "25.0.0";
+  const newer = folderIn("tools");
+  t.mock.restoreAll();
+  syncBuiltinESMExports();
+  assert.deepEqual([older, newer], [undefined, `tools/engine-${BUILDS["darwin-arm64"]!.sha256.slice(0, 12)}`]);
+  is("freebsd");
   const said: string[] = [];
   assert.equal(await ourBuild("nowhere", (text) => said.push(text)), undefined);
   assert.deepEqual(said, ["There's no build of the engine with our patches for this system. Going on with Thruput's release."]);
