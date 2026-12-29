@@ -265,11 +265,11 @@ test("the hour for a missing secret begins again after the session was off, its 
   t.diagnostic(`Without the timer the house called after ${gaps} ms`);
   assert.ok(signs.length >= 5 && signs.length <= 10, "the calls are the house's, not the timer's");
   assert.ok(Math.max(...gaps) < 30_000);
-  assert.deepEqual(said.filter(({ job }) => job === "lost"), []);
+  assert.deepEqual(said.filter(({ job }) => job === "lost" || job === "signs"), []);
   assert.equal(await over(), second, "the hour went on");
 
   // With nobody's calls it doesn't, so nobody loses a stake that way.
-  await sleep(35_000);
+  await sleep(45_000);
   await giveUp();
   assert.ok((await until("another hour", async () => (await over()) !== second && over())) >= Date.now() + HOUR - 10_000);
 

@@ -33,14 +33,15 @@ pub const OPEN_MS: u64 = 3_600_000;
 /// One timer sees to all such coins, as an app can have 1,000 at most and a stranger could take them all. This is its tag.
 pub const TIMER: u64 = 0;
 pub const BEAT_MS: u32 = 1000;
-/// Without a sign of life for this long, from the timer or from anybody's call, the session was away. `OPEN_MS` begins again then.
-pub const AWAY_MS: u64 = 30_000;
-/// But whoever has had this much time in all, without what the session was away, gets no more.
+/// The session was away if nothing noted for longer than this that it is there. `OPEN_MS` begins again then. Calls that come every 30
+/// seconds or more often always keep it going, as one that comes sooner than `DROPPED` after the timer's time isn't noted.
+pub const AWAY_MS: u64 = 30_000 + BEAT_MS as u64 + DROPPED / MS;
+/// But whoever has had this much time in all gets no more. Of each time that the session was away, `AWAY_MS` counts.
 pub const MOST_MS: u64 = 3 * OPEN_MS;
 /// The most coins that it ends in a call, which has to fit into a transaction. The others wait for the next one.
 pub const EACH_TICK: usize = 16;
 /// And the most that it does in all, by what it costs: a look is 1, as a coin that landed keeps its place until its hour is over,
-/// more time for one is 2, and an end 5. A call can also put no more than 250 in one queue.
+/// more time for one is 2, and an end 5. The calls of a block can also put no more than 250 in one queue.
 pub const WORK: usize = 250;
 /// And the most seconds that it catches up on, after a time in which nothing ran.
 const CATCH_UP: u64 = 1000;
@@ -52,7 +53,7 @@ const LESS: usize = 4;
 /// So late, that didn't help either, so it sets the first coin aside for `LATER`, which changes nothing that others need.
 const HELD_UP: u64 = 10 * SECOND;
 const LATER: u64 = 60 * SECOND;
-/// Later than this, it was dropped, or doesn't run. It has to be less than `AWAY_MS`.
+/// Later than this, it was dropped, or doesn't run.
 const DROPPED: u64 = 10 * SECOND;
 /// Stellar gets the count this often at most, while coins are flipped.
 pub const SAVE_MS: u64 = 60_000;
@@ -135,7 +136,7 @@ pub struct Timer {
     pub seen: TimePoint,
     /// Since when the session is there. No hour began before that.
     pub since: TimePoint,
-    /// How long it was there in all, in nanoseconds.
+    /// How long it was there in all, in nanoseconds, with `AWAY_MS` of each time that it was away.
     pub there: u64,
 }
 
@@ -143,21 +144,22 @@ pub struct Timer {
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wait {
+    /// When the coin was tossed. A wait that began in the block in which its coin ended stays, and is none for the player's next one.
+    pub flip: TimePoint,
     pub at: TimePoint,
     /// As the timer had it then.
     pub there: u64,
 }
 
 impl Timer {
-    /// Every call that ends coins comes here first, itself or by `keep_timer`. So a coin only ends if its whole hour had no gap of `AWAY_MS`
-    /// between two signs of life.
+    /// Every call that ends coins comes here first, itself or by `keep_timer`. So a coin only ends after an hour without a gap of more than
+    /// `AWAY_MS` between two signs of life, or after `MOST_MS` in pieces, as the winner's money would else stay as long as somebody likes.
     fn sees(&mut self, now: TimePoint) {
         let gap = *now - *self.seen;
         if gap > AWAY_MS * MS {
             self.since = now;
-        } else {
-            self.there += gap;
         }
+        self.there += gap.min(AWAY_MS * MS);
         self.seen = now;
     }
 }
@@ -231,7 +233,8 @@ pub struct Coinflip {
     /// By `tag`, once somebody asked for the end of the coin in the air.
     waits: Map<u64, Value<Wait>>,
     /// The coins that the timer looks at in each second, by `tag` and when they were tossed, as a player's next one has the same tag.
-    /// Any number can be put in the same one in one block.
+    /// In one block 250 can be put in the same one, by all calls together. The timer puts in half as many at most. If it's lost to others who
+    /// fill that second, it runs again, and once the next second begins their coins go into a later one.
     due: Map<u64, RCQ<(u64, TimePoint)>>,
     timer: Value<Timer>,
     /// Who tossed the coin in the air that somebody who waited is on, by the one who waited.
@@ -441,6 +444,9 @@ impl Coinflip {
     /// if the timer doesn't.
     fn ends_at(&self, flip: &Flip, timer: &Timer) -> Option<TimePoint> {
         let wait = self.waits.at(&flip.tag).try_get().none_if_missing()?;
+        if wait.flip != flip.at {
+            return None;
+        }
         let ends = *wait.at.max(timer.since) + OPEN_MS * MS;
         let last =
             *wait.at.max(timer.seen) + (MOST_MS * MS).saturating_sub(timer.there - wait.there);
@@ -714,15 +720,15 @@ impl Coinflip {
         }
         let now = get_block_timepoint();
         let timer = self.timer.get();
-        let wait = self.waits.at(&flip.tag).try_get().none_if_missing();
-        if wait.is_none() {
+        let Some(ends) = self.ends_at(&flip, &timer) else {
             self.waits.at_mut(&flip.tag).set_exclusive(&Wait {
+                flip: flip.at,
                 at: now,
                 there: timer.there,
             });
             return self.look_at(&flip, TimePoint::new(*now + OPEN_MS * MS));
-        }
-        if self.ends_at(&flip, &timer).is_some_and(|ends| now >= ends) {
+        };
+        if now >= ends {
             return self.settle(flip);
         }
         // A call that fails would undo the start of the timer, and its note that the session is there.
