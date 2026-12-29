@@ -814,10 +814,6 @@
             "type": "number",
             "description": "The share of the engine's memory in use, from 0 to 1. Left out where the gateway cannot tell"
           },
-          "folder": {
-            "type": "number",
-            "description": "The share of the blocks its folder can hold that are made, from 0 to 1. Left out where the disk sets no such limit"
-          },
           "full": {
             "type": "boolean",
             "description": "True while there is so little room that the session takes only cash-outs. Otherwise left out"

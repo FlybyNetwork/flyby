@@ -9,7 +9,7 @@ SLOW_GB=10 SOON_DAYS=10 NOW_DAYS=5 NOW_GB=30 SOON_MEMORY=0.3 NOW_MEMORY=0.5
 now=$(date +%s)
 status=$(curl -fsS -m 20 "$1/status" 2>/dev/null) || status=
 number() { printf '%s' "$status" | sed -n "s/.*\"$1\":\([0-9.]*\).*/\1/p"; }
-gb=$(number freeGb) memory=$(number memory) folder=$(number folder)
+gb=$(number freeGb) memory=$(number memory)
 [ -n "$gb" ] || { echo "now: $1 doesn't answer"; exit; }
 # In seconds. Cash-outs go one a ledger, so a minute or two is only a queue.
 SLOW=300
@@ -29,7 +29,7 @@ late link heard && stuck="$stuck, nothing was heard from Stellar for five minute
 seen=$({ cat "$2" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 >= day')
 lost=
 { [ ! -d "$2" ] && echo "$seen" > "$2.new" && mv "$2.new" "$2"; } 2>/dev/null || lost=", but $2 can't be written"
-echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least=$NOW_GB -v memory="$memory" -v much=$SOON_MEMORY -v most=$NOW_MEMORY -v folder="$folder" -v lost="$lost" -v stuck="$stuck" '
+echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least=$NOW_GB -v memory="$memory" -v much=$SOON_MEMORY -v most=$NOW_MEMORY -v lost="$lost" -v stuck="$stuck" '
   NR == 1 { from = $1; low = $2 }
   # Room that was freed takes nothing off what was used. Up and down by one is only rounding, as the session tells whole GB.
   $2 < low { used += low - $2; low = $2 }
@@ -40,9 +40,8 @@ echo "$seen" | awk -v slow=$SLOW_GB -v soon=$SOON_DAYS -v act=$NOW_DAYS -v least
     time = to - from < 21600 ? 21600 : to - from
     days = used > 1 ? (has - slow) / used * time / 86400 : 999
     if (days < 0) days = 0
-    word = has < least || days < act || memory + 0 > most + 0 || folder + 0 > 0.85 || lost || stuck ? "now" : days < soon || memory + 0 > much + 0 || folder + 0 > 0.7 ? "soon" : "ok"
+    word = has < least || days < act || memory + 0 > most + 0 || lost || stuck ? "now" : days < soon || memory + 0 > much + 0 ? "soon" : "ok"
     left = days < 999 ? sprintf("%.1f days until it slows down", days) : "no growth to tell yet"
     share = memory == "" ? "an unknown part" : sprintf("%d%%", memory * 100)
-    files = folder + 0 > 0.7 ? sprintf(", %d%% of the blocks that fit into its folder", folder * 100) : ""
-    printf "%s: %d GB free, %s, %s of the memory in use%s%s%s\n", word, has, left, share, files, stuck, lost
+    printf "%s: %d GB free, %s, %s of the memory in use%s%s\n", word, has, left, share, stuck, lost
   }'

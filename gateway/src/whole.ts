@@ -2,8 +2,9 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 /** What the node says when a block lands while it runs a view, or between its choice of the view's time and the view. */
 const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput/;
-/** Whether its answer says so. The answer also has the caller's own `id`, in which anything can stand. */
-export const isTorn = (answer: string) => TORN.test(answer) && TORN.test(JSON.stringify(JSON.parse(answer).error ?? ""));
+/** Whether its answer says so, in the error's `message`. That has words of the engine alone, while `id` and the error's `data`
+ * repeat what the caller wrote. */
+export const isTorn = (answer: string) => TORN.test(answer) && TORN.test(JSON.parse(answer).error?.message);
 export const VIEW_TRIES = 20;
 /** Past those it goes on for this long, as each of many short blocks can break off a long read. */
 export const VIEW_MS = 5000;

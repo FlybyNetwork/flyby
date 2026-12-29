@@ -33,6 +33,13 @@ export interface PriceSource {
 /** A source that says nothing for as long as it is `off`. */
 export const unless = (off: () => boolean, source: PriceSource): PriceSource => ({ latest: () => (off() ? undefined : source.latest()), stop: source.stop });
 
+/** Which of the prices `known` a list in JSON stops, and what else it names. */
+export function stoppedIn(text: string, known: string[]) {
+  const names: unknown = JSON.parse(text);
+  if (!Array.isArray(names)) throw new Error(`stopped-feeds.json should be a list such as ${JSON.stringify(known.slice(0, 1))}`);
+  return { stopped: known.filter((name) => names.includes(name)), unknown: names.filter((name) => !known.includes(name)) };
+}
+
 function offers(data: unknown) {
   try {
     const { s, b, a } = JSON.parse(String(data));

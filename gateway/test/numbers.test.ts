@@ -1,6 +1,7 @@
 // Two copies of one session must not both pay. Needs nothing running.
 
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,7 +11,7 @@ import { Numbers } from "../src/numbers.ts";
 import { Journal } from "../src/journal.ts";
 import { Payments } from "../src/payments.ts";
 import { checkChain, checkClock, checkRecords, startSession } from "../src/session.ts";
-import { save } from "../src/text.ts";
+import { fromText, save, toText } from "../src/text.ts";
 
 const { SUCCESS, NOT_FOUND } = rpc.Api.GetTransactionStatus;
 
@@ -225,12 +226,14 @@ test("a session without its records of money does not start, and any other does"
 
 test("a session starts only on the chain its files were written beside, however long another one is", async () => {
   /** An engine whose blocks up to `same` are the session's own. */
+  const hashed = (text: string) => new Uint8Array(createHash("sha256").update(text).digest());
   const chain = (tip: bigint, same = tip) => ({
     getChainTip: async () => ({ blockHeight: tip }),
-    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => (blockHeight > tip ? null : { blockHash: `${blockHeight <= same ? "ours" : "other"} ${blockHeight}` }),
+    getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => (blockHeight > tip ? null : { blockHash: hashed(`${blockHeight <= same ? "ours" : "other"} ${blockHeight}`) }),
   }) as never;
   const check = (engine: never, saved: object) => checkChain(engine, saved as never, "data");
-  const [progress, last] = [{ block: 101n }, { height: 120n, hash: "ours 120" }];
+  // As it comes back from the file.
+  const { progress, last } = fromText(toText({ progress: { block: 101n }, last: { height: 120n, hash: hashed("ours 120") } }));
   await check(chain(121n), { progress, last });
   await check(chain(900n), { progress, last });
   // An older copy, also once it made blocks of its own.
@@ -243,17 +246,29 @@ test("a session starts only on the chain its files were written beside, however 
   await check(chain(5n), { progress: { block: 0n } });
 });
 
-test("a session doesn't start while the clock is far ahead of Stellar", async () => {
+test("a session doesn't start while its clock is far ahead, and does while Stellar itself stands still", async (t) => {
   const failed: unknown[] = [];
-  const check = (closed: () => number, ms = 0) => checkClock({ getLatestLedger: async () => ({ closeTime: String(closed()) }) } as never, (e) => failed.push(e), ms);
+  /** By the clock of the Stellar server, which goes on without new ledgers. */
+  let [date, isUp] = [() => Date.now() - 6 * 3_600_000, true];
+  t.mock.method(globalThis, "fetch", async () => (isUp ? new Response("{}", { headers: { date: new Date(date()).toUTCString() } }) : Promise.reject(new Error("down"))));
+  const check = (closed: () => number, ms = 0) => checkClock({ serverURL: new URL("http://127.0.0.1:1"), getLatestLedger: async () => ({ closeTime: String(closed()) }) } as never, (e) => failed.push(e), ms);
   const now = () => Math.floor(Date.now() / 1000);
   await check(() => now() - 45);
-  // A clock that is behind writes nothing that can't be made up for.
+  assert.deepEqual(failed, []);
+  // One that is behind writes nothing that can't be made up for, but nothing is paid with it.
   await check(() => now() + 3600);
+  assert.match(String(failed.pop()), /clock is 3(600|599) seconds behind Stellar/);
   await assert.rejects(check(() => now() - 6 * 3600), /clock is 2160\d seconds ahead/);
   // It's put right, or another of Stellar's servers answers.
   let looks = 0;
   await check(() => now() - (++looks > 2 ? 5 : 90), 10_000);
   assert.equal(looks, 3);
   assert.deepEqual(failed, []);
+  // Its ledgers are as old, but its server has the same time as we do.
+  date = () => Date.now() - 20_000;
+  await check(() => now() - 6 * 3600);
+  assert.match(String(failed.pop()), /newest ledger is 2160\d seconds old, though/);
+  // Nobody can tell.
+  isUp = false;
+  await assert.rejects(check(() => now() - 6 * 3600), /start again later/);
 });

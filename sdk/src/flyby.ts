@@ -43,9 +43,7 @@ export interface Status {
   hoursLeft?: number;
   /** The share of the engine's memory in use, if it runs on Linux: above 0.55 it takes only cash-outs. */
   memory?: number;
-  /** The share of the blocks its folder can hold that are made, on a disk where that is a limit: above 0.9 it takes only cash-outs. */
-  folder?: number;
-  /** Its disk, folder or memory is nearly full, so it takes only cash-outs until its operator makes room. */
+  /** Its disk or memory is nearly full, so it takes only cash-outs until its operator makes room. */
   full?: boolean;
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a

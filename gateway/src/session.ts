@@ -135,7 +135,7 @@ interface Saved {
   /** Whether it takes no more deposits, as it is about to end. */
   closing?: boolean;
   /** A block that the engine had made for good when this was written, as far as it had been read or later. */
-  last?: { height: bigint; hash: Awaited<ReturnType<typeof hashOf>> };
+  last?: { height: bigint; hash: Uint8Array };
 }
 
 const JOURNAL = "journal.db";
@@ -512,18 +512,30 @@ export async function comesTrue(ask: () => Promise<boolean>, ms: number, pauseMs
   return true;
 }
 
-/** Seconds that this clock may be ahead of Stellar's newest ledger. A server that counts as healthy can be half a minute late. */
-const MOST_AHEAD = 60;
+/** Seconds that this clock may be off Stellar's newest ledger. A server that counts as healthy can be half a minute late. */
+const MOST_OFF = 60;
+
+/** The time by the clock of the Stellar server itself, which goes on while the network stands still. */
+async function serverTime(url: string) {
+  const answer = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"getHealth"}', signal: AbortSignal.timeout(10_000) });
+  await answer.body?.cancel();
+  return Math.floor(Date.parse(answer.headers.get("date") ?? "") / 1000);
+}
 
 /** The engine writes this computer's time into its blocks for good, and by that streams pay out and sales end. */
-export async function checkClock(server: Pick<rpc.Server, "getLatestLedger">, onError: (error: unknown) => void, ms = BEHIND_MS) {
+export async function checkClock(server: Pick<rpc.Server, "getLatestLedger" | "serverURL">, onError: (error: unknown) => void, ms = BEHIND_MS) {
   let ahead = 0;
   const isRight = async () => {
     const closed = Number((await patiently(() => server.getLatestLedger(), onError)).closeTime);
     ahead = closed ? Math.floor(Date.now() / 1000) - closed : 0;
-    return ahead <= MOST_AHEAD;
+    return ahead <= MOST_OFF;
   };
-  if (await comesTrue(isRight, ms)) return;
+  if (await comesTrue(isRight, ms)) {
+    if (ahead < -MOST_OFF) onError(new Error(`This computer's clock is ${-ahead} seconds behind Stellar. Until it's right, no commit or cash-out reaches Stellar`));
+    return;
+  }
+  const off = Math.floor(Date.now() / 1000) - await serverTime(String(server.serverURL)).catch(() => NaN);
+  if (Math.abs(off) <= MOST_OFF) return onError(new Error(`Stellar's newest ledger is ${ahead} seconds old, though this computer's clock is right by its server. Commits and cash-outs wait until Stellar goes on`));
   throw new Error(`This computer's clock is ${ahead} seconds ahead of Stellar's newest ledger. The engine would write that time into its blocks for good, and pay out streams and end sales too early. Set the clock right. If it is, then this Stellar server is behind, so start again later`);
 }
 
@@ -536,7 +548,7 @@ export async function checkChain(client: Client, { progress, last }: Pick<Saved,
   const needs = last && last.height >= progress.block ? last.height : progress.block - 1n;
   const why = tip < needs
     ? `ends at block ${tip}, but this session was read up to ${needs}`
-    : last && (await hashOf(client, last.height)) !== last.hash && `has another block ${last.height} than the one this session was read from`;
+    : last && !Buffer.from(last.hash).equals((await hashOf(client, last.height)) ?? Buffer.alloc(0)) && `has another block ${last.height} than the one this session was read from`;
   if (why) throw new Error(`The engine in ${dir} ${why}: its chain is an older copy. Bring back files that were copied while it was stopped`);
 }
 

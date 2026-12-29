@@ -45,7 +45,7 @@
 <li>A <a href="/docs/operator/#close">closed session</a> says so in <code>/status</code> after every start, until <code>--cap</code> sets a limit again. Each token needs its own. One that an earlier version closed needs <code>--closing</code> once more.</li>
 <li><a href="/docs/reference/typescript/#saw"><code>flyby.saw</code></a> takes a block that your page read elsewhere, which saves its next call a trip.</li>
 <li>Operators can <a href="/docs/operator/#stop-a-price">stop one price</a> while the session runs.</li>
-<li><code>GET /status</code> has <code>folder</code> on a disk that takes only so many blocks, and <code>index</code> in <code>link</code> if the engine's index of events is five minutes behind.</li>
+<li><code>GET /status</code> has <code>index</code> in <code>link</code> if the engine's index of events is five minutes behind.</li>
 <li><code>GET /status</code> has <code>hoursLeft</code>, how long the session's disk lasts if it goes on as in the last hour, once that can be told.</li>
 <li><a href="/docs/reference/http/#status"><code>GET /status</code></a> says why Stellar refuses a cash-out: <code>noTrustline</code>, <code>tooLittle</code> and <code>fullOrFrozen</code>, in <code>cashOuts</code>.</li>
 <li>A <a href="/docs/templates/stream/#pause">stream</a> can be paused without a signature, and whoever is paid has a page of their own. "End it now" pauses the pay first, and the page links the stream's transactions on Stellar.</li>

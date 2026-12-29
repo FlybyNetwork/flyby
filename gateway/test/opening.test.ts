@@ -50,12 +50,13 @@ test("a session that said nothing for half an hour before it was ready ends", { 
 
 test("one that is ready may be silent for as long as it likes", { timeout: 240_000 }, async (t) => {
   const it = open(t);
-  writeFileSync(join(it.dir, "stopped-feeds.json"), '["BTC/USD"]');
+  writeFileSync(join(it.dir, "stopped-feeds.json"), '["BTC/USD","XLM-USD"]');
   while (!it.said.includes('"ready"')) {
     assert.equal(it.gateway.exitCode, null, it.said);
     await sleep(100);
   }
-  assert.match(it.said, /Stopped by stopped-feeds\.json: BTC\/USD/);
+  assert.match(it.said, /Stopped by stopped-feeds\.json: BTC\/USD"/);
+  assert.match(it.said, /stops nothing by it: XLM-USD/);
   it.gateway.kill("SIGUSR2");
   await sleep(1000);
   assert.equal((await fetch("http://127.0.0.1:9644/status")).status, 200);

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { ContractAddress } from "@thruputchain/client";
 import { gas, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
-import { binance, EACH_SECOND_MS, postPrices, together, unless } from "../src/prices.ts";
+import { binance, EACH_SECOND_MS, postPrices, stoppedIn, together, unless } from "../src/prices.ts";
 
 test("a stopped price is not posted, and is again once it's no longer stopped", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
@@ -26,6 +26,14 @@ test("a stopped price is not posted, and is again once it's no longer stopped", 
   isOff = false;
   await pass();
   assert(posts > before);
+});
+
+test("a wrong name in the list of stopped prices doesn't keep the others going", () => {
+  const known = ["BTC/USD", "XLM/USD"];
+  assert.deepEqual(stoppedIn('["XLM/USD","BTC-USD"]', known), { stopped: ["XLM/USD"], unknown: ["BTC-USD"] });
+  assert.deepEqual(stoppedIn("[]", known), { stopped: [], unknown: [] });
+  assert.throws(() => stoppedIn('"BTC/USD"', known), /should be a list such as \["BTC\/USD"\]/);
+  assert.throws(() => stoppedIn('["BTC/USD"', known));
 });
 
 test("a price is not passed on once its source has been quiet for half a second", (t) => {

@@ -61,7 +61,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
       <li>Every block is kept: about 2&nbsp;GB a day with nobody there, and far more in use. An open page that shows the block height counts as use, like any on this site.</li>
       <li>Each call adds about 6&nbsp;KB, so 100 a second take 2&nbsp;GB an hour more.</li>
       <li>With under 10&nbsp;GB free the session slows down. With under 2 it takes only cash-outs, as a full disk would stop it for good.</li>
-      <li>A block is also two small files, and ext4 can run out of room for files first. Without <code>large_dir</code> it also takes only about 8.4 million blocks in one folder, a day at full speed, and then the engine stops for good. So from 90% of those on, the session takes only cash-outs. The gateway can't see <code>large_dir</code>, so with it that ends by itself past 8.4 million. Better use a separate XFS disk, made with <code>mkfs.xfs -b size=1024</code>. The usual 4&nbsp;KB units take more than twice the space.</li>
+      <li>A block is also two small files, and ext4 can run out of room for files first. Without <code>large_dir</code> it also takes only about 8.4 million blocks in one folder, a day at full speed, and then the engine stops for good. Use a separate XFS disk, made with <code>mkfs.xfs -b size=1024</code>. The usual 4&nbsp;KB units take more than twice the space.</li>
       <li><code>live/room.sh</code> tells how many days are left until the session slows down, at the pace of the last day. Run it every ten minutes, by cron for example. Its line starts with <code>ok</code>, with <code>soon</code> under 10 days, or with <code>now</code> under 5 days or when the session doesn't answer. Little engine memory left counts too, and so does a session that holds its payouts, keeps someone waiting five minutes for one, has ten refused by Stellar for no known reason, has lost its link to Stellar for five minutes, or whose engine is five minutes behind with its index of events. It needs a session disk of its own: what is used and then freed still counts as used, so big files that came and went can set it off for up to a day.</li>
     </ul>
   </section>
@@ -79,7 +79,7 @@ FLYBY_ENGINE=.engine npm start      # for live/compose.yaml, FLYBY_ENGINE=/flyby
   <section id="restarts">
     <h2>Restarts</h2>
     <ul>
-      <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute. If it's over a minute behind, no commit or cash-out reaches Stellar until it's right. A session doesn't start with a clock over a minute ahead of Stellar's newest ledger, as its blocks would keep that time for good. A clock that jumps ahead while it runs isn't noticed.</li>
+      <li>Keep the machine's clock synchronised, as most systems do by themselves. If it runs 30 seconds ahead, a commit can be lost for a minute. If it's over a minute behind, no commit or cash-out reaches Stellar until it's right. A session doesn't start with a clock over a minute ahead of Stellar's, as its blocks would keep that time for good. A clock that jumps ahead while it runs isn't noticed.</li>
       <li>Restart the gateway whenever you like. No record, deposit or <a href="/docs/commits/">action</a> is lost or repeated.</li>
       <li>The engine first reads back every block, which can take many minutes after a long session. At full speed, start a new session every two days.</li>
       <li>After more than about seven days off, a session won't start again, as Stellar has forgotten what it missed. Records can be <a href="/security/#way-out">taken back</a>, but deposits stay in the hub, also those of cash-outs that were still waiting. Nothing can bring it back then. If its machine breaks, <a href="#backups">move the folder</a> to another one before. If you'll be off for longer, <a href="#close">end the session</a> first.</li>
@@ -126,7 +126,7 @@ process.exit();</code></pre>
   <section id="names">
     <h2>Names</h2>
     <p>To take a user's name away and keep it from coming back, list it in <code>banned-names.json</code> in the session's folder: <code>["Some Name", "8uwDthWb…"]</code>. An address there can have no name at all. The gateway reads the file every ten seconds.</p>
-    <p id="stop-a-price">To stop a price, list it in <code>stopped-feeds.json</code> in the same folder: <code>["XLM/USD"]</code>. It isn't posted for as long as it's there, and apps that need it wait. Cash-outs go on.</p>
+    <p id="stop-a-price">To stop a price, list it in <code>stopped-feeds.json</code> in the same folder: <code>["XLM/USD"]</code>. It isn't posted for as long as it's there, and apps that need it wait. Cash-outs go on. The log says which prices are stopped, and which names in the list are of no price. If a session starts while the file can't be read as a list, it posts no price until it can.</p>
   </section>
   <section id="backups">
     <h2>Keys and backups</h2>
