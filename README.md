@@ -237,7 +237,8 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 
 - `stellar/`, `engine/`, `gateway/` and `sdk/` are Flyby. `contracts/` has the built contracts, `engine-patches/` our patches to Thruput's engine.
 - `apps/` has the apps, the price oracle and what they share, `site/` is flyby.network, and `live/` is how we serve it.
-- Holdfast is about half of the code here.
+- Holdfast is about half of the code here. To read or build only the core, take its archive from a
+  [release](https://github.com/FlybyNetwork/flyby/releases). It has no apps, and it installs, builds and tests by itself.
 
 ![Holdfast as it is played: a shot over a rifle hits an opponent in the gate of a hall](site/src/clips/holdfast.jpg)
 

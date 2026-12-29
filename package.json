@@ -1,5 +1,6 @@
 {
   "name": "flyby",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "license": "Apache-2.0",
@@ -17,6 +18,8 @@
     "preexample": "node old-node.cjs",
     "example": "node examples/counter.ts",
     "contracts": "contracts/build.sh",
+    "core": "node core.ts",
+    "release": "node release.ts",
     "check": "tsc && tsc -p apps/holdfast/page",
     "check:tutorial": "node site/first-app.check.ts",
     "check:templates": "node templates.check.ts",
