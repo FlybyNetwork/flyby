@@ -16,8 +16,9 @@ To try it, [send a counter](https://flyby.network/fly/) to our public session an
 It's an unaudited prototype on testnet, on the engine of [Project Thruput](#project-thruput), a technology preview. Its two main limits:
 
 - **One operator signs alone.** On the public session that's us. Stellar checks its signature, not its work.
-- **Deposited tokens can't leave without the operator.** If it goes silent, your contract can take its record back about an hour after
-  asking, as of the last commit, but not the tokens. So don't use it for real money.
+- **Deposited tokens can't leave without the operator.** If it goes silent, the contracts of all our apps but
+  [Sealed bids](https://flyby.network/docs/templates/auction/#limits) can take their records back about an hour after asking, as of the last
+  commit. The tokens stay. So don't use it for real money.
 
 [More on trust](#trust), and [what isn't built](#unfinished).
 
@@ -57,7 +58,8 @@ npm run dev -w @flyby/garden       # with `npm start` running: deploys them and 
 ```
 
 Without this repository, `npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden` makes the same as a project of its own.
-It uses our public session, and was on it after about 4 minutes ([each step](evidence/own-project.txt)). You can also
+It uses our public session. With Rust installed, this and the three commands after it took about 4 minutes
+([each step](evidence/own-project.txt)). You can also
 [add the SDK to a project you have](https://flyby.network/docs/quickstart/#your-own-project).
 
 It starts as a counter, which [Your first app](https://flyby.network/docs/first-app/) changes step by step. `--from stream` copies
@@ -165,7 +167,8 @@ On 28 December 2026 we killed an operator of our own for good, then used its key
 
 - An hour after asking, [the owner took the counter back](https://testnet.steexp.com/tx/409a361510ab2a438ae41888503812e403f78e719a3c30a687eb3c00d1d869b0)
   without the operator, as of the last commit. What came after that is lost.
-- The owner's 30 XLM [are still in the hub](https://testnet.steexp.com/tx/befd569d7d7c0652717756f4acc07c1b550fab7516a4d360f961ddd05decf441).
+- The hub [refused to pay out](https://testnet.steexp.com/tx/befd569d7d7c0652717756f4acc07c1b550fab7516a4d360f961ddd05decf441) the owner's 30 XLM
+  without the operator's signature.
 - The hub refused [eight wrong calls](evidence/README.md#the-way-out), such as a forged signature.
 
 ### Speed
@@ -205,7 +208,8 @@ The [security page](https://flyby.network/security/) has the rest, and each app'
 - **[A council](https://flyby.network/docs/council/)** runs every block again and has to sign too. The public session has none yet. One of four on
   testnet [refused a wrong count and a theft](evidence/council.txt), but we ran all four. It only helps if different people do.
 - **Check it yourself.** [One command](https://flyby.network/docs/council/#witness) runs the session's blocks again on your machine, and
-  compares every commit and cash-out on Stellar. It shows a wrong one afterwards.
+  compares every commit and cash-out on Stellar. It shows a wrong one afterwards. Start it in the session's first seven days, as Stellar's
+  servers keep events for about that long.
 - **Random values** have a proof, but the operator learns them first and could [use that](https://flyby.network/security/#operator).
 - **The engine:** a session is one node of it, which its own help calls "a local development node". Which engine and code it runs
   [can't be proven](https://flyby.network/docs/operator/#our-engine).
