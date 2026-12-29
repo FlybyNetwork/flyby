@@ -363,10 +363,15 @@ export async function startMember(options: MemberOptions) {
 
     const random = engineAddress(session.random);
     const wanted = [...toStellar(port, tokens, thruput_erc20_if.v0_1.events.MintEvent), RandomTakenEvent.filter({ addresses: [random] })];
-    const memos = await patiently(async () => {
-      const { owner } = (await hub.operator({ operator: session.operator })).result.unwrap();
-      return new Memos(openRpc(options.stellar), options.stellar.passphrase, owner);
-    });
+    let memos: Memos | undefined;
+    /** Looks at Stellar only for a draw that needs it, so that blocks run while Stellar doesn't answer. */
+    const secrets = {
+      read: (since: number) => patiently(async () => {
+        memos ??= new Memos(openRpc(options.stellar), options.stellar.passphrase, (await hub.operator({ operator: session.operator })).result.unwrap().owner);
+        await memos.read(since);
+      }),
+      find: (hash: Uint8Array) => memos?.find(hash),
+    };
     /** Takes over what our engine said up to `height`, after comparing it with Stellar. */
     const take = async () => {
       while (height > seen.height) {
@@ -388,7 +393,7 @@ export async function startMember(options: MemberOptions) {
         checked = true;
       }
       await checkArrivals(events, tokens, (arrival) => stellar.find(arrival, signal));
-      await checkTaken(events.filter((e) => hex(e.event.address) === hex(random)), { read: (since) => patiently(() => memos.read(since)), find: memos.find },
+      await checkTaken(events.filter((e) => hex(e.event.address) === hex(random)), secrets,
         async (block) => millis((await client.getBlockByHeight({ blockHeight: block }))!.blockTimepoint));
       // One by one, to know which block said what.
       for (const [height, some] of Map.groupBy(events, (e) => e.blockHeight)) seen.add(Number(height), sentIn(some, tokens));
