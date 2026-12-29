@@ -29,9 +29,9 @@ async function release(t: TestContext, version = THRUPUT) {
     server.close();
   });
   const from = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
-  const get = async (other = {}) => {
+  const get = async (other = {}, quietMs?: number) => {
     const said: string[] = [];
-    return { at: await ourBuild(tools, (text) => said.push(text), { from, build: { ...build, ...other }, quietMs: 300 }), said: said.join("\n") };
+    return { at: await ourBuild(tools, (text) => said.push(text), { from, build: { ...build, ...other }, quietMs }), said: said.join("\n") };
   };
   return { tools, archive, get, asked: () => asked, serve: (next: typeof answer) => (answer = next) };
 }
@@ -57,14 +57,14 @@ test("a file that the repository doesn't name is neither unpacked nor kept", asy
 
 test("without the file, or with half of it, Thruput's release is used, and the next start tries again", async (t) => {
   const { tools, archive, get, serve } = await release(t);
-  for (const [answer, why] of [
+  for (const [answer, why, quietMs] of [
     [(r) => void r.writeHead(404).end(), /can't be fetched \(404\)/],
-    [() => {}, /can't be fetched \(no answer\)/],
-    [(r) => void r.write(archive.subarray(0, 100)), /can't be fetched \(no answer\)/],
+    [() => {}, /can't be fetched \(no answer\)/, 300],
+    [(r) => void r.write(archive.subarray(0, 100)), /can't be fetched \(no answer\)/, 300],
     [(r) => void r.end(archive.subarray(0, 100)), /isn't the file/],
-  ] as [(r: ServerResponse) => void, RegExp][]) {
+  ] as [(r: ServerResponse) => void, RegExp, number?][]) {
     serve(answer);
-    const { at, said } = await get();
+    const { at, said } = await get({}, quietMs);
     assert.equal(at, undefined);
     assert.match(said, why);
     assert.match(said, /Using Thruput's release instead\.$/);

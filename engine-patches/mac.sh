@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Dockerfile's build for a Mac with an Apple chip, into <folder>/out: sh engine-patches/mac.sh <folder>
+# The Dockerfile's build for a Mac with an Apple chip, into <folder>/out: bash engine-patches/mac.sh <folder>
 # It needs Xcode's tools, rustup, and with Homebrew: llvm lld cmake ninja bison python jemalloc snappy zlib bzip2 lz4 zstd openssl@3.
 # Its other libraries come along in out/lib, as Thruput's own release for the Mac has them.
 set -euo pipefail
@@ -18,6 +18,7 @@ export MACOSX_DEPLOYMENT_TARGET=14.0
 
 cd "$at/hogd"
 [ -d .venv ] || ./scripts/macos-setup.sh
+set +u; . scripts/macos-env.sh; set -u
 ./scripts/fetch.sh
 HOGD_DISTRIBUTION_VERSION=0.1.38-rc.2 ./scripts/build.sh -d "$at/build" -t Release -c clang -j "${JOBS:-2}" -x -DHOGD_USE_SCCACHE=OFF -x -DBUILD_BENCHMARKS=OFF \
   -x -DBUILD_ARCHITECTURE=armv8.4-a+crypto+sha3+fp16 -x -DRUST_BUILD_CPU=apple-m1 hog-devnode

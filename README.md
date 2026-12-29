@@ -125,7 +125,8 @@ it will relate to Stellar's network [isn't decided](https://www.thruput.network/
 
 - **The work of Thruput's developers:** the engine, the Rust SDK for session contracts, the TypeScript client under our SDK for pages, and the command-line tool. We thank them for it.
 - **Ours:** the hub, the port, the gateway, the council, our SDKs, and [28 patches](engine-patches) for how a session uses the engine.
-  The public session runs [with them](https://flyby.network/docs/operator/#our-engine), `npm start` with Thruput's release.
+  The public session runs [with them](https://flyby.network/docs/operator/#our-engine). `npm start` fetches the same build and checks its
+  hash, on Linux x86-64 and on a Mac with an Apple chip. Elsewhere, or if it can't be had, it uses Thruput's release.
 
 ## What's real, what's a stand-in
 

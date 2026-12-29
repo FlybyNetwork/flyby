@@ -142,8 +142,8 @@ On the server that runs our apps, with our patches to the engine:
 
 The engine is the work of Thruput's developers, and we thank them for it. Our patches fit it to how a session uses it.
 
-On a fresh session on 27 December 2026, for users on the same server (medians, with the 95th percentile in brackets). `npm start` runs Thruput's release. Both
-ran as one node on our server, on a private Stellar network, so this is how a session uses the engine and says nothing about Thruput's own network:
+On a fresh session on 27 December 2026, for users on the same server (medians, with the 95th percentile in brackets). `npm start` fetches the engine of the last column, if there is one
+for the system. Both ran as one node on our server, on a private Stellar network, so this is how a session uses the engine and says nothing about Thruput's own network:
 
 | Users | Thruput's release | [With our patches](https://flyby.network/docs/operator/#our-engine) |
 | --- | --- | --- |

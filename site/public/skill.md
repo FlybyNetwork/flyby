@@ -15,7 +15,7 @@ makes a block about every 10 ms while people use it, on our server
 Stellar when the app asks, and is released at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 
 A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026.
-`npm start` runs Thruput's release. Our public session adds our patches, for short blocks and many small calls on one machine. Session contracts use Thruput's
+Our public session runs Thruput's engine with our patches, for short blocks and many small calls on one machine. `npm start` fetches the same build if there is one for the system, and otherwise uses Thruput's release. Session contracts use Thruput's
 Rust SDK, not Soroban's. It's new, so read https://www.thruput.network/llms.txt instead of relying on memory. Those docs can be ahead of
 what Flyby uses: `thruput-sdk` 0.67.0 (https://docs.rs/thruput-sdk/0.67.0) and `thruput` 0.49.1.
 

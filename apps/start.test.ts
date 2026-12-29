@@ -12,6 +12,7 @@ import { after, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { ended } from "./bring.ts";
 import { THRUPUT } from "../gateway/src/version.ts";
+import { folderIn } from "../gateway/src/build.ts";
 
 const undo: (() => void)[] = [];
 after(() => undo.reverse().forEach((step) => step()));
@@ -93,7 +94,10 @@ async function folder(files: Record<string, string> = {}, port?: number) {
 
 /** Starts it, and gives what it says. */
 function run(dir: string, ...args: string[]) {
-  const child: ChildProcess = spawn(process.execPath, ["start.ts", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: "release" } });
+  return runOn("release", dir, ...args);
+}
+function runOn(engine: string, dir: string, ...args: string[]) {
+  const child: ChildProcess = spawn(process.execPath, ["start.ts", ...args], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, FLYBY_ENGINE: engine } });
   let said = "";
   for (const stream of [child.stdout!, child.stderr!]) stream.on("data", (chunk) => (said += chunk));
   const over = new Promise<number | null>((done) => child.once("close", done));
@@ -466,6 +470,24 @@ test("a Node that can't read the code, a Mac that can't run the engine and a ful
   const [first, more] = says(["-r", "./disk.cjs", "start.ts"], { FREE_GB: "4" });
   assert.deepEqual([first, /^Only 4 GB of disk are free, and a new session needs 5 to start/.test(more)], [1, true], more);
   assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
+});
+
+const ours = folderIn(".tools");
+test("our build of the engine runs once it's there, unless Thruput's release is asked for", { timeout: 60_000, skip: !ours && "There is none for this system" }, async () => {
+  for (const [asked, folderOf] of [["", (dir: string) => join(dir, ours!)], ["release", () => ""]] as const) {
+    const dir = await folder({
+      [`${ours}/thruput`]: `#!/bin/sh\necho "thruput ${THRUPUT} (ours)"\n`,
+      [`${ours}/hog-devnode`]: "#!/bin/sh\n",
+      "gateway/src/main.ts": `(await import("node:fs")).writeFileSync("which", process.env.FLYBY_ENGINE ?? "");\n${GATEWAY}`,
+    });
+    for (const name of ["thruput", "hog-devnode"]) chmodSync(join(dir, ours!, name), 0o755);
+    const { child, over, until, said } = runOn(asked, dir, "--apps", "site");
+    await until("Ctrl-C stops everything");
+    assert.equal(readFileSync(join(dir, "gateway/which"), "utf8"), folderOf(dir));
+    assert.doesNotMatch(said(), /Fetching|instead/);
+    child.kill("SIGINT");
+    await over;
+  }
 });
 
 test("a session's file that was cut short is told in words, and nothing starts", { timeout: 60_000 }, async () => {

@@ -25,3 +25,23 @@ hashed on each server from /proc/<pid>/exe. The same on both:
 
 8b563bb50315111608d052846ea5aceecafc32394db305ff0e02e8db899d1140  hog-devnode
 fbb9b86ba96a7c3b6b101c737878a0189a26be1161d36fcbfa01d5a62146b5ec  thruput
+
+
+29 December 2026, commit 0d153ea1 with engine-patches/mac.sh beside it. The same patches built on a Mac with an M-series chip, macOS 26.6.2, with
+Homebrew's clang version 23.1.6. The first file came out as on Linux.
+
+$ JOBS=3 bash engine-patches/mac.sh ../flyby-engine-mac
+
+caa7cefe8abdbc1a96d864eee56704d3e6c920699fe0ff527bef68db4448a69a  contracts/genesis_root.rv32a
+95c75d3c26fdf80db8a0e92af622f818ceef8c21c4d79058204b01def7429c06  hog-devnode
+15472438c4168a63797833d2d243f00859cca8c06530fd9c3ca063b165750df3  thruput
+1403b1228fcc4e9494590702cba9cf9c20c2d5d35ffed26c0e808afbaa709b96  lib/libc++.1.dylib
+754b8adbf2da10e5d7e054a30bb01c49df9a571089284dbbb2ef8d8983aaad68  lib/libc++abi.1.dylib
+384c4dcc2295b5645e56ff92c9b04de31553b8a28364eed15d780e7170cb9ec0  lib/libcrypto.3.dylib
+f63145fa708dbd8d198f7ed86a33c6511c0468df501e2e2cd262cd6ad20f7f30  lib/libjemalloc.2.dylib
+3e40f5cafb5e6bafebecf9e2ae2e3ead84c3af646bd65416e009182d653d8204  lib/liblz4.1.dylib
+0d34b9269d1e90ea58612e5be7c6d804a3764f50c477493b6e027e127ea627c1  lib/libsnappy.1.dylib
+893088e94dee19f7642227820c0eb8e941a57d9124fe2f3904a175bd82a0da0c  lib/libssl.3.dylib
+3af37cb8857c5dd5626004484206f8a4823db4a16a4009bda31554cb7258d331  lib/libunwind.1.dylib
+010c5f3e75870c6199e5c951fc942ef84dba46d6aac2af318f154bcdaeb44d8c  lib/libz.1.dylib
+eade1d86d1debb212738f43242db9275bfd425033983c5fb3bd7313476ab0134  lib/libzstd.1.dylib
