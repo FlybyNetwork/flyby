@@ -256,7 +256,7 @@ export async function startServer(options: ServerOptions) {
   };
 
   const closing = new AbortController();
-  const news = startNews(options.node, options.onError, (hashes) => options.callers.ran(hashes));
+  const news = startNews(options.node, options.onError, (hashes) => options.callers.ran(hashes, options.onError));
   options.callers.tells = news.isOn;
   const beat = byBlock(options.status.blockMs, POLL_MS);
   /** Ends the rest between two reads, for whoever comes meanwhile. */
