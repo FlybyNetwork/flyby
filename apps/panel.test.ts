@@ -816,13 +816,17 @@ test("a press that began in the box, as text is selected, closes nothing", async
   assert.equal(box.open, false);
 });
 
-test("one that nobody can tell the end of stays until the player removes it", async (t) => {
+test("one that nobody can tell the end of stays until the player removes it, and is called so only once it was looked for", async (t) => {
+  let look = (_?: undefined) => {};
+  t.mock.method(Purse.prototype, "look" as never, () => new Promise<undefined>((done) => (look = done)));
   const page = await open(), { purse } = page.money;
   const old = { id: "a", symbol: "XLM", to: friend, amount: String(5n * TOKEN), calls: called, at: Date.now() - 11 * 60_000 };
-  t.mock.method(Purse.prototype, "resume", async () => {});
   keep(purse, old);
   dialog()!.close();
   await page.money.open();
+  await turns();
+  assert.deepEqual([says(/looking up whether it went out/), shown().some(({ textContent }) => textContent === "Remove")], [true, false]);
+  look();
   await turns();
   assert.ok(says(/we can't tell whether it went out\. Look at the account, and remove this once you know\./));
   assert.ok(shown().some(({ textContent }) => textContent === "See the account"));
@@ -1218,4 +1222,49 @@ test("what fails offline before anything is signed says that nothing was sent", 
   page.type("money-amount", "20");
   await go(page);
   assert.equal(page.status(), "You're offline. It may still have gone through, so connect and look before you try again.");
+});
+
+test("all that ended while the panel was closed stands there as it opens, once", async (t) => {
+  let came: (text: string) => unknown = () => {};
+  t.mock.method(Purse.prototype, "resume", async (...[, tells]: Parameters<InstanceType<typeof Purse>["resume"]>) => { if (tells) came = tells; });
+  const page = await open(), { purse } = page.money, [first, second] = ["20 XLM from Stellar is here.", "50 XLM from Stellar is here."];
+  dialog()!.close();
+  came(first);
+  keep(purse, lost({ to: me, total: "1", isPaid: true }));
+  came(second);
+  assert.deepEqual(page.said, [first, second]);
+  for (const status of [`The 5 XLM from before has arrived at your account. ${second} ${first}`, ""]) {
+    await page.money.open();
+    assert.equal(page.status(), status);
+    dialog()!.close();
+  }
+  document.hidden = true;
+  assert.equal(came(first), false, "it is kept for a tab that they look at");
+  document.hidden = false;
+  assert.deepEqual(page.said, [first, second]);
+});
+
+test("what was said of a withdrawal goes once its record is gone", async (t) => {
+  t.mock.method(Purse.prototype, "look" as never, async () => undefined);
+  t.mock.method(Purse.prototype, "follow" as never, () => {});
+  const page = await open(), { purse } = page.money;
+  keep(purse, lost());
+  await presses(page, friend);
+  assert.match(page.status(), /^We don't know yet what became of the 5 XLM from before/);
+  localStorage.removeItem(`${purse["place"]}-a`);
+  tell("storage");
+  assert.equal(page.status(), "");
+});
+
+test("a deposit that came by a press in another tab takes the amount out of the field here", async (t) => {
+  t.mock.method(Purse.prototype, "resume", async () => {});
+  const page = await open(), { purse } = page.money, { place } = purse["deposit"](purse.coins[0]!);
+  await press("← Add to this app");
+  page.type("money-amount", "20");
+  localStorage.setItem(place, `${20n * TOKEN} signed`);
+  tell("storage");
+  assert.equal(page.field("money-amount").value, "20");
+  localStorage.removeItem(place);
+  tell("storage");
+  assert.deepEqual([page.field("money-amount").value, page.go().textContent], ["", "Add"]);
 });

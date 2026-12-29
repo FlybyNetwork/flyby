@@ -52,6 +52,8 @@ export interface Out {
   tx?: string;
   /** The player hasn't seen yet what became of it: whoever presses then may only mean to send that one again. Only `saw` ends this. */
   isUntold?: boolean;
+  /** Whether a page has said how it ended. Missing from before there was this, when `isUntold` had to do for it. */
+  isSaid?: boolean;
 }
 /** All of an amount in the words of the apps' headers. */
 export function amountOf(amount: bigint, symbol: string) {
@@ -63,6 +65,7 @@ export const sumOf = ({ amount, symbol }: Pick<Out, "amount" | "symbol">) => amo
 
 /** Whether nobody knows yet if it went out. */
 export const isUnknown = ({ total, isBack }: Out) => !total && !isBack;
+const hasEnd = ({ isPaid, isBack }: Out) => !!(isPaid || isBack);
 /** And that for so long that the player may put an end to it. */
 export const isOld = (out: Out) => isUnknown(out) && Date.now() - out.at > OLD_MS;
 
@@ -71,7 +74,11 @@ const totalOf = (receipt: Parameters<typeof ExitEvent.singleFromReceipt>[0], { e
 
 /** Said of a withdrawal or a deposit that may have left without an answer, which has its end told later. Whatever else `withdraw`
  * throws surely moved nothing. `bring` also throws, as it is, what Stellar can't say any more whether it landed. */
-export class NoWord extends Told {}
+export class NoWord extends Told {
+  /** The withdrawal it is about. */
+  out?: Out;
+}
+const noWord = (out: Out, text: string) => Object.assign(new NoWord(text), { out });
 /** Said while another tab is at it, and only until there is news. */
 export class Elsewhere extends Told {}
 
@@ -102,12 +109,12 @@ export class Purse {
   private isSettling = false;
   /** Has its end told by its own press. */
   private sending?: string;
-  /** Those this page saw without an end, which it tells once any tab has found it, and whether it still has to. */
-  private open = new Map<string, boolean>();
-  /** Those of which the player knows in this tab whether they left. What another tab has said since changes nothing here. */
+  /** What this tab's player sees, whatever another one has said since: those that they know the end of, and those that nobody could tell yet.
+   * A press counts only while that still holds. */
   private heard: Set<string>;
-  /** How many deposits of each coin this page has told the end of. */
-  private told: Record<string, number> = {};
+  private open = new Map<string, Out>();
+  /** Those that this page has looked for once at least. */
+  private looked = new Set<string>();
   /** Where the browser has no room to keep them. */
   private unkept = new Map<string, Out>();
   private flyby: Flyby;
@@ -115,11 +122,12 @@ export class Purse {
   private me: Player;
   private changed: () => void;
   /** Told what became of a deposit from before. */
-  private came?: (text: string) => void;
-  /** Told once of each withdrawal that Stellar has paid, or that surely never left. */
-  private over: (out: Out) => void;
+  private came?: (text: string) => unknown;
+  /** Told once, in all tabs together, of each withdrawal that Stellar has paid, or that surely never left. As with `came`, `false` says that
+   * nobody was there to hear it. */
+  private over: (out: Out) => unknown;
 
-  constructor(flyby: Flyby, name: string, me: Player, changed = () => {}, over: (out: Out) => void = () => {}) {
+  constructor(flyby: Flyby, name: string, me: Player, changed = () => {}, over: (out: Out) => unknown = () => {}) {
     this.flyby = flyby;
     this.name = name;
     this.me = me;
@@ -147,7 +155,7 @@ export class Purse {
   }
 
   private keep(out: Out, isNeeded = false) {
-    this.put(out, isNeeded);
+    this.put(hasEnd(out) && !hasEnd(this.now(out, {})) ? { ...out, isSaid: false } : out, isNeeded);
     this.tellEnds();
     this.changed();
   }
@@ -165,28 +173,44 @@ export class Purse {
     localStorage.removeItem(`${this.place}-${id}`);
   }
   /** What is known of it by now, also if its record is gone. */
-  private now(out: Out) {
-    return this.outs.find(({ id }) => id === out.id) ?? out;
+  private now(out: Out, or: Partial<Out> = out) {
+    return this.outs.find(({ id }) => id === out.id) ?? or as Out;
   }
   /** One that the player removed meanwhile stays away. */
   private note(out: Out, more: Partial<Out>) {
     if (out.id === this.sending || this.outs.some(({ id }) => id === out.id)) this.keep({ ...this.now(out), ...more });
   }
-  private tellEnds() {
+  /** Says what has ended, if nobody has yet and somebody looks at this tab. */
+  tellEnds() {
+    const says = (tell: () => unknown) => {
+      try {
+        return tell() !== false;
+      } catch (e) {
+        console.warn("The page could not say what became of it:", e);
+        return false;
+      }
+    };
     for (const out of this.outs) {
       if (out.id === this.sending) continue;
-      if (!out.isPaid && !out.isBack) {
-        if (!this.open.has(out.id)) this.open.set(out.id, true);
-      } else if (this.open.get(out.id) ?? out.isUntold) {
-        try {
-          this.over(out);
-        } catch (e) {
-          console.warn("The page could not say how a withdrawal ended:", e);
-          continue;
-        }
-        this.open.set(out.id, false);
-      }
+      if (isUnknown(out)) this.open.set(out.id, out);
+      if (hasEnd(out) && !(out.isSaid ?? !out.isUntold) && says(() => this.over(out))) this.put({ ...this.now(out), isSaid: true });
     }
+    const { came } = this;
+    for (const key of Object.keys(localStorage)) {
+      if (came && key.startsWith(this.ends) && says(() => came(localStorage.getItem(key)!))) localStorage.removeItem(key);
+    }
+  }
+  /** Where a deposit that no press waited for leaves what became of it. */
+  private get ends() {
+    return `${this.comes}-${this.me.account}-end-`;
+  }
+  private ended({ symbol }: Coin, text: string) {
+    try {
+      localStorage.setItem(`${this.ends}${Date.now()}-${symbol}`, text);
+    } catch {
+      this.came?.(text);
+    }
+    this.tellEnds();
   }
   /** Those that left, or surely didn't, without the player having seen that here, the oldest first. */
   get untold() {
@@ -196,12 +220,18 @@ export class Purse {
   saw(outs: Out[]) {
     for (const out of outs) {
       this.heard.add(out.id);
-      this.put({ ...this.now(out), isUntold: false });
+      this.open.delete(out.id);
+      this.put({ ...this.now(out), isUntold: false, ...(hasEnd(out) && { isSaid: true }) });
     }
+  }
+  /** Whether nobody could tell for so long that the player may put an end to it. */
+  isLost(out: Out) {
+    return isOld(out) && this.looked.has(out.id);
   }
   /** The player looked for themselves, and wants no more word of it. */
   dismiss(id: string) {
     this.drop(id);
+    this.open.delete(id);
     this.changed();
   }
 
@@ -210,13 +240,18 @@ export class Purse {
   async withdraw(coin: Coin, to: string, amount: bigint, step: (text: string) => void = () => {}, still = () => {}) {
     const isOwn = to === this.me.account, id = toBase58(crypto.getRandomValues(new Uint8Array(16)));
     const sent = await inTurn(this.place, async () => {
+      const gone = [...this.open.values()].find(({ id }) => !this.outs.some((out) => out.id === id));
+      if (gone) {
+        this.open.delete(gone.id);
+        throw new Told(`The ${sumOf(gone)} from before ended or was removed in another tab, so nothing more was sent. Look at your balance, and press again to send this too.`);
+      }
       for (const earlier of [...this.outs.filter(isUnknown), ...this.untold]) {
         step("One moment, looking up an earlier withdrawal");
         const went = await this.settle(earlier);
         if (went) throw new Before(earlier);
         // To their own account nothing can be lost, so they need not wait.
         if (went === undefined && !isOwn) {
-          throw new NoWord(`We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
+          throw noWord(earlier, `We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
         }
       }
       // Whoever never had any can't pay for the call. All others are asked by the session itself, or in `send`.
@@ -251,7 +286,7 @@ export class Purse {
         if (!out) throw unsent(e);
         // What the page itself says came before the call was sent, and none before it ran.
         if (isSure(e) || e instanceof Told) {
-          this.note(out, { isBack: true, isUntold: false });
+          this.note(out, { isBack: true });
           throw refusal(e) ? new Told("The session refused it, so nothing was sent. Your money is still here.", { cause: e }) : e;
         }
         console.warn("No answer to the cash-out:", e);
@@ -259,15 +294,15 @@ export class Purse {
       });
       const went = await this.look(out!, SETTLES_MS);
       // Its record may be gone, and it is asked about all the same.
-      this.note(out!, { isUntold: went !== false });
-      if (went === undefined) throw new NoWord(`No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking while this session runs. Look at your balance before you send it again.`);
+      this.note(out!, {});
+      if (went === undefined) throw noWord(out!, `No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking while this session runs. Look at your balance before you send it again.`);
       // With enough for the call and too little for what it stores the session doesn't say why it ended, and the next press would end the same.
       if (!went) await this.fund(ENOUGH);
       if (!went) throw new Told("It didn't go through, so nothing was sent. Your money is still here. Try again.");
     } finally {
       this.sending = undefined;
       // That it didn't leave is said by this press.
-      if (out && this.now(out).isBack) this.heard.add(id);
+      if (out && this.now(out).isBack) this.saw([this.now(out)]);
       this.tellEnds();
       void this.settleAll();
     }
@@ -293,6 +328,10 @@ export class Purse {
     return inTurn(`${this.place}-${out.id}`, async () => known() ?? this.look(this.now(out), ms), false, ms).catch((e) => {
       console.warn("Another tab is looking and doesn't come to an end:", e);
       return known();
+    }).finally(() => {
+      if (this.looked.has(out.id)) return;
+      this.looked.add(out.id);
+      this.changed();
     });
   }
 
@@ -484,7 +523,6 @@ export class Purse {
         again: "You can add it again.",
         seen: () => this.me.held(coin.engine),
       }, { ...steps, prepare: amount === undefined ? undefined : steps.prepare ?? (async () => {}) });
-      if (isHere) this.told[coin.symbol] = (this.told[coin.symbol] ?? 0) + 1;
       return isHere ? deposit.sum : 0n;
     } catch (e) {
       if (signed) {
@@ -500,9 +538,10 @@ export class Purse {
       if (!isOurs) {
         // Another tab's may be on its way.
         if (amount !== undefined) waits();
+        // Or it has seen it through, and says so itself.
+        else if (!this.coming(coin)) return 0n;
         throw unsent(e);
       }
-      if (!this.coming(coin)) this.told[coin.symbol] = (this.told[coin.symbol] ?? 0) + 1;
       throw e;
     } finally {
       this.changed();
@@ -510,7 +549,7 @@ export class Purse {
   }
 
   /** Sees everything that is on its way to its end, for as long as the page is open, whichever tab began it. What runs already goes on.
-   * `came` is told what became of it. */
+   * `came` is told once, in all tabs together, what became of a deposit. */
   async resume(who: SignedIn, came = this.came ?? (() => {})) {
     this.came = came;
     this.takeOver();
@@ -521,25 +560,17 @@ export class Purse {
       const { symbol } = coin;
       if (this.bringing.has(symbol)) return;
       this.bringing.add(symbol);
-      const { account } = this.me;
-      let before = 0n, told: number | undefined;
       while (this.coming(coin)) {
-        [before, told] = [this.coming(coin), this.told[symbol]];
         try {
           const sum = await this.bring(who, coin);
-          if (sum) came(`${amountOf(sum, symbol)} from Stellar is here.`);
+          if (sum) this.ended(coin, `${amountOf(sum, symbol)} from Stellar is here.`);
         } catch (e) {
           console.warn("A deposit from before has no end yet:", e);
-          if (!this.coming(coin) && told !== this.told[symbol]) came(whyNot(e));
+          if (!this.coming(coin)) this.ended(coin, whyNot(e));
         }
         if (this.coming(coin)) await pause(AGAIN_MS);
       }
       this.bringing.delete(symbol);
-      // Another tab has seen it through, and doesn't say here how.
-      if (before && told === this.told[symbol] && account === this.me.account) {
-        this.changed();
-        came(`Your other tab is done with your ${amountOf(before, symbol)} from Stellar. Your balance shows what came.`);
-      }
     }));
   }
 

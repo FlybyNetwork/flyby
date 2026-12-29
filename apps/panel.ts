@@ -5,7 +5,7 @@ import type { Account } from "./account.ts";
 import { able, choices, whyNot } from "./buttons.ts";
 import { onlyCloses } from "./keypad.ts";
 import { plain, Told, typed, xlm } from "./money.ts";
-import { amountOf, Before, type Coin, Elsewhere, isOld, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
+import { amountOf, Before, type Coin, Elsewhere, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
 import { isTrusting, payable } from "./trust.ts";
@@ -59,19 +59,22 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       console.warn("The page could not take in what changed:", e);
     }
   };
-  const purse = new Purse(flyby, name, me, () => { catchUp(); drawMoves(); changed(); }, over);
+  const purse = new Purse(flyby, name, me, () => { catchUp(); draws(); changed(); }, over);
   const here = new Map<Coin, bigint>(), there = new Map<Coin, { all: bigint; free: bigint }>();
   let [way, coin]: [Way, Coin] = ["Withdraw", purse.coins.find(({ symbol }) => symbol === coins[0])!];
   let [isBusy, isElsewhere] = [false, false];
   let confirmed: Confirmed | undefined;
   /** How often it was opened, and in which of these the button was pressed. */
   let [openings, pressed] = [0, 0];
-  /** What was said last of one that has no end yet, and what is so only until there is news. */
-  let going = "", passing = "";
-  /** The withdrawal that the last press sent, or found to have left, and what the panel says of it. */
-  let own: { id?: string; isSent?: boolean; text?: string } = {};
-  /** What arrived while something else was at work, to be said before what that came to. */
-  let late = "";
+  /** What the last press came to, or is at. Of the withdrawal that it sent, `out` alone, it says what has become of that by now. `isShort` is
+   * so only until there is news. */
+  let word: { text?: string; out?: Out; isShort?: boolean } = {};
+  /** What ended since, the newest first, which is said before that. */
+  let news: (Out | string)[] = [];
+  /** Whether some of it was said while the panel was closed, so that it stands there as it opens. */
+  let isMissed = false;
+  /** Whether a deposit was on its way when this was drawn last. */
+  let isComing = false;
   /** The coins that are on their way to their account, which can't take them yet. */
   const waiting = new Set<string>();
   /** The newest read of Stellar counts, whichever answer comes last. */
@@ -108,18 +111,28 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   dialog.setAttribute("aria-labelledby", title.id);
   document.body.append(dialog);
 
-  const tell = (text: string) => {
-    status.textContent = text;
+  /** Draws what is said, always from the records: one that another tab removed is not spoken of any more. */
+  function draws() {
+    const of = (it: Out) => purse.outs.filter(({ id }) => id === it.id).map((now) => word.text && it === word.out ? word.text : endOf(now)).join();
+    status.textContent = [...(isBusy ? [] : news).map((one) => typeof one === "string" ? one : of(one)), word.out ? of(word.out) : word.text].filter(Boolean).join(" ");
     drawMoves();
+    if (isBusy) return;
+    const was = isComing;
+    isComing = purse.coins.some((one) => purse.coming(one));
+    // It may have been pressed in another tab, and what is typed here be meant as that one.
+    if (was && !isComing && way === "Add money") {
+      amount.value = "";
+      draw();
+    }
+  }
+  const tell = (text: string) => {
+    word = { text };
+    draws();
   };
-  /** What was said while the panel was closed, for the next time it opens. */
-  let missed = "";
-  /** For what they have to hear also if they closed the panel. */
-  function report(text: string) {
-    tell(text);
-    if (dialog.open || !text) return;
-    missed = text;
-    say(text);
+  function adds(...all: (Out | string)[]) {
+    news = [...all, ...news.filter((one) => typeof one === "string" || !all.some((other) => typeof other !== "string" && other.id === one.id))];
+    if (word.isShort) word = {};
+    draws();
   }
   const link = (href: string, text: string, label = text) => el("a", { href, target: "_blank", rel: "noopener", ariaLabel: label }, text);
   const accountText = () => {
@@ -196,7 +209,10 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   /** Something else is asked for now, so what was confirmed no longer is. */
   function edited() {
     confirmed = undefined;
-    if (!isBusy) tell("");
+    if (!isBusy) {
+      news = [];
+      tell("");
+    }
     draw();
   }
 
@@ -206,19 +222,19 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const coming = [...purse.coins.map((one) => [one, isBusy && way === "Add money" && one === coin ? 0n : purse.coming(one)] as const), [first, comes()] as const].filter(([, sum]) => sum);
     /** What the panel says of one right now isn't said again beside it. */
     const said = purse.outs.find((out) => status.textContent === endOf(out));
-    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(purse.outs.map((out) => [out, isOld(out), isWaiting(out)])), said?.id].join();
+    const text = [...coming.map(([{ symbol }, sum]) => `${sum} ${symbol}`), JSON.stringify(purse.outs.map((out) => [out, purse.isLost(out), isWaiting(out)])), said?.id].join();
     if (moves.dataset.now === text) return;
     moves.dataset.now = text;
     moves.replaceChildren(...coming.map(([{ symbol }, sum]) => el("li", {}, `You approved ${amountOf(sum, symbol)} from Stellar. It isn't here yet.`)), ...purse.outs.map((out) => {
       const to = toOf(out);
       const says = out.id === said?.id ? `${sumOf(out)} to ${to}. ` : out.isPaid ? `${sumOf(out)} arrived at ${to}. ` : out.isBack ? `${sumOf(out)} to ${to} wasn't sent. ` : out.total ? isWaiting(out) ? `${sumOf(out)} ${WAITS} ` : `${sumOf(out)} is on its way to ${to}. `
-        : isOld(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
-      const look: Node[] = !isTestnet || !(out.isPaid || isOld(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
+        : purse.isLost(out) ? `${sumOf(out)} to ${to}: we can't tell whether it went out. Look at the account, and remove this once you know. ` : `${sumOf(out)} to ${to}: looking up whether it went out. `;
+      const look: Node[] = !isTestnet || !(out.isPaid || purse.isLost(out)) ? [] : [out.tx ? link(txPage(out.tx), "See the transaction") : link(pageOf(out.to), "See the account")];
       if (isWaiting(out)) look.push(el("button", { type: "button", className: "money-link", onclick: () => void at(async () => {
         await payable(network, await signIn.need(), purse.coins.find(({ symbol }) => symbol === out.symbol)!.stellar, tell);
-        return "Your account can take it now. What waits arrives within ten minutes.";
+        return { text: "Your account can take it now. What waits arrives within ten minutes." };
       }) }, "Let my account take it"));
-      if (isOld(out)) look.push(el("button", { type: "button", className: "money-link", ariaLabel: `Remove ${sumOf(out)} to ${to} from this list`, onclick: () => { purse.dismiss(out.id); title.focus(); } }, "Remove"));
+      if (purse.isLost(out)) look.push(el("button", { type: "button", className: "money-link", ariaLabel: `Remove ${sumOf(out)} to ${to} from this list`, onclick: () => { purse.dismiss(out.id); title.focus(); } }, "Remove"));
       const when = new Date(out.at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
       return el("li", {}, `${when} `, says, ...look.flatMap((one) => [one, " "]));
     }));
@@ -242,19 +258,12 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   const isWaiting = (out: Out) => !!out.total && !out.isPaid && out.to === me.account && waiting.has(out.symbol);
   /** The hub pays everything of a coin at once, so all of it has to have room. */
   async function readWaiting() {
-    const said = purse.outs.filter((out) => status.textContent.endsWith(endOf(out))).map((out) => [out, endOf(out)] as const);
     await Promise.all(purse.coins.map(async ({ symbol, stellar }) => {
       const sum = purse.outs.filter((out) => out.symbol === symbol && out.total && !out.isPaid && out.to === me.account).reduce((sum, out) => sum + BigInt(out.amount), 0n);
       if (!sum || await isTrusting(network, me.account, stellar, sum)) waiting.delete(symbol);
       else waiting.add(symbol);
     })).catch((e) => console.warn("Stellar does not say whether the account can take it:", e));
-    for (const [out, was] of said) if (endOf(out) !== was && status.textContent.endsWith(was)) {
-      const text = status.textContent.slice(0, -was.length) + endOf(out);
-      if (own.text === was) own.text = endOf(out);
-      if (going === status.textContent) going = text;
-      tell(text);
-    }
-    drawMoves();
+    draws();
   }
   async function keep(read: () => Promise<void>, ms: number, opening: number) {
     while (dialog.open && opening === openings) {
@@ -263,27 +272,26 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     }
   }
 
-  function ended(text: string) {
-    report(passing && late ? late.trim() : `${late} ${text}`.trim());
-    if (text === going) going = status.textContent;
-    late = "";
-  }
   /** One at a time, and what went wrong is said. */
-  async function at(work: () => Promise<string | void>) {
+  async function at(work: () => Promise<typeof word | void>) {
     if (isBusy) return;
-    isBusy = true;
-    passing = "";
-    own = {};
-    pressed = openings;
+    [isBusy, word, news, pressed] = [true, {}, [], openings];
     draw();
     try {
-      ended((await work()) ?? "");
+      word = (await work()) ?? {};
     } catch (e) {
       // Of what may have left the purse says so itself. Only of a deposit Stellar may not know it, which `whyNot` has words for.
-      if (e instanceof Elsewhere) passing = whyNot(e);
-      ended(whyNot(way === "Withdraw" ? unsent(e) : e, {}, "That didn't go through, and nothing was sent. Try again."));
+      const text = whyNot(way === "Withdraw" ? unsent(e) : e, {}, "That didn't go through, and nothing was sent. Try again.");
+      word = { text, out: e instanceof NoWord || e instanceof Before ? e.out : undefined, isShort: e instanceof NoWord || e instanceof Elsewhere };
     } finally {
       isBusy = false;
+      if (word.isShort && news.length) word = {};
+      draws();
+      // For what they have to hear also if they closed the panel.
+      if (!dialog.open && status.textContent) {
+        isMissed = true;
+        say(status.textContent);
+      }
       catchUp();
       draw();
       void readHere();
@@ -314,11 +322,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     // Asked again, as the account may have changed since it was shown.
     if (!isOwn) await canReceive(to, { net: network, ours: { hub, tokens }, token: coin.stellar, symbol: coin.symbol, amount: sum });
     stillOpen();
-    const out = await purse.withdraw(coin, to, sum, tell, stillOpen).catch((e) => {
-      if (e instanceof NoWord) going = whyNot(e);
-      if (e instanceof Before) own = { id: e.out.id, text: whyNot(e) };
-      throw e;
-    });
+    const out = await purse.withdraw(coin, to, sum, tell, stillOpen);
     amount.value = address.value = "";
     // It has left, and nothing from here on may say otherwise.
     try {
@@ -326,55 +330,43 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     } catch (e) {
       console.warn(e);
     }
-    own = { id: out.id, isSent: true };
-    return own.text = going = endOf(out);
+    return { out };
   }
   function toOf({ to }: Out) {
     return to === me.account ? "your account" : brief(to);
   }
   /** Beside what a press has just sent, an earlier one of the same sum must not be taken for it. */
   function endOf(out: Out) {
-    const which = own.isSent && out.id === own.id ? sumOf(out) : `The ${sumOf(out)} from before`;
+    const which = !word.text && out.id === word.out?.id ? sumOf(out) : `The ${sumOf(out)} from before`;
     if (isWaiting(out)) return `${which} ${WAITS}`;
     return out.isBack ? `${which} never went out.` : `${which} ${out.isPaid ? "has arrived at" : "is on its way to"} ${toOf(out)}.`;
-  }
-  const stands = () => own.text !== undefined && status.textContent.endsWith(own.text);
-  /** What the last press came to stays the last word, unless it only said that this one is on its way. */
-  function news(text: string) {
-    const now = status.textContent;
-    if (isBusy) late += ` ${text}`;
-    else if (["", going, passing].includes(now) && !stands()) tell(going = text);
-    else {
-      tell(`${text} ${now}`);
-      if (now === going) going = status.textContent;
-    }
   }
   /** Says what became of withdrawals that they haven't seen yet. Only here does one count as seen, as a notice on the page may pass unread.
    * What they filled in or confirmed before they knew it is gone then: it may have been meant to send that one again. */
   function catchUp() {
     if (!dialog.open || document.hidden || isBusy) return;
-    const ends = purse.untold, text = ends.filter(({ id }) => id !== own.id || !stands()).map(endOf).join(" ");
-    if (text) news(text);
+    const ends = purse.untold, fresh = ends.filter(({ id }) => word.isShort || id !== word.out?.id);
+    if (fresh.length) adds(...fresh);
     purse.saw(ends);
-    if (!text || way !== "Withdraw") return;
+    if (!fresh.length || way !== "Withdraw") return;
     amount.value = "";
     if (confirmed) title.focus();
     confirmed = undefined;
     draw();
   }
   function over(out: Out) {
+    if (document.hidden) return false;
     if (out.isPaid) void readThere();
-    if (out.id === own.id) {
-      // Beside a press that sent nothing it would read as if that had paid.
-      if (dialog.open && !own.isSent && stands()) return;
-      own.text = undefined;
-    }
     if (!dialog.open) {
-      if ([going, passing].includes(missed)) missed = "";
+      if (word.isShort) word = {};
       return say(endOf(out));
     }
-    // The others are said by `catchUp`, once they look.
-    if (!purse.untold.some(({ id }) => id === out.id)) news(endOf(out));
+    // Beside a press that sent nothing its end would read as if that had paid.
+    if (out.id === word.out?.id && !word.isShort) {
+      if (!word.text) news = [];
+      draws();
+      // The others are said by `catchUp`, once they look.
+    } else if (!purse.untold.some(({ id }) => id === out.id)) adds(out);
   }
 
   async function add() {
@@ -398,22 +390,25 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
         waits: () => tell("Your other tab is at it. If it asks you to approve, do that there"),
         sent: () => tell(`Stellar has it. ${what} is on its way here`),
       });
-      if (isHere && !isSigned) return `${amountOf(isHere, bringing.symbol)} from before is here. Your ${what} wasn't sent, so press again to add that too.`;
+      if (isHere && !isSigned) return { text: `${amountOf(isHere, bringing.symbol)} from before is here. Your ${what} wasn't sent, so press again to add that too.` };
       amount.value = "";
-      if (!isHere) return "Your other tab is done, so nothing was sent from this one. Your balance shows what came.";
-      return dialog.open ? `${what} is here.` : `${what} from Stellar is here.`;
+      if (!isHere) return { text: "Your other tab is done, so nothing was sent from this one. Your balance shows what came." };
+      return { text: dialog.open ? `${what} is here.` : `${what} from Stellar is here.` };
     } catch (e) {
       if (e instanceof NoWord) void purse.resume(who, came);
       throw e;
     }
   }
   const came = (text: string) => {
+    if (document.hidden) return false;
     changed();
     // Another tab may just have added it, and the next press would be a second one.
     if (way === "Add money" && !isBusy) amount.value = "";
     draw();
-    if (isBusy) late += ` ${text}`;
-    else report(text);
+    adds(text);
+    if (dialog.open || isBusy) return;
+    isMissed = true;
+    say(text);
   };
 
   // The one that has the keyboard isn't really off.
@@ -481,17 +476,21 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   signIn.onChange((who) => {
     [there, here].forEach((all) => all.clear());
     latest++;
+    isMissed = false;
     if (who) void purse.resume(who, came);
     draw();
   });
   /** One tab may have left it to the others. */
   const follow = () => {
-    drawMoves();
+    draws();
     if (signIn.who) void purse.resume(signIn.who, came);
     catchUp();
   };
   addEventListener("storage", follow);
-  document.addEventListener("visibilitychange", catchUp);
+  document.addEventListener("visibilitychange", () => {
+    purse.tellEnds();
+    catchUp();
+  });
   // After a turn, as what it calls may come further down in the app's page.
   setTimeout(follow);
   signIn.alsoStays(() => [
@@ -518,11 +517,12 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
         stay.clear();
         // The only way out for an account that somebody else can use.
         isElsewhere ||= isRefused(signIn.who!.address);
+        const was = [word, news] as const;
         mark(to);
         turn(to);
-        tell(missed);
+        if (isMissed) [word, news] = was;
       }
-      missed = "";
+      isMissed = false;
       follow();
       dialog.showModal();
       catchUp();
