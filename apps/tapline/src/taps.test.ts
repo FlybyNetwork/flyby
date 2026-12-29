@@ -18,9 +18,14 @@ test("a tap the session lost is undone, and no other", () => {
     open(103, 1000, "won"),
     open(60, 1000), // further back than the history goes
   ]);
-  assert.deepEqual(undone(marks, taps(100), 10_000), ["101/1"]);
+  assert.deepEqual(undone(marks, taps(100), 10_000), [["101/1"], []]);
 });
 
 test("an only tap that was lost is undone", () => {
-  assert.deepEqual(undone(new Map([open(100, 1000)]), [], 10_000), ["100/1"]);
+  assert.deepEqual(undone(new Map([open(100, 1000)]), [], 10_000), [["100/1"], []]);
+});
+
+test("a tap from before what the session still has is not called undone", () => {
+  const marks = new Map([open(99, 1000), open(100, 1000, "hit"), open(101, 1000), open(102, 1000)]);
+  assert.deepEqual(undone(marks, taps(102), 10_000, 101), [["101/1"], ["99/1", "100/1"]]);
 });
