@@ -10,7 +10,7 @@
   <section id="terms">
     <h2>Terms</h2>
     <p>Each stream is one record. The payer locks it on Stellar with the rate, how many seconds it runs, both addresses, and the session account that adds the money. Each payer counts their own streams, so two people who start one at the same moment don't collide. The payer's address is sent with its length:</p>
-    <p>Nobody else can add any. Each block has one place for a change of a stream, so a stranger could hold up a pause or an early end with many small additions.</p>
+    <p>Nobody else can add any. Each block has one place for a change of a stream, so a stranger who could would be able to hold up a pause or an early end with many small additions.</p>
     <pre data-src="apps/stream/stellar/src/lib.rs"><code>let paying = payer.clone().to_xdr(&amp;env);
 // Accounts and contracts differ in length.
 data.push_back(paying.len() as u8);</code></pre>
