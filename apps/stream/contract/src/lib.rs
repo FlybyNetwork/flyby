@@ -7,6 +7,10 @@
 //! yet over.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
+extern crate alloc;
+
+use alloc::vec::Vec;
+
 use flyby_engine::*;
 use thruput_erc20_if::ERC20Client;
 use thruput_sdk::storage::{Map, RCQ, Value};
@@ -20,14 +24,15 @@ const SECOND: u64 = 1000 * MS;
 const BEAT: u64 = 60 * SECOND;
 /// One timer ends all streams, as an app can have 1,000 at most and a stranger could take them all. This is its tag.
 pub const TIMER: u64 = 0;
-/// Another counts what was earned. A payer who calls in every block can hold it up, but nobody can change a stream whose time is
-/// up, so they never hold up the end of another one.
+/// Another counts what was earned, so that many counts at once hold up no end.
 pub const COUNTER: u64 = 1;
 const TICK_MS: u32 = 1000;
 /// The most streams that one looks after in a call, which has to fit into a transaction. The others wait for the next one.
 pub const EACH_TICK: usize = 32;
 /// And the most seconds that one catches up on, after a time in which nothing ran.
 const CATCH_UP: u64 = 1000;
+/// So late, a call has lost many blocks to others that change the same as it.
+const LATE: u64 = SECOND + 500 * MS;
 /// Later than this, it was dropped.
 const DROPPED: u64 = 10 * SECOND;
 /// How long one waits for its first money. Its time starts with that, so waiting takes
@@ -153,6 +158,13 @@ pub struct OverEvent {
     pub returned: i128,
 }
 
+/// Another number in each block, that follows no beat. One that did could always leave out the same one.
+fn shuffled() -> u64 {
+    const ODD: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mixed = (*get_block_height() as u64).wrapping_mul(ODD);
+    (mixed ^ (mixed >> 32)).wrapping_mul(ODD) >> 32
+}
+
 #[thruput_sdk::storage]
 #[cfg_attr(feature = "dev", derive(Debug))]
 pub struct Streams {
@@ -161,8 +173,8 @@ pub struct Streams {
     streams: Map<u64, Value<Stream>>,
     /// Those that each timer looks after in each second. Any number can be put in the same one in one block.
     due: Map<(u64, u64), RCQ<u64>>,
-    /// The last second that each is done with.
-    done: Map<u64, Value<u64>>,
+    /// The last second that each is done with, and when it last ran.
+    done: Map<u64, Value<(u64, TimePoint)>>,
 }
 
 impl Streams {
@@ -191,7 +203,7 @@ impl Streams {
             tasks.client().schedule(tag, TICK_MS, u32::MAX);
             let mut done = self.done.at_mut(&tag);
             if done.try_get().none_if_missing().is_none() {
-                done.set_exclusive(&(*now / SECOND));
+                done.set_exclusive(&(*now / SECOND, now));
             }
         }
     }
@@ -409,23 +421,29 @@ impl FlybyTick for Streams {
             StreamError::NotAllowed,
         );
         // Nothing here may fail, or the timer would be dropped, and with it all that wait for it.
-        let now = *get_block_timepoint() / SECOND;
-        let mut done = self.done.at(&tag).get();
-        let until = now.min(done + CATCH_UP);
-        let mut left = EACH_TICK;
-        while done < until && left > 0 {
+        let now = get_block_timepoint();
+        let (mut done, last) = self.done.at(&tag).get();
+        let until = (*now / SECOND).min(done + CATCH_UP);
+        let mut ids = Vec::new();
+        while done < until && ids.len() < EACH_TICK {
             match self.due.at_mut(&(tag, done + 1)).try_consume() {
-                Ok(id) => {
-                    match tag {
-                        TIMER => self.end_if_due(id),
-                        _ => self.count(id),
-                    }
-                    left -= 1;
-                }
+                Ok(id) => ids.push(id),
                 Err(_) => done += 1,
             }
         }
-        self.done.at_mut(&tag).set_exclusive(&done);
+        // This one is lost as a whole to a call that changes the same in the same block, like a payout to the same address, and runs
+        // again in the next block. Late after that, it goes on with one alone, with another in each block or with none, and the rest
+        // waits for the next second. So whoever is held up holds up no others.
+        let is_late = *now > *last + LATE;
+        let turn = shuffled() % (ids.len() as u64 + 1);
+        for (i, id) in (0..).zip(ids) {
+            match tag {
+                _ if is_late && i != turn => self.look_at(tag, id, now),
+                TIMER => self.end_if_due(id),
+                _ => self.count(id),
+            }
+        }
+        self.done.at_mut(&tag).set_exclusive(&(done, now));
         true
     }
 }

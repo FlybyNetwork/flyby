@@ -1,6 +1,7 @@
 use ::stream::*;
 use flyby_engine::*;
 use flyby_token::ERC20Client;
+use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
 #[path = "../../../../engine/testapp/holds.rs"]
@@ -132,14 +133,26 @@ impl World {
         rate: i128,
         time_ms: u64,
     ) -> TransactResult {
-        let payer = PAYER.to_stellar();
+        self.receive_of(PAYER, TO, arrival, app, rate, time_ms)
+    }
+
+    fn receive_of(
+        &self,
+        payer: StellarAddress,
+        to: StellarAddress,
+        arrival: u64,
+        app: StellarAddress,
+        rate: i128,
+        time_ms: u64,
+    ) -> TransactResult {
+        let payer = payer.to_stellar();
         let data = [
             who("payer").as_slice(),
             &rate.to_be_bytes(),
             &(time_ms / 1000).to_be_bytes()[..],
             &[payer.len() as u8],
             payer.as_slice(),
-            TO.to_stellar().as_slice(),
+            to.to_stellar().as_slice(),
         ]
         .concat();
         self.receive_raw(arrival, app, data)
@@ -172,6 +185,13 @@ impl World {
         self.run("operator", move || {
             FlybyTasksClient::new(&who("tasks")).run(&who("streams"), tag)
         })
+    }
+
+    /// At this time, with the timer called a second before, as it is.
+    fn on_time(&self, tag: u64, ms: u64) {
+        self.at(ms - 1000);
+        self.tick_of(tag).assert_success();
+        self.at(ms);
     }
 
     fn stream(&self) -> Stream {
@@ -237,7 +257,7 @@ fn what_was_earned_counts_for_who_earned_it_every_minute() {
     assert_eq!(w.kept(), [0, 90 * RATE]);
     let mut before = 0;
     for ms in [61_500, 122_500] {
-        w.at(ms);
+        w.on_time(COUNTER, ms);
         w.tick_of(COUNTER).assert_success();
         let [earned, left] = w.kept();
         assert_eq!(earned, ((ms as i128 - 1) * RATE / 1000).min(90 * RATE));
@@ -246,7 +266,7 @@ fn what_was_earned_counts_for_who_earned_it_every_minute() {
         before = earned;
     }
     // It ends then, and has paid all.
-    w.at(151_000);
+    w.on_time(TIMER, 151_000);
     assert_eq!(paid(&w.tick()).len(), 1);
     assert_eq!(w.kept(), [0, 0]);
     w.at(200_000);
@@ -266,7 +286,7 @@ fn nobody_earns_more_than_is_there() {
     w.fund(FUNDS).assert_success();
     w.at(ENDS - 4000);
     assert_eq!(paid(&w.collect()), [(TO, RATE)]);
-    w.at(ENDS + 1);
+    w.on_time(TIMER, ENDS + 1);
     let end = w.tick();
     assert_eq!(paid(&end), [(TO, 4 * RATE), (PAYER, 5 * RATE)]);
     went_home(&end, FUNDS + 5 * RATE);
@@ -323,7 +343,7 @@ fn nothing_is_earned_while_it_is_paused() {
 fn one_that_ends_while_it_is_paused_pays_up_to_the_pause() {
     let ends: [fn(&World) -> TransactResult; 3] = [
         |w| {
-            w.at(ENDS + 1);
+            w.on_time(TIMER, ENDS + 1);
             w.tick()
         },
         |w| {
@@ -355,7 +375,7 @@ fn a_pause_in_the_last_moment_counts_and_one_at_the_end_does_not() {
     let w = World::new();
     w.at(1000);
     w.fund(50 * RATE).assert_success();
-    w.at(ENDS - 1);
+    w.on_time(TIMER, ENDS - 1);
     w.pause(true).assert_success();
     w.at(ENDS);
     fails(w.pause(true), StreamError::TooLate);
@@ -649,7 +669,7 @@ fn all_that_was_promised_is_paid_however_long_the_signing_took() {
     add(RATE).assert_success();
     w.at(54_999);
     assert_eq!(home(&w.tick()), 0);
-    w.at(55_001);
+    w.at(55_999);
     assert_eq!(paid(&w.tick()), [(TO, 40 * RATE), (PAYER, RATE)]);
 }
 
@@ -712,11 +732,13 @@ fn one_waits_ten_minutes_for_its_money_and_is_here_for_three_days_at_most() {
     let next = ID + 1;
     // It came half a second before.
     w.receive(next, HOME, RATE, 1000).assert_success();
+    w.on_time(TIMER, ENDS);
+    assert_eq!(paid(&w.tick()), [(TO, FUNDS)]);
     w.at(WAIT_MS - 1000);
     let add = move || streams().fund(next, RATE);
     w.run("payer", add).assert_success();
-    w.at(WAIT_MS + 1);
-    assert_eq!(paid(&w.tick()), [(TO, FUNDS), (TO, RATE)]);
+    w.on_time(TIMER, WAIT_MS + 1);
+    assert_eq!(paid(&w.tick()), [(TO, RATE)]);
 
     let next = ID + 2;
     let longest = 3 * 86_400_000 - WAIT_MS;
@@ -724,7 +746,7 @@ fn one_waits_ten_minutes_for_its_money_and_is_here_for_three_days_at_most() {
     fails(longer, StreamError::BadTerms);
     w.at(WAIT_MS + 2);
     w.receive(next, HOME, RATE, longest).assert_success();
-    w.at(2 * WAIT_MS + 1001);
+    w.on_time(TIMER, 2 * WAIT_MS + 1001);
     let add = move || streams().fund(next, RATE);
     fails(w.run("payer", add), StreamError::TooLate);
     assert_eq!(home(&w.tick()), 1);
@@ -829,16 +851,19 @@ fn any_number_of_them_take_one_timer_and_nobody_waits_long_for_theirs() {
         assert!(!task(next));
     }
     assert!(task(TIMER));
+    w.on_time(TIMER, ENDS);
+    assert_eq!(home(&w.tick()), 1);
     w.at(WAIT_MS - 500);
     w.run("payer", move || streams().fund(last, LEAST))
         .assert_success();
-    assert_eq!(home(&w.tick()), 1);
-    // The first look of the first one comes to nothing, as that is over. Then it's their turn, a share in each call.
+    w.at(WAIT_MS);
+    assert_eq!(home(&w.tick()), 0);
+    // Then it's their turn, a share in each call.
     let ended = [1001, 2001, 3001, 4001].map(|ms| {
         w.at(WAIT_MS + ms);
         home(&w.tick())
     });
-    assert_eq!(ended, [EACH_TICK - 1, EACH_TICK, 2, 0]);
+    assert_eq!(ended, [EACH_TICK, EACH_TICK, 1, 0]);
 }
 
 #[test]
@@ -861,8 +886,12 @@ fn a_timer_that_was_dropped_starts_again_with_the_next_one_and_ends_what_was_mis
     w.receive(ID + 3, HOME, RATE, ENDS).assert_success();
     w.at(was + 10_002);
     assert_eq!(due(), was + 11_001);
-    w.at(was + 11_001);
-    assert_eq!(home(&w.tick()), 1);
+    // One that is late may leave some of them for the next second.
+    let ended = [11_001, 12_001].map(|ms| {
+        w.at(was + ms);
+        home(&w.tick())
+    });
+    assert_eq!(ended.iter().sum::<usize>(), 1);
 }
 
 #[test]
@@ -885,6 +914,10 @@ fn a_payer_who_calls_in_every_block_holds_up_nobody_elses_end() {
     w.at(1);
     let fund = |amount| w.run("payer", move || streams().fund(ID + 1, amount));
     fund(FUNDS).assert_success();
+    w.at(ENDS - 400);
+    for tag in [TIMER, COUNTER] {
+        w.tick_of(tag).assert_success();
+    }
     w.at(ENDS + 1000);
     // In the same block, and before the timers.
     fund(1).assert_success();
@@ -894,4 +927,157 @@ fn a_payer_who_calls_in_every_block_holds_up_nobody_elses_end() {
     // It has its turn in the next one.
     w.at(ENDS + 1001);
     assert_eq!(home(&w.tick_of(COUNTER)), 0);
+}
+
+/// What the gateway gives a call of a timer. It is `CALL_GAS` in `sdk/src/engine.ts`.
+const MOST_GAS: u64 = 25_000_000;
+
+fn gas_for(call: impl FnOnce()) -> u64 {
+    let before = gas_remaining();
+    call();
+    before - gas_remaining()
+}
+
+#[test]
+fn whoever_pays_a_receiver_in_every_block_holds_up_nobody_elses_end() {
+    let w = World::new();
+    let other = StellarAddress::Account([4; 32]);
+    w.receive_of(PAYER, other, ID + 1, HOME, RATE, ENDS)
+        .assert_success();
+    w.at(1);
+    w.run("payer", || streams().fund(ID + 1, FUNDS))
+        .assert_success();
+    let over = |id| {
+        w.run("operator", move || streams().stream(id))
+            .assert_return_as::<Option<Stream>>()
+            .is_some_and(|stream| stream.over)
+    };
+    w.at(ENDS - 1000);
+    w.tick().assert_success();
+    // Theirs is always first in the block, for as long as it takes, up to 15 seconds.
+    let mut took = None;
+    for i in 0..1500 {
+        w.at(ENDS + 10 * i);
+        if took.is_none() && over(ID + 1) {
+            took = Some(10 * i);
+            break;
+        }
+        w.run("payer", || {
+            FlybyTokenClient::new(&who("token")).pay_out(&TO, 1)
+        })
+        .assert_success();
+        w.tick();
+    }
+    println!("ended after {took:?} ms");
+    assert!(took.is_some());
+    assert!(!over(ID));
+    for i in 0..3 {
+        w.at(ENDS + 16_000 + 1000 * i);
+        w.tick();
+    }
+    w.at(ENDS + 19_000);
+    assert!(over(ID));
+}
+
+/// Each with other people, and money for both.
+fn many() -> World {
+    let w = World::new();
+    w.at(1);
+    for i in 0..EACH_TICK as u64 {
+        let [payer, to] = [100, 200].map(|n| StellarAddress::Account([n + i as u8; 32]));
+        let id = ID + 1 + i;
+        w.receive_of(payer, to, id, HOME, 1000, 2 * ENDS)
+            .assert_success();
+        w.at(2 + i);
+        w.run("payer", move || streams().fund(id, LEAST))
+            .assert_success();
+    }
+    w
+}
+
+#[test]
+fn a_full_call_of_a_timer_fits_into_the_gas_that_it_gets() {
+    let gas = |tag, before: &[u64], ms| {
+        let w = many();
+        for ms in before {
+            w.at(*ms);
+            w.tick_of(tag).assert_success();
+        }
+        w.at(ms);
+        let ran = w.run("operator", move || {
+            gas_for(|| FlybyTasksClient::new(&who("tasks")).run(&who("streams"), tag))
+        });
+        (ran.assert_return_as::<u64>(), paid(&ran).len())
+    };
+    let (ends, payouts) = gas(TIMER, &[ENDS, 2 * ENDS], 2 * ENDS + 1000);
+    assert_eq!(payouts, 2 * EACH_TICK);
+    let (counts, _) = gas(COUNTER, &[ENDS], ENDS + 1000);
+    println!("gas for {EACH_TICK}: {ends} to end them, {counts} to count");
+    assert!(ends < MOST_GAS && counts < MOST_GAS, "{ends} {counts}");
+}
+
+#[test]
+fn however_many_are_held_up_in_every_block_the_others_end() {
+    let w = World::new();
+    let to = |i: u64| StellarAddress::Account([100 + i as u8; 32]);
+    let ids = 0..EACH_TICK as u64;
+    let is_held = |i: &u64| i % 8 < 5;
+    for i in ids.clone() {
+        let id = ID + 1 + i;
+        w.receive_of(PAYER, to(i), id, HOME, RATE, ENDS)
+            .assert_success();
+        w.at(1 + i);
+        w.run("payer", move || streams().fund(id, LEAST))
+            .assert_success();
+    }
+    let over = |i: &u64| {
+        let id = ID + 1 + i;
+        w.run("operator", move || streams().stream(id))
+            .assert_return_as::<Option<Stream>>()
+            .is_some_and(|stream| stream.over)
+    };
+    w.at(ENDS);
+    w.tick().assert_success();
+    let mut took = vec![None; EACH_TICK];
+    for ms in (ENDS + 1000..ENDS + 61_000).step_by(50) {
+        w.at(ms);
+        for i in ids.clone().filter(|_| ms % 250 == 0) {
+            if took[i as usize].is_none() && over(&i) {
+                took[i as usize] = Some(ms - ENDS - 1000);
+            }
+        }
+        for to in ids.clone().filter(is_held).map(to) {
+            w.run("payer", move || {
+                FlybyTokenClient::new(&who("token")).pay_out(&to, 1)
+            })
+            .assert_success();
+        }
+        w.tick();
+        if ids
+            .clone()
+            .all(|i| is_held(&i) || took[i as usize].is_some())
+        {
+            break;
+        }
+    }
+    let (held, others): (Vec<_>, Vec<_>) = ids.clone().partition(is_held);
+    let last = others.iter().map(|i| took[*i as usize]).max().unwrap();
+    println!(
+        "{} held up, the last of {} others after {last:?} ms",
+        held.len(),
+        others.len()
+    );
+    assert!(
+        others.iter().all(|i| took[*i as usize].is_some()),
+        "{took:?}"
+    );
+    assert!(held.iter().all(|i| took[*i as usize].is_none()), "{took:?}");
+    // And they go too, once they are let.
+    let now = ENDS + 63_000;
+    for i in 0..4 {
+        w.at(now + 1000 * i);
+        w.tick();
+    }
+    w.at(now + 4000);
+    assert!(held.iter().all(over));
 }
