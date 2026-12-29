@@ -70,7 +70,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
    * calls it off, that reaches the session while they come in. */
   async function crowd(id: bigint, unread = 0, isOff = false) {
     const before = await balances();
-    await (await home.open({ seller: owner.publicKey(), title: "A crowd", top: LEAST, time_ms: 60_000 })).signAndSend();
+    await (await home.open({ seller: owner.publicKey(), title: "A crowd", least: LEAST / 2n, top: LEAST, time_ms: 60_000 })).signAndSend();
     let sale: Awaited<ReturnType<typeof saleOf.view>>["value"] | undefined;
     let auction = 0n;
     for (const end = Date.now() + 90_000; !sale; await sleep(50)) {
@@ -152,7 +152,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   }));
   opened.sort((a, b) => a - b);
   t.diagnostic(`${opened.length} of ${BIDDERS} bids were opened by their pages in ${tries} tries, half of them ${opened[opened.length >> 1]} ms after the end and the last after ${opened.at(-1)}`);
-  // How many of them have the time is up to the machine, but with a second instead of nine only a few would.
+  // How many of them have the time is up to the machine. They have 24 seconds.
   assert.ok(opened.length >= BIDDERS / 2);
   await settled(lot, best);
 

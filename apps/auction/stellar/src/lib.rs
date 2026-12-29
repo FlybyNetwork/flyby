@@ -20,6 +20,9 @@ const SHORTEST: u32 = 10_000;
 const LONGEST: u32 = 3_600_000;
 /// The lowest top price, 1 XLM, as in `apps/auction/contract`.
 const LEAST: i128 = 10_000_000;
+/// This part of the lowest price is lost with a bid that can't be opened, and a lot takes so many bids. Both as there.
+const FORFEIT: i128 = 10;
+const MOST_BIDS: i128 = 150;
 /// Most lots in one answer.
 const PAGE: u64 = 20;
 
@@ -33,12 +36,14 @@ pub enum Error {
     BadTitle = 4,
     BadTime = 5,
     BadTop = 6,
-    /// The price is more than the seller signed as the most, or nothing at all.
+    /// The price is not between the two that the seller signed, or more was kept than all bids can lose.
     BadPrice = 7,
     /// The lot's operator is not closed, so its session may still sell it.
     StillOpen = 8,
     /// The hub counts more for the seller than their lots sold for here. This lot's price may be in it.
     MaybePaid = 9,
+    /// The lowest price is nothing, or above the top price.
+    BadLeast = 10,
 }
 
 #[contracttype]
@@ -46,6 +51,8 @@ pub enum Error {
 pub struct Lot {
     pub seller: Address,
     pub title: String,
+    /// The least a bid can be. A tenth of it is lost with one that can't be opened.
+    pub least: i128,
     /// The most a bid can be, and what every bidder puts down.
     pub top: i128,
     /// Whose session it went to. Another one uses the same numbers for its own.
@@ -56,6 +63,8 @@ pub struct Lot {
     /// None while it runs, and if nobody bought.
     pub buyer: Option<Address>,
     pub price: i128,
+    /// What the seller also got, of bids that couldn't be opened.
+    pub kept: i128,
 }
 
 #[contracttype]
@@ -66,7 +75,7 @@ enum Key {
     Session,
     Lots,
     Lot(u64),
-    /// What a seller's lots sold for on an operator's session.
+    /// What a seller got for their lots on an operator's session.
     Sold(u32, Address),
 }
 
@@ -113,12 +122,13 @@ impl Auction {
             .set(&Key::Session, &(operator, engine_app));
     }
 
-    /// Puts something up for sale and returns its number. Bids of at
-    /// most `top` are taken for `time_ms` milliseconds.
+    /// Puts something up for sale and returns its number. Bids from
+    /// `least` to `top` are taken for `time_ms` milliseconds.
     pub fn open(
         env: Env,
         seller: Address,
         title: String,
+        least: i128,
         top: i128,
         time_ms: u32,
     ) -> Result<u64, Error> {
@@ -132,11 +142,15 @@ impl Auction {
         if top < LEAST {
             return Err(Error::BadTop);
         }
+        if !(1..=top).contains(&least) {
+            return Err(Error::BadLeast);
+        }
         let session = env.storage().instance().get(&Key::Session);
         let (operator, engine_app): (u32, BytesN<32>) = session.ok_or(Error::NoSession)?;
         let id = Self::lots(env.clone());
         env.storage().instance().set(&Key::Lots, &(id + 1));
         let mut data = Bytes::from_array(&env, &time_ms.to_be_bytes());
+        data.extend_from_array(&least.to_be_bytes());
         data.extend_from_array(&top.to_be_bytes());
         data.append(&seller.clone().to_xdr(&env));
         let auction = hub(&env).delegate_checked(
@@ -150,12 +164,14 @@ impl Auction {
         let lot = Lot {
             seller,
             title,
+            least,
             top,
             operator,
             auction,
             over: false,
             buyer: None,
             price: 0,
+            kept: 0,
         };
         env.storage().persistent().set(&Key::Lot(id), &lot);
         Ok(id)
@@ -207,7 +223,7 @@ impl Auction {
         Ok(page)
     }
 
-    /// The rule that Stellar holds a session to: a buyer pays more than nothing and at most the lot's `top`. Every
+    /// The rule that Stellar holds a session to: a buyer pays no less than the lot's `least` and no more than its `top`. Every
     /// honest end passes, as there is no other way home for a lot.
     pub fn flyby_check(env: Env, key: Bytes, _old: Bytes, new: Bytes) -> Result<(), Error> {
         let (_, lot) = named(&env, &key)?;
@@ -223,18 +239,24 @@ impl Auction {
 
 fn end(env: &Env, id: u64, mut lot: Lot, state: &Bytes) -> Result<(), Error> {
     lot.over = true;
-    if let Some((price, buyer)) = sale(env, &lot, state)? {
+    let (kept, sale) = sale(env, &lot, state)?;
+    lot.kept = kept;
+    if let Some((price, buyer)) = sale {
+        (lot.price, lot.buyer) = (price, Some(buyer));
+    }
+    if lot.price > 0 || kept > 0 {
         // An honest end always lands, however high the prices.
-        let all = sold(env, &lot).saturating_add(price);
+        let all = sold(env, &lot)
+            .saturating_add(lot.price)
+            .saturating_add(kept);
         let key = Key::Sold(lot.operator, lot.seller.clone());
         env.storage().persistent().set(&key, &all);
-        (lot.price, lot.buyer) = (price, Some(buyer));
     }
     env.storage().persistent().set(&Key::Lot(id), &lot);
     Ok(())
 }
 
-/// What this lot's seller has sold here on that operator's session.
+/// What this lot's seller got for lots here on that operator's session.
 fn sold(env: &Env, lot: &Lot) -> i128 {
     let key = Key::Sold(lot.operator, lot.seller.clone());
     env.storage().persistent().get(&key).unwrap_or(0)
@@ -266,19 +288,34 @@ fn named(env: &Env, key: &Bytes) -> Result<(u64, Lot), Error> {
     Ok((id, Auction::lot(env.clone(), id)?))
 }
 
-/// The price and the buyer that `state` names, or nothing if nobody bought.
-fn sale(env: &Env, lot: &Lot, state: &Bytes) -> Result<Option<(i128, Address)>, Error> {
+type Sale = Option<(i128, Address)>;
+
+/// What `state` says was kept of bids, and the price and the buyer unless nobody bought.
+fn sale(env: &Env, lot: &Lot, state: &Bytes) -> Result<(i128, Sale), Error> {
     if state.is_empty() {
-        return Ok(None);
+        return Ok((0, None));
     }
+    let kept = amount(state)?;
+    if !(0..=(lot.least / FORFEIT).saturating_mul(MOST_BIDS)).contains(&kept) {
+        return Err(Error::BadPrice);
+    }
+    let state = state.slice(16..);
+    if state.is_empty() {
+        return Ok((kept, None));
+    }
+    let price = amount(&state)?;
+    let buyer = Address::from_xdr(env, &state.slice(16..)).map_err(|_| Error::BadState)?;
+    if !(lot.least..=lot.top).contains(&price) {
+        return Err(Error::BadPrice);
+    }
+    Ok((kept, Some((price, buyer))))
+}
+
+/// The number that `state` begins with.
+fn amount(state: &Bytes) -> Result<i128, Error> {
     if state.len() < 16 {
         return Err(Error::BadState);
     }
-    let price: BytesN<16> = state.slice(..16).try_into().map_err(|_| Error::BadState)?;
-    let price = i128::from_be_bytes(price.to_array());
-    let buyer = Address::from_xdr(env, &state.slice(16..)).map_err(|_| Error::BadState)?;
-    if !(1..=lot.top).contains(&price) {
-        return Err(Error::BadPrice);
-    }
-    Ok(Some((price, buyer)))
+    let bytes: BytesN<16> = state.slice(..16).try_into().map_err(|_| Error::BadState)?;
+    Ok(i128::from_be_bytes(bytes.to_array()))
 }

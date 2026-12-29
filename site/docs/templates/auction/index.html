@@ -20,16 +20,16 @@
   <section id="phases">
     <h2>Phases</h2>
     <ol>
-      <li>The seller calls <code>open</code> on Stellar with a top price, which sends the auction to the session.</li>
+      <li>The seller calls <code>open</code> on Stellar with a lowest and a top price, which sends the auction to the session.</li>
       <li>While bidding is open, each bidder sends one seal and puts down the top price.</li>
       <li>When it is over, a program opens all bids, 75 in a call. Whoever is outbid gets everything back at once.</li>
       <li>The call that opens the last bid also pays the seller on Stellar and releases the record with the result.</li>
     </ol>
-    <p>Bids can be opened for 15 seconds. If some are still sealed then, a <a href="/docs/timers/">timer</a> ends the auction without them and gives those back whole.</p>
-    <p>A lot takes 150 bids, one a block. More at the same moment go into the next blocks. The program opens that many well within the 15 seconds it has, and one call can give all of them back. So while it runs, who wins doesn't depend on how many there are, or on the order they open in.</p>
-    <p>Only while the program is down does each open page open its own bid, and the highest of those wins. On a busy session a page can come too late. Its bid then stays sealed and can't win, even if it was the highest, and its bidder gets everything back. In <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/bidders.txt">seven tests</a> with 150 bidders and no program, all 150 pages got through six times. Once, on a busy computer, only 82 heard in time that their bid was open. The page tells the others when the sale is over.</p>
+    <p>Bids can be opened for 30 seconds. If some are still sealed then, a <a href="/docs/timers/">timer</a> ends the auction without them and gives those back whole.</p>
+    <p>A lot takes 150 bids, one a block. More at the same moment go into the next blocks. The program opens that many well within the 30 seconds it has, and one call can give all of them back. So while it runs, who wins doesn't depend on how many there are, or on the order they open in.</p>
+    <p>Only while the program is down does each open page open its own bid, and the highest of those wins. On a busy session a page can come too late. Its bid then stays sealed and can't win, even if it was the highest, and its bidder gets everything back. In <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/bidders.txt">seven tests</a> with 150 bidders and no program, all 150 pages got through six times. Once, on a busy computer, only 82 heard in time that their bid was open. Bids could be opened for 15 seconds then, and now for 30.</p>
     <h3>Session downtime</h3>
-    <p>The timer looks every second. After a gap of over 3 seconds it moves the end of bidding by as long. If that had passed by then, it stays, and the bids get their 15 seconds to open from when the session is back. This happens three times at most, as an auction has to end even without its timer.</p>
+    <p>The timer looks every second. After a gap of over 3 seconds it moves the end of bidding by as long. If that had passed by then, it stays, and the bids get their 30 seconds to open from when the session is back. This happens three times at most, as an auction has to end even without its timer.</p>
     <p><strong>One gap is left:</strong> anyone may end an auction by hand, and time lost after such a call counts only once the timer looks again. So if a session is short of room, runs no timers and then goes away too, a bid can stay sealed. Its bidder gets everything back.</p>
   </section>
   <section id="seal">
@@ -57,22 +57,25 @@
 }</code></pre>
     <p><code>house/opener.ts</code> has that key. It opens all bids at the end with <code>open_all</code>. <code>npm start</code> runs it, and two bots that bid. For your own copy, run <code>npm run house -w @flyby/garden</code>. It signs in with the contract every 10 seconds while somebody is there, and says when it stops. Without it each page opens its own bid, and tells its bidder to stay.</p>
     <h3>Bids that can't be read</h3>
-    <p>One person could seal ten bids from ten keys, wait for the others, and open only the cheapest that wins. So a bid whose copy doesn't open its seal goes back before the others open, or in the same call. Only whoever deployed the contract can make that call.</p>
+    <p>One person could seal ten bids from ten keys, wait for the others, and open only the cheapest that wins. So a bid whose copy doesn't open its seal goes back in a call before the others open. Only whoever deployed the contract can make that call.</p>
+    <p>Such a bid costs a tenth of the lowest price, and so does one below that price. The seller gets it at the end. It's nobody's fault if a bid was sealed for a key that the program has lost, or if the program was down. Then all of it goes back.</p>
     <pre data-src="apps/auction/contract/src/lib.rs"><code>if is_right &amp;&amp; bid.seal == seal(auction, bidder, *amount, salt) {
     self.count(auction, &amp;mut sale, bidder, &amp;bid, *amount);
 } else {
-    self.give_back(auction, bidder, &amp;sale);
+    let is_known = since.is_some_and(|since| *bid.at >= since);
+    let kept = if is_known { sale.least / FORFEIT } else { 0 };
+    self.give_back(auction, bidder, &amp;mut sale, kept);
 }</code></pre>
     <p>So the program and the pages take turns. The times count from the end of bidding:</p>
     <ul>
       <li><strong>0 seconds:</strong> the program opens all bids if it can read every one. If not, it waits, and a page whose own bid was sealed for a key that is lost can open it.</li>
       <li><strong>1.5 seconds:</strong> the program gives back what it can't read and opens the rest. It waits 40 milliseconds more for each further bid it can't read, up to 4 seconds after the end.</li>
       <li><strong>5.5 seconds:</strong> any page can open its own bid, in case the program is down.</li>
-      <li><strong>15 seconds:</strong> the contract's timer gives back what is still sealed.</li>
+      <li><strong>30 seconds:</strong> the contract's timer gives back what is still sealed.</li>
     </ul>
     <p>An outage changes that:</p>
     <ul>
-      <li>If the session was away for more than 3 seconds, at the end or later, the contract moves the sale's <code>closes</code> to 15 seconds after it's back, and the other times move along.</li>
+      <li>If the session was away for more than 3 seconds, at the end or later, the contract moves the sale's <code>closes</code> to 30 seconds after it's back, and the other times move along.</li>
       <li>Until the contract's timer has done so, the program waits 1.5 seconds from its first answer on, and the pages 3.</li>
       <li>If a page's call to open its bid takes over 3 seconds to fail, the page can wait up to 3 seconds longer before it tries again.</li>
       <li>If the contract's timer doesn't run after the outage either, a page can in rare cases open its bid too early.</li>
@@ -99,14 +102,15 @@ sale.closes = TimePoint::new(*sale.ends.max(at) + OPENING_MS * MS);</code></pre>
     <ul>
       <li>Whoever has the key can read every bid before the end. That is the operator, or you in your copy.</li>
       <li>While the program is down, or doesn't get through to the session in the four seconds after the end, someone can still seal many bids and choose. It costs them nothing.</li>
+      <li>Whoever runs the program can say of a real bid that it was empty. The bidder then loses a tenth of the lowest price, and nothing on Stellar shows that it was real.</li>
       <li>If the program's key is replaced while a lot runs, the open pages have four seconds to open their own bids. With more than about 63 bids that can be too short for some, and those go back.</li>
-      <li>Someone can fill a lot with 150 bids of their own and keep everyone else out. Each of them ties up the top price until the end.</li>
+      <li>Someone can fill a lot with 150 bids of their own and keep everyone else out. Each of them ties up the top price until the end. If one of them is a real bid, the lot sells for its lowest price at least. The empty ones cost a tenth of that each.</li>
       <li>A lot takes one bid a block. When 150 people bid at once in <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/bidders.txt">our tests</a>, all got in. On a quiet PC the last answer came after 6.3 seconds with Thruput's release, and after 2.6 with our patches to it, which the public session has. On a busy Mac with the release it took 5.5 to 18 seconds, and in the slowest test 3 or 4 of them never had one. In a rush like that a bid in the last seconds can come too late.</li>
       <li>Until it's settled, the seller can call the sale off, even after bids were opened. Everyone gets everything back, but the bids are public by then. The operator could do the same unasked, and nothing on the session or on Stellar would show it.</li>
       <li>Once you change the contracts, the program opens no more bids on the old ones, with or without <code>--replace</code>, though their page still takes bids. End the running lots first.</li>
-      <li>Stellar <a href="/docs/stellar/#check">refuses a sale</a> above the top price or at no price. It can't check that the highest bid won, that bidding ran its time, or that nobody bid when the lot comes back unsold.</li>
+      <li>Stellar <a href="/docs/stellar/#check">refuses a sale</a> above the top price or below the lowest. It can't check that the highest bid won, that bidding ran its time, or that nobody bid when the lot comes back unsold.</li>
       <li>A lot is only a name. The contract doesn't hold or deliver what's sold, it records the buyer's address on Stellar. You deliver it.</li>
-      <li>There's no lowest price. If only one person bids, they buy at their bid, however low.</li>
+      <li>If only one person bids, they buy at their bid. The seller should set the lowest price to what they'd still take.</li>
       <li>A seller can bid on their own lot. The contract doesn't refuse it, as a second account would get around that and nothing can tell the two apart. It works like a hidden lowest price: to win you have to beat that bid too, and you still pay only your own.</li>
       <li>Whoever bids the top price first can't be beaten. Sellers should set it well above what they expect.</li>
       <li>On our own lots the same program sells, runs two bots that bid, and has the key to every bid. The bots bid with the seller's money. What a bot bids follows from its own key and the lot's number, and each buys under an address of its own.</li>
