@@ -57,7 +57,7 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
 
 ## Limits
 
-- **The operator** orders the calls, holds the money and signs every cash-out. It could act before you or hold your order back. The market maker is
+- **The operator** orders the calls, holds the money and signs every withdrawal. It could act before you or hold your order back. The market maker is
   ours too, and nearly every offer is from it.
 - **If the operator goes silent**, balances and offers on the session are stuck. The record on Stellar has only totals, so it can't pay anybody.
 - **The record** is the operator's word. Small trades between two accounts can set its prices and volume. Nothing on Stellar uses it yet, and each

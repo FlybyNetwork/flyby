@@ -101,8 +101,8 @@ export class Purse {
   private sending?: string;
   /** Those this page saw without an end, which it tells once any tab has found it, and whether it still has to. */
   private open = new Map<string, boolean>();
-  /** Those of which this page said that nobody can tell. It has to take that back itself, whichever tab they saw the end in. */
-  private unsure = new Set<string>();
+  /** Those of which the player knows in this tab whether they left. What another tab has said since changes nothing here. */
+  private heard: Set<string>;
   /** How many deposits of each coin this page has told the end of. */
   private told: Record<string, number> = {};
   /** Where the browser has no room to keep them. */
@@ -127,6 +127,7 @@ export class Purse {
     this.coins = tokens.map(({ symbol, engine, stellar }) => ({ symbol, engine: engineAddress(engine), stellar }));
     this.place = `${name}-outs-${whose}`;
     this.comes = `${name}-in-${whose}`;
+    this.heard = new Set(this.outs.filter((out) => !isUnknown(out) && !out.isUntold).map(({ id }) => id));
   }
 
   private coinOf(symbol: string) {
@@ -186,16 +187,12 @@ export class Purse {
   }
   /** Those that left, or surely didn't, without the player having seen that here, the oldest first. */
   get untold() {
-    return this.outs.filter((out) => !isUnknown(out) && (out.isUntold || this.unsure.has(out.id))).reverse();
-  }
-  private noWord({ id }: Out, text: string) {
-    this.unsure.add(id);
-    return new NoWord(text);
+    return this.outs.filter((out) => !isUnknown(out) && !this.heard.has(out.id)).reverse();
   }
   /** The player has seen what became of these. */
   saw(outs: Out[]) {
     for (const out of outs) {
-      this.unsure.delete(out.id);
+      this.heard.add(out.id);
       this.put({ ...this.now(out), isUntold: false });
     }
   }
@@ -216,7 +213,7 @@ export class Purse {
         if (went) throw new Before(earlier);
         // To their own account nothing can be lost, so they need not wait.
         if (went === undefined && !isOwn) {
-          throw this.noWord(earlier, `We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
+          throw new NoWord(`We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
         }
       }
       // Whoever never had any can't pay for the call. All others are asked by the session itself. One that has too little for what the call
@@ -261,10 +258,12 @@ export class Purse {
       const went = await this.look(out!, SETTLES_MS);
       // Its record may be gone, and it is asked about all the same.
       this.note(out!, { isUntold: went !== false });
-      if (went === undefined) throw this.noWord(out!, `No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking. Look at your balance before you send it again.`);
+      if (went === undefined) throw new NoWord(`No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking. Look at your balance before you send it again.`);
       if (!went) throw new Told("It didn't go through, so nothing was sent. Your money is still here. Try again.");
     } finally {
       this.sending = undefined;
+      // That it didn't leave is said by this press.
+      if (out && this.now(out).isBack) this.heard.add(id);
       this.tellEnds();
       void this.settleAll();
     }
@@ -373,8 +372,9 @@ export class Purse {
         let page = await rpc.getEvents({ ...asked, startLedger: Math.max(oldestLedger, latestLedger - back) });
         for (;;) {
           const found = page.events.find(({ value }) => {
-            const it = scValToNative(value) as { player: Uint8Array; to: string; total: bigint };
-            return it.to === to && it.total >= BigInt(total!) && Uint8Array.from(it.player).join() === player;
+            const it = scValToNative(value) as { player: Uint8Array; to: string; amount: bigint; total: bigint };
+            // The one that brought what was paid up to this sum, and no later one.
+            return it.to === to && it.total >= BigInt(total!) && it.total - it.amount < BigInt(total!) && Uint8Array.from(it.player).join() === player;
           });
           if (found) return found.txHash;
           if (page.events.length < PER_PAGE) break;

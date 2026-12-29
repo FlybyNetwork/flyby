@@ -37,6 +37,7 @@
 </ul>
 <h3>New</h3>
 <ul>
+<li>In the apps, “Your money” shows what you have there and on Stellar, and moves it both ways. You can also send it to another address, which is looked up and shown in full before you confirm.</li>
 <li><code>executeAndWait</code> takes <a href="/docs/reference/typescript/#CallWait"><code>onSigned</code></a>, which gets a call's hash before it's sent. Keep it to find out later whether the call ran: read <code>latestIndexedBlockHeight</code> first, then ask for the receipt. No receipt proves nothing unless that height was past the call's <code>blockExpiryHeight</code>. A crash can undo the newest block, so wait for <code>lasting</code> and ask again.</li>
 <li>You can <a href="/docs/quickstart/#your-own-project">use Flyby in a project of your own</a>, without our repository: <code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden</code> makes a new one, <code>npm install</code> with the same address adds the TypeScript SDK to yours, and cargo takes the crates from GitHub.</li>
 <li>In the <a href="/docs/templates/budget/#program">budget</a> template the shop is a program, <code>shop/main.ts</code>, that all budgets pay. Each payment buys another second of Bitcoin's price, and <code>agent.ts</code> gets the answers too. It needs the page's address for that, as the third argument. The page's program and <code>agent.ts</code> pay only while the shop is open and answers. A budget that is open now is on the old contracts, and the new page doesn't show it. The rest comes back when its time is up.</li>

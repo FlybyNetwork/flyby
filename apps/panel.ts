@@ -325,12 +325,18 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
       if (now === going) going = status.textContent;
     }
   }
-  /** Says what became of withdrawals that they haven't seen yet. Only here does one count as seen, as a notice on the page may pass unread. */
+  /** Says what became of withdrawals that they haven't seen yet. Only here does one count as seen, as a notice on the page may pass unread.
+   * What they filled in or confirmed before they knew it is gone then: it may have been meant to send that one again. */
   function catchUp() {
     if (!dialog.open || document.hidden || isBusy) return;
     const ends = purse.untold, text = ends.filter(({ id }) => id !== own.id || !stands()).map(endOf).join(" ");
     if (text) news(text);
     purse.saw(ends);
+    if (!text || way !== "Withdraw") return;
+    amount.value = "";
+    if (confirmed) title.focus();
+    confirmed = undefined;
+    draw();
   }
   function over(out: Out) {
     if (out.isPaid) void readThere();

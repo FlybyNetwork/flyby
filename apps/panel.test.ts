@@ -992,7 +992,7 @@ test("a tab that said it can't tell takes that back itself, whichever tab they s
       await here.settle(page.money.purse.outs[0]!);
       assert.equal(page.status(), end);
       await there.open();
-      assert.equal(line(), "", "seen, and never in doubt here");
+      assert.equal(line(), end, "each tab says it once");
     } else {
       await there.open();
       await until(() => line() === end);
@@ -1010,6 +1010,40 @@ test("a tab that said it can't tell takes that back itself, whichever tab they s
     await presses(page);
     assert.deepEqual([page.went.length, page.status()], [2, "5 XLM is on its way to your account."], first);
     there.close();
+    dialog()!.close();
+    leave();
+  }
+});
+
+test("whatever was filled in or confirmed before they heard that an earlier one left is asked for anew", async () => {
+  for (const [to, how] of [[friend, "found here"], [friend, "sent in another tab"], [me, "found here"], [me, "sent in another tab"]] as const) {
+    const page = await open(), { purse } = page.money, one = lost({ to });
+    Object.assign(purse, { look: async () => undefined, follow: () => {} });
+    if (how === "found here") {
+      keep(purse, one);
+      tell("storage");
+    }
+    page.type("money-amount", "5");
+    if (to === friend) {
+      await press("Send to another address");
+      page.type("money-address", friend);
+      page.type("money-amount", "5");
+      await go(page);
+      assert.equal(page.go().textContent, "Send 5 XLM to this address");
+    }
+    if (how === "found here") purse["note"](one, { total: "1" });
+    else {
+      // This tab heard nothing while it was under way.
+      keep(purse, { ...one, total: "1", isUntold: false });
+      tell("storage");
+    }
+    const whom = to === me ? "your account" : `${to.slice(0, 4)}…${to.slice(-4)}`;
+    assert.deepEqual([page.status(), page.field("money-amount").value, page.go().textContent], [`The 5 XLM from before is on its way to ${whom}.`, "", to === me ? "Withdraw" : "Check the address"], how);
+    await go(page);
+    assert.deepEqual(page.went, [], "a press right then moves nothing");
+    // Heard, and asked for again: that goes.
+    await presses(page, to);
+    assert.equal(page.went.length, 1, how);
     dialog()!.close();
     leave();
   }

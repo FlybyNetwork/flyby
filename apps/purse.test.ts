@@ -128,10 +128,11 @@ test("a cash-out is on its way until the hub has paid it, and then has its trans
   const { open, exits } = playing(), purse = open(), [xlm] = purse.coins;
   const player = [...address(2)];
   mock.method(rpc.Server.prototype, "getEvents", async () => ({ events: [
-    { txHash: "others", value: nativeToScVal({ player: Buffer.alloc(32, 3), to: me, total: FIFTY }) },
-    { txHash: "to another", value: nativeToScVal({ player: Buffer.from(player), to: friend, total: FIFTY }) },
-    { txHash: "one before", value: nativeToScVal({ player: Buffer.from(player), to: me, total: FIFTY - 1n }) },
-    { txHash: "ours", value: nativeToScVal({ player: Buffer.from(player), to: me, total: FIFTY }) },
+    { txHash: "others", value: nativeToScVal({ player: Buffer.alloc(32, 3), to: me, amount: FIFTY, total: FIFTY }) },
+    { txHash: "to another", value: nativeToScVal({ player: Buffer.from(player), to: friend, amount: FIFTY, total: FIFTY }) },
+    { txHash: "one before", value: nativeToScVal({ player: Buffer.from(player), to: me, amount: FIFTY - 1n, total: FIFTY - 1n }) },
+    { txHash: "one after", value: nativeToScVal({ player: Buffer.from(player), to: me, amount: TOKEN, total: FIFTY + TOKEN }) },
+    { txHash: "ours", value: nativeToScVal({ player: Buffer.from(player), to: me, amount: FIFTY, total: FIFTY }) },
   ] }));
   await purse.withdraw(xlm!, me, FIFTY);
   assert.equal(exits.length, 1);
@@ -494,6 +495,8 @@ test("a tab that doesn't have another one's newest withdrawal yet takes nothing 
       if (end === "more than five") for (let i = 0; i < 4; i++) as(0, () => here.purse["keep"]({ ...old, id: `${i}`, at: 2 + i, total: "1", isPaid: true }));
       as(0, () => here.purse["keep"](old));
       arrive();
+      as(0, () => sees(here.purse));
+      arrive();
       const { send } = calls;
       calls.send = async (call) => {
         // The other tab writes of the earlier one just now, and knows nothing of this one.
@@ -814,6 +817,7 @@ test("each tab hears the end of an old one, however many came after it", async (
   here.purse["note"](old, { isPaid: true });
   there.hears();
   assert.deepEqual([here.paid, there.paid], [[String(FIFTY)], [String(FIFTY)]]);
+  sees(here.purse);
   await here.purse.withdraw(xlm!, me, TOKEN);
   assert.deepEqual([here.purse.outs.length, here.purse.outs.some(({ id }) => id === "old")], [5, false]);
 });
@@ -922,7 +926,7 @@ test("each coin leaves by itself", async () => {
 
 test("the transaction that paid is found also behind a page full of others", async () => {
   const { open } = playing(), purse = open(), [xlm] = purse.coins;
-  const event = (txHash: string, n: number) => ({ txHash, value: nativeToScVal({ player: Buffer.alloc(32, n), to: me, total: FIFTY }) });
+  const event = (txHash: string, n: number) => ({ txHash, value: nativeToScVal({ player: Buffer.alloc(32, n), to: me, amount: FIFTY, total: FIFTY }) });
   const others = Array.from({ length: 1000 }, () => event("others", 3));
   mock.method(rpc.Server.prototype, "getEvents", async ({ cursor }: { cursor?: string }) => (cursor ? { events: [event("ours", 2)] } : { events: others, cursor: "next" }));
   stellar.paid = FIFTY;
