@@ -8,7 +8,7 @@ import { type Arrival, type Onlooker, type Places, scene, small } from "./arriva
 import { pressBeside } from "./beside.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
-import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind } from "./passkey.ts";
+import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, takesPayment } from "./passkey.ts";
 import { patient, shareIsBack } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
 import { brief, know, offered, refuse, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
@@ -18,6 +18,8 @@ export interface SignedIn {
   how: "wallet" | "passkey";
   /** Ready to sign: opens the wallet again, or waits for the passkey's account to be made. */
   signer(): Promise<StellarSigner | ContractSigner>;
+  /** Of a passkey's account: sees to it that what they take out can go there, for which nothing has to be signed. */
+  takesPayment?(): Promise<void>;
 }
 
 export interface SignIn {
@@ -462,6 +464,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (!claim(app, kept.address, goesAlong)) return false;
     const { address, how } = kept;
     who = { address, how, signer: async () => (how === "wallet" ? reopen(kept.id, address) : ready(await network(), name, kept)) };
+    if (how === "passkey") who.takesPayment = async () => takesPayment(await network(), name, kept);
     openName = menuOf(button, who, out, stays, () => !!net && isTestnet(net), asksName, draw, options.keeps);
     draw();
     // After a turn, as `network` may use what the app's page sets up below this call.

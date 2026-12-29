@@ -116,12 +116,12 @@ export async function trust(net: StellarNetwork, owner: Keypair | StellarSigner,
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
  * where Stellar doesn't answer: the memo was looked up when they signed in too, and what an account can't take yet waits at the hub. It stops if
- * an account that is known to be missing can't be made. A passkey's account has to be made ready first, which takes Stellar's answer, and
- * Friendbot's if it is low on XLM. */
+ * an account that is known to be missing can't be made. A passkey's account has to be theirs alone. Once this app has seen that, a
+ * withdrawal goes on without Stellar's answer too, and none needs the XLM for fees that Friendbot gives. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false) {
   if (who.how === "passkey") {
-    step("Getting your account on Stellar ready. The first time takes a few seconds");
-    await who.signer();
+    step(isWithdrawal ? "Looking up your account on Stellar" : "Getting your account on Stellar ready. The first time takes a few seconds");
+    await (isWithdrawal && who.takesPayment ? who.takesPayment() : who.signer());
     return;
   }
   step(`Looking up ${brief(who.address)}`);

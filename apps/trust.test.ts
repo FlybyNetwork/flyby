@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 import type { StellarNetwork, StellarSigner } from "@flyby/sdk";
+import type { SignedIn } from "./signin.ts";
 import { Account, Asset, contract, Keypair, rpc, type Transaction, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { localStorage } from "./pretend.ts";
 import { heldThere, isTrusting, payable, trust } from "./trust.ts";
@@ -158,8 +159,12 @@ test("whoever signed in with a passkey is paid once their account is made, and a
   const seen = stellar();
   mock.method(rpc.Server.prototype, "getLedgerEntries", async () => ({ entries: [] }));
   let isMade = false;
-  const passkey = { address: `C${"A".repeat(55)}`, how: "passkey", signer: async () => ((isMade = true), {}) } as never;
+  const passkey = { address: `C${"A".repeat(55)}`, how: "passkey", signer: async () => ((isMade = true), {}) } as unknown as SignedIn;
   await payable(net, passkey, token, () => {});
+  // To pay them, nobody has to sign.
+  let asked = 0;
+  await payable(net, { address: passkey.address, how: "passkey", signer: () => assert.fail(), takesPayment: async () => void asked++ }, token, () => {}, true);
+  assert.equal(asked, 1);
   assert(isMade);
   assert.equal(seen.sent, 0);
   const owner = wallet(seen);

@@ -17,6 +17,10 @@ const UNTOUCHED = "Count,1,NextId,1,NextSignerId,1";
 const APPROVED_LEDGERS = 24;
 /** Bytes of a passkey's public key. In a signer the credential follows it. */
 const KEY = 65;
+/** So long nobody asks Stellar again whose account it is. */
+const FRESH_MS = 60_000;
+/** So long a withdrawal waits for Stellar to say it. */
+const ANSWER_MS = 5000;
 /** Pauses before the next try to make an account that nobody waits for. */
 const AGAIN_MS = [2000, 5000, 15_000, 45_000];
 
@@ -65,6 +69,8 @@ async function openKit(net: StellarNetwork, name: string) {
 }
 
 const unmade = (address: string) => `passkey-unmade-${address}`;
+/** That this app has found the account to be theirs alone. */
+const checked = (address: string) => `passkey-checked-${address}`;
 const bytesOf = (base64url: string) => Uint8Array.from(atob(base64url.replaceAll("-", "+").replaceAll("_", "/")), (c) => c.charCodeAt(0));
 const textOf = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((byte, i) => byte === b[i]);
@@ -237,21 +243,69 @@ export async function findPasskey(net: StellarNetwork, name: string, until?: Abo
 }
 
 const opened = new Map<string, Promise<ContractSigner>>();
+/** When Stellar last said that an account is theirs. */
+const looked = new Map<string, number>();
 
-/** A passkey's account, ready to sign. It is made on Stellar if it is not there yet, once however many ask. Rejects with `NotTheirs` from
- * the first time that Stellar says so, in all apps. */
-export async function ready(net: StellarNetwork, name: string, who: Who) {
-  notRefused(who.address);
-  let one = opened.get(who.address);
-  if (!one) {
-    one = navigator.locks.request(`passkey-${who.address}`, () => open(net, name, who));
-    opened.set(who.address, one);
-    one.catch((e) => {
-      opened.delete(who.address);
-      if (e instanceof NotTheirs) refuse(who.address);
-    });
+function found(address: string) {
+  looked.set(address, Date.now());
+  localStorage.setItem(checked(address), "yes");
+}
+
+/** Whether Stellar has the passkey's account. Rejects with `NotTheirs`, and from then on in all apps, if it isn't theirs alone. */
+async function isMade(net: StellarNetwork, { address, id, key }: Who) {
+  try {
+    const signer = await signerOn(net, address, id);
+    if (!signer) return false;
+    if (!same(signer, bytesOf(key!))) throw new NotTheirs("It belongs to another passkey");
+  } catch (e) {
+    if (e instanceof NotTheirs) refuse(address);
+    throw e;
   }
-  return one;
+  found(address);
+  return true;
+}
+
+/** A passkey's account, ready to sign. It is made on Stellar if it is not there yet, once however many ask. Whose it is gets looked at
+ * each time, as it may have been changed since. Rejects with `NotTheirs` from the first time that Stellar says so, in all apps. */
+export async function ready(net: StellarNetwork, name: string, who: Who) {
+  const { address } = who;
+  notRefused(address);
+  const before = opened.get(address);
+  const isFresh = () => Date.now() - (looked.get(address) ?? 0) < FRESH_MS;
+  if (before && (await before.then(() => true, () => false)) && !isFresh() && !(await isMade(net, who)) && opened.get(address) === before) opened.delete(address);
+  let one = opened.get(address);
+  if (!one) {
+    one = navigator.locks.request(`passkey-${address}`, () => open(net, name, who));
+    opened.set(address, one);
+    one.catch(() => opened.delete(address));
+  }
+  const signer = await one;
+  notRefused(address);
+  return signer;
+}
+
+/** Sees to it that a passkey's account can be paid what its player takes out. An account that this app has found to be theirs before is
+ * paid also where Stellar doesn't answer, and XLM for fees is not needed for it. */
+export async function takesPayment(net: StellarNetwork, name: string, who: Who) {
+  notRefused(who.address);
+  const wasTheirs = localStorage.getItem(checked(who.address)) !== null;
+  try {
+    const answer = isMade(net, who);
+    if (await (wasTheirs ? inTime(answer, ANSWER_MS) : answer)) return;
+  } catch (e) {
+    if (e instanceof NotTheirs || !wasTheirs) throw e;
+    return console.warn("Stellar does not say whose account it is, and it was theirs before:", e);
+  }
+  await navigator.locks.request(`passkey-${who.address}`, async () => {
+    if (!(await isMade(net, who))) await make(net, name, who, payerOn(net));
+  });
+}
+
+/** Rejects if the answer isn't there in time. */
+function inTime<T>(answer: Promise<T>, ms: number) {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, fail) => void (timer = setTimeout(() => fail(new Error(`No answer in ${ms} ms`)), ms)));
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
 
 /** Makes the account of a passkey that has none yet, while nobody waits for it. */
@@ -276,28 +330,34 @@ function feePayer() {
   return fresh;
 }
 
-async function open(net: StellarNetwork, name: string, { address, id, key }: Who): Promise<ContractSigner> {
-  const server = openRpc(net);
-  const payer = feePayer();
-  const paid = server.getAccount(payer.publicKey()).then(() => {}, () => friendbot(net, payer.publicKey()));
+/** Resolves once the account that pays the fees is on Stellar. */
+function payerOn(net: StellarNetwork) {
+  const address = feePayer().publicKey();
+  const paid = openRpc(net).getAccount(address).then(() => {}, () => friendbot(net, address));
   // Awaited last if it fails, and the other failure is told by then.
   paid.catch(() => {});
-  const publicKey = bytesOf(key!);
-  const make = async () => {
-    const { kit, storage } = await openKit(net, name);
-    // Another app of ours, or another device, may have made the passkey.
-    if (!(await storage.get(id))) {
-      await storage.save({ credentialId: id, publicKey, contractId: address, nickname: site(), createdAt: Date.now(), isPrimary: true, deploymentStatus: "pending" });
-    }
-    const { relayerPayload } = await kit.credentials.deploy(id);
-    await paid;
-    const place = `passkey-account-${address}`;
-    await sendOnce(net, () => deployment(relayerPayload!), {
-      get: () => localStorage.getItem(place),
-      set: (tx) => (tx ? localStorage.setItem(place, tx) : localStorage.removeItem(place)),
-    });
-    localStorage.removeItem(place);
-  };
+  return paid;
+}
+
+/** Makes the account of a passkey on Stellar, which has none at its address. */
+async function make(net: StellarNetwork, name: string, { address, id, key }: Who, paid: Promise<void>) {
+  const server = openRpc(net);
+  const payer = feePayer();
+  const { kit, storage } = await openKit(net, name);
+  // Another app of ours, or another device, may have made the passkey.
+  if (!(await storage.get(id))) {
+    await storage.save({ credentialId: id, publicKey: bytesOf(key!), contractId: address, nickname: site(), createdAt: Date.now(), isPrimary: true, deploymentStatus: "pending" });
+  }
+  const { relayerPayload } = await kit.credentials.deploy(id);
+  await paid;
+  const place = `passkey-account-${address}`;
+  await sendOnce(net, () => deployment(relayerPayload!), {
+    get: () => localStorage.getItem(place),
+    set: (tx) => (tx ? localStorage.setItem(place, tx) : localStorage.removeItem(place)),
+  });
+  localStorage.removeItem(place);
+  localStorage.removeItem(unmade(address));
+  found(address);
   async function deployment({ func, auth }: { func: string; auth: string[] }): Promise<Transaction> {
     const operation = Operation.invokeHostFunction({
       func: xdr.HostFunction.fromXdr(func, "base64"),
@@ -309,22 +369,27 @@ async function open(net: StellarNetwork, name: string, { address, id, key }: Who
     tx.sign(payer);
     return tx;
   }
-  const signer = await signerOn(net, address, id);
-  if (signer && !same(signer, publicKey)) throw new NotTheirs("It belongs to another passkey");
+}
+
+async function open(net: StellarNetwork, name: string, who: Who): Promise<ContractSigner> {
+  const { address, id } = who;
+  const paid = payerOn(net);
   // Nothing is paid in before the account is known to be theirs.
-  if (!signer) await make();
+  if (!(await isMade(net, who))) await make(net, name, who, paid);
   await Promise.all([refill(net, address, ENOUGH), paid]);
   localStorage.removeItem(unmade(address));
   return {
     address,
-    payer,
+    payer: feePayer(),
     approve: async (tx) => {
+      // It may have been refused since this was handed out.
+      notRefused(address);
       const { kit } = await openKit(net, name);
       // `connectWallet` would first look the account up at an outside service. Whose it is was checked above, and Stellar
       // refuses a signature of anyone else.
       kit["setConnectedState"](address, id);
       // Or it would last as long as the server's answer to the dry run says.
-      const { sequence } = await server.getLatestLedger();
+      const { sequence } = await openRpc(net).getLatestLedger();
       await ask(kit.sign(tx, { expiration: sequence + APPROVED_LEDGERS }));
     },
   };
