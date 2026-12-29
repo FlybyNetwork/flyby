@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { load } from "../saved.ts";
+import { Open } from "./src/open.ts";
 import { look, Program } from "./src/program.ts";
 import { Buyer } from "./src/buyer.ts";
 import { exact, PRICE, signAt, soldTo, spentAt } from "./src/shop.ts";
@@ -33,6 +34,7 @@ const trouble = (e: unknown) => {
   if (why !== last) console.log(`${why}. Trying again.`);
   last = why;
 };
+const open = new Open(join(import.meta.dirname, "data", `open-${contract}.json`), trouble);
 const { origin } = new URL(page);
 /** Whom it pays from each budget. */
 const shops = new Map<bigint, string>();
@@ -50,6 +52,7 @@ await program.work(PRICE, {
     shops.set(id, shop);
     console.log(`Budget ${id}: ${exact(left)} XLM${others ? `, shared with ${others} other ${others === 1 ? "program" : "programs"}` : ""}, ${exact(per_minute)} at once, all for ${shop}`);
     buyer.found(id, shop, spentAt(programs, shop));
+    open.add(id);
   },
   paying: (id, order) => buyer.paying(id, order),
   sent: (id, order, isPaid) => {
@@ -59,6 +62,7 @@ await program.work(PRICE, {
   done: (id, why) => {
     console.log(`Budget ${id}: ${REFUSED[why]}`);
     buyer.done(id);
+    open.done(id);
   },
   trouble,
-}, { may: (id) => buyer.may(id), shop: () => buyer.shop });
+}, { may: (id) => buyer.may(id), shop: () => buyer.shop, known: open.ids });

@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mock, test } from "node:test";
 import { NoAnswer, NoTokens, NotTaken, TOKEN } from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import { address, session } from "../../pretend.ts";
 import { Budgets, budget } from "./budget.ts";
+import { Open } from "./open.ts";
 import { Program } from "./program.ts";
 
 const MINUTE = 60_000;
@@ -243,11 +247,11 @@ function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; o
     };
   } });
   const said: string[] = [];
-  const work = (ms: number, now = () => at.ms, may?: (id: bigint) => boolean, shop?: () => string | undefined) => {
+  const work = (ms: number, now = () => at.ms, may?: (id: bigint) => boolean, shop?: () => string | undefined, known?: bigint[]) => {
     const end = at.ms + ms;
     return it.work(TOKEN / 100n, {
       ready: () => said.push("ready"), found: (id) => said.push(`found ${id}`), paying: (_id, order) => void at.told.push([order, "paying"]), sent: (_id, order, isPaid) => void at.told.push([order, isPaid]), done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
-    }, { now, may, shop, isOn: () => at.ms < end });
+    }, { now, may, shop, known, isOn: () => at.ms < end });
   };
   return { it, client: flyby.client, at, said, work, looks, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
 }
@@ -344,4 +348,24 @@ test("a budget is left alone once the shop is another one", async () => {
   await work(5000, undefined, () => false, () => toBase58(address(9)));
   assert.ok(paid > 100 && looked < 3, `${paid}, ${looked}`);
   assert.deepEqual([paidOf(2n), said.filter((line) => line.startsWith("done"))], [paid, []]);
+});
+
+test("after a restart it finds the budgets it had, also when the session let go of their first money", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "flyby-")), "data", "open.json"), troubles: string[] = [];
+  const kept = () => new Open(file, (e) => troubles.push((e as Error).message));
+  const before = kept();
+  for (const id of [2n, 3n, 4n, 5n]) before.add(id);
+  before.done(5n);
+  assert.deepEqual(kept().ids, [2n, 3n, 4n]);
+  // One is over by now, and one the contract doesn't know. No event tells of any.
+  const { said, work, paidOf } = elsewhere({ 2: { left: 10n * TOKEN }, 3: { left: 0n, over: true } }, []);
+  await work(5000, undefined, undefined, undefined, kept().ids);
+  assert.deepEqual(said, ["ready", "found 2", "done 3 NotHere", "done 4 NotHere"]);
+  assert.ok(paidOf(2n) > 0 && paidOf(3n) === 0);
+  // A damaged file, and a folder that can't be written, stop nothing.
+  writeFileSync(file, "{");
+  assert.deepEqual(kept().ids, []);
+  const none = new Open(join(file, "open.json"), (e) => troubles.push((e as Error).message));
+  none.add(7n);
+  assert.deepEqual([none.ids, troubles.length], [[7n], 3]);
 });
