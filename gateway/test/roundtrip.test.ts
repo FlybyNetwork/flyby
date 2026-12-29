@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Address, Asset, contract, Keypair, Operation, rpc, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
+import { Address, Asset, contract, Keypair, Operation, rpc, StrKey, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { ERC20, FlybyToken, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -664,6 +664,34 @@ test("a session that closes takes no deposits, and still pays out", async () => 
   await run(wallet, FlybyToken.v0_1.exit.invocation(token!.engine, gas(), { to: toEngine(user), amount: 2n * TOKEN }));
   const paid = { operator: session.operator, token: token!.stellar, player: wallet.account.address, to: user };
   await until("the cash-out", async () => (await session.hub.paid(paid)).result === 2n * TOKEN);
+  // Nobody has to say it again.
+  assert.equal(session.closing, true);
+  await session.stop();
+  errors.length = 0;
+  session = await open(join(dir, "next"));
+  assert.equal(session.closing, true);
+  assert.equal((await xlmPool()).cap, 0n);
+  // Its log doesn't ask for the limit that would let deposits in again.
+  assert(!errors.some((e) => String(e).includes("The faucet brings no")), String(errors));
+  const again = async (xlm: bigint) => {
+    await session.stop();
+    session = await open(join(dir, "next"), { caps: new Map([["XLM", xlm * TOKEN], ["TESTUSD", 0n]]) });
+    return [session.closing, (await xlmPool()).cap];
+  };
+  assert.deepEqual(await again(5n), [false, 5n * TOKEN]);
+  // Without deposits, but not about to end.
+  assert.deepEqual(await again(0n), [false, 0n]);
+});
+
+test("a session doesn't start where its hub isn't there, and says so", async () => {
+  await session.stop();
+  const next = join(dir, "next");
+  const file = join(next, "session.json");
+  const was = load(file) as object;
+  save(file, { ...was, hub: StrKey.encodeContract(randomBytes(32)) });
+  await assert.rejects(open(next), /has no contract C.* Keep /);
+  save(file, was);
+  session = await open(next);
 });
 
 test("the faucet is filled with the least limits it takes, and says so when it brings nothing with less", async () => {

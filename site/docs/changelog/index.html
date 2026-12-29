@@ -38,6 +38,7 @@
 <li>You can <a href="/docs/quickstart/#your-own-project">use Flyby in a project of your own</a>, without our repository: <code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden</code> makes a new one, <code>npm install</code> with the same address adds the TypeScript SDK to yours, and cargo takes the crates from GitHub.</li>
 <li>In the <a href="/docs/templates/budget/#program">budget</a> template the shop is a program, <code>shop/main.ts</code>, that all budgets pay. Each payment buys another second of Bitcoin's price, and <code>agent.ts</code> gets the answers too. It needs the page's address for that, as the third argument. The page's program and <code>agent.ts</code> pay only while the shop is open and answers. A budget that is open now is on the old contracts, and the new page doesn't show it. The rest comes back when its time is up.</li>
 <li>Operators can <a href="/docs/operator/#new-keys">replace their signing keys</a> on hubs deployed from now on, with a day's notice.</li>
+<li>A <a href="/docs/operator/#close">closed session</a> says so in <code>/status</code> after every start, until <code>--cap</code> sets a limit again. One that an earlier version closed needs <code>--closing</code> once more.</li>
 <li><a href="/docs/reference/typescript/#saw"><code>flyby.saw</code></a> takes a block that your page read elsewhere, which saves its next call a trip.</li>
 <li><code>GET /status</code> has <code>hoursLeft</code>, how long the session's disk lasts if it goes on as in the last hour, once that can be told.</li>
 <li><a href="/docs/reference/http/#status"><code>GET /status</code></a> says why Stellar refuses a cash-out: <code>noTrustline</code> and <code>tooLittle</code>, in <code>cashOuts</code>.</li>
@@ -130,7 +131,7 @@
 <li><a href="/docs/reference/typescript/"><code>uploadCode</code></a> puts a Stellar contract's code on Stellar.</li>
 <li>Operators can <a href="/docs/operator/#close">end a session</a> with <code>--closing</code>, and post <a href="/docs/prices/#more">any price</a> with <code>--feed</code>.</li>
 <li>A session won't start from <a href="/docs/operator/#backups">an older copy</a> of its folder, without its keys, or after more than about seven days off.</li>
-<li>No cash-out is paid while Stellar holds less than the session owes. <a href="/docs/reference/http/#status"><code>/status</code></a> then says <code>"held": true</code>.</li>
+<li>No cash-out is paid while the hub's books have less than the session owes. <a href="/docs/reference/http/#status"><code>/status</code></a> then says <code>"held": true</code>.</li>
 <li>The SDK waits and tries again when <a href="/docs/troubleshooting/#429">the gateway says 429</a>.</li>
 </ul>
 </section>

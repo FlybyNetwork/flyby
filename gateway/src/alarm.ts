@@ -1,3 +1,4 @@
+import { vouches } from "./index-price.ts";
 import type { PriceSource } from "./prices.ts";
 
 const CHECK_MS = 60_000;
@@ -8,12 +9,12 @@ const AWAY_MS = 10_000;
 export function startAlarm(log: (event: { kind: string; why: string }) => void, onError: (error: unknown) => void) {
   const timers: NodeJS.Timeout[] = [];
   return {
-    /** Says when what a price is compared with goes away, and when it is back. */
-    noticed(name: string, source: PriceSource, gone = "without one of the sources it is checked against", back = "checked against a second source again") {
+    /** Says when a source goes silent or doubts itself, and when it is sound again. */
+    noticed(name: string, source: PriceSource, gone = "without one of its second sources, as that is silent or warns of its own price", back = "checked against a sound second source again") {
       let there = true;
       let heard = Date.now();
       timers.push(setInterval(() => {
-        if (source.latest()) heard = Date.now();
+        if (vouches(source)) heard = Date.now();
         const now = Date.now() - heard < AWAY_MS;
         if (now !== there) log({ kind: now ? "note" : "warning", why: `${name} is ${now ? back : gone}` });
         there = now;

@@ -1,7 +1,7 @@
 // Starts everything: Stellar if it is local, a Flyby session, its page, and the apps.
 // Usage: npm start [-- --network testnet|local] [--host 0.0.0.0] [--hub C...] [--council 2] [--live] [--closing] [--cap XLM=5000000] [--take-over <number>] [--apps holdfast,tapline]
 // --council runs that many members beside it, who check every block and sign too. A session keeps its own.
-// --closing takes no more deposits, for good, before a session is ended.
+// --closing takes no more deposits, before a session is ended. That stays until --cap sets a limit again.
 // --apps starts only those, for a session in another region. `site` is one of them.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 

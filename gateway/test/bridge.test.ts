@@ -13,7 +13,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { fromEngine, toEngine } from "@flyby/sdk";
 import { FlybyApp } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { FlybyPort, flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
-import { type BridgeEvent, type BridgeOptions, type Progress, remembered, startBridge } from "../src/bridge.ts";
+import { type BridgeEvent, type BridgeOptions, type Progress, beganAgain, remembered, startBridge } from "../src/bridge.ts";
 import { Payments } from "../src/payments.ts";
 import {
   type Bundle,
@@ -43,6 +43,8 @@ class PretendHub {
   /** The ledger its answers are from. */
   ledger = 1;
   behind = false;
+  /** How many more times its network is to say that it isn't there. */
+  lacks = 0;
   /** The ledger a server that is behind answers from. */
   behindAt = 0;
   /** Records its events are still to tell of. */
@@ -252,7 +254,7 @@ function open(
   const bridge = startBridge({
     held,
     isFull,
-    stellar: { getEvents: hub.getEvents },
+    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) },
     client: engine,
     calls: hub.calls,
     wallet,
@@ -571,6 +573,37 @@ test("the link's health tells a silent Stellar from one app's refused record", a
   await until("some seconds without a landing", () => down.health().seconds >= 2);
   assert.equal(down.health().waiting, 1);
   await down.stop();
+});
+
+test("a network that begins again under a running session is told of once, and is no silent server", async () => {
+  const hub = new PretendHub();
+  hub.calls.hub.options.contractId = StrKey.encodeContract(Buffer.alloc(32));
+  const read = hub.getEvents;
+  hub.ledger = 950;
+  hub.getEvents = async () => {
+    if (hub.ledger < 1000) throw new Error("startLedger must be within the ledger range");
+    return read();
+  };
+  const b = open(hub, { ledger: 1000 });
+  const resets = () => b.events.filter((e) => e.kind === "stuck" && /was reset: it is at ledger 7,/.test(e.why)).length;
+  const retried = () => b.events.filter((e) => e.kind === "retrying").length;
+  await until("a server that is behind", () => retried() === 1);
+  // One that is far behind still has the hub.
+  hub.ledger = 7;
+  await until("a server that is far behind", () => retried() === 3);
+  hub.lacks = 1;
+  await until("one wrong answer", () => retried() === 4);
+  assert.equal(b.health().reset, undefined);
+  hub.lacks = Number.POSITIVE_INFINITY;
+  await until("the reset", () => b.health().reset === true);
+  const before = b.events.length;
+  await sleep(1200);
+  assert.deepEqual([resets(), b.events.length], [1, before]);
+  // The hub is still gone once the new network has come as far.
+  hub.ledger = 1001;
+  await sleep(1200);
+  assert.equal(b.health().reset, true);
+  await b.stop();
 });
 
 test("while cash-outs are held none is paid, and none is lost", async () => {
@@ -1241,6 +1274,10 @@ test("a place in Stellar's events is lost once the ledger it is in was forgotten
     assert.equal(remembered(place, 1000), true);
     assert.equal(remembered(place, 1001), false);
   }
+  // A server a few ledgers behind is no other network.
+  assert.equal(beganAgain(after, 899), false);
+  assert.equal(beganAgain(after, 898), true);
+  assert.equal(beganAgain({ ledger: 1000, cursor: undefined }, 850), true);
 });
 
 /** An app with room for one record, which takes a while to let go of it. */
