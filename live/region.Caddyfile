@@ -42,8 +42,8 @@
 	@contracts path /app.json /game.json /market.json /market-xlm.json
 	header @contracts Access-Control-Allow-Origin *
 	header {
-		# The pages keep players' keys: no script but our own, and in nobody else's frame.
-		Content-Security-Policy "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		# The pages keep players' keys: no script but our own, no answers from or to anyone but our own servers and Stellar's, and in nobody else's frame.
+		Content-Security-Policy "script-src 'self'; connect-src {$TALKS_TO:'self' https:} https://soroban-testnet.stellar.org https://friendbot.stellar.org; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 		Referrer-Policy strict-origin-when-cross-origin
 		X-Content-Type-Options nosniff
 	}
@@ -55,7 +55,7 @@
 	root {$DIST:/dist}/holdfast
 	import page
 	# Its rules are WebAssembly, and its textures are unpacked in workers the page writes.
-	header Content-Security-Policy "script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+	header Content-Security-Policy "script-src 'self' 'wasm-unsafe-eval'; connect-src {$TALKS_TO:'self' https:} https://soroban-testnet.stellar.org https://friendbot.stellar.org blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }
 
 (member) {
