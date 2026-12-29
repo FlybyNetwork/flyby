@@ -140,6 +140,18 @@ test("a program signs nothing for a shop that wants what it may not pay", async 
   }
 });
 
+test("a program pays the lowest of a shop's prices that its budget can pay, wherever that stands", async () => {
+  const shop = await open();
+  shop.use((request, response) => {
+    if (request.headers["payment-signature"]) return void shop.till(request, response);
+    const offer = { scheme: "exact", network: "stellar:testnet", asset: TOKEN_AT, payTo, maxTimeoutSeconds: 60, extra: { areFeesSponsored: true } };
+    const accepts = [{ ...offer, amount: String(5n * PRICE) }, { ...offer, amount: "1", asset: contractAt(8) }, { ...offer, amount: String(PRICE) }, { ...offer, amount: String(2n * PRICE) }];
+    response.writeHead(402, { "payment-required": pack({ x402Version: 2, resource: { url: shop.url }, accepts } as Asked) }).end();
+  });
+  assert.equal((await buyer().buy(shop.url, 3n * PRICE, take)).amount, PRICE);
+  assert.deepEqual(chain.paid().map(({ amount }) => amount), [PRICE]);
+});
+
 test("a shop that then asks for more than it said gets nothing", async () => {
   const shop = await open();
   await buyer().buy(shop.url, PRICE, take);
@@ -342,6 +354,26 @@ test("the same payment sent many times at once is one sale", async () => {
   assert.equal(new Set(all).size, 1);
   assert.match(all[0]!, /^answer/);
   assert.equal(chain.paid().length, 1);
+});
+
+test("whoever reads a payment without an identifier on Stellar and sends it to the shop gets no answer while its buyer waits", async () => {
+  const shop = await open(), server = chain.server();
+  let go = () => {};
+  const gate = new Promise<void>((done) => { go = done; });
+  const landed = new Promise<void>((done) => shop.start(PRICE, { server: { ...server, getTransaction: async (hash: string) => {
+    if (chain.paid().length) {
+      done();
+      await gate;
+    }
+    return server.getTransaction(hash);
+  } } as never }));
+  const payment = await signed(shop.url), first = get(shop.url, payment);
+  await landed;
+  const other = get(shop.url, payment);
+  setImmediate(() => setImmediate(go));
+  const [mine, theirs] = await Promise.all([first, other]);
+  assert.deepEqual([mine.status, theirs.status, settledOf(theirs).errorReason, theirs.headers.get("payment-required")], [200, 503, "settlement_pending", null]);
+  assert.deepEqual([(await get(shop.url, payment)).status, chain.paid().length], [402, 1]);
 });
 
 test("whoever sends a payment under another name while it lands gets nothing for it", async () => {

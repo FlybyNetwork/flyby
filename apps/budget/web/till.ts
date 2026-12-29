@@ -107,8 +107,8 @@ export class Till {
   #kept: Kept;
   /** The payment that each identifier belongs to. */
   #ids = new Map<string, string>();
-  /** The payments that are being answered now. */
-  #busy = new Map<string, { sale: Sale; work: Promise<Sale> }>();
+  /** The payments that are being answered now, and whether somebody waits for the answer. */
+  #busy = new Map<string, { sale: Sale; work: Promise<Sale>; isAsked?: boolean }>();
   /** When it took on each that it may still have, the oldest first. */
   #since = new Map<string, number>();
 
@@ -203,14 +203,18 @@ export class Till {
     const { id: key } = transfer;
 
     // A payment that it took on before is good for its answer whatever is sold now, and at what price.
-    const known = this.#taken(this.#busy.get(key)?.sale ?? this.#kept.get(key), id);
-    if (known) return known.isPaid ? known : this.#take(known);
+    const busy = this.#busy.get(key), known = this.#taken(busy?.sale ?? this.#kept.get(key), id);
+    // It may be on Stellar already, where everybody can read it. So its answer goes to one only.
+    if (busy?.isAsked && id === undefined) {
+      throw new Refused("settlement_pending", "That payment is being answered already, and one without an identifier is answered once", { status: 503 });
+    }
+    if (known) return known.isPaid ? known : this.#answer(known);
     if (id !== undefined && (this.#ids.get(id) ?? key) !== key) {
       throw new Refused("payment_identifier_conflict", "That identifier belongs to another payment", { status: 409 });
     }
     if (!goods) throw new Refused("invalid_payment_requirements", "Nothing is sold here", { status: 404 });
     this.#fits(payment, transfer, goods);
-    return this.#take({ key, ...(id === undefined ? {} : { id }), payment: payment.payload.transaction, payer: transfer.from, at: Date.now() }, goods);
+    return this.#answer({ key, ...(id === undefined ? {} : { id }), payment: payment.payload.transaction, payer: transfer.from, at: Date.now() }, goods);
   }
 
   /** A payment that was taken on before, if it's the same buyer who asks. Throws if not. */
@@ -220,6 +224,12 @@ export class Till {
       throw new Refused("invalid_exact_stellar_payload_already_used", "That payment was used already, and one without an identifier is answered once");
     }
     return known;
+  }
+
+  #answer(sale: Sale, goods?: Goods) {
+    const work = this.#take(sale, goods);
+    this.#busy.get(sale.key)!.isAsked = true;
+    return work;
   }
 
   /** Has a payment land once, however many ask for it. */

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { BID, openRpc, readOptions, type StellarNetwork } from "@flyby/sdk";
 import { Client as Account } from "@flyby/sdk/bindings/stellar/allowance/index.js";
 import { Address, authorizeInvocation, type Keypair, nativeToScVal, Operation, rpc, scValToNative, Account as Source, StrKey, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { exact } from "../../money.ts";
 import { save } from "../../saved.ts";
 import { budgetSays } from "./fate.ts";
 import { type Asked, LEDGER_S, networkOf, type Offer, pack, type Payment, PAYMENT_ID, readTransfer, SCHEME, type Settled, unpack, VERSION } from "./x402.ts";
@@ -111,6 +112,11 @@ export class Buyer {
     return (await new Account({ ...readOptions(this.#net), server: this.#server, contractId: this.#budget }).allowance()).result;
   }
 
+  /** What is left, to say at the end. If nobody can tell, what was done before is done all the same. */
+  async left() {
+    return this.look().then(({ total, spent }) => `${exact(total - spent)} of ${exact(total)} XLM is left in the budget`, (e) => `Stellar doesn't say what is left in the budget: ${because(e)}`);
+  }
+
   /** What an address sells, as its shop says: the prices that the budget can pay, in its token's smallest part, and why it can't pay the
    * others. Nothing is signed. */
   async offers(url: string) {
@@ -203,7 +209,7 @@ export class Buyer {
 
   #choose(offers: Offer[], { token, to }: { token: string; to: string[] }, most: bigint) {
     const no = (why: string) => new NotPaid(`Nothing was paid: ${why}`);
-    const ours = offers.find((offer) => !this.#whyNot(offer, { token, to }));
+    const [ours] = offers.filter((offer) => !this.#whyNot(offer, { token, to })).sort((one, other) => Number(BigInt(one.amount) - BigInt(other.amount)));
     if (!ours) throw no(offers.map((offer) => this.#whyNot(offer, { token, to })).join("; ") || "the shop takes no payment");
     if (BigInt(ours.amount) > most) throw no(`the shop asks for ${ours.amount}, and you pay ${most} at the most`);
     return ours;
