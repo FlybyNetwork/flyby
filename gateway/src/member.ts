@@ -454,7 +454,7 @@ export async function startMember(options: MemberOptions) {
           if (nameOf(its) === nameOf(session!)) newest = block;
         }).catch(() => {});
       }
-      if (looked >= newest!) seen.mustHave(claim);
+      if (looked >= newest!) throw seen.notMade(claim);
       if (performance.now() > end) throw new Error(`Not seen up to block ${seen.height}`);
     }
     const { hub, stellar, session: { operator } } = following;
@@ -1609,11 +1609,11 @@ export class Seen {
     return Math.max(...claims(claim.bundle).map(([what]) => first(what)!));
   }
 
-  /** Throws if our own engine made no such thing, once it has run every block that this can be in. One that began with a later state
-   * can't tell that of what may be from before it: it doesn't sign that, and has nothing against it either. */
-  mustHave(claim: Sent) {
-    if (this.mayBeBefore(claim)) return;
-    throw new Contradiction(`Not seen up to block ${this.height}: our engine made no such ${"out" in claim ? "cash-out" : "commit"}`);
+  /** For what our own engine never said, though it has run every block that this can be in. One that began with a later state can't tell
+   * what was before it, and an operator who asks for something false can make it look so. It signs neither, but raises no alarm. */
+  notMade(claim: Sent) {
+    if (this.mayBeBefore(claim)) return new Error(`This member began with the state of block ${this.from}, so it can't check what is from before that`);
+    return new Contradiction(`Not seen up to block ${this.height}: our engine made no such ${"out" in claim ? "cash-out" : "commit"}`);
   }
 
   /** Whether all of a claim that our engine never said can be from before it began, as far as what it said since can tell. */
