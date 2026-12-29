@@ -249,6 +249,12 @@ pub fn link(before: &[u8; 32], flip: &Flip, value: &[u8; 32]) -> [u8; 32] {
     *sha256(&bytes)
 }
 
+/// What a stake that waits is known by to the token. One on a coin in the air goes by the coin's `tag`, which is far larger.
+fn seat_id(stake: i128, heads: bool) -> u64 {
+    let id = u64::try_from(stake * 2 + i128::from(heads)).ok();
+    id.or_throw(CoinflipError::BadStake)
+}
+
 impl Coinflip {
     fn here(&self) -> Option<u64> {
         let here = self.here.try_get().none_if_missing().unwrap_or(false);
@@ -287,11 +293,24 @@ impl Coinflip {
         self.config.get().token.client().transfer(player, amount);
     }
 
+    /// Says that a player has this much here. Until a coin lands that is their stake, and who wins it is nobody's word.
+    fn hold(&self, id: u64, player: &ContractAddress, amount: i128) {
+        FlybyTokenClient::new(&self.config.get().token).hold_for(id, player, amount);
+    }
+
+    /// Takes a player out of their seat.
+    fn stand_up(&mut self, stake: i128, heads: bool, player: &ContractAddress) {
+        self.seats.at_mut(&(stake, heads)).delete_exclusive();
+        self.hold(seat_id(stake, heads), player, 0);
+    }
+
     fn toss(&mut self, flip: Flip) {
         let Player { address, seed } = flip.player;
         let seed = flip.rival.map_or(seed, |rival| both(&rival.seed, &seed));
         self.flips.at_mut(&flip.tag).set_exclusive(&flip);
+        self.hold(flip.tag, &address, flip.stake);
         if let Some(rival) = flip.rival {
+            self.hold(flip.tag, &rival.address, flip.stake);
             self.met.at_mut(&rival.address).set_exclusive(&address);
         }
         log_event(&TossEvent {
@@ -312,7 +331,9 @@ impl Coinflip {
             ..
         } = flip;
         self.flips.at_mut(&tag).delete_exclusive();
+        self.hold(tag, &player.address, 0);
         if let Some(Player { address, .. }) = rival {
+            self.hold(tag, &address, 0);
             // Somebody else may have come for another stake of theirs since.
             let last = self.met.at(&address).try_get().none_if_missing();
             if last == Some(player.address) {
@@ -435,6 +456,7 @@ impl Coinflip {
         if rival.is_none() && waits {
             ensure(self.seat(stake, heads).is_none(), CoinflipError::SeatTaken);
             self.seats.at_mut(&(stake, heads)).set_exclusive(&player);
+            self.hold(seat_id(stake, heads), &address, stake);
             log_event(&SeatEvent {
                 player: address,
                 stake,
@@ -442,8 +464,8 @@ impl Coinflip {
                 is_taken: true,
             });
         } else {
-            if rival.is_some() {
-                self.seats.at_mut(&(stake, !heads)).delete_exclusive();
+            if let Some(rival) = &rival {
+                self.stand_up(stake, !heads, &rival.address);
             } else {
                 ensure(
                     stake <= self.bank.get() / SHARE,
@@ -474,7 +496,7 @@ impl Coinflip {
             seat.is_some_and(|seat| seat.address == player),
             CoinflipError::NobodyWaits,
         );
-        self.seats.at_mut(&(stake, heads)).delete_exclusive();
+        self.stand_up(stake, heads, &player);
         log_event(&SeatEvent {
             player,
             stake,
@@ -504,9 +526,8 @@ impl Coinflip {
             self.in_the_air(&player.address).is_none(),
             CoinflipError::InTheAir,
         );
-        for heads in [true, false] {
-            self.seats.at_mut(&(stake, heads)).delete_exclusive();
-        }
+        self.stand_up(stake, true, &heads.address);
+        self.stand_up(stake, false, &tails.address);
         self.toss(Flip {
             player,
             rival: Some(rival),

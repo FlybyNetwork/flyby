@@ -7,6 +7,10 @@ use std::collections::BTreeMap;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
 
+#[path = "../../../../engine/testapp/holds.rs"]
+mod holds;
+use holds::Holds;
+
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
 const ONE: i128 = 10_000_000;
@@ -41,6 +45,7 @@ struct World {
     tags: RefCell<BTreeMap<&'static str, u64>>,
     /// How many values each tag was given.
     asked: RefCell<BTreeMap<u64, u64>>,
+    said: Holds,
 }
 
 impl World {
@@ -68,6 +73,7 @@ impl World {
             now: Cell::new(0),
             tags: RefCell::default(),
             asked: RefCell::default(),
+            said: Holds::default(),
         };
         w.run("operator", || {
             port().initialize(&who("operator"));
@@ -114,7 +120,9 @@ impl World {
         caller: &str,
         f: impl FnOnce() -> R + std::panic::UnwindSafe + 'static,
     ) -> TransactResult {
-        self.env.transact(|tx| tx.call(&who(caller)).run(f))
+        let result = self.env.transact(|tx| tx.call(&who(caller)).run(f));
+        self.said.hear(&result, &[who("token")]);
+        result
     }
 
     /// Goes on by this long, to a new block.
@@ -140,6 +148,12 @@ impl World {
             .assert_return_as();
         assert_eq!(held % ONE, 0);
         held / ONE
+    }
+
+    /// What the coin says it has for each, in whole XLM.
+    fn kept(&self) -> [i128; 3] {
+        ["alice", "bob", "carol"]
+            .map(|name| self.said.of(who("token"), who("coinflip"), who(name)) / ONE)
     }
 
     fn balances(&self) -> [i128; 3] {
@@ -426,12 +440,13 @@ fn two_who_came_in_one_block_are_matched_by_anyone() {
     assert!(w.look("carol").seats.is_empty());
     let flip = w.look("alice").flip.unwrap();
     assert_eq!((w.look("bob").flip, flip.heads), (Some(flip), true));
+    assert_eq!(w.kept(), [10, 10, 0]);
     fails(w.meet(10), CoinflipError::NobodyWaits);
     let (landed, heads) = w.answer("alice", Some("bob"));
     landed.assert_success();
     let won = if heads { 10 } else { -10 };
     assert_eq!(w.balances(), [PURSE + won, PURSE - won, PURSE]);
-    assert_eq!(w.balance("coinflip"), BANK);
+    assert_eq!((w.balance("coinflip"), w.kept()), (BANK, [0; 3]));
 }
 
 #[test]
@@ -805,6 +820,17 @@ fn the_money_always_adds_up() {
             let waiting: i128 = seats.keys().map(|(stake, _)| stake).sum();
             let flying: i128 = air.values().map(|tossed| 2 * tossed.stake).sum();
             assert_eq!(w.balance("coinflip"), bank + waiting + flying);
+            let mut stakes = [0; 3];
+            for ((stake, _), who) in &seats {
+                stakes[*who] += stake;
+            }
+            for (who, tossed) in &air {
+                stakes[*who] += tossed.stake;
+                if let Some(rival) = tossed.rival {
+                    stakes[rival] += tossed.stake;
+                }
+            }
+            assert_eq!(w.kept(), stakes);
         }
     }
 }
