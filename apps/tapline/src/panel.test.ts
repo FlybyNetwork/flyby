@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { file, type Result, resultOf, sums } from "./panel.ts";
 
-const one = (column: number, row: number, stake = 1, paid = 0): Result => ({ column, row, stake, paid });
+const one = (column: number, row: number, stake = 1, paid = 0): Result => ({ column, row, height: 10, stake, paid });
 
 test("the history has each square once, the newest first", () => {
   let list: Result[] = [];

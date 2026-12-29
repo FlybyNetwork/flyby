@@ -53,10 +53,14 @@
         <h2 id="per">Stake</h2>
         <div id="stakes" role="radiogroup" aria-labelledby="per"></div>
       </div>
+      <button id="more" type="button" popovertarget="fine" aria-label="Settings and small print" title="Settings and small print">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h8M18 8h2M4 16h2M12 16h8" /><circle cx="15" cy="8" r="3" /><circle cx="9" cy="16" r="3" /></svg>
+      </button>
       <div id="words">
         <div id="start">
           <p><b>Tap a square. If the line touches it, you win.</b></p>
           <p id="late"></p>
+          <p id="falls"></p>
         </div>
         <p id="brief" aria-hidden="true"><b></b> <span></span></p>
         <p id="notice" role="status"></p>
@@ -69,7 +73,8 @@
       <ul id="results"></ul>
       <button id="shut" type="button">Close</button>
     </section>
-    <footer>
+    <footer id="fine" popover>
+      <p id="drops"><label>If the odds fall as my tap lands, take <select id="drop"></select></label></p>
       <p id="terms"><span id="keeps">In our tests the pool kept about 4 of every 100 staked.</span> <a href="/odds/">Odds</a> <a href="/fair-play/">Fair play</a></p>
       <p id="chain"><a href="/fair-play/#live">Withdrawals <span>and price hashes are </span>on Stellar</a></p>
       <p id="on"><a href="http://localhost:5172">Built on Flyby</a></p>

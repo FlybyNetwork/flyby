@@ -34,6 +34,7 @@
 </ul>
 <h3>New</h3>
 <ul>
+<li>The price feed answers <a href="/docs/reference/services/#moments"><code>first</code></a>: the first price from a time on, with its averages. It keeps the last 4,096. A session that was opened before has the old feed, so open a new one to use it.</li>
 <li>With <a href="/docs/operator/#old-blocks"><code>--keep-hours</code></a> a session keeps the events and receipts of its last hours only, so its disk doesn't fill up. <code>/status</code> then has <code>oldestBlock</code>, and a question about an older block gets an error. <code>oldestKept</code> of <code>@flyby/sdk</code> reads from that error where to go on.</li>
 <li>A witness or a council member <a href="/docs/council/#recent">can begin with a recent state</a> and not only with the first block. It then checks that this led to a state that was signed on Stellar.</li>
 <li><a href="/docs/stellar/#record"><code>record!</code></a> defines a record once, for both contracts and the page. A new app has its fields in <code>stellar/src/record.rs</code>. Apps you made before go on as they are.</li>

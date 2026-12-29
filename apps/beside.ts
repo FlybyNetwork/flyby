@@ -1,9 +1,9 @@
 let isOn = false;
 
 /** What lies over a whole board, so that a press beside it is a bet easily. */
-const OVER = "#apps-list, #sign-menu", OPEN = ":is(#apps-list, #sign-menu):popover-open";
+const OVER = "#apps-list, #sign-menu, #fine", OPEN = `:is(${OVER}):popover-open`;
 
-/** A press beside the open list of apps or the account's menu closes it, and does nothing else: the browser hands it on to what lies there, which may be a bet. */
+/** A press beside the open list of apps, the account's menu or Tapline's small print closes it, and does nothing else: the browser hands it on to what lies there, which may be a bet. */
 export function pressBeside() {
   if (isOn) return;
   isOn = true;

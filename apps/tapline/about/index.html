@@ -34,7 +34,7 @@
         <h1>How Tapline works</h1>
         <p>
           Bitcoin's price draws the line. Tap a square, and if the line touches it, you win what it shows. There's a board for XLM too.
-          The contract works out the odds itself and sets your full payout aside when your tap lands. A hash of the prices that decide
+          The contract works out the odds itself. A tap counts at the odds when it lands. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above, so a 30x square may count at 15x. If they fell further, your whole stake comes back. The full payout of a tap that counts is set aside then. A hash of the prices that decide
           it goes to Stellar.
         </p>
         <a class="button big" href="/">Open the board</a>
@@ -73,7 +73,7 @@
           <p><b id="span">80 ms</b> across, room for <b id="blocks">8</b> session blocks at the target speed</p>
         </div>
         <ol id="steps">
-          <li><button type="button">Tap</button><p>Your browser signs it with a key it made for you. The contract takes the stake and sets your full payout aside.</p></li>
+          <li><button type="button">Tap</button><p>Your browser signs it with a key it made for you. The contract takes the stake, and 50&nbsp;ms later it fixes the odds and sets your full payout aside.</p></li>
           <li><button type="button">Confirmed</button><p>In our test from a home, a tap was confirmed 67&nbsp;ms after signing, at the median. 38 of 40 clicks were confirmed. One came as the odds moved, and one was on a square without a number. On the server itself a simple call took 15&nbsp;ms, with our own patches to the engine.</p></li>
           <li><button type="button">Settled</button><p>Our own program pays a touched square at once. Anyone else can ask for the payment too.</p></li>
           <li><button type="button">Withdrawn</button><p>Your balance goes to your Stellar account in a real transaction. One withdrawal leaves per ledger, so a queue takes longer.</p></li>
@@ -86,14 +86,15 @@
         <div class="drawing">
           <figure>
             <p class="wide">5 seconds</p>
-            <p class="tall">$10</p>
+            <p class="tall">$5</p>
             <div class="square"><b>3.40×</b><span>Stake 1, get 3.40 back</span></div>
           </figure>
           <dl>
-            <div><dt>1.05× to 25×</dt><dd>What a square can pay.</dd></div>
+            <div><dt>1.05× to 100×</dt><dd>What a square can pay.</dd></div>
             <div><dt>1 second</dt><dd>Taps close this long before a column starts.</dd></div>
             <div><dt>40 seconds</dt><dd>How far ahead you can tap: eight columns.</dd></div>
-            <div><dt>1/20</dt><dd>The most of its free pool the game can lose on one column.</dd></div>
+            <div><dt>1/20</dt><dd>The most of its free pool the game can lose on one column, half of it on each side of the price.</dd></div>
+            <div><dt>$500</dt><dd>The most one square pays, all your taps on it together.</dd></div>
             <div><dt>4 of 100</dt><dd>About what the pool kept in our test on Bitcoin's real prices, from 2 to 7 by quarter. On XLM it was 13, tested on 47 hours. Expect to get back less than you stake.</dd></div>
           </dl>
         </div>
@@ -139,7 +140,8 @@
             <ul>
               <li>One contract on the session holds every tap: stake, odds, payout and result.</li>
               <li>Your payout is set aside in full. The owner can withdraw only the rest.</li>
-              <li>If the odds drop by more than a tenth before your tap lands, it's refused and you keep your stake.</li>
+              <li>If the odds fall by more than 30% before your tap lands, or by more than half on a square above 5x, your stake comes back. On the board you can choose 10%, 20% or any drop instead.</li>
+              <li>Tap a square again to add to your bet. Each tap counts at its own odds. One square pays at most $500.</li>
               <li>The price comes from outside the contract. One operator posts it and runs the session, and Stellar doesn't check its work. <a href="/fair-play/">Read what that means</a> first.</li>
             </ul>
           </div>

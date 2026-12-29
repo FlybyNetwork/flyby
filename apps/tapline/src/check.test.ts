@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { mock, test } from "node:test";
 import { type Checked, saysOf } from "./proof.ts";
-import { DOLLAR } from "./market.ts";
 
 const START = 340_000_000 * 5;
 const COMMIT = { tx: "ab".repeat(32), ledger: 7, from: START - 30, until: START + 40, hash: "cd".repeat(32), isSame: false, isOld: false };
@@ -11,7 +10,7 @@ const GONE: Checked = { bars: Array.from({ length: 5 }, (_, i) => ({ second: STA
 
 let found = GONE;
 const app = "1".repeat(32);
-const engine = { config: { view: async () => ({ value: { row: 10n * DOLLAR, feed: new Uint8Array(32) } }) } };
+const engine = { config: { view: async () => ({ value: { feed: new Uint8Array(32) } }) } };
 mock.module("@flyby/sdk", { namedExports: { engineAddress: () => new Uint8Array(32), openFlyby: async () => ({ client: {}, status: { network: { passphrase: "Test" } } }) } });
 mock.module("./totals.ts", { namedExports: { homeOf: async () => "C".repeat(56), look: async () => ({}), rowsOf: () => [] } });
 mock.module("./tapline.ts", { namedExports: { Tapline: { v0_1: engine } } });
@@ -33,7 +32,7 @@ test("the page tells of prices that are gone though Stellar has their hash, and 
   t.mock.method(globalThis, "fetch", async () => ({ json: async () => ({ app }) }));
   Object.assign(globalThis, {
     document: { getElementById: $, createElement: element, querySelectorAll: () => [] },
-    location: { search: `?market=${app}&column=${START / 5}&row=6000&end=won` },
+    location: { search: `?market=${app}&column=${START / 5}&row=6000&height=1000000000&end=won` },
   });
   await import("./fair-page.ts");
   for (let i = 0; i < 100 && !elements["c-commits"]; i++) await new Promise((done) => setTimeout(done, 10));
@@ -48,7 +47,7 @@ test("so does the check from a terminal, and it fails", async (t) => {
   const exit = t.mock.method(process, "exit", (() => {}) as never);
   const { argv } = process;
   t.after(() => (process.argv = argv));
-  process.argv = ["node", "check.ts", String(START / 5), "6000", "btc", "http://session", app];
+  process.argv = ["node", "check.ts", String(START / 5), "6000", "1000000000", "btc", "http://session", app];
   await import("../keeper/check.ts");
   assert.match(lines.at(-1)!, DIFFER);
   assert.ok(lines.some((line) => line.includes(COMMIT.tx) && /GIVE ANOTHER ONE/.test(line)));
