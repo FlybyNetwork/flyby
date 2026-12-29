@@ -18,6 +18,8 @@ if (!file || !values.to) {
   process.exit(1);
 }
 const { key, refused, ...session } = JSON.parse(await readFile(file, "utf8")) as Left & { key?: string; refused?: string[] };
+// The server named in the file may have been the operator's own, and gone with it.
+session.network = Object.values(NETWORKS).find(({ passphrase }) => passphrase === session.network.passphrase) ?? session.network;
 const seed = key === undefined ? undefined : Uint8Array.from(Buffer.from(key, "hex"));
 if (seed && seed.length !== 32) throw new Error(`The key in ${file} is not 32 bytes in hex`);
 const isRefused = !!refused?.includes(values.to);
