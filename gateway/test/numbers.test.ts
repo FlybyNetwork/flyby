@@ -477,10 +477,11 @@ test("a session doesn't start while its clock is far ahead, and does while Stell
   t.mock.method(globalThis, "fetch", async () => (isUp ? new Response("{}", { headers: { date: new Date(date()).toUTCString() } }) : Promise.reject(new Error("down"))));
   const check = (closed: () => number, ms = 0) => checkClock({ serverURL: new URL("http://127.0.0.1:1"), getLatestLedger: async () => ({ closeTime: String(closed()) }) } as never, (e) => failed.push(e), ms);
   const now = () => Math.floor(Date.now() / 1000);
-  await check(() => now() - 45);
+  const isNow = (time: number) => assert(Math.abs(time - Date.now()) < 1000);
+  isNow(await check(() => now() - 45));
   assert.deepEqual(failed, []);
   // One that is behind writes nothing that can't be made up for, but nothing is paid with it.
-  await check(() => now() + 3600);
+  assert(Math.abs((await check(() => now() + 3600)) - Date.now() - 3_600_000) < 2000);
   assert.match(String(failed.pop()), /clock is 3(600|599) seconds behind Stellar/);
   await assert.rejects(check(() => now() - 6 * 3600), /clock is 2160\d seconds ahead/);
   // It's put right, or another of Stellar's servers answers.
@@ -490,7 +491,7 @@ test("a session doesn't start while its clock is far ahead, and does while Stell
   assert.deepEqual(failed, []);
   // Its ledgers are as old, but its server has the same time as we do.
   date = () => Date.now() - 20_000;
-  await check(() => now() - 6 * 3600);
+  isNow(await check(() => now() - 6 * 3600));
   assert.match(String(failed.pop()), /newest ledger is 2160\d seconds old, though/);
   // While a session runs, only that clock is looked at.
   const running = async () => clockFault(await clockOff("http://127.0.0.1:1"));
