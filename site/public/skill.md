@@ -128,7 +128,7 @@ Read the app in it that is closest to what you make, [each explained](https://fl
 - `dice`: random values, with scores kept on Stellar
 
 At the end tell the user the address of the page, what you built, how to start it again (`npm run dev` in the project), and that it's test money on testnet. If they want it on GitHub, push it with git: an upload in the browser doesn't go by `.gitignore`, and `.env` and `data` hold keys. To let others use it: https://flyby.network/docs/online/
-If it goes online, tell the user what keeps it there: the first line of that page again a few days after the first deploy and then every week, without `--replace`, or Stellar archives the contract. While many people use it, more often, as the contract pays for what it stores. And when we clear the public session, all three lines and a new upload.
+If it goes online, tell the user what keeps it there: the first line of that page again a few days after the first deploy and then every week, without `--replace`, or Stellar archives the contract. While many people use it, more often, as the contract pays for what it stores. And when we clear the public session, all three lines and a new upload. An app made from `predict`, `budget`, `dice` or `auction` also has a program that has to run all the time, or `predict` takes no bets and `budget` sells nothing: https://flyby.network/docs/online/#programs
 
 ### A session of your own
 
