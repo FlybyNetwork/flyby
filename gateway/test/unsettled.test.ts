@@ -102,7 +102,10 @@ test("a session that began with an older feed starts again, and its unsettled pr
   const dir = mkdtempSync(join(tmpdir(), "flyby-"));
   const start = () => startSession({ dir, stellar: NETWORKS.local, port: 9797, blockMs: 10, report: () => {}, onError: console.error });
   let session = await start();
+  const posting: (() => void)[] = [], errors: unknown[] = [];
   t.after(async () => {
+    // A price that is on its way when the session stops is lost, which is no fault.
+    for (const stop of posting) stop();
     await session.stop();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -117,8 +120,9 @@ test("a session that began with an older feed starts again, and its unsettled pr
   assert.deepEqual(await Promise.all([old, now].map((feed) => canMark(session.client, feed))), [false, true]);
   const source = { latest: () => ({ price: 1, at: Date.now(), isUnsettled: true }), stop() {} };
   const wallet = { execute: session.wallet.execute, join: together(session.wallet) };
-  for (const [feed, marks] of [[old, false], [now, true]] as const) t.after(postPrices(wallet, feed, source, { blockMs: () => 100 }, assert.ifError, marks));
+  for (const [feed, marks] of [[old, false], [now, true]] as const) posting.push(postPrices(wallet, feed, source, { blockMs: () => 100 }, (e) => errors.push(e), marks));
   const isPosted = async (feed: typeof older) => Date.now() - Number((await whole(() => FlybyFeed.v0_1.quote.view({ client: session.client, address: feed, args: undefined }))).value?.at ?? 0n) / 1e6 < 1000;
   await shows(() => isPosted(old), true, "the older feed has the price");
   await shows(() => isPosted(now), true, "and so has the other");
+  assert.deepEqual(errors, []);
 });
