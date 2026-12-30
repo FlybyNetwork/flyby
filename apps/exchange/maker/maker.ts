@@ -172,6 +172,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
 
   /** The block from which on it has had nothing in the book. */
   let emptyAt: bigint | undefined;
+  /** The block of its last call. An answer from before that says nothing of what is in the book now. */
+  let putAt = 0n;
   /** Before its offers are out, so that its file never says that nothing is while something can trade. */
   function offers() {
     emptyAt = undefined;
@@ -190,14 +192,15 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       }),
       place,
     );
-    if (!wanted.length) emptyAt = receipt.blockHeight;
+    putAt = receipt.blockHeight;
+    if (!wanted.length) emptyAt = putAt;
     return answers(receipt).filter((o) => !o.open && !o.traded).length;
   }
 
   async function mine() {
     const { value, stateBlockHeight } = await orders.view({ client, address: app, args: { owner: me } });
     if (value.bids.length || value.asks.length) offers();
-    else emptyAt ??= stateBlockHeight;
+    else if (stateBlockHeight >= putAt) emptyAt ??= stateBlockHeight;
     const side = (buy: boolean, list: typeof value.bids) =>
       list.map((o) => ({ id: Number(o.id), buy, price: Number(o.price), lots: Number(o.lots), until: Number(o.until) }));
     return [...side(true, value.bids), ...side(false, value.asks)];
@@ -277,10 +280,14 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     // What fails is tried again each round, and it offers nothing before that worked.
     if (day.whole || (await count(day, tip).then(() => true, () => false))) store();
   }
+  /** Takes its offers away and counts to the end. The list of trades can be a moment behind. */
+  async function end() {
+    await put([]);
+    for (let tries = 0; tries < 30 && saved.day && !saved.day.stopped && !isEmptyNoted; tries++) await finish(emptyAt!).then(() => sleep(100));
+  }
 
   /** Fetches test tokens of whichever kind has run low. */
   async function restock(price: number) {
-    await put([]);
     const [b, q] = await Promise.all([flyby.balance(base, me), flyby.balance(quote, me)]);
     const { base: needsBase, quote: needsQuote } = scarce(price, { base: Number(b) / LOT, quote: Number(q) }, settings, stock);
     if (needsBase || saved.deposit) {
@@ -375,7 +382,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     if (saved.deposit || (low && performance.now() - restocked > RESTOCK_MS)) {
       // With nothing on offer, no trade can slip in after the count.
       if (open.length) return void (await put([]));
-      await finish(tip);
+      await end();
       day.began = undefined;
       store();
       now("restocking");
@@ -453,9 +460,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       stopping = true;
       endSaves?.();
       await work;
-      await put([]);
-      // The list of trades can be a moment behind.
-      for (let tries = 0; tries < 30 && saved.day && !saved.day.stopped && !isEmptyNoted; tries++) await finish(emptyAt!).then(() => sleep(100));
+      await end();
     },
   };
 }
