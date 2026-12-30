@@ -48,7 +48,7 @@ const { positionals: [given], values } = parseArgs({ allowPositionals: true, opt
 if (!given) throw new Error("Name a folder: node evidence/silent.ts <folder> [--short]");
 const folder = resolve(given);
 const root = join(import.meta.dirname, "..");
-const file = join(folder, "state.json");
+const file = join(folder, "keys.json");
 const xlm = (amount: bigint) => `${Number(amount) / Number(TOKEN)} XLM`;
 const signed = (amount: bigint) => `${amount > 0n ? "+" : ""}${xlm(amount)}`;
 const now = () => new Date().toISOString().slice(0, 19).replace("T", " ");
@@ -70,8 +70,8 @@ const said = async (state: Pick<State, "hub" | "since">, name: string, player?: 
 
 /** What a player runs, with the file that "Your money" saves in an app. */
 async function leave({ name, account }: Player) {
-  say(`$ npm run leave -- ${name}.json --to ${account}`);
-  const { stdout } = await promisify(execFile)("npm", ["run", "--silent", "leave", "--", join(folder, `${name}.json`), "--to", account], { cwd: root });
+  say(`$ npm run leave -- ${name}/key.json --to ${account}`);
+  const { stdout } = await promisify(execFile)("npm", ["run", "--silent", "leave", "--", join(folder, name, "key.json"), "--to", account], { cwd: root });
   say(stdout.trim());
 }
 
@@ -125,7 +125,7 @@ async function play() {
     : "That is contracts/stellar/flyby_hub.wasm as built, so the wait is 17,280 ledgers, about a day.");
   say(`Operator ${operator}, whose gateway and engine run only for this`);
 
-  const out = join(folder, "coin.json");
+  const out = join(folder, "app.json");
   await promisify(execFile)(process.execPath, ["deploy.ts", "--gateway", url, "--dir", join(folder, "coin"), "--out", out], { cwd: join(root, "apps/coinflip") });
   const coin = engineAddress(JSON.parse(readFileSync(out, "utf8")).app);
   const { look, flip } = Coinflip.v0_1;
@@ -145,7 +145,8 @@ async function play() {
     await flyby.faucet(wallet.account.address);
     await flyby.deposit(key, token.stellar, wallet.account.address, brought);
     await until("the credit", async () => (await flyby.balance(money, wallet.account.address)) === brought);
-    writeFileSync(join(folder, `${name}.json`), JSON.stringify({ app: "coinflip", network: net, hub: hubId, operator, tokens: [token.stellar], key: seed.toString("hex") }), { mode: 0o600 });
+    mkdirSync(join(folder, name), { mode: 0o700 });
+    writeFileSync(join(folder, name, "key.json"), JSON.stringify({ app: "coinflip", network: net, hub: hubId, operator, tokens: [token.stellar], key: seed.toString("hex") }), { mode: 0o600 });
     state.players.push({ name, account: key.publicKey(), secret: key.secret(), address, brought, had: brought });
     say(`${name}  ${xlm(brought)}\n${link(await said(state, "deposited", address))}`);
   }

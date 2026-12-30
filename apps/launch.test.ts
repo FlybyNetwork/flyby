@@ -20,6 +20,8 @@ const flyby = {
     tasks: toBase58(address(4)), random: toBase58(address(5)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
   },
   faucet: async () => {},
+  hasRoom: async () => {},
+  arrived: async () => true,
   client: { getBalance: async () => ({ rawBalance: 1000n * sdk.TOKEN }) },
   wallet: () => ({ account: { address: address(2) } }),
 };
@@ -27,7 +29,7 @@ let stale = false;
 let canDeploy = false;
 mock.module("./stale.ts", { namedExports: { isStale: () => stale } });
 /** The app's record, while the hub has it as lent. One that was asked back goes home after so many looks. */
-let record: { operator: number; engine_app: Uint8Array; rollback_from?: number } | undefined, looks = 2;
+let record: { operator: number; engine_app: Uint8Array; rollback_from?: number; delegation?: bigint } | undefined, looks = 2;
 const looked = () => { if (record?.rollback_from && !looks--) record = undefined; };
 /** How far the pauses took the clock. */
 let ahead = 0;
@@ -57,7 +59,7 @@ async function again(saved: object, result: () => unknown = () => null, ...flags
     await launch({
       stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}),
       deploy: async () => ({ signAndSend: async () => ({ result: { options: { contractId: HOME } } }) }),
-      join: async (_: Home, { engine_app }: { engine_app: Uint8Array }) => ({ signAndSend: async () => { sent.push("join"); result(); if (hasBets) { assert(!record); record = { operator: 1, engine_app }; } return { result: null }; } }),
+      join: async (_: Home, { engine_app }: { engine_app: Uint8Array }) => ({ signAndSend: async () => { sent.push("join"); result(); if (hasBets) { assert(!record); record = { operator: 1, engine_app, delegation: 1n }; } return { result: null }; } }),
       owes: holdsMoney ? async () => ({ parts: [] }) : undefined,
       lends: hasBets ? { key: "table", close: (home: Home) => home.close(), rollback: () => assert.fail("it isn't gone") } : undefined,
     } as unknown as App<Home>);
@@ -143,7 +145,7 @@ test("an app with bets takes no new ones before it's looked at and replaced, and
   left = undefined;
   const page = await again(saved, undefined, "--replace");
   assert.deepEqual([sent, page.stopped, page.app], [["look old", "join"], undefined, toBase58(address(3))]);
-  assert.deepEqual(record, { operator: 1, engine_app: Buffer.from(address(3)) });
+  assert.deepEqual(record, { operator: 1, engine_app: Buffer.from(address(3)), delegation: 1n });
 });
 
 test("one that can't be closed is left alone, unless told otherwise", async (t) => {
@@ -167,7 +169,7 @@ test("a new contract on the session gets the record of the one before it, once t
   const saved: Kept = { ...OLD, joined: true };
   await again(saved, undefined, "--keep-stellar");
   assert.deepEqual(sent, ["close", "look old", "join"]);
-  assert.deepEqual(record, { operator: 1, engine_app: Buffer.from(address(3)) });
+  assert.deepEqual(record, { operator: 1, engine_app: Buffer.from(address(3)), delegation: 1n });
 });
 
 test("an app that takes no new bets stays that way at the next setups, until it's told to go on", async (t) => {
@@ -211,4 +213,24 @@ test("a stop that Stellar doesn't take isn't told as one, and is asked for again
   hasBets = false;
   await assert.rejects(again({ hash: built, joined: true }, undefined, "--stop"), /^Error: exit$/);
   assert.match(wrong.pop()!, /^dice has no --stop/);
+});
+
+test("a full session gets no record, and one that it sent back is lent again by the next setup", async (t) => {
+  const { said } = heard(t);
+  hasBets = true;
+  const was = { hasRoom: flyby.hasRoom, arrived: flyby.arrived };
+  t.after(() => Object.assign(flyby, was));
+  const saved: Kept & { lent?: boolean } = { hash: built };
+  flyby.hasRoom = async () => { throw new sdk.NotTaken("This session has nearly run out of room"); };
+  assert.equal((await again(saved)).stopped, true);
+  assert.deepEqual([sent, saved.lent], [[], undefined]);
+  assert(said.some((line) => /^dice can't go on here: This session has nearly run out of room$/.test(line)));
+  flyby.hasRoom = was.hasRoom;
+  flyby.arrived = async () => { record = undefined; return false; };
+  assert.equal((await again(saved)).stopped, true);
+  assert.deepEqual([sent, saved.lent], [["join"], undefined]);
+  assert(said.some((line) => /the session sent its record back/.test(line)));
+  flyby.arrived = was.arrived;
+  assert.equal((await again(saved)).stopped, undefined);
+  assert.deepEqual([sent, saved.lent], [["join", "join"], true]);
 });

@@ -1,0 +1,57 @@
+30 December 2026, 00:20 to 00:27 UTC, commit d94752c8. A fresh clone on a PC: AMD Ryzen 7 9850X3D, 6 of its 16 threads and 8 GB for an
+Ubuntu 24.04.5 container, with other jobs running (a load of 11 before and 25 after). Node 24.24.0, no Rust. A session of its own on Stellar
+testnet, with the engine that npm start picks: Thruput 0.49.1 with our patches (flyby.3). Its download wasn't public yet, so the archive was
+put into .tools by hand.
+
+  12 s  npm ci
+  98 s  npm start -- --apps holdfast, until it was up
+
+The PC's clock jumped back by about half a second every 32 s during the match, so don't take its times for a measurement. It may also have
+had a part in the refusals, which we haven't checked. The match was played once. The rest is what npm run match printed, unchanged:
+
+
+> prematch
+> node old-node.cjs
+
+
+> match
+> node --disable-warning=ExperimentalWarning apps/holdfast/host/match.ts
+
+Opening an arena for eight bots. The first time, that deploys two contracts and takes about half a minute.
+They play until one has 20 kills, for six minutes at most.
+0:21  Bold Node 94: 2, Lone Mesh 11: 1, Sharp Vertex 77: 0, Quiet Mesh 22: 0, Far Pulse 67: 0, Wide Carrier 36: 0, Dark Carrier 58: 0, Fast Array 16: 0
+0:36  Bold Node 94: 2, Sharp Vertex 77: 2, Quiet Mesh 22: 1, Far Pulse 67: 1, Lone Mesh 11: 1, Dark Carrier 58: 0, Wide Carrier 36: 0, Fast Array 16: 0
+0:51  Sharp Vertex 77: 3, Lone Mesh 11: 2, Wide Carrier 36: 2, Bold Node 94: 2, Quiet Mesh 22: 1, Far Pulse 67: 1, Dark Carrier 58: 1, Fast Array 16: 0
+1:06  Wide Carrier 36: 4, Bold Node 94: 3, Sharp Vertex 77: 3, Quiet Mesh 22: 2, Lone Mesh 11: 2, Dark Carrier 58: 2, Far Pulse 67: 1, Fast Array 16: 0
+1:21  Bold Node 94: 5, Wide Carrier 36: 4, Sharp Vertex 77: 3, Lone Mesh 11: 3, Quiet Mesh 22: 2, Dark Carrier 58: 2, Far Pulse 67: 1, Fast Array 16: 0
+1:36  Bold Node 94: 6, Wide Carrier 36: 5, Lone Mesh 11: 4, Sharp Vertex 77: 4, Dark Carrier 58: 3, Quiet Mesh 22: 2, Far Pulse 67: 1, Fast Array 16: 0
+1:51  Bold Node 94: 7, Wide Carrier 36: 5, Sharp Vertex 77: 4, Lone Mesh 11: 4, Dark Carrier 58: 4, Quiet Mesh 22: 3, Far Pulse 67: 2, Fast Array 16: 0
+2:06  Bold Node 94: 7, Wide Carrier 36: 5, Dark Carrier 58: 5, Sharp Vertex 77: 5, Lone Mesh 11: 5, Quiet Mesh 22: 3, Far Pulse 67: 3, Fast Array 16: 1
+2:21  Bold Node 94: 7, Lone Mesh 11: 7, Quiet Mesh 22: 5, Sharp Vertex 77: 5, Wide Carrier 36: 5, Dark Carrier 58: 5, Far Pulse 67: 4, Fast Array 16: 2
+2:36  Bold Node 94: 9, Dark Carrier 58: 7, Lone Mesh 11: 7, Quiet Mesh 22: 5, Sharp Vertex 77: 5, Wide Carrier 36: 5, Far Pulse 67: 4, Fast Array 16: 3
+2:51  Bold Node 94: 9, Dark Carrier 58: 8, Lone Mesh 11: 8, Wide Carrier 36: 6, Far Pulse 67: 5, Sharp Vertex 77: 5, Quiet Mesh 22: 5, Fast Array 16: 3
+3:06  Bold Node 94: 10, Dark Carrier 58: 8, Lone Mesh 11: 8, Wide Carrier 36: 7, Sharp Vertex 77: 6, Far Pulse 67: 5, Quiet Mesh 22: 5, Fast Array 16: 3
+3:21  Bold Node 94: 11, Dark Carrier 58: 9, Lone Mesh 11: 8, Wide Carrier 36: 8, Sharp Vertex 77: 7, Quiet Mesh 22: 6, Far Pulse 67: 5, Fast Array 16: 4
+3:36  Bold Node 94: 11, Dark Carrier 58: 10, Lone Mesh 11: 8, Wide Carrier 36: 8, Far Pulse 67: 7, Sharp Vertex 77: 7, Quiet Mesh 22: 6, Fast Array 16: 4
+3:51  Bold Node 94: 12, Far Pulse 67: 10, Dark Carrier 58: 10, Wide Carrier 36: 9, Lone Mesh 11: 8, Sharp Vertex 77: 7, Quiet Mesh 22: 6, Fast Array 16: 4
+4:06  Bold Node 94: 12, Dark Carrier 58: 12, Far Pulse 67: 10, Wide Carrier 36: 10, Lone Mesh 11: 9, Quiet Mesh 22: 7, Sharp Vertex 77: 7, Fast Array 16: 4
+4:21  Bold Node 94: 13, Dark Carrier 58: 12, Wide Carrier 36: 11, Far Pulse 67: 10, Lone Mesh 11: 9, Quiet Mesh 22: 7, Sharp Vertex 77: 7, Fast Array 16: 6
+4:35  Bold Node 94: 13, Dark Carrier 58: 13, Far Pulse 67: 11, Wide Carrier 36: 11, Lone Mesh 11: 10, Quiet Mesh 22: 8, Sharp Vertex 77: 7, Fast Array 16: 6
+4:50  Bold Node 94: 13, Dark Carrier 58: 13, Far Pulse 67: 12, Wide Carrier 36: 11, Lone Mesh 11: 10, Quiet Mesh 22: 9, Sharp Vertex 77: 8, Fast Array 16: 6
+5:05  Dark Carrier 58: 15, Bold Node 94: 14, Far Pulse 67: 12, Wide Carrier 36: 12, Lone Mesh 11: 11, Quiet Mesh 22: 9, Sharp Vertex 77: 8, Fast Array 16: 7
+5:20  Dark Carrier 58: 15, Bold Node 94: 14, Far Pulse 67: 13, Wide Carrier 36: 13, Lone Mesh 11: 11, Quiet Mesh 22: 9, Sharp Vertex 77: 9, Fast Array 16: 8
+5:35  Bold Node 94: 16, Dark Carrier 58: 16, Far Pulse 67: 14, Wide Carrier 36: 13, Lone Mesh 11: 11, Quiet Mesh 22: 9, Sharp Vertex 77: 9, Fast Array 16: 8
+5:50  Bold Node 94: 18, Dark Carrier 58: 17, Far Pulse 67: 15, Wide Carrier 36: 13, Lone Mesh 11: 11, Quiet Mesh 22: 10, Sharp Vertex 77: 9, Fast Array 16: 8
+
+Bold Node 94: 18, Dark Carrier 58: 17, Far Pulse 67: 15, Wide Carrier 36: 13, Lone Mesh 11: 12, Quiet Mesh 22: 11, Sharp Vertex 77: 9, Fast Array 16: 9
+
+Bold Node 94 won.
+The contract checked 18,228 steps and refused 54:
+  53 came from a player who had just been killed
+  1 went further than a player can, or through something solid
+The contract checked 1,583 shots and refused 37:
+  22 came from a player who had just been killed
+  14 came faster than the gun fires, or while it was empty or reloading
+  1 came from a place the player couldn't have reached
+A refused step or shot changes nothing in the match.
+The win on Stellar: https://testnet.steexp.com/tx/83c3f86d9821c6fdc5869171420a1185c9f259ecb43c7894879cebe0bb0c9097

@@ -77,9 +77,11 @@ impl Offer {
     /// Has trades on Stellar go by the prices as they are now.
     pub fn commit(&mut self, delegation: u64) {
         self.only_player(delegation);
-        let state = self.prices.at(&delegation).get().to_state();
+        let prices = self.prices.at(&delegation).get();
+        // Exclusive, so new prices in this block clash with it. Otherwise Stellar would go on with the old ones.
+        self.prices.at_mut(&delegation).set_exclusive(&prices);
         let port = self.config.get().port;
-        port.client().commit(delegation, state);
+        port.client().commit(delegation, prices.to_state());
     }
 }
 
