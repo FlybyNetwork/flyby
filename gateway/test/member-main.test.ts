@@ -81,8 +81,12 @@ test("a member stops on a full disk, waits for room however long, and goes on", 
   assert.deepEqual(await ended, [0, null]);
 });
 
+/** Only by its version Thruput's release, so that no engine that this computer has is found. */
+const stock = mkdtempSync(join(tmpdir(), "flyby-stock-"));
+process.once("exit", () => rmSync(stock, { recursive: true, force: true }));
+writeFileSync(join(stock, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (commit 0)"\n`, { mode: 0o755 });
 const ask = async (script: string, ...args: string[]) => {
-  const { FLYBY_ENGINE: _, ...env } = process.env;
+  const env = { ...process.env, FLYBY_ENGINE: stock };
   const child = spawn(process.execPath, [join(root, "gateway/src", script), ...args], { stdio: ["ignore", "pipe", "pipe"], env });
   const [[code], out, err] = await Promise.all([once(child, "exit"), ...[child.stdout, child.stderr].map(async (stream) => (await stream.toArray()).join(""))]);
   return { code, out: out as string, err: err as string };
