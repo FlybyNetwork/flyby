@@ -41,7 +41,11 @@ jobs:
               exchange far_from_the_gas
               stream gas_that_it_gets
               budget full_turn
-          - { part: Coin Flip, chain: engine, tests: -p coinflip, built: coinflip fits_into_its_gas }
+          - { part: "Coin Flip, two calls in one block and the books", chain: engine, tests: -p coinflip -- any_two_calls_ the_hour_begins_again_ the_money_always_ }
+          - part: Coin Flip, all else
+            chain: engine
+            tests: -p coinflip -- --skip any_two_calls_ --skip the_hour_begins_again_ --skip the_money_always_
+            built: coinflip fits_into_its_gas
           - { part: "Tapline, any calls in any order", chain: engine, tests: -p tapline -- nothing_that_ whatever_ the_books_ }
           - part: Tapline, all else
             chain: engine
