@@ -1132,10 +1132,19 @@ test("a request that is asked again or answered during a look is not forgotten, 
   let looks = 0, land = () => {};
   const landed = new Promise<void>((done) => (land = done));
   t.after(() => land());
+  const both = new Set<bigint>();
   // The first had landed. The second is not answered yet, and is by the time that this gets here.
   const waits = (answer: object | null) => ({ value: { answer, hashes: [address(1)], secrets: [null] }, stateBlockHeight: 60n });
   mock.method(FlybyRandom.v0_1.sealed, "view", async ({ args: { tag } }: any) => {
-    if (++looks > 2) return waits({ at: BigInt(Date.now()) });
+    if (looks === 2) return waits({ at: BigInt(Date.now()) });
+    both.add(tag);
+    await sleep(100);
+    // They are due a moment apart. A look at one alone fails, so that the next one is at both.
+    if (both.size < 2) {
+      both.clear();
+      throw new Error("Only one is due");
+    }
+    looks++;
     await landed;
     return tag === 1n ? { value: null } : waits(null);
   });
