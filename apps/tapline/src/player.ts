@@ -129,15 +129,16 @@ export class Player extends Account {
   }
 
   /** This player's latest open squares, and the taps and settlements they come from. `isWhole` says that no tap of theirs is
-   * missing: others can have made so many since that the look back ends before. The session may have let go of taps for columns before `from`. */
-  async history() {
+   * missing: others can have made so many since that the look back ends before. The session may have let go of taps for columns before `from`.
+   * The other board is another `app`, where they play with the same key. */
+  async history(app = this.app) {
     const { TapEvent, LandEvent, SettleEvent } = tapline.v0_1;
     const { client } = this.flyby;
     let isWhole = true, oldest = undefined as bigint | undefined;
     const read = (kind: typeof TapEvent | typeof LandEvent | typeof SettleEvent, enough: (oldest: Event, newest: Event) => boolean) =>
       past<Event>(
         client,
-        [kind.filter({ addresses: [this.app], topics: { player: this.address } })],
+        [kind.filter({ addresses: [app], topics: { player: this.address } })],
         (e, block) => decodeTap(e, block) ?? undefined,
         (seen) => enough(seen.at(-1)!, seen[0]!),
         20,

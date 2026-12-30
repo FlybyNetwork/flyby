@@ -232,7 +232,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       });
     }
     const next = Math.min(...waiting.map(({ waits }) => waits[0]! + PATIENCE).filter((at) => at > now));
-    if (next < Infinity) landing = setTimeout(land, next - now);
+    if (next < Infinity) landing = setTimeout(land, Math.min(next - now, PATIENCE));
   }
 
   function take(event: ReturnType<typeof decodeEvent>, block: number) {

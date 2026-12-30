@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { type Board, days, HOUR, type Income, lastDay, sinceStart, TESTED } from "../src/income.ts";
+import { type Board, DAY, days, HOUR, type Income, lastDay, sinceStart, TESTED } from "../src/income.ts";
 import { DOLLAR, PAIRS, TIGHTER } from "../src/market.ts";
 import { Tapline } from "../src/tapline.ts";
 import { fileFor, startIncome } from "./income.ts";
@@ -20,7 +20,7 @@ function setUp(t: { after: (done: () => void) => void }) {
   const down = new Set<Board>();
   /** Contracts that never answer again. */
   const gone = new Set<number>();
-  const its = { down, gone, hidesOdds: false, warnings: [] as string[], file: join(dir, "notes.json") };
+  const its = { down, gone, hidesOdds: false, ahead: 0, warnings: [] as string[], file: join(dir, "notes.json") };
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOON });
   /** By the first byte of its address. Bitcoin's that runs is `btc`. */
   const all = new Map([[1, made()], [2, made()]]);
@@ -46,7 +46,7 @@ function setUp(t: { after: (done: () => void) => void }) {
     file: its.file, markets: ([["btc", btc], ["xlm", 2]] as const).map(([name, n]) => ({ name, app: new Uint8Array(32).fill(n) as ContractAddress })).filter(({ name }) => boards.includes(name)),
     pages: [dir, join(dir, "served"), join(dir, "not there")],
     report: ({ kind, market, why }) => kind === "warning" && market !== "xlm" && its.warnings.push(String(why)),
-  });
+  }, () => Date.now() + its.ahead);
   const pass = async (ms: number) => {
     mock.timers.tick(ms);
     for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -268,16 +268,43 @@ test("so is one that comes back after a note without it in the same hour, but no
   assert.deepEqual(notes().map(({ boards }) => Object.keys(boards)), [["btc", "xlm"], ["btc"], ["btc", "xlm"]]);
 });
 
-test("a note from when the clock was ahead counts for no hour but its own", async (t) => {
-  const { its, start, pass, notes } = setUp(t);
-  await (await start(["btc"])).stop();
-  writeFileSync(its.file, JSON.stringify({ notes: notes().map((note) => ({ ...note, at: note.at + 86_400_000 })) }));
-  its.down.add("xlm");
-  const income = await start();
-  t.after(income.stop);
-  its.down.clear();
-  await pass(60_000);
-  assert.deepEqual(notes().map(({ boards }) => Object.keys(boards)), [["btc"], ["btc"], ["btc", "xlm"]], "XLM's is asked again after a minute, not after an hour");
+test("a note from when the clock was ahead makes way at the next start", async (t) => {
+  const { its, start, notes } = setUp(t);
+  its.ahead = DAY;
+  await (await start()).stop();
+  const old = readFileSync(its.file, "utf8");
+  its.ahead = 0;
+  t.after((await start()).stop);
+  assert.deepEqual(notes().map(({ at }) => at), [Date.now()]);
+  assert.match(its.warnings.join(), /^The clock was ahead, and 1 notes/);
+  assert.equal(readFileSync(/[^ ]+$/.exec(its.warnings[0]!)![0], "utf8"), old);
+});
+
+for (const wrong of [0, 1, 3]) {
+  test(`with ${wrong} notes from a clock a day ahead, each day counts its own money and all of them make the whole`, async (t) => {
+    const { its, start, pass, play, notes } = setUp(t);
+    const income = await start();
+    t.after(income.stop);
+    for (let hour = 1; hour <= 49; hour++) {
+      its.ahead = hour >= 20 && hour < 20 + wrong ? DAY : 0;
+      play(10, 0);
+      await pass(HOUR);
+    }
+    assert.deepEqual(days(notes(), ["btc"]).map(({ staked }) => staked), [120, 240, 130]);
+    assert.deepEqual([lastDay(notes(), ["btc"])!.staked, sinceStart(notes(), ["btc"])!.staked], [240, 490]);
+  });
+}
+
+test("what only such a note knows of a market that is gone still counts", async (t) => {
+  const { its, start, play, replace, kept } = setUp(t);
+  const first = await start(["btc"]);
+  its.ahead = DAY;
+  play(10, 3);
+  await first.stop();
+  its.ahead = 0;
+  its.gone.add(replace());
+  t.after((await start(["btc"])).stop);
+  assert.deepEqual(kept(), [10, 3]);
 });
 
 test("the page goes by the markets that run or have notes", async (t) => {

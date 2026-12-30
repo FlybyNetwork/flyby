@@ -415,7 +415,10 @@ test("a tap from right before the computer's clock is set back is decided all th
     calls.push(...players);
     for (const player of players) tell("LandEvent", player);
   });
-  const clock = Date.now;
+  const clock = Date.now, warned: string[] = [];
+  const hear = ({ name }: Error) => void warned.push(name);
+  process.on("warning", hear);
+  t.after(() => process.off("warning", hear));
   let back = 0;
   t.mock.method(Date, "now", () => clock() - back);
   tell("TapEvent", 1);
@@ -426,7 +429,7 @@ test("a tap from right before the computer's clock is set back is decided all th
   assert.deepEqual(calls, [1], "at once by the next price, if the session's own clock went on");
   back = 0;
   tell("TapEvent", 2);
-  back = 86_400_000;
+  back = 40 * 86_400_000;
   await new Promise((done) => setTimeout(done, 1300));
   price();
   await new Promise((done) => setTimeout(done, 200));
@@ -434,6 +437,7 @@ test("a tap from right before the computer's clock is set back is decided all th
   back = 0;
   await new Promise((done) => setTimeout(done, 500));
   assert.deepEqual(calls, [1, 2]);
+  assert.deepEqual(warned, [], "a timer can't wait for so many days");
 });
 
 test("squares that fail each time hold up neither each other nor a new one", async (t) => {

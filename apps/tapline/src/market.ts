@@ -1,5 +1,6 @@
 import type { Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { whenMoved } from "../../moved.ts";
 import type { tapline } from "./tapline.ts";
 
 /** Seconds a column lasts, and how many are on sale; see `contract/src/lib.rs`. */
@@ -198,6 +199,15 @@ export async function marketIn(file: string) {
   } catch {
     // A server may answer with a page of its own instead of 404. What `answer.json()` throws then differs by browser.
   }
+}
+
+/** Follows this page's board with the other one, `other`, which can also open later: `file` names it from then on. */
+export function followBoth(file: string, other: string | undefined, follow: (other?: string) => () => void) {
+  const unfollow = follow(other);
+  if (!other) whenMoved(`/${file}`, ({ app }) => {
+    unfollow();
+    follow(app);
+  }, "none yet");
 }
 
 /** The bet that a result on the board leads to, with the market it was made in: a later one has other prices. `height` is its row's, in the feed's units. */

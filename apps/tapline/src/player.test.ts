@@ -210,6 +210,18 @@ for (const taps of [3, 50, 51, 120]) {
   });
 }
 
+test("what a player has on the other board is read with the key of this page's", async (t) => {
+  const flyby = played(3, 1), asked = new Set<unknown>();
+  const { getEvents } = flyby.client;
+  t.mock.method(flyby.client, "getEvents", (all: Parameters<typeof getEvents>[0]) => {
+    for (const { addresses, topics } of all.filters ?? []) asked.add(JSON.stringify([addresses, topics?.topic1]));
+    return getEvents(all);
+  });
+  const { settlements } = await new Player(flyby, address(1)).history(address(3));
+  assert.equal(settlements.length, 3);
+  assert.deepEqual([...asked], [JSON.stringify([[address(3)], [address(2)]])]);
+});
+
 test("a look back that ends before the player's own taps says so", async () => {
   let pages = 0;
   const flyby = {

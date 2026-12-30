@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SILENT_MS } from "../../../gateway/src/prices.ts";
-import { askedIn, chosen, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, Heights, inUnits, KEPT, LEAD, leastFor, lineOf, linkTo, marketIn, mostAsked, PAIRS, SLIPS, STAKES, WAIT } from "./market.ts";
+import { askedIn, chosen, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, followBoth, Heights, inUnits, KEPT, LEAD, leastFor, lineOf, linkTo, marketIn, mostAsked, PAIRS, SLIPS, STAKES, WAIT } from "./market.ts";
 
 test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
   for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
@@ -95,4 +95,33 @@ test("what the page missed is filled in from the contract, before what it heard 
   assert.deepEqual(prices.filter(({ price }) => price === 9).map((p) => p.at), [20_100, 20_900, 27_300], "what it heard stays");
   assert(at.every((one, i) => !i || one - at[i - 1]! < 2000), "no hole is left");
   assert.equal(new Set(at).size, at.length);
+});
+
+test("a page that is up when the other board opens follows both from then on", async (t) => {
+  let named: object | undefined;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    assert.equal(url, "/market-xlm.json");
+    return named ? Response.json(named) : new Response("<html>", { status: 404 });
+  });
+  const pass = async () => {
+    t.mock.timers.tick(15_000);
+    await new Promise(setImmediate);
+  };
+  const said: unknown[] = [];
+  const follow = (other?: string) => {
+    said.push(other ?? "alone");
+    return () => said.push(`no more ${other ?? "alone"}`);
+  };
+  followBoth("market-xlm.json", undefined, follow);
+  await pass();
+  assert.deepEqual(said, ["alone"]);
+  named = { app: "XLM" };
+  await pass();
+  await pass();
+  assert.deepEqual(said, ["alone", "no more alone", "XLM"]);
+  followBoth("market-xlm.json", "XLM", follow);
+  named = { app: "NEW" };
+  await pass();
+  assert.deepEqual(said.slice(3), ["XLM"], "a new session is not for this to see");
 });

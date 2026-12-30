@@ -14,7 +14,7 @@ import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, refusedFor, renewed, ROWS } from "./chart.ts";
-import { chosen, COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, oddsOf, PAIRS, PATIENCE, playedOn, remember, SLIPS, STAKES, WAIT } from "./market.ts";
+import { chosen, COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, followBoth, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, oddsOf, PAIRS, PATIENCE, playedOn, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { Book } from "./feed.ts";
 import { isCut, LOOKS, type Market } from "./odds.ts";
@@ -701,18 +701,15 @@ async function open() {
   const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
   // Bets on the other board go on, and are paid into the same balance.
-  let [other, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
+  const [elsewhere, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
   lead = Number(rules.lead);
   const played = playedOn(pair, rules);
   const coin = pair === PAIRS.xlm ? "xlm" : "btc", odds = oddsOf(coin, played);
   if (odds) $("keeps").textContent = KEEPS[odds][coin];
-  $("pairs").hidden = !other;
   /** What the stream missed of the other board, as each is a page of its own and a square may win while one makes way
    * for the other. Who never tapped has no bets there. */
-  const missed = async () => {
-    const elsewhere = signIn && other && new Player(flyby, engineAddress(other.app));
-    if (!elsewhere?.hasTapped) return;
-    wins!.add(otherPair.name, (await elsewhere.history()).settlements);
+  const missed = async (other?: string) => {
+    if (other && player?.hasTapped) wins!.add(otherPair.name, (await player.history(engineAddress(other))).settlements);
   };
   whenClosing(flyby);
   // Without site data there are no keys, and only practice.
@@ -754,10 +751,10 @@ async function open() {
     fillIn(prices, kept.flat());
   };
   let heard = performance.now();
-  const follow = () => flyby.follow({
-    contracts: [feed, app, ...(other ? [engineAddress(other.app)] : [])],
+  const follow = (other?: string) => flyby.follow({
+    contracts: [feed, app, ...(other ? [engineAddress(other)] : [])],
     // Also after a silence, in which the line may have touched something.
-    connected: () => Promise.all([resync(), missed(), catchUp(), ...(prices.length ? [recall().then(seeOthers), fill(engineNow())] : [])]),
+    connected: () => Promise.all([resync(), missed(other), catchUp(), ...(prices.length ? [recall().then(seeOthers), fill(engineNow())] : [])]),
     take: (events) => {
       let mine = false;
       const beside: Event[] = [];
@@ -787,7 +784,7 @@ async function open() {
           if (event && e.contract === market.app) seen(event);
           continue;
         }
-        if (e.contract === other?.app) {
+        if (e.contract === other) {
           if (event.name === "SettleEvent") {
             const { paid, stake } = event.fields;
             if (paid) play(paid > stake ? "won" : "back", { row: 0, times: Number(paid) / Number(stake) });
@@ -805,14 +802,10 @@ async function open() {
       if (mine) void showBalance();
     },
   });
-  const unfollow = follow();
-  // The other board can open later than this one.
-  if (!other) whenMoved(`/${otherPair.file}`, (now) => {
-    other = { ...market, app: now.app! };
-    $("pairs").hidden = false;
-    unfollow();
-    follow();
-  }, "none yet");
+  followBoth(otherPair.file, elsewhere?.app, (other) => {
+    $("pairs").hidden = !other;
+    return follow(other);
+  });
 
   let noneSince: number | undefined;
   const refusal = new Refusal(async (last) => (await import("./totals.ts")).answerTo(flyby, app, last));
