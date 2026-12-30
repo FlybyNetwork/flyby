@@ -5,8 +5,8 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 
 Our public session runs Thruput's engine [with our patches](https://flyby.network/docs/operator/#our-engine), so every time that was measured on it is with them.
 
-The outputs were recorded in our working repository, where commits have other ids. In this copy each of our commits in them is named by its id here. Only 0d153ea1
-in [engine-build.txt](engine-build.txt) isn't in it.
+The outputs were recorded in our working repository, where commits have other ids. In this copy each of our commits in them is named by its id here. Three aren't in it.
+[bidders.txt](bidders.txt) and [engine-build.txt](engine-build.txt) name them, and for each a commit that is here and what is the same in it.
 
 | Claim | File | Run it again | Machine and date |
 |---|---|---|---|

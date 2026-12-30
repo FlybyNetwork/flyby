@@ -27,6 +27,9 @@ hashed on each server from /proc/<pid>/exe. The same on both:
 fbb9b86ba96a7c3b6b101c737878a0189a26be1161d36fcbfa01d5a62146b5ec  thruput
 
 
+The next build was made from commit 0d153ea1, which isn't in this history, but all of engine-patches is the same in 03523055, which is.
+The folder has changed since.
+
 29 December 2026, commit 0d153ea1 with engine-patches/mac.sh beside it. The same patches built on a Mac with an M-series chip, macOS 26.6.2, with
 Homebrew's clang version 23.1.6. The first file came out as on Linux.
 
