@@ -6,8 +6,8 @@
 //! spreads the price is expected to have by then. Boxes below are the same
 //! upside down. `backtest/backtest.py` measures, tests and writes `fitted.rs`.
 
+use crate::Share;
 use crate::fitted::*;
-use thruput_sdk::*;
 
 /// Fractions here have 20 binary places.
 const ONE: u64 = 1 << 20;
@@ -83,33 +83,6 @@ const TWICE: u64 = 200;
 /// The part of a least average move at which its way counts for half, and how many of them count at most.
 const HALFWAY: i128 = 25;
 const FURTHEST: i128 = 6;
-
-/// What a market asks beyond the odds' own margin.
-#[contract_type]
-#[derive(Clone, Copy, Debug)]
-pub struct Share {
-    /// In thousandths of a box's chance: all of it for one that hardly ever wins, nothing for one that always does.
-    /// See `margin`.
-    pub more: u64,
-    /// For every box alike, in ten thousandths of a sure thing. It weighs most on long shots, whose chance is known least.
-    pub thin: u64,
-    /// How much of `lean` counts, in hundredths.
-    pub lean: u64,
-    /// In thousandths of a box's chance: all of it for one that wins one time in three, and next to nothing for one that
-    /// hardly ever wins or always does.
-    pub near: u64,
-    /// A box that would pay less than twice the stake pays so many hundredths less of that.
-    pub likely: u64,
-    /// Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then.
-    pub jumpy: u64,
-    /// The most hundredths that a box pays. `MOST` at most, or half of that for columns that start within `SOON`.
-    pub most: u64,
-    /// While the slow average is more than this, in millionths of the price, all boxes pay `cut` hundredths less.
-    pub wild: u64,
-    pub cut: u64,
-    /// And so many hundredths less while the markets that the price is made from are far apart.
-    pub apart: u64,
-}
 
 /// The market at the moment of a tap.
 #[derive(Clone, Copy)]

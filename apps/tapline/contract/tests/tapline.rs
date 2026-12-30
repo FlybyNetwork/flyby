@@ -1,6 +1,6 @@
 use flyby_engine::*;
 use flyby_token::ERC20Client;
-use tapline::odds::{Market, Share, height, landing, multiplier};
+use tapline::odds::{Market, height, landing, multiplier};
 use tapline::*;
 use thruput_sdk::stats::gas_remaining;
 use thruput_sdk::*;
@@ -1599,6 +1599,101 @@ fn one_player_cannot_win_more_with_taps_that_are_decided_in_one_block() {
         wins[0] > 0 && wins.iter().sum::<i128>() <= limit,
         "{wins:?} {limit}"
     );
+}
+
+/// Also when a tap is decided at odds that rose in the block of a new one, in either order. One of them comes a block later.
+#[test]
+fn one_player_cannot_win_more_with_a_tap_in_the_block_that_decides_others() {
+    let row = |at: usize| ROW_NOW - 6 + at as u64;
+    for is_tap_first in [false, true] {
+        for boxes in [vec![8], vec![8, 9]] {
+            let g = Game::new();
+            g.open(2);
+            let (room, pays) = (g.room(2).unwrap(), g.board(2));
+            for (name, at) in boxes.iter().map(|at| ("alice", *at)).chain([("bob", 8)]) {
+                let stake = room * 8 / (pays[at] as i128 - 100);
+                g.tap(name, 2, row(at), stake, 0).assert_success();
+                g.next_block_alone();
+            }
+            g.wait(g.now.get() + WAIT);
+            g.push(PRICE - ROW);
+            g.wait(g.now.get() + 1);
+            let (limit, pays) = (g.room(2).unwrap() / 4, g.board(2)[7] as i128);
+            let could = |at| {
+                g.tap_of("alice", 2, row(at))
+                    .map_or(0, |tap| could_win(&tap))
+            };
+            let had: i128 = boxes.iter().map(|at| could(*at)).sum();
+            // For all that she may still win.
+            let tap = || g.tap("alice", 2, row(7), (limit - had) * 95 / (pays - 100), 0);
+            let land = |name, at| g.land(vec![place(&g, name, 2, row(at))]).is_success();
+            let mut went = 0;
+            if is_tap_first {
+                went += tap().is_success() as u32;
+            }
+            for at in &boxes {
+                went += land("alice", *at) as u32;
+            }
+            if !is_tap_first {
+                went += tap().is_success() as u32;
+            }
+            assert_eq!(went, 1, "{is_tap_first} {boxes:?}");
+            // Nobody else's wait for hers.
+            assert!(land("bob", 8));
+            g.tap("carol", 2, row(7), 100, 0).assert_success();
+            g.next_block_alone();
+            for at in &boxes {
+                land("alice", *at);
+                g.next_block_alone();
+            }
+            g.waiting.take();
+            let wins = [7, 8, 9].map(could);
+            assert!(
+                wins.iter().sum::<i128>() <= limit,
+                "{is_tap_first} {boxes:?} {wins:?} {limit}"
+            );
+        }
+    }
+}
+
+/// Also as a later column takes the place of the one that a tap is still decided for, at lower odds and in the same block.
+#[test]
+fn a_tap_that_is_decided_as_its_place_is_taken_over_frees_nothing_there() {
+    let row = ROW_NOW + 2;
+    for is_first in [false, true] {
+        let g = Game::new();
+        g.open(2);
+        let stake = g.room(2).unwrap() * 20 / (g.board(2)[8] as i128 - 100);
+        g.tap("alice", 2, row, stake, 0).assert_success();
+        g.waiting.take();
+        g.wait(g.now.get() + WAIT);
+        g.push(PRICE - 2 * ROW);
+        for second in 1..=10 {
+            g.price(second * 1000 + 100, PRICE);
+        }
+        g.open(10);
+        let (limit, pays) = (g.room(10).unwrap() / 4, g.board(10));
+        let land = || g.land(vec![place(&g, "alice", 2, row)]);
+        let tap = |at: usize, percent: i128| {
+            let stake = limit * percent / (pays[at] as i128 - 100);
+            g.tap("alice", 10, ROW_NOW - 6 + at as u64, stake, 0)
+        };
+        if is_first {
+            land();
+        }
+        tap(8, 90);
+        if !is_first {
+            land();
+        }
+        g.next_block_alone();
+        land();
+        g.next_block_alone();
+        if g.tap_of("alice", 10, row).is_none() {
+            tap(8, 90).assert_success();
+            g.next_block_alone();
+        }
+        tap(9, 30).fails(TaplineError::StakeTooLarge);
+    }
 }
 
 /// All players' wins may take a quarter each of what is left, so there is always some left.

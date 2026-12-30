@@ -23,8 +23,6 @@ use thruput_sdk::*;
 mod fitted;
 pub mod odds;
 
-use odds::Share;
-
 thruput_sdk::declare_mock_contract!();
 
 /// Length of a column in seconds.
@@ -110,6 +108,33 @@ pub enum TaplineError {
     Stranger = 18,
     /// The record is not on the session, or is here already.
     WrongRecord = 19,
+}
+
+/// What a market asks beyond the odds' own margin.
+#[contract_type]
+#[derive(Clone, Copy, Debug)]
+pub struct Share {
+    /// In thousandths of a box's chance: all of it for one that hardly ever wins, nothing for one that always does.
+    /// See `odds::margin`.
+    pub more: u64,
+    /// For every box alike, in ten thousandths of a sure thing. It weighs most on long shots, whose chance is known least.
+    pub thin: u64,
+    /// How much of `lean` counts, in hundredths.
+    pub lean: u64,
+    /// In thousandths of a box's chance: all of it for one that wins one time in three, and next to nothing for one that
+    /// hardly ever wins or always does.
+    pub near: u64,
+    /// A box that would pay less than twice the stake pays so many hundredths less of that.
+    pub likely: u64,
+    /// Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then.
+    pub jumpy: u64,
+    /// The most hundredths that a box pays. `odds::MOST` at most, or half of that for columns that start within `odds::SOON`.
+    pub most: u64,
+    /// While the slow average is more than this, in millionths of the price, all boxes pay `cut` hundredths less.
+    pub wild: u64,
+    pub cut: u64,
+    /// And so many hundredths less while the markets that the price is made from are far apart.
+    pub apart: u64,
 }
 
 #[contract_type]
@@ -311,9 +336,6 @@ pub struct Tapline {
     /// there are places, and a later one takes over.
     wins: Map<ContractAddress, Map<bool, Map<u64, Balance>>>,
     winning: Map<ContractAddress, Map<bool, Map<u64, Value<u64>>>>,
-    /// The column of a player's last tap whose win grew as it was decided. Written each time, so that two such decisions in one
-    /// block clash: neither would see what the other took of the player's part.
-    raised: Map<ContractAddress, Value<u64>>,
     /// What the pool may still lose to taps that are not settled: of all, and by column.
     risk: Balance,
     owing: Map<u64, Balance>,
@@ -537,6 +559,13 @@ impl Tapline {
         wins.at(&(column % COLUMNS)).get()
     }
 
+    /// Has all calls in one block clash that take of a player's part on one side of a column. None would see what another took.
+    fn claim(&mut self, player: &ContractAddress, is_above: bool, column: u64) {
+        let mut winning = self.winning.at_mut(player);
+        let mut winning = winning.at_mut(&is_above);
+        winning.at_mut(&(column % COLUMNS)).set_exclusive(&column);
+    }
+
     /// Sets `more` aside for what a tap may win, or gives some of it back. By sums that any number of calls in one block can add
     /// to: a player's next taps must not hold up the decision of those before.
     fn set_aside(&mut self, player: &ContractAddress, is_above: bool, column: u64, more: i128) {
@@ -598,6 +627,9 @@ impl Tapline {
             let more = part.min(config.most_payout - tap.payout - wait.payout - paid);
             payout.min(wait.payout + more.max(0))
         });
+        if payout.is_some_and(|payout| payout > wait.payout) {
+            self.claim(player, wait.is_above, column);
+        }
         let ends_at = payout.unwrap_or(wait.stake);
         self.set_aside(player, wait.is_above, column, ends_at - wait.payout);
         payout
@@ -620,7 +652,7 @@ impl Tapline {
         let Some(mut tap) = self.tap_of(column, row, &player) else {
             return;
         };
-        let (mut decided, mut back, mut is_raised) = (0, 0, false);
+        let (mut decided, mut back) = (0, 0);
         while let Some(wait) = tap.waits.first().copied() {
             let [due, end] = [WAIT, PATIENCE].map(|after| wait.came + after);
             let moment = (now >= due).then(|| Self::fresh(config, due)).flatten();
@@ -647,7 +679,6 @@ impl Tapline {
                 self.decide(config, market, place, &tap, &wait)
             };
             if let Some(payout) = payout {
-                is_raised |= payout > wait.payout;
                 tap.stake += wait.stake;
                 tap.payout += payout;
                 log_event(&LandEvent {
@@ -675,9 +706,6 @@ impl Tapline {
         }
         if self.height(column).is_some() {
             self.undecided.at_mut(&column).lazy_decrease(decided);
-        }
-        if is_raised {
-            self.raised.at_mut(&player).set_exclusive(&column);
         }
         let left = tap.stake + tap.waits.iter().map(|wait| wait.stake).sum::<i128>();
         let mut taps = self.taps.at_mut(&column);
@@ -1012,11 +1040,7 @@ impl Tapline {
         let won = self.won(&player, is_above, column) + payout - stake;
         ensure(won <= room / SHARE, TaplineError::StakeTooLarge);
         let (place, has_wins) = (column % COLUMNS, self.has_wins(&player, is_above, column));
-        // Each time and exclusive: two of one player's taps in a block would not see each other's wins. The decision of taps only
-        // reads it, so nobody holds that up.
-        let mut winning = self.winning.at_mut(&player);
-        let mut winning = winning.at_mut(&is_above);
-        winning.at_mut(&place).set_exclusive(&column);
+        self.claim(&player, is_above, column);
         if !has_wins {
             let mut wins = self.wins.at_mut(&player);
             let mut wins = wins.at_mut(&is_above);
