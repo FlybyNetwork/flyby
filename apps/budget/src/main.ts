@@ -65,7 +65,7 @@ const signIn = startSignIn({
   button: $("account"),
   names: false,
   keeps: "Your XLM and your budget are kept by this browser. End the budget and withdraw before you clear its data.",
-  stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", isOpen() ? "the open budget" : ""].filter(Boolean).join(" and ") || undefined,
+  stays: () => (isOpen() ? "the open budget" : undefined),
 });
 void net.then((net) => startWeb($<HTMLFormElement>("web"), { signIn, net, token: Asset.native().contractId(net.passphrase), now: () => clock.now() }));
 const { flyby, contracts } = await joined;

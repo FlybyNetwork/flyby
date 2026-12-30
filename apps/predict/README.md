@@ -45,6 +45,7 @@ The [guide](../../site/docs/templates/predict/index.html) explains the contract,
 - **Many ends at once.** Only one call that ends bets fits into a block, and a block takes about 10 ms. Such a call ends all of a player's
   bets that are over, eleven at most. About once in ten seconds, telling Stellar takes a block as well. So when bets that end within the
   same 0.1 seconds need more than about nine of these calls, the last can go by the middle of that second instead of the newest price.
+  A bet that never started and is settled by hand takes a block too while telling Stellar is due.
 - **Choosing the moment** within those 100 ms gains little. In a replay of three days, whoever ended their own bet at the first possible
   moment got 0.13% of a stake more than by waiting for the timer. Somebody with two accounts could hold off the end of a bet for up to 0.1
   seconds, with a row of small bets that end just before it, and take a better price. That is worth about 1.7% of a stake on average, and

@@ -47,6 +47,7 @@
 <li>In the <a href="/docs/templates/budget/">budget</a> and <a href="/docs/templates/stream/">stream</a> templates one timer ends all budgets or streams, where each had one of its own. In stream a second one counts what was earned. A stranger could take all 1,000 that an app can have. A stream starts with 0.1 XLM at least. Copies keep the old way.</li>
 <li>In <a href="/docs/reference/typescript/#Status"><code>flyby.status.council</code></a> a member's <code>url</code> can be missing. Its <code>key</code> is always there. <code>on</code> and <code>refusing</code> are new, and say how many members are there and how many refuse.</li>
 <li>The SDK no longer has <code>@flyby/sdk/bindings/stellar/offer</code>, so that <a href="/docs/from-soroban/">the guide</a>'s app can have that name. If you import it, copy it from <code>sdk/src/bindings/stellar/offer</code> in our repository.</li>
+<li>In the counter that <code>npm run new</code> copies, a tap in the very block of a <code>commit</code> was left out of it, and of the high score, until the next one. In <code>commit</code>, after <code>let state = count.to_state();</code>, write the count again as <a href="/docs/commits/">the counter does now</a>: <code>delete_exclusive</code>, then <code>add</code>. Then deploy it again.</li>
 </ul>
 <h3>New</h3>
 <ul>

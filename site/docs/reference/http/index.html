@@ -32,12 +32,14 @@
 <ul>
 <li><code>"held": true</code>, in <code>cashOuts</code>: nobody is paid, as the hub's books have less than the session owes.</li>
 <li><code>"noPrice": ["BTC/USD"]</code>: these price contracts have had no price in the last minute.</li>
+<li><code>"uncounted": true</code>, in <code>cashOuts</code>: the session has just started and has not yet counted the hub's books. Nobody is paid before that.</li>
 <li><code>"reset": true</code>, in <code>link</code>: Stellar's network has begun again, as a test network does now and then, and the session's hub is gone.</li>
 <li><code>"index": 400</code>, in <code>link</code>: for so many seconds the engine's index of events has been behind, so nobody hears of new commits and cash-outs. It shows up after five minutes.</li>
 <li><code>"noTrustline": 1</code>, <code>"tooLittle": 1</code> and <code>"fullOrFrozen": 1</code>, in <code>cashOuts</code>: how many of the <code>failed</code> go to an account without a trustline for the token, how many would open an account with less than 1 XLM, and how many go to one whose trustline is full or frozen.</li>
 <li><code>"closed": {"C…": {"why": "limit", "seconds": 40000}}</code>, in <code>cashOuts</code>: the tokens that the hub pays to nobody for now, and about how long. <code>limit</code> is the most that <a href="/docs/operator/#owner">the operator's owner</a> lets go in a day, and with <code>paused</code> they stopped all payouts for a while. What waits stays owed, and doesn't count in <code>seconds</code> meanwhile.</li>
 <li><code>"spaced": 3</code>, in <code>cashOuts</code>: how many more wait for their turn, as their player has had the operator's most for a day. They aren't in <code>waiting</code>.</li>
 <li><code>"over": 1</code>, in <code>link</code>: how many apps have commits that wait, as the app has cost its share of the day's fees.</li>
+<li><code>"putOff": 17000</code>, in <code>link.results</code>: in so many seconds the next <a href="/docs/operator/">results</a> are posted, later than usual as the last ones cost much. What a cash-out needs is posted at once.</li>
 <li><code>"newKeys": 5200000</code>, in <code>link</code>: other keys <a href="/docs/operator/#new-keys">were announced</a> to sign for the operator, and can take over from this ledger.</li>
 <li><code>"unsettled": true</code>, in <code>feeds</code>: there's no price, or <a href="/docs/prices/#sources">the exchanges disagree about it</a>, or did within the last five seconds.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>

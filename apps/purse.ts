@@ -120,6 +120,7 @@ export const unsent = (e: unknown) => navigator.onLine === false && !(e instance
 
 type Player = Pick<Account, "address" | "account" | "held" | "payOut" | "changed">;
 
+const STAYS = `This browser has no room to note which session that was, so the line stays. ${MAKE_ROOM}`;
 interface Sum { symbol: string; sum: bigint }
 
 export class Purse {
@@ -272,7 +273,8 @@ export class Purse {
     for (const old of this.before) {
       if (why) old.wake();
       const [at = 0, ms = 0] = (localStorage.getItem(old.empty) ?? "").split(" ").map(Number), age = Date.now() - at;
-      if (!old.listed && age >= 0 && age < (why === "opened" ? RECENT_MS : ms)) old.counted = { at, listed: "", sums: [], older: [] };
+      // What a hub had since counts for more.
+      if (!old.listed && (old.counted?.at ?? 0) <= at && age >= 0 && age < (why === "opened" ? RECENT_MS : ms)) old.counted = { at, listed: "", sums: [], older: [] };
       else if (!old.due || why === "opened" || (why && Math.abs(Date.now() - old.counted!.at) > RECENT_MS)) void old.asksHub();
     }
   }
@@ -303,7 +305,8 @@ export class Purse {
         wait = Math.min(2 * wait, 60_000);
       }
     }
-    if (!this.listed && !this.due?.length && !this.older.length && (this.isWhole || !this.canLeave)) {
+    if (this.due?.length || this.older.length) localStorage.removeItem(this.empty);
+    else if (!this.listed && (this.isWhole || !this.canLeave)) {
       const at = Number(localStorage.getItem(this.empty)?.split(" ")[0] ?? NaN);
       this.tryNote(this.empty, `${Date.now()} ${Date.now() - at >= EMPTY_MS ? STILL_EMPTY_MS : EMPTY_MS}`);
     }
@@ -355,13 +358,15 @@ export class Purse {
   }
   private drop(id: string) {
     this.unkept.delete(id);
-    this.clear(`${this.place}-${id}`);
+    return this.clear(`${this.place}-${id}`);
   }
-  /** Removes a record. One of a session before may be all that names it or a token of it, so the note has that first, and without room for it the record stays. */
+  /** Removes a record. One of a session before may be all that names it or a token of it, so the note has that first, and without room for it the record stays. Gives whether it's gone. */
   private clear(place: string) {
-    if (localStorage.getItem(place) === null) return;
+    if (localStorage.getItem(place) === null) return true;
     const tokens = this.session.status.tokens.map(({ stellar }) => stellar);
-    if (!this.isBefore || tokens.every((one) => this.noted.includes(one)) || this.tryNote(this.lists, tokens.join(" "))) localStorage.removeItem(place);
+    if (this.isBefore && !tokens.every((one) => this.noted.includes(one)) && !this.tryNote(this.lists, tokens.join(" "))) return false;
+    localStorage.removeItem(place);
+    return true;
   }
   /** What is known of it by now, also if its record is gone. */
   private now(out: Out, or: Partial<Out> = out) {
@@ -438,7 +443,7 @@ export class Purse {
   }
   /** The player looked for themselves, and wants no more word of it. */
   dismiss(id: string) {
-    for (const one of [this, ...this.before]) one.drop(id);
+    if (![this, ...this.before].map((one) => one.drop(id)).every((isGone) => isGone)) throw new Told(STAYS);
     this.open.delete(id);
     this.changed();
   }
@@ -739,7 +744,7 @@ export class Purse {
   }
   /** The player looked for themselves what became of one of these. */
   forget(place: string) {
-    this.lost.find((one) => one.place === place)?.old.clear(place);
+    if (this.lost.find((one) => one.place === place)?.old.clear(place) === false) throw new Told(STAYS);
     this.changed();
   }
 

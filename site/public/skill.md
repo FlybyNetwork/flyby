@@ -138,6 +138,7 @@ Calls in one block all see the state from before it:
 - For what is only added to, use a `Balance` and `increase`, or `Sums<Count>` for a whole record of `u32` and `u64`. Any number of those fit in one block.
 - To change a value you've read, use `set_exclusive` or `delete_exclusive`. Of two such calls, one waits for a
   later block and sees what the other did.
+- A commit only reads. Take the record exclusively in the same call, or what is added in that block isn't in it.
 - Use plain `set` only if the old value doesn't matter. Two calls that `set` the same value both succeed, so if both
   read 4 and `set` 5, one is lost without an error. If the values differ, one waits for a later block.
 - Keep players' state apart, such as in a `Map` by player, and nobody waits.

@@ -1,0 +1,42 @@
+30 December 2026, 01:08 UTC, on a PC: 4 threads of an AMD Ryzen 7 9850X3D and at most 10 GB of memory, Ubuntu under WSL2.
+The engine is our build engine-flyby.3 for Linux, flyby-engine-linux-x86-64.tgz, SHA-256
+8384e0c671a1f04a547f85fc942993bf84653159b4adf81e697817c9a8956c8a
+It says: thruput 0.49.1 (commit e68283df) flyby.3, hog-devnode 0.1.38-rc.2
+
+$ FLYBY_ENGINE=<its folder> node --test gateway/test/limits.test.ts
+
+These are the lines of the tests, without the engine's own log.
+
+120,000 calls wait at once. No block is made while they are sent, then blocks go on. Each call has to be in one block and no more, and
+each account has to get what was paid to it:
+signed 120000 calls of 1000 accounts in 12.3 s
+sent them in 3.3 s
+a read while they wait took 0.0 s
+a call sent behind them had its receipt after 2.3 s
+all had run after 14.9 s
+blocks 189 to 203, the largest with 120001 calls
+then a call took 52 ms at the median, and 85 ms at most for 99 of 100
+
+Calls that write the same record of a contract go one in each block. At 01:35 UTC, with other jobs on the PC's other cores. In the
+first two lines a call may wait for 2,000 blocks, and in the last for the SDK's 100. One that got no turn is in no block:
+500 calls at once that write one record: 37 a second, at most 1 in a block, in 500 blocks
+500 calls at once that pay another account each: 934 a second, at most 182 in a block, in 8 blocks
+of 500 at once with the time that the SDK gives them, 89 ran and 411 got no turn
+
+The write of a block fails. 40 accounts pay at once meanwhile, and a second reader notes each receipt and each block that the engine
+gives out. When the engine has ended, the test starts it again and asks for all of them. Each has to be there, and the same.
+No file of the database can grow past 6 MiB:
+7263 payments had their receipt, 40 had no answer; 7263 receipts and 439 blocks were told
+with room again it started in 0.7 s
+the last block that was told is 442, and it goes on at 447
+of the payments without an answer 7 ran, as their receipts say
+The whole disk is full, a small one in memory:
+3219 payments had their receipt, 40 had no answer; 3219 receipts and 104 blocks were told
+with room again it started in 0.5 s
+the last block that was told is 716, and it goes on at 717
+of the payments without an answer 0 ran, as their receipts say
+All tests passed. With the disk still full, the engine didn't start.
+
+Before patch 25 in engine-patches/hogd a receipt could be lost. An earlier build of ours without it, engine-flyby.1, ran the test with
+the 6 MiB on a Mac (Apple M1 Max) on 29 December: 5751 receipts were told, and after the restart 3 of them were gone. That engine told
+a block's results before it looked whether the block was stored. The patch turns that round.
