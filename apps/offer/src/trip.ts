@@ -80,7 +80,6 @@ export class Loan {
 export class Trip extends Loan {
   delegation?: bigint;
   readonly flyby;
-  isReady = false;
   #ready?: Promise<void>;
   #seller;
   #player;
@@ -96,7 +95,7 @@ export class Trip extends Loan {
 
   /** Gets the account and the session key ready, and an offer that has something to sell. Once, or again if it failed. */
   prepare() {
-    return (this.#ready ??= this.#prepare().then(() => { this.isReady = true; }, (e) => {
+    return (this.#ready ??= this.#prepare().catch((e) => {
       this.#ready = undefined;
       throw e;
     }));
@@ -126,7 +125,6 @@ export class Trip extends Loan {
 
   /** Buys XLM for `pays` at the price on Stellar, and gives how much came. Anybody can, not only the seller. */
   async buy(pays: bigint) {
-    await this.prepare();
     if ((await this.#dollars()) < pays) {
       const token = engineAddress(this.#token("TESTUSD").engine);
       const { receipt } = await this.flyby.withdraw(this.#player, token, this.user, 10n * pays);
