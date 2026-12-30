@@ -2458,7 +2458,7 @@ test("blocks are told with every call signed, except the newest", async () => {
   await fund(wallet, operator.account.address, 1n);
   const ask = async (at: number | string) => {
     const answer = await fetch(`${url}/blocks?from=${at}`);
-    return { status: answer.status, blocks: answer.ok ? await answer.json() as Block[] : [] };
+    return { status: answer.status, blocks: answer.ok ? await answer.json() as Block[] : [], newest: Number(answer.headers.get("newest-block")) };
   };
   let blocks: Block[] = [];
   for (const end = Date.now() + 10_000; !blocks.some((b) => b.calls.length) && Date.now() < end; await sleep(50)) ({ blocks } = await ask(from));
@@ -2488,6 +2488,12 @@ test("blocks are told with every call signed, except the newest", async () => {
   assert.equal(n, 0);
   assert((await ask(1)).blocks.length <= 100);
   assert.deepEqual((await ask(from + 1_000_000)).blocks, []);
+  // Each says how far it can give them now. Without that a member calls nothing refused.
+  for (const at of [1, from, from + 1_000_000]) {
+    const least = Number((await options.client.getChainTip()).blockHeight) - 1;
+    const { newest } = await ask(at);
+    assert(newest >= least && newest < Number((await options.client.getChainTip()).blockHeight), `${newest} at ${at}, and it had ${least}`);
+  }
   for (const bad of ["0", "-1", "x", "1.5", ""]) assert.equal((await ask(bad)).status, 400);
   // A member names its session, so that it never runs another one's blocks.
   const its = options.status;

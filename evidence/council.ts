@@ -56,18 +56,19 @@ process.once("exit", () => {
 });
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => process.exit(1));
 
+type Answer = { status: number; body: string; newest?: string };
 /** Stands between a member and the gateway and passes everything on, so that this script can time it, hold it back or change it. */
-function door(from: number, to: string, pass: (path: string, ask: () => Promise<{ status: number; body: string }>, sent: string) => Promise<{ status: number; body: string }>) {
+function door(from: number, to: string, pass: (path: string, ask: () => Promise<Answer>, sent: string) => Promise<Answer>) {
   createServer(async (request, response) => {
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(part);
     const headers = Object.fromEntries(Object.entries(request.headers).filter(([name]) => name.startsWith("x-flyby-"))) as Record<string, string>;
     const ask = async () => {
       const answer = await fetch(new URL(request.url!.slice(1), to), { method: request.method!, headers, ...(parts.length && { body: Buffer.concat(parts) }) });
-      return { status: answer.status, body: await answer.text() };
+      return { status: answer.status, body: await answer.text(), newest: answer.headers.get("newest-block") ?? undefined };
     };
-    const { status, body } = await pass(request.url!, ask, Buffer.concat(parts).toString()).catch((e) => ({ status: 502, body: JSON.stringify({ error: String(e) }) }));
-    response.writeHead(status, { "content-type": "application/json" }).end(body);
+    const { status, body, newest }: Answer = await pass(request.url!, ask, Buffer.concat(parts).toString()).catch((e) => ({ status: 502, body: JSON.stringify({ error: String(e) }) }));
+    response.writeHead(status, { "content-type": "application/json", ...(newest && { "newest-block": newest }) }).end(body);
   }).listen(from, "127.0.0.1");
 }
 
@@ -282,8 +283,8 @@ const all = deposited - paid;
 const theft = { token: token.stellar, player: me, to: friend.publicKey(), total: 20n * TOKEN + all, amount: all };
 say(`It asks them to sign that all ${Number(all) / Number(TOKEN)} XLM deposited with it go to the friend, who is owed nothing`);
 check((await ask({ out: theft }, cashOutMessage(hub, operator, theft))) === 0, "no member signs the theft");
-await until("every member to have run what came until then", async () => members.every(({ name }) => unsignedIn(join(dir, name)).some(({ why, body }) => why && body === toText({ out: theft }))));
-const keeps = members.map(({ name }) => unsignedIn(join(dir, name)).filter(({ why }) => why).at(-1)?.body);
+await until("every member to have run what came until then", async () => members.every(({ name }) => unsignedIn(join(dir, name)).some(({ is, body }) => is === "refused" && body === toText({ out: theft }))));
+const keeps = members.map(({ name }) => unsignedIn(join(dir, name)).filter(({ is }) => is === "refused").at(-1)?.body);
 check(keeps.every((body) => body === toText({ out: theft })), "every member keeps the theft it was asked for");
 await until("the gateway's warning", async () => readFileSync(join(dir, "gateway.log"), "utf8").includes("got something else than it was asked to sign"));
 say("Each keeps that question with the operator's signature under it, and the session's log warns of it");

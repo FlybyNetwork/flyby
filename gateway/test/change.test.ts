@@ -91,6 +91,7 @@ test("a member joins a running session and another leaves, and payments go on", 
           tokens: session.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), block: Number((await session.client.getChainTip()).blockHeight), blockMs: 100,
         }
       : await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))).catch(() => undefined);
+    if (url.pathname !== "/status") response.setHeader("newest-block", session.journal.newest);
     response.writeHead(answer ? 200 : 503).end(JSON.stringify(answer));
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -214,7 +215,7 @@ test("a member joins a running session and another leaves, and payments go on", 
   assert(members.every(({ key }) => !refusedLately(line.last(key))));
   await assert.rejects(askCouncil(session!.council!, signer, theft, Buffer.alloc(1), undefined, line), /Only 1 of 4 signatures/);
   for (const name of ["first", "third", "fourth"]) {
-    await until("the refusal", () => unsignedIn(join(root, name)).some(({ why }) => why));
+    await until("the refusal", () => unsignedIn(join(root, name)).some(({ is }) => is === "refused"));
     assert.deepEqual(unsignedIn(join(root, name)).map(({ body }) => body), [toText(theft)]);
   }
   await until("the session to hear of it", () => members.every(({ key }) => refusedLately(line.last(key))));
