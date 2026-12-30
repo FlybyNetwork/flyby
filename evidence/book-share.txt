@@ -1,0 +1,152 @@
+Which part of the calls a maker gets beside 10 people who each move an offer without a pause, by evidence/book-rate.ts, 30 December 2026.
+
+A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2: a container of node:24-trixie with 4 of its 16 threads, on 2 cores, and 8 GB of memory.
+Node is 24.24.0, and nothing else of ours was running. The contract is contracts/engine/exchange.rv32a, SHA-256
+67925ce885c9ccac7418da02e242a8dc47729ac9016d18dc46fb4f6a7f7226ee. The engine is our own build of Thruput's with our patches, flyby.3,
+and not Thruput's release. The calls go straight to the engine, and everyone waits for the answer before the next call. A call has as long
+to run as in a session. The script runs on the same threads as the engine.
+
+Two runs of `node evidence/book-rate.ts 20 9940 share`, the first with the engine's folder on the PC's disk, the second in memory. Each case
+comes twice, in one order and back. Of the calls that wait to change the book, the engine takes the one that finishes first, and one that has
+waited longer has no better odds. Exchange moves a token only if the sum of an account's bids, or of its asks, changes. To move no token, the
+maker placed the same offers anew, so there its prices didn't change. To move one, its asks kept their amounts at new prices.
+
+In the run on the disk all calls together fell from about 72 a second to about 45 during the fifth case, and stayed there. We don't know why.
+
+What follows is the log of the two runs. Left out is only what came before it: Node's version, the room in memory and the
+list of containers, which had this one alone.
+
+== run 1, disk, starts 2026-12-30T16:39:31Z,  16:39:31 up 18:40,  2 users,  load average: 1.17, 3.14, 4.07
+2026-12-30T16:39:36.276Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 1.2 3.1 4.0
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-rate/tmp/flyby-book-nv1HkB, on a disk, where a write of 4 KiB took 4.25 ms
+The maker beside 10 people, with 2 offers and both tokens moved in each call: 67 calls a second, with this script itself busy 72% of the time
+  67 blocks a second, 1343 of 1344 with a call, at most 1 in one
+  a call took 93 ms at the median, and 517 ms at most for 95 of 100; 0 of 1354 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 2.8 calls a second, 6 offers moved a second; a call took 162 ms at the median, and 1355 ms at most for 95 of 100; 0 of 57 had no answer
+  the maker had 4.2% of the calls, where an equal share is 9.1%. A call used 264,867 gas at the median, and one of the people's 183,539
+The maker beside 10 people, with 4 offers and both tokens moved in each call: 72 calls a second, with this script itself busy 71% of the time
+  72 blocks a second, 1432 of 1432 with a call, at most 1 in one
+  a call took 88 ms at the median, and 510 ms at most for 95 of 100; 0 of 1443 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 1.1 calls a second, 4 offers moved a second; a call took 655 ms at the median, and 1730 ms at most for 95 of 100; 0 of 23 had no answer
+  the maker had 1.5% of the calls, where an equal share is 9.1%. A call used 249,588 gas at the median, and one of the people's 181,724
+The maker beside 10 people, with 8 offers and both tokens moved in each call: 71 calls a second, with this script itself busy 71% of the time
+  71 blocks a second, 1421 of 1421 with a call, at most 1 in one
+  a call took 93 ms at the median, and 491 ms at most for 95 of 100; 0 of 1432 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 2.0 calls a second, 16 offers moved a second; a call took 388 ms at the median, and 1158 ms at most for 95 of 100; 0 of 42 had no answer
+  the maker had 2.9% of the calls, where an equal share is 9.1%. A call used 264,866 gas at the median, and one of the people's 189,905
+The maker beside 10 people, with 16 offers and both tokens moved in each call: 72 calls a second, with this script itself busy 71% of the time
+  72 blocks a second, 1442 of 1442 with a call, at most 1 in one
+  a call took 91 ms at the median, and 451 ms at most for 95 of 100; 0 of 1453 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 1.8 calls a second, 28 offers moved a second; a call took 316 ms at the median, and 1874 ms at most for 95 of 100; 0 of 36 had no answer
+  the maker had 2.4% of the calls, where an equal share is 9.1%. A call used 293,595 gas at the median, and one of the people's 180,582
+The maker beside 10 people, with 16 offers and one token moved in each call: 61 calls a second, with this script itself busy 69% of the time
+  61 blocks a second, 1210 of 1210 with a call, at most 1 in one
+  a call took 94 ms at the median, and 603 ms at most for 95 of 100; 0 of 1221 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 2.9 calls a second, 46 offers moved a second; a call took 194 ms at the median, and 1216 ms at most for 95 of 100; 0 of 59 had no answer
+  the maker had 4.8% of the calls, where an equal share is 9.1%. A call used 232,977 gas at the median, and one of the people's 181,137
+The maker beside 10 people, with 16 offers and no token moved in each call: 44 calls a second, with this script itself busy 66% of the time
+  44 blocks a second, 882 of 882 with a call, at most 1 in one
+  a call took 96 ms at the median, and 987 ms at most for 95 of 100; 0 of 893 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 10.8 calls a second, 173 offers moved a second; a call took 47 ms at the median, and 348 ms at most for 95 of 100; 0 of 217 had no answer
+  the maker had 24.5% of the calls, where an equal share is 9.1%. A call used 158,331 gas at the median, and one of the people's 200,236
+The maker beside 10 people, with 16 offers and no token moved in each call: 45 calls a second, with this script itself busy 66% of the time
+  45 blocks a second, 897 of 897 with a call, at most 1 in one
+  a call took 100 ms at the median, and 887 ms at most for 95 of 100; 0 of 908 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 10.3 calls a second, 165 offers moved a second; a call took 46 ms at the median, and 340 ms at most for 95 of 100; 0 of 207 had no answer
+  the maker had 23.0% of the calls, where an equal share is 9.1%. A call used 158,199 gas at the median, and one of the people's 181,152
+The maker beside 10 people, with 16 offers and one token moved in each call: 45 calls a second, with this script itself busy 66% of the time
+  45 blocks a second, 900 of 900 with a call, at most 1 in one
+  a call took 117 ms at the median, and 934 ms at most for 95 of 100; 0 of 911 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 1.4 calls a second, 22 offers moved a second; a call took 264 ms at the median, and 3056 ms at most for 95 of 100; 0 of 29 had no answer
+  the maker had 3.1% of the calls, where an equal share is 9.1%. A call used 234,802 gas at the median, and one of the people's 181,467
+The maker beside 10 people, with 16 offers and both tokens moved in each call: 44 calls a second, with this script itself busy 66% of the time
+  44 blocks a second, 877 of 877 with a call, at most 1 in one
+  a call took 117 ms at the median, and 859 ms at most for 95 of 100; 0 of 888 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 0.9 calls a second, 14 offers moved a second; a call took 776 ms at the median, and 3954 ms at most for 95 of 100; 0 of 19 had no answer
+  the maker had 2.1% of the calls, where an equal share is 9.1%. A call used 293,727 gas at the median, and one of the people's 180,973
+The maker beside 10 people, with 8 offers and both tokens moved in each call: 44 calls a second, with this script itself busy 65% of the time
+  44 blocks a second, 884 of 884 with a call, at most 1 in one
+  a call took 115 ms at the median, and 871 ms at most for 95 of 100; 0 of 895 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 0.8 calls a second, 6 offers moved a second; a call took 947 ms at the median, and 3668 ms at most for 95 of 100; 0 of 16 had no answer
+  the maker had 1.7% of the calls, where an equal share is 9.1%. A call used 264,745 gas at the median, and one of the people's 180,979
+The maker beside 10 people, with 4 offers and both tokens moved in each call: 45 calls a second, with this script itself busy 66% of the time
+  45 blocks a second, 901 of 901 with a call, at most 1 in one
+  a call took 129 ms at the median, and 854 ms at most for 95 of 100; 0 of 912 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 0.9 calls a second, 4 offers moved a second; a call took 510 ms at the median, and 4022 ms at most for 95 of 100; 0 of 20 had no answer
+  the maker had 2.1% of the calls, where an equal share is 9.1%. A call used 249,588 gas at the median, and one of the people's 185,596
+The maker beside 10 people, with 2 offers and both tokens moved in each call: 45 calls a second, with this script itself busy 66% of the time
+  45 blocks a second, 896 of 896 with a call, at most 1 in one
+  a call took 115 ms at the median, and 872 ms at most for 95 of 100; 0 of 907 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 1.9 calls a second, 4 offers moved a second; a call took 259 ms at the median, and 2169 ms at most for 95 of 100; 0 of 39 had no answer
+  the maker had 4.2% of the calls, where an equal share is 9.1%. A call used 264,913 gas at the median, and one of the people's 182,551
+== run 1 ended 2026-12-30T16:43:42Z, exit 0, most in /dev/shm 0 kB,  16:43:42 up 18:44,  2 users,  load average: 4.11, 3.74, 4.09
+== run 2, memory, starts 2026-12-30T16:43:42Z,  16:43:42 up 18:44,  2 users,  load average: 4.11, 3.74, 4.09
+2026-12-30T16:43:45.984Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 3.8 3.7 4.1
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /dev/shm/flyby-book-Ag4Suo, in memory, where a write of 4 KiB took 0.00 ms
+The maker beside 10 people, with 2 offers and both tokens moved in each call: 374 calls a second, with this script itself busy 88% of the time
+  374 blocks a second, 7479 of 7479 with a call, at most 1 in one
+  a call took 12 ms at the median, and 104 ms at most for 95 of 100; 0 of 7490 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 16.3 calls a second, 33 offers moved a second; a call took 30 ms at the median, and 205 ms at most for 95 of 100; 0 of 326 had no answer
+  the maker had 4.3% of the calls, where an equal share is 9.1%. A call used 272,149 gas at the median, and one of the people's 182,123
+The maker beside 10 people, with 4 offers and both tokens moved in each call: 376 calls a second, with this script itself busy 87% of the time
+  376 blocks a second, 7525 of 7526 with a call, at most 1 in one
+  a call took 12 ms at the median, and 106 ms at most for 95 of 100; 0 of 7536 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 16.5 calls a second, 66 offers moved a second; a call took 32 ms at the median, and 211 ms at most for 95 of 100; 0 of 331 had no answer
+  the maker had 4.4% of the calls, where an equal share is 9.1%. A call used 249,587 gas at the median, and one of the people's 183,642
+The maker beside 10 people, with 8 offers and both tokens moved in each call: 375 calls a second, with this script itself busy 87% of the time
+  375 blocks a second, 7496 of 7496 with a call, at most 1 in one
+  a call took 12 ms at the median, and 110 ms at most for 95 of 100; 0 of 7507 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 14.7 calls a second, 117 offers moved a second; a call took 35 ms at the median, and 240 ms at most for 95 of 100; 0 of 294 had no answer
+  the maker had 3.9% of the calls, where an equal share is 9.1%. A call used 264,866 gas at the median, and one of the people's 188,555
+The maker beside 10 people, with 16 offers and both tokens moved in each call: 377 calls a second, with this script itself busy 87% of the time
+  377 blocks a second, 7546 of 7546 with a call, at most 1 in one
+  a call took 12 ms at the median, and 105 ms at most for 95 of 100; 0 of 7557 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 13.8 calls a second, 222 offers moved a second; a call took 41 ms at the median, and 240 ms at most for 95 of 100; 0 of 278 had no answer
+  the maker had 3.7% of the calls, where an equal share is 9.1%. A call used 293,711 gas at the median, and one of the people's 199,395
+The maker beside 10 people, with 16 offers and one token moved in each call: 377 calls a second, with this script itself busy 87% of the time
+  377 blocks a second, 7537 of 7537 with a call, at most 1 in one
+  a call took 12 ms at the median, and 108 ms at most for 95 of 100; 0 of 7548 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 24.6 calls a second, 394 offers moved a second; a call took 16 ms at the median, and 138 ms at most for 95 of 100; 0 of 493 had no answer
+  the maker had 6.5% of the calls, where an equal share is 9.1%. A call used 228,910 gas at the median, and one of the people's 200,468
+The maker beside 10 people, with 16 offers and no token moved in each call: 375 calls a second, with this script itself busy 87% of the time
+  375 blocks a second, 7503 of 7503 with a call, at most 1 in one
+  a call took 11 ms at the median, and 113 ms at most for 95 of 100; 0 of 7514 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 89.8 calls a second, 1437 offers moved a second; a call took 10 ms at the median, and 18 ms at most for 95 of 100; 0 of 1797 had no answer
+  the maker had 23.9% of the calls, where an equal share is 9.1%. A call used 158,134 gas at the median, and one of the people's 199,425
+The maker beside 10 people, with 16 offers and no token moved in each call: 375 calls a second, with this script itself busy 86% of the time
+  375 blocks a second, 7491 of 7491 with a call, at most 1 in one
+  a call took 11 ms at the median, and 111 ms at most for 95 of 100; 0 of 7502 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 89.8 calls a second, 1437 offers moved a second; a call took 10 ms at the median, and 17 ms at most for 95 of 100; 0 of 1797 had no answer
+  the maker had 24.0% of the calls, where an equal share is 9.1%. A call used 158,019 gas at the median, and one of the people's 198,271
+The maker beside 10 people, with 16 offers and one token moved in each call: 378 calls a second, with this script itself busy 87% of the time
+  378 blocks a second, 7564 of 7565 with a call, at most 1 in one
+  a call took 12 ms at the median, and 106 ms at most for 95 of 100; 0 of 7575 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 24.9 calls a second, 398 offers moved a second; a call took 16 ms at the median, and 146 ms at most for 95 of 100; 0 of 498 had no answer
+  the maker had 6.6% of the calls, where an equal share is 9.1%. A call used 245,007 gas at the median, and one of the people's 201,191
+The maker beside 10 people, with 16 offers and both tokens moved in each call: 377 calls a second, with this script itself busy 87% of the time
+  377 blocks a second, 7548 of 7548 with a call, at most 1 in one
+  a call took 12 ms at the median, and 110 ms at most for 95 of 100; 0 of 7559 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 13.1 calls a second, 210 offers moved a second; a call took 34 ms at the median, and 273 ms at most for 95 of 100; 0 of 263 had no answer
+  the maker had 3.5% of the calls, where an equal share is 9.1%. A call used 293,531 gas at the median, and one of the people's 199,337
+The maker beside 10 people, with 8 offers and both tokens moved in each call: 378 calls a second, with this script itself busy 87% of the time
+  378 blocks a second, 7553 of 7553 with a call, at most 1 in one
+  a call took 12 ms at the median, and 105 ms at most for 95 of 100; 0 of 7564 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 14.8 calls a second, 118 offers moved a second; a call took 33 ms at the median, and 265 ms at most for 95 of 100; 0 of 296 had no answer
+  the maker had 3.9% of the calls, where an equal share is 9.1%. A call used 264,748 gas at the median, and one of the people's 189,952
+The maker beside 10 people, with 4 offers and both tokens moved in each call: 378 calls a second, with this script itself busy 87% of the time
+  378 blocks a second, 7567 of 7567 with a call, at most 1 in one
+  a call took 11 ms at the median, and 103 ms at most for 95 of 100; 0 of 7578 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 14.1 calls a second, 56 offers moved a second; a call took 37 ms at the median, and 270 ms at most for 95 of 100; 0 of 283 had no answer
+  the maker had 3.7% of the calls, where an equal share is 9.1%. A call used 249,508 gas at the median, and one of the people's 184,510
+The maker beside 10 people, with 2 offers and both tokens moved in each call: 377 calls a second, with this script itself busy 87% of the time
+  377 blocks a second, 7542 of 7542 with a call, at most 1 in one
+  a call took 12 ms at the median, and 108 ms at most for 95 of 100; 0 of 7553 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 14.3 calls a second, 29 offers moved a second; a call took 33 ms at the median, and 223 ms at most for 95 of 100; 0 of 287 had no answer
+  the maker had 3.8% of the calls, where an equal share is 9.1%. A call used 264,907 gas at the median, and one of the people's 182,654
+== run 2 ended 2026-12-30T16:47:47Z, exit 0, most in /dev/shm 1393268 kB,  16:47:47 up 18:48,  2 users,  load average: 4.29, 3.97, 4.09

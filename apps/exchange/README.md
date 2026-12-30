@@ -66,8 +66,11 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
 - **The book** keeps 32 offers a side and 16 for each account. When a side is full, the offer that is smallest for its distance from the feed's price
   goes, and its owner gets the money back. An account that has more than 8 offers on that side loses one of its own instead, but someone with a
   lot of test money and several accounts can still push others' offers out, and then cancel. One call in a block can change the book, so
-  someone who sends very many can hold up everyone's. On a PC, straight to the engine and with everyone waiting for each answer, a maker alone
-  got [66 calls a second](../../evidence/book-rate.txt) through, and about 2, of 72 to 73 in all, beside 10 people who never paused.
+  someone who sends very many can hold up everyone's.
+- **Turns:** when several calls wait for the book, the one that finishes first gets the block, however long the others have waited. On a PC,
+  straight to the engine and with everyone waiting for each answer, a maker alone got [66 calls a second](../../evidence/book-rate.txt) through,
+  and about 2, of 72 in all, beside 10 people who each moved an offer without a pause. Its calls [had far better odds](../../evidence/book-share.txt)
+  when they moved no tokens. That is so if the sum of its bids and the sum of its asks stay the same.
 - **TESTUSD** is our own test token. It can be withdrawn to Stellar and added again.
 - **The key** to somebody's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
 - The contract can also end an offer at a set time, or replace all offers of an account in one call. The page doesn't use either.
