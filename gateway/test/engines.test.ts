@@ -112,7 +112,7 @@ for (const [made, again] of [["ours", "stock"], ["stock", "ours"]] as const)
       ends.push(node.stop);
       return node;
     };
-    const first = await begin(made, 9752, 10), second = await begin(again, 9754);
+    const first = await begin(made, 9802, 10), second = await begin(again, 9804);
     const journal = new Journal(join(root, "journal.db"), first.url);
     ends.push(() => journal.close());
 
@@ -153,7 +153,7 @@ test("a contract can't see which of two calls in a block came first, as another 
     ends.push(node.stop);
     return node;
   };
-  const first = await begin("first", 9756, 50), second = await begin("second", 9758);
+  const first = await begin("first", 9806, 50), second = await begin("second", 9808);
   const journal = new Journal(join(root, "journal.db"), first.url);
   ends.push(() => journal.close());
   const client = await connect(first.url, { fetch: journal.fetch }), wallet = openWallet(client, signer);
