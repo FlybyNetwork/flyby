@@ -3,6 +3,7 @@
 import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, works } from "./council.ts";
+import { appNow } from "./homes.ts";
 import { serverOf } from "./hub.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
@@ -182,12 +183,6 @@ function draw(title: string, block?: number, its?: Council) {
   if (!part.isConnected) councils.append(...[...councils.children, part].sort((a, b) => Number((a as HTMLElement).dataset.at) - Number((b as HTMLElement).dataset.at)));
 }
 
-async function app(name: string) {
-  // Another site's answer cannot be read, only that there was one.
-  const there = await fetch(APPS[name]!, { mode: "no-cors", signal: AbortSignal.timeout(ANSWER_MS) }).then(() => true, () => false);
-  show(name, there, there ? "Its page answers" : "Its page isn't answering");
-}
-
 /** Each on its own, so one that is slow to answer holds up no other. */
 async function often(check: () => Promise<void>) {
   for (;;) {
@@ -197,6 +192,6 @@ async function often(check: () => Promise<void>) {
 }
 // Only our own site is built with regions.
 document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_REGIONS;
-const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
+const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => async () => show(name, ...(await appNow(name, APPS[name]!, ANSWER_MS))))];
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));

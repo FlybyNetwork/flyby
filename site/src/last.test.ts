@@ -18,7 +18,7 @@ test.mock.module("@flyby/sdk", {
   },
 });
 const { watchChange } = await import("./signers.ts");
-const { lastPlace } = await import("./last.ts");
+const { hasMoved, lastPlace } = await import("./last.ts");
 
 /** A page just opened, on a site whose own session is `own`. */
 async function open(t: TestContext, own?: object) {
@@ -89,4 +89,12 @@ test("the site's own session goes before another that this browser saw, and brin
     const place = await lastPlace();
     assert.deepEqual([place?.hub, place?.network.rpcUrl, place?.tokens], ["own", "", known]);
   }
+});
+
+test("a session is another one with another hub, operator or list of tokens", () => {
+  const was = { ...status("own"), tokens: [{ symbol: "XLM" }] } as never as Parameters<typeof hasMoved>[0];
+  assert.deepEqual(
+    [{}, { hub: "another" }, { operator: 2 }, { tokens: [] }].map((now) => hasMoved(was, { ...was, ...now })),
+    [false, true, true, true],
+  );
 });

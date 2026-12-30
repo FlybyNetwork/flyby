@@ -31,3 +31,6 @@ export async function lastPlace(): Promise<Place | undefined> {
   const isSame = own.hub === last?.hub && own.operator === last.operator;
   return { network: own.network, hub: own.hub, operator: own.operator, tokens: isSame ? last.tokens : [] };
 }
+
+/** Whether what a page shows of one session is wrong for the other. */
+export const hasMoved = (was: Place, now: Place) => now.hub !== was.hub || now.operator !== was.operator || now.tokens.length !== was.tokens.length;

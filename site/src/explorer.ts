@@ -7,7 +7,7 @@ import { whenMoved } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnApps, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
 import { readCouncil, signersIn } from "./council.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
-import { lastPlace, type Place } from "./last.ts";
+import { hasMoved, lastPlace, type Place } from "./last.ts";
 import { GATEWAY, onLedger, onSession } from "./pulse.ts";
 import { showCallers } from "./callers.ts";
 import { showDraws } from "./draws.ts";
@@ -17,6 +17,8 @@ import { markChanges, watchChange } from "./signers.ts";
 const BARS = 120;
 const PAGE = 25;
 const MOST_RECORDS = 20;
+/** In ledgers, as an hour has more of them on a network of one's own. */
+const SPAN = `the last ${BACK} ledgers`;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const all: Entry[] = [];
@@ -48,7 +50,7 @@ function draw() {
   for (const [name, b] of filters) b.setAttribute("aria-pressed", String(name === kind));
   const isHub = contract !== "" && contract === status?.hub;
   const found = all.filter((e) => (!kind || e.name === kind) && (!contract || isHub || e.about === contract));
-  $("events-title").textContent = `${found.length.toLocaleString("en")} event${found.length === 1 ? "" : "s"} in the last hour${contract && !isHub ? `, for ${known.get(contract) ?? short(contract)}` : ""}`;
+  $("events-title").textContent = `${found.length.toLocaleString("en")} event${found.length === 1 ? "" : "s"} in ${SPAN}${contract && !isHub ? `, for ${known.get(contract) ?? short(contract)}` : ""}`;
   const rows = found
     .slice(-shown)
     .reverse()
@@ -58,7 +60,7 @@ function draw() {
       make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), e.name === "committed" || e.name === "cashed_out" ? withSigners(e) : txLink(e.tx)]),
     }));
   if (rows.length === 0) {
-    const none = row(["None in the last hour. New ones appear by themselves."]);
+    const none = row([`None in ${SPAN}. New ones appear by themselves.`]);
     none.firstElementChild!.setAttribute("colspan", "6");
     rows.push({ id: "none", make: () => none });
   }
@@ -128,7 +130,7 @@ function facts(title: string, rows: [string, string][], note = "") {
   $("found").replaceChildren(h, ...(rows.length ? [dl] : []), ...(note ? [p] : []));
 }
 
-/** Asks the hub what it holds for a token, or for the records seen in the last hour. */
+/** Asks the hub what it holds for a token, or for the records seen in `SPAN`. */
 async function lookUp() {
   if (!contract || !hub || !status) return;
   const asked = contract;
@@ -162,8 +164,8 @@ async function lookUp() {
       `On operator ${r.operator}'s session, ${r.commits ? `last commit number ${r.commits}` : "no commit yet"}, ${r.state.length} bytes${r.rollback_from == null ? "" : `, release asked for, way out open from ledger ${r.rollback_from}`}`,
     ]),
     some.length === 0
-      ? `The hub has no events for this contract in the last hour.${status.tokens.length || known.has(asked) ? "" : " If it's a token, this page can show what the hub holds once the session is back."}`
-      : `${away.length} of the ${keys.size > some.length ? "latest " : ""}${some.length} record${some.length === 1 ? "" : "s"} it used in the last hour ${away.length === 1 ? "is" : "are"} on a session now.`,
+      ? `The hub has no events for this contract in ${SPAN}.${status.tokens.length || known.has(asked) ? "" : " If it's a token, this page can show what the hub holds once the session is back."}`
+      : `${away.length} of the ${keys.size > some.length ? "latest " : ""}${some.length} record${some.length === 1 ? "" : "s"} it used in ${SPAN} ${away.length === 1 ? "is" : "are"} on a session now.`,
   );
 }
 
@@ -240,7 +242,7 @@ onLedger((l) => {
   drawBars();
 });
 onSession(async (s, crowded) => {
-  if (s && status && (s.status.hub !== status.hub || s.status.tokens.length !== status.tokens.length)) return location.reload();
+  if (s && status && hasMoved(status, s.status)) return location.reload();
   if (status) return;
   const found = s?.status ?? await lastPlace();
   if (status) return;

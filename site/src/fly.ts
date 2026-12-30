@@ -41,7 +41,7 @@ let adds: number[] = [];
 /** What the page says an add takes. */
 let perTap = 0;
 let busy = false;
-/** All that this operator's users did in the last hour, as a counter found after a reload can be any of them. */
+/** All that this operator's users did in the last `BACK` ledgers, as a counter found after a reload can be any of them. */
 const recent: Entry[] = [];
 
 const spent = (ms: number) => (ms < 1000 ? `${ms.toFixed(0)} ms` : `${(ms / 1000).toFixed(1)} s`);
