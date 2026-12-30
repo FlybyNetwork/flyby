@@ -73,7 +73,7 @@ export async function startTable({ status }: Pick<Flyby, "status">, home: string
   /** Whom it still has to look at, and how often it may. */
   const due = new Map<string, number>();
   const later = new Set(saved.later);
-  let since = Date.now(), kept = since;
+  let since = performance.now(), kept = since;
   async function look() {
     // What came before this was read by the last look, and is read once more now.
     const twice = cursor;
@@ -84,8 +84,8 @@ export async function startTable({ status }: Pick<Flyby, "status">, home: string
     });
     for (const who of [...before, ...now]) due.set(who, TRIES);
     before = now;
-    if (Date.now() - since > LATER_MS) {
-      since = Date.now();
+    if (performance.now() - since > LATER_MS) {
+      since = performance.now();
       for (const who of later) if (!due.has(who)) due.set(who, 1);
     }
     const isIdle = !due.size;
@@ -100,8 +100,8 @@ export async function startTable({ status }: Pick<Flyby, "status">, home: string
       });
     }
     // Now and then also while nothing happens, or Stellar's server would forget the place.
-    if (due.size || !twice || (isIdle && Date.now() - kept < LATER_MS)) return;
-    kept = Date.now();
+    if (due.size || !twice || (isIdle && performance.now() - kept < LATER_MS)) return;
+    kept = performance.now();
     saved.cursor = twice;
     saved.later = [...later];
     save(file, saved);
