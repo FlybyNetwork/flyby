@@ -104,7 +104,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     return { stellar: seed(), engine: seed() };
   });
   /** Whether its file says that it has nothing in the book. */
-  let isEmptyNoted = !!saved.day?.whole;
+  let isEmptyNoted = false;
   const store = () => {
     const { day } = saved;
     // An earlier version doesn't know `whole` and leaves it there. But it puts funds in place of this null before it trades, and never a null.
@@ -114,6 +114,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   if (saved.day?.whole) {
     if (saved.day.began === null) saved.day.began = saved.day.whole.began;
     else saved.day.whole = undefined;
+    isEmptyNoted = !!saved.day.whole;
   }
   let last: Promise<unknown> = Promise.resolve();
   /** One transaction of `owner` after the other, as two at once would have the same number. */

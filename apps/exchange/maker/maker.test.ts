@@ -286,6 +286,51 @@ test("a note that nothing can trade counts for nothing once an earlier version w
   }
 });
 
+test("a start on such a file that is stopped before its first count still writes a note of its own", async (t) => {
+  t.after(() => ([behind, pricedAt] = [0n, () => Date.now()]));
+  await loseAndEnd(t);
+  kept = 0n;
+  const { whole } = file.day!;
+  (saved as { day?: unknown }).day = structuredClone({ ...file.day, began: whole!.began });
+  file = {};
+  const at = Date.now() - 6000;
+  [behind, pricedAt] = [2000n, () => at];
+  const { said, stop } = await start(t);
+  await until("no price", () => said.includes("no fresh price"));
+  assert.deepEqual(file, {});
+  behind = 0n;
+  await stop();
+  assert(file.day?.whole);
+  assert.equal(file.day.began, null);
+});
+
+test("one that was killed in a refill still knows the day's losses without the blocks", async (t) => {
+  t.after(() => ((kept = 0n), delete saved.deposit));
+  afresh();
+  let fail = () => {};
+  const deposit = () => new Promise((_, no) => (fail = () => no(new Error("fetch failed"))));
+  const { said, stop } = await start(t, { deposit });
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  trade(true, 1n, 200_000n);
+  height += 1000n;
+  await sleep(600);
+  balances[XLM]! -= 43_000n * UNIT;
+  await until("the refill", () => said.includes("restocking"));
+  const its = structuredClone(file.day);
+  await sleep(300);
+  fail();
+  await stop();
+  (saved as { day?: unknown }).day = its;
+  Object.assign(balances, { [XLM]: 48_000n * UNIT, [DOLLAR]: 6000n * UNIT });
+  height += 1000n;
+  kept = height - 300n;
+  const next = await start(t);
+  await until("offers again", () => open.length > 0);
+  trade(true, 1n, 200_000n);
+  await until("the stop", () => next.said.includes("stopped for today"));
+  assert(!next.said.includes("uncounted"));
+});
+
 test("a block that can still get a trade is not taken for counted", async (t) => {
   t.after(() => (isStill = false));
   afresh();
@@ -512,6 +557,29 @@ test("a clock that was a day ahead and is set right does not hold it up for that
   assert.equal(open.length, 0);
   t.mock.method(performance, "now", () => time() + 61_000);
   await until("offers again", () => open.length === 16);
+});
+
+for (const arrives of [true, false]) test(`nor is a refill held up by it, ${arrives ? "the one after" : "nor one that does not arrive"}`, async (t) => {
+  // So that it ends whatever it waits for.
+  t.after(() => (balances[XLM] = 50_000n * UNIT));
+  afresh();
+  balances[XLM] = 1000n * UNIT;
+  const [date, time] = [Date.now, performance.now.bind(performance)];
+  const clock = t.mock.method(Date, "now", () => date() + 86_400_000);
+  let sent = 0;
+  const deposit = async (_from: unknown, _token: unknown, _to: unknown, amount: bigint) => {
+    sent++;
+    if (arrives) balances[XLM]! += amount;
+    return "hash";
+  };
+  const { said } = await start(t, { deposit }, undefined, () => true);
+  await until("the refill", () => (arrives ? said.at(-1) === "asleep" : sent === 1));
+  await sleep(300);
+  clock.mock.restore();
+  balances[XLM] = 1000n * UNIT;
+  // Ten minutes between two refills, and a minute and a half for a deposit.
+  t.mock.method(performance, "now", () => time() + (arrives ? 601_000 : 91_000));
+  await until("the end of the wait", () => (arrives ? sent === 2 : said.includes("retrying")));
 });
 
 test("after a gap in the prices it does not take silence for calm", async (t) => {
