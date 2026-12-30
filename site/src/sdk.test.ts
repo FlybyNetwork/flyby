@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
 import type { AddressInfo } from "node:net";
 import { basename, dirname, join, relative } from "node:path";
-import { after, test } from "node:test";
+import { text } from "node:stream/consumers";
+import { after, test, type TestContext } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { THRUPUT } from "../../gateway/src/version.ts";
 import { cratesOf, isOurs, pack, publicCommit, release, revOf } from "../../sdk/pack.ts";
@@ -253,28 +255,82 @@ test("a project takes another app, and keeps nothing of one that failed", () => 
   }
 });
 
-test("setting up names the way to a Rust that lacks the part for the contracts, which rustup doesn't always notice", () => {
-  const project = join(at, "partless"), tools = join(at, "partless-tools"), src = join(tools, "lib/rustlib/src/rust/library");
+/** A project whose setup fetches this archive from a server here, with a cargo and a rustc that only say what they were asked. */
+async function toSetUp(t: TestContext, name: string, says: string, { sha256 = "", hasBuild = true } = {}) {
+  const project = join(at, name), tools = join(at, `${name}-tools`), packed = join(at, `${name}-packed`), src = join(tools, "lib/rustlib/src/rust/library");
   cpSync(template, project, { recursive: true });
-  mkdirSync(tools);
-  writeFileSync(join(tools, "cargo"), "#!/bin/sh\n", { mode: 0o755 });
+  for (const dir of [src, packed]) mkdirSync(dir, { recursive: true });
+  for (const file of ["LICENSE", "THIRD-PARTY.txt"]) writeFileSync(join(packed, file), "");
+  writeFileSync(join(packed, "thruput"), `#!/bin/sh\n${says}\n`, { mode: 0o755 });
+  const archive = execFileSync("tar", ["-czf", "-", "-C", packed, "."]);
+  let asked = 0;
+  const server = createServer((_, res) => (asked++, res.end(archive))).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const file = join(project, "contracts/setup/build.ts"), code = readFileSync(file, "utf8");
+  const build = `{ file: "e.tgz", sha256: "${sha256 || createHash("sha256").update(archive).digest("hex")}", mb: 1 }`;
+  const made = code.replace(/^const FROM = .*$/m, `const FROM = "http://127.0.0.1:${(server.address() as AddressInfo).port}/";`)
+    .replace(/^(export const BUILDS.*= \{)\n[^]*?^\};$/m, `$1 ${hasBuild ? `"${process.platform}-${process.arch}": ${build}` : ""} };`);
+  assert(!made.includes("github.com/FlybyNetwork"));
+  writeFileSync(file, made);
+  writeFileSync(join(tools, "cargo"), '#!/bin/sh\n[ "$1" = --version ] || echo "cargo $*"\n', { mode: 0o755 });
   // As with rustup, the folder's file decides which Rust it is.
   writeFileSync(join(tools, "rustc"), `#!/bin/sh\n[ -f rust-toolchain.toml ] && echo "${tools}"\n`, { mode: 0o755 });
-  const setUp = () => spawnSync("sh", ["-c", JSON.parse(readFileSync(join(project, "package.json"), "utf8")).scripts.setup], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin` }, encoding: "utf8" });
-  const without = setUp();
-  assert.deepEqual([without.status, without.stdout], [1, ""]);
-  assert.match(without.stderr, /^ {2}rustup toolchain uninstall (nightly-[\d-]+); rustup toolchain install \1 --component rust-src --target riscv32im-unknown-none-elf$/m);
-  mkdirSync(src, { recursive: true });
   writeFileSync(join(src, "Cargo.lock"), "");
-  const whole = setUp();
-  assert.deepEqual([whole.status, whole.stderr], [0, ""]);
-  assert.match(whole.stdout, /Next: npm run contracts/);
+  const setUp = async (...args: string[]) => {
+    const child = spawn("sh", ["-c", `${JSON.parse(readFileSync(join(project, "package.json"), "utf8")).scripts.setup} "$@"`, "sh", ...args], { cwd: project, env: { PATH: `${tools}:${dirname(process.execPath)}:/usr/bin:/bin` } });
+    const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
+    return { status, stdout, stderr };
+  };
+  return { project, src, setUp, asked: () => asked };
+}
+const DONE = "Done, and your PATH can stay as it is. Next: npm run contracts\n";
+
+test("setting up fetches the compiler once, and builds it instead if asked to", async (t) => {
+  const { project, setUp, asked } = await toSetUp(t, "fetched", `echo "thruput ${THRUPUT} (test) flyby.3"`);
+  const first = await setUp();
+  assert.deepEqual(first, { status: 0, stdout: `Fetching the session's compiler (1 MB, once). \`npm run setup -- --compile\` builds it instead.\n${DONE}`, stderr: "" });
+  assert.deepEqual(readdirSync(join(project, ".tools")).sort(), ["LICENSE", "THIRD-PARTY.txt", "bin"]);
+  assert.match(execFileSync(join(project, ".tools/bin/thruput"), { encoding: "utf8" }), /flyby\.3/);
+  assert.deepEqual(await setUp(), { status: 0, stdout: DONE, stderr: "" });
+  assert.equal(asked(), 1);
+  assert.deepEqual((await setUp("--compile")).stdout, `cargo install thruput --version ${THRUPUT} --locked --force --root ${realpathSync(project)}/.tools\n${DONE}`);
+  // That one is Thruput's own, and stays.
+  writeFileSync(join(project, ".tools/bin/thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`);
+  for (const args of [[], ["--compile"]]) assert.equal((await setUp(...args)).stdout, DONE);
+  assert.equal(asked(), 1);
+});
+
+test("a compiler that can't be fetched, isn't the right file or doesn't run here is built, after one line on why", async (t) => {
+  const right = `echo "thruput ${THRUPUT} (test) flyby.3"`;
+  for (const [name, says, options, why] of [
+    ["strange", `touch ran; ${right}`, { sha256: "0".repeat(64) }, "it isn't the file that this repository names: its SHA-256 is [0-9a-f]{64}"],
+    ["too-new", "echo \"thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found\" >&2; exit 1", {}, "thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found"],
+    ["unlike", "echo thruput 0.48.0 flyby.1", {}, "it's thruput 0.48.0 flyby.1"],
+    ["nowhere", right, { hasBuild: false }, "there's none for this system"],
+  ] as const) {
+    const { project, setUp } = await toSetUp(t, name, says, options);
+    const { status, stdout, stderr } = await setUp();
+    assert.deepEqual([status, stderr], [0, ""], name);
+    assert.match(stdout, new RegExp(`^(Fetching .+\n)?The finished compiler can't be used here \\(${why}\\), so cargo builds it\\. That takes some minutes\\.\ncargo install thruput .+\n${DONE}$`), name);
+    assert(!existsSync(join(project, ".tools/part")) && !existsSync(join(project, ".tools/bin")), name);
+  }
+});
+
+test("setting up names the way to a Rust that lacks the part for the contracts, which rustup doesn't always notice", async (t) => {
+  const { src, setUp } = await toSetUp(t, "partless", `echo "thruput ${THRUPUT} (test) flyby.3"`);
+  rmSync(join(src, "Cargo.lock"));
+  const without = await setUp();
+  assert.equal(without.status, 1);
+  assert.doesNotMatch(without.stdout, /Done/);
+  assert.match(without.stderr, /^ {2}rustup toolchain uninstall (nightly-[\d-]+); rustup toolchain install \1 --component rust-src --target riscv32im-unknown-none-elf$/m);
+  writeFileSync(join(src, "Cargo.lock"), "");
+  assert.deepEqual(await setUp(), { status: 0, stdout: DONE, stderr: "" });
 });
 
 test("setting up says what comes next, and an old stellar how to get a new one that is found first", () => {
   const project = join(at, "tooled");
   cpSync(template, project, { recursive: true });
-  assert.match(JSON.parse(readFileSync(join(project, "package.json"), "utf8")).scripts.setup, / && echo Done, and your PATH can stay as it is\. Next: npm run contracts$/);
   const own = join(project, ".tools/bin");
   const early = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
   assert.deepEqual([early.status, early.stderr], [1, `This needs version ${THRUPUT} of the session engine: npm run setup\n`]);

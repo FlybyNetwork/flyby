@@ -88,24 +88,10 @@ export async function works(dir: string, stuck: string[] = []) {
 /** Whether `ourBuild` has something to give, or to try. */
 export const hasBuild = (tools: string, dir = folderIn(tools)) => !!dir && !read(markOf(dir))?.startsWith(release());
 
-/** The folder with our build of the engine, fetched once, and again if it's damaged. Nothing if there is none for this system or it can't be had. */
-export async function ourBuild(tools: string, say: (text: string) => void, { from = FROM, build = BUILDS[system()], quietMs = QUIET_MS, signal }: { from?: string; build?: (typeof BUILDS)[string]; quietMs?: number; signal?: AbortSignal } = {}) {
-  if (!build) return void say("There's no build of the engine with our patches for this system. Going on with Thruput's release.");
-  const { file, sha256, mb } = build;
-  const dir = folderIn(tools, build)!;
-  if (await works(dir)) return dir;
-  const mark = markOf(dir);
-  const fails = () => void say(`Our build of the engine doesn't run on this computer${read(mark)!.slice(release().length)}. Going on without it. To try it once more, delete ${mark}`);
-  if (read(mark)?.startsWith(release())) return fails();
-  const drop = () => rmSync(dir, { recursive: true, force: true });
-  say(`Fetching Thruput's engine with our patches (${mb} MB, once). They're in engine-patches. \`npm start -- --release\` takes Thruput's own release.`);
+/** The archive of a build, once it's proven to be the file that this repository names. */
+export async function fetched({ file, sha256 }: (typeof BUILDS)[string], { from = FROM, quietMs = QUIET_MS, signal }: { from?: string; quietMs?: number; signal?: AbortSignal } = {}) {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(new Error("no answer")), quietMs);
-  let part: string | undefined;
-  let runs = false;
-  const stuck: string[] = [];
-  const clear = () => part && rmSync(part, { recursive: true, force: true });
-  process.once("exit", clear);
+  const timer = setTimeout(() => stop.abort(), quietMs);
   try {
     const answer = await fetch(from + file, { signal: signal ? AbortSignal.any([stop.signal, signal]) : stop.signal });
     if (!answer.ok) throw new Error(`${answer.status}`);
@@ -115,9 +101,34 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
       chunks.push(chunk);
     }
     const archive = Buffer.concat(chunks);
-    // Before anything of it is unpacked or run.
     const got = createHash("sha256").update(archive).digest("hex");
     if (got !== sha256) throw new Error(`it isn't the file that this repository names: its SHA-256 is ${got}`);
+    return archive;
+  } catch (e) {
+    throw stop.signal.aborted ? new Error("no answer") : e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The folder with our build of the engine, fetched once, and again if it's damaged. Nothing if there is none for this system or it can't be had. */
+export async function ourBuild(tools: string, say: (text: string) => void, { from = FROM, build = BUILDS[system()], quietMs = QUIET_MS, signal }: { from?: string; build?: (typeof BUILDS)[string]; quietMs?: number; signal?: AbortSignal } = {}) {
+  if (!build) return void say("There's no build of the engine with our patches for this system. Going on with Thruput's release.");
+  const { mb } = build;
+  const dir = folderIn(tools, build)!;
+  if (await works(dir)) return dir;
+  const mark = markOf(dir);
+  const fails = () => void say(`Our build of the engine doesn't run on this computer${read(mark)!.slice(release().length)}. Going on without it. To try it once more, delete ${mark}`);
+  if (read(mark)?.startsWith(release())) return fails();
+  const drop = () => rmSync(dir, { recursive: true, force: true });
+  say(`Fetching Thruput's engine with our patches (${mb} MB, once). They're in engine-patches. \`npm start -- --release\` takes Thruput's own release.`);
+  let part: string | undefined;
+  let runs = false;
+  const stuck: string[] = [];
+  const clear = () => part && rmSync(part, { recursive: true, force: true });
+  process.once("exit", clear);
+  try {
+    const archive = await fetched(build, { from, quietMs, signal });
     mkdirSync(tools, { recursive: true });
     part = mkdtempSync(`${dir}.`);
     await ask("tar", ["-xzf", "-"], { cwd: part, input: archive, signal });
@@ -131,10 +142,9 @@ export async function ourBuild(tools: string, say: (text: string) => void, { fro
   } catch (e) {
     signal?.throwIfAborted();
     if (await works(dir)) return dir;
-    say(`It can't be fetched (${stop.signal.aborted ? "no answer" : (e as Error).message}). Going on without it.`);
+    say(`It can't be fetched (${(e as Error).message}). Going on without it.`);
     return;
   } finally {
-    clearTimeout(timer);
     process.off("exit", clear);
     clear();
   }

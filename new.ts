@@ -101,6 +101,7 @@ function own(out: string) {
   const both = ["Cargo.toml", "Cargo.lock"].flatMap((file) => [`engine/${file}`, `stellar/${file}`]);
   for (const file of [...both, "engine/.cargo", "engine/rust-toolchain.toml", "engine/thruput.toml", "contracts/build.sh", "contracts/sources.sh", "tsconfig.json"]) cpSync(join(root, file), join(out, file), { recursive: true });
   writeFileSync(join(out, "contracts/sources.txt"), "");
+  for (const file of ["setup.ts", "build.ts", "version.ts"]) cpSync(join(root, "gateway/src", file), join(out, "contracts/setup", file));
   // One that its page opens copies of has to be the very file whose hash is in its code, and another build could make another.
   const deploys = readFileSync(join(app, "deploy.ts"), "utf8");
   for (const file of readdirSync(join(root, "contracts/stellar"))) {
@@ -140,10 +141,8 @@ function own(out: string) {
   // Also in a build, which would look for a session on each visitor's computer.
   change("../gateway.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  const nightly = readFileSync(join(root, "engine/rust-toolchain.toml"), "utf8").match(/^channel = "(.+)"$/m)![1];
   const scripts = {
-    // rustup fetches the nightly here, but doesn't notice if one that was there before has lost files, nor with its automatic installs off.
-    setup: `command -v cargo >/dev/null || { echo "This needs Rust, from https://rustup.rs. Then open a new terminal and run it again." >&2; exit 1; }; cargo install thruput --version ${THRUPUT} --locked $(.tools/bin/thruput --version >/dev/null 2>&1 || echo --force) --root .tools && { [ -f "$(cd engine && rustc --print sysroot)/lib/rustlib/src/rust/library/Cargo.lock" ] || { echo "The contracts need Rust's ${nightly} with its rust-src, and that isn't all here. This gets it, and then run npm run setup again:" >&2; echo "  rustup toolchain uninstall ${nightly}; rustup toolchain install ${nightly} --component rust-src --target riscv32im-unknown-none-elf" >&2; exit 1; }; } && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
+    setup: "node contracts/setup/setup.ts",
     contracts: "sh contracts/build.sh",
     new: "flyby new",
     dev: `npm run dev -w @flyby/${name}`,
