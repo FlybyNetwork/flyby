@@ -12,6 +12,9 @@ Runs 8 to 23: the same PC, 8 with the release and the others with our patches. O
   Only the test's own lines are kept. Runs 14 to 17 failed, as the contract had changed and the test had not. In 14 a bid that our
   program can't read had begun to cost a tenth of the lowest price, and the run ended there. In 15 to 17 unopened bids had begun to go
   back in calls of their own. Their bids and times count as in the others.
+Run 8 was made from commit f52505cf, which isn't in this history, but every file is the same in 1f71bd06, which is.
+Runs 16 to 20 were made from 92b5d1bd, which isn't in it either: in 4a118b1d the test, the built contracts, the SDK and the engine's
+  patches are the same, and four files of the gateway are not (bridge.ts, member.ts, sent.ts and services.ts).
 Four more runs, three on 28 December and one on 29, passed on that PC with our patches, but of those only the result was kept.
 On both, a local Stellar network ran in Docker, and all bidders in one program on the same machine. "load" is over 1, 5 and 15 minutes.
 Node's warnings about SQLite are left out. Run 7 printed two errors at its start: the faucet's supply could not be read then, and is
