@@ -11,6 +11,8 @@ import { snippets } from "./snippets.ts";
 
 const root = join(import.meta.dirname, "../..");
 const site = join(root, "site");
+/** Without what a git hook or a shell may set, which would point git at another repository. */
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE)$/.test(name)));
 /** Without layout, attributes and the marks that make a comment. */
 const squeeze = (text: string) =>
   text.replace(/^\s*#\[.*\]$/gm, "").replace(/^\s*(\/\/[/!]?|\/\*\*?|\*(?!\/))|\*\/$/gm, "").replace(/\s+/g, " ").trim();
@@ -160,9 +162,9 @@ test("without the diff, the offer's contract is Stellar's example again", () => 
   const at = mkdtempSync(join(tmpdir(), "flyby-offer-")), diff = join(root, "evidence/single-offer.diff");
   try {
     const from = join(root, "apps/offer/stellar");
-    const ours = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: from, encoding: "utf8" }).split("\0");
+    const ours = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: from, env, encoding: "utf8" }).split("\0");
     for (const file of ours) if (file && file !== "LICENSE") cpSync(join(from, file), join(at, file));
-    execFileSync("git", ["apply", "-R", diff], { cwd: at });
+    execFileSync("git", ["-c", "core.autocrlf=false", "apply", "-R", diff], { cwd: at, env });
     const files = readdirSync(at, { recursive: true, encoding: "utf8" }).filter((file) => statSync(join(at, file)).isFile()).sort();
     // As in single_offer at 2c482d3e of github.com/stellar/soroban-examples.
     assert.deepEqual(files.map((file) => [file, createHash("sha256").update(readFileSync(join(at, file))).digest("hex")]), [
@@ -170,10 +172,13 @@ test("without the diff, the offer's contract is Stellar's example again", () => 
       ["src/lib.rs", "ecef1c978201563c7ec95dbe6644695c7967e43fad9ae42fdec28232e4d93d92"],
       ["src/test.rs", "b0e7dd030f8ab0cb60a6b270c65221527d9fa6fd7002a014a060dbbd9153fe0b"],
     ]);
+    const needs = (folder: string) => [...readFileSync(join(folder, "Cargo.toml"), "utf8").matchAll(/^([\w-]+) = \{/gm)].map(([, name]) => name!);
+    assert.deepEqual(needs(from).filter((name) => !needs(at).includes(name)), ["flyby-stellar", "flyby-hub"]);
+    assert(readFileSync(join(site, "use/index.html"), "utf8").includes("two more dependencies, one of them for tests"));
   } finally {
     rmSync(at, { recursive: true });
   }
-  const count = new Map(execFileSync("git", ["apply", "--numstat", diff], { cwd: tmpdir(), encoding: "utf8" }).trim().split("\n").map((line) => {
+  const count = new Map(execFileSync("git", ["apply", "--numstat", diff], { cwd: tmpdir(), env, encoding: "utf8" }).trim().split("\n").map((line) => {
     const [added, removed, file] = line.split("\t");
     return [file!, [Number(added), Number(removed)]] as const;
   }));
