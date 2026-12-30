@@ -16,7 +16,7 @@
 <details>
 <summary>Each system, and what we tried</summary>
 <p>Work in a project of your own, or in a copy of <a href="https://github.com/FlybyNetwork/flyby">our repository</a>, which also has the session and every app. Flyby isn't on npm or crates.io, so the commands below use our own addresses.</p>
-<p>It works on a Mac with an Apple chip, on Linux with an x86-64 processor, and on Windows inside Ubuntu, which <code>wsl --install</code> in PowerShell <a href="https://learn.microsoft.com/windows/wsl/install">puts there</a>. On a Mac with an Intel chip you can write and build an app for our session. On one with macOS 12 we made a new project and built its contracts. We haven't deployed from it yet, only with the same tools for Intel on a Mac with an Apple chip. Just <a href="/docs/first-app/#test">the tests of a contract on the session</a> don't build there. A session of your own needs Docker. We tried the rest with macOS 26 and Ubuntu 24.04, and nothing older. For a session of your own, an older macOS needs Rust, as <code>npm start</code> has to compile the engine there, or Docker.</p>
+<p>It works on a Mac with an Apple chip, on Linux with an x86-64 processor, and on Windows inside Ubuntu. On a Mac with an Intel chip you can write and build an app for our session. On one with macOS 12 we made a new project and built its contracts. We haven't deployed from it yet, only with the same tools for Intel on a Mac with an Apple chip. Just <a href="/docs/first-app/#test">the tests of a contract on the session</a> don't build there. A session of your own needs Docker. We tried the rest with macOS 26 and Ubuntu 24.04, and nothing older. For a session of your own, an older macOS needs Rust, as <code>npm start</code> has to compile the engine there, or Docker.</p>
 <ul>
 <li>For your own project: Node 22.18 or newer. Its contracts need the tools in the last point.</li>
 <li>For a session: Node 22.18 or newer, or only Docker. On a system <a href="/docs/operator/#our-engine">without a build of the engine</a> also Rust. All the apps together want 8&nbsp;GB of memory, but you can <a href="/docs/local/#three-ways">run fewer</a>.</li>
@@ -28,6 +28,7 @@
 <section id="your-own-project">
 <h2>Make a project</h2>
 <p>This makes a counter with both contracts, their tests and a page. A faucet pays for all it does on Stellar and the session.</p>
+<p>On Windows, all of this goes inside Ubuntu, <a href="#what-you-need">what you need</a> too. If you don't have Ubuntu, <a href="https://learn.microsoft.com/windows/wsl/install">run <code>wsl --install</code></a> in PowerShell as administrator, restart if it says so, and open it.</p>
 <pre data-name="An empty folder"><code>npx --yes --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
 cd garden
 npm run setup
