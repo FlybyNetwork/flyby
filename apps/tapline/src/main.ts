@@ -136,7 +136,7 @@ const say = (text: string) => {
 };
 
 const play = startSounds($<HTMLButtonElement>("mute"));
-const chart = new Chart($<HTMLCanvasElement>("chart"), pair, heights, tap);
+const chart = new Chart($<HTMLCanvasElement>("chart"), pair, heights, tap, (seen) => leastFor(seen, slip));
 $("chart").addEventListener("keydown", (e) => {
   const hasMoved = chart.moved();
   if (hasMoved) notice("The odds moved. Press Enter again.");
@@ -363,8 +363,8 @@ async function tap(column: number, row: number, seen: number) {
 
 /** The odds fell too far for what the player asks and the contract takes, or none could be told, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
 function moved(column: number, row: number, isLimit = false) {
-  chart.flash(column, row);
   const now = payAt(board, column, row);
+  chart.flash(column, row, now);
   const why = isLimit ? "The odds fell while your tap was on its way, so it didn't count. You have your stake back." : "That tap didn't count: the odds fell too far, or the price wasn't fresh or steady enough. You have your stake back.";
   say(now ? `${why} It pays ${(now / 100).toFixed(2)} times now${isLimit ? ", so tap again if you want that" : ""}.` : why);
 }

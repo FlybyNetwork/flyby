@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { type Board, Chart, eased, firstOnSale, follow, refusedFor, renewed, ROWS, squaresOn } from "./chart.ts";
-import { COLUMN, COLUMNS, Heights, PAIRS, playedOn } from "./market.ts";
+import { COLUMN, COLUMNS, Heights, leastFor, PAIRS, playedOn } from "./market.ts";
 import { multiplier } from "./odds.ts";
 import { countdown } from "./panel.ts";
 
@@ -146,8 +146,10 @@ test("a tap goes by the odds that were seen or read out, and nobody buys far fro
   const hears: Record<string, (e: object) => void> = {};
   const canvas = { clientWidth: 1200, clientHeight: 600, style: {}, getContext: () => ({}), addEventListener: (name: string, hear: (e: object) => void) => (hears[name] = hear) };
   const taps: number[][] = [];
+  /** What the player chose, if not the usual. */
+  let least: number | undefined;
   const heights = new Heights(PAIR.row);
-  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIR, heights, (...tap) => taps.push(tap));
+  const chart = new Chart(canvas as unknown as HTMLCanvasElement, PAIR, heights, (...tap) => taps.push(tap), (seen) => least ?? leastFor(seen));
   const step = ROW / 1e8;
   const column = 340_000_002;
   const board = (pays: number) => ({ column, lines: Array.from({ length: COLUMNS }, () => ({ height: ROW, row: 5992, pays: Array<number>(ROWS).fill(pays) })) });
@@ -164,17 +166,36 @@ test("a tap goes by the odds that were seen or read out, and nobody buys far fro
   taps.length = 0;
   press("ArrowUp");
   assert.match(chart.describe(board(200)), /pays 2.00 times/);
-  draws(141);
+  draws(175);
   press("Enter");
   assert.equal(chart.moved(), false);
   assert.equal(taps.length, 1);
   assert.equal(taps[0]![2], 200, "with the keyboard, what was read out");
-  draws(139);
+  draws(174);
   press("Enter");
-  assert.deepEqual([taps.length, chart.moved()], [1, true]);
-  chart.describe(board(139));
+  assert.deepEqual([taps.length, chart.moved()], [1, true], "the contract would refuse it, as 140 is over 80% of what it pays");
+  chart.describe(board(174));
   press("Enter");
-  assert.deepEqual([taps.length, taps[1]![2]], [2, 139], "it was read out anew");
+  assert.deepEqual([taps.length, taps[1]![2]], [2, 174], "it was read out anew");
+
+  // It pays less in the session than here, which refuses the tap.
+  chart.flash(column, 6000, 120);
+  press("Enter");
+  assert.equal(taps[2]![2], 174, "that was another square");
+  chart.flash(column, 6001, 120);
+  draws(120);
+  press("Enter");
+  assert.deepEqual([taps.length, taps[3]![2], chart.moved()], [4, 120, false], "the next press takes the odds that the refusal told");
+
+  least = 0;
+  draws(20);
+  press("Enter");
+  assert.deepEqual([taps.length, chart.moved()], [5, false], "who takes any odds is not held up");
+  least = undefined;
+  chart.flash(column, 6001, 0);
+  press("Enter");
+  assert.deepEqual([taps.length, chart.moved()], [5, true], "and nobody buys at odds that were not told");
+  chart.describe(board(20));
 
   // The next column has rows twice as high, so the square beside is the one that has the same price.
   heights.set(column, ROW);
