@@ -379,7 +379,8 @@ main > section > h2 + p { margin-top: 0.8rem; }
 .reach td:first-child { width: 34%; font-weight: 500; color: var(--ink); }
 .reach td:nth-child(2) { width: 14%; }
 .day td:nth-child(2) { width: 33%; }
-#how-often, #ordinary { margin-top: 1.9rem; scroll-margin-top: 6rem; }
+h3:is(#how-often, #ordinary) { margin-top: 1.9rem; }
+main:is(.security, .use) :is(h3, p, a, span)[id] { scroll-margin-top: 6rem; }
 #worked > :is(p, ul):not(h2 + p, h3 + p) { margin-top: 0.9rem; }
 #worked li { max-width: 68ch; margin-top: 0.4rem; }
 .reach .yes { white-space: nowrap; color: var(--hot); }

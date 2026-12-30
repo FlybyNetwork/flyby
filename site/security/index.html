@@ -53,19 +53,19 @@
       <section id="most">
         <h2>Limits that matter most for your money</h2>
         <dl class="terms">
-          <div><dt>Lost keys</dt><dd>If you clear your browser's data, you lose your keys and whatever was still on the session. The saved file helps only once the operator is closed. If you lose your passkey, nobody can get out what its account holds.</dd></div>
-          <div><dt>Stolen operator key</dt><dd>Without a council, whoever steals it can take every deposit at once. An operator can limit how much leaves in a day. Our own sessions have no such limit.</dd></div>
+          <div id="passkeys"><dt>Lost keys</dt><dd>If you clear your browser's data, you lose your keys and whatever was still on the session. The saved file helps only once the operator is closed. If you lose your passkey, nobody can get out what its account holds. <a href="/security/limits/#passkeys">Passkey accounts</a></dd></div>
+          <div id="keys"><dt>Stolen operator key</dt><dd>Without a council, whoever steals it can take every deposit at once. <span id="pause">An operator can <a href="/security/limits/#pause">limit how much leaves in a day</a>.</span> Our own sessions have no such limit. <a href="/security/limits/#keys">Stolen and lost keys</a></dd></div>
           <div><dt>Lost disk</dt><dd>What each user has is only in the session's folder, and in its council's if there is one. If the disk breaks, you leave with what the last results say.</dd></div>
           <div><dt>Slow withdrawals</dt><dd>One goes out each ledger, and there's no fee. So someone with many accounts can clog the queue.</dd></div>
           <div><dt>A full session</dt><dd>Strangers can fill a session within hours. It then takes only withdrawals, until its operator gives it more memory or starts another.</dd></div>
           <div><dt>What an app may take</dt><dd>Some apps' contracts may take money that you have under that app's key without asking again: up to 20 times what you start with, or twice all you hold if that's more.</dd></div>
         </dl>
-        <p class="onward"><a href="/security/limits/">All known limits</a></p>
+        <p class="onward"><a id="unfinished" href="/security/limits/">All known limits</a>, and <a id="check" href="/security/limits/#check">how to run our tests</a></p>
       </section>
 
       <section id="kept">
         <h2>Your data</h2>
-        <p>Anyone can read every call and the address that made it, as on Stellar. Your keys stay in your browser, and we never get them. We use three cookies, and no tracking. <a href="/security/limits/#kept">What is in them</a></p>
+        <p>Anyone can read every call and the address that made it, as on Stellar. Your keys stay in your browser, <a id="one-key" href="/security/limits/#one-key">one for each app</a>, and we never get them. We use three cookies, and no tracking. <a href="/security/limits/#kept">What is in them</a></p>
       </section>
     </main>
     <script type="module" src="/src/shell.ts"></script>
