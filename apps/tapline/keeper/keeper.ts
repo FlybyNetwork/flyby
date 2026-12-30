@@ -16,7 +16,7 @@ import { type Signs, silent } from "../../alive.ts";
 import { renewer } from "../../renew.ts";
 import { faucetOf, load, sameCode, save } from "../../saved.ts";
 import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, MOST_PAYOUT, playedOn, tapKey, PATIENCE, WAIT } from "../src/market.ts";
-import { isEnding, STORAGE } from "../../storage.ts";
+import { statusNow, STORAGE } from "../../storage.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 import type { Verdict } from "../src/verdict.ts";
 import { LAYOUT } from "./older.ts";
@@ -51,7 +51,7 @@ const LANDED_MS = 200;
 const REST_MS = 10_000;
 /** How many times at once the faucet is asked. */
 const MOST_ASKS = 8;
-/** What the faucet keeps for players, who may be here already. It orders more long before it's down to this. */
+/** About what the faucet keeps for players, who may be here already. It orders more long before it's down to this. */
 const SPARE = 100_000n * DOLLAR;
 /** The faucet may wait a minute or more for Stellar before it has dollars again. `start.ts` gives an app on a server an hour. */
 const FILL_MS = 2_700_000;
@@ -546,10 +546,12 @@ async function collect(flyby: Flyby, me: ContractAddress, amount: bigint, report
   let isDry = false;
   let has = 0n;
   for (;;) {
-    if (await isEnding(flyby).catch(() => false)) throw new Error("The session takes no deposits any more, so this pool isn't filled");
+    const now: Partial<Flyby["status"]> = await statusNow(flyby).catch(() => ({}));
+    if (now.closing) throw new Error("The session is about to end, so this pool isn't filled");
     let why: unknown;
     const before = has;
     try {
+      if (now.full) throw new Error("The session has no room for now");
       has = await flyby.balance(coin, me);
       if (has >= amount) return;
       // One takes a second, and gives this much.
@@ -565,10 +567,10 @@ async function collect(flyby: Flyby, me: ContractAddress, amount: bigint, report
     isDry = has <= before;
     // It answers without dollars while it waits for more itself.
     why ??= isDry ? new Error("The faucet gives no TESTUSD") : undefined;
-    const now = performance.now();
-    if (now - began >= FILL_MS) throw why ?? new Error("The faucet is too slow");
-    if (now - told >= 60_000) {
-      told = now;
+    const at = performance.now();
+    if (at - began >= FILL_MS) throw why ?? new Error("The faucet is too slow");
+    if (at - told >= 60_000) {
+      told = at;
       report({ kind: "filling the pool", has: Number(has / DOLLAR), of: Number(amount / DOLLAR), ...(why !== undefined && { why: String(why) }) });
     }
     if (isDry) await sleep(2000);

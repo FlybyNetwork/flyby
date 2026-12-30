@@ -553,7 +553,7 @@ test("a pool waits for a faucet that waits for Stellar, says each minute how ful
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: BigInt(free) }));
   t.mock.method(Tapline.v0_1.fund, "invocation", ((_app: unknown, _gas: unknown, { amount }: { amount: bigint }) => amount) as never);
   let [held, free, dry, most, asked, looks, tip] = [0, 0, 0, 0, 0, 0, 0n];
-  let [stock, short] = [116_000, 0];
+  let [stock, short, least] = [116_000, 0, Infinity];
   const said: Record<string, unknown>[] = [];
   const flyby = {
     status: { account: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
@@ -576,16 +576,16 @@ test("a pool waits for a faucet that waits for Stellar, says each minute how ful
       most = Math.max(most, ++asked);
       await null;
       asked--;
-      if (held === 17_000 && dry < 5) {
+      if (held === 18_000 && dry < 5) {
         // It answers without dollars, and once not at all.
         now += 30_000;
         if (++dry === 5) throw new NoAnswer("too late");
       } else {
         held += 1000;
         stock -= 1000;
-        assert.ok(stock >= 100_000, "nothing is asked of what is left for players");
-        // Players take some too.
-        if (held === 8000) stock = 100_500;
+        least = Math.min(least, stock);
+        // Players take some too, so one more gift is there and eight are not.
+        if (held === 8000) stock = 102_500;
       }
     },
     approve: async () => {},
@@ -598,9 +598,10 @@ test("a pool waits for a faucet that waits for Stellar, says each minute how ful
   } });
   await keeper.stop();
   assert.deepEqual([free, held, most, short], [20_000, 0, 8, 3]);
+  assert.ok(least >= 100_000, `nothing is asked of what is left for players, but ${least} were left`);
   assert.deepEqual(said, [
-    { kind: "filling the pool", has: 17_000, of: 20_000, why: "Error: The faucet gives no TESTUSD" },
-    { kind: "filling the pool", has: 17_000, of: 20_000, why: said[1]!.why },
+    { kind: "filling the pool", has: 18_000, of: 20_000, why: "Error: The faucet gives no TESTUSD" },
+    { kind: "filling the pool", has: 18_000, of: 20_000, why: said[1]!.why },
     { kind: "stocked", pool: 20_000 },
   ]);
   assert.match(String(said[1]!.why), /too late/);
@@ -697,23 +698,27 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   assert.deepEqual(said.filter(({ kind }) => kind === "warning"), []);
 });
 
-test("no pool is filled in a session that is about to end or has no room, and a session that doesn't say so for once is no reason to stop", async (t) => {
+test("no pool is filled in a session that is about to end, and one that has no room for a moment or doesn't answer is asked again", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const file = join(dir, "market.json");
   t.after(() => rmSync(dir, { recursive: true }));
-  let [held, tip, status] = [0n, 0n, {} as object | undefined];
+  let [held, tip, full, asked, status] = [0n, 0n, 0, 0, { closing: true } as object | undefined];
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: 0n }));
   t.mock.method(globalThis, "fetch", async (url: string) => {
     assert.equal(url, "http://session/status");
     if (!status) throw new Error("no answer");
-    return Response.json(status);
+    if (full) full--;
+    return Response.json({ ...status, full: !!full });
   });
   const flyby = {
     url: "http://session",
     status: { account: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({ account: { address: address(7) }, executeAndWait: async () => ({ receipt: { blockHeight: 1n } }) }),
     balance: async (_token: unknown, who: ContractAddress) => (toBase58(who) === toBase58(address(7)) ? held : 1_000_000n * DOLLAR),
-    faucet: async () => void (held += 1000n),
+    faucet: async () => {
+      asked ||= full;
+      held += 1000n;
+    },
     approve: async () => {},
     client: { getChainTip: async () => ({ blockHeight: tip++ }) },
     follow: () => () => {},
@@ -722,11 +727,13 @@ test("no pool is filled in a session that is about to end or has no room, and a 
     writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app: toBase58(address(1)) }));
     return startKeeper(flyby, { file, pair: PAIRS.btc, pool: 5000n, leastStake: 1n, ending: false, report: () => {} });
   };
-  for (status of [{ closing: true }, { full: true }]) await assert.rejects(start(), /takes no deposits any more/);
+  await assert.rejects(start(), /is about to end/);
   assert.equal(held, 0n);
-  status = undefined;
-  await (await start()).stop();
-  assert.equal(held, 5000n);
+  for ([status, full] of [[{}, 2], [undefined, 0]] as const) {
+    held = 0n;
+    await (await start()).stop();
+    assert.deepEqual([held, full, asked], [5000n, 0, 0], "and gives nothing meanwhile");
+  }
 });
 
 test("a new market has its limit in dollars before it has a pool, as anyone may open a column from then on", async (t) => {

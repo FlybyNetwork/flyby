@@ -26,6 +26,8 @@ const [BOARD, QUOTE] = [Tapline.v0_1.board, FlybyFeed.v0_1.quote].map(({ entrypo
 /** What is made up at the moment. */
 const world = { isShut: false, isLate: false, isAlone: false };
 const served = { shut: 0, late: 0, answers: 0 };
+/** What the newest stream was asked for. */
+let streamed = "";
 /** Each feed's quote from when prices began to be late. */
 const quotes = new Map();
 
@@ -46,6 +48,7 @@ const server = createServer(async (req, res) => {
   try {
     const { pathname, search } = new URL(req.url, HERE);
     if (pathname.startsWith("/live/")) {
+      if (search.includes("contract=")) streamed = search;
       const body = req.method === "POST" ? Buffer.concat(await Array.fromAsync(req)) : undefined;
       const gone = new AbortController();
       res.on("close", () => gone.abort());
@@ -225,6 +228,8 @@ async function later() {
   await sleep(16_000);
   const both = await seen();
   check("once it opens, the page that is up leads there", both.link && both.loads === 1, both);
+  const { app } = await (await fetch(`${site}/market-xlm.json`)).json();
+  check("and hears of what they win there", streamed.includes(app), streamed);
   await go(page, "xlm");
   const there = await points(page);
   check("and its board is played on", there.at === "?xlm" && (await tap(page, 1)).open === 1, there);

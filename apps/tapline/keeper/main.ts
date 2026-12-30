@@ -49,16 +49,31 @@ mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
 const markets: { name: Board; app: (typeof keepers)[number]["app"] }[] = [];
 let income: Awaited<ReturnType<typeof startIncome>> | undefined;
+/** Once this is told to end, nothing more begins, and a market that comes up all the same is stopped with the others. */
+let isEnding = false;
+const ends: Promise<void>[] = [];
+const never = new Promise<never>(() => {});
 // Before the first is open, as Bitcoin's bets are settled while XLM's pool still fills.
-endAfter(() => [...(income ? [income] : []), ...keepers].map(async (one) => one.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
+endAfter(async () => {
+  isEnding = true;
+  ends.push(...[...(income ? [income] : []), ...keepers].map(async (one) => one.stop()));
+  let over: PromiseSettledResult<void>[];
+  do over = await Promise.allSettled(ends); while (over.length < ends.length);
+  const failed = over.flatMap((one) => (one.status === "rejected" ? [one.reason] : []));
+  if (failed.length) throw new AggregateError(failed);
+}, "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
 const rest = watchRest(values.gateway, () => keepers.some((keeper) => keeper.openTaps() > 0));
 /** Whether the page that is up stays, as Bitcoin's market is older than this code. */
 let isOld = false;
 /** Makes a market, or goes on with it. The page reads its file to find it. */
 async function open(name: string, pair: Pair) {
+  if (isEnding) return never;
   let keeper: Awaited<ReturnType<typeof startKeeper>> | undefined;
-  /** Only this is tried again if it fails, and the market goes on meanwhile. */
-  const tell = async () => {
+  let telling: Promise<void> | undefined;
+  /** Only this is tried again if it fails. The market plays meanwhile, but until its file is there first, all that comes after it waits, as the page is
+   * built with that. Each try writes what is known by then, so one at a time is enough. */
+  const tell = () => (telling ??= write().finally(() => { telling = undefined; }));
+  async function write() {
     while (keeper) {
       try {
         return publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, network, tokens, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
@@ -67,7 +82,7 @@ async function open(name: string, pair: Pair) {
         await new Promise((done) => setTimeout(done, 5000));
       }
     }
-  };
+  }
   keeper = await startKeeper(flyby, {
     file: fileOf(name),
     pool: BigInt(values.pool) * DOLLAR,
@@ -85,6 +100,10 @@ async function open(name: string, pair: Pair) {
       if (event.kind === "filling the pool" && event.why) console.error(`${pair.name}'s pool has ${event.has} of ${event.of} test dollars: ${event.why}`);
     },
   });
+  if (isEnding) {
+    ends.push(keeper.stop());
+    return never;
+  }
   keepers.push(keeper);
   markets.push({ name: name as Board, app: keeper.app });
   await tell();

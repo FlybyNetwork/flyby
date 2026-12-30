@@ -268,6 +268,18 @@ test("so is one that comes back after a note without it in the same hour, but no
   assert.deepEqual(notes().map(({ boards }) => Object.keys(boards)), [["btc", "xlm"], ["btc"], ["btc", "xlm"]]);
 });
 
+test("a note from when the clock was ahead counts for no hour but its own", async (t) => {
+  const { its, start, pass, notes } = setUp(t);
+  await (await start(["btc"])).stop();
+  writeFileSync(its.file, JSON.stringify({ notes: notes().map((note) => ({ ...note, at: note.at + 86_400_000 })) }));
+  its.down.add("xlm");
+  const income = await start();
+  t.after(income.stop);
+  its.down.clear();
+  await pass(60_000);
+  assert.deepEqual(notes().map(({ boards }) => Object.keys(boards)), [["btc"], ["btc"], ["btc", "xlm"]], "XLM's is asked again after a minute, not after an hour");
+});
+
 test("the page goes by the markets that run or have notes", async (t) => {
   const { dir, start, pass } = setUp(t);
   const told = async (...names: string[]) => {

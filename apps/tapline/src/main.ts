@@ -701,18 +701,16 @@ async function open() {
   const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
   // Bets on the other board go on, and are paid into the same balance.
-  const [other, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
+  let [other, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
   lead = Number(rules.lead);
   const played = playedOn(pair, rules);
   const coin = pair === PAIRS.xlm ? "xlm" : "btc", odds = oddsOf(coin, played);
   if (odds) $("keeps").textContent = KEEPS[odds][coin];
   $("pairs").hidden = !other;
-  // The other board can open later than this one.
-  if (!other) whenMoved(`/${otherPair.file}`, () => { $("pairs").hidden = false; }, "none yet");
-  const elsewhere = signIn && other && new Player(flyby, engineAddress(other.app));
   /** What the stream missed of the other board, as each is a page of its own and a square may win while one makes way
    * for the other. Who never tapped has no bets there. */
   const missed = async () => {
+    const elsewhere = signIn && other && new Player(flyby, engineAddress(other.app));
     if (!elsewhere?.hasTapped) return;
     wins!.add(otherPair.name, (await elsewhere.history()).settlements);
   };
@@ -756,7 +754,7 @@ async function open() {
     fillIn(prices, kept.flat());
   };
   let heard = performance.now();
-  flyby.follow({
+  const follow = () => flyby.follow({
     contracts: [feed, app, ...(other ? [engineAddress(other.app)] : [])],
     // Also after a silence, in which the line may have touched something.
     connected: () => Promise.all([resync(), missed(), catchUp(), ...(prices.length ? [recall().then(seeOthers), fill(engineNow())] : [])]),
@@ -807,6 +805,14 @@ async function open() {
       if (mine) void showBalance();
     },
   });
+  const unfollow = follow();
+  // The other board can open later than this one.
+  if (!other) whenMoved(`/${otherPair.file}`, (now) => {
+    other = { ...market, app: now.app! };
+    $("pairs").hidden = false;
+    unfollow();
+    follow();
+  }, "none yet");
 
   let noneSince: number | undefined;
   const refusal = new Refusal(async (last) => (await import("./totals.ts")).answerTo(flyby, app, last));
