@@ -166,7 +166,9 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
 
   /** Reads what there is of a square from the contract: this may have heard only of its last tap. */
   async function readTap(key: string) {
-    const { column, row, player } = taps.get(key)!;
+    const tap = taps.get(key);
+    if (!tap) return;
+    const { column, row, player } = tap;
     const { value, stateBlockHeight } = await Tapline.v0_1.tapOf.view({ ...view, args: { column, row, player } });
     reached(stateBlockHeight);
     const mine = taps.get(key);
@@ -562,6 +564,14 @@ async function setUp(
   }
   const app = engineAddress(saved.app);
   const free = async () => (await Tapline.v0_1.free.view({ client: flyby.client, address: app, args: undefined })).value;
+  // Before there is a pool: anyone may open a column, and one that is open keeps what it may lose. Markets from before there was a
+  // limit don't know the call.
+  if (saved.mostLost !== undefined && saved.mostLost !== pair.mostLost) {
+    await run(wallet, Tapline.v0_1.limit.invocation(app, gas(), { most: BigInt(pair.mostLost) * DOLLAR }), Tapline.v0_1.limit);
+    await lasting(flyby);
+    saved.mostLost = pair.mostLost;
+    store();
+  }
   // A stop right after funding leaves it done but not written down.
   if (!saved.funded && !(await free())) {
     // What an earlier start was given is still here, so a restart asks only for the rest.
@@ -580,13 +590,6 @@ async function setUp(
     await run(wallet, Tapline.v0_1.fund.invocation(app, gas(), { amount: pool }));
     await lasting(flyby);
     saved.funded = true;
-    store();
-  }
-  // Markets from before there was a limit don't know the call.
-  if (saved.mostLost !== undefined && saved.mostLost !== pair.mostLost) {
-    await run(wallet, Tapline.v0_1.limit.invocation(app, gas(), { most: BigInt(pair.mostLost) * DOLLAR }), Tapline.v0_1.limit);
-    await lasting(flyby);
-    saved.mostLost = pair.mostLost;
     store();
   }
   return app;

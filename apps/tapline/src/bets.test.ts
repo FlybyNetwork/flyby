@@ -422,6 +422,23 @@ test("a square that was paid shows what was paid, though a stake on top of it ca
   assert.deepEqual([mark.state, mark.stake, mark.payout, bets.coming], ["won", 1, 3, 0n]);
 });
 
+test("a stake that came back is news where no tap waits for it: after a reload, also beside what counts there, or once its tap was given up", () => {
+  const back = [{ ...settled(DOLLAR), fields: { ...settled(DOLLAR).fields, counted: false } } as Settled];
+  const { bets } = page();
+  assert.deepEqual(bets.unawaited(back), back, "this page never had it");
+  bets.send(C, SQUARE, 1, 3);
+  bets.open(placed());
+  assert.deepEqual(bets.unawaited(back), [], "its square tells of it");
+  bets.land(landed());
+  assert.deepEqual(bets.unawaited(back), back, "another tap counts there");
+  const { mark } = bets.send(C, SQUARE + 1, 1, 3);
+  const other = [{ ...back[0]!, fields: { ...back[0]!.fields, row: BigInt(SQUARE + 1) } }];
+  assert.deepEqual(bets.unawaited(other), []);
+  bets.drop(mark);
+  assert.deepEqual(bets.unawaited(other), other);
+  assert.deepEqual(bets.unawaited([{ ...back[0]!, fields: { ...back[0]!.fields, counted: true } }, placed()]), [], "a square that ended is told of elsewhere");
+});
+
 test("a tap that came back says since when the session had it", () => {
   const { bets, wait } = page();
   bets.open(placed());

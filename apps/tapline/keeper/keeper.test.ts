@@ -160,6 +160,34 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   assert.equal(keeper.openTaps(), 3, "players 2, 3 and 5 are still waiting");
 });
 
+test("a keeper that catches up on many squares goes on when one of them ends meanwhile", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+  const far = BigInt(Math.floor(Date.now() / 5000) + 1000);
+  const events = Array.from({ length: 40 }, (_, i) => event("TapEvent", i + 1, far));
+  let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
+  let [reads, asked] = [0, 0];
+  t.mock.method(Tapline.v0_1.tapOf, "view", (async () => {
+    if (++reads === 1) stream.take([{ contract: app, ...event("SettleEvent", 40, far).event, block: 8, tx: "t" }]);
+    return square(true, 0, 7n);
+  }) as never);
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({ account: { address: address(7) } }),
+    client: { getEvents: async () => (asked++, { events, nextCursor: null }) },
+    follow: (options: typeof stream) => ((stream = options), () => {}),
+  } as unknown as Flyby;
+  const failed: unknown[] = [];
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: ({ job, why }) => job === "catch up" && failed.push(why) });
+  stream.connected!();
+  await new Promise((done) => setTimeout(done, 300));
+  await keeper.stop();
+  assert.deepEqual([failed, asked, reads, keeper.openTaps()], [[], 1, 39, 39]);
+});
+
 test("a keeper that starts again and hears only of a square's last tap keeps what counts there when that one goes back", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   t.after(() => rmSync(dir, { recursive: true }));
@@ -567,6 +595,34 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   assert(keeper.isDone());
   assert.equal(calls.length, 1, "the settlement alone");
   assert.deepEqual(said.filter(({ kind }) => kind === "warning"), []);
+});
+
+test("a new market has its limit in dollars before it has a pool, as anyone may open a column from then on", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market-P.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const { fund, limit } = Tapline.v0_1;
+  const calls: string[] = [];
+  let tip = 0n;
+  t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: 0n }));
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      deployContractAndWait: async () => ({ address: address(1) }),
+      executeAndWait: async ({ invocation }: { invocation: { entrypoint: Uint8Array } }) => {
+        for (const [name, { entrypoint }] of Object.entries({ fund, limit })) if (toBase58(entrypoint) === toBase58(invocation.entrypoint)) calls.push(name);
+        return { receipt: { blockHeight: 1n } };
+      },
+    }),
+    balance: async () => 5000n,
+    approve: async () => {},
+    faucet: async () => {},
+    client: { getChainTip: async () => ({ blockHeight: tip++ }) },
+    follow: () => () => {},
+  } as unknown as Flyby;
+  await (await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 5000n, leastStake: 1n, report: () => {} })).stop();
+  assert.deepEqual(calls, ["limit", "fund"]);
 });
 
 test("a market that the keeper makes is one that it goes on with, also after an older version ran it", async (t) => {

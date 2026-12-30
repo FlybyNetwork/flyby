@@ -509,7 +509,10 @@ function take(event: Event, live = false) {
     const { paid } = event.fields;
     if (!event.fields.counted) {
       const back = bets.refuse(event);
-      if (!back) return;
+      if (!back) {
+        if (bets.unawaited([event]).length) wins!.back(pair.name, event);
+        return;
+      }
       const { mark } = back;
       if (live && money !== undefined) money += paid;
       showMoney();
@@ -569,6 +572,7 @@ async function resync() {
   if (again < Infinity) rereads = setTimeout(() => void resync().catch(console.warn), Math.max(0, asked + again - performance.now()));
   const returned = settlements.filter((event) => event.name === "SettleEvent" && !event.fields.counted && gone.some((mark) => !mark.counts.stake && mark.column === Number(event.fields.column) && mark.row === Number(event.fields.row)));
   for (const event of returned) if (event.name === "SettleEvent") wins!.shown(pair.name, event);
+  wins!.add(pair.name, bets.unawaited(settlements.filter((event) => !returned.includes(event))));
   if (isOld) notice("Your last tap is older than this session keeps, so this page can't show how it ended. What it paid is in your balance.");
   if (isLess) notice("Your last tap on a square didn't count. You have that stake back.");
   if (gone.length) notice(returned.length ? "Your last tap didn't count. You have your stake back." : "The session restarted and undid your last tap. You have your stake back.");

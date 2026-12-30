@@ -178,6 +178,15 @@ export class Bets {
     return { mark, stake: units(stake), payout: before - mark.payout, since };
   }
 
+  /** Of stakes that came back, those that no tap here waits for, as when one came back while the page loaded. */
+  unawaited(settlements: Event[]) {
+    return settlements.filter((event) => {
+      if (event.name !== "SettleEvent" || event.fields.counted) return false;
+      const mark = this.mine.get(keyOf(event.fields.column, event.fields.row));
+      return !mark || !!mark.dropped || !mark.waits.length;
+    });
+  }
+
   /** What the session has of this player's open squares, for whoever may have missed something: more or less than is shown.
    * What was tapped since `asked` may not be in it yet, and the session may have let go of columns before `from`. Returns what is gone,
    * whether something is only older than that, whether a stake came back that lay on top of what counts, and in how many
