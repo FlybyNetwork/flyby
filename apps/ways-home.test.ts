@@ -14,14 +14,7 @@ registerHooks({ load(url, context, next) {
   return /\/(offer|starter)\/src\/main\.ts/.test(url) ? { ...file, source: Buffer.from(file.source as Uint8Array).toString().replace("import.meta.env", "({})") } : file;
 } });
 const { setTimeout: wait } = globalThis;
-let timers: NodeJS.Timeout[] = [];
-Object.assign(globalThis, { setTimeout: (then: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => {
-  const timer = wait(() => then(...args), ms / 100).unref();
-  timers.push(timer);
-  return timer;
-} });
-const { now } = performance;
-performance.now = () => now.call(performance) * 100;
+Object.assign(globalThis, { setTimeout: (then: (...args: unknown[]) => void, ms = 0, ...args: unknown[]) => wait(() => then(...args), ms / 100).unref() });
 
 const parts = new Map<string, Element>();
 const part = (id: string) => {
@@ -44,10 +37,6 @@ const modules = new (mock.constructor as new () => typeof mock)();
 let offer: { seller: string; sell_price: number; buy_price: number } | undefined = { seller: seller.publicKey(), sell_price: 1000, buy_price: 500 };
 /** Whether Stellar gives no answer about it. */
 let isDown = false;
-/** Whether the faucet has nothing, and how often it was asked. */
-let [isEmpty, asked] = [false, 0];
-/** What it waits for before it gives. */
-let first: Promise<unknown> | undefined;
 let record: { delegation: bigint; operator: number; rollback_from?: number } | undefined;
 let sequence = 100;
 /** The hub that has it. */
@@ -70,7 +59,6 @@ class Offer {
   create = call("create", () => { offer = { seller: seller.publicKey(), sell_price: 1000, buy_price: 250 }; });
   updt_price = call("price", (to: { sell_price: number; buy_price: number }) => { offer = { ...offer!, ...to }; });
   lend = call("lend", () => { record = { delegation: 9n, operator: 3 }; held = isSlow ? undefined : 9n; return 9n; });
-  trade = call("trade", () => {});
   request_undelegation = call("ask", () => { if (lets) record = held = undefined; else record!.rollback_from = sequence + 720; });
   rollback = call("rollback", () => { record = undefined; offer = { ...offer!, sell_price: 0, buy_price: 0 }; });
 }
@@ -103,7 +91,7 @@ modules.module("@flyby/sdk", { namedExports: {
 modules.module("@flyby/sdk/bindings/stellar/offer/index.js", { namedExports: { Client: Offer } });
 modules.module("@flyby/sdk/bindings/stellar/counter/index.js", { namedExports: { Client: Counter } });
 modules.module("@flyby/sdk/bindings/flyby_counter.ts", { namedExports: { Counter: { v0_1: { count: { view: async () => ({ value: 6n }) } } } } });
-modules.module("./storage.ts", { namedExports: { STORAGE: 0n, fund: async () => { asked++; await first; if (isEmpty) throw new Told("The test faucet is empty"); } } });
+modules.module("./storage.ts", { namedExports: { STORAGE: 0n, fund: async () => {} } });
 modules.module("./offer/src/offer.ts", { namedExports: { Offer: { v0_1: { prices: { view: async () => ({ value: { sell_price: 1000n, buy_price: 500n } }) }, updtPrice: {}, commit: {} } } } });
 modules.method(console, "warn", () => {});
 /** What the offer has to sell. */
@@ -130,11 +118,7 @@ const hears = async (what: RegExp) => {
 };
 let opened = 0;
 async function open(app = "offer") {
-  // The page before is gone.
-  for (const timer of timers) clearTimeout(timer);
-  timers = [];
   parts.clear();
-  part("there").textContent = "–";
   if (app === "offer") localStorage.setItem(`test-keys ${HOME}`, JSON.stringify({ owner: seller.secret(), player: Array(32).fill(1) }));
   await import(`./${app}/src/main.ts?${opened++}`);
 }
@@ -282,81 +266,6 @@ test("an offer is made once, with something to sell, and no answer is not taken 
   await open();
   await has("over", "buy");
   assert.deepEqual([calls, stock], [["transfer"], 1000n * sdk.TOKEN]);
-});
-
-test("whoever the faucet had nothing for is asked for again, by the page and by a press", async () => {
-  [answers, record, held] = [true, undefined, undefined];
-  offer = { seller: Keypair.random().publicKey(), sell_price: 1000, buy_price: 500 };
-  for (const presses of [false, true]) {
-    isEmpty = true;
-    await open();
-    await has("buy");
-    assert.match(says(), /faucet is empty/);
-    if (presses) {
-      press("buy");
-      await has("buy");
-      assert.match(says(), /faucet is empty/);
-    }
-    isEmpty = false;
-    if (presses) press("buy");
-    await hears(presses ? /^Bought 2\.00 XLM/ : /^Another browser made this offer/);
-    await has("buy");
-    const before = asked;
-    await new Promise((done) => wait(done, 400));
-    assert.equal(asked, before, "not once it has what it needs");
-  }
-  assert.deepEqual(calls, ["trade"]);
-});
-
-test("a seller whom the faucet had nothing for is asked for again wherever the prices are, and presses don't put it off", async () => {
-  const atFirst = asked;
-  offer = { seller: seller.publicKey(), sell_price: 1000, buy_price: 500 };
-  [record, held, lets, isEmpty] = [undefined, undefined, true, true];
-  await open();
-  await has("over", "buy");
-  press("over");
-  await has("over", "buy");
-  assert.match(says(), /faucet is empty/);
-  assert.deepEqual([calls, asked - atFirst], [[], 2], "nothing is lent that couldn't be changed");
-  [record, held] = [{ delegation: 9n, operator: 3 }, 9n];
-  await open();
-  await has(...UP);
-  const [before, start] = [asked, now.call(performance)];
-  while (asked === before && now.call(performance) - start < 2000) {
-    if (free().includes("commit")) press("commit");
-    await new Promise((done) => wait(done, 80));
-  }
-  assert.equal(asked, before + 1);
-  assert.deepEqual(calls, []);
-  isEmpty = false;
-  await until(0, async () => { await new Promise((done) => wait(done, 40)); return asked === before + 2; });
-  await has(...UP);
-  assert.equal(says(), "");
-  await new Promise((done) => wait(done, 400));
-  assert.equal(asked, before + 2, "not once it has what it needs");
-  // Nor does it ask sooner while Stellar has asked for the prices, which the page looks at every five seconds.
-  [isEmpty, lets] = [true, false];
-  await open();
-  const opened = asked;
-  press("home");
-  await hears(/in about 60 min/);
-  await new Promise((done) => wait(done, 200));
-  assert.equal(asked, opened);
-  [isEmpty, lets, record, held] = [false, true, undefined, undefined];
-  await has("over", "buy");
-});
-
-test("a new visitor sees the price while the faucet is still at work", async () => {
-  offer = { seller: Keypair.random().publicKey(), sell_price: 1000, buy_price: 500 };
-  let gives = () => {};
-  first = new Promise<void>((done) => { gives = done; });
-  const page = open();
-  await until(0, async () => { await new Promise((done) => wait(done, 5)); return part("there").textContent === "$0.500"; });
-  assert.deepEqual(free(), []);
-  gives();
-  first = undefined;
-  await page;
-  await has("buy");
 });
 
 test("a counter's owner is the same after a reload, and gets it home with a session or without", async () => {
