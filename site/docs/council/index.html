@@ -81,7 +81,7 @@
   </section>
   <section id="what-a-member-checks">
     <h2>Checks</h2>
-    <p>A member runs every block on its own engine, and compares every record and deposit with a Stellar server of its own choice. If anything differs, it stops signing and says why.</p>
+    <p>A member runs every block on its own engine, and compares every record and deposit with a Stellar server of its own choice. If one of those differs, it stops signing and says why. If it's asked to sign a commit, a withdrawal or results that its own engine didn't get, it refuses only that request and goes on.</p>
 <details>
 <summary>Each check</summary>
     <ul>
@@ -93,8 +93,8 @@
       <li>That no <a href="/docs/random/sealed/#limits">sealed number</a> ended without a secret that had been on Stellar for half an hour.</li>
       <li>The time. A block from over five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
     </ul>
-    <p>If anything differs, it stops signing and says why. Only for a secret that was left out it stops signing for that one contract, so that no app can stop a council for the others.</p>
-    <p>Before it signs the results of players, it compares what each won, and the hash of everything that the session's contracts stored by that block. If those differ, it refuses only these results and goes on. A member that <a href="#recent">began from a later state</a> signs no players' results, as it can't know what was won before.</p>
+    <p>If one of these differs, it stops signing and says why. Only for a secret that was left out it stops signing for that one contract, so that no app can stop a council for the others.</p>
+    <p>Before it signs the results of players, it compares what each won, and the hash of everything that the session's contracts stored by that block. If those differ, it refuses only these results and goes on, as with a commit or a withdrawal that its own engine didn't get. A member that <a href="#recent">began from a later state</a> signs no players' results, as it can't know what was won before.</p>
 </details>
   </section>
   <section id="start-one">
