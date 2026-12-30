@@ -167,15 +167,17 @@ export async function newestState(dir: string) {
   return name ? { name, path: join(dir, STATE, name) } : undefined;
 }
 
+/** The block of the state that a folder began at, and the state's hash. */
+function begunAt(dir: string) {
+  const marker = join(dir, BEGIN_AT);
+  const [, block, hash] = /^(\d+) ([0-9a-f]{64})\n$/.exec(existsSync(marker) ? readFileSync(marker, "utf8") : "") ?? [];
+  return block && hash ? { block: Number(block), hash } : undefined;
+}
+
 /** Lets a new folder begin at a state that another engine wrote down, and starts it. Gives that block and its hash too. */
 export async function startAt(options: NodeOptions, state: { name: string; path: string }) {
   const { dir } = options;
-  const marker = join(dir, BEGIN_AT);
-  const begun = () => {
-    const [, block, hash] = /^(\d+) ([0-9a-f]{64})\n$/.exec(existsSync(marker) ? readFileSync(marker, "utf8") : "") ?? [];
-    return block && hash ? { block: Number(block), hash } : undefined;
-  };
-  if (!begun()) {
+  if (!begunAt(dir)) {
     if (!STATE_FILE.test(state.name)) throw new Error(`${state.name} is not a state`);
     await checkForRecent();
     rmSync(join(dir, "chain"), { recursive: true, force: true });
@@ -184,10 +186,10 @@ export async function startAt(options: NodeOptions, state: { name: string; path:
     for (const name of ["events", "indexer", "ramdb"]) rmSync(join(dir, "chain", name), { recursive: true, force: true });
     await mkdir(join(dir, STATE), { mode: 0o700 });
     await copyFile(state.path, join(dir, STATE, state.name));
-    writeFileSync(marker, "");
+    writeFileSync(join(dir, BEGIN_AT), "");
   }
   const node = await startNode(options);
-  return { node, begun: begun()! };
+  return { node, begun: begunAt(dir)! };
 }
 
 const NOT_STARTED = "The Thruput node did not start";
@@ -433,9 +435,16 @@ async function launch({ engine, dir, operator, port, networkHash, blockMs, onDem
   while (child.exitCode === null && child.signalCode === null && !signal?.aborted && !isLate()) {
     const asked = performance.now();
     const at = await indexedTo(url);
+    // Begun at a state, it can't say what it indexed until it makes a block of its own. So it has to stand at that state's block.
+    const begun = at === -1n && last < 0n ? begunAt(dir)?.block : undefined;
+    const tip = begun === undefined ? undefined : await tipOf(url);
+    if (tip !== begun && tip !== undefined) {
+      log += `\nIt stands at block ${tip}, and its folder began at the state of block ${begun}`;
+      break;
+    }
     // Until it has indexed a block of its own, its last events may be of a block that never was.
     // One that makes none unasked can only be as far as it was.
-    if (at !== undefined && at > (blockMs || last < 0n ? last : last - 1n)) {
+    if (tip !== undefined || (at !== undefined && at > (blockMs || last < 0n ? last : last - 1n))) {
       started = true;
       let keeping: Promise<void> | undefined;
       /** What the last two copies have at least, older first. */
@@ -509,6 +518,8 @@ export async function stopLeftover(chain: string) {
     for (let i = 0; i < 100 && running().length > 0; i++) await sleep(100);
   }
 }
+
+const tipOf = (url: string) => answered(connect(url).then((c) => c.getChainTip()), ASK_MS).then((tip) => Number(tip.blockHeight), () => undefined);
 
 /** The last block whose events the engine serves; before the first one, -1, also if it only hears us. Nothing while its port is closed,
  * as it is until all blocks are read back. */
