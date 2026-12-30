@@ -1,9 +1,11 @@
 // `npm run setup` in a project that the SDK makes: gets the compiler for the contract on the session into .tools/bin, and Rust's part of it.
 // The compiler is the one in our build of the engine. If that can't be had or doesn't run here, or with --compile, cargo makes Thruput's own.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync, type SpawnOptions } from "node:child_process";
+import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { text } from "node:stream/consumers";
 import { ask, BUILDS, fetched, saysOf, system, versionOf } from "./build.ts";
 import { THRUPUT } from "./version.ts";
 
@@ -12,13 +14,17 @@ const compiles = process.argv.includes("--compile");
 const isRight = (version: string) => version.includes(` ${THRUPUT} `) && !(compiles && version.includes("flyby."));
 const stuck: string[] = [];
 
+// Its handlers stay to the end, and nothing long blocks this program, so a stop is always heard.
+let onStop = (): void => process.exit(1);
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => onStop());
+
 if (spawnSync("cargo", ["--version"]).error) fail("This needs Rust, from https://rustup.rs. Then open a new terminal and run it again.");
 
 if (!isRight(await saysOf(thruput, []))) {
   const why = compiles ? undefined : await ready().catch((e: Error) => e.message.trim().split("\n")[0]);
   if (why !== undefined) console.log(`The finished compiler can't be used here (${why}), so cargo builds it. That takes some minutes.`);
   if (compiles || why !== undefined) {
-    const { status } = spawnSync("cargo", ["install", "thruput", "--version", THRUPUT, "--locked", "--force", "--root", tools], { stdio: "inherit" });
+    const { status } = await go("cargo", ["install", "thruput", "--version", THRUPUT, "--locked", "--force", "--root", tools], { stdio: "inherit" });
     if (status !== 0) process.exit(status ?? 1);
   }
   if (!isRight(await saysOf(thruput, stuck))) fail(`The compiler isn't ready${stuck.map((why) => `: ${why}`).join("")}. Run npm run setup again.`);
@@ -26,7 +32,7 @@ if (!isRight(await saysOf(thruput, []))) {
 
 // rustup fetches the nightly here, but doesn't notice if one that was there before has lost files, nor with its automatic installs off.
 const nightly = /^channel = "(.+)"$/m.exec(readFileSync("engine/rust-toolchain.toml", "utf8"))![1];
-const { stdout: sysroot } = spawnSync("rustc", ["--print", "sysroot"], { cwd: "engine", encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+const { said: sysroot } = await go("rustc", ["--print", "sysroot"], { cwd: "engine", stdio: ["ignore", "pipe", "inherit"] });
 if (!sysroot || !existsSync(join(sysroot.trim(), "lib/rustlib/src/rust/library/Cargo.lock"))) {
   fail(`The contracts need Rust's ${nightly} with its rust-src, and that isn't all here. This gets it, and then run npm run setup again:
   rustup toolchain uninstall ${nightly}; rustup toolchain install ${nightly} --component rust-src --target riscv32im-unknown-none-elf`);
@@ -40,9 +46,8 @@ async function ready() {
   mkdirSync(join(tools, "bin"), { recursive: true });
   // Its own, as another setup may be at work.
   const part = mkdtempSync(join(tools, "part-"));
-  const stop = new AbortController(), { signal } = stop, end = () => stop.abort();
-  const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
-  for (const one of SIGNALS) process.on(one, end);
+  const stop = new AbortController(), { signal } = stop;
+  onStop = () => stop.abort();
   try {
     await ask("tar", ["-xzf", "-"], { cwd: part, input: await fetched(build, { signal }), signal });
     const version = await versionOf(join(part, "thruput"), undefined, signal).catch((e: Error) => {
@@ -53,12 +58,18 @@ async function ready() {
     for (const file of ["LICENSE", "THIRD-PARTY.txt"]) renameSync(join(part, file), join(tools, file));
   } finally {
     rmSync(part, { recursive: true, force: true });
-    // One that came meanwhile is heard only now.
-    await new Promise(setImmediate);
     if (signal.aborted) process.exit(1);
-    // From here on a stop ends this program at once, also while it waits for cargo or rustup.
-    for (const one of SIGNALS) process.off(one, end);
+    onStop = () => process.exit(1);
   }
+}
+
+/** Runs a command that shows what it does. It ends with this program. */
+async function go(command: string, args: string[], options: SpawnOptions) {
+  const child = spawn(command, args, options);
+  process.once("exit", () => child.kill());
+  const said = child.stdout ? text(child.stdout) : "";
+  const status: number | null = await once(child, "close").then(([code]) => code, () => 1);
+  return { said: await said, status };
 }
 
 function fail(why: string): never {

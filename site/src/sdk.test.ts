@@ -361,8 +361,15 @@ test("setting up twice at once fetches the compiler for both, and a stop leaves 
   // One that comes while the folder is cleared.
   const late = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
     const { rmSync } = fs; fs.rmSync = (...all) => { process.kill(process.pid, "SIGINT"); rmSync(...all); }; syncBuiltinESMExports();`;
-  const last = start("--import", `data:text/javascript,${encodeURIComponent(late)}`);
-  assert.deepEqual(await once(last, "close"), [1, null]);
+  const lateStart = () => start("--import", `data:text/javascript,${encodeURIComponent(late)}`);
+  assert.deepEqual(await once(lateStart(), "close"), [1, null]);
+  // Nor does cargo build then, if the compiler is no good.
+  writeFileSync(join(tools, "tar"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  writeFileSync(join(tools, "cargo"), readFileSync(join(tools, "cargo"), "utf8").replace("mkdir", "sleep 1\nmkdir"));
+  rmSync(join(project, ".tools"), { recursive: true });
+  const none = lateStart();
+  assert.deepEqual([await once(none, "close"), existsSync(join(project, ".tools/bin/thruput"))], [[1, null], false]);
+  rmSync(join(tools, "tar"));
   // One during the download, and one while the compiler is asked for its version.
   writeFileSync(join(tools, "slow"), '#!/bin/sh\n: > "$0.asked"\nexec sleep 60\n', { mode: 0o755 });
   writeFileSync(join(tools, "tar"), `#!/bin/sh\nexec cp "${tools}/slow" thruput\n`, { mode: 0o755 });
@@ -380,10 +387,10 @@ test("setting up twice at once fetches the compiler for both, and a stop leaves 
   }
   rmSync(join(tools, "tar"));
   stall(false);
-  // While rustup fetches the nightly, a stop is just that.
+  // While cargo builds or rustup fetches the nightly, a stop ends that too.
   writeFileSync(join(tools, "rustc"), "#!/bin/sh\nkill -INT $PPID\n", { mode: 0o755 });
   const child = start(), said = text(child.stderr);
-  assert.deepEqual([await once(child, "close"), await said], [[null, "SIGINT"], ""]);
+  assert.deepEqual([await once(child, "close"), await said], [[1, null], ""]);
 });
 
 test("setting up is done only once the compiler runs", async (t) => {
