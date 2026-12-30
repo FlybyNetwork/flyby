@@ -43,7 +43,10 @@ macro_rules! __state {
             }
             /// None if the bytes are something else.
             pub fn from_state(state: &$crate::State) -> Option<Self> {
-                let bytes = state.as_slice();
+                Self::from_state_bytes(state.as_slice())
+            }
+            /// The same for bytes of any other type, such as the `state` of a `CommitEvent` in a test.
+            pub fn from_state_bytes(bytes: &[u8]) -> Option<Self> {
                 if bytes.len() != <Self as $crate::codec::Field>::SIZE {
                     return None;
                 }
@@ -888,7 +891,8 @@ mod tests {
             inner: Inner { last: 10 },
         };
         assert_eq!(every.to_state().as_slice(), BYTES);
-        let read = |bytes: &[u8]| Every::from_state(&bytes.try_into().unwrap());
+        let read = Every::from_state_bytes;
+        assert_eq!(Every::from_state(&every.to_state()), read(&BYTES));
         assert_eq!(read(&BYTES), Some(every));
         assert_eq!(read(&BYTES[1..]), None);
         for (at, wrong) in [(56, 2), (60, 1), (108, 9)] {

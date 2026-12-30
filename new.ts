@@ -36,6 +36,8 @@ const change = (file: string, ...changes: [from: string, to: string][]) => {
   }
   writeFileSync(path, text);
 };
+/** The end of the counter's tests, which an app of its own doesn't need. */
+const cut = (tests: string) => /\n\/\/ From here on it is about the port and the token alone\.[^]*$/.exec(readFileSync(tests, "utf8"))![0];
 
 if (from) template(from);
 else counter();
@@ -69,7 +71,7 @@ function counter() {
   change("contract/Cargo.toml", ["flyby-counter", name], ["flyby_counter", name]);
   change("contract/src/main.rs", ["flyby_counter", name]);
   change("contract/src/lib.rs", ["`stellar/counter`", `\`apps/${name}/stellar\``], ["../../../stellar/counter/src/record.rs", "../../stellar/src/record.rs"]);
-  change("contract/tests/session.rs", ["flyby_counter", name]);
+  change("contract/tests/session.rs", ["flyby_counter", name], [cut(join(app, "contract/tests/session.rs")), ""]);
   change("deploy.ts",
     ["@flyby/sdk/bindings/flyby_counter.ts", `./src/${name}.ts`],
     ["bindings/stellar/counter/", `bindings/stellar/${name}/`],
