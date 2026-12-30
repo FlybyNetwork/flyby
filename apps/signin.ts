@@ -473,7 +473,8 @@ export function startSignIn(options: SignInOptions): SignIn {
   const arriving = `${app}-arriving`;
   const waiting = `${app}-left`;
 
-  let more = (): string | undefined => undefined;
+  // Until the app's session is there, nobody knows what they have in it.
+  let more = (): string | undefined => (options.keeps ? "whatever you have here, which the session hasn't told us yet," : undefined);
   /** All that would stay behind. */
   const stays = () => [options.stays?.(), more()].filter(Boolean).join(", and ") || undefined;
 

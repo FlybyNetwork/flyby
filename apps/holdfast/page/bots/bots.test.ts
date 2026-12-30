@@ -1,9 +1,14 @@
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { random } from "../src/core/random.ts";
 import { BACK_MS, type Caller, Company, type Fighter } from "./bots.ts";
 import { Mind, type Point } from "./mind.ts";
 
 const mind = new Mind(8);
 const settled = () => new Promise(setImmediate);
+
+// A bot's skill and seed are drawn by chance: each test draws the same ones every run.
+beforeEach(() => void vi.spyOn(Math, "random").mockImplementation(random(1)));
+afterEach(() => void vi.restoreAllMocks());
 
 /** One bot in a session of our own making: every call waits until the test answers it. */
 function alone(isAlone = false) {

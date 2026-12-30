@@ -23,7 +23,7 @@ export class Memos {
   #asked = -Infinity;
   /** When a secret with this hash came to Stellar, each time. */
   readonly #found = new Map<string, { secret: Uint8Array; at: number[] }>();
-  /** All between these two times was read. */
+  /** All between these two times was read, by Stellar's clock. */
   #from = Infinity;
   #upTo = 0;
   /** Stellar's server had forgotten what came before this time. */
@@ -39,7 +39,7 @@ export class Memos {
 
   /** Reads all that came between this time and now, or what Stellar's server still has of it: about a week. */
   async read(since: number, signal?: AbortSignal) {
-    const now = Date.now();
+    const now = performance.now();
     if (now - this.#asked > OWNER_MS) {
       const owner = await this.#owner();
       this.#asked = now;
@@ -66,7 +66,6 @@ export class Memos {
       await begin(startLedger, -Infinity);
       while (isMore) isMore = await this.#page();
     }
-    this.#upTo = now;
   }
 
   find = (hash: Uint8Array) => this.#found.get(Buffer.from(hash).toString("hex"));
@@ -86,6 +85,8 @@ export class Memos {
       one.at.push(Date.parse(ledgerClosedAt));
     }
     this.#cursor = page.cursor;
-    return heardUpTo(page.cursor) < page.latestLedger;
+    const isMore = heardUpTo(page.cursor) < page.latestLedger;
+    if (!isMore) this.#upTo = Number(page.latestLedgerCloseTime) * 1000;
+    return isMore;
   }
 }

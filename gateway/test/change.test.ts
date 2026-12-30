@@ -153,6 +153,10 @@ test("a member joins a running session and another leaves, and payments go on", 
   assert.deepEqual(new Set(joining), new Set(keys.slice(2)));
   const print = mock.method(console, "log", () => {});
   const quiet = mock.method(console, "error", () => {});
+  await until("its session", () => existsSync(join(root, "first", "session.json")));
+  // Signed now, it would keep until that number comes.
+  const ahead = { ...JSON.parse(Buffer.from(asked, "base64url").toString()), number: "2" };
+  await assert.rejects(approve(join(root, "first"), Buffer.from(JSON.stringify(ahead)).toString("base64url"), true), /not for the hub's next change/);
   const lines: string[] = [];
   for (const name of ["first", "second", "third", "fourth", "fifth"]) {
     await until("its session", () => existsSync(join(root, name, "session.json")));

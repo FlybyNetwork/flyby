@@ -41,7 +41,7 @@ function draw() {
   file.disabled = to.readOnly = isBusy;
 }
 
-let mine: { session: Left; seed: Uint8Array; refused: string[] } | undefined;
+let mine: { session: Left; seed: Uint8Array; refused: string[]; partial: boolean } | undefined;
 
 function read(text: string) {
   const wrong = new Told("This isn't a file that one of our apps saved.");
@@ -51,12 +51,12 @@ function read(text: string) {
   } catch {
     throw wrong;
   }
-  const { network, hub, operator, tokens, key, refused } = file ?? {};
+  const { network, hub, operator, tokens, key, refused, partial } = file ?? {};
   // Not by the server named in it, which may have been the operator's own.
   const known = Object.values(NETWORKS).find(({ passphrase }) => passphrase === network?.passphrase);
   const good = known && StrKey.isValidContract(hub) && Number.isSafeInteger(operator) && Array.isArray(tokens) && tokens.every((t) => StrKey.isValidContract(t)) && /^[0-9a-f]{64}$/.test(key);
   if (!good) throw wrong;
-  return { session: { network: known, hub, operator, tokens } as Left, seed: Uint8Array.from(key.match(/../g), (byte: string) => parseInt(byte, 16)), refused: Array.isArray(refused) ? refused : [] };
+  return { session: { network: known, hub, operator, tokens } as Left, seed: Uint8Array.from(key.match(/../g), (byte: string) => parseInt(byte, 16)), refused: Array.isArray(refused) ? refused : [], partial: partial === true };
 }
 
 const nameOf = (token: string) => (token === Asset.native().contractId(mine!.session.network.passphrase) ? "XLM" : `of ${token.slice(0, 4)}…${token.slice(-4)}`);
@@ -77,7 +77,7 @@ async function look() {
   if (!read || mineNow !== looks) return;
   const [due, { result: standing, simulation }] = read;
   const some = due.filter((d) => d.amount > 0n);
-  $("due").textContent = some.length ? `The hub counts ${some.map((d) => `${amount(d.amount)} ${nameOf(d.token)}`).join(" and ")} for you.` : `The hub counts nothing for you${isAddress(account) ? "" : " so far. Enter your address, as some may be kept for that"}.`;
+  $("due").textContent = (some.length ? `The hub counts ${some.map((d) => `${amount(d.amount)} ${nameOf(d.token)}`).join(" and ")} for you.` : `The hub counts nothing for you${isAddress(account) ? "" : " so far. Enter your address, as some may be kept for that"}.`) + (mine!.partial ? " The file doesn't name all of that session's tokens, so there may be more." : "");
   const { closed, close_from: from } = standing;
   const isWaiting = !closed && from != null && from > simulation!.latestLedger;
   go.textContent = isWaiting ? "See how long it has left" : closed || from != null ? "Take my money out" : "Ask the operator for a sign of life";
@@ -181,7 +181,7 @@ $("leave").onsubmit = async (event) => {
       note,
     ].filter(Boolean).join(" "));
     // What it said stands, whether or not this gets an answer.
-    await look().catch(() => {});
+    await sees();
   } catch (e) {
     says(e instanceof WalletError ? DECLINED : why(e));
   } finally {

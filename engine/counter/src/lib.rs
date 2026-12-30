@@ -107,7 +107,11 @@ impl Counter {
     pub fn commit(&mut self, delegation: u64) {
         self.only_player(delegation);
         let Config { port, home, .. } = self.config.get();
-        let state = self.counts.at(&delegation).get().to_state();
+        let count = self.counts.at(&delegation).get();
+        let state = count.to_state();
+        // Written anew, as that is exclusive: an increment in this block has to run again rather than be left out.
+        self.counts.at_mut(&delegation).delete_exclusive();
+        self.counts.at_mut(&delegation).add(|sums| *sums = count);
         let score = state.as_slice().try_into().ok();
         port.client().commit(delegation, state);
         port.client()

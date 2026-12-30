@@ -316,8 +316,8 @@ impl Predict {
     }
 
     /// Sends Stellar what it does not have yet, for the contract there to check it before it takes it over. Says whether this
-    /// bet's timer has to come again for it.
-    fn send(&mut self, id: u64) -> bool {
+    /// bet's timer has to come again for it. `ends` is whether this call ended a bet.
+    fn send(&mut self, id: u64, ends: bool) -> bool {
         let Some(market) = self.here() else {
             return false;
         };
@@ -327,8 +327,9 @@ impl Predict {
             return false;
         }
         if now < sent.next && id != sent.by {
-            // That timer may be sending in this very block, without this bet. Then one of the two has to run again.
-            if now >= sent.at + SAVE_MS {
+            // That timer may be sending in this very block, without this call's bets. Then one of the two has to run again.
+            // Bets that ended in an earlier block it sees, and a call that ended none may hold up nobody's end.
+            if ends && now >= sent.at + SAVE_MS {
                 self.sent.set_exclusive(&sent);
             }
             return false;
@@ -546,7 +547,7 @@ impl Predict {
     pub fn settle(&mut self, id: u64) {
         let bet = self.bets.at(&id).try_get().none_if_missing();
         self.finish(bet.or_throw(PredictError::NoBet));
-        if self.send(id) {
+        if self.send(id, true) {
             // Its own timer may be lost.
             self.come_again(id);
         }
@@ -608,9 +609,11 @@ impl FlybyTick for Predict {
             return self.begin(id & !STARTS);
         }
         // Of one without a result yet this fails, and comes again.
-        if let Some(bet) = self.bets.at(&id).try_get().none_if_missing() {
+        let bet = self.bets.at(&id).try_get().none_if_missing();
+        let ends = bet.is_some();
+        if let Some(bet) = bet {
             self.finish(bet);
         }
-        self.send(id)
+        self.send(id, ends)
     }
 }

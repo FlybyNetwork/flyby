@@ -20,7 +20,8 @@ A round takes bets for 11 seconds. Each chip and each Undo is confirmed at once,
   many balls landed, what was bet on the last one and paid for it, a hash of its key and random value, the bank, and what players
   had won or got back and not collected. Bets on balls still in play are in neither sum. The amounts are the operator's word:
   Stellar doesn't check them. They are from when the session last wrote to Stellar, as of the start of that block. So a
-  win that was collected in the same block still counts as owed there until the next ball.
+  win that was collected in the same block still counts as owed there until the next ball. The same goes for money put in the
+  bank and for a round called off.
 
 ## The number
 
