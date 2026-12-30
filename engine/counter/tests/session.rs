@@ -200,6 +200,40 @@ fn an_increment_cannot_be_lost_to_a_release_in_its_block() {
 }
 
 #[test]
+fn an_increment_in_the_block_of_a_commit_is_not_left_out_of_it() {
+    for increment_first in [true, false] {
+        let s = Session::new();
+        s.receive(1, HOME, 5).assert_success();
+        s.next_block();
+        // The high score goes to Stellar with a commit only, so what a commit leaves out would be missing there.
+        let commit = || s.run("alice", || counter().commit(1));
+        let score = |saved: &TransactResult| {
+            let offers = saved.filter_events::<ActionEvent>(&who("port"));
+            let data = offers[0].payload().data.as_slice().try_into().unwrap();
+            Count::from_state(&data).unwrap().total
+        };
+        if increment_first {
+            s.increment().assert_success();
+            assert!(!commit().is_success());
+        } else {
+            let saved = commit();
+            assert_eq!((totals(&saved)[0].2, score(&saved)), (5, 5));
+            assert!(!s.increment().is_success());
+            s.next_block();
+            s.increment().assert_success();
+        }
+        s.next_block();
+        let saved = commit();
+        assert_eq!((totals(&saved)[0].2, score(&saved)), (6, 6));
+        s.next_block();
+        // The count goes on from there.
+        s.increment().assert_success();
+        s.next_block();
+        assert_eq!(s.count(), 7);
+    }
+}
+
+#[test]
 fn two_commits_in_a_block_cannot_share_a_number() {
     let s = Session::new();
     s.receive(1, HOME, 5).assert_success();
