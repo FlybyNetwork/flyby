@@ -71,9 +71,14 @@ One operator runs the session and posts the prices. Read
 
 - **XLM's odds are for test money.** They're Bitcoin's with more taken off, and tested on [7 hours of its price](../../evidence/odds-xlm-replay.txt)
   only. That price is also cheaper to push, by [our count](../../evidence/push.txt).
-- **What waits is decided late only if the feed still knows its price.** The feed keeps its last 4,096, which is 40 seconds at the least. A tap that
-  nobody had decided by then gets its stake back. The keeper asks as soon as the price is there, and anyone else may ask too.
-- **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew.
+- **What waits is decided late only if the feed still knows its price.** The feed keeps its last 4,096, which is 40 seconds at the least. At the
+  most that ours posts, that's about seven minutes. A tap that nobody had decided by then counts at 1x: a hit pays its stake back, and a miss
+  loses it. Before that it matters only if the odds rose: how much more the tap pays then depends on the room its column has left. The keeper asks as soon as the price is there, the player's page after 0.8 seconds, and anyone else may ask too.
+- **A tap can't hold out for its odds.** However little it lets them fall, once it has arrived 80% of the odds that it came at is
+  enough for it to count. In our test a player without that limit got back more than they staked, by counting mainly when the odds rose.
+- **A column stays open while a tap on it isn't decided,** for up to an hour. Until then the pool can't use what is set aside for it.
+- **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew. Its
+  keeper stops at once there, so let the old version settle what is open first.
 - **If the computer's clock is set back, taps wait.** The time of the blocks stands still until the clock has caught up, and so does a tap
   that waits for its price. After that it counts at a new price, or its stake goes back.
 - **Both prices** are made from eleven exchanges, five of them with spot and futures, without the two highest and two lowest. Someone who

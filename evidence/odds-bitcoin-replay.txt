@@ -5,9 +5,303 @@ kind of player would. A tap counts at the first price that was seen 50 ms after 
 came 0.24 to 0.36 seconds after it was seen, as the board's does. We have no recording of all 16 markets that long, and the test can't show what
 happens while they are far apart. The recording isn't in the project.
 
+However little a player lets the odds fall, once a tap has arrived 80% of the odds it came at is enough for it to count. So each limit
+below is checked twice: as the tap comes, against all that the player asks, and at the price that decides it, against 80% at most.
+
 "saw it first" has those two prices 20 ms before the session does, and taps where they are going. "best guesser" weighs them to say where the
 price will be. A person's tap takes 120 ms. "nearest squares" are those of the column that closes next. A plus or minus is one standard error,
 counted by minutes, and in brackets are the taps.
+
+$ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz
+
+Bitcoin, 598.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
+
+                                                                    saw it first        best guesser     nearest squares            anywhere
+a drop of 0%                                                   85.2 ±0.6 (1085k)    82.9 ±0.7 (630k)   85.8 ±0.3 (6475k)   85.4 ±0.5 (6686k)
+a drop of 0%, pays 1.05x to 2x                                  93.2 ±0.3 (100k)     92.8 ±0.4 (72k)    97.1 ±0.2 (365k)     92.3 ±0.8 (29k)
+a drop of 0%, pays 2x to 6x                                     97.4 ±0.4 (346k)    97.2 ±0.5 (192k)   95.3 ±0.2 (1896k)   90.6 ±0.3 (1393k)
+a drop of 0%, pays 6x to 15x                                    91.0 ±0.8 (244k)    90.7 ±1.1 (134k)   89.3 ±0.4 (1777k)   88.6 ±0.4 (2205k)
+a drop of 0%, pays 15x to 25x                                   77.6 ±1.2 (151k)     73.4 ±1.6 (87k)    80.2 ±0.6 (986k)   85.3 ±0.8 (1063k)
+a drop of 0%, pays 25x to 50x                                   63.5 ±1.3 (244k)    57.5 ±1.6 (144k)   70.1 ±0.6 (1450k)   78.7 ±1.0 (1300k)
+a drop of 0%, pays 50x to 100x                                     0.0 ±0.0 (0k)       0.0 ±0.0 (0k)    110.9 ±34.7 (0k)    77.2 ±1.8 (696k)
+a drop of 2%                                                   82.8 ±0.6 (1179k)    80.3 ±0.7 (694k)   86.5 ±0.3 (7704k)   86.7 ±0.4 (8999k)
+a drop of 2%, pays 1.05x to 2x                                  93.1 ±0.3 (114k)     92.8 ±0.4 (82k)    94.5 ±0.1 (984k)    91.2 ±0.4 (119k)
+a drop of 2%, pays 2x to 6x                                     97.7 ±0.4 (362k)    97.5 ±0.5 (202k)   96.5 ±0.2 (2350k)   92.0 ±0.2 (2843k)
+a drop of 2%, pays 6x to 15x                                    91.0 ±0.8 (246k)    90.6 ±1.1 (135k)   89.5 ±0.4 (1797k)   89.3 ±0.4 (2669k)
+a drop of 2%, pays 15x to 25x                                   75.0 ±1.2 (165k)     70.9 ±1.6 (98k)   79.2 ±0.6 (1019k)   85.1 ±0.8 (1102k)
+a drop of 2%, pays 25x to 50x                                   57.8 ±1.2 (292k)    51.9 ±1.5 (177k)   67.7 ±0.6 (1554k)   77.0 ±1.0 (1463k)
+a drop of 2%, pays 50x to 100x                                     0.0 ±0.0 (0k)       0.0 ±0.0 (0k)    116.1 ±34.6 (0k)    78.8 ±1.8 (802k)
+a drop of 5%                                                   82.7 ±0.6 (1181k)    80.2 ±0.7 (696k)   86.4 ±0.3 (7852k)   86.6 ±0.4 (9136k)
+a drop of 5%, pays 1.05x to 2x                                  93.1 ±0.3 (114k)     92.9 ±0.4 (83k)   94.5 ±0.1 (1053k)    91.2 ±0.3 (123k)
+a drop of 5%, pays 2x to 6x                                     97.7 ±0.4 (362k)    97.5 ±0.5 (202k)   96.5 ±0.2 (2374k)   91.9 ±0.2 (2900k)
+a drop of 5%, pays 6x to 15x                                    91.0 ±0.8 (246k)    90.6 ±1.1 (135k)   89.4 ±0.4 (1810k)   89.2 ±0.4 (2698k)
+a drop of 5%, pays 15x to 25x                                   74.9 ±1.2 (165k)     70.9 ±1.6 (98k)   78.9 ±0.6 (1031k)   85.2 ±0.8 (1113k)
+a drop of 5%, pays 25x to 50x                                   57.7 ±1.2 (293k)    51.9 ±1.5 (177k)   67.1 ±0.6 (1583k)   76.7 ±1.0 (1487k)
+a drop of 5%, pays 50x to 100x                                     0.0 ±0.0 (0k)       0.0 ±0.0 (0k)    113.9 ±34.0 (0k)    78.5 ±1.8 (815k)
+a drop of 10%                                                  82.7 ±0.6 (1185k)    80.2 ±0.7 (699k)   86.1 ±0.3 (7978k)   86.4 ±0.4 (9279k)
+a drop of 10%, pays 1.05x to 2x                                 93.1 ±0.3 (115k)     92.9 ±0.4 (84k)   94.4 ±0.1 (1075k)    91.2 ±0.3 (126k)
+a drop of 10%, pays 2x to 6x                                    97.7 ±0.4 (364k)    97.4 ±0.5 (203k)   96.4 ±0.2 (2408k)   91.7 ±0.2 (2957k)
+a drop of 10%, pays 6x to 15x                                   90.9 ±0.8 (246k)    90.5 ±1.1 (136k)   89.4 ±0.4 (1828k)   89.1 ±0.4 (2731k)
+a drop of 10%, pays 15x to 25x                                  74.9 ±1.2 (165k)     70.8 ±1.6 (98k)   78.8 ±0.6 (1043k)   85.1 ±0.8 (1125k)
+a drop of 10%, pays 25x to 50x                                  57.6 ±1.2 (294k)    51.9 ±1.5 (178k)   66.3 ±0.6 (1624k)   76.4 ±1.0 (1509k)
+a drop of 10%, pays 50x to 100x                                    0.0 ±0.0 (0k)       0.0 ±0.0 (0k)    119.1 ±34.0 (0k)    78.3 ±1.7 (832k)
+a drop of 20%                                                  82.7 ±0.6 (1192k)    80.1 ±0.7 (707k)   85.8 ±0.3 (8137k)   86.2 ±0.4 (9459k)
+a drop of 20%, pays 1.05x to 2x                                 93.1 ±0.3 (116k)     92.8 ±0.4 (85k)   94.4 ±0.1 (1093k)    91.1 ±0.3 (127k)
+a drop of 20%, pays 2x to 6x                                    97.6 ±0.4 (366k)    97.2 ±0.5 (206k)   96.1 ±0.2 (2461k)   91.5 ±0.2 (3016k)
+a drop of 20%, pays 6x to 15x                                   90.9 ±0.8 (248k)    90.2 ±1.1 (137k)   89.1 ±0.4 (1861k)   88.9 ±0.4 (2777k)
+a drop of 20%, pays 15x to 25x                                  74.9 ±1.2 (166k)     70.7 ±1.5 (99k)   78.5 ±0.5 (1062k)   85.0 ±0.8 (1143k)
+a drop of 20%, pays 25x to 50x                                  57.6 ±1.2 (295k)    51.9 ±1.5 (179k)   65.8 ±0.6 (1661k)   76.1 ±1.0 (1539k)
+a drop of 20%, pays 50x to 100x                                    0.0 ±0.0 (0k)       0.0 ±0.0 (0k)    117.2 ±33.5 (0k)    77.6 ±1.7 (858k)
+a drop of any size                                             80.2 ±0.5 (1702k)   77.2 ±0.5 (1266k)   84.5 ±0.3 (9215k)  84.8 ±0.3 (10444k)
+a drop of any size, pays 1.05x to 2x                            92.9 ±0.3 (135k)    92.7 ±0.3 (106k)   94.4 ±0.1 (1127k)    91.1 ±0.3 (129k)
+a drop of any size, pays 2x to 6x                               93.6 ±0.3 (536k)    91.3 ±0.3 (394k)   95.0 ±0.2 (2817k)   90.8 ±0.2 (3192k)
+a drop of any size, pays 6x to 15x                              85.2 ±0.6 (379k)    81.8 ±0.6 (282k)   87.4 ±0.3 (2142k)   87.6 ±0.3 (3068k)
+a drop of any size, pays 15x to 25x                             72.6 ±0.9 (239k)    69.0 ±1.0 (179k)   77.3 ±0.5 (1216k)   83.6 ±0.7 (1288k)
+a drop of any size, pays 25x to 50x                             58.1 ±1.0 (411k)    54.3 ±1.0 (305k)   64.7 ±0.6 (1913k)   74.9 ±0.9 (1735k)
+a drop of any size, pays 50x to 100x                             22.2 ±16.3 (0k)     27.1 ±20.0 (0k)    112.1 ±29.7 (1k)   74.9 ±1.5 (1033k)
+all                                                            80.7 ±0.5 (1429k)    77.1 ±0.6 (973k)   84.9 ±0.3 (8694k)  85.1 ±0.3 (10182k)
+in a burst                                                       77.8 ±5.0 (20k)     77.0 ±5.0 (18k)     86.8 ±5.0 (45k)     86.6 ±5.6 (37k)
+in a half hour's first minute                                    64.1 ±2.8 (37k)     58.6 ±2.5 (25k)    74.0 ±1.8 (190k)    81.1 ±2.0 (187k)
+in an hour's first minute                                        65.7 ±2.9 (43k)     59.5 ±3.0 (29k)    71.5 ±1.7 (215k)    76.6 ±1.4 (190k)
+markets 3 ten thousandths apart or more                         71.5 ±0.9 (508k)    68.0 ±0.9 (380k)   74.8 ±0.7 (1448k)   80.0 ±1.0 (1426k)
+markets 5 ten thousandths apart or more                         74.5 ±1.4 (232k)    71.7 ±1.4 (185k)    77.4 ±1.1 (598k)    81.2 ±1.5 (555k)
+markets 7 ten thousandths apart or more                         78.9 ±1.9 (126k)    76.4 ±2.0 (104k)    80.7 ±1.5 (313k)    83.4 ±2.1 (287k)
+markets 10 ten thousandths apart or more                         85.3 ±2.9 (63k)     81.3 ±2.9 (53k)    86.9 ±2.2 (150k)    85.4 ±3.0 (136k)
+pays 1.05x to 2x                                                92.8 ±0.3 (130k)    92.5 ±0.3 (100k)   94.4 ±0.1 (1116k)    91.1 ±0.3 (129k)
+pays 2x to 6x                                                   96.0 ±0.4 (420k)    94.3 ±0.4 (267k)   95.7 ±0.2 (2587k)   91.1 ±0.2 (3128k)
+pays 6x to 15x                                                  86.9 ±0.7 (318k)    83.4 ±0.8 (217k)   88.0 ±0.3 (2028k)   87.8 ±0.3 (3021k)
+pays 15x to 25x                                                 73.2 ±1.0 (204k)    68.9 ±1.2 (141k)   77.8 ±0.5 (1150k)   83.9 ±0.7 (1246k)
+pays 25x to 50x                                                 57.0 ±1.1 (358k)    51.5 ±1.2 (247k)   64.6 ±0.6 (1812k)   75.2 ±0.9 (1674k)
+pays 50x to 100x                                                   0.0 ±0.0 (0k)       0.0 ±0.0 (0k)    113.9 ±31.3 (1k)    75.5 ±1.6 (985k)
+while the price is wild                                          54.4 ±3.9 (19k)     55.4 ±4.1 (18k)     57.6 ±3.2 (44k)     67.8 ±5.3 (44k)
+
+Of the squares in the 17 rows that the board shows, these have a dash: too unlikely, or none are sold 5.0%, too likely 0.0%. Columns with nothing for sale: 0.1%
+Four rows or more for sale on both sides of the price, from the second column on: 99.8% of the time
+Rows: $2.00 0.2%, $3.00 27.1%, $5.00 41.9%, $10.00 21.6%, $20.00 6.7%, $30.00 1.9%, $50.00 0.4%, $100.00 0.1%
+Odds are cut 0.8% of the time, 32 minutes at the longest, and nothing is sold 0.1%
+The markets are apart by 3 ten thousandths or more 13.6%, 5 ten thousandths or more 5.3%, 7 ten thousandths or more 2.8%, 10 ten thousandths or more 1.3% of the time
+
+A person's taps that don't count, by the drop allowed: refused as they come, and given back
+  0%, lively: 36.5% and 7.0% of 2700848
+  0%, pays 1.05x to 2x: 76.9% and 0.6% of 128975
+  0%, pays 15x to 25x: 10.0% and 7.5% of 1289307
+  0%, pays 25x to 50x: 18.4% and 6.9% of 1740699
+  0%, pays 2x to 6x: 53.8% and 2.6% of 3192921
+  0%, pays 50x to 100x: 26.1% and 7.0% of 1039953
+  0%, pays 6x to 15x: 22.4% and 5.8% of 3069174
+  0%, quiet: 21.1% and 3.4% of 367290
+  0%, usual: 29.1% and 4.7% of 7346710
+  0%, wild, odds cut: 46.3% and 7.2% of 46181
+  10%, lively: 8.1% and 9.3% of 2700848
+  10%, pays 1.05x to 2x: 1.4% and 1.0% of 128975
+  10%, pays 15x to 25x: 4.6% and 8.1% of 1289307
+  10%, pays 25x to 50x: 5.1% and 8.2% of 1740699
+  10%, pays 2x to 6x: 3.2% and 4.2% of 3192921
+  10%, pays 50x to 100x: 11.1% and 9.0% of 1039953
+  10%, pays 6x to 15x: 4.1% and 7.0% of 3069174
+  10%, quiet: 2.6% and 3.9% of 367290
+  10%, usual: 3.5% and 5.7% of 7346710
+  10%, wild, odds cut: 13.3% and 10.5% of 46181
+  2%, lively: 14.8% and 8.6% of 2700848
+  2%, pays 1.05x to 2x: 6.5% and 1.0% of 128975
+  2%, pays 15x to 25x: 6.7% and 7.8% of 1289307
+  2%, pays 25x to 50x: 8.0% and 7.9% of 1740699
+  2%, pays 2x to 6x: 7.0% and 4.0% of 3192921
+  2%, pays 50x to 100x: 14.2% and 8.6% of 1039953
+  2%, pays 6x to 15x: 6.3% and 6.7% of 3069174
+  2%, quiet: 4.1% and 3.9% of 367290
+  2%, usual: 5.1% and 5.6% of 7346710
+  2%, wild, odds cut: 27.8% and 9.5% of 46181
+  20%, lively: 4.5% and 9.4% of 2700848
+  20%, pays 1.05x to 2x: 0.3% and 0.9% of 128975
+  20%, pays 15x to 25x: 3.1% and 8.2% of 1289307
+  20%, pays 25x to 50x: 3.4% and 8.2% of 1740699
+  20%, pays 2x to 6x: 1.3% and 4.2% of 3192921
+  20%, pays 50x to 100x: 8.5% and 9.0% of 1039953
+  20%, pays 6x to 15x: 2.4% and 7.1% of 3069174
+  20%, quiet: 1.7% and 3.9% of 367290
+  20%, usual: 2.4% and 5.8% of 7346710
+  20%, wild, odds cut: 6.9% and 10.3% of 46181
+  30%, half above 5x, lively: 0.9% and 2.6% of 2700848
+  30%, half above 5x, pays 1.05x to 2x: 0.0% and 0.1% of 128975
+  30%, half above 5x, pays 15x to 25x: 0.8% and 2.6% of 1289307
+  30%, half above 5x, pays 25x to 50x: 1.1% and 2.8% of 1740699
+  30%, half above 5x, pays 2x to 6x: 0.4% and 1.6% of 3192921
+  30%, half above 5x, pays 50x to 100x: 1.7% and 3.6% of 1039953
+  30%, half above 5x, pays 6x to 15x: 0.3% and 1.2% of 3069174
+  30%, half above 5x, quiet: 0.5% and 1.5% of 367290
+  30%, half above 5x, usual: 0.6% and 1.8% of 7346710
+  30%, half above 5x, wild, odds cut: 1.5% and 3.0% of 46181
+  5%, lively: 11.3% and 9.0% of 2700848
+  5%, pays 1.05x to 2x: 3.3% and 1.0% of 128975
+  5%, pays 15x to 25x: 5.7% and 8.0% of 1289307
+  5%, pays 25x to 50x: 6.6% and 8.0% of 1740699
+  5%, pays 2x to 6x: 5.1% and 4.1% of 3192921
+  5%, pays 50x to 100x: 12.8% and 8.8% of 1039953
+  5%, pays 6x to 15x: 5.3% and 6.8% of 3069174
+  5%, quiet: 3.6% and 3.9% of 367290
+  5%, usual: 4.4% and 5.6% of 7346710
+  5%, wild, odds cut: 20.2% and 10.0% of 46181
+  any size, lively: 0.3% and 0.0% of 2700848
+  any size, pays 1.05x to 2x: 0.0% and 0.0% of 128975
+  any size, pays 15x to 25x: 0.1% and 0.0% of 1289307
+  any size, pays 25x to 50x: 0.3% and 0.0% of 1740699
+  any size, pays 2x to 6x: 0.0% and 0.0% of 3192921
+  any size, pays 50x to 100x: 0.7% and 0.0% of 1039953
+  any size, pays 6x to 15x: 0.0% and 0.0% of 3069174
+  any size, quiet: 0.0% and 0.0% of 367290
+  any size, usual: 0.1% and 0.0% of 7346710
+  any size, wild, odds cut: 0.5% and 0.0% of 46181
+Refused at any drop, as the square is no longer sold: too many rows away 0.16%, too likely 0.00%
+
+
+The same for the seven days with the crash, 28 November to 4 December 2026:
+
+$ node apps/tapline/backtest/replay.ts btc btc-2026-11-28.csv.gz … btc-2026-12-04.csv.gz
+
+Bitcoin, 161.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
+
+                                                                    saw it first        best guesser     nearest squares            anywhere
+a drop of 0%                                                    81.0 ±1.1 (309k)    78.5 ±1.2 (225k)   83.0 ±0.6 (1802k)   84.0 ±0.9 (1798k)
+a drop of 0%, pays 1.05x to 2x                                   92.0 ±0.5 (33k)     91.8 ±0.5 (26k)    95.7 ±0.3 (105k)     90.8 ±1.8 (10k)
+a drop of 0%, pays 2x to 6x                                      94.9 ±0.8 (91k)     94.2 ±0.9 (64k)    93.1 ±0.4 (484k)    89.4 ±0.5 (358k)
+a drop of 0%, pays 6x to 15x                                     90.2 ±1.6 (67k)     88.2 ±1.8 (48k)    88.6 ±0.7 (502k)    87.8 ±0.8 (606k)
+a drop of 0%, pays 15x to 25x                                    75.3 ±2.3 (44k)     69.7 ±2.6 (32k)    78.3 ±1.1 (284k)    84.7 ±1.6 (293k)
+a drop of 0%, pays 25x to 50x                                    54.5 ±2.3 (75k)     50.2 ±2.4 (55k)    65.0 ±1.2 (427k)    76.6 ±2.0 (359k)
+a drop of 0%, pays 50x to 100x                                     0.0 ±0.0 (0k)       0.0 ±0.0 (0k)     41.0 ±40.8 (0k)    73.2 ±3.5 (173k)
+a drop of 2%                                                    77.4 ±1.1 (345k)    75.5 ±1.2 (251k)   83.8 ±0.5 (2154k)   85.2 ±0.7 (2444k)
+a drop of 2%, pays 1.05x to 2x                                   91.8 ±0.5 (37k)     91.8 ±0.5 (29k)    93.6 ±0.2 (270k)     90.0 ±0.7 (36k)
+a drop of 2%, pays 2x to 6x                                      95.4 ±0.8 (95k)     94.6 ±0.9 (67k)    94.8 ±0.3 (608k)    90.8 ±0.4 (724k)
+a drop of 2%, pays 6x to 15x                                     90.2 ±1.6 (67k)     88.2 ±1.8 (48k)    89.1 ±0.7 (510k)    88.9 ±0.7 (763k)
+a drop of 2%, pays 15x to 25x                                    71.8 ±2.2 (49k)     68.0 ±2.6 (36k)    77.2 ±1.1 (297k)    84.3 ±1.5 (306k)
+a drop of 2%, pays 25x to 50x                                    48.3 ±2.0 (96k)     45.1 ±2.2 (69k)    62.1 ±1.1 (468k)    74.1 ±1.9 (413k)
+a drop of 2%, pays 50x to 100x                                     0.0 ±0.0 (0k)       0.0 ±0.0 (0k)     37.9 ±37.7 (0k)    73.9 ±3.5 (203k)
+a drop of 5%                                                    77.4 ±1.1 (345k)    75.4 ±1.2 (251k)   83.5 ±0.5 (2201k)   85.0 ±0.7 (2493k)
+a drop of 5%, pays 1.05x to 2x                                   91.8 ±0.5 (37k)     91.8 ±0.5 (29k)    93.6 ±0.2 (289k)     89.9 ±0.7 (37k)
+a drop of 5%, pays 2x to 6x                                      95.4 ±0.8 (95k)     94.6 ±0.9 (67k)    94.7 ±0.3 (616k)    90.6 ±0.4 (743k)
+a drop of 5%, pays 6x to 15x                                     90.2 ±1.6 (67k)     88.2 ±1.8 (48k)    89.0 ±0.7 (515k)    88.8 ±0.7 (774k)
+a drop of 5%, pays 15x to 25x                                    71.8 ±2.2 (49k)     68.0 ±2.6 (36k)    76.8 ±1.1 (302k)    84.5 ±1.5 (310k)
+a drop of 5%, pays 25x to 50x                                    48.2 ±2.0 (97k)     45.0 ±2.2 (70k)    61.5 ±1.1 (478k)    73.9 ±1.9 (422k)
+a drop of 5%, pays 50x to 100x                                     0.0 ±0.0 (0k)       0.0 ±0.0 (0k)     37.0 ±36.9 (0k)    73.6 ±3.4 (208k)
+a drop of 10%                                                   77.4 ±1.1 (345k)    75.4 ±1.2 (251k)   83.1 ±0.5 (2244k)   84.8 ±0.7 (2539k)
+a drop of 10%, pays 1.05x to 2x                                  91.8 ±0.5 (37k)     91.8 ±0.5 (29k)    93.5 ±0.2 (296k)     89.8 ±0.7 (38k)
+a drop of 10%, pays 2x to 6x                                     95.4 ±0.8 (95k)     94.6 ±0.9 (67k)    94.6 ±0.3 (627k)    90.4 ±0.4 (759k)
+a drop of 10%, pays 6x to 15x                                    90.2 ±1.6 (67k)     88.2 ±1.8 (48k)    89.0 ±0.7 (521k)    88.7 ±0.7 (785k)
+a drop of 10%, pays 15x to 25x                                   71.8 ±2.2 (49k)     68.0 ±2.6 (36k)    76.6 ±1.1 (306k)    84.5 ±1.5 (314k)
+a drop of 10%, pays 25x to 50x                                   48.2 ±2.0 (97k)     45.0 ±2.2 (70k)    60.3 ±1.1 (494k)    73.6 ±1.8 (430k)
+a drop of 10%, pays 50x to 100x                                    0.0 ±0.0 (0k)       0.0 ±0.0 (0k)     35.2 ±35.1 (0k)    72.9 ±3.4 (213k)
+a drop of 20%                                                   77.5 ±1.1 (346k)    75.5 ±1.2 (252k)   82.8 ±0.5 (2295k)   84.5 ±0.7 (2593k)
+a drop of 20%, pays 1.05x to 2x                                  91.7 ±0.5 (37k)     91.8 ±0.5 (30k)    93.4 ±0.2 (302k)     89.7 ±0.7 (39k)
+a drop of 20%, pays 2x to 6x                                     95.3 ±0.8 (95k)     94.6 ±0.9 (68k)    94.3 ±0.3 (642k)    90.1 ±0.4 (776k)
+a drop of 20%, pays 6x to 15x                                    90.2 ±1.6 (68k)     88.2 ±1.8 (49k)    88.6 ±0.7 (532k)    88.4 ±0.7 (798k)
+a drop of 20%, pays 15x to 25x                                   71.8 ±2.2 (49k)     68.0 ±2.6 (36k)    76.3 ±1.1 (312k)    84.4 ±1.5 (319k)
+a drop of 20%, pays 25x to 50x                                   48.5 ±2.0 (97k)     45.3 ±2.2 (70k)    59.8 ±1.1 (506k)    73.3 ±1.8 (440k)
+a drop of 20%, pays 50x to 100x                                    0.0 ±0.0 (0k)       0.0 ±0.0 (0k)     34.5 ±34.4 (0k)    71.7 ±3.3 (221k)
+a drop of any size                                              76.0 ±0.9 (490k)    74.4 ±0.9 (416k)   81.6 ±0.5 (2600k)   83.1 ±0.6 (2869k)
+a drop of any size, pays 1.05x to 2x                             91.6 ±0.5 (43k)     91.6 ±0.5 (36k)    93.4 ±0.2 (311k)     89.8 ±0.7 (39k)
+a drop of any size, pays 2x to 6x                               91.7 ±0.6 (142k)    90.1 ±0.6 (121k)    93.2 ±0.3 (739k)    89.5 ±0.3 (823k)
+a drop of any size, pays 6x to 15x                              85.5 ±1.2 (105k)     82.9 ±1.2 (91k)    87.1 ±0.6 (612k)    87.2 ±0.6 (878k)
+a drop of any size, pays 15x to 25x                              69.9 ±1.7 (70k)     67.2 ±1.8 (60k)    75.2 ±1.0 (356k)    83.1 ±1.4 (359k)
+a drop of any size, pays 25x to 50x                             49.6 ±1.7 (131k)    48.1 ±1.7 (108k)    58.8 ±1.0 (582k)    72.5 ±1.7 (498k)
+a drop of any size, pays 50x to 100x                             58.1 ±57.2 (0k)     70.2 ±69.0 (0k)     42.3 ±33.1 (0k)    69.3 ±2.9 (272k)
+all                                                             75.7 ±1.0 (418k)    73.6 ±1.0 (336k)   81.8 ±0.5 (2461k)   83.4 ±0.7 (2797k)
+in a burst                                                        76.2 ±7.4 (9k)      77.8 ±7.3 (8k)     86.8 ±7.4 (20k)     95.4 ±8.9 (16k)
+in a half hour's first minute                                    55.8 ±5.5 (10k)      51.8 ±3.9 (8k)     69.5 ±3.7 (54k)     82.1 ±4.0 (51k)
+in an hour's first minute                                        63.2 ±5.7 (12k)     54.3 ±5.5 (10k)     68.8 ±3.3 (60k)     75.3 ±2.8 (51k)
+markets 3 ten thousandths apart or more                         65.6 ±1.4 (191k)    63.9 ±1.4 (151k)    69.3 ±1.0 (522k)    76.5 ±1.5 (509k)
+markets 5 ten thousandths apart or more                          68.8 ±2.0 (93k)     66.3 ±2.0 (77k)    71.3 ±1.6 (234k)    80.3 ±2.4 (223k)
+markets 7 ten thousandths apart or more                          71.4 ±2.8 (51k)     69.7 ±2.8 (43k)    73.2 ±2.2 (122k)    85.3 ±3.3 (115k)
+markets 10 ten thousandths apart or more                         77.4 ±4.3 (24k)     69.7 ±3.7 (21k)     78.6 ±3.2 (56k)     91.2 ±5.0 (50k)
+pays 1.05x to 2x                                                 91.6 ±0.5 (41k)     91.6 ±0.5 (34k)    93.4 ±0.2 (308k)     89.8 ±0.7 (39k)
+pays 2x to 6x                                                   93.5 ±0.7 (111k)     92.1 ±0.8 (86k)    93.8 ±0.3 (678k)    89.7 ±0.4 (806k)
+pays 6x to 15x                                                   86.9 ±1.3 (88k)     83.8 ±1.4 (73k)    87.6 ±0.7 (581k)    87.4 ±0.6 (866k)
+pays 15x to 25x                                                  69.9 ±1.9 (61k)     66.7 ±2.1 (50k)    75.4 ±1.0 (338k)    83.6 ±1.4 (348k)
+pays 25x to 50x                                                 47.9 ±1.8 (117k)     45.4 ±1.9 (93k)    58.5 ±1.1 (555k)    72.5 ±1.7 (481k)
+pays 50x to 100x                                                   0.0 ±0.0 (0k)       0.0 ±0.0 (0k)     32.7 ±32.6 (0k)    69.5 ±3.0 (259k)
+while the price is wild                                          50.5 ±4.8 (11k)     45.0 ±4.2 (10k)     53.5 ±3.7 (24k)     67.9 ±7.7 (25k)
+
+Of the squares in the 17 rows that the board shows, these have a dash: too unlikely, or none are sold 4.5%, too likely 0.0%. Columns with nothing for sale: 0.3%
+Four rows or more for sale on both sides of the price, from the second column on: 99.6% of the time
+Rows: $2.00 0.7%, $3.00 24.3%, $5.00 34.8%, $10.00 20.7%, $20.00 13.8%, $30.00 4.3%, $50.00 1.1%, $100.00 0.2%
+Odds are cut 1.6% of the time, 32 minutes at the longest, and nothing is sold 0.3%
+The markets are apart by 3 ten thousandths or more 18.0%, 5 ten thousandths or more 7.8%, 7 ten thousandths or more 4.1%, 10 ten thousandths or more 1.9% of the time
+
+A person's taps that don't count, by the drop allowed: refused as they come, and given back
+  0%, lively: 37.9% and 7.1% of 910362
+  0%, pays 1.05x to 2x: 73.6% and 0.6% of 38971
+  0%, pays 15x to 25x: 11.0% and 7.4% of 359402
+  0%, pays 25x to 50x: 21.4% and 6.8% of 499458
+  0%, pays 2x to 6x: 53.8% and 2.7% of 823212
+  0%, pays 50x to 100x: 29.7% and 7.3% of 273743
+  0%, pays 6x to 15x: 25.6% and 5.4% of 878513
+  0%, quiet: 22.5% and 3.6% of 239060
+  0%, usual: 30.2% and 4.4% of 1698208
+  0%, wild, odds cut: 48.0% and 7.1% of 25669
+  10%, lively: 8.3% and 9.7% of 910362
+  10%, pays 1.05x to 2x: 1.4% and 0.9% of 38971
+  10%, pays 15x to 25x: 4.6% and 8.1% of 359402
+  10%, pays 25x to 50x: 5.5% and 8.4% of 499458
+  10%, pays 2x to 6x: 3.4% and 4.4% of 823212
+  10%, pays 50x to 100x: 12.3% and 9.9% of 273743
+  10%, pays 6x to 15x: 3.9% and 6.7% of 878513
+  10%, quiet: 2.9% and 4.2% of 239060
+  10%, usual: 3.2% and 5.5% of 1698208
+  10%, wild, odds cut: 13.0% and 10.4% of 25669
+  2%, lively: 15.8% and 9.0% of 910362
+  2%, pays 1.05x to 2x: 7.3% and 0.9% of 38971
+  2%, pays 15x to 25x: 7.2% and 7.8% of 359402
+  2%, pays 25x to 50x: 9.3% and 8.1% of 499458
+  2%, pays 2x to 6x: 8.0% and 4.1% of 823212
+  2%, pays 50x to 100x: 16.2% and 9.4% of 273743
+  2%, pays 6x to 15x: 6.7% and 6.4% of 878513
+  2%, quiet: 4.8% and 4.2% of 239060
+  2%, usual: 4.8% and 5.4% of 1698208
+  2%, wild, odds cut: 28.3% and 9.5% of 25669
+  20%, lively: 4.5% and 9.7% of 910362
+  20%, pays 1.05x to 2x: 0.2% and 0.9% of 38971
+  20%, pays 15x to 25x: 3.1% and 8.2% of 359402
+  20%, pays 25x to 50x: 3.5% and 8.4% of 499458
+  20%, pays 2x to 6x: 1.4% and 4.4% of 823212
+  20%, pays 50x to 100x: 9.3% and 10.0% of 273743
+  20%, pays 6x to 15x: 2.3% and 6.8% of 878513
+  20%, quiet: 1.7% and 4.2% of 239060
+  20%, usual: 2.2% and 5.5% of 1698208
+  20%, wild, odds cut: 6.6% and 10.0% of 25669
+  30%, half above 5x, lively: 0.9% and 2.6% of 910362
+  30%, half above 5x, pays 1.05x to 2x: 0.0% and 0.1% of 38971
+  30%, half above 5x, pays 15x to 25x: 0.8% and 2.5% of 359402
+  30%, half above 5x, pays 25x to 50x: 1.1% and 2.7% of 499458
+  30%, half above 5x, pays 2x to 6x: 0.4% and 1.7% of 823212
+  30%, half above 5x, pays 50x to 100x: 1.7% and 3.7% of 273743
+  30%, half above 5x, pays 6x to 15x: 0.3% and 1.2% of 878513
+  30%, half above 5x, quiet: 0.5% and 1.4% of 239060
+  30%, half above 5x, usual: 0.5% and 1.7% of 1698208
+  30%, half above 5x, wild, odds cut: 1.4% and 2.7% of 25669
+  5%, lively: 11.8% and 9.3% of 910362
+  5%, pays 1.05x to 2x: 3.4% and 0.9% of 38971
+  5%, pays 15x to 25x: 5.9% and 7.9% of 359402
+  5%, pays 25x to 50x: 7.3% and 8.3% of 499458
+  5%, pays 2x to 6x: 5.5% and 4.2% of 823212
+  5%, pays 50x to 100x: 14.4% and 9.7% of 273743
+  5%, pays 6x to 15x: 5.4% and 6.6% of 878513
+  5%, quiet: 4.1% and 4.2% of 239060
+  5%, usual: 4.0% and 5.4% of 1698208
+  5%, wild, odds cut: 20.2% and 10.0% of 25669
+  any size, lively: 0.3% and 0.0% of 910362
+  any size, pays 1.05x to 2x: 0.0% and 0.0% of 38971
+  any size, pays 15x to 25x: 0.1% and 0.0% of 359402
+  any size, pays 25x to 50x: 0.3% and 0.0% of 499458
+  any size, pays 2x to 6x: 0.0% and 0.0% of 823212
+  any size, pays 50x to 100x: 0.7% and 0.0% of 273743
+  any size, pays 6x to 15x: 0.0% and 0.0% of 878513
+  any size, quiet: 0.0% and 0.0% of 239060
+  any size, usual: 0.1% and 0.0% of 1698208
+  any size, wild, odds cut: 0.4% and 0.0% of 25669
+Refused at any drop, as the square is no longer sold: too many rows away 0.16%, too likely 0.00%
+
+
+Correction. What follows is the run before, without that 80%: a tap's own limit held at the price that decides it too. With a tight one it counted
+mainly when its odds had risen, and the best guesser got back more than they staked at 2x to 6x: 100.6 with 10% as below, and 102.5 ±0.8 with 2%.
 
 $ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz
 
