@@ -24,12 +24,14 @@ function sum(mark: Mark) {
 }
 /** A square that has ended goes this long after its end is certain. */
 const SHOWN_MS = 3000;
-/** A tap that is still not decided by then, and a result that is still not there. */
-const LAND_MS = 400;
+/** A tap that is still not decided by then, as few are, and a result that is still not there. */
+const LAND_MS = 800;
 const SETTLE_MS = 3000;
 /** From then on the contract gives the stake of an undecided tap back. */
 const PATIENCE_MS = 1050;
 const URGE_MS = 600;
+/** A tap that the session took so long before a read must be in it. */
+const READ_MS = 2000;
 
 export class Bets {
   /** This player's, by square. */
@@ -168,12 +170,15 @@ export class Bets {
   }
 
   /** What the session has of this player's open squares, for whoever may have missed something: more or less than is shown.
-   * What was tapped since `asked` may not be in it yet, and the session may have let go of columns before `from`. Returns what is gone, and
-   * whether something is only older than that. */
+   * What was tapped since `asked` may not be in it yet, and the session may have let go of columns before `from`. Returns what is gone,
+   * whether something is only older than that, whether a stake came back that lay on top of what counts, and in how many
+   * milliseconds to read again, if this can't tell yet what became of a tap. */
   restore(squares: Square[], asked: number, isWhole: boolean, from = 0) {
     const newest = Math.max(...squares.map(({ column }) => column));
     const known = new Map(squares.map((square) => [keyOf(square.column, square.row), square]));
     this.read = new Map(squares.map(({ column, row, tapped }) => [keyOf(column, row), tapped]));
+    let isLess = false, again = Infinity;
+    const isOldAt = (since: number) => since < asked - READ_MS || ((again = Math.min(again, Math.max(0, since - asked) + READ_MS + 1)), false);
     for (const [key, { column, row, stake, payout, waiting, back }] of known) {
       // This was read before a tap there came back, so it may still have that one.
       if (this.settled.has(key) || (this.returned.get(key) ?? 0n) > back) continue;
@@ -193,9 +198,16 @@ export class Bets {
         this.count(mark, { stake, payout });
       }
       // What was heard twice, or undone since, is not there.
-      const isOld = ({ came, taken }: Tap) => (came ?? taken ?? asked) < asked - 2000;
-      let spare = mark.waits.reduce((all, tap) => all + (isOld(tap) ? tap.stake : 0), -waiting);
-      mark.waits = mark.waits.filter((tap) => !(isOld(tap) && spare >= tap.stake - NEXT_TO_NOTHING && ((spare -= tap.stake), true)));
+      const had = mark.waits.length;
+      if (mark.waits.reduce((all, tap) => all + tap.stake, -waiting) > NEXT_TO_NOTHING) {
+        const old = new Set(mark.waits.filter(({ came, taken }) => isOldAt(came ?? taken ?? asked)));
+        let spare = [...old].reduce((all, tap) => all + tap.stake, -waiting);
+        mark.waits = mark.waits.filter((tap) => !(old.has(tap) && spare >= tap.stake - NEXT_TO_NOTHING && ((spare -= tap.stake), true)));
+      }
+      if (mark.waits.length < had && back > (this.returned.get(key) ?? 0n)) {
+        isLess = true;
+        this.returned.set(key, back);
+      }
       if (!mark.waits.some(({ came }) => came)) mark.came = undefined;
       sum(mark);
     }
@@ -206,12 +218,12 @@ export class Bets {
       const since = opened ?? mark.came ?? waits.find(({ taken }) => taken)?.taken;
       const isOpen = !mark.dropped && (state === "sending" || state === "open" || state === "hit");
       // One long past is not asked for.
-      if (!isOpen || !since || since >= asked - 2000 || column < newest - 24 || known.has(key)) continue;
+      if (!isOpen || column < newest - 24 || known.has(key) || !isOldAt(since ?? asked) || !since) continue;
       if (column < from) isOld = true;
       else gone.push(mark);
       this.drop(mark);
     }
-    return { gone, isOld };
+    return { gone, isOld, isLess, again };
   }
 
   /** What the market's keeper should have done by now, and anyone may do; `now` is the session's time in milliseconds. */
@@ -237,6 +249,10 @@ export class Bets {
     const wasHit = mark.state === "hit";
     mark.state = paid === 0n ? "lost" : paid === stake ? "back" : "won";
     mark.sure = this.clock();
+    // What this page never heard the end of is no part of it.
+    mark.waits = [];
+    mark.counts = { stake: units(stake), payout: mark.state === "won" ? units(paid) : mark.counts.payout };
+    sum(mark);
     // What was green for a while turns, so it is shown as long as any other end.
     if (!wasHit || mark.state !== "won") mark.ended = mark.sure;
     return { mark, wasHit };

@@ -89,9 +89,12 @@ readStake();
 /** How far the odds may fall until a tap lands, in hundredths, if the player chose that. */
 const DROP = "tapline-drop";
 let slip: number | undefined;
-try {
-  slip = SLIPS.find((one) => String(one) === localStorage.getItem(DROP));
-} catch {}
+const readSlip = () => {
+  try {
+    slip = SLIPS.find((one) => String(one) === localStorage.getItem(DROP));
+  } catch {}
+};
+readSlip();
 const drop = $<HTMLSelectElement>("drop");
 drop.append(...[undefined, ...SLIPS].map((one) => new Option(one === undefined ? "30%, half above 5x" : one === 100 ? "any drop" : `up to ${one}%`, String(one ?? ""), !one, one === slip)));
 const showFalls = () => {
@@ -204,6 +207,9 @@ for (const news of ["storage", "pageshow"]) {
   addEventListener(news, () => {
     readStake();
     showStake(stake);
+    readSlip();
+    drop.value = String(slip ?? "");
+    showFalls();
     trial.resume();
   });
 }
@@ -301,7 +307,7 @@ async function tap(column: number, row: number, seen: number) {
   const payout = units((cost * BigInt(pays)) / 100n);
   if ((bets.has(column, row) ? bets.mine.get(`${column}/${row}`)!.payout : 0) + payout > MOST_PAYOUT) {
     play("refused");
-    return notice(`One square pays $${MOST_PAYOUT} at most, all your taps on it together. Try a smaller stake or another square.`);
+    return notice(FULL);
   }
   const { mark, tap: sent } = bets.send(column, row, stake, payout);
   play("tap", { row });
@@ -326,8 +332,10 @@ async function tap(column: number, row: number, seen: number) {
   try {
     await player!.ready();
     ready = true;
-    sentAt.set(`${column}/${row}`, performance.now());
+    const speed: { sent: number; taken?: number } = { sent: performance.now() };
+    speeds.set(`${column}/${row}`, speed);
     await player!.tap(column, row, cost, BigInt(leastFor(seen || pays, slip)));
+    speed.taken = performance.now();
     bets.taken(sent);
   } catch (e) {
     console.warn(e);
@@ -359,6 +367,8 @@ function moved(column: number, row: number) {
 
 /** Whether a price came in time for a tap that the session was heard to have at `since`. */
 function hadPrice(since: number) {
+  // Before its second is over only the odds can send it back.
+  if (performance.now() - since < PATIENCE) return true;
   const came = engineNow() - (performance.now() - since);
   return prices.some(({ at }) => at >= came + WAIT && at < came + PATIENCE);
 }
@@ -370,11 +380,13 @@ function whyNotReady(e: unknown) {
   return whyNot(e);
 }
 
+const FULL = `One square pays $${MOST_PAYOUT} at most, all your taps on it together. Try a smaller stake or another square.`;
 const SMALLER = "Try a smaller stake, or another column.";
 function why(e: unknown) {
   if (!refusal(e) && !(e instanceof NotTaken) && !/Another session/.test(String(e))) return "No answer to that tap. If it landed, it will show on the board.";
   return whyNot(e, {
     StakeTooLarge: `The pool can't cover that much on that square. ${SMALLER}`,
+    BetTooLarge: FULL,
     ColumnClosed: "That square closed first. Your stake is untouched.",
     TooMany: "Your last taps on that square are still on their way. Tap it again in a moment.",
     Paused: "Paused until the price is steady again.",
@@ -384,8 +396,8 @@ function why(e: unknown) {
 let balanceReads = 0;
 /** The last of them that ended with an answer. */
 let balanceRead = 0;
-/** When this page sent the tap on a square. */
-const sentAt = new Map<string, number>();
+/** When this page sent the last tap on a square, and when it heard that the tap is in a block. */
+const speeds = new Map<string, { sent: number; taken?: number }>();
 /** Keeps asking until it knows, or until a later call does. */
 async function showBalance() {
   const read = ++balanceReads;
@@ -477,8 +489,8 @@ function take(event: Event, live = false) {
   if (event.name === "LandEvent") {
     const mark = bets.land(event);
     if (!mark) return;
-    const from = sentAt.get(`${column}/${row}`);
-    if (live && from) $("speed").textContent = `Last tap counted after ${Math.round(performance.now() - from)} ms`;
+    const speed = speeds.get(`${column}/${row}`);
+    if (live && speed?.taken) $("speed").textContent = `Last tap in a block after ${Math.round(speed.taken - speed.sent)} ms, its odds fixed after ${Math.round(performance.now() - speed.sent)} ms`;
     say(`${named(mark.stake)} placed. It pays $${exactly(mark.payout)} if the line touches it in the next ${Math.max(1, (mark.column + 1) * COLUMN - Math.floor(engineNow() / 1000))} seconds.`);
     const { landed } = mark;
     if (live && landed && landed.pays < landed.seen) notice(`Your tap counted at ${times(landed.pays)}. The square showed ${times(landed.seen)}.`);
@@ -536,7 +548,9 @@ function take(event: Event, live = false) {
 }
 
 /** Reads what the stream may have missed: the balance and this player's bets. */
+let rereads: ReturnType<typeof setTimeout> | undefined;
 async function resync() {
+  clearTimeout(rereads);
   if (!player) return;
   void showBalance();
   if (!player.hasTapped) return;
@@ -544,10 +558,12 @@ async function resync() {
   const { squares, taps, settlements, isWhole, from } = await player.history();
   for (const event of taps) if (event.name === "TapEvent") heights.set(Number(event.fields.column), Number(event.fields.height));
   for (const event of settlements) if (event.name === "SettleEvent" && event.fields.counted) take(event);
-  const { gone, isOld } = bets.restore(squares, asked, isWhole, from);
+  const { gone, isOld, isLess, again } = bets.restore(squares, asked, isWhole, from);
+  if (again < Infinity) rereads = setTimeout(() => void resync().catch(console.warn), Math.max(0, asked + again - performance.now()));
   const returned = settlements.filter((event) => event.name === "SettleEvent" && !event.fields.counted && gone.some((mark) => !mark.counts.stake && mark.column === Number(event.fields.column) && mark.row === Number(event.fields.row)));
   for (const event of returned) if (event.name === "SettleEvent") wins!.shown(pair.name, event);
   if (isOld) notice("Your last tap is older than this session keeps, so this page can't show how it ended. What it paid is in your balance.");
+  if (isLess) notice("Your last tap on a square didn't count. You have that stake back.");
   if (gone.length) notice(returned.length ? "Your last tap didn't count. You have your stake back." : "The session restarted and undid your last tap. You have your stake back.");
   void showBalance();
 }

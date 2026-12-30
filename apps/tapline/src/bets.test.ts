@@ -200,9 +200,9 @@ test("what the keeper leaves undone the page asks for itself, again and again", 
   wait(5000);
   assert.deepEqual(calls(-4), [], "nobody knows whether the session has it");
   bets.open(placed());
-  wait(300);
+  wait(750);
   assert.deepEqual(calls(-4), []);
-  wait(150);
+  wait(100);
   assert.deepEqual([calls(-4), calls(-4)], [["land"], []]);
   wait(700);
   assert.deepEqual(calls(-3), ["settle"], "the stake comes back after a second");
@@ -284,7 +284,7 @@ test("a square from before what the session still has is not called undone", () 
   assert.deepEqual([C - 2, C - 1, C, C + 1].map((column) => bets.has(column, 1)), [false, false, false, true]);
   bets.open(placed(2, me, C - 1));
   wait(5000);
-  assert.deepEqual(bets.restore([has], 11_000, true, C), { gone: [], isOld: true });
+  assert.deepEqual(bets.restore([has], 11_000, true, C), { gone: [], isOld: true, isLess: false, again: Infinity });
 });
 
 test("what is on its way is counted in whole units", () => {
@@ -336,6 +336,36 @@ test("a tap that the session took goes once it was decided unheard, alone or on 
     assert.equal(gone.length, counts ? 0 : 1);
     assert.equal(bets.running.reduce((sum, { stake }) => sum + stake, 0), counts);
   }
+});
+
+test("a stake that came back unheard goes with the read after the one that is too early to tell", () => {
+  for (const counts of [0, 1]) {
+    const { bets, wait } = page();
+    if (counts) open(bets);
+    wait(1000);
+    const { tap } = bets.send(C, SQUARE, 5, 15);
+    wait(80);
+    bets.taken(tap);
+    wait(1920);
+    const now = counts ? [has(1, 3, 0, { back: 9n })] : [];
+    const early = bets.restore(now, 3000, true);
+    assert.deepEqual([early.gone.length, early.isLess, bets.running[0]!.stake], [0, false, 5 + counts]);
+    assert(early.again > 0 && early.again <= 2001, `${early.again}`);
+    wait(early.again);
+    const { gone, isLess, again } = bets.restore(now, 3000 + early.again, true);
+    assert.deepEqual([gone.length, isLess, again], [counts ? 0 : 1, !!counts, Infinity]);
+    assert.deepEqual(bets.running.map(({ stake, payout }) => [stake, payout]), counts ? [[1, 3]] : []);
+    assert.equal(bets.restore(now, 9000, true).isLess, false, "it is told once");
+  }
+});
+
+test("a square that was paid shows what was paid, though a stake on top of it came back unheard", () => {
+  const { bets } = page();
+  open(bets);
+  bets.taken(bets.send(C, SQUARE, 5, 15).tap);
+  bets.price(LOW, into(0));
+  const { mark } = bets.settle(settled(3n * DOLLAR))!;
+  assert.deepEqual([mark.state, mark.stake, mark.payout, bets.coming], ["won", 1, 3, 0n]);
 });
 
 test("a tap that came back says since when the session had it", () => {
