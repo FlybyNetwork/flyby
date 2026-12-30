@@ -3,10 +3,12 @@
 // sends a call again that lost its turn, as the SDK's `run` does. The calls go straight to the engine, with no gateway or network between.
 // The maker's offers are made by our market maker's own rule, for a price that goes up and down by 0.04%.
 // The engine waits until its folder has each block, so it matters where that is. TMPDIR names the place, and the output says it.
-// Usage: FLYBY_ENGINE=<folder of the engine> node evidence/book-rate.ts [seconds] [port] [share | long | trimmed | disk]
+// Usage: FLYBY_ENGINE=<folder of the engine> node evidence/book-rate.ts [seconds] [port] [share | makers | long | trimmed | disk]
 // With the word share it measures only which part of the calls the maker gets beside 10 people: with 2 to 16 offers in each call, with
 // 16 whose amounts change so that a call moves both tokens or one, and with the same 16 again, which moves none. Each case comes twice, in
 // this order and back.
+// With the word makers there are ten of them, and each moves its offers four times a second, to the price of that moment: first one offer on each
+// side, then three, the most for which a side of the book has room. One that has no answer yet when its next move is due leaves that one out.
 // With the word long it measures only the maker beside 10 people, and says every 10 s how it goes, and what the engine and the disk did.
 // With trimmed it does the same while old blocks go after three minutes, as a session lets them go after hours or days.
 // With disk there is no engine: it appends 4 KiB to a file, waits until the disk has it, and says every 10 s how long that took.
@@ -39,7 +41,7 @@ import { GAP_MS } from "../gateway/src/pace.ts";
 
 const [SECONDS = 20, PORT = 9940] = process.argv.slice(2, 4).map(Number);
 const only = process.argv[4], isShare = only === "share";
-assert(SECONDS > 0 && PORT > 0 && [undefined, "share", "long", "trimmed", "disk"].includes(only), "Usage: node evidence/book-rate.ts [seconds] [port] [share | long | trimmed | disk]");
+assert(SECONDS > 0 && PORT > 0 && [undefined, "share", "makers", "long", "trimmed", "disk"].includes(only), "Usage: node evidence/book-rate.ts [seconds] [port] [share | makers | long | trimmed | disk]");
 /** What a lot costs, in the dollar's smallest unit: $0.25 for one XLM. */
 const PRICE = 25_000;
 const OFFERS = 16;
@@ -185,6 +187,39 @@ try {
     console.log(`  the maker had ${((100 * ownInTime) / inTime.length).toFixed(1)}% of the calls, where an equal share is ${(100 / callers.length).toFixed(1)}%. A call used ${gas(own)} gas at the median, and one of the people's ${gas(all.filter((one) => !one.isMaker))}`);
   }
 
+  const EVERY = 250;
+  /** Ten makers who each have a move due four times a second, from moments of their own. */
+  async function tenMakers(levels: number) {
+    const [due, late] = [SECONDS * (1000 / EVERY), [] as number[]], began = performance.now() + 500, was = disk();
+    const makers = await Promise.all(people.slice(0, 10).map(async (wallet, i) => {
+      const waits: number[] = [], refused: string[] = [], first = began + (i * EVERY) / 10;
+      for (let n = 0; n < due; n = Math.max(n + 1, Math.ceil((performance.now() - first) / EVERY))) {
+        const at = first + n * EVERY;
+        await sleep(Math.max(0, at - performance.now()));
+        late.push(performance.now() - at);
+        const price = PRICE * (1 + Math.random() * 0.0004), orders = quoted(price, 0, FUNDS, { ...DEFAULTS, levels }).map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true, until: 0n }));
+        await run(wallet, place.invocation(book, gas(), { orders, replace: true }), place).then(({ receipt }) => {
+          const placed = answers(receipt);
+          assert(placed.length === levels * 2 && placed.every(({ open }, k) => open === orders[k]!.lots));
+          waits.push(performance.now() - at);
+        }, (e: Error) => refused.push(`${e.name}: ${e.message}`));
+      }
+      return { waits, refused };
+    }));
+    const [flushes, flushMs] = disk().slice(2).map((n, i) => n - was[i + 2]!) as [number, number];
+    for (const wallet of people.slice(0, 10)) await run(wallet, place.invocation(book, gas(), { orders: [], replace: true }), place);
+    const all = due * 10, waits = makers.flatMap((one) => one.waits).sort((a, b) => a - b), refused = makers.flatMap((one) => one.refused), sent = waits.length + refused.length;
+    const of = (n: number, whole = all) => `${n} (${((100 * n) / whole).toFixed(1)}%)`, at = (part: number) => waits[Math.min(waits.length - 1, Math.floor(waits.length * part))]?.toFixed(0);
+    const each = makers.map((one) => (100 * one.waits.length) / due);
+    console.log(`Ten makers with ${levels * 2} offers each, who each move all of them four times a second for ${SECONDS} s: ${all} moves were due`);
+    console.log(`  sent: ${of(sent)}. The other ${all - sent} were left out, as the maker had no answer to its last one yet`);
+    console.log(`  took effect: ${of(waits.length)}, and ${of(waits.filter((ms) => ms < EVERY).length)} before the maker's next one was due`);
+    console.log(`  refused: ${of(refused.length)}${[...new Set(refused)].map((why) => `\n    ${refused.filter((one) => one === why).length} times ${why}`).join("")}`);
+    console.log(`  the wait, from when a move was due until its answer: ${at(0.5)} ms at the median, ${at(0.95)} ms at most for 95 of 100, and ${at(1)} ms at the longest`);
+    console.log(`  of each maker's moves, ${Math.min(...each).toFixed(1)}% to ${Math.max(...each).toFixed(1)}% took effect. This script sent one ${late.sort((a, b) => a - b)[Math.floor(late.length * 0.95)]!.toFixed(0)} ms late at most, for 95 of 100`);
+    if (flushes) console.log(`  the disk took ${(flushMs / flushes).toFixed(1)} ms for a flush`);
+  }
+
   /** How long a small write takes until this folder has it. */
   async function writeMs() {
     const file = await openFile(join(dir, "write"), "w"), from = performance.now();
@@ -244,6 +279,8 @@ try {
     for (const [offers, tokens] of [...cases, ...cases.toReversed()]) {
       await measure(`The maker beside 10 people, ${tokens ? `with ${offers} offers and ${tokens === 2 ? "both tokens" : "one token"} moved in each call` : `placing the same ${offers} offers again, which moves no token`}`, [quotes(offers, tokens), ...ten], offers);
     }
+  } else if (only === "makers") {
+    for (const levels of [1, 3, 3, 1]) await tenMakers(levels);
   } else if (only) {
     // The session itself, which would first put these blocks elsewhere, isn't here.
     const newest = only === "trimmed" && startNewest({
