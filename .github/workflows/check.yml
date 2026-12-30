@@ -2,6 +2,7 @@ name: check
 on:
   push:
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -79,13 +80,15 @@ jobs:
       - run: npm run test:engine
         env: { SHARD: "${{ matrix.half }}/2" }
         working-directory: gateway
-      # Our own build of the engine, the one that a council's members run. A council depends on what only this one does, so it's never skipped,
-      # also not after a red one above.
-      - if: "!cancelled()"
+      # Our own build of the engine, the one that a council's members run, also after a red one above. Only in a public repository:
+      # nobody gets a private one's release files without a login. A run that is started again keeps what it knew, so start a new one.
+      - if: "!cancelled() && !github.event.repository.private"
         run: |
           arg() { sed -n "s/^ARG $1=//p" ../live/member.Dockerfile; }
-          URL=$(arg ENGINE) SHA256=$(arg ENGINE_SHA256)
-          mkdir ~/ours && curl -sfL "$URL" -o ~/ours.tgz && echo "$SHA256  $HOME/ours.tgz" | sha256sum -c && tar -xzf ~/ours.tgz -C ~/ours
+          curl -sSfL --retry 3 "$(arg ENGINE)" -o ~/ours.tgz
+          echo "$(arg ENGINE_SHA256)  $HOME/ours.tgz" | sha256sum -c
+          mkdir ~/ours
+          tar -xzf ~/ours.tgz -C ~/ours
           FLYBY_ENGINE=~/ours node --test --test-force-exit --test-concurrency=1 --test-shard=${{ matrix.half }}/2 test/server.test.ts test/node.test.ts test/journal.test.ts test/crash.test.ts test/roulette.test.ts test/council.test.ts test/engines.test.ts test/limits.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts test/memory.test.ts test/unsettled.test.ts
         working-directory: gateway
       # All of it at once, the way the README says. An app or an oracle that cannot start is left out, and the rest goes on.
