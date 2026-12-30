@@ -48,3 +48,10 @@ f63145fa708dbd8d198f7ed86a33c6511c0468df501e2e2cd262cd6ad20f7f30  lib/libjemallo
 3af37cb8857c5dd5626004484206f8a4823db4a16a4009bda31554cb7258d331  lib/libunwind.1.dylib
 010c5f3e75870c6199e5c951fc942ef84dba46d6aac2af318f154bcdaeb44d8c  lib/libz.1.dylib
 eade1d86d1debb212738f43242db9275bfd425033983c5fb3bd7313476ab0134  lib/libzstd.1.dylib
+
+30 December 2026, 14:24 UTC. The engine on our two public servers, in Europe and in the US, since that day: thruput 0.49.1 (commit e68283df) flyby.3.
+The same on both, and the same as in flyby-engine-linux-x86-64.tgz of the release engine-flyby.3:
+
+caa7cefe8abdbc1a96d864eee56704d3e6c920699fe0ff527bef68db4448a69a  contracts/genesis_root.rv32a
+f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1  hog-devnode
+13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc  thruput
