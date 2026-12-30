@@ -7,6 +7,9 @@ import { DOLLAR, PAIRS } from "./market.ts";
 
 const MIDNIGHT = Date.UTC(2026, 11, 28), MADE = MIDNIGHT - 10 * HOUR;
 const both: Board[] = ["btc", "xlm"];
+// The sums below are worked out with these, whatever our tests say.
+const published = { ...TESTED };
+Object.assign(TESTED, { btc: 4, xlm: 13 });
 const units = (sum: number) => String(BigInt(Math.round(sum * 100)) * (DOLLAR / 100n));
 const count = (staked: number, paid: number, more: Partial<Count> = {}): Count =>
   ({ taps: String(staked), staked: units(staked), paid: units(paid), held: units(1000 + staked - paid), owed: "0", since: MADE, app: String(more.since ?? MADE), ...more });
@@ -184,9 +187,8 @@ test("what a pool was given has the stakes of open taps, and what was taken out 
 
 test("the share of our tests is the one in the evidence", () => {
   const read = (file: string) => readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
-  const kept = -Number(/blindly, all over the board: (-[\d.]+)%/.exec(read("odds-bitcoin.txt"))![1]);
-  const back = Number(/^all +([\d.]+)% back/m.exec(read("odds-xlm.txt"))![1]);
-  assert.deepEqual({ btc: Math.round(kept), xlm: Math.round(100 - back) }, TESTED);
+  const [, , , all] = /^all +(.*)$/m.exec(read("odds-bitcoin-replay.txt"))![1]!.match(/[\d.]+(?= ±)/g)!;
+  assert.deepEqual({ btc: Math.round(100 - Number(all)) }, published);
 });
 
 test("a market that takes the place of another goes on from its sums, and leaves the other board alone", () => {

@@ -183,7 +183,7 @@ for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair =
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
-  $("keeps").textContent = "Bitcoin's odds, tested on 47 hours of XLM prices. The pool kept about 13 of every 100.";
+  $("keeps").textContent = "Bitcoin's odds with more taken off, not tested on XLM's new price yet.";
 }
 const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;

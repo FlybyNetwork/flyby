@@ -35,10 +35,8 @@ Our public session runs Thruput's engine [with our patches](https://flyby.networ
 | Locking a counter took 5.9 s at the median and 9.4 at worst, bringing it home 9.4 s and 17.2 | [trips.txt](trips.txt), made by [trips.ts](trips.ts) | `node evidence/trips.ts 30` | Node on a busy Mac, over a home's line to our public session, 28 December 2026 |
 | When 150 people bid at once on a lot of Sealed bids all get in. The last answer came after 6.3 seconds on a quiet PC, 2.6 with our patches to the engine, and 5.5 to 18 on a busy Mac, where 3 or 4 had none in the slowest run. With our program down, all 150 had their bid opened by their own page in six of seven runs, and 82 heard so in the other | [bidders.txt](bidders.txt), all seven runs with their load | `npm start -- --network local` once, then the command in the file | A quiet PC with an AMD Ryzen 7 9850X3D, Linux under WSL2, and a busy Apple M1 Max, 28 December 2026 |
 | Placing an offer took 65 ms at the median on Exchange and 3.2 s in Stellar's own order book, cancelling it 68 ms and 3.2 s | [offers.txt](offers.txt), made by [offers.ts](offers.ts) | `node evidence/offers.ts 20` | Node on a busy Mac at a home, on Stellar testnet, 28 December 2026 |
-| Tapline's Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
-| On Bitcoin's nearest squares, someone who saw Binance's price first got back 130 of every 100 | [odds-bitcoin-ahead.txt](odds-bitcoin-ahead.txt) | The command is in the file, but the recording isn't in the project | Prices recorded on 24 to 26 December 2026, played again on 28 December |
-| On XLM's board players got back 87 of every 100, with its price made from five exchanges | [odds-xlm.txt](odds-xlm.txt), from the prices in [xlm-prices-47h.csv.gz](xlm-prices-47h.csv.gz) | The commands are in the file. Run them in `apps/tapline` | Prices recorded from 27 December 2026, 00:32 to 28 December, 23:44 UTC, played again on 28 December |
-| The two squares beside XLM's price, tapped just before sales end, gave back 98.8 of every 100, give or take 1.8 | [odds-xlm-beside.txt](odds-xlm-beside.txt), made by [beside.ts](beside.ts) | The commands are in the file | The same 47 hours |
+| With a smaller share for the pool, Tapline's older Bitcoin odds kept 4.0% of blind taps, from 1.5% to 6.7% by quarter | [odds-bitcoin.txt](odds-bitcoin.txt) | `python3 apps/tapline/backtest/backtest.py FOLDER`. It needs numpy and fetches about 3 GB of prices from Binance | Apple M1 Max, 28 December 2026 |
+| On 26 days of recorded prices Tapline's Bitcoin odds kept 14.5 of every 100 staked on every square. Someone who saw the price first got back 83, and 97 at 2x to 6x | [odds-bitcoin-replay.txt](odds-bitcoin-replay.txt), made by [replay.ts](../apps/tapline/backtest/replay.ts) | The command is in the file, but the recording isn't in the project | A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2, 29 December 2026 |
 | XLM's average price on five exchanges, as our price was made then, changed 1.1 million times in 47 hours, 6.5 times a second | [xlm-prices-47h.csv.gz](xlm-prices-47h.csv.gz), about a line for each change | `gunzip -c evidence/xlm-prices-47h.csv.gz \| wc -l` | The same 47 hours |
 | Of 100 bets of 10 seconds in Up or down 13 end at the price they started from, 10 on the median day and 42 on the quietest, and 6 if bets took 30 seconds | [rounds.txt](rounds.txt), made by [rounds.py](rounds.py) | `python3 evidence/rounds.py FOLDER`. It needs numpy and fetches 91 days of prices from Binance | Apple M1 Max, 28 December 2026, on prices from 25 September to 24 December |
 | A price guard's Bitcoin price would have been over 5% from the market's for 1 to 4 of the 1,051,200 minutes of two years, for bets up to 5 minutes old. XLM's would have been over 10% off for 5 to 10 | [guard-bound.txt](guard-bound.txt), made by [guard-bound.py](guard-bound.py) and [guard-bound.ts](guard-bound.ts) | `python3 evidence/guard-bound.py BTCUSDT 2024-12 2026-11 FOLDER`. It fetches 24 months of prices from Binance | Apple M1 Max, 29 December 2026. It's a model of how the oracles write, on real prices |
@@ -242,17 +240,16 @@ public sessions in the table above, so it shows that the check works, and not th
 - **The taps.** `taps.mjs` signs in with a passkey, clicks five places in turn, and prints what the page said of every click.
   Of 40, one came as the odds moved and one was on a square that isn't sold. A second run a minute later had 38 of 40 too,
   with a median of 69 ms.
-- **Tapline on Bitcoin.** These odds can be beaten, and the pool can run nearly dry. With 24 taps each half minute, a pool of
+- **Tapline on Bitcoin.** The board's price was made from the trades of one exchange's spot market and its futures, as we have no recording of
+  all 16 markets that long. So it can't show what happens when they are far apart. A plus or minus in the file is one standard error, counted by
+  minutes. XLM's odds aren't tested on its new price yet.
+- **The older test on Bitcoin.** The pool took less then, and could run nearly dry. With 24 taps each half minute, a pool of
   40,000 was down to 1% in the worst spell of 13 weeks, and had lost a fifth at some point in 9% of them. A program that had learnt
   from months of prices gained 4.7%, give or take 0.5, on 13.8% of the squares, and 9.7% on 2.9%. The worst week cost the pool 7.1%
   of the stakes.
   `backtest.py` ends with an error, "Slices that paid go on paying". It fails on the odds fitted on the later days and judged on
   the year and a half before: a player who kept to the kinds of square that had paid gained 0.9%, give or take 0.3. On the six
   quarters themselves that player lost 1.5%, give or take 0.4.
-- **Tapline on XLM.** Every square on sale was tapped each three seconds, with the board's rows of $0.00005 and sales that end
-  one second ahead. 47 hours gave back 87.0%, give or take 0.7. The two squares beside the price gave back 98.8%, give or take 1.8, to
-  whoever tapped them just before sales end, and one day can go either way. What someone gets who sees Binance's price first is from
-  ten of these hours, in [xlm-prices.csv.gz](xlm-prices.csv.gz). The file also has the runs with the smaller squares of before.
 - **The build.** CI builds every contract and its bindings again and compares each byte (`.github/workflows/contracts.yml`). To do the same, run
   `npm run contracts` on a Mac with Apple silicon, Rust 1.99.1 for the Stellar half and `stellar` 30.0.1. Another `stellar` version
   gives other bytes. On Linux (x86-64, 29 December) all contracts but three came out the same. Budget, `flyby_counter` and
