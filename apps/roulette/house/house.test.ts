@@ -39,6 +39,12 @@ interface World {
   breaks?: string;
   isAlone?: () => boolean;
   isCleared?: (round: number) => boolean;
+  /** Whether the table lets nobody clear a round for others. */
+  isOlder?: boolean;
+  /** Whose bets it doesn't clear. */
+  stuck?: number;
+  /** For whose bets no call gets an answer. */
+  mute?: number;
 }
 interface Asked {
   filters: [{ addresses: [ContractAddress] }];
@@ -133,6 +139,8 @@ async function house(t: TestContext, at: number, left: object = {}, world: World
     if (world.breaks === "clear") throw new Error("broken");
     calls.push(`clear ${round}${of === 7 ? "" : ` of ${of}`} by ${who}: ${left.map(({ player, spots }) => `${player[0]} on ${spots.length > 5 ? spots.length : spots}`).join(", ")}`);
     if (world.isCleared?.(Number(round))) throw new NotTaken("NothingToCollect");
+    if (left.some(({ player }) => player[0] === world.mute)) throw new Error("no answer");
+    if (world.isOlder || left.some(({ player }) => player[0] === world.stuck)) throw Object.assign(new Error("no"), { name: "ThruputError", code: "transactionFailed", transaction: { outcome: "failed" } });
   });
   t.mock.method(roulette.v0_1.BetEvent, "filter", ((about: object) => about) as never);
   t.mock.method(roulette.v0_1.BetEvent, "decode", ((e: { fields?: object }) => (e.fields ? e : undefined)) as never);
@@ -311,7 +319,7 @@ test("a round that can't be ended or cleared goes wrong until it can, and nothin
   world.breaks = undefined;
   await its.house.act();
   assert.deepEqual([...its.wrong], ["tidy"], "it isn't tried again yet");
-  its.to(late + CLEAR_MS + 3000 + AGAIN_MS);
+  its.to(late + CLEAR_MS + 3000 + 2 * AGAIN_MS);
   await its.house.act();
   assert.deepEqual([...its.wrong], []);
 });
@@ -453,7 +461,7 @@ test("after a week's stop it first clears the last hour, a few rounds at a time,
   await it.house.act();
   assert.equal(cleared(first), 2);
   isBroken = false;
-  it.to(late + 5 * CLEAR_MS);
+  it.to(late + 8 * CLEAR_MS);
   await it.house.act();
   assert.deepEqual(it.saved().aside, []);
 });
@@ -569,6 +577,108 @@ test("rounds in a file from an older version, which didn't note their table, are
     assert.deepEqual(clears(it).sort(), rounds.map((round) => `clear ${round}${at} by 1: 20 on 17`).sort());
     assert.deepEqual([it.saved().aside, it.saved().old.filter((one: { isOpen?: true }) => !one.isOpen), it.said.filter(({ kind }) => kind !== "stocked")], [[], [], []]);
   }
+});
+
+test("a table that clears no round is asked ever less often, and then left until the next start", async (t) => {
+  const it = await house(t, late + CLEAR_MS, { clear: ROUND }, { balls: { [ROUND]: LANDED }, isOlder: true });
+  it.placed[ROUND] = [[20, 17]];
+  const asked = () => it.said.filter(({ kind, job }) => kind === "retrying" && job === `clear ${ROUND}`).length;
+  let now = late + CLEAR_MS;
+  const turns = async (many: number, ms: number) => {
+    for (let i = 0; i < many; i++) {
+      it.to(now += ms);
+      await it.house.act();
+    }
+  };
+  await it.house.act();
+  await turns(3, 60_000);
+  assert.equal(asked(), 2, "again after two minutes");
+  await turns(24, 3_600_000);
+  assert.deepEqual([asked(), it.said.filter(({ kind }) => kind === "left")], [8, [{ kind: "left", job: `clear ${ROUND}`, app: APP, players: [toBase58(address(20))] }]]);
+  assert.deepEqual(it.saved().aside, [{ app: APP, round: ROUND }]);
+});
+
+test("a player that the table refuses holds up nobody in the same call", async (t) => {
+  const it = await house(t, late + CLEAR_MS, { clear: ROUND }, { balls: { [ROUND]: LANDED }, stuck: 31 });
+  it.placed[ROUND] = [[30, 1], [31, 17], [32, 5], [30, 2]];
+  await it.house.act();
+  assert.deepEqual(clears(it), ["30 on 1,2, 31 on 17, 32 on 5", "30 on 1,2", "31 on 17", "32 on 5"].map((left) => `clear ${ROUND} by 1: ${left}`));
+  assert.deepEqual(it.saved().aside, [{ app: APP, round: ROUND }]);
+  // Without a refusal one call is enough.
+  const calm = await house(t, late + CLEAR_MS, { clear: ROUND }, { balls: { [ROUND]: LANDED } });
+  calm.placed[ROUND] = [[30, 1], [31, 17], [32, 5]];
+  await calm.house.act();
+  assert.equal(clears(calm).length, 1);
+});
+
+test("a player whose calls get no answer holds up the others for one turn at most, and all who are left are named", async (t) => {
+  const start = late + CLEAR_MS, spots = (who: number, many: number) => Array.from({ length: many }, (_, spot): [number, number] => [who, spot]);
+  for (const [placed, stuck, unpaid] of [
+    // Two calls, or all three in one.
+    [[...spots(30, 49), [31, 0], ...spots(32, 3)], undefined, [30]],
+    [[[30, 1], [31, 17], [32, 5]], 31, [30, 31]],
+  ] as [[number, number][], number | undefined, number[]][]) {
+    const it = await house(t, start, { clear: ROUND }, { balls: { [ROUND]: LANDED }, mute: 30, stuck });
+    it.placed[ROUND] = placed;
+    for (let i = 0; i < 40; i++) {
+      it.to(start + i * 3_600_000);
+      const before = clears(it).length;
+      await it.house.act();
+      const silent = clears(it).slice(before).filter((call) => call.includes("30 on")).length;
+      assert.ok(silent <= 2, "no more than two wait for an answer");
+      if (i === 1) for (const who of [31, 32].filter((who) => who !== stuck)) assert.ok(clears(it).some((call) => call.includes(`${who} on`) && !call.includes("30 on")), `${who} is paid`);
+    }
+    assert.deepEqual(it.said.filter(({ kind }) => kind === "left"), [{ kind: "left", job: `clear ${ROUND}`, app: APP, players: unpaid.map((who) => toBase58(address(who))) }]);
+    assert.deepEqual(it.saved().aside, [{ app: APP, round: ROUND }]);
+  }
+});
+
+test("while nobody gets an answer, a round's turn ends after two calls", async (t) => {
+  const it = await house(t, late + CLEAR_MS, { clear: ROUND }, { balls: { [ROUND]: LANDED }, isCleared: () => { throw new Error("no answer"); } });
+  it.placed[ROUND] = Array.from({ length: 60 }, (_, i): [number, number] => [20 + i, 17]);
+  await it.house.act();
+  assert.equal(clears(it).length, 2);
+  it.to(late + CLEAR_MS + 2 * AGAIN_MS);
+  await it.house.act();
+  assert.equal(clears(it).length, 4);
+});
+
+test("a call that is refused holds up no other of its round, and all of them count as one try", async (t) => {
+  const start = late + CLEAR_MS;
+  // Two calls, and one for each player of a call that was refused.
+  for (const [stuck, tries] of [[30, [4, 4, 8]], [31, [4, 4, 8]]] as const) {
+    const it = await house(t, start, { clear: ROUND }, { balls: { [ROUND]: LANDED }, stuck });
+    // Too many places for one call, and player 31 is in both.
+    it.placed[ROUND] = [30, 31].flatMap((who) => Array.from({ length: 37 }, (_, spot): [number, number] => [who, spot]));
+    for (const [i, calls] of tries.entries()) {
+      it.to(start + i * AGAIN_MS);
+      await it.house.act();
+      assert.equal(clears(it).length, calls);
+    }
+  }
+});
+
+test("a table that clears no round hides no gap in what the session still has of it", async (t) => {
+  const start = late + CLEAR_MS;
+  const it = await house(t, start, { clear: ROUND }, { balls: { [ROUND]: LANDED }, isOlder: true, oldest: ROUND * ROUND_MS + 1000 });
+  it.placed[ROUND] = [[20, 17]];
+  for (let i = 0; i < 30; i++) {
+    it.to(start + i * 3_600_000);
+    await it.house.act();
+  }
+  assert.deepEqual(it.said.filter(({ kind, job }) => job === `clear ${ROUND}` && kind !== "retrying").map(({ kind }) => kind), ["unseen", "left"]);
+});
+
+test("a table that is back keeps its rounds if another one takes its place before it has a bank", async (t) => {
+  const old = toBase58(address(5)), next = [{ app: old, from: ROUND - 9, to: ROUND - 2, isOpen: true }];
+  const poor: World = { banked: 0n, faucet: 0n, isPoor: true };
+  // It is back, but nobody approves anything yet. Then the file goes to a house at another table.
+  const back = await house(t, late, { app: toBase58(address(6)), old: [{ ...next[0], app: APP }] }, poor);
+  assert.equal(back.saved().clear, ROUND - 9);
+  back.house.stop();
+  const saved = JSON.parse(JSON.stringify(back.saved()).replaceAll(APP, old));
+  const it = await house(t, late, saved, poor);
+  assert.deepEqual(it.saved().old.find((one: { app: string }) => one.app === old), { app: old, from: ROUND - 9, to: ROUND - 9, isOpen: true });
 });
 
 test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {
