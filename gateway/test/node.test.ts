@@ -444,7 +444,7 @@ test("an engine whose core dies is over, though calls to it are open", async (t)
     rmSync(dir, { recursive: true, force: true });
   });
   const client = await connect(node.url);
-  const core = execFileSync("pgrep", ["-f", `hog-devnode .*${dir}/`], { encoding: "utf8" }).trim();
+  const core = execFileSync("pgrep", ["-f", `^[^ ]*hog-devnode .*${dir}/`], { encoding: "utf8" }).trim();
   const filters = [{ addresses: [new Uint8Array(32) as ContractAddress] }];
   const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
   // Stopped first, so that the calls are surely open when it dies.
