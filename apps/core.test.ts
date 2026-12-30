@@ -1,16 +1,18 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { gzipSync } from "node:zlib";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { changed, coreFiles, kept, makeCore, SCRIPTS, tracesIn } from "../core.ts";
 import * as install from "../gateway/src/install.ts";
 import { command, makeRelease, notesOf, whyNot } from "../release.ts";
 import { pack } from "../sdk/pack.ts";
+import { FILE, fileOf } from "../sdk/src/project.ts";
 
 const text = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 // Without what was deleted and not committed yet.
@@ -149,8 +151,9 @@ test("a release waits for the public commit, a free tag and the SDK's file on th
   await assert.rejects(makeRelease(rev, kept), /ENOENT/);
   assert.deepEqual(readdirSync(kept), ["notes.md"]);
   process.env.PATH = `${bin}:${PATH}`;
-  mkdirSync(bin);
-  writeFileSync(join(bin, "cargo"), "#!/bin/sh\n[ -e \"$0.on\" ] || { echo no toolchain >&2; exit 1; }\n", { mode: 0o755 });
+  for (const dir of [bin, join(at, "engine"), join(at, "stellar")]) mkdirSync(dir);
+  // The engine's contracts have a toolchain of their own.
+  writeFileSync(join(bin, "cargo"), "#!/bin/sh\ncase $PWD in */engine) [ -e \"$0.on\" ] ;; esac || { echo no toolchain >&2; exit 1; }\n", { mode: 0o755 });
   assert.equal(await why(), "cargo doesn't start: no toolchain");
   writeFileSync(join(bin, "cargo.on"), "");
   assert.equal(await why(), "This needs the packages first: npm ci");
@@ -169,6 +172,24 @@ test("a release waits for the public commit, a free tag and the SDK's file on th
   const paths = ["notes.md", "it's one.tgz"].map((name) => join(at, name));
   const said = execFileSync("sh", ["-c", `gh() { printf '%s\\n' "$@"; }; ${command("1.2.3", rev, paths[0]!, [paths[1]!])}`], { encoding: "utf8" });
   assert.deepEqual(said.trim().split("\n"), ["release", "create", "v1.2.3", "--target", rev, "--title", "Flyby 1.2.3", "--latest", "--notes-file", ...paths]);
+});
+
+test("a release takes the last one's place, with the very file that the site has, and sums that fit", async (t) => {
+  const rev = "0".repeat(40), to = join(folder(t), "release"), sdk = fileOf(rev), core = `flyby-core-${about.version}.tar.gz`;
+  // The same contents in other bytes, as another computer packs them.
+  const theirs = gzipSync(gunzipSync(pack(rev)), { level: 1 });
+  const site = createServer((request, response) => response.writeHead(request.url === `/${sdk}` ? 200 : 404).end(theirs)).listen(0, "127.0.0.1");
+  t.after(() => site.close());
+  await new Promise((done) => site.once("listening", done));
+  mkdirSync(to);
+  writeFileSync(join(to, "old.tgz"), "the last one's");
+  const made = await makeRelease(rev, to, `http://127.0.0.1:${(site.address() as AddressInfo).port}/${FILE}`);
+  assert.deepEqual(made, { version: about.version, files: [core, sdk, "SHA256SUMS"].map((file) => join(to, file)), notes: join(to, "notes.md") });
+  assert.deepEqual([readdirSync(to).sort(), readdirSync(join(to, ".."))], [["SHA256SUMS", core, sdk, "notes.md"], ["release"]]);
+  assert(readFileSync(join(to, sdk)).equals(theirs));
+  const sums = readFileSync(join(to, "SHA256SUMS"), "utf8"), notes = readFileSync(join(to, "notes.md"), "utf8");
+  assert.equal(sums, [core, sdk].map((file) => `${createHash("sha256").update(readFileSync(join(to, file))).digest("hex")}  ${file}\n`).join(""));
+  assert(notes.startsWith(notesOf(about.version)) && notes.includes(sums) && notes.endsWith(`Made from commit ${rev}.\n`), notes);
 });
 
 test("every version is the same, and the changelog has notes on it", () => {
