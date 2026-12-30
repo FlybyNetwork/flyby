@@ -16,7 +16,7 @@ const stuck: string[] = [];
 
 // Its handlers stay to the end, and nothing long blocks this program, so a stop is always heard.
 let onStop = (): void => process.exit(1);
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => onStop());
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"]) process.on(signal, () => onStop());
 
 if (spawnSync("cargo", ["--version"]).error) fail("This needs Rust, from https://rustup.rs. Then open a new terminal and run it again.");
 

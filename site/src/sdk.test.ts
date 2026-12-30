@@ -349,9 +349,22 @@ test("setting up twice at once fetches the compiler for both, and a stop leaves 
   }
   assert.deepEqual(readdirSync(join(project, ".tools")).sort(), ["LICENSE", "THIRD-PARTY.txt", "bin"]);
   const start = (...options: string[]) => spawn(process.execPath, [...options, "contracts/setup/setup.ts"], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin` } });
+  // A stop of one leaves the other's folder alone.
+  writeFileSync(join(tools, "tar"), `#!/bin/sh\nwhile [ ! -f "${tools}/go" ] && [ "$n" != 300 ]; do n=$((n + 1)); sleep 0.1; done\nPATH=/usr/bin:/bin exec tar "$@"\n`, { mode: 0o755 });
+  rmSync(join(project, ".tools"), { recursive: true });
+  const parts = () => existsSync(join(project, ".tools")) ? readdirSync(join(project, ".tools")).filter((name) => name.startsWith("part-")) : [];
+  const [stopped, other] = [start(), start()], [stops, ends, says] = [once(stopped, "close"), once(other, "close"), text(other.stdout)];
+  await until(20, async () => parts().length === 2);
+  stopped.kill("SIGINT");
+  assert.deepEqual(await stops, [1, null]);
+  assert.equal(parts().length, 1);
+  writeFileSync(join(tools, "go"), "");
+  assert.deepEqual(await ends, [0, null]);
+  assert.doesNotMatch(await says, /cargo/);
+  assert.deepEqual(readdirSync(join(project, ".tools")).sort(), ["LICENSE", "THIRD-PARTY.txt", "bin"]);
   // It writes for as long as nobody stops it, within reason.
   writeFileSync(join(tools, "tar"), "#!/bin/sh\nwhile [ \"$n\" != 50000 ]; do n=$((n + 1)); : > $n; done\n", { mode: 0o755 });
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const) {
     rmSync(join(project, ".tools"), { recursive: true });
     const child = start(), ended = once(child, "close");
     await until(20, async () => existsSync(join(project, ".tools")) && readdirSync(join(project, ".tools"), { recursive: true }).length > 100);
@@ -410,14 +423,17 @@ test("a stop while cargo builds ends what it started too, and leaves nothing of 
   writeFileSync(join(crate, "build.rs"), `fn main() { for n in 0..600 { std::fs::write(${JSON.stringify(ticks)}, format!("{} {n}", std::process::id())).unwrap(); std::thread::sleep(std::time::Duration::from_millis(100)); } }\n`);
   // The real one, for a crate that takes a minute.
   writeFileSync(join(tools, "cargo"), `#!/bin/sh\n[ "$1" = --version ] && exit\nshift 4\nPATH="${dirname(cargo)}:/usr/bin:/bin" exec "${cargo}" install --path "${crate}" "$@"\n`, { mode: 0o755 });
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"] as const) {
     const child = spawn(process.execPath, ["contracts/setup/setup.ts", "--compile"], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin`, HOME: process.env.HOME, TMPDIR: temporary } });
     const ended = once(child, "close"), said = text(child.stderr);
-    await Promise.race([until(50, async () => existsSync(ticks)), ended.then(async () => assert.fail(await said))]);
+    let pid = 0;
+    await Promise.race([until(50, async () => (pid = Number(readFileSync(ticks, "utf8").split(" ")[0])) > 0), ended.then(async () => assert.fail(await said))]);
     child.kill(signal);
     assert.deepEqual(await ended, [1, null]);
-    const pid = Number(readFileSync(ticks, "utf8").split(" ")[0]);
-    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    // Its build ends with it, though the system may take a moment to say so.
+    const at = Date.now();
+    await until(20, async () => spawnSync("ps", ["-p", String(pid)]).status === 1);
+    assert(Date.now() - at < 10_000, "it went on");
     assert.deepEqual([readdirSync(join(project, ".tools")), readdirSync(temporary)], [["bin"], []], signal);
     rmSync(ticks);
   }
