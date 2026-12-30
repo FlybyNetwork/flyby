@@ -28,7 +28,7 @@ On Stellar 1 in 20 of those moves can take effect before the next one, and in a 
 - **Payments:** in [Budget](https://budget.flyby.network) programs buy data, one payment after another, and a contract refuses each one that goes over
   the limits that the owner signed.
 
-The rest of our [eleven apps](https://flyby.network/apps/) are examples. Their money is test money, and
+The rest of our [eleven apps](https://flyby.network/apps/) are reference apps. Their money is test money, and
 [some of their players are our bots](https://flyby.network/docs/project/#real). [Stellar by itself is better](https://flyby.network/use/#choose)
 for single payments, votes and most trading of real assets.
 
