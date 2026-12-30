@@ -48,12 +48,12 @@ npm test -w @flyby/tapline            # the page and the keeper
 npm run contracts -- tapline          # after a change to either contract
 ```
 
-These check one bet: its prices, their hash, and the transaction on Stellar that has it. The column and the row are in the address of the
-page that a result in the board's History opens.
+These check one bet: its prices, their hash, and the transaction on Stellar that has it. The column, the row and its height are in the address of
+the page that a result in the board's History opens.
 
 ```sh
-node apps/tapline/keeper/check.ts <column> <row>     # on your own session, while it runs
-node apps/tapline/keeper/check.ts <column> <row> btc https://session.flyby.network <app>  # app: from https://tapline.trade/market.json
+node apps/tapline/keeper/check.ts <column> <row> <height>     # on your own session, while it runs
+node apps/tapline/keeper/check.ts <column> <row> <height> btc https://session.flyby.network <app>  # app: from https://tapline.trade/market.json
 ```
 
 This tries the board in Chrome on a built page, with a running session: practice points through Back and Forward, and a refusal beside a

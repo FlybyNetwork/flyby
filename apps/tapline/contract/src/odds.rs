@@ -154,9 +154,13 @@ pub fn multiplier(
     share: Share,
 ) -> Option<u32> {
     let pays = offer(market, starts, wait, low, row, share)?;
-    (LEAST..=most(wait, share))
-        .contains(&pays)
-        .then_some(pays as u32)
+    let is_sold = is_near(market, low, row) && (LEAST..=most(wait, share)).contains(&pays);
+    is_sold.then_some(pays as u32)
+}
+
+/// Whether a box is among the rows that are sold. A tap counts beyond them too, as the price may move away before it lands.
+pub fn is_near(market: &Market, low: u64, row: u64) -> bool {
+    (low / row).abs_diff(market.price / row) <= ROWS
 }
 
 /// The same for a tap that was `sold` so many milliseconds before its column: also when the box has become too likely to be
@@ -185,10 +189,8 @@ pub fn is_wild(slow: u64, price: u64, limit: u64) -> bool {
 }
 
 fn offer(market: &Market, starts: u64, wait: u64, low: u64, row: u64, share: Share) -> Option<u64> {
-    let far = (low / row).abs_diff(market.price / row) > ROWS;
     // After a gap nobody can tell which way it is going, but who sees prices elsewhere.
-    let gap = market.then[..2].contains(&None);
-    if far || gap {
+    if market.then[..2].contains(&None) {
         return None;
     }
     let soon = share.soon * SOON.saturating_sub(wait) / SOON;

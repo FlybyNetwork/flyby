@@ -212,7 +212,7 @@ pub struct Totals {
     pub back: i128,
     /// The tokens in this contract: the pool, and the stakes of open taps.
     pub held: i128,
-    /// What all open taps would get if every one of them won.
+    /// What all open taps would get if every one of them won. Of one that is not decided yet it has only the stake.
     pub owed: i128,
     /// When the market was made, in Unix seconds.
     pub since: u64,
@@ -311,6 +311,9 @@ pub struct Tapline {
     /// there are places, and a later one takes over.
     wins: Map<ContractAddress, Map<bool, Map<u64, Balance>>>,
     winning: Map<ContractAddress, Map<bool, Map<u64, Value<u64>>>>,
+    /// The column of a player's last tap whose win grew as it was decided. Written each time, so that two such decisions in one
+    /// block clash: neither would see what the other took of the player's part.
+    raised: Map<ContractAddress, Value<u64>>,
     /// What the pool may still lose to taps that are not settled: of all, and by column.
     risk: Balance,
     owing: Map<u64, Balance>,
@@ -576,7 +579,9 @@ impl Tapline {
         if let Some(payout) = payout {
             let win = payout - wait.stake;
             self.risk.lazy_increase(win);
-            self.owing.at_mut(&(column % PLACES)).lazy_increase(win);
+            if self.has_place(column) {
+                self.owing.at_mut(&(column % PLACES)).lazy_increase(win);
+            }
         }
         payout
     }
@@ -598,7 +603,7 @@ impl Tapline {
         let Some(mut tap) = self.tap_of(column, row, &player) else {
             return;
         };
-        let (mut decided, mut back) = (0, 0);
+        let (mut decided, mut back, mut is_raised) = (0, 0, false);
         while let Some(wait) = tap.waits.first().copied() {
             let [due, end] = [WAIT, PATIENCE].map(|after| wait.came + after);
             let moment = (now >= due).then(|| Self::moment(config, due)).flatten();
@@ -618,6 +623,7 @@ impl Tapline {
             tap.waits.remove(0);
             decided += 1;
             if let Some(payout) = self.decide(config, market, place, &tap, &wait) {
+                is_raised |= payout > wait.payout;
                 tap.stake += wait.stake;
                 tap.payout += payout;
                 log_event(&LandEvent {
@@ -642,6 +648,9 @@ impl Tapline {
         }
         if decided == 0 {
             return;
+        }
+        if is_raised {
+            self.raised.at_mut(&player).set_exclusive(&column);
         }
         let left = tap.stake + tap.waits.iter().map(|wait| wait.stake).sum::<i128>();
         let mut taps = self.taps.at_mut(&column);
@@ -965,6 +974,7 @@ impl Tapline {
         let left = starts(column).saturating_sub(now) / MS;
         let pays = Self::pays(&config, &market, column, row, height, now, Some(left))
             .filter(|pays| *pays as u64 >= odds::LEAST)
+            .filter(|_| odds::is_near(&market, row * height, height))
             .or_throw(TaplineError::NotOnSale);
         // Asking for more than there is would be a way to have a tap count only if its odds rise.
         ensure(pays >= least, TaplineError::OddsMoved);
@@ -990,11 +1000,13 @@ impl Tapline {
         let room = self.rooms.at(&column).at(&is_above).get();
         let won = self.won(&player, is_above, column) + payout - stake;
         ensure(won <= room / SHARE, TaplineError::StakeTooLarge);
-        if !self.has_wins(&player, is_above, column) {
-            let place = column % COLUMNS;
-            let mut winning = self.winning.at_mut(&player);
-            let mut winning = winning.at_mut(&is_above);
-            winning.at_mut(&place).set_exclusive(&column);
+        let (place, has_wins) = (column % COLUMNS, self.has_wins(&player, is_above, column));
+        // Each time and exclusive: two of one player's taps in a block would not see each other's wins. The decision of taps only
+        // reads it, so nobody holds that up.
+        let mut winning = self.winning.at_mut(&player);
+        let mut winning = winning.at_mut(&is_above);
+        winning.at_mut(&place).set_exclusive(&column);
+        if !has_wins {
             let mut wins = self.wins.at_mut(&player);
             let mut wins = wins.at_mut(&is_above);
             wins.at_mut(&place).delete_exclusive();

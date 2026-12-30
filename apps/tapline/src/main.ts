@@ -14,7 +14,7 @@ import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, renewed, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, remember, SLIPS, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, PATIENCE, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { Book } from "./feed.ts";
 import { isCut, LOOKS, type Market } from "./odds.ts";
@@ -25,7 +25,7 @@ import { missedWins } from "./wins.ts";
 import { startSounds } from "./sounds.ts";
 import { Tapline, tapline } from "./tapline.ts";
 import { COSTS, ending, START, Trial } from "./trial.ts";
-import { decodeTap } from "./taps.ts";
+import { decodeTap, type Event } from "./taps.ts";
 
 const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 
@@ -328,7 +328,7 @@ async function tap(column: number, row: number, seen: number) {
     ready = true;
     sentAt.set(`${column}/${row}`, performance.now());
     await player!.tap(column, row, cost, BigInt(leastFor(seen || pays, slip)));
-    landed.add(mark);
+    bets.taken(sent);
   } catch (e) {
     console.warn(e);
     clearTimeout(late);
@@ -357,6 +357,12 @@ function moved(column: number, row: number) {
   say(`The odds fell before that tap landed. You have your stake back.${now ? ` It pays ${(now / 100).toFixed(2)} times now.` : ""}`);
 }
 
+/** Whether a price came in time for a tap that the session was heard to have at `since`. */
+function hadPrice(since: number) {
+  const came = engineNow() - (performance.now() - since);
+  return prices.some(({ at }) => at >= came + WAIT && at < came + PATIENCE);
+}
+
 function whyNotReady(e: unknown) {
   if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was staked. This page asks again by itself.";
   if (!(e instanceof NotTaken)) return "The session isn't answering, so nothing was staked. This page asks again by itself.";
@@ -380,8 +386,6 @@ let balanceReads = 0;
 let balanceRead = 0;
 /** When this page sent the tap on a square. */
 const sentAt = new Map<string, number>();
-/** Taps that were answered. The event that opens the square may come later. */
-const landed = new WeakSet<Mark>();
 /** Keeps asking until it knows, or until a later call does. */
 async function showBalance() {
   const read = ++balanceReads;
@@ -404,8 +408,7 @@ async function showBalance() {
   }
   balanceRead = read;
   // Taps on their way are not in it yet.
-  const sending = [...bets.mine.values()].filter((mark) => mark.state === "sending" && !mark.came && !mark.dropped && !landed.has(mark)).reduce((sum, { stake }) => sum + inUnits(stake), 0n);
-  money = answer.held > sending ? answer.held - sending : 0n;
+  money = answer.held > bets.sending ? answer.held - bets.sending : 0n;
   isFresh = !answer.held && !answer.may;
   showMoney();
   showOpen();
@@ -469,8 +472,7 @@ function touched(marks: Mark[]) {
 }
 
 /** `live` is an event as it happens; one read back later makes no sound. */
-function take(event: ReturnType<typeof decodeTap>, live = false) {
-  if (!event) return;
+function take(event: Event, live = false) {
   const { column, row } = event.fields;
   if (event.name === "LandEvent") {
     const mark = bets.land(event);
@@ -494,8 +496,12 @@ function take(event: ReturnType<typeof decodeTap>, live = false) {
       if (live && money !== undefined) money += paid;
       showMoney();
       showOpen();
-      if (live) play("refused");
-      return moved(mark.column, mark.row);
+      if (live) {
+        play("refused");
+        wins!.shown(pair.name, event);
+      }
+      if (hadPrice(back.since)) return moved(mark.column, mark.row);
+      return notice("No price came within a second of that tap, so it doesn't count. You have your stake back.");
     }
     const end = bets.settle(event);
     panel.ended({ column: Number(column), row: Number(row), height: Number(height), stake: units(stake), paid: units(paid) });
@@ -538,9 +544,11 @@ async function resync() {
   const { squares, taps, settlements, isWhole, from } = await player.history();
   for (const event of taps) if (event.name === "TapEvent") heights.set(Number(event.fields.column), Number(event.fields.height));
   for (const event of settlements) if (event.name === "SettleEvent" && event.fields.counted) take(event);
-  const { isGone, isOld } = bets.restore(squares, asked, isWhole, from);
+  const { gone, isOld } = bets.restore(squares, asked, isWhole, from);
+  const returned = settlements.filter((event) => event.name === "SettleEvent" && !event.fields.counted && gone.some((mark) => !mark.counts.stake && mark.column === Number(event.fields.column) && mark.row === Number(event.fields.row)));
+  for (const event of returned) if (event.name === "SettleEvent") wins!.shown(pair.name, event);
   if (isOld) notice("Your last tap is older than this session keeps, so this page can't show how it ended. What it paid is in your balance.");
-  if (isGone) notice("The session restarted and undid your last tap. You have your stake back.");
+  if (gone.length) notice(returned.length ? "Your last tap didn't count. You have your stake back." : "The session restarted and undid your last tap. You have your stake back.");
   void showBalance();
 }
 
@@ -697,7 +705,7 @@ async function open() {
   /** What others have open. The newest taps are all it takes, as nobody taps further ahead than the board goes. */
   const seeOthers = async () => {
     const [now, wanted] = [columnAt(engineNow()), [tapline.v0_1.TapEvent, tapline.v0_1.LandEvent].map((kind) => kind.filter({ addresses: [app] }))];
-    const recent = await past(client, wanted, (e) => decodeTap(e) ?? undefined, (seen) => Number(seen.at(-1)!.fields.column) < now - COLUMNS, 2);
+    const recent = await past(client, wanted, (e, block) => decodeTap(e, block) ?? undefined, (seen) => Number(seen.at(-1)!.fields.column) < now - COLUMNS, 2);
     for (const event of recent.reverse()) if (event.topics.player.join() !== me && Number(event.fields.column) >= now) seen(event);
   };
   /** The line from before this page listened, or while it was away. */
@@ -714,6 +722,7 @@ async function open() {
     connected: () => Promise.all([resync(), missed(), catchUp(), ...(prices.length ? [recall().then(seeOthers), fill(engineNow())] : [])]),
     take: (events) => {
       let mine = false;
+      const beside: Event[] = [];
       for (const e of events) {
         const quote = flyby_engine.v0_1.PriceEvent.decode(e);
         if (quote) {
@@ -735,7 +744,7 @@ async function open() {
           if (!isIn()) practised(trial.price(Number(quote.fields.price), at));
           continue;
         }
-        const event = decodeTap(e);
+        const event = decodeTap(e, e.block);
         if (!event || event.topics.player.join() !== me) {
           if (event && e.contract === market.app) seen(event);
           continue;
@@ -744,7 +753,7 @@ async function open() {
           if (event.name === "SettleEvent") {
             const { paid, stake } = event.fields;
             if (paid) play(paid > stake ? "won" : "back", { row: 0, times: Number(paid) / Number(stake) });
-            wins!.add(otherPair.name, [event]);
+            beside.push(event);
           }
           player!.changed(BigInt(e.block));
           mine = true;
@@ -754,6 +763,7 @@ async function open() {
         player!.changed(BigInt(e.block));
         mine = true;
       }
+      if (beside.length) wins!.add(otherPair.name, beside);
       if (mine) void showBalance();
     },
   });

@@ -23,6 +23,8 @@ export interface Tap {
   payout: number;
   /** When the session was heard to have it, in milliseconds. */
   came?: number;
+  /** When the session answered that it has it, which may be known first. */
+  taken?: number;
 }
 
 /** All that the player tapped on one square. */

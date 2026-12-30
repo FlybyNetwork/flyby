@@ -190,7 +190,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     clearTimeout(landing);
     landing = undefined;
     const now = Date.now();
-    const waiting = [...taps.values()].filter(({ waits, column }) => waits.length && column > columnAt(now));
+    const waiting = [...taps.values()].filter(({ waits, column }) => waits.length && column >= columnAt(now));
     const isDue = ({ waits: [since] }: { waits: number[] }) => priced >= since! + WAIT || now >= since! + PATIENCE;
     const due = waiting.filter((tap) => isDue(tap) && !deciding.has(tap));
     const [again, first] = [due.filter((tap) => failed.has(tap)), due.filter((tap) => !failed.has(tap))];
