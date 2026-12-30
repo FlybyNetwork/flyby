@@ -6,11 +6,14 @@ export const crowdedOut = (e: unknown) => isCrowded(e) || (e instanceof NotTaken
 /** What to say while a session cannot be opened, and is tried again: `down`, unless it answers and only turned this network away. */
 export const silent = (e: unknown, down: string) => `${crowdedOut(e) ? "Too many calls from your network" : down}. Trying again.`;
 
-/** What to say if a page can't open as the browser has no room for the player's key, without which they can't do what `does` says. */
-export const noRoom = (e: unknown, does: string) =>
+/** What to say if `e` came as the browser keeps no key for the player, without which they can't do what `does` says. Nothing if it came
+ * of anything else. */
+export function noKey(e: unknown, does: string) {
+  if (!(e instanceof DOMException)) return;
   // Firefox has a name of its own for it.
-  e instanceof DOMException && ["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"].includes(e.name)
-    ? `This browser's storage is full, so the site can't keep your key and you can't ${does}. Free some space on this device, and this page goes on by itself.` : undefined;
+  if (["QuotaExceededError", "NS_ERROR_DOM_QUOTA_REACHED"].includes(e.name)) return `This browser's storage is full, so the site can't keep your key and you can't ${does}. Free some space on this device, and this page goes on by itself.`;
+  if (e.name === "SecurityError") return `This browser doesn't let the site keep your key, so you can't ${does}. Allow site data and reload.`;
+}
 
 /** What the session says of itself: `resting` as nobody was there, so that its programs sleep. It throws what `silent` can tell. */
 export async function stateNow(url: string) {

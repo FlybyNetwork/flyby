@@ -63,6 +63,7 @@ const pages: [name: string, file: string, open: (visit: number) => unknown, sear
   ["the templates", "/app.json", async (visit) => (await import(`./join.ts?${visit}`)).join()],
   ["Offer", "/app.json", (visit) => import(`./offer/src/main.ts?${visit}`)],
   ["Exchange", "/market.json", (visit) => import(`./exchange/src/main.ts?${visit}`)],
+  ["Exchange's about page", "/market.json", (visit) => import(`./exchange/src/about.ts?${visit}`)],
   ["Tapline", "/market.json", (visit) => import(`./tapline/src/main.ts?${visit}`)],
   ["Tapline's XLM", "/market-xlm.json", (visit) => import(`./tapline/src/main.ts?${visit}`), "?xlm"],
   // Bitcoin's is made anew with every session, XLM's may not be.
@@ -113,18 +114,54 @@ test("a page that opens on the next version while it waits for the session doesn
   assert.equal(reloads, 1);
 });
 
+test("Outgrow, which waits before it starts over, goes on with the next version if it opened on that meanwhile", async () => {
+  let app = named(7), refuse!: (why: Error) => void;
+  globalThis.fetch = (async (path: string) => {
+    if (path.endsWith(".json")) return Response.json({ app, home: StrKey.encodeContract(address(5) as never), hub: "hub", operator: 1 });
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  [answers, place.search] = [() => new Promise((_, no) => { refuse = no; }), ""];
+  parts.clear();
+  void import(`./outgrow/src/main.ts?${++visits}`);
+  await sleep(50);
+  app = named(8);
+  await sleep(300);
+  assert.equal(part("play").textContent, "Opening the new version");
+  answers = async () => flyby;
+  refuse(new Error("The session doesn't answer"));
+  await sleep(200);
+  assert.equal(part("play").textContent, "Play for 5 XLM");
+  app = named(9);
+  await sleep(400);
+  assert.equal(part("play").textContent, "Opening the new version");
+});
+
+test("a file that names nothing at first is compared with what the page loads from it later, not with what is heard first", async () => {
+  let app: string | undefined;
+  globalThis.fetch = (async () => Response.json({ app })) as typeof fetch;
+  reloads = 0;
+  const { startOver } = await import(`./moved.ts?own=${++visits}`) as typeof import("./moved.ts");
+  startOver("/market.json");
+  startOver("/market.json", "8");
+  app = "9";
+  await sleep(200);
+  assert.equal(reloads, 1);
+});
+
 test("Tapline's page has the browser load no file early that it watches, as it would get a kept copy of it", () => {
   assert.doesNotMatch(readFileSync(new URL("./tapline/index.html", import.meta.url), "utf8"), /preload[^>]*\.json/);
 });
 
 const FULL: [app: string, does: string, says: string][] = [
   ["exchange", "trade", "closed"], ["tapline", "play", "closed"], ["outgrow", "play", "phase"],
+  ...["starter", "offer"].map((app) => [app, "lend anything", "notice"] as [string, string, string]),
   ...["budget", "stream", "auction", "coinflip", "predict", "dice", "roulette"].map((app) => [app, "start", "notice"] as [string, string, string]),
 ];
 for (const [app, does, says] of FULL) test(`${app}: a first visit in a browser whose storage is full is told that, and goes on once there is room`, async (t) => {
-  let looks = 0;
+  let looks = 0, fails = false;
   globalThis.fetch = (async (path: string) => {
-    if (path.endsWith(".json")) return Response.json({ app: named(7), maker: named(6), home: StrKey.encodeContract(address(5) as never), hub: "hub", operator: 1, network: flyby.status.network });
+    if (path.endsWith(".json") && !fails) return Response.json({ app: named(7), maker: named(6), home: StrKey.encodeContract(address(5) as never), hub: "hub", operator: 1, network: flyby.status.network });
+    if (path.endsWith(".json")) fails = false;
     if (path.endsWith("/status")) looks++;
     throw new TypeError("fetch failed");
   }) as typeof fetch;
@@ -141,23 +178,36 @@ for (const [app, does, says] of FULL) test(`${app}: a first visit in a browser w
   draws = app === "outgrow";
   const notice = part(says);
   void import(`./${app}/src/main.ts?${++visits}`);
-  // Beside "Example" in Outgrow.
-  const told = `${draws ? "Example. " : ""}This browser's storage is full, so the site can't keep your key and you can't ${does}. Free some space on this device, and this page goes on by itself.`;
+  // Outgrow shows an example until then, and the part of Budget for shops on the web needs no key.
+  const beside = (text: string) => `${draws ? "Example. " : ""}${text}${app === "budget" ? " You can still log in, and open and end budgets for shops on the web below." : ""}`;
   const until = async (is: () => boolean) => { for (let i = 0; i < 100 && !is(); i++) await sleep(10); };
-  await until(() => notice.textContent.includes("This browser's"));
-  assert.equal(notice.textContent, told);
+  const tells = async (text: string) => {
+    await until(() => notice.textContent === beside(text));
+    assert.equal(notice.textContent, beside(text));
+  };
+  const told = `This browser's storage is full, so the site can't keep your key and you can't ${does}. Free some space on this device, and this page goes on by itself.`;
+  await tells(told);
+  // A read that fails meanwhile ends nothing. The starter and Offer read theirs once.
+  if (does !== "lend anything") {
+    fails = true;
+    await until(() => !fails);
+    assert.ok(!fails);
+  }
   // As Firefox calls it.
   isFull = "NS_ERROR_DOM_QUOTA_REACHED";
   notice.textContent = "";
-  await until(() => !!notice.textContent);
-  assert.equal(notice.textContent, told);
+  await tells(told);
+  isFull = "SecurityError";
+  await tells(`This browser doesn't let the site keep your key, so you can't ${does}. Allow site data and reload.`);
   assert.equal(looks, 0, "nothing goes on beside a page that isn't open");
   assert.ok(!Object.keys(localStorage).length);
   isFull = "";
-  await until(() => Object.keys(localStorage).some((key) => key.startsWith(`${app}-test-key`)));
-  assert.ok(Object.keys(localStorage).some((key) => key.startsWith(`${app}-test-key`)));
-  await until(() => notice.textContent !== told || !!notice.hidden);
-  assert.ok(notice.textContent !== told || !!notice.hidden);
+  const hasKeys = () => Object.keys(localStorage).some((key) => key.includes("test-key"));
+  await until(hasKeys);
+  assert.ok(hasKeys());
+  const isOver = () => !notice.textContent.includes("This browser") || !!notice.hidden;
+  await until(isOver);
+  assert.ok(isOver());
 });
 
 test("whoever has keys in this browser gets in, also if its storage is full since", async (t) => {

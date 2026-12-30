@@ -526,6 +526,7 @@ test("each press goes to the stream on the page with its own terms, also if anot
   // The page can show the other one while their account is asked who else signs for it.
   seenLately = () => look();
   assert.deepEqual(await press("fund", { left: 0n, paid: 0n }), ["fund 30"]);
+  assert.equal(part("notice").textContent, "The money is in the stream that you added it to. This page now shows one that another tab opened since.");
   seenLately = undefined;
   [stream, place, there] = before;
   await look();

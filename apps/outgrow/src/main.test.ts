@@ -115,7 +115,7 @@ let moved!: (now: object) => void, reloads = 0;
 Object.assign(globalThis, { location: { reload: () => void reloads++ } });
 let heard!: (isOpen: boolean) => void, asks = 0;
 mock.module("../../closing.ts", { namedExports: { ...closing, whenClosing: (_: object, to: typeof heard) => ((heard = to), async () => void asks++) } });
-mock.module("../../moved.ts", { namedExports: { startOver: (_file: string, _app: string, to: typeof moved) => void (moved = to), whenMoved() {} } });
+mock.module("../../moved.ts", { namedExports: { startOver: (_file: string, _app: string, to: typeof moved) => void (moved = to), whenMoved() {}, hasLoaded: () => false } });
 mock.module("../../names.ts", { namedExports: { nameOf: (name: string) => name, nameTag: (name: string) => Object.assign(new Part(), { player: name }) } });
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: String, openFlyby: async () => ({ status: { network: { passphrase: "Test SDF Network ; September 2015" }, tokens: [{ engine: "1", stellar: "C1" }] } }) } });

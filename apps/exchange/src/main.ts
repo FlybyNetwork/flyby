@@ -11,7 +11,7 @@ import { able, choices, guesses, whyNot } from "../../buttons.ts";
 import { Told } from "../../money.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { clockGap } from "../../clock.ts";
-import { noRoom, silent, whenClosing } from "../../closing.ts";
+import { noKey, silent, whenClosing } from "../../closing.ts";
 import { startOver } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
 import { TooLittle } from "../../account.ts";
@@ -1235,8 +1235,6 @@ async function open() {
 showForm();
 let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
-  $("closed").textContent = failure instanceof DOMException && failure.name === "SecurityError"
-    ? "This browser doesn't let the site keep your key, so you can't trade. Allow site data and reload."
-    : noRoom(failure, "trade") ?? silent(failure, "The session isn't answering");
+  $("closed").textContent = noKey(failure, "trade") ?? silent(failure, "The session isn't answering");
   await new Promise((done) => setTimeout(done, 3000));
 }

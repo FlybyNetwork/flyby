@@ -40,10 +40,16 @@ const change = (file: string, ...changes: [from: string, to: string][]) => {
 const cut = (tests: string) => /\n\/\/ From here on it is about the port and the token alone\.[^]*$/.exec(readFileSync(tests, "utf8"))![0];
 
 outlast();
-if (from) template(from);
-else counter();
-// deploy.ts imports what the contracts' build makes, so it couldn't say this itself.
-change("package.json", ['"dev": "', '"dev": "test -e ../../contracts/engine/${PWD##*/}.rv32a || { echo Build the contracts first: npm run contracts -- ${PWD##*/} >&2; exit 1; } && ']);
+try {
+  if (from) template(from);
+  else counter();
+  // deploy.ts imports what the contracts' build makes, so it couldn't say this itself.
+  change("package.json", ['"dev": "', '"dev": "test -e ../../contracts/engine/${PWD##*/}.rv32a || { echo Build the contracts first: npm run contracts -- ${PWD##*/} >&2; exit 1; } && ']);
+} catch (e) {
+  // It wasn't there when this began, and would be in the way of the next try.
+  rmSync(app, { recursive: true, force: true });
+  throw e;
+}
 if (out) {
   own(out);
   process.exit();
@@ -51,7 +57,6 @@ if (out) {
 try {
   execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
 } catch {
-  // It wasn't there when this began, and would be in the way of the next try.
   rmSync(app, { recursive: true });
   fail(`npm install failed, so apps/${name} was taken away again. Run the same command once more when that's solved`);
 }

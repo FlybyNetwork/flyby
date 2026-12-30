@@ -69,6 +69,17 @@ test("an app whose install failed is taken away again, and one that was there be
   assert(existsSync(join(app, "mine")));
 });
 
+test("an app that couldn't be copied whole is taken away again", () => {
+  const copy = join(at, "copy"), app = join(copy, "apps/trial");
+  rmSync(app, { recursive: true, force: true });
+  rmSync(join(copy, "engine/counter"), { recursive: true });
+  const { status, stderr } = spawnSync(process.execPath, ["new.ts", "trial"], { cwd: copy, encoding: "utf8" });
+  cpSync(join(root, "engine/counter"), join(copy, "engine/counter"), { recursive: true });
+  assert.equal(status, 1);
+  assert.match(stderr, /ENOENT.*engine\/counter/);
+  assert(!existsSync(app));
+});
+
 test("an app whose install somebody stops is taken away again", async () => {
   const copy = join(at, "copy"), app = join(copy, "apps/trial"), began = join(at, "began");
   writeFileSync(join(at, "bin/npm"), `#!/bin/sh\ntouch "${began}"\nexec sleep 20\n`, { mode: 0o755 });

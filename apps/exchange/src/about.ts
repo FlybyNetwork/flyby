@@ -2,11 +2,13 @@
 
 import { pageOf } from "../../explorer.ts";
 import { GATEWAY } from "../../gateway.ts";
+import { startOver } from "../../moved.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
-const read = async <T>(url: string) => (await fetch(url)).json() as Promise<T>;
+const read = async <T>(url: string) => (await fetch(url, { cache: "no-store" })).json() as Promise<T>;
 
 const { app, home } = await read<{ app: string; home?: string }>("/market.json");
+startOver("/market.json", app);
 $("app").textContent = app;
 $("where").hidden = false;
 $("join").textContent = `npm run maker -w @flyby/exchange -- --dir data/mine --gateway ${GATEWAY} --app ${app}`;

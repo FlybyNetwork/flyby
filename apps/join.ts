@@ -1,7 +1,7 @@
 import { type Flyby, openFlyby } from "@flyby/sdk";
 import { roomForKeys } from "./account.ts";
 import { $ } from "./buttons.ts";
-import { noRoom, silent, whenClosing } from "./closing.ts";
+import { noKey, silent, whenClosing } from "./closing.ts";
 import { GATEWAY } from "./gateway.ts";
 import { startOver } from "./moved.ts";
 
@@ -25,7 +25,14 @@ export async function join(without?: (contracts: Contracts) => string) {
       return { flyby, contracts };
     } catch (e) {
       console.warn(e);
-      $("notice").textContent = noRoom(e, "start") ?? [silent(e, "Can't reach the session"), contracts && without?.(contracts)].filter(Boolean).join(" ");
+      let more: string | undefined;
+      try {
+        more = contracts && without?.(contracts);
+      } catch (e) {
+        // It may need the key too, and must not end this.
+        console.warn(e);
+      }
+      $("notice").textContent = [noKey(e, "start") ?? silent(e, "Can't reach the session"), more].filter(Boolean).join(" ");
       await new Promise((done) => setTimeout(done, 3000));
     }
   }

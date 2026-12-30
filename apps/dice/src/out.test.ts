@@ -61,7 +61,7 @@ mock.module("@flyby/sdk/bindings/stellar/dice/index.js", { namedExports: { Clien
   request_undelegation = call("ask", () => { record!.rollback_from = sequence + 720; });
   rollback = call("take back", () => { record = undefined; });
 } } });
-mock.module("../../closing.ts", { namedExports: { silent: (_: unknown, down: string) => `${down}. Trying again.`, whenClosing() {}, crowdedOut: () => false } });
+mock.module("../../closing.ts", { namedExports: { silent: (_: unknown, down: string) => `${down}. Trying again.`, whenClosing() {}, crowdedOut: () => false, noKey() {} } });
 mock.module("./sounds.ts", { namedExports: { startSounds: () => () => {} } });
 
 const [{ Loan }, { waysOut }] = [await import("./loan.ts"), await import("./out.ts")];

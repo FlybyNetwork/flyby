@@ -2,10 +2,10 @@ import { engineAddress, type Flyby, openFlyby, refusal, TOKEN } from "@flyby/sdk
 import { Alone } from "../../alone.ts";
 import { $, whyNot } from "../../buttons.ts";
 import { CELL } from "../../cell.ts";
-import { noRoom, silent, whenClosing } from "../../closing.ts";
+import { noKey, silent, whenClosing } from "../../closing.ts";
 import { pageOf } from "../../explorer.ts";
 import { Told, xlm } from "../../money.ts";
-import { type Names, startOver, whenMoved } from "../../moved.ts";
+import { hasLoaded, type Names, startOver, whenMoved } from "../../moved.ts";
 import { nameOf, nameTag } from "../../names.ts";
 import { startMoney } from "../../panel.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
@@ -231,6 +231,11 @@ async function moveOn() {
   isMoving = true;
   try {
     const { status } = (await joined).flyby;
+    // The page may have opened on it since.
+    if (hasLoaded("/game.json", newer)) {
+      newer = undefined;
+      return show();
+    }
     if (newer.hub === status.hub && newer.operator === status.operator) {
       // The payment comes a step or a few later, and how it went is to be read.
       if (!game.isRead || seat() >= 0 || performance.now() - outAt < 5000) return;
@@ -639,7 +644,7 @@ for (;;) {
     break;
   } catch (e) {
     console.warn(e);
-    trouble = noRoom(e, "play") ?? silent(e, "The session isn't answering");
+    trouble = noKey(e, "play") ?? silent(e, "The session isn't answering");
     await new Promise((done) => setTimeout(done, 3000));
   }
 }

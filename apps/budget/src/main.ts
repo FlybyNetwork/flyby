@@ -469,6 +469,8 @@ function start(place: Place) {
   stopped = undefined;
   sessionStorage.setItem(GOES_ON, String(place.session));
   say("");
+  // Another tab may have opened a later one, which the page shows by now.
+  if (session !== place.session) void again();
   void work(place.session);
   return "";
 }

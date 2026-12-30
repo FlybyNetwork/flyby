@@ -691,6 +691,22 @@ test("a program that starts is not held up by a later budget that the page was j
   await until(() => spending === 0);
 });
 
+test("a budget that they open starts its program, also if the page shows another tab's later one by then", async () => {
+  await visit(undefined);
+  only("1");
+  does.open = async () => { [now, place] = [waiting(), mine]; };
+  does.fund = async () => {
+    others = { 7: running(), 8: { ...running(), left: 3n * TOKEN } };
+    place = { ...mine, id: 1n, session: 8n };
+  };
+  await part("open").click();
+  await until(() => spending === 1);
+  await wait(20);
+  assert.equal(await mayPay(), true);
+  await part("run").click();
+  await until(() => spending === 0);
+});
+
 test("money that is added is said to be in the budget it went to, also if the page shows a later one since", async () => {
   await visit(waiting(), mine, { fund: async () => {
     others = { 7: running(), 8: running() };

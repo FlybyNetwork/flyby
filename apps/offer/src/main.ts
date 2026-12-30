@@ -15,10 +15,7 @@ startOver("/app.json", contracts.app);
 const flyby = await openFlyby(GATEWAY, { expect: contracts }).catch((e) => void console.warn(e));
 
 /** The contract has one offer with one seller: a throwaway account of the browser that makes it. */
-const { owner, player } = await Promise.resolve(contracts.home).then(keysFor).catch((e) => {
-  say(whyNot(e));
-  throw e;
-});
+const { owner, player } = await keysFor(contracts.home, say);
 const trip = flyby ? new Trip(flyby, contracts, owner, player) : new Loan(contracts, owner);
 
 /** One button at a time. `next` are the ones that make sense once this one is done, or else Stellar says that. */

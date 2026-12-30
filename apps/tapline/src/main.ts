@@ -6,7 +6,7 @@ import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby
 import { choices, whyNot } from "../../buttons.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { clockGap } from "../../clock.ts";
-import { crowdedOut, noRoom, silent, stateNow, whenClosing } from "../../closing.ts";
+import { crowdedOut, noKey, silent, stateNow, whenClosing } from "../../closing.ts";
 import { startOver } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
 import { Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, UNSURE, whyPaused, whyShut, WILD } from "./breaks.ts";
@@ -929,8 +929,6 @@ async function open() {
 
 let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
-  closed(failure instanceof DOMException && failure.name === "SecurityError"
-    ? "Your browser blocks this site from storing your key, so you can't play. Allow site data and reload."
-    : noRoom(failure, "play") ?? silent(failure, DOWN));
+  closed(noKey(failure, "play") ?? silent(failure, DOWN));
   await new Promise((done) => setTimeout(done, 3000));
 }

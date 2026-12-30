@@ -3,24 +3,28 @@
 import { type Flyby, openHub, openRpc, type StellarNetwork, until } from "@flyby/sdk";
 import { Keypair, xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
+import { noKey } from "./closing.ts";
 import { Told } from "./money.ts";
 
 /** The test keys that this browser has for the contract `home`: an account on Stellar and a key on the session. Made once and kept, as only
- * they get back what was lent. */
-export function keysFor(home: string) {
+ * they get back what was lent. While the browser doesn't keep them, `say` gets the reason, and they come once it does. */
+export async function keysFor(home: string, say: (why: string) => void) {
   const at = `test-keys ${home}`;
-  try {
-    // As the offer's page kept them first.
-    const earlier: { seller: string; player: number[] } | null = JSON.parse(localStorage.getItem(`offer-${at}`) ?? "null");
-    const kept: { owner: string; player: number[] } = JSON.parse(localStorage.getItem(at) ?? "null")
-      ?? (earlier && { owner: earlier.seller, player: earlier.player })
-      ?? { owner: Keypair.random().secret(), player: [...crypto.getRandomValues(new Uint8Array(32))] };
-    localStorage.setItem(at, JSON.stringify(kept));
-    // Or a browser that runs out of room may drop the only ones.
-    void navigator.storage?.persist?.().catch(() => {});
-    return { owner: Keypair.fromSecret(kept.owner), player: Uint8Array.from(kept.player) };
-  } catch (e) {
-    throw new Told("This browser doesn't keep the page's keys, and what you lend couldn't come home without them. Let the page store data, then reload it.", { cause: e });
+  for (;; await new Promise((done) => setTimeout(done, 3000))) {
+    try {
+      // As the offer's page kept them first.
+      const earlier: { seller: string; player: number[] } | null = JSON.parse(localStorage.getItem(`offer-${at}`) ?? "null");
+      const kept: { owner: string; player: number[] } = JSON.parse(localStorage.getItem(at) ?? "null")
+        ?? (earlier && { owner: earlier.seller, player: earlier.player })
+        ?? { owner: Keypair.random().secret(), player: [...crypto.getRandomValues(new Uint8Array(32))] };
+      localStorage.setItem(at, JSON.stringify(kept));
+      // Or a browser that runs out of room may drop the only ones.
+      void navigator.storage?.persist?.().catch(() => {});
+      return { owner: Keypair.fromSecret(kept.owner), player: Uint8Array.from(kept.player) };
+    } catch (e) {
+      console.warn(e);
+      say(noKey(e, "lend anything") ?? "This browser doesn't keep the page's keys, and what you lend couldn't come home without them. Let the page store data, then reload it.");
+    }
   }
 }
 

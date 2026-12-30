@@ -501,7 +501,7 @@ on("fund", "Adding the money", async () => {
   await me.fund(id, clock.now());
   await again();
   say("");
-  return "";
+  return now?.id === id ? "" : "The money is in the stream that you added it to. This page now shows one that another tab opened since.";
 });
 /** Whoever only has the link never needed anything of the session before, and one that is nearly full gives them nothing. */
 const prepared = (whatElse: string) => patient(() => me.prepare(), say).catch((e) => {
