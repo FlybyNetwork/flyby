@@ -1,6 +1,6 @@
 // The trip of the offer's prices: their seller on Stellar, the seller's key on the session.
 
-import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, run, type StellarNetwork, TOKEN, until } from "@flyby/sdk";
+import { addressOf, type Flyby, clientOptions, engineAddress, gas, openRpc, readOptions, run, type StellarNetwork, TOKEN, until } from "@flyby/sdk";
 import { Client as StellarOffer } from "@flyby/sdk/bindings/stellar/offer/index.js";
 import { Address, Asset, contract, type Keypair, nativeToScVal, Operation, scValToNative, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
 import { bringHome, instanceOf, recordOf, standing, stillThere } from "../../lent.ts";
@@ -47,7 +47,9 @@ export class Loan {
 
   /** The offer that trades on Stellar go by. */
   async there() {
-    return (await this.home.get_offer()).result;
+    // Not with the seller's key, whose account a new visitor doesn't have yet.
+    const { network, home } = this.contracts;
+    return (await new StellarOffer({ ...readOptions(network), contractId: home }).get_offer()).result;
   }
 
   /** Whether this seller made it. */

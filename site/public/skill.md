@@ -240,14 +240,14 @@ For one board that all share, copy [`apps/board`](https://github.com/FlybyNetwor
 - What a call reads after it has added may lack what others added in the same block. So don't log the new total in an event: let the page read it.
 - The number of the lock is a new one after each release. Ask `flyby.record(home, key)` for it once and keep it, as that goes to Stellar and takes time. Read the session with a function that gives `null` when the record isn't there, like the counter's `record`: its `count` gives 0 then, and your page couldn't tell. On `null` drop the number, wait three seconds, ask again and read with what it gives, over and over until you get a record. A new number shows on Stellar before its record is on the session.
 
-`get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players.
+`get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players. If a balance can be refilled for free, don't rank players by it: take their best round.
 
 ### Built in
 
 - Timers: `schedule`, every 50 ms or slower. `flyby_tick` may call the port, to commit or release. A dropped timer
   still reads as set, so let any call do overdue work and schedule again. [More](https://flyby.network/docs/timers/)
 - Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value once you
-  ask, so close the bets first. If players share a value, the operator can also work it out early and steer it with a
+  ask, so close the bets first. If the record is released while a draw is open, first put its stake back into the record, or it's lost. If players share a value, the operator can also work it out early and steer it with a
   last bet of its own.
 - For money use a sealed number, which nobody knows early: `request_sealed` with the hash of each player's secret, or
   `request_ledger` for a number that many share. Set a time limit with `take_back`.
@@ -297,6 +297,9 @@ import { readOptions } from "@flyby/sdk";
 const onStellar = new Home({ ...readOptions(flyby.status.network), contractId: home });
 const count = (await onStellar.count({ user })).result.unwrap(); // throws what the contract refused with
 ```
+
+`clientOptions` with a new key is for calls that it signs, as in the starter's `src/trip.ts`. Until its account is on Stellar, every read with it fails with
+`Account not found`. So what a new visitor sees, such as a table of scores, needs `readOptions`.
 
 - Keep a page up to date with `flyby.watch({ contracts, read, show })`, which reads again after each event of your
   contracts. Call its `again()` after your own calls.

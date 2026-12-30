@@ -1,6 +1,6 @@
 // One counter's trip: its owner on Stellar, its player on the session.
 
-import { addressOf, type Flyby, clientOptions, engineAddress, friendbot, gas, openRpc, randomSeed, run, type StellarSigner, until } from "@flyby/sdk";
+import { addressOf, type Flyby, clientOptions, engineAddress, friendbot, gas, openRpc, randomSeed, readOptions, run, type StellarSigner, until } from "@flyby/sdk";
 import { Counter } from "@flyby/sdk/bindings/flyby_counter.ts";
 import { Client as StellarCounter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Address, Keypair } from "@stellar/stellar-sdk";
@@ -103,7 +103,9 @@ export class Trip {
 
   /** What Stellar says: the last committed count while the counter is away. */
   async there() {
-    return (await this.#home.count({ user: this.#user })).result.unwrap();
+    // Not with the owner's key, whose account a new visitor doesn't have yet.
+    const onStellar = new StellarCounter({ ...readOptions(this.flyby.status.network), contractId: this.contracts.home });
+    return (await onStellar.count({ user: this.#user })).result.unwrap();
   }
 
   /** Commits and returns the count Stellar then holds. */
