@@ -142,6 +142,16 @@ function feedOf(wallet: Wallet) {
 const push = (feed: ContractAddress, price: bigint) =>
   FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: 0n, until: 2n ** 64n - 1n });
 
+/** A small call that ran, as it was signed. The journal has it only once there is a newer block. */
+async function signedCall() {
+  const feed = await feedOf(operator), { receipt } = await run(operator, push(feed, 7n));
+  for (const end = Date.now() + 30_000; ; await sleep(5)) {
+    const call = (await options.journal.blocks(Number(receipt.blockHeight), 1))[0]?.calls.at(-1);
+    if (call) return call;
+    assert(Date.now() < end, "the journal has no call");
+  }
+}
+
 test("an app that runs low on storage is given more, and only then", async () => {
   const app = await deploy(operator, engineCode("flyby_feed"), 99n * TOKEN, (at) =>
     FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: operator.account.address }),
@@ -2329,13 +2339,12 @@ test("an engine that tells of its blocks gives each call its own receipt and fol
 });
 
 test("a call counts as one where the engine tells of its blocks, else as three, and more are held at once there", async (t) => {
-  const from = Number((await options.client.getChainTip()).blockHeight);
-  await run(operator, push(await feedOf(operator), 7n));
-  await sleep(100);
-  // Not the feed's deployment, which counts as more by its size.
-  const signedTransaction = (await options.journal.blocks(from, 100)).flatMap((b) => b.calls).at(-1);
+  const until = async (is: () => boolean, why: () => string) => {
+    for (const end = Date.now() + 30_000; !is(); await sleep(2)) assert(Date.now() < end, why());
+  };
+  const signedTransaction = await signedCall();
   for (const [tells, port, next, most] of [[true, 9755, 200, MAX_HELD_EACH], [false, 9757, 429, MAX_HELD_ASKING]] as const) {
-    let [sends, height] = [0, 0];
+    let [sends, height, isKnown] = [0, 0, !tells];
     const asked = new Set<string>();
     const node = createServer(async (request, response) => {
       let text = "";
@@ -2345,7 +2354,7 @@ test("a call counts as one where the engine tells of its blocks, else as three, 
       if (method === "sendTransaction") {
         const transactionHash = `call ${++sends}`;
         // None is answered, and so charged for its receipt, before all are there.
-        while (sends < 70) await sleep(5);
+        while (sends < 70 && node.listening) await sleep(5);
         return say({ result: { transactionHash } });
       }
       if (method === "getTransactionStatus") {
@@ -2353,14 +2362,17 @@ test("a call counts as one where the engine tells of its blocks, else as three, 
         return say({ result: { status: "pending" } });
       }
       if (!tells) return say({ error: { code: -32601, message: "Method not found" } });
-      if (params.after !== undefined) await sleep(5);
+      if (params.after !== undefined) {
+        isKnown = true;
+        await sleep(5);
+      }
       say({ result: { blockHeight: String(++height), transactions: [], receipts: [] } });
     }).listen(port);
     t.after(() => node.close());
     // An address may do 80 things at once.
     t.after(await startServer({ ...options, port: port + 1, node: `http://127.0.0.1:${port}`, limits: { callsPerSecond: 40, faucet: 1 } }));
-    // By now it knows which kind of engine it has.
-    await sleep(200);
+    // Until it asks for the next block it takes the engine for one that doesn't tell, and would hold only half as many.
+    await until(() => isKnown, () => "it never asks for the next block");
     const send = () => fetch(`http://127.0.0.1:${port + 1}/rpc?receipt`, {
       method: "POST",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: { signedTransaction } }),
@@ -2370,10 +2382,10 @@ test("a call counts as one where the engine tells of its blocks, else as three, 
     const now = performance.now();
     const still = t.mock.method(performance, "now", () => now);
     const answers = Array.from({ length: 70 }, send);
-    while (asked.size < most) await sleep(2);
+    await until(() => asked.size >= most, () => `${sends} were sent and ${asked.size} of ${most} are held`);
     let isOver = false;
     const last = send().finally(() => (isOver = true));
-    while (sends < 71 && !isOver) await sleep(2);
+    await until(() => sends > 70 || isOver, () => "the last has no answer");
     still.mock.restore();
     assert.equal((await last).status, next);
     assert((await Promise.all(answers)).every(({ status }) => status === 200));
@@ -2425,11 +2437,7 @@ test("the gateway waits out unfinished answers and never sends twice", async () 
     response.end(JSON.stringify({ jsonrpc: "2.0", id, ...(asked % 3 ? torn : result) }));
   }).listen(9751);
   const stopIt = await startServer({ ...options, port: 9750, node: "http://127.0.0.1:9751" });
-  const from = Number((await options.client.getChainTip()).blockHeight);
-  await run(operator, push(await feedOf(operator), 7n));
-  await sleep(100);
-  const [signedTransaction] = (await options.journal.blocks(from, 100)).flatMap((b) => b.calls);
-  assert(signedTransaction);
+  const signedTransaction = await signedCall();
   const ask = async (method: string, params = {}) => {
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method, params });
     return (await fetch("http://127.0.0.1:9750/rpc", { method: "POST", body })).json();
@@ -2502,11 +2510,7 @@ test("a read that blocks keep breaking off goes on for seconds, but leaves half 
 });
 
 test("reads at which the engine fails are asked again, a call is not, and it's told once a minute if they fail to the end", { timeout: 60_000 }, async (t) => {
-  const from = Number((await options.client.getChainTip()).blockHeight);
-  await run(operator, push(await feedOf(operator), 7n));
-  await sleep(100);
-  const [signedTransaction] = (await options.journal.blocks(from, 100)).flatMap((b) => b.calls);
-  assert(signedTransaction);
+  const signedTransaction = await signedCall();
   let [fails, asked] = [3, 0];
   const node = createServer(async (request, response) => {
     let text = "";
