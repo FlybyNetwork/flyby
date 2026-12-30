@@ -629,8 +629,8 @@ const OFFLINE = "You are offline. The board comes back with your connection.";
 const WAKING_MS = 5000;
 /** What a test of a market's odds gave back. */
 const KEEPS = {
-  testnet: { btc: "In our test on 26 days of prices players got back about 100 of every 100 staked.", xlm: "In our test on only 12 hours of prices players got back about 100 of every 100 staked." },
-  tighter: { btc: "In our test on 26 days of prices the pool kept about 20 of every 100 staked.", xlm: "In our test on only 12 hours of prices the pool kept about 20 of every 100 staked." },
+  testnet: { btc: "About 100 of every 100 staked came back in our test.", xlm: "About 100 of every 100 staked came back in a short test." },
+  tighter: { btc: "The pool kept about 20 of every 100 staked in our test.", xlm: "The pool kept about 20 of every 100 staked in a short test." },
 };
 const ASLEEP = "Asleep, as nobody has played for a while. Move or tap to wake it";
 /** Why nobody can tap, if so. */

@@ -129,12 +129,7 @@ function path(offset: number, size: number) {
   $("lab-tip").style.top = `${y(offset)}%`;
 }
 
-/** So many of the setting make a percent. */
-const SET = { lean: 1, near: 10, likely: 1 };
-for (const at of document.querySelectorAll<HTMLElement>("[data-set]")) {
-  const [coin, key] = at.dataset.set!.split(" ") as [keyof typeof PAIRS, keyof typeof SET];
-  at.textContent = String(Number(PAIRS[coin][key]) / SET[key]);
-}
+for (const at of document.querySelectorAll<HTMLElement>("[data-lean]")) at.textContent = String(PAIRS[at.dataset.lean as keyof typeof PAIRS].lean);
 
 const chart = $("lab-path");
 const drag = (e: PointerEvent) => {
