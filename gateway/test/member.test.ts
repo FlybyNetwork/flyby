@@ -220,7 +220,7 @@ test("blocks that skip one or go back in time are named", () => {
   checkOrder([block(5, 100), block(6, 100), block(7, 101)], 4, 100_000_000n);
   assert.throws(() => checkOrder([block(5, 100), block(7, 101)], 4), /Block 6 is missing/);
   assert.throws(() => checkOrder([block(5, 100), block(6, 98)], 4), /Block 6 can't be run: .* 2 ms before/);
-  assert.throws(() => checkOrder([block(5, 100)], 4, 100_000_100n), /Block 5 can't be run: .* 0.0001 ms before/);
+  assert.throws(() => checkOrder([block(5, 100)], 4, 100_000_100n), /Block 5 can't be run: .* 1 ms before/);
 });
 
 test("a witness rests when Stellar's server says it asks too often, and a member goes on", async (t) => {
@@ -540,6 +540,28 @@ test("a member that begins again far behind can be stopped on the way", (t) => {
   assert.deepEqual([seen.compared, seen.past(200), seen.past(25_000)], [200, right, past]);
   assert.equal(seen.keep(blocks(201, 25_000), right), past);
   assert.throws(() => seen.keep(blocks(2, 25_000, "other"), ""), /was another one before/);
+});
+
+test("a folder that an older version went on with goes on from there", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-back-")), file = join(root, "seen.db");
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const blocks = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) =>
+    ({ height: from + i, time: String(from + i), txsHash: "none", eventsHash: "none", storageHash: "", calls: [] }));
+  const seen = new Seen(file);
+  let past = seen.keep(blocks(2, 200), "");
+  seen.add(200, { bundles: [], exits: [] });
+  seen.compared = 200;
+  // That one writes down only how far it is, and keeps the last 10,000 blocks.
+  for (let from = 201; from <= 12_000; from += 100) {
+    past = seen.keep(blocks(from, from + 99), past);
+    seen.add(from + 99, { bundles: [], exits: [] });
+  }
+  seen.close();
+  const again = new Seen(file);
+  t.after(() => again.close());
+  const from = Math.min(12_000, again.compared);
+  again.goFrom(from);
+  assert.deepEqual([from, again.past(from)], [12_000, past]);
 });
 
 test("an action is signed only while the commit it rests on is on Stellar or goes with it", async (t) => {

@@ -6,12 +6,13 @@ import { randomBytes } from "node:crypto";
 import { ChildProcess, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { connect as connectSocket } from "node:net";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { text } from "node:stream/consumers";
 import { after, before, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
@@ -370,9 +371,15 @@ test("a member takes the builds of a feed that it knew, and no other contract or
   // Its engine may have to begin again just then.
   note("yes");
   assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
-  // It says so again at each start, and has no reason to run all blocks again.
-  for (let i = 0; i < 2; i++) {
+  // It says so again at each start, and has no reason to run all blocks again. By then its engine has made the step that this is found in.
+  for (let i = 0; i < 4; i++) {
+    const seen = new Seen(join(root, "late", "seen.db")), { height } = seen, from = log.length;
+    seen.close();
+    await until("a full step", async () => Number((await session.client.getChainTip()).blockHeight) > height + 25);
     assert.match(await run(listed(feed, game), engineCode), /is not our flyby_feed/);
+    const told = log.slice(from).filter((e: any) => e.name === "late") as any[];
+    assert.equal(told.find((e) => e.kind === "disagrees")?.doubt, "code", `start ${i + 1}`);
+    assert(told.find((e) => e.kind === "watching").block >= height, `start ${i + 1} goes on from ${told.find((e) => e.kind === "watching").block}`);
     assert.equal(note(), "no");
   }
   altered = {};
@@ -805,7 +812,7 @@ test("a member killed before it compared its blocks does so when it is back", as
   // As a kill leaves it: its engine has made blocks whose hashes were never looked at.
   const seen = new DatabaseSync(join(root, "hasty", "seen.db"));
   const known = Number(seen.prepare("SELECT value FROM note WHERE name = 'height'").get()!.value) - 10;
-  seen.prepare("UPDATE note SET value = ? WHERE name = 'height'").run(String(known));
+  seen.prepare("UPDATE note SET value = ? WHERE name IN ('height', 'compared')").run(String(known));
   seen.prepare("DELETE FROM past WHERE height > ?").run(known);
   seen.close();
   tamper = (blocks) => blocks.map((b) => (b.height === known + 3 ? { ...b, eventsHash: b.storageHash } : b));
@@ -891,8 +898,10 @@ test("whatever a member finds wrong is held against the session only if its own 
     "signed on Stellar": { says: /than the one that was signed on Stellar/, set: (from: number, db: DatabaseSync) => void db.prepare("INSERT OR REPLACE INTO note VALUES ('states', ?)").run(JSON.stringify([[from, "00".repeat(32)]])) },
     "a request": { says: /another state/, set: () => {} },
   };
-  for (const [path, { says, set }] of Object.entries(paths)) for (const folder of ["old", "new", "proven"]) {
-    const name = `${path}, ${folder} folder`, isAsked = path === "a request";
+  for (const [path, { says, set }] of Object.entries(paths)) for (const folder of ["old", "new", "proven", "unlike"]) {
+    const name = `${path}, ${folder} folder`, isAsked = path === "a request", isOld = folder === "old" || folder === "unlike";
+    // With another first block than the session's no state can be compared, so its folder is never proven.
+    const isSeen = !isAsked && (folder !== "unlike" || path === "events");
     back("judge-good");
     rmSync(join(dir, "differs.json"), { force: true });
     const db = new DatabaseSync(join(dir, "seen.db"));
@@ -901,6 +910,7 @@ test("whatever a member finds wrong is held against the session only if its own 
     if (isBehind) db.exec(`UPDATE note SET value = '${top - 20}' WHERE name = 'height'; DELETE FROM past WHERE height > ${top - 20}`);
     if (isBehind) db.exec(`INSERT OR REPLACE INTO note VALUES ('compared', '${top - 20}')`);
     if (folder === "new") db.exec("INSERT OR REPLACE INTO note VALUES ('spoiled', 'yes'), ('height', '1'); DELETE FROM past");
+    if (folder === "unlike") db.exec("UPDATE note SET value = 'no' WHERE name = 'alike'");
     // In a new folder before any state was compared, and in a proven one well after.
     const from = isBehind ? top - 5 : folder === "new" ? 5 : folder === "proven" ? top + 45 : top + 1;
     set(from, db);
@@ -911,21 +921,19 @@ test("whatever a member finds wrong is held against the session only if its own 
     try {
       if (isAsked) {
         await until("its last block", () => member.report().block === last);
-        await assert.rejects(askCouncil({ threshold: 2, members: [member] }, operator(), { results: { number: number + 1n, tokens: [], block: BigInt(last), state: zeros } }, Buffer.alloc(1)), says, name);
-      }
-      if (!isAsked || folder === "old") await until(name, () => member.why);
+        await assert.rejects(askCouncil({ threshold: 2, members: [member] }, operator(), { results: { number: number + 1n, tokens: [], block: BigInt(last), state: zeros } }, Buffer.alloc(1)), folder === "unlike" ? /another first block/ : says, name);
+      } else await until(name, () => member.why || (!isSeen && member.report().block > top + 45));
     } finally {
       await member.stop();
       [tamper, shownTo] = [(blocks) => blocks, Infinity];
     }
     const isBlamed = log.slice(before).some((e: any) => e.name === "judge" && (e.kind === "disagrees" || e.kind === "refused"));
-    assert.equal(isBlamed, folder !== "old", name);
-    assert.equal(existsSync(join(dir, "differs.json")), folder !== "old" && !isAsked, name);
-    assert.deepEqual(unsignedIn(dir).map(({ is }) => is), isAsked ? [folder === "old" ? "open" : "refused"] : [], name);
-    if (!isAsked || folder === "old") {
-      assert.match(member.why!, says, name);
-      assert.equal(LOST.test(member.why!), folder === "old", name);
-    }
+    assert.equal(isBlamed, !isOld, name);
+    assert.equal(existsSync(join(dir, "differs.json")), !isOld && !isAsked, name);
+    assert.deepEqual(unsignedIn(dir).map(({ is }) => is), isAsked ? [isOld ? "unknown" : "refused"] : [], name);
+    assert.equal(!!member.why, isSeen, name);
+    if (isSeen) assert.match(member.why!, says, name);
+    assert.equal(LOST.test(member.why ?? ""), isSeen && isOld, name);
   }
   const behind = `INSERT OR REPLACE INTO note VALUES ('compared', '${top - 20}')`, late = "DELETE FROM past WHERE height > ", wrong = { eventsHash: other }, calls = /its calls make something else.*may have lost something/;
   const odd: [name: string, sql: string, lie: (block: number) => object, says?: RegExp][] = [
@@ -958,6 +966,61 @@ test("whatever a member finds wrong is held against the session only if its own 
     }
     assert.match(member.why!, says, name);
     assert(!log.slice(before).some((e: any) => e.name === "judge" && e.kind === "disagrees"), name);
+  }
+});
+
+test("a member that missed a deposit signs what came before it, whatever else it is asked while its engine's folder is old", async (t) => {
+  await holdResults(t);
+  const [gone, next] = [randomBytes(32), randomBytes(32)];
+  // It has forgotten the first deposit, and the hub is from before hubs kept notes of them.
+  const stellar = createServer(async (request, response) => {
+    const body = await text(request), { id, method, params } = JSON.parse(body);
+    if (method === "simulateTransaction" && Buffer.from(params.transaction, "base64").includes("newest")) {
+      return void response.end(JSON.stringify({ jsonrpc: "2.0", id, result: { error: "HostError: Error(WasmVm, MissingValue)", events: [], latestLedger: 1 } }));
+    }
+    const answer = await (await fetch(net.rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body })).json() as { result?: { events: { topic: string[]; value: string }[] } };
+    if (method === "getEvents" && answer.result) {
+      answer.result.events = answer.result.events.filter(({ topic, value }) => ![...topic, value].some((part) => Buffer.from(part, "base64").includes(gone)));
+    }
+    response.end(JSON.stringify(answer));
+  }).listen(0, "127.0.0.1");
+  await once(stellar, "listening");
+  t.after(() => void stellar.close());
+  for (const player of [gone, next]) {
+    const args = { from: user, operator: session.operator, token: xlm().stellar, player, amount: TOKEN };
+    (await (await session.hub.deposit(args, clientOptions(net, alice))).signAndSend()).result.unwrap();
+  }
+  const { view } = ERC20.v0_1.getBalanceOf, addr = next as Uint8Array as typeof session.port;
+  await until("the credit", async () => (await whole(() => view({ client: session.client, address: xlm().engine, args: { addr } }))).value === TOKEN);
+  const tip = async () => Number((await session.client.getChainTip()).blockHeight), credited = await tip();
+  await until("a full step after it", async () => await tip() > credited + 25);
+
+  const dir = join(root, "missed");
+  mkdirSync(dir);
+  // The hub has this key, so its signature is good.
+  copyFileSync(join(root, "one", "key.json"), join(dir, "key.json"));
+  new Seen(join(dir, "seen.db")).close();
+  const start = async () => {
+    const member = await watch("missed", 9668, { stellar: { ...net, rpcUrl: `http://127.0.0.1:${(stellar.address() as AddressInfo).port}` } });
+    await until("it to be stuck", () => member.state === "stuck" || member.why).catch((e) => member.stop().then(() => Promise.reject(e)));
+    return member;
+  };
+  await (await start()).stop();
+  // Its engine has the step that it's stuck in, so no new state shows that the folder is good.
+  const member = await start();
+  try {
+    assert.equal(member.state, "stuck", member.why);
+    const { block } = member.report(), { number } = (await session.hub.standing({ operator: session.operator })).result;
+    const asked = (state: Buffer) => ({ number: number + 1n, tokens: [], block: BigInt(block), state });
+    const ask = (results: object, message: Uint8Array = Buffer.alloc(1)) => askCouncil({ threshold: 2, members: [member] }, operator(), { results } as Claim, message);
+    const right = asked(Buffer.from(await stateAfter(session.client, BigInt(block))));
+    await assert.rejects(ask(asked(Buffer.alloc(32))), /another state after block/);
+    await assert.rejects(ask({ ...right, state: right.state.toString("base64") }), /text where bytes belong/);
+    assert.equal((await ask(right, resultsMessage(session.hub, session.operator, right))).length, 1);
+    assert.deepEqual(unsignedIn(dir).map(({ is }) => is), ["unknown", "refused"]);
+    assert.equal(member.state, "stuck");
+  } finally {
+    await member.stop();
   }
 });
 

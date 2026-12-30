@@ -146,10 +146,15 @@ class Disagreement extends Error {
     this.block = block;
   }
 }
+/** What our own engine made is not what the session's blocks say, or what was signed on Stellar. Only this can come of an engine's folder that lost
+ * something: all else is found wrong in what others gave. */
+class OtherRun extends Disagreement {}
 /** We were off when it came, and it is gone. Nothing after it can ever be vouched for. */
 class Missed extends Error {}
 /** What is asked for is not what our own engine said. */
 export class Contradiction extends Error {}
+/** What is asked for is not the state of our engine, or not what it counted. */
+class OtherState extends Contradiction {}
 /** Nobody here can tell whether it's right, now or later. */
 class Unsure extends Error {}
 /** What is asked for may be right, and our own engine isn't that far. */
@@ -413,18 +418,13 @@ export async function startMember(options: MemberOptions) {
   let counting: string | undefined;
   /** Its engine's folder is from before this start, so it may have lost something in a power cut. No state that came of it since was the session's yet. */
   let isOld = false;
-  /** With such a folder no difference says anything of the session, wherever it's found. It begins again, and what is really wrong shows again. */
-  const judged = (e: unknown) => (isOld && (e instanceof Disagreement || e instanceof Contradiction)
-    ? new Unfit(`${e.message}. Our engine's folder may have lost something, so it begins again`) : e);
-  /** Such a difference, found while it was asked for a signature. */
-  let lost: Unfit | undefined;
-  const answersWith = (e: unknown) => {
-    const it = judged(e);
-    if (it instanceof Unfit) lost ??= it;
-    return it;
-  };
+  /** Such a folder may be what is wrong. So a run that comes out differently begins again, and shows again what is really wrong. A question never
+   * costs the folder. One that our state speaks against isn't signed, and isn't called false either: that can only be told once the folder is good. */
+  const judged = (e: unknown) => (!isOld ? e
+    : e instanceof OtherRun ? new Unfit(`${e.message}. Our engine's folder may have lost something, so it begins again`)
+    : e instanceof OtherState ? new Unsure(`${e.message}. This member was started again, and has yet to see that its engine's folder lost nothing`) : e);
   /** Why it signs nothing now, though its engine may run. */
-  const heldBy = () => lost?.message ?? elsewhere ?? missing ?? (differs && `It found something wrong at ${new Date(differs.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${differs.why}. It signs again once it has come past block ${differs.block.toLocaleString("en")}`);
+  const heldBy = () => elsewhere ?? missing ?? (differs && `It found something wrong at ${new Date(differs.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${differs.why}. It signs again once it has come past block ${differs.block.toLocaleString("en")}`);
   let signed: CouncilReport["signed"];
 
   const server = createServer(async (request, response) => {
@@ -528,7 +528,7 @@ export async function startMember(options: MemberOptions) {
         await answered(work(), Math.max(1, end - performance.now()));
         return true;
       } catch (error) {
-        const e = answersWith(error);
+        const e = judged(error);
         if (e instanceof Contradiction) refuse(question, e.message);
         else if (e instanceof Unsure || e instanceof Disagreement) seen.end(question, "unknown", e.message);
         else {
@@ -602,7 +602,7 @@ export async function startMember(options: MemberOptions) {
       signed = { what: "results" in claim ? "results" : "out" in claim ? "cash-out" : "commit", time: Date.now() };
       return signature;
     } catch (error) {
-      const e = answersWith(error);
+      const e = judged(error);
       if (e instanceof Contradiction) refuse(question, e.message);
       // Whatever else kept it from signing, such as Stellar's server, says nothing of the question, so `settle` decides. Also after the next start.
       else if (!signal.aborted) seen.end(question, e instanceof Unsure || e instanceof Disagreement ? "unknown" : "open", e instanceof Error ? e.message : String(e));
@@ -679,12 +679,12 @@ export async function startMember(options: MemberOptions) {
       const found = await following!.books.check(block, said);
       at = found.at;
       if (at > block) throw new Unsure(`Results are counted up to block ${at} already`);
-      if (found.wrong) throw new Contradiction(`Our engine says something else of what ${found.wrong.player} won`);
+      if (found.wrong) throw new OtherState(`Our engine says something else of what ${found.wrong.player} won`);
     }
     if (state) {
       const ours = await stateOf(Number(block));
       if (!ours) throw new Unsure(seen.isAlike ? `The state of block ${block} is gone here` : `The session's engine ${UNLIKE}`);
-      if (ours !== hex(state)) throw new Contradiction(`Our engine ${OTHER_STATE} ${block}`);
+      if (ours !== hex(state)) throw new OtherState(`Our engine ${OTHER_STATE} ${block}`);
     }
     if (equal.add(key).size > 1000) equal.delete(equal.values().next().value!);
   }
@@ -879,7 +879,7 @@ export async function startMember(options: MemberOptions) {
       dir: join(dir, "engine"),
       hours: options.keepHours,
       tip: async () => height,
-      unread: () => seen.height,
+      unread: () => seen.compared,
       copied: node!.copied,
       // It can have the blocks from the session again. By now they are too old to be asked about, so counting them takes nothing away.
       count: async (height) => {
@@ -912,7 +912,6 @@ export async function startMember(options: MemberOptions) {
     let newestTime = BigInt(at?.time ?? 0) * 1_000_000n;
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
-      if (lost) throw lost;
       // The next ones are on their way while these run. A witness that has all but the last few waits for more of them.
       const upTo = blocks.at(-1)?.height ?? height;
       const isBehind = blocks.length >= (options.isWitness && upTo >= (options.tip?.() ?? 0) - MOST_BLOCKS ? MOST_BLOCKS : 1);
@@ -926,7 +925,6 @@ export async function startMember(options: MemberOptions) {
         past = seen.keep(blocks, past);
         // In small steps, so that what they hold is signed soon.
         for (let i = 0; i < blocks.length; i += STEP) {
-          if (lost) throw lost;
           const some = blocks.slice(i, i + STEP);
           await runAgain(client, node!.url, some, tip, options.isWitness ? async (height) => {
             doubted = `Block ${height} came out differently, and the session has not given it again since`;
@@ -938,7 +936,7 @@ export async function startMember(options: MemberOptions) {
           // The state after it holds what all the blocks before left, but a hash that is wrong only on one of those isn't seen.
           if (!options.isWitness) {
             const isSame = hashOfState(await stateAfter(client, BigInt(last.height))) === last.storageHash;
-            if (!isSame && seen.isAlike) throw new Disagreement(`Block ${last.height} comes out with another state than it says`, "engine", last);
+            if (!isSame && seen.isAlike) throw new OtherRun(`Block ${last.height} comes out with another state than it says`, "engine", last);
             // One that it had already says only what the state was then.
             if (isSame && last.height > tip) isOld = false;
           }
@@ -1251,7 +1249,7 @@ export function checkOrder(blocks: Block[], height: number, time = 0n) {
   for (const { height: is, time: made } of blocks) {
     if (is !== ++height) throw new Disagreement(`Block ${height} is missing, and the session gives block ${is} instead`, "garbled");
     // Our engine would not make it, and say nothing.
-    if (BigInt(made) < time) throw new Disagreement(`Block ${height} can't be run: it says that it was made ${Number(time - BigInt(made)) / 1e6} ms before the block it follows`, "garbled");
+    if (BigInt(made) < time) throw new Disagreement(`Block ${height} can't be run: it says that it was made ${Math.ceil(Number(time - BigInt(made)) / 1e6)} ms before the block it follows`, "garbled");
     time = BigInt(made);
   }
 }
@@ -1296,12 +1294,12 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
       // It was stopped before it compared this one, and may have lost something as it was.
       if (block.height <= tip) throw new Unfit(`Block ${block.height} came out differently before we were stopped`);
       const why = refused.has(block.height) ? ` (${refused.get(block.height)})` : "";
-      if (head.txsHash !== block.txsHash) throw new Disagreement(`Block ${block.height} comes out differently: the calls that the session gives with it are not the ones in its own hash${why}`, "garbled", block);
+      if (head.txsHash !== block.txsHash) throw new OtherRun(`Block ${block.height} comes out differently: the calls that the session gives with it are not the ones in its own hash${why}`, "garbled", block);
       const same = ({ time, txsHash, eventsHash, calls }: Partial<Block> = {}) => digest([time, txsHash, eventsHash, calls]);
       if (again && same(await again(block.height)) !== same(block)) {
-        throw new Disagreement(`Block ${block.height} comes out differently, and the session gave another one when it was asked again`, "garbled", block);
+        throw new OtherRun(`Block ${block.height} comes out differently, and the session gave another one when it was asked again`, "garbled", block);
       }
-      throw new Disagreement(`Block ${block.height} comes out differently: its calls make something else than it says${why}`, "engine", block);
+      throw new OtherRun(`Block ${block.height} comes out differently: its calls make something else than it says${why}`, "engine", block);
     }
   }
 }
@@ -1596,7 +1594,7 @@ export class Arrivals {
       if (block > upTo) continue;
       if (block >= from) {
         const ours = await stateOf(block);
-        if (ours !== null && ours !== state) throw new Disagreement(`Our engine has another state after block ${block} than the one that was signed on Stellar`);
+        if (ours !== null && ours !== state) throw new OtherRun(`Our engine has another state after block ${block} than the one that was signed on Stellar`);
         is ||= ours !== null;
       }
       this.#states.delete(block);
@@ -1792,7 +1790,9 @@ export class Seen {
 
   /** How far the blocks of the engine's folder came out right, state and all. That can be far behind what an earlier folder signed. */
   get compared() {
-    return Math.max(this.from, Number(this.#note("compared") ?? this.height));
+    const block = Math.max(this.from, Number(this.#note("compared") ?? this.height));
+    // An older version doesn't write it. If one ran on since, that block is no longer among those that are kept.
+    return block === this.from || this.#db.prepare("SELECT 1 FROM past WHERE height = ?").get(block) ? block : this.height;
   }
 
   set compared(block: number) {
