@@ -48,7 +48,7 @@ test("no page of ours, nor what the SDK gives a page, uses what only Node has", 
 
 /** What our programs write that holds no key. A new name is either here or kept in. */
 const OPEN = `copied package tsconfig .package-lock package-lock index schema release match settings session accounts numbers numbers-commits names banned-names stopped-feeds ways-out usual-prices newest members differs change
-  alive app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
+  alive -kept app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
 
 const noGit = spawnSync("git", ["--version"], { stdio: "ignore" }).status !== 0 && "git is not here";
 test("a file with keys stays out of git, the image and the dev server, wherever its folder is moved outside public/", { skip: noGit }, async (t) => {
