@@ -30,7 +30,7 @@ test("whoever asks for events that are gone is told where to go on", async (t) =
   let oldest = 700;
   const none = async () => undefined;
   const options = {
-    host: "127.0.0.1", port: 9716, node: at, oldest: () => oldest, packs: { blocks: async () => [] }, state: none,
+    host: "127.0.0.1", port: 9716, node: at, oldest: () => oldest, packs: { blocks: async () => [], oldest: async () => undefined }, state: none,
     journal: { askChecked: async (url: string, body: string) => { const answer = await fetch(url, { method: "POST", body }); return { status: answer.status, text: await answer.text() }; } },
     client: { getChainTip: async () => ({ blockHeight: 900n }) } as unknown as Client,
     pace: { blockMs: () => 10, called: none, shown() {}, held() {}, alone: () => false, wanted() {}, resting: () => false } as unknown as Pace,
