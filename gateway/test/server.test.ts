@@ -2602,7 +2602,8 @@ test("the last block has this computer's time, so nobody waits for it", async (t
   await fund(operator, operator.account.address, 1n);
   const catching = await catchUp(async () => {
     const last = await lastTime(options.client);
-    assert(Math.abs(Date.now() - last!) < 5000, `${last}`);
+    // An engine can name its last block a moment before it gives it: then it is asked again.
+    if (last !== undefined) assert(Math.abs(Date.now() - last) < 5000, `${last}`);
     return last;
   }, async () => true, assert.ifError);
   t.after(catching.stop);
