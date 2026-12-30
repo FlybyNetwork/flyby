@@ -63,6 +63,7 @@ fn flyby_release(&amp;mut self, delegation: u64) {
 <ul>
 <li>Take a sum for what is only added to: a <code>Balance</code> and <code>increase</code>, or <code>Sums</code> for a whole <a href="/docs/stellar/#record">record</a> of <code>u32</code> and <code>u64</code>. Any number of calls fit in one block. In our test, ten people tapped one counter every 150 ms, and half of the taps were in after 0.11 seconds.</li>
 <li>Take a value with <code>set_exclusive</code> when the new state depends on the old one, such as a price or a game. Of two such calls, one waits for a later block and sees what the other did. Kept that way, half of the same taps took 3.9 seconds or longer, and the slowest 11.</li>
+<li>A <a href="/docs/commits/">commit</a> only reads. So take the record exclusively in it, or what is added in the same block isn't in it.</li>
 <li>Use <code>set</code> only if the old value doesn't matter. Two calls that <code>set</code> the same value both succeed, so if both read 4 and <code>set</code> 5, one is lost. If the values differ, one waits for a later block.</li>
 </ul>
 <p>The counter is a sum. The rule gets zeros, and what it adds to them is added to the record:</p>

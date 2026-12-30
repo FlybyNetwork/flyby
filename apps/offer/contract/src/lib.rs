@@ -78,7 +78,8 @@ impl Offer {
     pub fn commit(&mut self, delegation: u64) {
         self.only_player(delegation);
         let prices = self.prices.at(&delegation).get();
-        // Exclusive, so new prices in this block clash with it. Otherwise Stellar would go on with the old ones.
+        // Exclusive, so of new prices in this block and this call one has to run again. If the prices do, they come after this commit, and
+        // Stellar has them from the next one on.
         self.prices.at_mut(&delegation).set_exclusive(&prices);
         let port = self.config.get().port;
         port.client().commit(delegation, prices.to_state());
