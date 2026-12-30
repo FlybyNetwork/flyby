@@ -2306,29 +2306,38 @@ test("a read that blocks keep breaking off goes on for seconds, but leaves half 
   const answers: string[] = [];
   const read = async (from: string) => {
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateInvocation", params: {} });
-    const { result } = await (await fetch("http://127.0.0.1:9752/rpc", { method: "POST", body, headers: { "x-forwarded-for": from } })).json() as { result?: string };
-    answers.push(`${from} ${result ?? "torn"}`);
+    try {
+      const answer = await fetch("http://127.0.0.1:9752/rpc", { method: "POST", body, headers: { "x-forwarded-for": from } });
+      const text = await answer.text();
+      answers.push(`${from} ${answer.ok ? JSON.parse(text).result ?? "torn" : `${answer.status} ${text}`}`);
+    } catch (e) {
+      answers.push(`${from} ${e}`);
+    }
   };
-  /** Until each of them could have asked as often as any read may, twice over. */
-  const pass = async () => {
-    for (const from = asked; asked < from + 40 * 81; ) await sleep(5);
+  const kinds = ["7.7.7.7 torn", "7.7.7.7 read", "8.8.8.8 torn", "8.8.8.8 read"];
+  /** How many of each kind, and whatever else was answered. */
+  const count = () => [...kinds.map((one) => answers.filter((is) => is === one).length), ...answers.filter((is) => !kinds.includes(is))];
+  const until = async (what: string, isSo: () => boolean) => {
+    for (const end = Date.now() + 40_000; !isSo(); await sleep(5)) {
+      assert(Date.now() < end, `Not in 40 s: ${what}. The engine was asked ${asked} times, and the answers are ${JSON.stringify(count())}`);
+    }
   };
-  const count = () => ["7.7.7.7 torn", "7.7.7.7 read", "8.8.8.8 torn", "8.8.8.8 read"].map((one) => answers.filter((is) => is === one).length);
-  const many = Array.from({ length: 80 }, () => read("7.7.7.7"));
-  const other = read("8.8.8.8");
-  await pass();
+  for (let i = 0; i < 80; i++) void read("7.7.7.7");
+  void read("8.8.8.8");
+  await until("each could have asked as often as any read may, twice over", () => asked >= 40 * 81);
   assert.deepEqual(count(), [30, 0, 0, 0]);
   isTorn = false;
-  await Promise.all([...many, other]);
+  await until("all are answered", () => answers.length === 81);
   assert.deepEqual(count(), [30, 50, 0, 1]);
   isTorn = true;
-  const last = read("8.8.8.8");
-  for (const from = asked; asked < from + 40; ) await sleep(5);
+  const before = asked;
+  void read("8.8.8.8");
+  await until("one alone asks 40 times", () => asked >= before + 40);
   assert.deepEqual(count(), [30, 50, 0, 1]);
   // Each time that the engine was asked counts, so whoever had many such reads waits before the next question.
   assert.equal((await fetch("http://127.0.0.1:9752/status", { headers: { "x-forwarded-for": "7.7.7.7" } })).status, 429);
   now += 5000;
-  await last;
+  await until("the last is answered", () => answers.length === 82);
   assert.deepEqual(count(), [30, 50, 1, 1]);
 });
 
@@ -2501,26 +2510,27 @@ test("blocks are told with every call signed, except the newest", async () => {
 test("blocks that are gone and a state that isn't there are said to be, and a state is given whole", async (t) => {
   const before = { ...options };
   t.after(() => Object.assign(options, before));
+  // Each from another place, as one is only free again once its last answer is closed, a moment after it was read.
   const get = (path: string, from: string) => fetch(`${url}${path}`, { headers: { "x-forwarded-for": from } });
   options.oldest = () => 5;
   const gone = await get("/blocks?from=4", "9.9.1.1");
   assert.deepEqual([gone.status, (await gone.text()).includes("Block 4 is older than this session keeps")], [410, true]);
-  assert.equal((await get("/state", "9.9.1.1")).status, 404);
+  assert.equal((await get("/state", "9.9.1.2")).status, 404);
   const path = join(dir, "0-7.snap");
   options.state = async () => ({ name: "0-7.snap", path });
-  assert.equal((await get("/state", "9.9.1.1")).status, 502);
+  assert.equal((await get("/state", "9.9.1.3")).status, 502);
   const content = randomBytes(300_000);
   writeFileSync(path, content);
-  const given = await get("/state", "9.9.1.1");
+  const given = await get("/state", "9.9.1.4");
   assert.deepEqual([given.status, given.headers.get("content-disposition")], [200, 'attachment; filename="0-7.snap"']);
   assert(content.equals(Buffer.from(await given.arrayBuffer())));
   // One at a time.
   let go = () => {}, asked = () => {};
   const isAsked = new Promise<void>((done) => { asked = done; });
   options.state = () => (asked(), new Promise((done) => { go = () => done(undefined); }));
-  const first = get("/state", "9.9.1.1");
-  await isAsked;
-  assert.equal((await get("/state", "9.9.1.1")).status, 429);
+  const first = get("/state", "9.9.1.5");
+  await Promise.race([isAsked, first.then(({ status }) => assert.fail(`${status}, and the state wasn't asked for`))]);
+  assert.equal((await get("/state", "9.9.1.5")).status, 429);
   go();
   assert.equal((await first).status, 404);
   errors.length = 0;
