@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
 import type { Flyby } from "@flyby/sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { Exchange } from "../src/exchange.ts";
 
@@ -15,7 +16,7 @@ mock.module("@flyby/sdk", {
     market.tally = { ...market.tally, lots: 0n };
   } },
 });
-const { isDue, startSaver } = await import("./saver.ts");
+const { isDue, startSaver, stellarOf } = await import("./saver.ts");
 
 type Kept = Parameters<typeof isDue>[0];
 const tally = { trades: 0n, last: 0n, at: 0n, from: 0n, high: 0n, low: 0n, lots: 0n };
@@ -34,13 +35,15 @@ test("after a trade the market is saved within about a minute, and in ten withou
 
 /** Runs a saver on a clock of its own. */
 function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => boolean; hadIt?: boolean; isClosing?: () => boolean; renews?: () => boolean; isPaying?: () => boolean } = {}) {
-  mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.UTC(2027, 0, 1) });
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.UTC(2027, 0, 1) });
   const asked = { opened: 0, renewed: 0, came: 0 };
   const said: string[] = [];
+  const wrong = new Set<string>();
   const flyby = { client: {}, hasRoom: async () => {}, record: async () => (lent() ? {} : undefined) } as unknown as Flyby;
   const stop = startSaver(flyby, {
     wallet: {} as never, app: new Uint8Array(32) as ContractAddress, home: "home", hadIt: false, came: () => void asked.came++,
     report: (e) => said.push(String(e.kind)), ...more,
+    signs: { went: (job, well) => void (well ? wrong.delete(job) : wrong.add(job)), over() {}, alive() {} },
     stellar: {
       isClosing: async () => more.isClosing?.() ?? false,
       open: async () => void asked.opened++,
@@ -60,7 +63,7 @@ function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => bool
       await new Promise(setImmediate);
     }
   };
-  return { asked, said, wait };
+  return { asked, said, wrong, wait };
 }
 
 test("it lends the record once, and saves while there is something to tell", async (t) => {
@@ -110,13 +113,15 @@ test("a record is lent only once its owner's deposit from before a restart is th
   isPaying = false;
   await wait(6);
   assert.equal(asked.opened, 1);
-  market.record = { delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) };
-  isPaying = true;
-  await wait(3700);
-  assert.equal(asked.renewed, 0, "nor is it renewed before one from a restock");
-  isPaying = false;
-  await wait(6);
-  assert.equal(asked.renewed, 1);
+});
+
+test("nor is its contract renewed before a deposit that is signed and not through", async () => {
+  const flyby = { url: "", status: { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, operator: 1 } } as unknown as Flyby;
+  let isPaying = false;
+  // The deposit was sent first, and nobody knows what became of it.
+  const inTurn = async <T>(send: () => Promise<T>) => ((isPaying = true), send());
+  const { renew } = stellarOf(flyby, Keypair.random(), StrKey.encodeContract(Buffer.alloc(32, 1)), new Uint8Array(32) as ContractAddress, inTurn);
+  await assert.rejects(renew(() => isPaying), /deposit of its owner/);
 });
 
 test("a session that did not answer for an hour gets its save within two minutes of its answer", async (t) => {
@@ -156,15 +161,26 @@ test("a session that sends the record back is not lent it again and again, and a
   assert(saves > 0);
 });
 
-test("it looks once an hour whether its contract has to be renewed, from an hour after the start on", async (t) => {
-  let works = false;
-  const { asked, wait } = start(t, () => true, { renews: () => works });
-  market = { tally, record: { delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) } };
-  await wait(3500);
-  assert.equal(asked.renewed, 0);
-  await wait(3500);
-  assert.equal(asked.renewed, 1);
-  works = true;
-  await wait(3600);
-  assert.equal(asked.renewed, 2);
+test("whatever becomes of its record and of each save, its contract is looked after once an hour, and it's told if that fails", async (t) => {
+  const saved = () => ({ delegation: 1n, saved: BigInt(Math.floor(Date.now() / 1000)) });
+  for (const [why, record, more] of [
+    ["all is well", saved, {}],
+    ["the record went home", () => undefined, { hadIt: true }],
+    ["the session is about to end", () => undefined, { isClosing: () => true }],
+    ["no save goes through", () => ({ delegation: 1n, saved: 0n }), {}],
+  ] as const) {
+    let works = false;
+    refuses = why === "no save goes through";
+    market = { tally: { ...tally, lots: refuses ? 5n : 0n }, record: record() as never };
+    const { asked, wrong, wait } = start(t, () => true, { ...more, renews: () => works });
+    await wait(3500);
+    assert.deepEqual([asked.renewed, wrong.has("renew")], [1, false], why);
+    await wait(3600);
+    assert.deepEqual([asked.renewed, wrong.has("renew")], [2, true], why);
+    works = true;
+    await wait(3600);
+    assert.deepEqual([asked.renewed, wrong.has("renew")], [3, false], why);
+    mock.timers.reset();
+  }
+  refuses = false;
 });

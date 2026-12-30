@@ -139,12 +139,13 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   const renewal = renewer(() => renew(network, owner, [home, ...(rounds ? [rounds] : [])]), report);
   let isStocking = false;
   async function keepStocked() {
-    if (isStocking || isShut) return;
+    if (isStocking) return;
     isStocking = true;
-    // Each by itself, or a purse that cannot be filled would let the rounds be archived.
-    for (const [job, work] of Object.entries({ stock, renew: renewal })) {
-      signs.went(job, await work().then((is) => is !== false, (e) => {
-        report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
+    // First, and in a session with no room left too, or what it keeps on Stellar would be archived.
+    signs.went("renew", await renewal());
+    if (!isShut) {
+      signs.went("stock", await stock().then(() => true, (e) => {
+        report({ kind: "retrying", job: "stock", why: e instanceof Error ? e.message : String(e) });
         return false;
       }));
     }
@@ -242,7 +243,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       const { closing, full } = await (await fetch(`${flyby.url}/status`, { signal: AbortSignal.timeout(5000) })).json() as Flyby["status"];
       isShut = !!(closing || full);
       // Those aren't done any more.
-      if (isShut) for (const job of ["stock", "renew", "fill"]) signs.over(job);
+      if (isShut) for (const job of ["stock", "fill"]) signs.over(job);
       // That pays everyone who is in the arena, and nobody gets in any more.
       if (closing && (await closeRoom(flyby, saved))) report({ kind: "closing" });
       // The gateway drops a timer that was refused too often.

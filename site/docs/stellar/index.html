@@ -160,7 +160,7 @@ pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
 <ul>
 <li><code>rollback</code> returns the last committed state. It doesn't call <code>flyby_undelegate</code>.</li>
 <li>If the session still has the record then, only your app there can close it, by releasing it. The operator can't. Until then it can go on changing there, but nothing of it reaches Stellar any more.</li>
-<li id="renew">Stellar archives a contract that nobody renews. The counter renews itself for 30 days with <code>extend_ttl</code> when a user calls it. A record can be on a session for longer than that, and <a href="/docs/commits/#renew">a commit can't pay for it</a>, so run <code>node deploy.ts</code> again every week, by cron for example. Once a week has gone, it pays for 30 days again. Any account can do the same with Stellar's <code>extendFootprintTtl</code>, for the contract and its code.</li>
+<li id="renew">Stellar archives a contract that nobody renews. The counter renews itself for 30 days with <code>extend_ttl</code> when a user calls it. A record can be on a session for longer than that, and <a href="/docs/commits/#renew">a commit can't pay for it</a>, so run <code>node deploy.ts</code> again every week, by cron for example. With 24 days or less left, it pays for 30 days again. Any account can do the same with Stellar's <code>extendFootprintTtl</code>, for the contract and its code.</li>
 </ul>
 </section>
 </article>

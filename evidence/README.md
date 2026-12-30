@@ -150,7 +150,8 @@ the total of an operator's deposits. In a dry run it accepted a wrong count and 
 key. No session runs, as only the signature reaches Stellar. The false ones are sent without a dry run, so they stand there as failed
 transactions: a count that goes down, alone, with an action and as the last state, a score, a count of coins, a roulette table and
 standings that go back, and a budget of two programs that spent too
-much, alone or together, too fast or on somebody else. [rules.txt](rules.txt) has the links.
+much, alone or together, too fast or on somebody else. The contracts are the built files in `contracts/stellar` as of commit `3cccb90b`.
+[rules.txt](rules.txt) has the links.
 
 Stellar checks only the rules that the app wrote down. In a dry run it took a count of 1,000,000 that nobody tapped, as that breaks none.
 

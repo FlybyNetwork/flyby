@@ -89,6 +89,10 @@ test("each setup renews the contract on Stellar that is there, and goes on if th
   renewed = [];
   await again({ hash: built });
   assert.deepEqual(renewed, [HOME]);
+  // Someone may still have something in one that was replaced. Those from before have no address on Stellar.
+  renewed = [];
+  await again({ hash: built, before: [{ home: "OLD", app: "a" }, { app: "b" }] });
+  assert.deepEqual(renewed, [HOME, "OLD"]);
   const said = t.mock.method(console, "error", () => {});
   canRenew = false;
   assert.equal((await again({ hash: built })).home, HOME);

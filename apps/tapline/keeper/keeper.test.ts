@@ -698,7 +698,12 @@ async function keeping(t: TestContext, saved: object) {
     looking++;
     return hub.verdict(home, last).finally(() => looking--);
   });
-  t.mock.method(onStellar, "renew", async () => void calls.push("renew"));
+  t.mock.method(onStellar, "renew", async () => {
+    calls.push("renew");
+    if (world.stellarIsDown) throw new Error("Stellar does not answer");
+  });
+  const wrong = new Set<string>();
+  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
   t.mock.method(Tapline.v0_1.isTold, "view", async () => ({ value: world.told }));
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: world.free }));
   t.mock.method(Tapline.v0_1.tapOf, "view", (async () => (world.fails ? square(true, 0, 9n) : { value: undefined, stateBlockHeight: 9n })) as never);
@@ -744,7 +749,7 @@ async function keeping(t: TestContext, saved: object) {
     client: { getEvents: async () => ({ events: [], nextCursor: null }), getChainTip: async () => ({ blockHeight: tip++ }) },
     follow: (options: typeof stream) => ((stream = options), () => {}),
   } as unknown as Flyby;
-  const start = (ending: boolean) => startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, ending, report: (event) => said.push(event) });
+  const start = (ending: boolean) => startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, ending, signs, report: (event) => said.push(event) });
   const settled = () => {
     world.told = false;
     stream.take([{ contract: app, ...event("SettleEvent", 1, 5n).event, block: 8, tx: "t" }]);
@@ -761,6 +766,11 @@ async function keeping(t: TestContext, saved: object) {
     data.writeUint64(12_000n * PAIRS.btc.row + 1n);
     data.writeUint64(BigInt(column * 5) * 1_000_000_000n);
     stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8, tx: "t" }]);
+  };
+  /** An hour later on the clock alone, and then a minute. */
+  const hourLater = async () => {
+    ahead += 3_600_000;
+    await minutes();
   };
   let running!: Awaited<ReturnType<typeof start>>;
   /** Until what is under way with Stellar is over, or for a moment if the test has it take long. */
@@ -799,7 +809,7 @@ async function keeping(t: TestContext, saved: object) {
     await pause();
     return did("open") - before;
   };
-  return { calls, did, kept, said, hub, world, begin, settled, bets, touches, moves, minutes, opened, soon, pause, file };
+  return { calls, did, kept, said, hub, world, wrong, begin, settled, bets, touches, moves, minutes, hourLater, opened, soon, pause, file };
 }
 const HOME = StrKey.encodeContract(Buffer.alloc(32, 7));
 const OWNER = { owner: "33".repeat(32) };
@@ -807,11 +817,11 @@ const OWNER = { owner: "33".repeat(32) };
 test("a market's contract on Stellar is made and its record lent once, and then it is told each minute if there is something new", async (t) => {
   const { calls, did, kept, world, begin, settled, moves, minutes, pause, file } = await keeping(t, OWNER);
   await begin();
-  assert.deepEqual(calls.filter((name) => !["open", "close"].includes(name)), ["faucet", "make", "keep", "lend", "report", "renew"]);
+  assert.deepEqual(calls.filter((name) => !["open", "close"].includes(name)), ["faucet", "make", "keep", "lend", "report"]);
   assert.equal(kept(), 1);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).home, HOME);
   await minutes(2);
-  assert.equal(did("report"), 1, "nothing is new");
+  assert.deepEqual([did("report"), did("renew")], [1, 1], "nothing is new, and its contract is looked at");
   settled();
   world.fails = true;
   await minutes();
@@ -929,6 +939,25 @@ test("nothing is lent to a session without room", async (t) => {
   world.full = true;
   await begin();
   assert.deepEqual([did("keep"), did("lend")], [0, 0]);
+});
+
+test("its contract on Stellar is looked after once an hour while nothing can be told, and it's told if that fails", async (t) => {
+  const { did, wrong, world, begin, minutes, hourLater } = await keeping(t, { ...OWNER, home: HOME });
+  [world.full, world.stellarIsDown] = [true, true];
+  const keeper = await begin();
+  await minutes(3);
+  assert.deepEqual([did("renew"), did("keep"), wrong.size], [1, 0, 0]);
+  await hourLater();
+  assert.deepEqual([did("renew"), [...wrong]], [2, [`renew ${HOME}`]]);
+  world.stellarIsDown = false;
+  await hourLater();
+  assert.deepEqual([did("renew"), did("keep"), wrong.size], [3, 0, 0]);
+  world.stellarIsDown = true;
+  await hourLater();
+  await hourLater();
+  assert.equal(wrong.size, 1);
+  await keeper.stop();
+  assert.equal(wrong.size, 0, "a market that is over has nothing left to renew");
 });
 
 test("a market goes on while Stellar does not answer, and asks the faucet once", async (t) => {

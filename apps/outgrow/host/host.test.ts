@@ -70,7 +70,7 @@ async function withPurse(purse: number, deposit: string | undefined, work: (at: 
   const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json"), key = "11".repeat(32);
   writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit, rounds }));
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
-  mock.method(globalThis, "fetch", async () => ({ json: async () => ({}) }));
+  mock.method(globalThis, "fetch", async () => ({ json: async () => status }));
   const at = {
     purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[], wrong: new Set<string>(), well: [] as string[],
     kept: () => JSON.parse(readFileSync(file, "utf8")).deposit,
@@ -157,6 +157,32 @@ test("the standings and the rounds on Stellar are looked at once an hour, also w
     assert.ok(at.told.includes("stock"));
   }, [], "C2");
   isAway = false;
+});
+
+test("so are they in a session that is full or ends, and it's told if that fails", async () => {
+  for (const its of [{ full: true }, { closing: true }]) {
+    [status, isRefused] = [its, true];
+    renewed.length = 0;
+    await withPurse(480, undefined, async (at) => {
+      let hours = 0;
+      const now = Date.now;
+      const clock = mock.method(Date, "now", () => now() + hours * 3_600_000);
+      try {
+        await at.after(11_000);
+        assert(!at.wrong.has("renew"));
+        hours++;
+        await at.after(11_000);
+        assert.ok(at.wrong.has("renew"));
+        isRefused = false;
+        hours++;
+        await at.after(11_000);
+        assert.deepEqual([renewed, at.wrong.has("renew")], [["C1", "C2"], false]);
+      } finally {
+        clock.mock.restore();
+        [status, isRefused] = [{}, false];
+      }
+    }, [], "C2");
+  }
 });
 
 test("a bot without the stake stays out until it has it", async () => {

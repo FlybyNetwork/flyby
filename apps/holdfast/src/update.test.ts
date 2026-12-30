@@ -32,7 +32,7 @@ const code = (path: string) => readFileSync(new URL(`../../../contracts/${path}`
 const OLD = toBase58(address(7));
 const [arena, standings] = [code("engine/holdfast.rv32a"), code("stellar/flyby_standings.wasm")];
 
-test("an arena whose standings on Stellar are from before this version gives way to a new one, with new standings", async (t) => {
+test("an arena keeps its winners when only the standings' contract was built anew, and a version before opens it too", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "update-")), file = join(dir, "host.json"), key = "11".repeat(32);
   t.after(() => rmSync(dir, { recursive: true }));
   const flyby = {
@@ -41,15 +41,17 @@ test("an arena whose standings on Stellar are from before this version gives way
   } as unknown as sdk.Flyby;
   const kinds: unknown[] = [];
   const open = () => openArena(file, (report) => startHost(flyby, file, report), ({ kind }) => void kinds.push(kind));
-  const from = (...code: Uint8Array[]) => writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots: [], funded: true, home: contract(0), app: OLD, hash: hashOf(...code) }));
+  const room = { stellar: key, engine: key, bots: [], funded: true };
 
-  from(arena, standings);
-  assert.equal((await open()).home, contract(0));
-  assert.deepEqual([kinds, deployed, looksAfter], [[], [], [contract(0)]]);
-
-  from(arena, Buffer.from("other standings"));
+  // As versions before write it, whatever standings it came with.
+  writeFileSync(file, JSON.stringify({ ...room, home: contract(0), app: OLD, hash: hashOf(arena) }));
   const { home, app } = await open();
-  assert.deepEqual([home, deployed, looksAfter], [contract(1), [hashOf(standings)], [contract(1)]]);
-  assert.notEqual(app, OLD);
-  assert.ok(kinds.includes("new arena") && existsSync(`${file}.${OLD}`));
+  assert.deepEqual([home, app, looksAfter, kinds, deployed], [contract(0), OLD, [contract(0)], [], []]);
+  assert.ok(!existsSync(`${file}.${OLD}`));
+
+  // One that is opened now is written the same way.
+  writeFileSync(file, JSON.stringify(room));
+  assert.equal((await open()).home, contract(1));
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).hash, hashOf(arena));
+  assert.deepEqual(deployed, [hashOf(standings)]);
 });

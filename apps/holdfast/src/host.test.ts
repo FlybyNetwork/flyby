@@ -11,7 +11,6 @@ import { Holdfast } from "./holdfast.ts";
 const at = new Uint8Array(32).fill(9);
 mock.module(new URL("../../room.ts", import.meta.url).href, {
   namedExports: {
-    WASM: undefined,
     openRoom: async (_flyby: unknown, _saved: unknown, store: () => void, _report: unknown, { start }: { start: (home: unknown) => (at: unknown) => unknown }) => {
       store();
       start("home")(at);

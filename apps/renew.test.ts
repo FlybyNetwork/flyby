@@ -47,11 +47,26 @@ function stellar(days: Record<string, [number, number]>, { fee = "1000", asks = 
   return { sent, lives, work: (contracts = [app]) => renew(net, payer, contracts, server as never) };
 }
 
-test("a contract gets 30 days again once a week of them is over, its code as well", async () => {
-  const { sent, lives, work } = stellar({ [app]: [30, 23.1], [other]: [30, 23] });
+test("a contract gets 30 days again with 24 left, its code as well", async () => {
+  const { sent, lives, work } = stellar({ [app]: [30, 24.1], [other]: [30, 24] });
   await work([app, other]);
   assert.deepEqual(sent, [["extendFootprintTtl", other, `code of ${other}`]]);
   assert.equal(lives.get(`code of ${other}`), 30 * DAY);
+});
+
+test("a run every seven days renews each time, also if ledgers take a bit longer than usual", async () => {
+  const { sent, lives, work } = stellar({ [app]: [30, 30] });
+  for (let week = 1; week <= 4; week++) {
+    for (const [name, left] of lives) lives.set(name, left - (7 * 86_400) / 5.5);
+    await work();
+    assert.equal(sent.length, week);
+  }
+});
+
+test("one that can't be renewed holds up no other, and is told of", async () => {
+  const { sent, work } = stellar({ [other]: [5, 5], [guard]: [5, 5] });
+  await assert.rejects(work([app, other, guard, other]), new RegExp(`doesn't have ${app}$`));
+  assert.deepEqual(sent.map(([, contract]) => contract), [other, guard]);
 });
 
 test("the guard that a contract asks is renewed with it", async () => {
@@ -93,6 +108,17 @@ test("a program looks once an hour, and it's trouble once that failed twice in a
   works = false;
   now += 3_600_000;
   assert.equal(await look(), true, "only two in a row count");
+});
+
+test("one that never ends is a miss as well", async (t) => {
+  let now = 0;
+  t.mock.method(Date, "now", () => now);
+  const look = renewer(() => new Promise(() => {}), () => {});
+  void look();
+  assert.equal(await look(), true);
+  now += 3_600_000;
+  void look();
+  assert.equal(await look(), false);
 });
 
 test("the alarm hears of it from a program without a loop of its own, until that stops", async (t) => {

@@ -10,11 +10,17 @@ const DAY_LEDGERS = 17_280;
 const HOUR_MS = 3_600_000;
 const GUARD = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Guard")]).toXdr("base64");
 
-/** Pays for 30 days again for each of these contracts that has a week less than that left, and brings back one that was archived. The price
- * guard that one asks is renewed with it, as only a commit asks that. */
+/** Under this many days left, one is renewed: a run every seven days then does it each time, also if ledgers take a bit longer than usual. */
+const LEAST_DAYS = 24;
+
+/** Pays for 30 days again for each of these contracts that is due, and brings back one that was archived. The price guard that one asks is
+ * renewed with it, as only a commit asks that. It throws only at the end, so one that can't be renewed holds up no other. */
 export async function renew(net: StellarNetwork, payer: Keypair, contracts: string[], server = openRpc(net)) {
-  const all = [...contracts];
-  for (const contract of all) {
+  const all = [...new Set(contracts)], failed: string[] = [];
+  for (const contract of all) await one(contract).catch((e) => failed.push(reasonOf(e)));
+  if (failed.length) throw new Error(failed.join(". "));
+
+  async function one(contract: string) {
     const instance = new Contract(contract).getFootprint();
     const { entries: [held] } = await server.getLedgerEntries(instance);
     const its = held?.val.type === "contractData" && held.val.contractData.val.type === "scvContractInstance" ? held.val.contractData.val.instance : undefined;
@@ -42,7 +48,7 @@ export async function renew(net: StellarNetwork, payer: Keypair, contracts: stri
       }, { get: () => kept, set: (tx) => void (kept = tx) }, server);
     };
     if ((await left()) < 0) await send(Operation.restoreFootprint({}), new SorobanDataBuilder().setReadWrite([instance, code]));
-    if ((await left()) > 23 * DAY_LEDGERS) continue;
+    if ((await left()) > LEAST_DAYS * DAY_LEDGERS) return;
     await send(Operation.extendFootprintTtl({ extendTo: 30 * DAY_LEDGERS }), new SorobanDataBuilder().setReadOnly([instance, code]));
   }
 }
@@ -56,10 +62,9 @@ export function renewer(work: () => Promise<void>, report: (event: Record<string
   return async () => {
     if (Date.now() >= next) {
       next = Date.now() + HOUR_MS;
-      await work().then(() => { missed = 0; }, (e) => {
-        missed++;
-        report({ kind: "retrying", job: "renew", why: reasonOf(e) });
-      });
+      // Counted until it went well, as one that never ends is a miss too.
+      missed++;
+      await work().then(() => { missed = 0; }, (e) => report({ kind: "retrying", job: "renew", why: reasonOf(e) }));
     }
     return missed < 2;
   };

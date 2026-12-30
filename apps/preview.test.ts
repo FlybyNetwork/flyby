@@ -76,6 +76,9 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   // A new project's keys are in data, and all else is its own.
   const kept = files.map((file) => file.replace("/old/", "/data/dev/"));
   assert.deepEqual(ignored(project, [...files, ...own, ...kept]), kept);
+  // Nor does it keep what its setup and its program write beside the page.
+  const beside = ["app.json", "app-kept.json", "alive.json"].map((name) => `apps/garden/public/${name}`);
+  assert.deepEqual(ignored(project, beside), beside);
   assert.deepEqual([...files, ...own].filter((file) => isKey(basename(file))), files);
   const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n");
   const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");

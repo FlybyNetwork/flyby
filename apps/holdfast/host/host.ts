@@ -7,7 +7,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { type Signs, silent } from "../../alive.ts";
 import { keepRenewed, renew } from "../../renew.ts";
-import { openRoom, type Room, WASM } from "../../room.ts";
+import { openRoom, type Room } from "../../room.ts";
 import { load, save } from "../../saved.ts";
 import { SEATS } from "../src/game.ts";
 import { Holdfast } from "../src/holdfast.ts";
@@ -23,7 +23,6 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   if (!saved.app) saved.since = new Date().toISOString();
   const { home, app, code } = await openRoom(flyby, saved, () => save(file, saved), report, {
     code: CODE,
-    more: [WASM],
     start: (home) => (at) =>
       Holdfast.v0_1.initialize.invocation(at, gas(), { config: { port: engineAddress(flyby.status.port), home, bots: isMatch ? [] : bots } }),
   });

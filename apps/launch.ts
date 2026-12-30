@@ -433,7 +433,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     return { wasm: saved.hash === both ? ofWasm : undefined, keeps: undefined, session: undefined };
   }) : undefined;
   const isSilent = !!there && !there.keeps;
-  if (there && !isSilent) await renewed(() => renew(network, owner, [saved.home!]), [values.out, builtPage], !["house", "shop", "table"].some((folder) => existsSync(folder)));
+  if (there && !isSilent) await renewed(() => renew(network, owner, [saved.home!, ...(saved.before ?? []).flatMap(({ home }) => home ?? [])]), [values.out, builtPage], !["house", "shop", "table"].some((folder) => existsSync(folder)));
   /** The contract on Stellar goes on with a new one on the session. Also after a try that ended before there was one. */
   const stays = keeps || (!!saved.kept && !!saved.home && !saved.app && !values.replace);
   const isNew = saved.code === ofCode && (stays || there?.wasm === ofWasm);
