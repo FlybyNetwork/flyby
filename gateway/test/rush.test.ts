@@ -29,6 +29,11 @@ const BLOCK_MS = 10;
 const PLAYERS = 25;
 /** Of one column, so one of them has many times what a call decides. */
 const SQUARES = 8;
+/** On each board each player taps so many of them at once, and as many again a second later. The crowd signs in the process that
+ * posts the prices, and all of it at once would hold those up, which players in their own browsers don't. */
+const AT_ONCE = 2;
+/** Of the taps so many may be refused as the last price is too old. */
+const MOST_PAUSED = 4;
 const STAKE = DOLLAR / 10n;
 const POOL = 10_000n * DOLLAR;
 const START = { btc: 60_000, xlm: 0.11 };
@@ -122,19 +127,25 @@ test("when many tap at once on both boards, all taps are decided in time", async
     }
   };
   await Promise.all(boards.map(onSale));
-  const squares = (await Promise.all(boards.map(onSale))).flat();
+  const offers = await Promise.all(boards.map(onSale));
   const from = performance.now();
-  const taps = await Promise.allSettled(players.flatMap((player) => squares.map(({ app, column, row }) =>
-    run(player, Tapline.v0_1.tap.invocation(app, gas(), { column, row, stake: STAKE, least: 0n }), Tapline.v0_1.tap))));
+  const taps = (await Promise.all(Array.from({ length: SQUARES / AT_ONCE }, async (_, wave) => {
+    await sleep(wave * 1000);
+    const squares = offers.flatMap((offer) => offer.slice(wave * AT_ONCE, (wave + 1) * AT_ONCE));
+    return Promise.allSettled(players.flatMap((player) => squares.map(({ app, column, row }) =>
+      run(player, Tapline.v0_1.tap.invocation(app, gas(), { column, row, stake: STAKE, least: 0n }), Tapline.v0_1.tap))));
+  }))).flat();
   const sent = performance.now() - from;
   await sleep(PATIENCE + LEAD * 1000);
 
   const missing = taps.filter(({ status }) => status === "rejected") as PromiseRejectedResult[];
+  const paused = missing.filter(({ reason }) => String(reason).includes("Paused")).length;
   const all = [...heard.values()].filter(({ tapped }) => tapped !== undefined), done = all.filter(({ ended }) => ended !== undefined);
   const waits = done.map(({ tapped, ended }) => ended! - tapped!).sort((a, b) => a - b);
   const at = (share: number) => Math.round(waits[Math.min(waits.length - 1, Math.floor(waits.length * share))]!);
   const counted = done.filter(({ counts }) => counts).length;
-  t.diagnostic(`${taps.length} taps, all answered after ${Math.round(sent)} ms, ${missing.length} not taken${missing[0] ? ` (${missing[0].reason})` : ""}; ${MOST_LANDED} a call: ${counted} count, ${done.length - counted} went back, ${all.length - done.length} still wait; decided after ${at(0.5)} ms at the median, ${at(0.99)} for 99 of 100, ${at(1)} at most; keeper: ${JSON.stringify(trouble.slice(-3))}`);
+  t.diagnostic(`${taps.length} taps, all answered after ${Math.round(sent)} ms, ${missing.length} not taken${missing[0] ? ` (${missing[0].reason})` : ""}, ${paused} of them for an old price; ${MOST_LANDED} a call: ${counted} count, ${done.length - counted} went back, ${all.length - done.length} still wait; decided after ${at(0.5)} ms at the median, ${at(0.99)} for 99 of 100, ${at(1)} at most; keeper: ${JSON.stringify(trouble.slice(-3))}`);
   assert.equal(all.length, taps.length - missing.length);
+  assert(paused <= MOST_PAUSED, `${paused} taps were refused for an old price`);
   assert.equal(counted, all.length, "a tap was not decided in time");
 });
