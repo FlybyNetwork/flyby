@@ -16,7 +16,7 @@ It's an unaudited prototype on testnet, and [one operator has to be trusted](#tr
 ## Who it's for
 
 **Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Say you move your offers four times a second.
-On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can. From a home an offer took
+On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can, while few others trade. From a home an offer took
 [65 to 69 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
 
 - **What that's worth** to a market maker depends on how close to the price it quotes. [In our model](https://flyby.network/use/exchange/#how-often) of two
@@ -50,9 +50,9 @@ every page, and `Ctrl-C` stops them.
   On a Mac with an Intel chip only Docker works for this, but
   [a project of your own](https://flyby.network/docs/quickstart/#your-own-project) on our session doesn't need it.
 - With all apps it takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads.
-- On an ext4 disk, which Docker usually has, the engine stops for good at about 8.4 million blocks, [a day at full speed](https://flyby.network/docs/operator/#disk).
-  With our build of the engine, a new session started with `npm start -- --keep-hours=12` lets old events and receipts go, and stays under that
-  at up to 100 blocks a second. The Docker image can't do this: it has Thruput's release, which keeps everything.
+- Don't leave it on for days. It keeps its whole history, [about 2 GB a day](evidence/at-rest.txt) idle and far more in use, and on an ext4 disk the
+  engine stops for good after [a day at full speed](https://flyby.network/docs/operator/#disk). `npm start -- --keep-hours=12` lets
+  [old events and receipts go](https://flyby.network/docs/operator/#old-blocks). It needs our build of the engine, which the Docker image doesn't have.
 - It needs no environment variables ([two are optional](https://flyby.network/docs/local/#three-ways)) and no keys. Testnet's faucet pays.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 
@@ -69,10 +69,9 @@ npm run contracts -- garden
 npm run dev -w @flyby/garden
 ```
 
-The first makes `apps/garden`: both contracts, their deployment and a page. The second builds the contracts, also after you change them.
-The third, with `npm start` running in another terminal, deploys them and opens the page on port 5180.
+With `npm start` running in another terminal, this makes `apps/garden`, builds its two contracts, deploys them and opens the page on port 5180.
 
-The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need for that, and how to do it without this repository.
+The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need, and how to do it without this repository on our public session, in about 4 to 7 minutes.
 [Your first app](https://flyby.network/docs/first-app/) goes on from there. If you have a Soroban contract, [lend one of its records](https://flyby.network/docs/from-soroban/).
 
 ## On testnet
@@ -109,7 +108,6 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 | Locking our counter's record on testnet | [0.079 XLM](evidence/fees.txt), 0.115 as the first on a hub, and [2.75](https://flyby.network/docs/project/#costs) the first time with its code |
 | `docker compose up` in a fresh clone on a 2016 laptop with 4 cores, until every page was up | [10 minutes and 27 seconds](evidence/first-start.txt) |
 | The same with `npm start`, which downloads the engine, on 6 threads of a Ryzen 7 9850X3D | [2 minutes and 9 seconds](evidence/first-start.txt) |
-| The same with `npm start -- --release`, with 78 seconds for building Thruput's release | [3 minutes and 32 seconds](evidence/first-start.txt) |
 
 [How we measured, and the rest](evidence/README.md)
 
@@ -122,34 +120,24 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 - Stellar checks signatures, not the work. A bad operator could commit a wrong state or pay deposits out wrongly, but never more of a
   token than was deposited with it. An app's contract on Stellar can [refuse what breaks its rules](https://flyby.network/docs/stellar/#check).
 - If the operator signs alone, whoever steals its key can take every deposit, unless there's [a limit for each day](https://flyby.network/docs/operator/#owner).
-  Our public session has none. Anybody can get test money, so a stranger could use up a day's limit by paying in and out, and nobody else
-  could withdraw until the next day. An operator with real money sets one with `npm run operator -- limit`.
+  Our public session has none, [as a stranger could use it up](https://flyby.network/security/limits/#pause).
 - If it goes silent, players can take out their tokens [about a day after asking](https://flyby.network/leave/), as of the results that it
   posts every five minutes. Our apps' contracts can take their records back about an hour after asking, as of the last commit. [Sealed
   bids](https://flyby.network/docs/templates/auction/#limits) can only once the operator is closed. [We tried it](evidence/README.md#the-way-out).
-- Use test money only.
 
-[All that could go wrong](https://flyby.network/security/), and [how to check a session yourself](https://flyby.network/docs/council/#witness) in its first seven days.
+[The main points on one page](https://flyby.network/security/), [all known limits](https://flyby.network/security/limits/), and
+[how to check a session yourself](https://flyby.network/docs/council/#witness) in its first seven days.
 
 ### Unfinished
 
 - Nobody outside our team sits on the public session's council yet.
-- A session keeps its whole history unless its operator says otherwise: [about 2 GB a day](evidence/at-rest.txt) idle, and far more in use.
-  [`--keep-hours`](https://flyby.network/docs/operator/#old-blocks) lets old events and receipts go. It needs our build of the engine.
 - The operator learns the quick random values first, and could [use that](https://flyby.network/security/limits/#operator). Nobody knows a
   [sealed one](https://flyby.network/docs/random/sealed/) early.
-- A stop in Budget is a record of its own. If the session goes silent for good before it sends that back, it stays locked on the hub.
-  No money is in it, and the budget itself can still be taken back.
 - Bets are settled by the session's prices. On Stellar, Up or down and Tapline only refuse a record whose prices are far from the [price guard's](https://flyby.network/docs/prices/#guard).
-- An operator sends up to [eight transactions of commits a ledger](evidence/commits.txt), each for another app, and one withdrawal.
-- On testnet [Tapline's odds](https://tapline.trade/odds/) are about even, on purpose. In our tests blind taps got back 102.3 of every 100 staked on
-  [26 days](evidence/odds-bitcoin-testnet.txt) of Bitcoin's prices, and 96.8 on 369 days. [A program that we trained](https://tapline.trade/odds/#beaten) got back
-  [107.3](evidence/odds-bitcoin-program-testnet.txt) on the 36% of squares it picked, counted with squares above 100x, which the board doesn't
-  sell. So the odds are for test money. XLM's are tested on [12 hours](evidence/odds-xlm-testnet.txt) only, and its price is cheaper to push.
+- [Tapline's odds](https://tapline.trade/odds/) are for test money. They're about even on purpose, and
+  [a program that we trained](https://tapline.trade/odds/#beaten) got back [107.3](evidence/odds-bitcoin-program-testnet.txt) of every 100 staked in our tests, on the squares it picked.
 - In Holdfast [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 - Private sessions, one session across regions and disputes aren't built.
-
-[All limits](https://flyby.network/docs/reference/limits/)
 
 ## Project Thruput
 
@@ -161,8 +149,7 @@ node of the engine, which its own help calls "a local development node".
 
 The engine, the Rust SDK for session contracts, the TypeScript client under our SDK and the command-line tool are the work of Thruput's developers.
 We thank them for it. Ours are the hub, the port, the gateway, the council, our SDKs and [34 patches](engine-patches) for how a session uses the engine.
-The public session runs [with them](https://flyby.network/docs/operator/#our-engine), and
-`npm start` fetches the same build where there is one for the system. Elsewhere it uses Thruput's release.
+The public session runs [with them](https://flyby.network/docs/operator/#our-engine).
 
 ## What it uses of Stellar
 
