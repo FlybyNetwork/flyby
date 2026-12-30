@@ -3,6 +3,7 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { openFlyby } from "@flyby/sdk";
+import { signs } from "../../alive.ts";
 import { load } from "../../saved.ts";
 import { startTable } from "./table.ts";
 
@@ -18,7 +19,7 @@ const flyby = await openFlyby(values.gateway, { background: true });
 const { home } = load<{ home?: string }>(join(values.dir, `app-${flyby.status.port}.json`), () => {
   throw new Error(`No dice in ${values.dir} for this session: run deploy.ts first`);
 });
-const stop = await startTable(flyby, home!, join(values.dir, `table-${flyby.status.port}.json`), log);
+const stop = await startTable(flyby, home!, join(values.dir, `table-${flyby.status.port}.json`), log, signs(log));
 log({ kind: "ready" });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

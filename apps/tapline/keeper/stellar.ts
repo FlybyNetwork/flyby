@@ -6,6 +6,7 @@ import { Client as Home } from "@flyby/sdk/bindings/stellar/tapline/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { guardOf } from "../../guarded.ts";
+import { renew } from "../../renew.ts";
 import { dollarOf, type Pair } from "../src/market.ts";
 import { answerOf } from "../src/totals.ts";
 import type { Verdict } from "../src/verdict.ts";
@@ -26,9 +27,5 @@ export const onStellar = {
     return (await (await home.open({ operator, engine_app: Buffer.from(app) })).signAndSend()).result;
   },
   verdict: (flyby: Flyby, home: string, last: Verdict | undefined, app: ContractAddress) => answerOf(flyby, home, app, last),
-  /** This call keeps the contract for 30 more days once it is sent, and not only tried. */
-  async renew({ status: { network } }: Flyby, owner: Keypair, contractId: string) {
-    const home = new Home({ ...clientOptions(network, owner), contractId });
-    await (await home.totals()).signAndSend({ force: true });
-  },
+  renew: ({ status: { network } }: Flyby, owner: Keypair, contractId: string) => renew(network, owner, [contractId]),
 };

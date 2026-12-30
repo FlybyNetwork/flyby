@@ -123,6 +123,7 @@ mock.module("@flyby/sdk", { namedExports: {
     return app;
   },
 } });
+mock.module("./renew.ts", { namedExports: { renew: async () => {}, renewed: answers } });
 const { launch } = await import("./launch.ts");
 
 /** One computer with the files of both sessions. Without `shares`, each user of the app has a record, as in the counter. */

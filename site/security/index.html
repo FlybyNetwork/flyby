@@ -60,7 +60,11 @@
           its council signed it. Then nothing of it counts, and the record can still be taken back. These apps have rules:
         </p>
         <ul>
-          <li><b>The counter</b> and what <code>npm run new</code> makes: a count never goes down. A higher one that nobody tapped passes, and so does a wrong high score, as an action isn't checked.</li>
+          <li><b>The counter</b> and what <code>npm run new</code> makes: a count never goes down. A higher one that nobody tapped passes. The high score takes any higher number, as a check against the counts would let the same made-up ones through.</li>
+          <li><b>Dice</b>: neither a player's score nor their best round goes down. Higher ones that nobody rolled pass.</li>
+          <li><b>Coin flip</b>: each change to the count brings more coins, and none of its heads, tails and stakes go away. How a coin fell is the operator's word there.</li>
+          <li><b>Roulette</b>: spins don't get fewer, and the last round's number, bets and payout don't change until there's a newer round with another spin. A newer round that nobody played passes. What the bank has and what players are owed is the operator's word.</li>
+          <li><b>%CELL%</b> and <b>Holdfast</b>: no place in the standings gets a lower score than it had, and there are never more than 20 players. Stellar can't check who they are, or that they won.</li>
           <li><b>Budget</b>: no more than the owner signed for, and only from the program and to the address they named. That each payment was made is the operator's word.</li>
           <li><b>Stream</b>: no more than the rate allows by then. The record doesn't say who was paid, so Stellar can't check that.</li>
           <li><b>Auction</b>: a price between the seller's lowest and top price, and a buyer. It can't tell if a higher bid was left out, if bidding was cut short, or if somebody did bid when it says nobody bought.</li>
@@ -69,14 +73,22 @@
           <li><b>Tapline</b>: open taps never could win more than the market holds. Its totals and its time don't go back.</li>
         </ul>
         <p>
-          For those two, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit, and for Tapline also what the market holds with what the hub has for everyone. If a price is too far off, or the hub has less, the contract keeps what it had.
+          Whether a record has a rule is settled when it's locked. The contracts of Dice, Coin flip, Roulette, %CELL% and Holdfast from before 30 December 2026 have none until they're replaced,
+          also if the one on Stellar was kept with <code>--keep-stellar</code>. The hub's <code>checked(app, key)</code> says it for any record.
+        </p>
+        <p>
+          For Up or down and Tapline, Stellar also <a href="/docs/prices/#guard">compares the prices with other oracles</a> after a commit, and for Tapline also what the market holds with what the hub has for everyone. If a price is too far off, or the hub has less, the contract keeps what it had.
+        </p>
+        <p>
+          A session can also send <a href="/docs/commits/">an action</a> along with a commit. Those rules don't cover it, so the contract that gets one has to look for itself.
+          %CELL%'s refuses a round that isn't newer than the last or whose money doesn't add up, and Up or down and Tapline go by their rules there too. Of our apps only the counter also takes actions, for its high score.
         </p>
         <p>
           The <a href="/docs/from-soroban/#floor">single offer</a> takes any price, but its seller sets a lowest one on Stellar when they lend it.
           While the committed price is under that, nobody can trade. Otherwise a bad operator, or whoever has the seller's session key, could buy all of their tokens for almost nothing.
         </p>
         <p>
-          The others have no rule yet: Dice, Coin flip, Roulette, %CELL%, Holdfast and the oracle. No rule reaches withdrawals,
+          The oracle has no rule: a price can go either way, and one that was saved while a clock was wrong is replaced by one from an earlier time. No rule reaches withdrawals,
           as the hub pays them from the operator's deposits and not from a record. And an operator can always leave a commit out.
         </p>
         <p>We <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/rules.txt">tried it on testnet</a>, with false commits that the operator's own key signed.</p>
@@ -141,12 +153,11 @@
         </ul>
         <p>A bad operator could make the last commit one your contract can't read. In our apps:</p>
         <ul>
-          <li>The counter, Budget, Stream, the auction, Exchange, Up or down and Tapline don't take such a commit, so what they had before stays.</li>
-          <li>Dice, Roulette and Coin flip keep what they had before.</li>
-          <li>%CELL%, Holdfast and the oracle check only its length. If that's wrong, or it's empty, they keep what they had before. If it's right, it replaces what they show.</li>
+          <li>The apps <a href="#rules">with rules</a> don't take such a commit, so what they had before stays.</li>
+          <li>The oracle checks only its length. If that's wrong, it keeps what it had before. If it's right, it replaces what it shows.</li>
           <li>The <a href="/docs/templates/auction/">auction</a> gives a lot back only once the operator is closed, and never to a seller who may have been paid for it.</li>
         </ul>
-        <p>Until your contract has the record back, an empty last commit shows. The standings of %CELL% and Holdfast, and the records of Coin flip and Roulette, read as empty. The oracle gives no price. After any other commit they can't read, calls to all of these but the oracle fail.</p>
+        <p>Until the oracle has its record back after one of a wrong length, it can give no price.</p>
       </section>
 
       <section id="unfinished">

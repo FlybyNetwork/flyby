@@ -21,6 +21,15 @@ export interface Client {
      * The best players, best first, as the session last committed them.
      */
     standings(options?: MethodOptions): Promise<AssembledTransaction<Result<Array<Winner>, Error>>>;
+    /**
+     * The rule that Stellar holds a session to: 20 players at most, best first, and no place has a lower score than before.
+     * A player's own score only rises, and full standings let in only who has more than the last.
+     */
+    flyby_check(args: {
+        key: Uint8Array;
+        old: Uint8Array;
+        new: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     flyby_undelegate(args: {
         key: Uint8Array;
         state: Uint8Array;
@@ -49,6 +58,7 @@ export declare class Client extends ContractClient {
         close: (json: string) => AssembledTransaction<number>;
         rollback: (json: string) => AssembledTransaction<void>;
         standings: (json: string) => AssembledTransaction<Result<Winner[], Error>>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
     /** @deprecated Use fromJson instead. */
@@ -57,6 +67,7 @@ export declare class Client extends ContractClient {
         close: (json: string) => AssembledTransaction<number>;
         rollback: (json: string) => AssembledTransaction<void>;
         standings: (json: string) => AssembledTransaction<Result<Winner[], Error>>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
 }

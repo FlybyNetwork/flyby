@@ -12,6 +12,8 @@ import { deploy, engineAddress, type Flyby, gas, lasting, oldestKept, run, toEng
 import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
+import { type Signs, silent } from "../../alive.ts";
+import { renewer } from "../../renew.ts";
 import { load, sameCode, save } from "../../saved.ts";
 import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, MOST_PAYOUT, tapKey, PATIENCE, WAIT } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
@@ -31,8 +33,6 @@ const ANSWER_MS = 10_000;
 const ANSWER_LOOKS = 12;
 /** A start waits this long to hear of a refusal that came while no keeper ran, before it opens a column. */
 const FIRST_ANSWER_MS = 5000;
-/** Stellar archives a contract that nobody renews for 30 days. */
-const RENEW_MS = 7 * 86_400_000;
 /** A stop waits this long for what is under way with Stellar. */
 const STOP_MS = 10_000;
 /** How often to look what is due. The first who comes to a session at rest waits for it. */
@@ -82,6 +82,7 @@ export interface KeeperOptions {
   /** Whether nobody is there to tap. It then opens no columns. */
   isAlone?: () => boolean;
   report: (event: Record<string, unknown>) => void;
+  signs?: Signs;
 }
 
 export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
@@ -114,7 +115,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   let landing: ReturnType<typeof setTimeout> | undefined;
   let settling = 0;
   let resting = 0;
-  const { report } = options;
+  const { report, signs = silent } = options;
   /** Stellar refused the latest totals that reached it. Until it takes some over, no column is opened. If it says nothing,
    * all stays as it was: a slow Stellar stops no board. */
   const isRefused = () => saved.verdict?.ok === false;
@@ -369,7 +370,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   let telling = false;
   let refused = 0;
   let rest = 0;
-  let renewed = 0;
+  const renewal = renewer(() => onStellar.renew(flyby, ownerOf(saved), saved.home!), report);
+  let isStopping = false;
   let retrying: ReturnType<typeof setInterval> | undefined;
   /** Of a market that is ending: its pool was taken out, and Stellar was told so. */
   let isOver = false;
@@ -402,9 +404,12 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
    * goes on meanwhile, and without this if the session refuses or Stellar is silent. */
   async function tell() {
     void look();
-    if (telling || rest-- > 0) return;
+    if (telling) return;
     telling = true;
     try {
+      // First, so that nothing that fails below can hold it up. Its owner sends nothing else meanwhile.
+      if (saved.home && !isStopping) signs.went(`renew ${saved.home}`, await renewal());
+      if (rest-- > 0) return;
       // Its owner can call it home while nobody plays. Lent again only after the next bet, that one's prices may be too old to hash.
       if (kept !== undefined && !(await flyby.arrived(kept, async () => true))) kept = undefined;
       if (kept === undefined) {
@@ -427,10 +432,6 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       }
       refused = 0;
       clearInterval(retrying);
-      if (Date.now() > renewed + RENEW_MS) {
-        renewed = Date.now();
-        await onStellar.renew(flyby, ownerOf(saved), saved.home!);
-      }
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
       // The record went home, so it has to be handed over again.
@@ -470,6 +471,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
      * to have come past all that is known. */
     isDone: () => caughtUp && heard >= newest && !taps.size && !columns.size && (!keeps || isOver),
     stop: async () => {
+      isStopping = true;
       clearInterval(teller);
       clearInterval(looker);
       unfollow();
@@ -486,6 +488,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       await told();
       if (kept !== undefined) void tell();
       await told();
+      signs.over(`renew ${saved.home}`);
       store();
       isClosed = true;
       clearInterval(retrying);

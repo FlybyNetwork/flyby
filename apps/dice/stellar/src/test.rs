@@ -4,7 +4,7 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use flyby_hub::{testutils::TestHub, Lent};
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
+    testutils::{storage::Instance as _, Address as _, Ledger as _},
     Symbol,
 };
 
@@ -99,7 +99,9 @@ fn a_session_that_commits_nonsense_and_goes_silent_locks_nobody_out() {
     let key = user.clone().to_xdr(&w.chain);
     let nonsense = Bytes::from_array(&w.chain, &[0]);
     let app = &w.dice.address;
-    assert!(w.hub.commit(app, &key, id, 1, &nonsense, false, None));
+    for release in [false, true] {
+        assert!(!w.hub.commit(app, &key, id, 1, &nonsense, release, None));
+    }
     let lent = Score { total: 500, best: 40 };
     assert_eq!(w.dice.score(&user), lent);
     let ready = w.dice.request_undelegation(&user);
@@ -497,4 +499,107 @@ fn only_the_hub_and_the_owner_get_in() {
     assert!(w.dice.try_delegate(&user, &id).is_err());
     assert!(w.dice.try_flyby_undelegate(&key, &data).is_err());
     assert!(w.table().is_empty());
+}
+
+#[test]
+fn a_score_that_falls_is_refused() {
+    let w = world();
+    let user = w.user();
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (50, 20), false);
+    let key = user.clone().to_xdr(&w.chain);
+    for (total, best) in [(49, 20), (50, 19), (60, 19), (49, 21), (0, 0)] {
+        let state = encode(&w.chain, &Score { total, best });
+        for release in [false, true] {
+            let app = &w.dice.address;
+            assert!(!w.hub.commit(app, &key, id, 2, &state, release, None));
+        }
+    }
+    let kept = Score {
+        total: 50,
+        best: 20,
+    };
+    assert_eq!(w.dice.score(&user), kept);
+    w.commit(&user, id, 2, (51, 20), true);
+}
+
+#[test]
+fn an_honest_score_passes_whatever_happened_before() {
+    let w = world();
+    let user = w.user();
+    // A game that ends with nothing banked, and commits of which some never came.
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (0, 0), true);
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (6, 6), false);
+    w.commit(&user, id, 2, (300, 41), false);
+    // Taken back, the next session goes on from what Stellar has.
+    let ready = w.dice.request_undelegation(&user);
+    w.chain.ledger().set_sequence_number(ready);
+    w.dice.rollback(&user);
+    w.dice.set_session(
+        &w.hub.operator,
+        &BytesN::from_array(&w.chain, &[8; 32]),
+    );
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (302, 41), false);
+    w.commit(&user, id, 2, (302, 41), true);
+    // The most that fits stays.
+    let id = w.delegate(&user);
+    w.commit(&user, id, 1, (u64::MAX, u32::MAX), false);
+    w.commit(&user, id, 2, (u64::MAX, u32::MAX), true);
+}
+
+/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
+#[test]
+fn what_the_hub_calls_keeps_the_contract_no_longer() {
+    keeps_no_longer(world());
+}
+
+/// With the contract that is shipped, as most of what it costs to keep one is for its code.
+#[test]
+fn a_commit_costs_less_than_an_operator_pays_however_old_the_contract_is() {
+    const SHIPPED: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contracts/stellar/flyby_dice.wasm"
+    ));
+    let mut w = world();
+    let made = (w.hub.hub.address.clone(), Address::generate(&w.chain));
+    w.dice = DiceClient::new(&w.chain, &w.chain.register(SHIPPED, made));
+    w.dice.set_session(
+        &w.hub.operator,
+        &BytesN::from_array(&w.chain, &[9; 32]),
+    );
+    keeps_no_longer(w);
+}
+
+fn keeps_no_longer(w: World) {
+    let user = w.user();
+    let id = w.delegate(&user);
+    let key = user.clone().to_xdr(&w.chain);
+    let commit = |number, total, release| {
+        let state = encode(&w.chain, &Score { total, best: 9 });
+        let app = &w.dice.address;
+        w.hub.commit(app, &key, id, number, &state, release, None)
+    };
+    let lives = || {
+        let read = || w.chain.storage().instance().get_ttl();
+        w.chain.as_contract(&w.dice.address, read)
+    };
+    w.chain.ledger().with_mut(|l| {
+        l.min_persistent_entry_ttl = 518_400;
+        l.sequence_number += 400_000;
+    });
+    let left = lives();
+    assert!(left < 518_400 / 2);
+    // The operator keeps the hub itself, long before then.
+    w.chain.as_contract(&w.hub.hub.address, || {
+        w.chain.storage().instance().extend_ttl(518_400, 518_400)
+    });
+    let is_cheap = || w.chain.cost_estimate().fee().total < 10_000_000;
+    assert!(commit(1, 12, false));
+    assert!(is_cheap());
+    assert!(commit(2, 20, true));
+    assert!(is_cheap());
+    assert_eq!(lives(), left);
 }

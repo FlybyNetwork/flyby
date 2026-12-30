@@ -43,6 +43,7 @@ let hasBets = false, holdsMoney = true;
 /** What Stellar was sent. */
 let sent: string[] = [];
 mock.module("./owed.ts", { namedExports: { leftIn: async (_flyby: object, _owes: object, app: string) => (sent.push(`look ${app === toBase58(address(1)) ? "old" : "new"}${record ? " while it's open" : ""}`), left) } });
+mock.module("./renew.ts", { namedExports: { renew: async () => {}, renewed: async () => {} } });
 const { launch } = await import("./launch.ts");
 
 /** Runs the setup of an app whose contracts are on Stellar and on the session already. */

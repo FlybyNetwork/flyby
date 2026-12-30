@@ -109,7 +109,10 @@ to pass, also the last one. Don't call the hub from it. It checks only the rules
 - If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
   last committed state. Users take out their tokens by themselves about a day after asking. In your session contract, call the
   token's `hold_for` wherever a user's part of what it holds changes, or that part stays in the hub.
-- Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the counter does.
+- Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the counter does,
+  and run `node deploy.ts` again every week, which renews it from outside. Never call it in `flyby_check`, `flyby_action`,
+  `flyby_undelegate` or anything they call: the operator pays 1 XLM for a commit at most, a renewal costs more, and then no commit of your
+  app gets through. The counter still has such a line there, which costs nothing while it's renewed from outside. Leave it out of yours.
 - In tests, use `flyby_hub::testutils::TestHub`: the real hub, with an operator whose `commit` signs as a session would.
 
 ## On the session
