@@ -47,8 +47,7 @@ if (out) {
 }
 execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
 
-const stellar = process.platform === "darwin" ? "brew install stellar-cli"
-  : `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="${join(root, ".tools/bin")}"`;
+const stellar = `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="${join(root, ".tools/bin")}"`;
 console.log(`
 Made apps/${name}. Building it needs \`rustup target add wasm32v1-none\` and
 \`stellar\` 30 or newer: ${stellar}

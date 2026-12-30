@@ -75,8 +75,7 @@ function fill(name: string, sdk: string) {
     process.exit(1);
   }
 
-  const stellar = process.platform === "darwin" ? "brew install stellar-cli"
-    : `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="${resolve(name, ".tools/bin")}"`;
+  const stellar = `curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="${resolve(name, ".tools/bin")}"`;
   console.log(`
 Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v1-none\`, and
 \`stellar\` 30 or newer: ${stellar}
