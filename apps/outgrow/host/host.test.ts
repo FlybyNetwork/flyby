@@ -67,6 +67,15 @@ test("the hourly limit holds over a new start of the host, and what was refused 
   assert.ok(spend(again, "given", 40n, 100n, 3_600_000), "the first is an hour old");
 });
 
+test("a limit that was spent while the clock was a day ahead holds nothing back once that is set right", () => {
+  const saved = {}, day = 86_400_000;
+  assert.ok(spend(saved, "given", 100n, 100n, day));
+  assert.equal(spend(saved, "given", 1n, 100n, day + 1000), undefined, "within the hour");
+  assert.ok(spend(saved, "given", 60n, 100n, 2000));
+  assert.equal(spend(saved, "given", 41n, 100n, 3000), undefined, "what it gave since counts");
+  assert.deepEqual(JSON.parse(JSON.stringify(saved)), { given: [{ at: 2000, amount: "60" }] });
+});
+
 /** Both clocks go by the mocked time: the computer's, and the one that nobody sets. Gives back what ends that. */
 function mockClocks(apis: ("setInterval" | "setTimeout")[]) {
   mock.timers.enable({ apis: [...apis, "Date"], now: 1_000_000_000 });

@@ -88,7 +88,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
 
   // The waits between tries go by a clock that nobody sets, or one that was ahead and is set right would hold them up for as long.
   let [told, next] = [0, 0], filling: Promise<void> | undefined;
-  const lately = () => (saved.fills ?? []).filter((time) => time > Date.now() - HOUR_MS);
+  // One from later than now was noted by a clock that was wrong, and would count for as long.
+  const lately = (now = Date.now()) => (saved.fills ?? []).filter((time) => time <= now && time > now - HOUR_MS);
   const isOpen = async () => (await look.view({ ...at, args: { player: me, after: 0n } })).value.is_open;
   async function fill() {
     await approve();
@@ -190,6 +191,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   /** Settles what is overdue. A player whose bet had no timer would else settle only what they won. */
   async function end() {
     await follow();
+    // A bet's end is a time of day, so this has to be one.
     const now = Date.now(), began = performance.now();
     const due = [...open].filter(([, one]) => one.due <= now && one.next <= began).sort(([, a], [, b]) => a.next - b.next || a.due - b.due);
     for (const [id, one] of due) {

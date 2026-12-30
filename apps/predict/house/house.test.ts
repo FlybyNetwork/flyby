@@ -351,6 +351,19 @@ test("a clock that is set right a day back neither lengthens the wait for a depo
   assert.match(String(reports[0]?.why), /did not arrive/);
 });
 
+test("fillings from a clock that was a day ahead hold none back once that is set right, also after a restart", async (t) => {
+  const set = clock(t);
+  set(86_400_000);
+  const world: World = { banked: 0n, held: PURSE };
+  const ahead = await house(t, {}, world);
+  await ahead.looks(12 * MOST + 12);
+  assert.deepEqual([ahead.calls.length, ahead.reports.at(-1)!.kind], [MOST, "holding back"]);
+  ahead.stop();
+  set(0);
+  const { calls, kept } = await house(t, { fills: ahead.kept().fills }, world);
+  assert.deepEqual([calls, kept().fills.length], [["fund 1000"], 1]);
+});
+
 test("a clock that is ahead or behind has no bet settled twice within a minute, and none before it is overdue by that clock", async (t) => {
   const set = clock(t);
   const world: World = { ...full, events: [{ block: 1n, bet: [1n, 60_000] }, { block: 2n, bet: [2n, -600_000] }], refuses: { 1: "NotOver", 2: "NotOver" } };

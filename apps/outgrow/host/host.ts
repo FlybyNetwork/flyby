@@ -51,7 +51,8 @@ interface Saved extends Room {
 
 /** Counts `amount` before it is sent, and gives how to take that back, or nothing if it would be more than `most` an hour. */
 export function spend(saved: { pocketed?: Spent; given?: Spent }, on: "pocketed" | "given", amount: bigint, most: bigint, now = Date.now()) {
-  const spent = (saved[on] ?? []).filter((one) => now - one.at < 3_600_000);
+  // One from later than now was noted by a clock that was wrong, and would count for as long.
+  const spent = (saved[on] ?? []).filter((one) => one.at <= now && now - one.at < 3_600_000);
   if (spent.reduce((sum, one) => sum + BigInt(one.amount), amount) > most) return;
   const one = { at: now, amount: String(amount) };
   saved[on] = [...spent, one];
