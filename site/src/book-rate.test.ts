@@ -17,7 +17,7 @@ const cases = (path: string): Case[] => text(path).split("\n== ").slice(1).filte
     ms: Number(/the disk took ([\d.]+) ms/.exec(one)?.[1]),
   }));
 });
-const [rates, long, shares] = ["rate", "long", "share"].map((name) => cases(`evidence/book-${name}.txt`)) as [Case[], Case[], Case[]];
+const [rates, long, shares, rules] = ["rate", "long", "share", "rule"].map((name) => cases(`evidence/book-${name}.txt`)) as [Case[], Case[], Case[], Case[]];
 const some = (of: Case[], name: RegExp, where = "") => {
   const found = of.filter((one) => one.where.includes(where) && name.test(one.name));
   assert.ok(found.length > 1, `${name} ${where}`);
@@ -44,6 +44,11 @@ const [one, none, two] = [/with 16 offers and one/, /the same 16 offers/, /with 
 /** The maker with 16 offers that move both tokens, beside the ten: the same case is in all three outputs. */
 const same = [...some(rates, beside), ...some(shares, /with 16 offers and both/)];
 const both = range([...same, ...some(long, beside)].map((it) => it.share || (100 * it.maker) / it.all));
+const rule = (name: RegExp) => {
+  const calls = (where: string) => range(some(rules, name, where).map((it) => it.maker));
+  return { disk: calls("disk"), memory: calls("memory"), share: range(some(rules, name).map((it) => it.share)) };
+};
+const kept = rule(/with both sums kept/), asWanted = rule(/as it wants/);
 const memory = same.filter((it) => it.where === "memory");
 const line = (path: string, holds: string) => text(path).split("\n").find((it) => it.includes(holds))!;
 const flat = (path: string) => text(path).replace(/\s+/g, " ").replace(/\]\([^)]*\)|\[|<[^>]+>/g, "");
@@ -91,6 +96,9 @@ test("each figure about calls that change the book is the recorded one", () => {
     ]],
     ["evidence, book-share", line("evidence/README.md", "(book-share.txt)"), [
       `${none} of 100 calls are a maker's if it places the same 16 offers again`, `it's ${one} if they move one, and ${both} if they move both`, `An equal share is ${equal}.`, `instead of 16 it gets ${two}`,
+    ]],
+    ["evidence, book-rule", line("evidence/README.md", "(book-rule.txt)"), [
+      `it gets ${kept.disk} calls a second beside those ten people, and ${asWanted.disk} without that rule. In memory it's ${kept.memory}, and ${asWanted.memory} without. That is ${kept.share} of 100 calls, and ${asWanted.share} without`,
     ]],
   ];
   for (const [where, words, sentences] of said) for (const sentence of sentences) assert.ok(words.includes(sentence), `${where}: ${sentence}`);
