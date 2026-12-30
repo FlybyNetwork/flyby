@@ -15,6 +15,9 @@ In memory it is busy most of the time with 10 people too. Our public session, wh
 In these runs the disk was quick, at about 1.9 ms for a flush. At other times it takes 3.3 ms, and then all calls together come to about 44 a
 second instead of 72: see book-long.txt.
 
+The script counted flushes until the last answer, a little after the time that the blocks are counted for. So "for each block" is somewhat too
+high here, most of all with 50 people. The script has since been put right.
+
 What follows is the log of the six runs. Left out is only what came before it: Node's version, the room in memory and the
 list of containers, which had this one alone.
 

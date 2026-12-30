@@ -67,13 +67,13 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
   goes, and its owner gets the money back. An account that has more than 8 offers on that side loses one of its own instead, but someone with a
   lot of test money and several accounts can still push others' offers out, and then cancel. One call in a block can change the book, so
   someone who sends very many can hold up everyone's.
-- **Turns:** when several calls wait for the book, the one that finishes first gets the block, however long the others have waited. The others
-  have to be sent again, which the SDK's `run` does. On a PC, straight to the engine and with everyone waiting for each answer, a maker alone
-  got [66 calls a second](../../evidence/book-rate.txt) through while the disk was quick. Beside 10 people who each moved an offer without a
-  pause it got 1 to 3, of 72 in all, and of [44 while the disk was slower](../../evidence/book-long.txt). It
-  [had far better odds](../../evidence/book-share.txt) when it placed the same offers again, which moves no tokens. A call that doesn't trade
-  moves dollars only if the dollars of all the account's bids change (price times amount), and coins only if the coins of all its asks do. So
-  bids at other prices need other amounts.
+- **Turns:** when several calls wait for the book, the engine's code gives the block to the one that finishes first. The others have to be sent
+  again, which the SDK's `run` does. On a PC, sending straight to the engine and waiting for each answer, one maker alone got
+  [66 calls a second](../../evidence/book-rate.txt), each with all 16 offers. With 10 people who each moved an offer without a pause, 72 ran a
+  second, 1 to 3 of them the maker's. When the PC's disk was slower, [44 ran in all](../../evidence/book-long.txt).
+- **Better odds:** a call that moves no tokens is usually done sooner. A maker who placed the same offers again got
+  [23 to 31 of 100 calls](../../evidence/book-share.txt). The contract holds the dollars of your bids (price times amount) and the coins of
+  your asks. A call that doesn't trade usually moves tokens only if one of these two sums changes.
 - **TESTUSD** is our own test token. It can be withdrawn to Stellar and added again.
 - **The key** to somebody's money is only in their browser. Logging in with the same account elsewhere doesn't bring it back.
 - The contract can also end an offer at a set time, or replace all offers of an account in one call. The page doesn't use either.

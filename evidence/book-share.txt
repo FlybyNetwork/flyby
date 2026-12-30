@@ -8,13 +8,16 @@ it every 5 ms, which is part of the time that a call takes, and sends a call aga
 session. The script runs on the same threads as the engine.
 
 Two runs of `node evidence/book-rate.ts 20 9940 share`, the first with the engine's folder on the PC's disk, the second in memory. Each case
-comes twice, in one order and back. Of the calls that wait to change the book, the engine takes the one that finishes first, and one that has
-waited longer has no better odds. Exchange holds the dollars of an account's bids, price times amount, and the coins of its asks. A call that
-doesn't trade moves a token only if one of these two sums changes. To move no token, the maker placed the same offers again, so there its
-prices didn't change. To move one, its asks kept their amounts at new prices.
+comes twice, in one order and back. Of the calls that wait to change the book, the engine takes the one that finishes first. That is from the
+engine's code, and wasn't measured by itself. Exchange holds the dollars of an account's bids, price times amount, and the coins of its asks.
+A call that doesn't trade usually moves a token only if one of these two sums changes. To move no token, the maker placed the same offers
+again, so there its prices didn't change. To move one, its asks kept their amounts at new prices.
 
 During the sixth case on the disk, that got slower by itself: from 1.9 ms for a flush to 3.3, and all calls from 72 a second to 44. See
 book-long.txt.
+
+The script counted flushes until the last answer, a little after the time that the blocks are counted for. So "for each block" is somewhat too
+high here. The script has since been put right.
 
 What follows is the log of the two runs. Left out is only what came before it: Node's version, the room in memory and the
 list of containers, which had this one alone.

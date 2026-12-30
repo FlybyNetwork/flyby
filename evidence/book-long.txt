@@ -10,9 +10,10 @@ A maker who replaces all 16 of its offers in one call, beside 10 people who each
 its folder on the PC's disk. The script has since got more output for its other cases, and measures the same.
 
 All calls together came to about 72 a second for part of each run, and to about 44 for the rest. The engine asked the disk for 6 flushes a
-block all the time. What changed was how long the disk took for one: 1.9 ms or 3.3 ms. It went from one to the other and back by itself, at
-other times in each run. The last log is of the disk without any engine: a program appended 4 KiB to a file for six minutes and waited each
-time until the disk had it. There the same change came after 320 seconds. We don't know why this disk does that. It is a virtual one, a
+block all the time. What changed was how long the disk took for one: 1.9 ms or 3.3 ms. It changed by itself: once in the first
+run, four times in the second and twice in the third. The last log is of the disk without any engine: a program appended 4 KiB to a file for
+six minutes and waited each time until the disk had it. That program is in the script now, as `node evidence/book-rate.ts 360 9940 disk`.
+There the same change came after 320 seconds. We don't know why this disk does that. It is a virtual one, a
 file on the drive of Windows. Another computer's disk has a speed of its own, and this rate goes with it.
 
 What follows are the four logs. Left out are only a list of the disk's counters that was kept beside them, and Node's version. Where nothing

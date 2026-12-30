@@ -3,23 +3,24 @@
 // sends a call again that lost its turn, as the SDK's `run` does. The calls go straight to the engine, with no gateway or network between.
 // The maker's offers are made by our market maker's own rule, for a price that goes up and down by 0.04%.
 // The engine waits until its folder has each block, so it matters where that is. TMPDIR names the place, and the output says it.
-// Usage: FLYBY_ENGINE=<folder of the engine> node evidence/book-rate.ts [seconds] [port] [share | long | trimmed]
+// Usage: FLYBY_ENGINE=<folder of the engine> node evidence/book-rate.ts [seconds] [port] [share | long | trimmed | disk]
 // With the word share it measures only which part of the calls the maker gets beside 10 people: with 2 to 16 offers in each call, with
 // 16 whose amounts change so that a call moves both tokens or one, and with the same 16 again, which moves none. Each case comes twice, in
 // this order and back.
 // With the word long it measures only the maker beside 10 people, and says every 10 s how it goes, and what the engine and the disk did.
 // With trimmed it does the same while old blocks go after three minutes, as a session lets them go after hours or days.
+// With disk there is no engine: it appends 4 KiB to a file, waits until the disk has it, and says every 10 s how long that took.
 // It needs no Stellar network, and everything it makes is gone when it ends.
 
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statfsSync, statSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, statfsSync, statSync, writeSync } from "node:fs";
 import { open as openFile } from "node:fs/promises";
 import { cpus, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate as turn, setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { connect, deploy, fund, gas, NoAnswer, openWallet, run, TOKEN, toEngine, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -38,7 +39,7 @@ import { GAP_MS } from "../gateway/src/pace.ts";
 
 const [SECONDS = 20, PORT = 9940] = process.argv.slice(2, 4).map(Number);
 const only = process.argv[4], isShare = only === "share";
-assert(SECONDS > 0 && PORT > 0 && [undefined, "share", "long", "trimmed"].includes(only), "Usage: node evidence/book-rate.ts [seconds] [port] [share | long | trimmed]");
+assert(SECONDS > 0 && PORT > 0 && [undefined, "share", "long", "trimmed", "disk"].includes(only), "Usage: node evidence/book-rate.ts [seconds] [port] [share | long | trimmed | disk]");
 /** What a lot costs, in the dollar's smallest unit: $0.25 for one XLM. */
 const PRICE = 25_000;
 const OFFERS = 16;
@@ -46,8 +47,8 @@ const OFFERS = 16;
 const FUNDS = { base: 1_000_000, quote: 1_000_000 * PRICE };
 const { place, orders } = Exchange.v0_1;
 
-const engine = await findEngine();
-assert(engine, "There is no engine here. FLYBY_ENGINE can name its folder");
+const engine = only === "disk" ? undefined : await findEngine();
+assert(engine || only === "disk", "There is no engine here. FLYBY_ENGINE can name its folder");
 const dir = mkdtempSync(join(tmpdir(), "flyby-book-"));
 const signer = Ed25519Signer.fromSeed(randomBytes(32));
 let node: Awaited<ReturnType<typeof startNode>> | undefined;
@@ -56,6 +57,34 @@ const end = async () => {
   rmSync(dir, { recursive: true, force: true });
 };
 process.once("SIGINT", () => void end().then(() => process.exit(130)));
+
+const proc = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+/** The disk under the folder so far: writes, the milliseconds they took, flushes, and theirs. Only Linux says. */
+function disk() {
+  const { dev } = statSync(dir), at = `${(dev >> 8) & 0xfff} ${(dev & 0xff) | ((dev >> 12) & 0xfff00)} `;
+  const all = proc("/proc/diskstats").split("\n").map((line) => line.trim().replace(/ +/g, " ")).find((line) => line.startsWith(at))?.split(" ").map(Number) ?? [];
+  return [all[7] ?? 0, all[10] ?? 0, all[18] ?? 0, all[19] ?? 0] as const;
+}
+async function diskAlone() {
+  const file = openSync(join(dir, "write"), "w"), page = Buffer.alloc(4096, 1), began = performance.now();
+  console.log(`${new Date().toISOString()} ${dir}\nuntil s | writes/s | ms at the median | flushes/s, ms each`);
+  for (let i = 1; performance.now() < began + SECONDS * 1000; i++) {
+    const from = performance.now(), before = disk(), took: number[] = [];
+    for (; performance.now() < began + i * 10_000; await turn()) {
+      const start = performance.now();
+      writeSync(file, page);
+      fsyncSync(file);
+      took.push(performance.now() - start);
+    }
+    const to = performance.now(), seconds = (to - from) / 1000, [flushes, ms] = disk().slice(2).map((n, k) => n - before[k + 2]!) as [number, number];
+    console.log([((to - began) / 1000).toFixed(0), (took.length / seconds).toFixed(0), took.sort((a, b) => a - b)[took.length >> 1]!.toFixed(2), `${(flushes / seconds).toFixed(0)}, ${(flushes ? ms / flushes : 0).toFixed(2)}`].join(" | "));
+  }
+  closeSync(file);
+}
+if (only === "disk") {
+  await diskAlone().finally(end);
+  process.exit();
+}
 
 try {
   node = await startNode({ dir, operator: toBase58(signer.publicKey.ed25519), port: PORT, blockMs: 10 });
@@ -125,8 +154,11 @@ try {
   const person = (wallet: Wallet, i: number) => moves(wallet, [[offer(i % 2 === 0, 20 + i, 500n)], [offer(i % 2 === 0, 30 + i, 501n)]]);
 
   async function measure(what: string, callers: Caller[], offers = OFFERS, all: Sent[] = []) {
-    const first = await height(), end = performance.now() + SECONDS * 1000, before = performance.eventLoopUtilization(), disk = used();
-    await Promise.all(callers.map((call) => call((one) => all.push(one), () => performance.now() > end)));
+    const first = await height(), end = performance.now() + SECONDS * 1000, before = performance.eventLoopUtilization(), was = disk();
+    const [[busy, now]] = await Promise.all([
+      sleep(SECONDS * 1000).then(() => [performance.eventLoopUtilization(before).utilization, disk()] as const),
+      ...callers.map((call) => call((one) => all.push(one), () => performance.now() > end)),
+    ]);
     // The rate leaves out what was answered later, when fewer compete. How long a call took counts those too, as they are often the slow ones.
     const inTime = all.filter((one) => one.block && one.at <= end), late = all.filter((one) => one.at > end), blocks = new Map<number, number>();
     for (const { block } of inTime) blocks.set(block!, (blocks.get(block!) ?? 0) + 1);
@@ -137,7 +169,7 @@ try {
       const ms = some.map((one) => one.ms).sort((a, b) => a - b);
       return `${ms[Math.floor(ms.length / 2)]!.toFixed(0)} ms at the median, and ${ms[Math.floor(ms.length * 0.95)]!.toFixed(0)} ms at most for 95 of 100; ${some.filter((one) => !one.block).length} of ${some.length} had no answer`;
     };
-    const busy = performance.eventLoopUtilization(before).utilization, [flushes, flushMs] = used().slice(4).map((n, i) => n - disk[i + 4]!) as [number, number];
+    const [flushes, flushMs] = now.slice(2).map((n, i) => n - was[i + 2]!) as [number, number];
     console.log(`${what}: ${a(inTime.length)} calls a second, with this script itself busy ${(busy * 100).toFixed(0)}% of the time`);
     console.log(`  ${a(made)} blocks a second, ${blocks.size} of ${made} with a call, at most ${most(blocks.values())} in one`);
     console.log(`  a call took ${took(all)}. ${late.length} ended after the ${SECONDS} s, and count only here`);
@@ -162,7 +194,6 @@ try {
     return ms;
   }
 
-  const proc = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
   /** What the engine's processes have used so far, and the disk under its folder. Only Linux says. */
   function used() {
     let [cpu, mb] = [0, 0];
@@ -172,10 +203,7 @@ try {
       cpu += (Number(stat?.[11] ?? 0) + Number(stat?.[12] ?? 0)) / 100;
       mb += Number(/^write_bytes: (\d+)/m.exec(proc(`/proc/${pid}/io`))?.[1] ?? 0) / 1e6;
     }
-    const { dev } = statSync(dir), at = `${(dev >> 8) & 0xfff} ${(dev & 0xff) | ((dev >> 12) & 0xfff00)} `;
-    const disk = proc("/proc/diskstats").split("\n").map((line) => line.trim().replace(/ +/g, " ")).find((line) => line.startsWith(at))?.split(" ").map(Number) ?? [];
-    // Writes, the milliseconds they took, flushes, and theirs.
-    return [cpu, mb, disk[7] ?? 0, disk[10] ?? 0, disk[18] ?? 0, disk[19] ?? 0] as const;
+    return [cpu, mb, ...disk()] as const;
   }
   /** Says every 10 s what happened in them. */
   async function watch(all: Sent[], signal: AbortSignal) {
@@ -202,9 +230,9 @@ try {
 
   const TMPFS = 0x01021994;
   console.log(`${new Date().toISOString()}, ${cpus()[0]?.model}, load ${loadavg().map((n) => n.toFixed(1)).join(" ")}`);
-  console.log(engine.version);
+  console.log(engine!.version);
   for (const name of ["thruput", "hog-devnode"]) {
-    const file = join(engine.folder, name);
+    const file = join(engine!.folder, name);
     if (existsSync(file)) console.log(`${name} SHA-256 ${createHash("sha256").update(readFileSync(file)).digest("hex")}`);
   }
   const writes: number[] = [];
@@ -222,11 +250,13 @@ try {
       dir, hours: 0.05, tip: height, unread: () => Infinity, copied: node.copied, count: async (at) => at, pack: async () => {}, forget: async () => {}, onError: console.error,
     });
     const all: Sent[] = [], over = new AbortController(), watching = watch(all, over.signal);
+    // An error there is thrown below. Unheard until then, it would end the script and leave the engine.
+    watching.catch(() => {});
     // Both end before the engine does, also after an error.
     await measure("The maker beside 10 people", [quotes(), ...ten], OFFERS, all).finally(async () => {
       over.abort();
-      await watching;
       if (newest) await newest.stop();
+      await watching;
     });
     if (newest) console.log(`The first block that is still there: ${newest.oldest()}`);
     const log = readFileSync(join(dir, "chain/indexer/indexer-db/LOG"), "utf8").split("\n");
