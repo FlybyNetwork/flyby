@@ -8,81 +8,110 @@ description: Build a Stellar contract whose state runs in a Flyby session, which
 Flyby is an unaudited prototype on Stellar testnet. Use test money only.
 
 Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
+Asked to build something? Go through [Start](#start) from top to bottom.
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
 makes a block about every 10 ms while people use it, on our server
-(https://flyby.network/docs/concepts/#pace). `evidence/README.md` has the numbers, also for Thruput's release without our patches. The record changes in the session, is committed to
+(https://flyby.network/docs/concepts/#pace). The record changes in the session, is committed to
 Stellar when the app asks, and is released at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 
 A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026.
-Our public session runs Thruput's engine with our patches, for short blocks and many small calls on one machine. `npm start` fetches the same build if there is one for the system, and otherwise uses Thruput's release. Session contracts use Thruput's
+Our public session runs Thruput's engine with our patches, for short blocks and many small calls on one machine. Session contracts use Thruput's
 Rust SDK, not Soroban's. It's new, so read https://www.thruput.network/llms.txt instead of relying on memory. Those docs can be ahead of
 what Flyby uses: `thruput-sdk` 0.67.0 (https://docs.rs/thruput-sdk/0.67.0) and `thruput` 0.49.1.
 
 ## Start
 
-Needs Node 22.18 or newer. To build contracts, and to start a session where there's no finished build of the engine (Linux on x86-64 with glibc 2.39, Macs with an Apple chip and macOS 26), also Rust with `rustup`. Work in a clone of the Flyby repository.
-`npm start` runs a session on Stellar testnet, its page and eleven apps, until you stop it:
+The way for everybody is a project of the user's own on our public session. Nothing of Flyby runs on their computer but the compiler and the page,
+and they need no account, key or wallet. Everything below is yours to do: don't send the user a list.
+
+### 1. Look at the computer
+
+Before you install anything, check the system and chip (`uname -sm`), the free disk (`df -h "$HOME"`) and the memory (`free -h`, on a Mac `sysctl -n hw.memsize`).
+
+- Disk: 10 GB free. The tools and the project take about 5 GB, and the first build some more for a while. With less, tell the user and stop before you install.
+- Memory: 2 GB for the build were enough with 2 processor threads. It used up to 1.4 GB, and with more threads it uses more. If less than 4 GB is free, put `CARGO_BUILD_JOBS=2` before `npm run setup` and `npm run contracts`.
+- Short of disk later: `rm -rf engine/target stellar/target` in the project frees about 600 MB, and the next build takes longer.
+
+Then see what's there already, and install only what's missing:
+
+- Node 22.18 or newer: `node --version`
+- Rust 1.96 or newer, with `rustup`: `rustup --version` and `cargo --version`. An older one: `rustup update stable`
+- `rustup target list --installed` has `wasm32v1-none`
+- The `stellar` tool, 30 or newer: `stellar --version`
+- A C compiler: `cc --version`. On a Mac ask `xcode-select -p` instead, as `cc` opens a window if there's none.
+
+### 2. Install what's missing
+
+First the C compiler, as only that needs the user. Ask for just that, in one sentence:
+
+- Mac: run `xcode-select --install`, and ask the user to press Install in the window that opens.
+- Ubuntu or Debian: `sudo apt update && sudo apt install -y build-essential curl git libdbus-1-3`. Show the user this line and run it only after a yes. If sudo wants a password, the user runs it in their own terminal.
+- Other Linux on x86-64: a C compiler, `curl`, `git` and libdbus from its own package manager, in the same way. We've only tried Ubuntu.
+
+The rest is the same on every Mac and Linux, goes into the user's home folder and needs no password. Node:
 
 ```sh
-git clone https://github.com/FlybyNetwork/flyby
-cd flyby
-npm start
+at=https://nodejs.org/dist/latest-v24.x
+file=$(curl -fsSL $at/SHASUMS256.txt | grep -o "node-v.*-$(uname -s | tr A-Z a-z)-$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/').tar.gz")
+mkdir -p "$HOME/.local/node" && curl -fsSL "$at/$file" | tar -xz -C "$HOME/.local/node" --strip-components 1
 ```
 
-In a second terminal, this takes one record and one token all the way through:
+Rust, its part for Stellar, and Stellar's tool, ready-made. Compiling that tool takes over ten minutes:
 
 ```sh
-npm run example
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+"$HOME/.cargo/bin/rustup" target add wasm32v1-none
+curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$HOME/.cargo/bin"
 ```
 
-- It's ready when it prints `Ctrl-C stops everything.` The gateway listens on `http://127.0.0.1:8787`.
-- The first run downloads the engine. On a system without a build of ours it compiles Thruput's release for some minutes, and `CARGO_BUILD_JOBS=4 npm start` spares some cores.
-- `npm start -- --network local` uses a private Stellar network in Docker, and only prices come from outside.
-- All the apps want 8 GB of memory. For your own you need none of them: `npm start -- --apps site`.
-- Ignore price source warnings.
-
-To build contracts you need `stellar` 30 or newer. Check `stellar --version`, and `brew upgrade stellar-cli` an old one. On a Mac:
+Put this before your commands if each starts in a new shell. If you installed Node, add it to the user's `~/.zprofile` (Mac) or `~/.profile` (Linux) too, and say so:
 
 ```sh
-rustup target add wasm32v1-none
-brew install stellar-cli
+export PATH="$HOME/.local/node/bin:$HOME/.cargo/bin:$PATH"
 ```
 
-On Linux, in the repository's folder, take Stellar's ready-made one, without sudo. Ignore its hint about PATH:
+- **Mac with an Intel chip:** the same lines. We built a new project on one with macOS 12. Don't take `stellar` from Homebrew, which would compile it. The tests of the session contract don't build there.
+- **Windows:** everything goes inside Ubuntu in WSL, Node and the project too. `wsl --list --quiet` shows whether it's there. If not, ask the user to run `wsl --install` in PowerShell as administrator, restart if it says so, open Ubuntu and choose a name and password there. From PowerShell, run commands as `wsl -d Ubuntu -- bash -lc 'cd ~ && …'`, with the lines for Ubuntu. Work in `~`, not under `/mnt/c`. If `command -v node` starts with `/mnt/`, that's Windows's: install one inside. We build in Ubuntu under WSL all the time, but haven't tried `wsl --install` on a new Windows, nor its browser: try http://localhost:5180 there.
+- **Linux on ARM:** not tried. Stellar and Thruput have builds for it, so the lines for Ubuntu may work.
+
+Never ask for a password, key or other secret, and never turn off a protection of the computer.
+
+### 3. Make the project
+
+In a folder that is in no other npm project. The name is the app's:
 
 ```sh
-rustup target add wasm32v1-none
-curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"
+npx --yes --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
+cd garden
+npm run setup
+npm run contracts
+npm run dev
 ```
 
-Don't compile the Stellar tool with cargo unless you must: it takes over ten minutes.
+It starts as a working counter. All of it, with everything from step 2 but Node, took 4 minutes on a PC with 4 threads, 5½ on 2 threads with 2 GB of memory, and 7 on a busy Mac ([each step](https://github.com/FlybyNetwork/flyby/blob/main/evidence/new-computer.txt)). Run `setup` and `contracts` in the background with their output in a file,
+and look at it now and then. `dev` deploys the app and then goes on serving the page, so it stays in the background.
 
-Make an app. It starts as a working counter with a page. Run the second command again after you change a contract:
+It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` prints `Contracts: C…` and `Local: http://127.0.0.1:5180/`, or another port if that one is taken. Ignore npm's warnings about `allow-remote`.
 
-```sh
-npm run new -- garden
-npm run contracts -- garden
-```
+- `rust-src` or `library/Cargo.lock` is missing: `rustup toolchain uninstall nightly-2026-07-01; rustup toolchain install nightly-2026-07-01 --component rust-src --target riscv32im-unknown-none-elf`
+- `linker cc not found`: the C compiler is missing.
+- A build is killed, or ends without an error of its own: too little memory. Put `CARGO_BUILD_JOBS=1` before it.
+- `cargo test` stops at `valid_indices_.size()`: your container may only use processor cores with high numbers. Give it those from 0, as in `--cpuset-cpus 0-1`.
+- The session doesn't answer: look at https://session.flyby.network/status, and try again later.
 
-While `npm start` runs, this deploys it, serves http://127.0.0.1:5180 and goes on:
+### 4. Build what the user wants
 
-```sh
-npm run dev -w @flyby/garden
-```
-
-The tests of its session contract are in `apps/garden/contract/tests`, and those of the Stellar one in `apps/garden/stellar/src/test.rs`:
+The app is in `apps/garden`: `stellar/src` (the contract on Stellar), `contract/src` (the one on the session), `src` (the page) and `deploy.ts`.
+Change it, run `npm run contracts` again after a change to a contract, and start `npm run dev` again, which deploys what changed. The tests:
 
 ```sh
 (cd engine && cargo test -p garden)
 (cd stellar && cargo test -p flyby-garden)
 ```
 
-Without the repository, on our public session instead of `npm start`: `npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden` makes a
-project with the same folders and commands. Then `cd garden`, `npm run setup` once, `npm run contracts` and `npm run dev`.
-It starts as the counter only.
-
-Or start from a template, tests included, with `npm run new -- garden --from <name>`:
+Everything else named below is in the repository. Your first build left a copy to read in `~/.cargo/git/checkouts/flyby-*/*`, and it's at https://github.com/FlybyNetwork/flyby.
+Read the app in it that is closest to what you make, [each explained](https://flyby.network/docs/templates/):
 
 - `budget`: a program that spends money within a limit and an end time
 - `stream`: pay by the second, to a Stellar account
@@ -90,10 +119,24 @@ Or start from a template, tests included, with `npm run new -- garden --from <na
 - `predict`: bets on the price of bitcoin, up or down for ten seconds, against a bank in the contract
 - `dice`: random values, with scores kept on Stellar
 
-[What each does](https://flyby.network/docs/templates/). The counter is in `stellar/counter/src/lib.rs`,
-`engine/counter/src/lib.rs` (for the session) and `examples/counter.ts` (the client).
+At the end tell the user the address of the page, what you built, how to start it again (`npm run dev` in the project), and that it's test money on testnet. To let others use it: https://flyby.network/docs/online/
 
-The counter's record is defined once, in `apps/garden/stellar/src/record.rs` (the templates of `--from` have their own encoding). Both contracts compile that file, and `record!` gives it `to_state` and
+### A session of your own
+
+Only if the user asks for one, or changes Flyby itself. Check first: 8 GB of free memory, well over 10 GB of free disk, 6 processor threads, and Linux on x86-64 with glibc 2.39 or a Mac with an Apple chip and macOS 26,
+the systems we have a finished engine for. If one is missing, say so in one sentence and stay on the public session.
+
+```sh
+git clone https://github.com/FlybyNetwork/flyby
+cd flyby
+npm start -- --apps site
+```
+
+It's ready when it prints `Ctrl-C stops everything.` Its address is http://127.0.0.1:8787. `npm start` alone also starts our eleven apps. In a second terminal `npm run new -- garden --from dice` makes an app from one of the five above, and without `--from` a counter. Then `npm run contracts -- garden` and `npm run dev -w @flyby/garden`.
+
+## Records
+
+The counter's record is defined once, in `apps/garden/stellar/src/record.rs` (the five apps above have their own encoding). Both contracts compile that file, and `record!` gives it `to_state` and
 `from_state` with the same bytes on both sides. Fields: whole numbers from `u32` to `i128`, `bool`, `Address`, `BytesN<32>` or another record.
 768 bytes at most, or it doesn't build. Put rules that need no storage there too. To add a field, change this file only, then build the contracts.
 A contract upgraded in place can't read rows stored with the old fields: give the new record a storage key of its own, and make it from the old one where missing.
@@ -206,7 +249,7 @@ after each release. `apps/predict` does: its `deploy.ts` locks it with `join`, a
 ```ts
 import { clientOptions, engineAddress, gas, openFlyby, run } from "@flyby/sdk";
 
-const flyby = await openFlyby("http://127.0.0.1:8787");
+const flyby = await openFlyby("https://session.flyby.network");
 const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
 await flyby.faucet(player.account.address); // test networks only
 // `Counter` comes from src/garden.ts, which the build writes; `app` and `home` are in public/app.json, which `dev` writes.

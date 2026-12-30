@@ -100,6 +100,8 @@ test("what agents read names the versions we use", () => {
     assert.deepEqual(sorted(found(path, /thruput-sdk(?:` |\/)([\d.]+\d)/g)), [sdk], path);
     assert.deepEqual(found(path, /`thruput` ([\d.]+\d)/g), [engine], path);
   }
+  const nightly = found("engine/rust-toolchain.toml", /^channel = "(.+)"/gm);
+  assert.deepEqual([...new Set(found("site/public/skill.md", /\b(nightly-[\d-]+\d)/g))], nightly, "skill.md");
 });
 
 test("the core that Thruput's release is asked to run is the one that our patches are for", () => {
