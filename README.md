@@ -105,7 +105,8 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 | The same tap, until its odds are fixed by the first price seen after it | [483 ms](evidence/taps.txt) at the median |
 | Locking our counter's record on testnet | [0.079 XLM](evidence/fees.txt), 0.115 as the first on a hub, and [2.75](https://flyby.network/docs/project/#costs) the first time with its code |
 | `docker compose up` in a fresh clone on a 2016 laptop with 4 cores, until every page was up | [10 minutes and 27 seconds](evidence/first-start.txt) |
-| The same with `npm start -- --release`, on 6 threads of a Ryzen 7 9850X3D, with 78 seconds for building Thruput's release. With the engine downloaded it isn't measured yet | [3 minutes and 32 seconds](evidence/first-start.txt) |
+| The same with `npm start`, which downloads the engine, on 6 threads of a Ryzen 7 9850X3D | [2 minutes and 9 seconds](evidence/first-start.txt) |
+| The same with `npm start -- --release`, with 78 seconds for building Thruput's release | [3 minutes and 32 seconds](evidence/first-start.txt) |
 
 [How we measured, and the rest](evidence/README.md)
 
