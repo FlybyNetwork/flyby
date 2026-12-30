@@ -23,7 +23,30 @@ const mostRefused = (names: string[], least: number) => {
 
 test("names that people have pass, also those that hide a bad word", () => {
   passes(["Scunthorpe", "Cassandra", "Dickens", "Essex", "Hancock", "Cockburn", "Penistone", "Shiitake", "Badminton", "Talbot", "Nigel", "Dickinson", "Bích Ngọc", "Mass Effect", "Pen Island"]);
+  passes("Yamashita Takeshita Morishita Kinoshita Matsushita Cocker Babcock Hitchcock Alcock Woodcock Peniston Dickson Cummings Vandyke Heraclitus Georgy Harmon Brandy Randy Margie Mickey Spike Morgan Allan Nazir Nazim Ashkenazi Marsel Willie Jesus".split(" "));
   passes(["Ash88", "xX_Ash_Xx", "J.R.R. Tolkien", "Jean-Luc", "Zoë", "Łukasz", "Søren", "Иван", "Ελένη", "محمد", "שרה", "प्रिया", "विष्णु", "สมชาย", "김민준", "さくら", "田中 太郎", "李小龙", "Ayşə"]);
+});
+
+test("everyday words pass, also those that hide a bad word, and with a number", () => {
+  const words = `Tester Tested Testing Contester Protest Greatest Classes Classmate Glasses Sunglasses Compass Compasses Molasses Assess Assessor Assassin Passenger Bassist Trespasser
+    Embassy Hourglass Grasshopper Potassium Twinkle Twinkling Twinkler Twinkletoes Trigger Triggered Outrigger Digger Tigger Swagger Stagger Snigger Tinkerbell Stinker Thinker
+    Swanky Spanky Yankee Skyscraper Scraper Scrapper Scrappy Trapper Wrapper Rapper Snapper Grapes Grapevine Drapery Therapist Parapet Sandman Closer Loser Chooser Flosser Glosser
+    Cushion Cushions Pincushion California Californian Indonesia Indonesian Nigeria Nigerian Montenegro Bungalow Treatment Trimming Brimming Prickly Squawk Author Authority Chorister
+    Aphorism Epoch Epochal Hypochondriac Marmoset Panther Panting Peanut Coconut Butter Butterfly Button Boot Boots Boost Booboo Bamboo Taboo Titan Titanic Title Constitution Petition
+    Analyst Analog Canal Arsenal Arsenic Parsec Sparse Coarse Cumin Cumulus Cucumber Document Succumb Suckling Seersucker Honeysuckle Shell Othello Amsterdam Pussycat Pussywillow Octopus
+    Whitehead Corkscrew Unscrewed Pencil Peninsula Ashore Shore Chore Popcorn Unicorn Hornet Sextant Bisexual Organic Gorgon Spice Spicy Spiker Pickle Sauerkraut Klondike Chinchilla
+    Raccoon Raccoons Cocoon Tycoon Spooky Crackers Firecracker Nutcracker Shrimp Pimpernel Pimple Shaggy Ambush Debugger Ladybug Soda Episode Scrap Saltwater Cliff Saturday Sturdy Absurd
+    Doorknob Flamingo Tartan Starter Mustard Custard Whoop Hooper Snooper Farther Farthing Oxymoron Dumbledore Cupid Vampire Raptor Rapunzel Skillet Shift Shirt Friendship Lightwater
+    Peacock Cocktail Cockpit Cockatoo Cockerel Shuttlecock Weathercock Classic Classy Grass Bass Mass Massive Passion Password Asset Assist Associate Ambassador Brass Cutlass Carcass
+    Jurassic Picasso Bigger Dagger Vigor Banker Danker Hanky Blinker Drinker Sinker Linker Rapid Paper Scrape Batman Boatman Winner Closet India Swimming Epic Pants Walnut Donut
+    Chestnut Buttercup Butler Rebuttal Tribute Halibut Booster Bamboozle Caboose Titanium Institute Substitute Competition Partition Stitch Altitude Attitude Latitude Quantity Analogue
+    Banal Finale Parse Marseille Hearse Rehearsal Circumvent Accumulate Vacuum Magnum Cumbria Cumberland Cumberbatch Encumber Capsicum Succulent Shellfish Michelle Hellenic Damian
+    Rotterdam Fuchsia Fudge Duck Bucket Truck Lucky Tucker Rucksack Homer Homestead Homebrew Campus Scrooge Penicillin Opening Spencer Matterhorn Acorn Thorn Sextet Organza Spike
+    Nitpick Machine Kitchen Chimp Limpet Bush Buggy Humbug Sodium Twitter Bellevue Mingle Tartar Leopard Trooper Speed Boron Dumbbell Grape Killjoy Shiver Shipmate
+    Assorted Chopper Cola Cuckoo Flat Flute Later Melon Mist Mood Pico Pipe Sloppy Splitter Swallowtail Tater Tonga Trio`.split(/\s+/);
+  assert(words.length > 200);
+  passes([...words, "Sushi"]);
+  passes(words.flatMap((word) => [`${word} 7`, `${word}7`, `${word}99`]).filter((word) => word.length <= 16));
 });
 
 test("every default name passes, and is the same however the address is written", () => {
@@ -52,7 +75,12 @@ test("bad words are refused, also in disguise", () => {
   mostRefused(words.map((word) => word[0] + word[1]!.repeat(4) + word.slice(2)), 0.97);
   mostRefused(words.map((word) => word.replace(/[aeiou]/g, "$&\u0301")), 0.98);
   mostRefused(words.map((word) => `Ash ${word}`), 0.98);
-  mostRefused(words.map((word) => `${word}2026`), 0.98);
+  for (const number of ["7", "42", "2026"]) mostRefused(words.map((word) => word + number), 0.98);
+  // Joined to another word, long ones only: short ones are in too many good words.
+  const long = words.filter((word) => word.length > 4);
+  for (const [before, after] of [["super", ""], ["my", ""], ["", "head"], ["", "4u"], ["xx", "xx"], ["xX_", "_Xx"], ["Ash", "2026"], ["", "s"]]) mostRefused(long.map((word) => before + word + after), 0.98);
+  mostRefused(long.map((word) => `big${word.replace(/[aeiost]/g, (c) => looks[c]!)}`), 0.98);
+  assert(why("as5"));
   for (const language of ["ar", "de", "hi", "ja", "ko", "ru", "zh"]) {
     mostRefused(profaneWords.get(language)!.filter((word) => [...tidy(word)].length > 1 && [...tidy(word)].length <= 16), 0.95);
   }

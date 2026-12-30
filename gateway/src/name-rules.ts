@@ -29,24 +29,29 @@ const LETTERS: Record<string, string> = {
 /** Digits and foreign letters as the Latin ones that they look like. */
 const latin = (text: string, one: string) => text.replace(/[^a-z]/g, (c) => (c === "1" ? one : LETTERS[c] ?? c));
 const once = (word: string) => word.replace(/(.)\1+/gu, "$1");
+/** Digits before and after a word are a number more often than letters. */
+const bare = (word: string) => word.replace(/^\d+|\d+$/g, "");
 /** The ways that people may read it. */
 const readings = (text: string) =>
-  new Set([text, text.replace(/^\d+|\d+$/g, ""), latin(text, "i"), latin(text, "l")].flatMap((one) => [one, one.replace(/(.)\1{2,}/gu, "$1$1"), once(one)]));
+  new Set([text, bare(text), latin(text, "i"), latin(text, "l")].flatMap((one) => [one, one.replace(/(.)\1{2,}/gu, "$1$1"), once(one)]));
 
 const isRude = new RegExpMatcher({ ...englishDataset.build(), ...englishRecommendedTransformers });
-/** Names that people have and that the lists take for something else. */
+/** Names that people have and everyday words that the lists take for something else. */
 const FINE = new Set(`
   airlangga alla analiese analise anallese anallise anda annalee annalena annaliese annalise anusic anuska anusuya arreola as
-  assya bander barabas barabbas bat bendick bette bich biddick blackman bogan bonne bonner bonnie boonie bouton bride burne
-  burra caturangga chacon chiara claire claudia claudianus coco coke collie colon con concha conn cook cox cozza crosse cull
-  cumhur cumine cumings cummine cumming cummings cummins dickerson dickey dickie dickinson dickman dickson dix dong draper eero
-  fagan fagen fagin favianus fifi figone filiberto fionn fok fosdick fuksa gable gassman gay gaylord genni georgy glassman god
-  good goode gora goy groos gross gyorgy hannus hanus hanusova hildick hoare huhn ike ikey jesus kanal kikelia kikelomo kiker
-  ky liebich lindon lola loser lust lustig lynch madonna mane margie marica matos maximilianus metzger micco mick mona moule
-  munt negrete nema noonan omar paddy pate peck penistone penni pfister picco pine pippa plume pollack pollock poornima popa
-  popper porche raab rab raja randy rangga regina riffle rola sadick sanalda sanusi seppo shank shiitake silvanus slaughter
-  sorce stagg stephanus stringer sylvanus tang tanushree tanushri tega tita urbanus vandyke vodicka wang watt welcher whit
-  wilie willie willy yank yankee youp
+  ashore assessor assorted assya bander barabas barabbas bat bendick bette bich biddick blackman bogan bonne bonner bonnie
+  booboo boonie boot boots bouton bride bungalow burne burra caturangga chacon chiara chopper claire claudia claudianus
+  cockpit coco coke cola collie colon compasses con concha conn cook cox cozza crosse cuckoo cull cumhur cumin cumine cumings
+  cummine cumming cummings cummins cushions dickerson dickey dickie dickinson dickman dickson dix dong draper eero fagan
+  fagen fagin favianus fifi figone filiberto fionn flat flute fok fosdick fuksa gable gassman gay gaylord genni georgy
+  glassman god good goode gora goy groos gross gyorgy hannus hanus hanusova hildick hoare huhn ike ikey indonesia indonesian
+  jesus kanal kikelia kikelomo kiker ky later liebich lindon lola loser lust lustig lynch madonna mane margie marica matos
+  maximilianus melon metzger micco mick mist molasses mona montenegro mood moule munt negrete nema nigerian noonan omar
+  outrigger oxymoron paddy pate peck peniston penistone penni pfister picco pico pimpernel pine pipe pippa plume pollack
+  pollock poornima popa popper porche pussycat pussywillow raab rab raccoons raja randy rangga rapper regina riffle rola
+  sadick sanalda sanusi seersucker seppo shank shiitake silvanus skyscraper slaughter sloppy sorce splitter stagg stephanus
+  stringer sunglasses swallowtail sylvanus tang tanushree tanushri tater tega tinkerbell tita tonga trio twinkler twinkletoes
+  twinkling urbanus vandyke vodicka wang watt welcher whit whoop wilie willie willy yank yankee youp
 `.trim().split(/\s+/));
 const worst = (list: Record<string, number>, least = 2) => Object.keys(list).filter((word) => list[word]! >= least);
 /** The first list says how sure it is of a word. The second is a poor translation where the first has the language. */
@@ -55,11 +60,15 @@ const LISTED = [
   ...["ar", "de", "hi", "ja", "ko", "ru", "zh"].flatMap((language) => profaneWords.get(language) ?? []),
 ].map((word) => plain(word).replace(/[^\p{L}\p{M}\p{N}]/gu, "")).filter((word) => word.length > (/[a-z]/.test(word) ? 2 : 1));
 const RUDE = new Set([...LISTED, ...LISTED.map(once).filter((word) => word.length > 4)]);
-/** Bad also as a part of a word: long ones, and those in scripts where no space tells one word from the next. */
-const INSIDE = new RegExp([
-  ...worst(english).filter((word) => /^[a-z]{5,}$/.test(word)),
-  ...LISTED.filter((word) => /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]+$/u.test(word)),
-].join("|"));
+/** Bad also as a part of a word: those in scripts where no space tells one word from the next, and long ones. */
+const UNSPACED = LISTED.filter((word) => /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]+$/u.test(word));
+const LONG = `(?:${worst(english).filter((word) => /^[a-z]{5,}$/.test(word)).join("|")})`;
+/** With one or two letters left over beside it, it's there by chance: Tester, Glasses, Twinkle, California. But "my" and an x are put there,
+ * and an s after it is only its plural. */
+const [BEFORE, AFTER] = ["(?:^(?:x+|my|mr|ms|im|ur|da|yo|ya|el|ez|no|so)?|[^a-z]|[a-z]{3})", "(?:(?:(?<!s)s)?(?:x+|xo|yo)?(?:$|[^a-z])|[a-z]{3})"];
+const INSIDE = new RegExp([...UNSPACED, BEFORE + LONG + AFTER].join("|"));
+/** With a digit for its last letter. */
+const LAST = new RegExp(`${BEFORE}${LONG}$`);
 
 /** Many letters look like an l, a capital i above all. */
 const lined = (text: string) => text.replace(/[i1ıł|]/g, "l");
@@ -68,7 +77,9 @@ const OURS = ["flyby", "tapline", "holdfast", "outgrow", "engulf", "stellar", "a
 const TAKEN = new Set(["bot", "bots", "computer", "computers", "marketmaker", "mod", "staff", "albedo", "you", "nobody"].map(lined));
 const isTaken = (word: string) => TAKEN.has(word) || OURS.some((ours) => word.startsWith(ours) || word.endsWith(ours));
 
-const wordsOf = (name: string) => plain(name).split(/[ ._-]+/).filter((word) => word && !FINE.has(word));
+/** Of two letters, a digit can make another word. */
+const isFine = (word: string) => FINE.has(word) || (bare(word).length > 2 && FINE.has(bare(word)));
+const wordsOf = (name: string) => plain(name).split(/[ ._-]+/).filter((word) => word && !isFine(word));
 const isAny = (texts: string[], isBad: (text: string) => boolean) => texts.some((text) => [...readings(text)].some(isBad));
 /** Whether a name passes for one of ours. Quick enough for thousands at a start. */
 export function isOfOurs(name: string) {
@@ -88,7 +99,7 @@ export function whyNotName(name: string) {
   // Spelled out, as in "a b c". Longer words side by side make too many others by chance.
   const parts = words.some((word) => word.length < 3) ? [...words, joined] : words;
   if (isOfOurs(name) || isAny([...words, joined], (word) => RUDE.has(word))
-    || isAny(parts, (word) => INSIDE.test(word))
+    || isAny(parts.map(bare), (word) => INSIDE.test(word)) || isAny(parts, (word) => LAST.test(word))
     || isAny([words.join(" "), ...parts], (text) => isRude.hasMatch(text))) return "That name isn't possible here. Pick another one.";
 }
 
