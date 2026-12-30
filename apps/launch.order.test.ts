@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
@@ -16,7 +16,7 @@ const LEDGER_MS = 5000, HOUR = 720;
 const HUB = StrKey.encodeContract(Buffer.alloc(32, 99));
 interface Lent { delegation?: bigint; operator: number; engine_app: Uint8Array; rollback_from?: number; goes?: number }
 interface Session { runs: boolean; closing: boolean; /** How long it takes to let go of a record. */ takes: number; tells: boolean }
-type Flag = "--stop" | "--go-on" | "--replace" | "--keep-stellar" | "--leave-open";
+type Flag = "--stop" | "--go-on" | "--replace" | "--keep-stellar" | "--leave-open" | "--out" | `${string}.json`;
 
 /** The same numbers each time for a seed. */
 const dice = (seed: number) => () => {
@@ -495,9 +495,8 @@ test("what users have in the contract on the session before keeps it on the page
     // The same the other way round, with a setup that has its contracts already.
     if (what === "money") bets.set(saved(2).app, [now + 1e9]);
     else lentOut.set(`2 ${saved(2).home}`, 1);
-    // That one goes on, as what runs beside it settles what is open there, and only leaves the page alone.
-    assert(await run(1));
-    assert(said.some((line) => line.includes(`So the page goes on showing ${saved(2).home} on Stellar and ${saved(2).app} on session 2`)));
+    assert.equal(await run(1), false);
+    assert.match(said.at(-1)!, /An app's folder belongs to one session at a time, and one beside it needs a copy of the project\. To leave/);
     assert.deepEqual([page().app, saved(1).app], [saved(2).app, app]);
     assert(await run(2));
     // What another session has says nothing of the contract that is replaced on this one.
@@ -545,10 +544,11 @@ test("an app that has moved leaves the page's file to the session it's on, whate
     assert(await run(2, "--replace", "--leave-open"));
     assert.notEqual(page().home, home);
     await leaves();
-    if (kind[1]) {
-      bets.set(saved(2).app, [now + 1e9]);
+    for (const what of kind[1] ? ["money", "records"] : ["records"]) {
+      if (what === "money") bets.set(saved(2).app, [now + 1e9]);
+      else bets.clear(), lentOut.set(`2 ${saved(2).home}`, 3);
       assert.equal(await run(1, "--keep-stellar"), false);
-      assert.match(said.at(-1)!, /which the page shows\. 1 bets are open/);
+      assert.match(said.at(-1)!, what === "money" ? /which the page shows\. 1 bets are open/ : new RegExp(`3 records of ${saved(2).home} are still on session 2`));
       assert.equal(page().app, saved(2).app);
     }
     assert(await run(1, "--keep-stellar", "--leave-open"));
@@ -596,25 +596,31 @@ test("a third session's setup also asks for the records that a move left on the 
   }
 });
 
-test("a move back that the session's own old contract holds up leaves the page and the app with the other session", async (t) => {
-  for (const kind of [KINDS.budget, KINDS.stream]) {
-    const { run, dev, saved, page, said, change, move } = world(t, 16, ...kind);
-    await run(1);
-    const { home, app } = saved(1);
-    await move(2);
-    bets.set(app, [now + 1e9]);
-    change(1);
-    assert.equal(await run(1, "--keep-stellar"), false);
-    assert.match(said.at(-1)!, /^Not replacing .* 1 bets are open/);
-    for (const setsUp of [run, dev]) {
-      assert(await setsUp(1));
-      assert.deepEqual([page().operator, page().app, page().old], [2, saved(2).app, undefined]);
-      if (told.has(home)) assert.equal(told.get(home)!.operator, 2);
-    }
-    bets.clear();
-    assert(await run(1, "--keep-stellar"));
-    assert.notEqual(saved(1).app, app);
-    assert(await run(2));
-    assert.deepEqual([page().operator, page().app, saved(1).moved], [1, saved(1).app, undefined]);
-  }
+test("after a move back that the session's own old contract holds up, --go-on lets bets in there again", async (t) => {
+  const { run, wait, where, page, saved, said, change, move } = world(t, 16);
+  await run(1);
+  await move(2);
+  bets.set(saved(1).app, [now + 1e9]);
+  change(1);
+  // Those who bet on the session before come first.
+  for (let i = 0; i < 5 && !said.at(-1)!.startsWith("Not replacing"); i++) assert.equal(await run(1, "--keep-stellar"), false), wait(600_000);
+  assert.match(said.at(-1)!, /^Not replacing .* or with --go-on instead/);
+  // Nobody can bet, and the page says so.
+  assert.deepEqual([where(), page().app, page().stopped], [[], saved(1).app, true]);
+  assert(await run(1, "--go-on"));
+  assert.deepEqual([where(), page().stopped, wrong], [[1], undefined, []]);
+});
+
+test("a session whose page shows another one's contracts stops its bets with a page's file of its own", async (t) => {
+  const { run, where, page, saved, said, fileOf, wait } = world(t, 17);
+  await run(1);
+  const { app } = saved(1);
+  assert(await run(2, "--replace", "--leave-open"), said.at(-1));
+  bets.set(saved(2).app, [now + 1e9]);
+  bets.set(app, []);
+  assert.deepEqual(where().sort(), [1, 2]);
+  assert.equal(await run(1, "--stop"), false);
+  assert(await run(1, "--stop", "--out", `${dirname(fileOf(1))}/own/other.json`), said.at(-1));
+  wait(600_000);
+  assert.deepEqual([where(), page().app, saved(1).app, wrong], [[2], saved(2).app, app, []]);
 });

@@ -46,7 +46,7 @@ let canDeploy = false;
 mock.module("node:timers/promises", { namedExports: { setTimeout: async () => {} } });
 mock.module("./stale.ts", { namedExports: { isStale: () => stale } });
 mock.module("./owed.ts", { namedExports: { leftIn: async () => undefined } });
-mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {}, uploadCode: async () => new Uint8Array(32), openHub: (_: unknown, hub: string) => ({ held: async () => ({ result: { records: areLent } }), record: async () => { const held = lentTo.get(hub); if (held instanceof Error) throw held; return { result: held }; } }), openRpc: () => ({ getSACBalance: async () => ({ balanceEntry: holds && { amount: String(holds) } }), getContractData: async () => there ? toldOf(there.wasm, there.app === undefined ? undefined : { operator: 1, engine_app: address(there.app) }) : Promise.reject(isDown ? new Error("fetch failed") : { code: 404 }) }) } });
+mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby, deploy: async () => canDeploy ? address(3) : Promise.reject(new Error("no session")), lasting: async () => {}, uploadCode: async () => new Uint8Array(32), openHub: (_: unknown, hub: string) => ({ held: async () => ({ result: { records: areLent } }), record: async () => { const held = lentTo.get(hub); if (held instanceof Error) throw held; return { result: held }; } }), openRpc: () => ({ getSACBalance: async () => holds < 0n ? Promise.reject(new Error("fetch failed")) : ({ balanceEntry: holds && { amount: String(holds) } }), getContractData: async () => there ? toldOf(there.wasm, there.app === undefined ? undefined : { operator: 1, engine_app: address(there.app) }) : Promise.reject(isDown ? new Error("fetch failed") : { code: 404 }) }) } });
 const { launch } = await import("./launch.ts");
 
 /** Runs the setup of an app whose contracts are on Stellar and on the session already. */
@@ -393,11 +393,11 @@ test("what a setup says to run fits the folder and the script that it was run wi
 
 test("the XLM that a contract on Stellar holds is told when that contract goes, and doesn't hold a new one up", async (t) => {
   canDeploy = true;
-  holds = 1000n * sdk.TOKEN;
+  holds = 1000n * sdk.TOKEN + 1n;
   t.after(() => { holds = 0n; });
   const said: string[] = [];
   t.mock.method(console, "log", (text: string) => void said.push(text));
-  const says = `${HOME} on Stellar holds 1,000 XLM`;
+  const says = `${HOME} on Stellar holds 1,000.0000001 XLM`;
   const app = { deploy, lends: { key: "prices" }, page: { ...PAGE, network: flyby.status.network, operator: 7 } };
   const saved: { home?: string; app?: string; before?: object[] } = { home: undefined, app: undefined };
   assert.equal((await set(saved, app, "--replace")).home, other);
@@ -409,4 +409,26 @@ test("the XLM that a contract on Stellar holds is told when that contract goes, 
     await set({ hash: "before" }, { deploy, lends: { key: "prices" } }, flag);
     assert.equal(said.some((line) => line.endsWith(` ${says}.`)), isTold);
   }
+  // Also where the setup before ended without a contract on the session.
+  said.length = 0;
+  there = { wasm: "00".repeat(32) };
+  const half: { app?: string; kept?: boolean; before?: object[] } = { app: undefined, kept: true };
+  assert.equal((await set(half, { deploy, lends: { key: "prices" } }, "--replace", "--leave-open")).home, other);
+  assert(said.includes(`${says}. That stays there, as ${HOME} is replaced.`));
+  assert.deepEqual(half.before, [{ home: HOME }]);
+});
+
+test("what is known to be left is told and written down, also if something else can't be read", async (t) => {
+  canDeploy = true;
+  [holds, areLent] = [-1n, 3];
+  t.after(() => { [holds, areLent] = [0n, 0]; });
+  const said: string[] = [];
+  for (const how of ["log", "warn"] as const) t.mock.method(console, how, (text: string) => void said.push(text));
+  const saved: { home?: string; app?: string; before?: object[] } = { home: undefined, app: undefined };
+  const page = { ...PAGE, network: flyby.status.network, hub: HOME, operator: 7 };
+  await assert.rejects(set({ ...saved }, { deploy, page }, "--replace"), /fetch failed/);
+  assert.equal((await set(saved, { deploy, page }, "--replace", "--leave-open")).home, other);
+  assert(said.some((line) => line.startsWith(`Nobody can tell all that users still have in ${HOME} on Stellar and ${PAGE.app} on session 7`)));
+  assert(said.some((line) => line.startsWith(`3 records of ${HOME} are still on session 7. That stays there.`)));
+  assert.deepEqual(saved.before, [{ home: HOME, app: PAGE.app, operator: 7 }]);
 });

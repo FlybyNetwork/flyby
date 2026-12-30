@@ -143,6 +143,7 @@ function fail(why: string, code = 1): never {
   console.error(why);
   process.exit(code);
 }
+const ONE_EACH = "An app's folder belongs to one session at a time, and one beside it needs a copy of the project";
 const SILENT = "Nobody can tell what players still have there: its session doesn't answer";
 
 /** How long a session may take to let go of a record. */
@@ -293,53 +294,48 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
    * records for each of the sessions `on`. */
   async function leftBy(one: Shown, on = [one.operator]): Promise<{ lent?: string; money?: string; /** What the contract on Stellar holds itself, as the offer does for its seller. */ xlm?: string }> {
     const isSame = one.network?.passphrase === network.passphrase, at = isSame ? network : one.network!;
-    for (let tries = 1; ; tries++) {
-      try {
-        if (!(await instanceOf(at, one.home!))) return {};
-        const through = onPage?.hub ? await onPage.hub(at, one.home!) : one.hub;
-        const lent: string[] = [];
-        const count = (records: number, operator: number) => { if (records) lent.push(`${records === 1 ? "A record" : `${records} records`} of ${one.home} ${records === 1 ? "is" : "are"} still on session ${operator}`); };
-        if (onPage && through) {
-          const record = await recordOf({ network: at, hub: through }, one.home!, Buffer.from(onPage.key));
-          if (record) count(1, record.operator);
-        } else if (!lends && through) {
-          for (const operator of new Set(on)) if (operator !== undefined) count((await openHub(at, through).held({ operator, app: one.home! })).result.records, operator);
-        }
-        const { balanceEntry } = await openRpc(at).getSACBalance(one.home!, Asset.native(), at.passphrase);
-        return {
-          xlm: balanceEntry && BigInt(balanceEntry.amount) ? `${one.home} on Stellar holds ${(Number(balanceEntry.amount) / 1e7).toLocaleString("en")} XLM` : undefined,
-          lent: lent.join(". ") || undefined,
-          money: owes && one.app ? await leftOn({ ...one, network: at }) : undefined,
-        };
+    /** Each by itself, so that what is known is told. */
+    async function ask<T>(look: () => Promise<T>) {
+      for (let tries = 1; ; await sleep(2000)) try {
+        return await look();
       } catch (e) {
-        if (tries < 3) await sleep(2000);
-        else if (isSame && !leaves) throw e;
-        else return console.warn(`Nobody can tell what users still have in ${one.home} on Stellar and ${one.app} on session ${one.operator}: ${e}`), {};
+        if (++tries <= 3) continue;
+        if (isSame && !leaves) throw e;
+        return void console.warn(`Nobody can tell all that users still have in ${one.home} on Stellar and ${one.app} on session ${one.operator}: ${e}`);
       }
     }
+    if (!(await ask(() => instanceOf(at, one.home!)))) return {};
+    const through = onPage?.hub ? await ask(() => onPage.hub!(at, one.home!)) : one.hub, lent: string[] = [];
+    const count = (records = 0, operator = 0) => { if (records) lent.push(`${records === 1 ? "A record" : `${records} records`} of ${one.home} ${records === 1 ? "is" : "are"} still on session ${operator}`); };
+    if (onPage && through) {
+      const record = await ask(() => recordOf({ network: at, hub: through }, one.home!, Buffer.from(onPage.key)));
+      count(record ? 1 : 0, record?.operator);
+    } else if (!lends && through) {
+      for (const operator of new Set(on)) if (operator !== undefined) count(await ask(async () => (await openHub(at, through).held({ operator, app: one.home! })).result.records), operator);
+    }
+    const amount = Number((await ask(() => openRpc(at).getSACBalance(one.home!, Asset.native(), at.passphrase)))?.balanceEntry?.amount ?? 0);
+    return {
+      xlm: amount ? `${one.home} on Stellar holds ${(amount / 1e7).toLocaleString("en", { maximumFractionDigits: 7 })} XLM` : undefined,
+      lent: lent.join(". ") || undefined,
+      money: owes && one.app ? await ask(() => leftOn({ ...one, network: at })) : undefined,
+    };
   }
   const bringHomeFirst = "so that contract stays. Bring what you lent home first, on its page, in the browser that lent it, and run this again";
-  /** Asks what is left in another contract that the page shows, before it shows this one. Gives whether the page is to go on showing that one,
-   * beside the contracts that this session has already. */
+  /** Asks what is left in another contract that the page shows, before it shows this one. */
   async function staysOnPage() {
     const page = told(values.out);
-    if (!page.home || page.home === saved.home || (takes && !saved.home)) return false;
+    if (!page.home || page.home === saved.home || (takes && !saved.home)) return;
     const { lent, money, xlm } = await leftBy({ ...page, gateway: othersOf(page.home).find((one) => one.saved.app === page.app)?.saved.gateway }, [page.operator, ...sessionsOf(page.home)]);
-    const has = [money, lent, xlm].filter(Boolean).join(". ");
+    const has = [xlm, money, lent].filter(Boolean).join(". ");
     // A session that has ended gives no answer later either.
-    if (!leaves && ((money && money !== SILENT) || (lent && (!takes || onPage)))) {
-      if (saved.app && !values.replace && !takes) {
-        console.log(`${has}. So the page goes on showing ${page.home} on Stellar and ${page.app} on session ${page.operator}. To have it show ${saved.home} here, ${command([], "--leave-open")}`);
-        return true;
-      }
-      const why = owes ? `Not replacing ${page.home} on Stellar and ${page.app} on session ${page.operator}, which the page shows. ${has}. ${lends ? "It takes bets until deploy.ts is run with --stop for that session. Do that, and run this again once those have ended" : "Wait until nothing is left"}. ${anyway()}` : `${has}, ${bringHomeFirst}. ${anyway()}`;
+    if (!leaves && ((money && money !== SILENT) || lent)) {
+      const why = owes ? `Not replacing ${page.home} on Stellar and ${page.app} on session ${page.operator}, which the page shows. ${has}. ${lends ? "It takes bets until deploy.ts is run with --stop for that session. Do that, and run this again once those have ended" : "Wait until nothing is left"}. ${ONE_EACH}. ${anyway()}` : `${has}, ${bringHomeFirst}. ${ONE_EACH}. ${anyway()}`;
       fail(owes || !values.replace ? why : `${why}. This is its page.`, takes || (owes && values.replace) ? 1 : NOT_HERE);
     }
     if (has) {
       console.log(`${has}. That stays there. The page showed ${page.home} on Stellar and ${page.app} on session ${page.operator} until now.`);
       if (!saved.before?.some(({ app }) => app === page.app)) (saved.before ??= []).push({ home: page.home, app: page.app, operator: page.operator });
     }
-    return false;
   }
   const anyway = () => `To leave it to them there, ${keeps ? command(["--replace"], "--keep-stellar", "--leave-open") : command([], "--leave-open")}`;
 
@@ -385,7 +381,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     // A stop goes along, whichever of them was told.
     saved.stopped ||= othersOf(home).some((one) => one.saved.stopped);
     const from = record?.operator ?? last?.operator ?? (page.app === app ? page.operator : undefined), there = from === undefined ? "the session before" : `session ${from}`;
-    const { lent: lentThere } = await leftBy({ network, hub, operator: from, home });
+    const { lent: lentThere } = await leftBy({ network, hub, operator: from, home }, [from, ...sessionsOf(home)]);
     if (lentThere && onPage && !leaves) fail(`${lentThere}, ${bringHomeFirst}. ${anew}`);
     const left = record && lends ? await goHome() : 0;
     if (app && app !== saved.app) {
@@ -397,7 +393,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
       console.log(`What users left in ${app} on ${there} stays there.${lentThere ? ` ${lentThere}.` : ""}`);
       (saved.before ??= []).push({ hash: last?.hash, home, app, operator: from });
     }
-    Object.assign(saved, { lent: false, joined: undefined, kept: true });
+    Object.assign(saved, { moved: undefined, lent: false, joined: undefined, kept: true });
     store();
     return true;
   }
@@ -415,7 +411,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     const now = saved.home ? await named() : undefined;
     // One that says nothing of a move may have had it last too.
     if (now ? now.operator !== operator : !saved.home || saved.moved || othersOf().some((one) => one.saved.app && !one.saved.moved)) hasMoved = await move(home);
-    Object.assign(saved, { kept: true, lent: false, joined: undefined });
+    Object.assign(saved, { kept: true, lent: false, joined: undefined, moved: undefined });
     store();
   }
   if (values["go-on"] && saved.home) {
@@ -449,8 +445,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     const isShown = existsSync(values.out);
     if (values.replace || !isShown || !saved.app) fail(theirs, values.replace && !isShown ? 1 : NOT_HERE);
     console.log(theirs);
-  }
-  const isOthers = isElsewhere || (!takes && !isSilent && (await staysOnPage()));
+  } else if (!takes && !isSilent) await staysOnPage();
   const [oldApp, isLeft] = [saved.app, !!old && (isElsewhere || (!values.replace && !keeps))];
   const isOld = isLeft || (stays && there?.wasm !== ofWasm);
   if (isLeft && !isElsewhere) {
@@ -459,7 +454,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     const { lent: lentOnes, xlm } = saved.home ? await leftBy({ network, hub, operator, home: saved.home }, stays ? undefined : [operator, ...sessionsOf(saved.home)]) : {};
     const isKept = !!lentOnes && !leaves && (!takes || !!onPage);
     if (isKept && !owes) {
-      if (values.replace && !hasMoved && saved.app && told(values.out).app !== saved.app) tell(true, false);
+      if (values.replace && saved.app && told(values.out).app !== saved.app) tell(true, false);
       fail(`${lentOnes}, ${bringHomeFirst}. ${keeps && !onPage ? anyway() : anew}${values.replace ? ". This is its page." : ""}`, takes ? 1 : NOT_HERE);
     }
     if (old) {
@@ -479,8 +474,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
       const isInside = !!has || isKept;
       has = [has, lentOnes].filter(Boolean).join(". ");
       if (isInside && !leaves) {
-        // A move that ends here has changed nothing for the session that has the app.
-        if (!hasMoved) tell(true, !!lends && !left);
+        tell(true, !!lends && !left);
         const next = left ? "" : ` ${lends ? "It takes no new bets now. Run this again once those have ended, or with --go-on instead of --replace to let new ones in again" : "Wait until nothing is left"}.`;
         fail(`Not replacing ${old}. ${has}.${next} ${anyway()}`);
       }
@@ -489,6 +483,9 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
       console.log(`Replacing ${keeps ? `${saved.app} on the session` : old}. What users left there stays there.${xlm && !stays ? ` ${xlm}.` : ""}`);
       (saved.before ??= []).push({ hash: saved.hash, home: saved.home, app: saved.app });
       Object.assign(saved, { replacing: undefined, ...(!keeps && { stopped: values.stop, moved: undefined, lent: false, joined: undefined }) });
+    } else if (!stays && (lentOnes || xlm)) {
+      console.log(`${[xlm, lentOnes].filter(Boolean).join(". ")}. That stays there, as ${saved.home} is replaced.`);
+      (saved.before ??= []).push({ home: saved.home });
     }
     Object.assign(saved, { code: ofCode, hash: isOld ? ofCode : both, home: stays ? saved.home : undefined, app: undefined, kept: stays && saved.kept });
     store();
@@ -574,10 +571,6 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     if (now && now.operator !== operator && !takes) console.log(theirs);
     else await hand();
   }
-  if (takes) {
-    saved.moved = undefined;
-    store();
-  }
   if (hasMoved) {
     await tellOthers((now, i) => ({ moved: now.moved ?? Date.now() - i, lent: true, stopped: undefined }));
     // A setup that was on its way there may have told it of that session after all.
@@ -589,7 +582,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
 
   store();
   // While Stellar can't say whose the app is, a page that shows another contract stays as it is.
-  if (!isOthers && (!isSilent || [undefined, saved.app].includes(told(values.out).app))) tell(isLeft && (saved.code !== ofCode || !saved.kept || !!given.isPair), isShut);
+  if (!isElsewhere && (!isSilent || [undefined, saved.app].includes(told(values.out).app))) tell(isLeft && (saved.code !== ofCode || !saved.kept || !!given.isPair), isShut);
   // Those can't be closed, so somebody may have used the old one meanwhile.
   const since = old && !isLeft && owes && !lends ? await leftIn(flyby, owes, oldApp!) : undefined;
   if (since) console.log(`In ${oldApp}, which was just replaced: ${since}`);
