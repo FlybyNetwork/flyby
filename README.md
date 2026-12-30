@@ -47,7 +47,8 @@ every page, and `Ctrl-C` stops them.
 
 - You need Node 22.18 or newer. `npm start` fetches the engine for Linux on x86-64 and for Macs with an Apple chip. On an
   [older or other system](https://flyby.network/docs/operator/#our-engine) it needs [Rust](https://rustup.rs). Or use only Docker and `docker compose up`.
-  On a Mac with an Intel chip only Docker works.
+  On a Mac with an Intel chip only Docker works for this, but
+  [a project of your own](https://flyby.network/docs/quickstart/#your-own-project) on our session doesn't need it.
 - With all apps it takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads.
 - On an ext4 disk, which Docker usually has, the engine stops for good at about 8.4 million blocks, [a day at full speed](https://flyby.network/docs/operator/#disk).
 - It needs no environment variables ([two are optional](https://flyby.network/docs/local/#three-ways)) and no keys. Testnet's faucet pays.
