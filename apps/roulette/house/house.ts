@@ -213,6 +213,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   /** How often a table refused to clear one. */
   const refusals = new Map<string, number>();
   const nameOf = (one: Left) => `${one.app}/${one.round}`;
+  const jobOf = (one: Left) => `clear ${one.round}${one.app === app ? "" : ` of ${one.app}`}`;
   /** Pays and deletes what players left on rounds that are over, as the table pays for its storage until then. */
   async function tidy() {
     const newest = Math.floor((Date.now() - BETS_MS - CLEAR_MS - LATE_MS) / ROUND_MS), recent = newest - LOOK_BACK;
@@ -223,7 +224,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     saved.clear = Math.max(from, recent);
     /** Others write the file at any time, so what it is past and what it sets aside change together. */
     async function attempt(one: Left, pass = () => {}) {
-      const job = `clear ${one.round}${one.app === app ? "" : ` of ${one.app}`}`;
+      const job = jobOf(one);
       let left: Left | undefined = one;
       try {
         if ((await isOver(one.app, one.round)) && one.round <= newest) left = (await clearUp(one)) ? undefined : { ...one, isUnseen: true };
@@ -293,19 +294,29 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const ours = new Set(players.map(({ account }) => toBase58(account.address)));
     const places = new Map(bets.map(({ player, spot }) => [`${toBase58(player)}/${spot}`, { player, spot }]));
     const all = [...places.values()].filter(({ player }) => !ours.has(toBase58(player)));
-    let failure: unknown, isRefused = false;
+    let refused: Error | undefined;
+    /** Gives back why the table refused it. */
+    const send = (left: { player: ContractAddress; spots: bigint[] }[]) => run(owner, clear.invocation(address, gas(), { round: BigInt(round), left }), clear).then(() => undefined, (e: Error) => {
+      // Their own pages were first.
+      if (e.message === "NothingToCollect") return;
+      // If one gets no answer, each of the others could wait as long for none.
+      if (!refusal(e)) throw e;
+      return e;
+    });
     for (let i = 0; i < all.length; i += PER_CALL) {
       const left = [...Map.groupBy(all.slice(i, i + PER_CALL), ({ player }) => toBase58(player)).values()].map((some) => ({ player: some[0]!.player, spots: some.map(({ spot }) => spot) }));
-      await run(owner, clear.invocation(address, gas(), { round: BigInt(round), left }), clear).catch((e) => {
-        // Their own pages were first.
-        if (e instanceof Error && e.message === "NothingToCollect") return;
-        failure = e;
-        isRefused ||= refusal(e);
-      });
+      const no = await send(left);
+      if (left.length === 1) refused = no ?? refused;
+      // One of them can be the reason, and the others get theirs.
+      else if (no) for (const one of left) refused = (await send([one])) ?? refused;
     }
-    const name = nameOf({ app, round });
-    if (isRefused) refusals.set(name, (refusals.get(name) ?? 0) + 1);
-    if (failure) throw failure;
+    if (refused) {
+      const name = nameOf({ app, round });
+      refusals.set(name, (refusals.get(name) ?? 0) + 1);
+      // Said once, with its last try.
+      if ((isGone || isCut) && refusals.get(name) === MOST_TRIES) report({ kind: "unseen", job: jobOf({ app, round }) });
+      throw refused;
+    }
     if (all.length) await lasting(flyby);
     return !isGone && !isCut;
   }

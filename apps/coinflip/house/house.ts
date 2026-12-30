@@ -28,7 +28,7 @@ const TIMER = 0n;
 const DROPPED_MS = 10_000;
 /** The session's clock and ours may differ by this. */
 const SPARE_MS = 2000;
-/** A contract that refuses to give stakes back is asked again after ever longer pauses, for almost three hours in all. */
+/** What a contract refuses is asked of it again after ever longer pauses, for almost three hours in all. */
 const MOST_TRIES = 12;
 
 interface Saved {
@@ -48,7 +48,9 @@ interface Down {
   app: string;
   at: number;
   up?: string[];
-  /** The session no longer had all that happened there, so a coin or a stake may be left that the house doesn't know of. */
+  /** When the house first watched it, by its own clock, if it noted that. */
+  since?: number;
+  /** The house didn't see all that happened there, so a coin or a stake may be left that the house doesn't know of. */
   isUnseen?: true;
 }
 
@@ -58,11 +60,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const store = () => save(file, saved);
   if (saved.down?.app !== app) {
     // What players left at one that this one replaced is seen to as well. This can also be one from before that is back.
-    const was = saved.down ?? (saved.app ? { app: saved.app, at: 0 } : undefined);
+    const was = saved.down ?? (saved.app ? { app: saved.app, at: 1 } : undefined);
     const all = [...(saved.old ?? []), ...(was ? [was] : [])];
-    // Without a mark all that the session still has counts, as nobody else looks there.
-    saved.old = all.filter((one) => one.app !== app).map((one) => ({ ...one, at: one.at || 1 }));
-    saved.down = all.find((one) => one.app === app) ?? { app, at: 0 };
+    saved.old = all.filter((one) => one.app !== app);
+    saved.down = all.find((one) => one.app === app) ?? { app, at: 0, since: Date.now() };
     store();
   }
   const { client, status } = flyby;
@@ -138,22 +139,44 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       store();
     }
 
-    let isEmptied = false, goneAt = 0, next = 0, refusals = 0;
+    /** What this contract refused: how often, and when it is asked again. */
+    const refused = new Map<string, { times: number; next: number }>();
+    const isDue = (what: string) => Date.now() >= (refused.get(what)?.next ?? 0);
+    /** An older version may let only the players themselves take their stakes back. */
+    function refuse(what: string, left: object) {
+      const times = (refused.get(what)?.times ?? 0) + 1;
+      refused.set(what, { times, next: times < MOST_TRIES ? Date.now() + LOOK_MS * 2 ** (times - 1) : Infinity });
+      if (times === MOST_TRIES) report({ kind: "left", ...left });
+    }
+
+    let isEmptied = false, isShort = false, goneAt = 0, next = 0;
+    const seats = { job: `seats of ${one.app}` };
+    /** A stake can be any sum, not only those on the page. */
+    const stakes = new Set(STAKES);
     /** Once the coin has gone home, gives those who still wait their stakes back, as nobody can come for them. */
     async function empty() {
       const view = async (stakes: bigint[]) => (await look.view({ ...at, args: { player: me, stakes } })).value;
-      if ((await view([])).is_open) return void (isEmptied = false, goneAt = next = refusals = 0);
+      if ((await view([])).is_open) return void (isEmptied = false, goneAt = next = 0, refused.delete("seats"));
       const now = Date.now();
-      if (isEmptied || refusals === MOST_TRIES || now < next) return;
+      if (isEmptied || now < next || !isDue("seats")) return;
       goneAt ||= now;
-      let failed: unknown, isRefused = false, isGone = false;
-      // The page's own stakes don't wait for a list that doesn't answer.
-      const until = await listed().catch((e) => { failed = e; return 0; });
-      // A stake can be any sum, not only those on the page.
-      const sat = await past(client, [SeatEvent.filter({ addresses: [at.address] })], (e) => SeatEvent.decode(e)?.fields.stake, () => false, Infinity, undefined, undefined, () => { isGone = true; }).catch((e) => { failed = e; return []; });
-      const stakes = [...new Set([...STAKES, ...sat])];
-      for (let i = 0; i < stakes.length; i += STAKES_A_LOOK) {
-        const seats = await view(stakes.slice(i, i + STAKES_A_LOOK)).then((seen) => seen.seats, (e) => { failed = e; return []; });
+      let failed: unknown, isRefused = false, until = 0, oldest = 0n, isGone = false;
+      // The stakes that it knows of don't wait for a list that doesn't answer.
+      try {
+        until = await listed();
+        await past(client, [SeatEvent.filter({ addresses: [at.address] })], (e) => {
+          const stake = SeatEvent.decode(e)?.fields.stake;
+          if (stake) stakes.add(stake);
+          return stake;
+        }, () => false, Infinity, undefined, undefined, (block) => { oldest = block; });
+        // Nobody sat down before there was a contract.
+        isGone = oldest > 0n && (await beganAt(client, oldest)) > (one.since ?? 0) - SPARE_MS;
+      } catch (e) {
+        failed = e;
+      }
+      const known = [...stakes];
+      for (let i = 0; i < known.length; i += STAKES_A_LOOK) {
+        const seats = await view(known.slice(i, i + STAKES_A_LOOK)).then((seen) => seen.seats, (e) => { failed = e; return []; });
         for (const { stake, heads } of seats) {
           await run(wallet, leave.invocation(at.address, gas(), { heads, stake }), leave).catch((e) => {
             failed = e;
@@ -161,56 +184,73 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
           });
         }
       }
-      if (isRefused) {
-        next = now + LOOK_MS * 2 ** refusals++;
-        // An older version of the contract may let only the players themselves take them back.
-        if (refusals === MOST_TRIES) report({ kind: "left", job: `seats of ${one.app}` });
+      const isAll = until > goneAt + SPARE_MS;
+      if (isAll && isGone && !isShort) {
+        isShort = true;
+        unseen(seats);
       }
+      if (isRefused) refuse("seats", seats);
       if (failed) throw failed;
-      refusals = 0;
+      refused.delete("seats");
       // Once more after a minute, until the list has all from before it went home.
-      isEmptied = until > goneAt + SPARE_MS;
+      isEmptied = isAll;
       next = now + LOST_MS;
-      if (isEmptied && isGone) unseen({ job: `seats of ${one.app}` });
     }
 
     /** Written down once a minute, and when another coin stays up or one of those landed. */
     let { at: down, up = [] } = one;
     const waiting = new Set(up);
-    const end = (player: ContractAddress) => run(wallet, giveBack.invocation(at.address, gas(), { player }), giveBack);
+    /** Players in the list whose coins may still land in time, and when their last one went up. */
+    const tossed = new Map<string, number>();
+    const job = `lost of ${one.app}`;
     /** Somebody else's call was first. */
     const isLate = (e: unknown) => e instanceof Error && e.message === "NotLost";
+    const end = (name: string) => run(wallet, giveBack.invocation(at.address, gas(), { player: engineAddress(name) }), giveBack).catch((e) => {
+      if (refusal(e) && !isLate(e)) refuse(name, { job, player: name });
+      throw e;
+    });
     /** Sees to the end of coins that didn't land in time, as the players may be gone. */
     async function giveUp() {
       const began = ({ at }: { at: bigint }) => Number(at / 1_000_000n);
       const late = Date.now() - LOST_MS - SPARE_MS;
-      const job = one.app === app ? "lost" : `lost of ${one.app}`;
-      /** Those that the list tells of, and until when it goes. */
+      /** Notes those that the list tells of, and says until when it goes. */
       async function told() {
         let oldest = undefined as bigint | undefined;
         const until = await listed();
-        const tossed = await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => TossEvent.decode(e)?.fields.flip, (seen) => began(seen.at(-1)!) < down,
+        await past(client, [TossEvent.filter({ addresses: [at.address] })], (e) => {
+          const flip = TossEvent.decode(e)?.fields.flip;
+          if (flip && began(flip) >= down) {
+            const name = toBase58(flip.player.address);
+            tossed.set(name, Math.max(tossed.get(name) ?? 0, began(flip)));
+          }
+          return flip;
+        }, (seen) => began(seen.at(-1)!) < down,
           // One that was away looks through all that the session still has since then. A new one leaves the oldest to their players.
-          down ? Infinity : undefined, () => report({ kind: "cut", job }), undefined, (block) => { oldest = block; });
+          down ? Infinity : undefined, () => unseen({ kind: "cut", job }), undefined, (block) => { oldest = block; });
         const from = down && oldest !== undefined ? await beganAt(client, oldest) : 0;
         // Both in the session's time, as `down` is. Coins from in between are left to their players.
         if (from > down) {
           unseen({ job, from: down, until: from });
           down = from;
         }
-        return { until, players: tossed.filter((flip) => began(flip) >= down && began(flip) < late).map(({ player: { address } }) => toBase58(address)) };
+        return until;
       }
       let failed: unknown;
       // The coins that it knows of don't wait for a list that doesn't answer.
-      const { until, players } = await told().catch((e) => { failed = e; return { until: 0, players: [] }; });
-      for (const name of new Set([...waiting, ...players])) {
-        const player = engineAddress(name);
-        // Also after the call, as that may only begin the hour in which somebody can open their secret.
+      const until = await told().catch((e) => { failed = e; return 0; });
+      for (const [name, at] of tossed) {
+        if (at >= late) continue;
+        tossed.delete(name);
         waiting.add(name);
+      }
+      for (const name of [...waiting]) {
         try {
-          const { flip } = (await look.view({ ...at, args: { player, stakes: [] } })).value;
-          if (!flip || began(flip) >= late) waiting.delete(name);
-          else if (Date.now() >= (await lostAt(flyby, at.address, flip)) + SPARE_MS) await end(flip.player.address);
+          const { flip } = (await look.view({ ...at, args: { player: engineAddress(name), stakes: [] } })).value;
+          if (!flip || began(flip) >= late) {
+            waiting.delete(name);
+            refused.delete(name);
+            // It stays there after the call too, as that may only begin the hour in which somebody can open their secret.
+          } else if (isDue(name) && Date.now() >= (await lostAt(flyby, at.address, flip)) + SPARE_MS) await end(name);
         } catch (e) {
           if (!isLate(e)) failed = e;
         }
@@ -232,7 +272,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       if (!timer || Date.now() <= Number(timer.due / 1_000_000n) + DROPPED_MS + SPARE_MS) return;
       const { is_open } = (await look.view({ ...at, args: { player: me, stakes: [] } })).value;
       // Once the coin has gone home only a call for one in the air is taken.
-      const calls = [...(is_open ? [() => run(wallet, send.invocation(at.address, gas()), send)] : []), ...[...waiting].map((name) => () => end(engineAddress(name)))];
+      const calls = [...(is_open ? [() => run(wallet, send.invocation(at.address, gas()), send)] : []), ...[...waiting].filter(isDue).map((name) => () => end(name))];
       let failed: unknown;
       for (const call of calls) {
         try {
@@ -241,7 +281,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
           failed = e;
         }
       }
-      if (!isLate(failed)) throw failed;
+      if (failed && !isLate(failed)) throw failed;
     }
 
     /** Whether the coin is from before this program, whose count it cannot read. */
@@ -272,6 +312,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   // Each of these has a clock of its own, as a deposit can take a while, and so can many coins.
   const clocks: Clock[] = [{ jobs: { bank: act, calls: () => supply(flyby, me), match, seats: empty, count: tell } }, { jobs: { lost: giveUp } }, { jobs: { signs: show } }];
   for (const one of saved.old ?? []) {
+    // Without a mark all that the session still has counts, as nobody else looks there.
+    one.at ||= 1;
     const { match, empty, giveUp, show, tell, isOver } = watch(one);
     const forget = async () => {
       if (!isOver()) return;
