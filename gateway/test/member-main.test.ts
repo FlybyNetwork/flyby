@@ -13,6 +13,7 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Seen } from "../src/member.ts";
+import { CORE, THRUPUT } from "../src/version.ts";
 
 const root = join(import.meta.dirname, "../..");
 function folder(t: TestContext) {
@@ -37,6 +38,10 @@ test("a member stops on a full disk, waits for room however long, and goes on", 
   const [quick, room] = [join(dir, "quick.mjs"), join(dir, "room")];
   writeFileSync(quick, QUICK);
   writeFileSync(room, "9e9");
+  // It asks for one before it calls its session.
+  const engine = join(dir, "engine-bin");
+  mkdirSync(engine);
+  for (const [name, version] of [["thruput", THRUPUT], ["hog-devnode", CORE]]) writeFileSync(join(engine, name!), `#!/bin/sh\necho "${name} ${version} (none)"\n`, { mode: 0o755 });
   const said: string[] = [];
   const session = createServer(async (request, response) => {
     if (request.method !== "POST") return void response.writeHead(503).end();
@@ -47,7 +52,7 @@ test("a member stops on a full disk, waits for room however long, and goes on", 
   await once(session, "listening");
   t.after(() => (session.close(), session.closeAllConnections()));
   const child = spawn(process.execPath, ["--import", quick, join(root, "gateway/src/member-main.ts"), "--json", "--session", `http://127.0.0.1:${(session.address() as AddressInfo).port}/`, "--dir", join(dir, "member"), "--port", "0"],
-    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ROOM: room } });
+    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ROOM: room, FLYBY_ENGINE: engine } });
   t.after(() => child.kill("SIGKILL"));
   const ended = once(child, "exit");
   const kinds: string[] = [];

@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { existsSync, realpathSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { ask, folderIn, ourBuild, saysOf, works } from "./build.ts";
+import { folderIn, ourBuild, saysOf, Stuck, versionOf, works } from "./build.ts";
 import { CORE, THRUPUT } from "./version.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -96,8 +96,8 @@ export async function getEngine(say: (text: string) => void, { release = false, 
   if (why) throw new Error(`${why}. Use Linux or a Mac with an Apple chip.`);
   if (fetches && (await ourBuild(tools, say, { signal }))) return (await findEngine())!;
   if (found) return found;
-  await ask("cargo", ["--version"]).catch(() => {
-    throw new Error(`Install Rust first (https://rustup.rs)${instead}.`);
+  await versionOf("cargo").catch((e) => {
+    throw e instanceof Stuck ? e : new Error(`Install Rust first (https://rustup.rs)${instead}.`);
   });
   signal?.throwIfAborted();
   say(`Installing Thruput ${THRUPUT}. This takes a few minutes, once.`);

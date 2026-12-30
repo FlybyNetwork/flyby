@@ -11,7 +11,12 @@ export PATH="$PWD/.tools/bin:$PATH"
 # Why a tool that is there doesn't start.
 stuck() {
   at=$(command -v "$1") || return 0
-  why=$("$1" --version 2>&1) || echo "$at doesn't start: ${why:-it ended with $?}"
+  why=$("$1" --version 2>&1) || {
+    why=${why:-it ended with $?}
+    # The shell's words for that are that the tool itself isn't there.
+    case $why in *"$1: not found" | *"$1: No such file or directory" | *"required file not found") why="its loader or a library is missing" ;; esac
+    echo "$at doesn't start: $why"
+  }
 }
 # FLYBY_ENGINE is a folder with the engine to take before any other. Only its thruput: a stellar beside it may be an old one.
 thruput=thruput

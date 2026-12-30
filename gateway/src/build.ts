@@ -60,10 +60,11 @@ export async function ask(command: string, args: string[], { cwd, input, signal 
 }
 
 /** Says of an engine's program that is there that it doesn't start, and why. */
-class Stuck extends Error {}
+export class Stuck extends Error {}
 /** What an engine's program says of its version. Asked twice if need be, as a full computer may end one that is sound. */
-const versionOf = (file: string) => ask(file, ["--version"]).catch(() => ask(file, ["--version"])).catch((e) => {
-  throw new Stuck(`${file} doesn't start: ${e.message}`);
+export const versionOf = (file: string) => ask(file, ["--version"]).catch(() => ask(file, ["--version"])).catch((e) => {
+  const isThere = e.code !== "ENOENT" || existsSync(file);
+  throw isThere ? new Stuck(`${file} doesn't start: ${e.code === "ENOENT" ? "its loader or a library is missing" : e.message}`) : e;
 });
 /** The same, or nothing if it isn't there or doesn't start. `stuck` gets the reason then. */
 export const saysOf = async (file: string, stuck: string[]) => existsSync(file) ? (await versionOf(file).catch((e) => void stuck.push(e.message)))?.trim() ?? "" : "";

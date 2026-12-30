@@ -20,7 +20,9 @@ import { registered } from "./registered.ts";
 /** Its build.ts names no finished builds, or this one from this address, so that nothing here is really fetched. */
 function noBuilds(dir: string, from = "", sha256 = "") {
   const build = readFileSync(new URL("../src/build.ts", import.meta.url), "utf8");
-  const made = build.replace(/^const FROM = .*$/m, `const FROM = "${from}";`).replace(/^(export const BUILDS.*= \{)\n[^]*?^\};$/m, sha256 ? `$1 "darwin-arm64": { file: "e.tgz", sha256: "${sha256}", mb: 1 } };\nBUILDS["linux-x64"] = BUILDS["linux-arm64"] = BUILDS["darwin-arm64"]!;` : "$1};");
+  const made = build.replace(/^const FROM = .*$/m, `const FROM = "${from}";`).replace(/^(export const BUILDS.*= \{)\n[^]*?^\};$/m, sha256 ? `$1 "darwin-arm64": { file: "e.tgz", sha256: "${sha256}", mb: 1 } };\nBUILDS["linux-x64"] = BUILDS["linux-arm64"] = BUILDS["darwin-arm64"]!;` : "$1};")
+    // Also where our real builds don't run.
+    .replace(/^function system\(\) \{\n[^]*?^\}/m, (real) => (sha256 ? 'const system = () => "darwin-arm64";' : real));
   assert.ok(!made.includes("github.com/FlybyNetwork"));
   writeFileSync(join(dir, "gateway/src/build.ts"), made);
 }
@@ -51,6 +53,8 @@ test("the engine is installed once, and without Rust it says what to do", (t) =>
   const run = (FLYBY_ENGINE = "") => spawnSync(process.execPath, ["run.ts"], { cwd: dir, encoding: "utf8", env: { PATH: bin, FLYBY_ENGINE } }).stdout;
 
   assert.equal(run(), "Install Rust first (https://rustup.rs), or not.\n");
+  writeFileSync(join(bin, "cargo"), "#!/bin/sh\necho 'rustup could not choose a version of cargo' >&2; exit 1\n", { mode: 0o755 });
+  assert.equal(run(), "cargo doesn't start: rustup could not choose a version of cargo\n");
   // It is given its folder last, and puts the engine there.
   writeFileSync(join(bin, "cargo"), `#!/bin/sh
 [ "$1" = --version ] && exit
@@ -68,6 +72,8 @@ printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$to/bin/thruput"
     writeFileSync(join(stuck, name), "#!/bin/sh\necho 'cannot open libssl.so.3' >&2; exit 127\n");
     assert.match(run("stuck"), new RegExp(`^FLYBY_ENGINE names .*stuck, but .*stuck/${name} doesn't start: cannot open libssl\\.so\\.3\n$`));
   }
+  writeFileSync(join(stuck, "thruput"), "#!/lib/no-loader\n");
+  assert.match(run("stuck"), /stuck\/thruput doesn't start: its loader or a library is missing\n$/);
   const made = `${join(realpathSync(dir), ".tools/release/bin")}\n`;
   assert.equal(run(), `Installing Thruput ${THRUPUT}. This takes a few minutes, once.\ncargo install thruput ${THRUPUT}\n${made}`);
   assert.equal(run(), made);

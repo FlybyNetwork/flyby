@@ -4,6 +4,10 @@
 // Keep them in site/data here too: live/check.ts looks whether the site still has each.
 
 import { join } from "node:path";
+import { checkFor } from "../core.ts";
 import { pack, publicCommit, release } from "./pack.ts";
+import { FILE } from "./src/project.ts";
 
-console.log(await release(pack(publicCommit()), process.argv[2] ?? join(import.meta.dirname, "../site/data")));
+const file = pack(publicCommit());
+checkFor(FILE, file);
+console.log(await release(file, process.argv[2] ?? join(import.meta.dirname, "../site/data")));

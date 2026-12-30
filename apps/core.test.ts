@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { changed, coreFiles, kept, SCRIPTS, tracesIn } from "../core.ts";
+import { gzipSync } from "node:zlib";
+import { changed, coreFiles, kept, makeCore, SCRIPTS, tracesIn } from "../core.ts";
 import * as install from "../gateway/src/install.ts";
 import { command, notesOf, whyNot } from "../release.ts";
+import { pack } from "../sdk/pack.ts";
 
 const text = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
 // Without what was deleted and not committed yet.
@@ -66,7 +68,7 @@ const folder = (t: TestContext) => {
 test("an archive that shows who made it or where, or has a link that leads out of it, is refused", (t) => {
   const at = folder(t), file = join(at, "one.tar.gz"), anybody = ["--owner=0", "--group=0", "--numeric-owner"];
   mkdirSync(join(at, "one/in"), { recursive: true });
-  const tar = (...how: string[]) => (execFileSync("tar", [...how, "-czf", file, "one"], { cwd: at, env: { ...process.env, COPYFILE_DISABLE: "1" } }), tracesIn(file));
+  const tar = (...how: string[]) => (execFileSync("tar", [...how, "-czf", file, "one"], { cwd: at, env: { ...process.env, COPYFILE_DISABLE: "1" } }), tracesIn(readFileSync(file)));
   const link = (to: string) => (rmSync(join(at, "one/in"), { recursive: true }), mkdirSync(join(at, "one/in")), symlinkSync(to, join(at, "one/in/link")));
   writeFileSync(join(at, "one/a.txt"), "nothing");
   link("../a.txt");
@@ -83,20 +85,48 @@ test("an archive that shows who made it or where, or has a link that leads out o
     writeFileSync(join(at, "one/a.txt"), `in ${path}`);
     assert.deepEqual(tar(...anybody), [`one/a.txt names ${path}`]);
   }
-  writeFileSync(join(at, "one/a.txt"), "crates/serde/src/private/de.rs");
-  if (process.platform === "darwin") {
-    execFileSync("xattr", ["-w", "user.note", "mine", join(at, "one/a.txt")]);
-    assert.match(tar("--format", "pax", ...anybody).join(), /^one\/a\.txt has .*xattr\.user\.note$/);
-    assert.deepEqual(tar("--no-xattrs", ...anybody), []);
-    execFileSync("xattr", ["-c", join(at, "one/a.txt")]);
+  writeFileSync(join(at, "one/a.txt"), "crates/serde/src/private/de.rs, sdk/src/bindings/tmp, contracts/tmp/one");
+  assert.deepEqual(tar(...anybody), []);
+});
+
+test("the look into an archive reads each kind of tar", () => {
+  // By hand, as each system's tar writes other kinds.
+  const entry = (name: string, { kind = "0", link = "", body = "", prefix = "", magic = "ustar\0" } = {}) => {
+    const head = Buffer.alloc(512), data = Buffer.from(body);
+    for (const [at, text] of [[0, name], [124, data.length.toString(8).padStart(11, "0")], [156, kind], [157, link], [257, magic], [345, prefix]] as const) head.write(text, at);
+    return Buffer.concat([head, data, Buffer.alloc(-data.length & 511)]);
+  };
+  const pax = (key: string, value: string) => {
+    const rest = ` ${key}=${value}\n`, digits = `${rest.length + 3}`.length;
+    return entry("PaxHeader/a", { kind: "x", body: `${rest.length + digits}${rest}` });
+  };
+  const gnu = (kind: string, value: string) => entry("././@LongLink", { kind, body: `${value}\0`, magic: "ustar  " });
+  const look = (...entries: Buffer[]) => tracesIn(gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)])));
+  const [deep, far] = [`one/in/${"d".repeat(60)}/${"e".repeat(60)}`, `/opt/${"z".repeat(120)}`];
+  const near = (name = "cut", more = {}) => entry(name, { kind: "2", link: "../../a.txt", ...more });
+  assert.deepEqual(look(near()), ["cut leads to ../../a.txt"]);
+  assert.deepEqual(look(near("near", { prefix: deep.slice(0, 150) })), []);
+  assert.deepEqual(look(gnu("L", `${deep}/near`), near()), []);
+  assert.deepEqual(look(pax("path", `${deep}/near`), near()), []);
+  // What was said of one entry isn't true of the next.
+  assert.deepEqual(look(pax("path", `${deep}/near`), near(), near()), ["cut leads to ../../a.txt"]);
+  for (const long of [gnu("K", far), pax("linkpath", far)]) assert.deepEqual(look(long, entry("one/far", { kind: "2", link: far.slice(0, 100) })), [`one/far leads to ${far}`]);
+  assert.deepEqual(look(pax("uname", "somebody"), entry("one/a")), ["one/a belongs to somebody"]);
+  assert.deepEqual(look(pax("SCHILY.xattr.user.note", "mine"), entry("one/a")), ["one/a has SCHILY.xattr.user.note"]);
+});
+
+test("the real archive and the SDK's file show nothing of this computer, also where it makes them in /tmp", (t) => {
+  const at = folder(t), before = process.env.TMPDIR;
+  t.after(() => (before === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = before)));
+  for (const TMPDIR of ["/tmp", at]) {
+    process.env.TMPDIR = TMPDIR;
+    // It throws if it shows something.
+    const core = makeCore("0".repeat(40), join(at, "dist"));
+    assert.deepEqual(tracesIn(readFileSync(core), "Made from commit 0"), [`flyby-core-${about.version}/README.md names Made from commit 0`]);
+    assert.deepEqual(tracesIn(pack("0".repeat(40))), []);
   }
-  // Names too long for a tar's header, in each of the ways to write them.
-  const deep = `one/in/${"d".repeat(60)}/${"e".repeat(60)}`, far = `/opt/${"z".repeat(120)}`;
-  mkdirSync(join(at, deep), { recursive: true });
-  symlinkSync("../../a.txt", join(at, deep, "near"));
-  for (const how of ["ustar", "gnutar", "pax"]) assert.deepEqual(tar("--format", how, ...anybody), [], how);
-  symlinkSync(far, join(at, deep, "far"));
-  for (const how of ["gnutar", "pax"]) assert.deepEqual(tar("--format", how, ...anybody), [`${deep}/far leads to ${far}`], how);
+  assert.throws(() => makeCore("of /home/somebody", join(at, "dist")), /README\.md names \/home\/somebody/);
+  assert.deepEqual(readdirSync(join(at, "dist")), []);
 });
 
 test("a release waits for the public commit, a free tag and the SDK's file on the site, and its command takes any folder", async (t) => {

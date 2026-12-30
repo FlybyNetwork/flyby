@@ -3,7 +3,7 @@
 
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { basename, dirname, join, normalize, relative } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { WITHOUT_WALLET } from "./apps/renamed.ts";
@@ -140,11 +140,11 @@ const COMMANDS: Record<string, string> = {
 };
 export const SCRIPTS = Object.fromEntries(Object.entries(COMMANDS).flatMap(([name, does]) => [[`pre${name}`, "node old-node.cjs"], [name, does]]));
 
-/** Folders of somebody's own on a Mac, Linux or Windows. */
-const OWN = /\/(?:Users|home|root|Volumes)\/[\p{L}\p{N}_][\p{L}\p{N}_.-]*|\/(?:private\/(?:var|tmp)|var\/folders|tmp)\/[\p{L}\p{N}_./-]*|\b[A-Z]:\\+Users\\+[\p{L}\p{N}_.-]+/u;
-/** What everybody would get to see of this computer in a .tar.gz: who made it, where, and links that lead out of it. */
-export function tracesIn(file: string) {
-  const tar = gunzipSync(readFileSync(file)), found: string[] = [];
+/** Folders of somebody's own on a Mac, Linux or Windows. A tmp/ inside of a project isn't. */
+const OWN = /\/(?:Users|home|root|Volumes)\/[\p{L}\p{N}_][\p{L}\p{N}_.-]*|\/(?:private\/(?:var|tmp)|var\/folders|(?<![\p{L}\p{N}_.-]\/)tmp)\/[\p{L}\p{N}_./-]*|\b[A-Z]:\\+Users\\+[\p{L}\p{N}_.-]+/u;
+/** What everybody would get to see of this computer in a .tar.gz: who made it, where, and links that lead out of it. `madeIn` is the folder it was made in. */
+export function tracesIn(packed: Buffer, madeIn?: string) {
+  const tar = gunzipSync(packed), found: string[] = [];
   // What a header has no room for is in an entry before it: the kinds x and g are pax's, L and K are GNU tar's.
   let more: Record<string, string> = {};
   for (let at = 0; at < tar.length && tar[at]; ) {
@@ -162,7 +162,7 @@ export function tracesIn(file: string) {
     if (kind === "x" || kind === "g") {
       for (let from = 0; from < body.length; ) {
         const length = parseInt(body.toString("latin1", from, from + 20));
-        if (!(length > 0)) throw new Error(`${file} has a header that can't be read`);
+        if (!(length > 0)) throw new Error("It has a header that can't be read");
         const [, key, value] = /^\d+ ([^=]+)=([^]*)\n$/.exec(body.toString("utf8", from, from + length)) ?? [];
         if (key) more[key] = value!;
         from += length;
@@ -175,11 +175,17 @@ export function tracesIn(file: string) {
     if (owner) found.push(`${name} belongs to ${owner}`);
     if (link && (link.startsWith("/") || normalize(join(dirname(name), link)).split("/")[0] !== name.split("/")[0])) found.push(`${name} leads to ${link}`);
     const text = body.toString();
-    const path = OWN.exec(text)?.[0] ?? [tmpdir(), homedir()].find((dir) => dir.length > 1 && text.includes(dir));
+    const path = OWN.exec(text)?.[0] ?? (madeIn && text.includes(madeIn) ? madeIn : undefined);
     if (path) found.push(`${name} names ${path}`);
     if (attribute) found.push(`${name} has ${attribute}`);
   }
   return found;
+}
+
+/** Throws if everybody would get to see something of that. */
+export function checkFor(name: string, packed: Buffer, madeIn?: string) {
+  const traces = tracesIn(packed, madeIn);
+  if (traces.length) throw new Error(`Everybody would see this in ${name}:\n${traces.join("\n")}`);
 }
 
 /** The commit this checkout is at, and whether that is all there is to it. */
@@ -188,10 +194,11 @@ function commitHere() {
   return git("rev-parse", "HEAD") + (git("status", "--porcelain", "--untracked-files=no") && ", with changes that are not in it");
 }
 
-/** Returns the file it made. */
-export function makeCore(commit = commitHere()) {
+/** Returns the file it made in `folder`, where none is if it can't be made. */
+export function makeCore(commit = commitHere(), folder = join(root, "dist")) {
   const at = mkdtempSync(join(tmpdir(), "flyby-core-"));
-  const name = `flyby-core-${version}`, out = join(at, name);
+  const name = `flyby-core-${version}`, out = join(at, name), file = join(folder, `${name}.tar.gz`);
+  rmSync(file, { force: true });
   const run = (command: string, args: string[], cwd = out) => execFileSync(command, args, { cwd, stdio: ["ignore", "ignore", "inherit"], env: { ...process.env, COPYFILE_DISABLE: "1" } });
   const change = (file: string, ...changes: [from: string | RegExp, to: string][]) => writeFileSync(join(out, file), changed(file, readFileSync(join(out, file), "utf8"), changes));
   try {
@@ -212,11 +219,11 @@ export function makeCore(commit = commitHere()) {
     run("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel", "error"]);
     // Takes what is no longer used out of Cargo.lock, and leaves every version as it is.
     for (const side of ["engine", "stellar"]) run("cargo", ["metadata", "--format-version", "1", "--quiet"], join(out, side));
-    mkdirSync(join(root, "dist"), { recursive: true });
-    const file = join(root, "dist", `${name}.tar.gz`);
-    run("tar", ["--owner=0", "--group=0", "--numeric-owner", "--no-xattrs", "-czf", file, name], at);
-    const traces = tracesIn(file);
-    if (traces.length) throw new Error(`Everybody would see this in ${file}:\n${traces.join("\n")}`);
+    const made = `${out}.tar.gz`;
+    run("tar", ["--owner=0", "--group=0", "--numeric-owner", "--no-xattrs", "-czf", made, name], at);
+    checkFor(basename(made), readFileSync(made), at);
+    mkdirSync(folder, { recursive: true });
+    cpSync(made, file);
     const count = readdirSync(out, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).length;
     console.log(`${relative(process.cwd(), file) || basename(file)}: ${count} files, ${(statSync(file).size / 1e6).toFixed(1)} MB`);
     return file;

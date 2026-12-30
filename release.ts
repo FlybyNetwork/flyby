@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { makeCore, tracesIn } from "./core.ts";
+import { checkFor, makeCore } from "./core.ts";
 import { pack, publicCommit, release } from "./sdk/pack.ts";
 import { FILE, fileOf, REPOSITORY, SDK } from "./sdk/src/project.ts";
 
@@ -50,10 +50,10 @@ export async function makeRelease(rev: string, folder = join(root, "dist/release
   // In a folder of its own, as it also makes one under the name of the newest.
   const made = join(folder, "sdk");
   await release(pack(rev), made);
-  renameSync(join(made, files[1]!), join(folder, files[1]!));
+  const sdk = readFileSync(join(made, files[1]!));
   rmSync(made, { recursive: true });
-  const traces = tracesIn(join(folder, files[1]!));
-  if (traces.length) throw new Error(`Everybody would see this in ${files[1]}:\n${traces.join("\n")}`);
+  checkFor(files[1]!, sdk);
+  writeFileSync(join(folder, files[1]!), sdk);
   const sums = files.map((file) => `${createHash("sha256").update(readFileSync(join(folder, file))).digest("hex")}  ${file}\n`).join("");
   writeFileSync(join(folder, "SHA256SUMS"), sums);
   writeFileSync(join(folder, "notes.md"), `${notes}
