@@ -190,7 +190,7 @@ impl Game {
     fn price(&self, ms: i64, price: u64) {
         let start = (self.column * COLUMN * SECOND) as i64;
         self.at((start + ms * 1_000_000) as u64);
-        self.run("owner", move || feed().push(price, 0, u64::MAX))
+        self.run("owner", move || feed().push(price, u64::MAX, u64::MAX))
             .assert_success();
         self.next_block();
     }
@@ -226,7 +226,7 @@ impl Game {
 
     /// A price in this block.
     fn push(&self, price: u64) {
-        self.run("owner", move || feed().push(price, 0, u64::MAX))
+        self.run("owner", move || feed().push(price, u64::MAX, u64::MAX))
             .assert_success();
     }
 
@@ -2487,7 +2487,7 @@ fn a_tap_is_decided_once_and_not_before_its_time() {
     );
 }
 
-/// It counts at the first price that came 50 ms after it, or later: also if that came at that very moment, with another in the
+/// It counts at the first price seen 50 ms after it, or later: also if that came at that very moment, with another in the
 /// same block, and whether it is asked for at once, when its column is over, or by a settlement.
 #[test]
 fn whoever_decides_a_tap_and_whenever_it_counts_the_same() {
@@ -2503,7 +2503,8 @@ fn whoever_decides_a_tap_and_whenever_it_counts_the_same() {
         g.push(PRICE + 3 * ROW);
         g.wait(start + WAIT);
         // Two in one block: the first counts.
-        let both = || [PRICE + ROW, PRICE - ROW].map(|price| feed().push(price, 0, u64::MAX));
+        let both =
+            || [PRICE + ROW, PRICE - ROW].map(|price| feed().push(price, u64::MAX, u64::MAX));
         g.run("owner", move || {
             both();
         })
@@ -2526,6 +2527,102 @@ fn whoever_decides_a_tap_and_whenever_it_counts_the_same() {
     }
     assert_eq!((seen[0].0.len(), seen[0].1.len()), (1, 0));
     assert!(seen.iter().all(|one| *one == seen[0]), "{seen:?}");
+}
+
+/// Who sees an exchange before the feed does gains nothing by a price that is posted after the tap, but made of offers from before it.
+#[test]
+fn a_tap_waits_for_a_price_of_offers_that_are_newer_than_it() {
+    let g = Game::new();
+    g.open(2);
+    let row = ROW_NOW + 2;
+    let start = g.now.get();
+    let at = |ms: u64| start + ms * MS;
+    let push = |ms: u64, price: u64, seen: u64| {
+        g.wait(at(ms));
+        g.run("owner", move || feed().push(price, seen, u64::MAX))
+            .assert_success();
+    };
+    g.tap("alice", 2, row, 100, 0).assert_success();
+    g.tap("bob", 2, row, 100, 0).assert_success();
+    let both = || {
+        ["alice", "bob"]
+            .map(|name| place(&g, name, 2, row))
+            .to_vec()
+    };
+    for (ms, seen) in [
+        (100, start - 200 * MS),
+        (200, start),
+        (300, start + WAIT - 1),
+    ] {
+        push(ms, PRICE, seen);
+        g.wait(at(ms) + 1);
+        assert_eq!(events(&g.land(both())), (vec![], vec![]), "{ms}");
+    }
+    push(400, PRICE + ROW, start + WAIT);
+    push(500, PRICE - 3 * ROW, start + 2 * WAIT);
+    g.wait(at(500) + 1);
+    let (landed, ended) = events(&g.land(both()));
+    assert_eq!((landed.len(), ended.len()), (2, 0));
+    // At the odds of the price that came 400 ms after them, not of the last one.
+    let other = Game::new();
+    other.open(2);
+    other.tap("alice", 2, row, 100, 0).assert_success();
+    for (ms, price) in [(100, PRICE), (200, PRICE), (300, PRICE)] {
+        other.wait(at(ms));
+        other
+            .run("owner", move || feed().push(price, 0, u64::MAX))
+            .assert_success();
+    }
+    other.wait(at(400));
+    other.push(PRICE + ROW);
+    other.wait(at(400) + 1);
+    let (same, _) = events(&other.land(vec![place(&other, "alice", 2, row)]));
+    assert_eq!(landed[0], same[0]);
+
+    // With none in a second the stake goes back, however many were posted.
+    g.wait(at(1000));
+    let from = g.now.get();
+    g.tap("carol", 2, row, 100, 0).assert_success();
+    g.wait(from + PATIENCE - 1);
+    g.run("owner", move || feed().push(PRICE, from, u64::MAX))
+        .assert_success();
+    g.wait(from + PATIENCE);
+    let (landed, ended) = events(&g.land(vec![place(&g, "carol", 2, row)]));
+    assert_eq!((landed, ended), (vec![], vec![(100, false)]));
+}
+
+/// A computer's clock may be set back. No block comes until it is past the last one again, and a price seen by it before that
+/// has a time from before the tap.
+#[test]
+fn a_clock_that_is_set_back_makes_no_old_price_count() {
+    let row = ROW_NOW + 2;
+    for has_new in [true, false] {
+        let g = Game::new();
+        g.open(2);
+        let start = g.now.get();
+        g.push(PRICE);
+        g.tap("alice", 2, row, 100, 0).assert_success();
+        let tap = || vec![place(&g, "alice", 2, row)];
+        g.wait(start + 1);
+        // The clock was set back by half a second, and has caught up: what it saw meanwhile is refused.
+        for back in [500, 300, 1] {
+            let push = move || feed().push(PRICE + 2 * ROW, start - back * MS, u64::MAX);
+            g.run("owner", push).fails(FeedError::TooLate);
+        }
+        assert_eq!(events(&g.land(tap())), (vec![], vec![]));
+        if has_new {
+            g.wait(start + 700 * MS);
+            g.push(PRICE);
+        }
+        g.wait(start + 700 * MS + 1);
+        let (landed, ended) = events(&g.land(tap()));
+        assert_eq!((landed.len(), ended.len()), (has_new as usize, 0));
+        g.wait(start + PATIENCE);
+        let (_, ended) = events(&g.land(tap()));
+        assert_eq!(ended, if has_new { vec![] } else { vec![(100, false)] });
+        g.next_block_alone();
+        assert_eq!(g.balance("alice"), if has_new { FUND - 100 } else { FUND });
+    }
 }
 
 /// The same tap in two games with the same prices: in one of them its player and others do all that they can think of while it
@@ -2734,7 +2831,8 @@ fn odds_are_cut_while_the_markets_are_apart() {
     g.wait(g.now.get() + 1);
     let usual = g.board(2);
     let apart = |price: u64| {
-        let post = move || FlybyMomentsClient::new(&who("feed")).push_apart(price, 0, u64::MAX);
+        let post =
+            move || FlybyMomentsClient::new(&who("feed")).push_apart(price, u64::MAX, u64::MAX);
         g.run("owner", post).assert_success();
     };
     g.wait(g.now.get() + MS);
@@ -2791,7 +2889,7 @@ fn a_tap_whose_price_is_gone_comes_back() {
         g.wait(g.now.get() + 2 * MS);
         for from in (0..more).step_by(65) {
             let many = from..(from + 65).min(more);
-            let post = move || many.for_each(|_| feed().push(PRICE + 1, 0, u64::MAX));
+            let post = move || many.for_each(|_| feed().push(PRICE + 1, u64::MAX, u64::MAX));
             g.wait(g.now.get() + 2 * MS);
             g.run("owner", post).assert_success();
         }
@@ -3084,7 +3182,7 @@ fn each_of_the_largest_calls_fits_into_its_gas() {
     }
     // Their prices are nearly the oldest that the feed still has.
     for _ in 0..62 {
-        let post = || (0..65).for_each(|n| feed().push(PRICE + n % 2, 0, u64::MAX));
+        let post = || (0..65).for_each(|n| feed().push(PRICE + n % 2, u64::MAX, u64::MAX));
         g.wait(g.now.get() + MS);
         g.run("owner", post).assert_success();
     }

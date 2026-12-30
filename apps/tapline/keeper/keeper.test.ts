@@ -25,7 +25,9 @@ const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 /** What the contract has of a square: `counts` or not, with so many taps that wait. */
 const square = (counts: boolean, waits: number, block: bigint) => ({ value: { stake: counts ? 10n : 0n, waits: Array.from({ length: waits }, () => ({ came: BigInt(Date.now()) * 1_000_000n })) }, stateBlockHeight: block });
 mock.method(Tapline.v0_1.tapOf, "view", (async () => square(false, 1, 7n)) as never);
-mock.method(FlybyMoments.v0_1.first, "view", (async () => ({ value: undefined })) as never);
+/** So many milliseconds before it came, what a price is made of was seen. */
+let age = 0;
+mock.method(FlybyMoments.v0_1.first, "view", (async ({ args: { at } }: { args: { at: bigint } }) => ({ value: at ? { seen: at - BigInt(age) * 1_000_000n } : undefined })) as never);
 
 function event(kind: "TapEvent" | "LandEvent" | "SettleEvent", player: number, column: bigint, height = PAIRS.btc.row, counted = true) {
   const { topics: wanted } = tapline.v0_1[kind].filter({ addresses: [address(1)], topics: { player: address(player) } });
@@ -390,6 +392,27 @@ test("squares that fail each time hold up neither each other nor a new one", asy
   price();
   await new Promise((done) => setTimeout(done, 600));
   assert(hadNew - from < 500, `the new one had to wait for ${hadNew - from} ms`);
+});
+
+test("taps wait for a price of offers that are newer than they are", async (t) => {
+  const calls: number[] = [];
+  const { tell, price } = await landing(t, (players, tell) => {
+    calls.push(...players);
+    for (const player of players) tell("LandEvent", player);
+  });
+  t.after(() => (age = 0));
+  age = 300;
+  tell("TapEvent", 1);
+  for (let i = 0; i < 3; i++) {
+    await new Promise((done) => setTimeout(done, 80));
+    price();
+  }
+  await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual(calls, []);
+  await new Promise((done) => setTimeout(done, WAIT + age - 240));
+  price();
+  await new Promise((done) => setTimeout(done, 40));
+  assert.deepEqual(calls, [1]);
 });
 
 test("a square stays open when a tap on top of what counts there is given back, and goes when nothing counted", async (t) => {

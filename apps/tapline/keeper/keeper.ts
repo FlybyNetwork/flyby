@@ -274,8 +274,12 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   }
 
   let last = { price: 0n, second: 0 };
-  /** When the last price came, in the session's milliseconds. */
+  /** When what the last price is made of was seen, in the session's milliseconds. */
   let priced = 0;
+  async function see(at: bigint, block: number) {
+    const { value } = await FlybyMoments.v0_1.first.view({ client, address: feed, args: { at }, minStateBlockHeight: BigInt(block) });
+    if (value) priced = Math.max(priced, Number(value.seen / 1_000_000n));
+  }
   /** The newest block that anything here came from. A kill can undo that one, but
    * none before it, so `next` is written only once the stream is past it: after a
    * kill, answers can come before the stream is back and all is read again. */
@@ -323,8 +327,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
           tap.hit ||= high >= tap.row * tap.height && low < (tap.row + 1n) * tap.height;
           if (tap.hit) settle(tap);
         }
-        priced = Number(at / 1_000_000n);
-        if (landing) land();
+        // Without an answer they wait for the next price, or for their stake.
+        if (landing) void see(at, block).then(land, () => {});
       }
     },
   });

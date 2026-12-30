@@ -13,7 +13,7 @@ export const SLIPS = [10, 20, 100];
  * up to 5 times, and half above, but never less than at 5 times: a longer shot must not end up below a shorter one. */
 export const leastFor = (pays: number, slip?: number) =>
   slip !== undefined ? Math.floor((pays * (100 - slip)) / 100) : pays <= 500 ? Math.floor(pays * 0.7) : Math.max(350, Math.floor(pays / 2));
-/** A tap lands on the first price that comes so many milliseconds after it, and goes back if none does in the second, see `contract/src/lib.rs`. */
+/** A tap lands on the first price that was seen so many milliseconds after it, and goes back if none comes in the second, see `contract/src/lib.rs`. */
 export const WAIT = 50;
 export const PATIENCE = 1000;
 /** What a board is played on. */
@@ -52,7 +52,7 @@ export const PAIRS = {
   /** The odds were fitted on this one, in rows of $5, and tested on these. */
   btc: { feed: "BTC/USD", name: "Bitcoin", row: 2n * 100_000_000n, more: 140n, thin: 1n, soon: 0n, jumpy: 0n, most: 10_000n, wild: 1021n, cut: 5n, wildest: 1540n, apart: 10n, mostLost: 2_500, digits: 2, file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 30n, thin: 60n, soon: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 150n, thin: 60n, soon: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;

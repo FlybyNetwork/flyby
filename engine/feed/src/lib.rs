@@ -74,6 +74,35 @@ impl Feed {
         }
     }
 
+    /// The first of the prices kept whose time by `of` is `at` or later. No price has an earlier one than those before it.
+    fn first_by(&self, at: u64, of: impl Fn(&Moment) -> u64) -> Option<Moment> {
+        let end = self.count();
+        let oldest = end.saturating_sub(RECENT);
+        let nth = |n: u64| self.recent.at(&(n % RECENT)).get();
+        let (mut low, mut high, mut step) = (oldest, end, 1);
+        // From the newest back, as those are asked for most.
+        while high > oldest {
+            let n = high.saturating_sub(step).max(oldest);
+            if of(&nth(n)) < at {
+                low = n + 1;
+                break;
+            }
+            high = n;
+            step *= 2;
+        }
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if of(&nth(middle)) < at {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        // An earlier one may be gone.
+        let is_known = low > oldest || oldest == 0;
+        (is_known && low < end).then(|| nth(low))
+    }
+
     fn count(&self) -> u64 {
         self.count.try_get().none_if_missing().unwrap_or(0)
     }
@@ -133,6 +162,7 @@ impl Feed {
             low,
             high,
             apart,
+            seen,
         };
         self.recent.at_mut(&(count % RECENT)).set_exclusive(&recent);
         self.count.set_exclusive(&(count + 1));
@@ -196,30 +226,10 @@ impl FlybyMoments for Feed {
     }
 
     fn first(&self, at: u64) -> Option<Moment> {
-        let end = self.count();
-        let oldest = end.saturating_sub(RECENT);
-        let nth = |n: u64| self.recent.at(&(n % RECENT)).get();
-        let (mut low, mut high, mut step) = (oldest, end, 1);
-        // From the newest back, as those are asked for most.
-        while high > oldest {
-            let n = high.saturating_sub(step).max(oldest);
-            if *nth(n).quote.at < at {
-                low = n + 1;
-                break;
-            }
-            high = n;
-            step *= 2;
-        }
-        while low < high {
-            let middle = low + (high - low) / 2;
-            if *nth(middle).quote.at < at {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        // An earlier one may be gone.
-        let is_known = low > oldest || oldest == 0;
-        (is_known && low < end).then(|| nth(low))
+        self.first_by(at, |moment| *moment.quote.at)
+    }
+
+    fn seen_since(&self, at: u64) -> Option<Moment> {
+        self.first_by(at, |moment| moment.seen)
     }
 }

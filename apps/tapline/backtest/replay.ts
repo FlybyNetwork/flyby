@@ -1,6 +1,7 @@
 // Plays the odds against recorded prices, as the contract sells and settles, and says what players got back.
 // Usage: node backtest/replay.ts btc|xlm FILE... [--write]
-// FILE has a line for each change of a price: time in ms, source, price. The source `board` is what the board had; any other
+// FILE has a line for each change of a price: time in ms, source, price. The source `board` is what the board had. If its lines also
+// have the time in ms at which that price was seen, each is a price as it was posted; else that is made up here. Any other source
 // is what a player may watch, and an empty price ends it. The source `apart` is 1 while the markets were too far apart, and else 0. Each file's first hour is only used to know the price's habits.
 // --write keeps some of the squares for the contract's tests and the page's.
 
@@ -32,8 +33,21 @@ const LESS = "above the most";
 const APART = [3, 5, 7, 10];
 /** A new price is posted so many ms after the last one at the earliest. */
 const PACE = 100;
-/** A price that stands still is posted again after so many ms. */
-const AGAIN = coin === "xlm" ? 350 : 100;
+
+/** How old in ms a price is when it's posted: half of them more than the first, one in ten more than the second. What is
+ * recorded as `board` without a time of its own was that old already. */
+const [AGE, OLD, RECORDED] = [243, 364, 50];
+
+/** The age of the prices posted in one second, the same in each run. */
+function ageAt(second: number) {
+  const draw = (salt: number) => {
+    let bits = Math.imul(second ^ salt, 0x9e3779b1);
+    bits = Math.imul(bits ^ (bits >>> 15), 0x85ebca6b);
+    return ((bits ^ (bits >>> 13)) >>> 0) / 2 ** 32;
+  };
+  const normal = Math.sqrt(-2 * Math.log(1 - draw(1))) * Math.cos(2 * Math.PI * draw(0x5bd1e995));
+  return AGE * Math.exp((normal * Math.log(OLD / AGE)) / 1.2816);
+}
 
 /** One square as it was shown, and how a tap on it went. */
 interface Square { at: number; column: number; row: number; height: number; shown: number; away: number; hint: number; gaps: number[]; isSample: boolean; mood: string; isBurst: boolean; pace: number; apart: number; met: number; why: string; quick?: number; slow?: number; got: number }
@@ -62,6 +76,7 @@ function fit(moments: { gaps: number[]; later: number }[], sources: number) {
 
 function play(file: string): Result {
   const lines = read(file);
+  if (!lines.some((line) => line.split(",")[1] === "board")) throw new Error(`${file} has no price of a source named board`);
   const names = [...new Set(lines.slice(0, 200_000).map((line) => line.split(",", 2)[1]!))].filter((name) => name !== "board" && name !== "apart");
   const farApart = APART.map(() => -Infinity);
   let marked = 0;
@@ -76,7 +91,11 @@ function play(file: string): Result {
   const moments: { gaps: number[]; later: number; at: number; price: number }[] = [];
   let open: Square[] = [];
   let wildSince = 0;
-  let [posted, last] = [0, 0];
+  let [posted, last, seen] = [0, 0, 0];
+  /** What the board had, and when, from the one last posted on. */
+  const boards: [number, number][] = [];
+  /** A price as it was posted, and when it was seen. */
+  let post: [number, number] | undefined, isPosted = false;
   let had: number | undefined;
 
   const marketAt = (second: number): Market => {
@@ -90,14 +109,19 @@ function play(file: string): Result {
   };
 
   function step(at: number) {
-    const newest = latest.get("board");
-    if (!newest) return;
-    if (at - posted >= (newest === last ? AGAIN : PACE)) [posted, last] = [at, newest];
+    if (isPosted) {
+      if (post) [posted, last, seen, post] = [at, ...post, undefined];
+      if (!last) return;
+    } else if (at - posted >= PACE) {
+      const when = Math.max(seen, at - ageAt(Math.floor(at / 1000)));
+      while (boards.length > 1 && boards[1]![0] <= when + RECORDED) boards.shift();
+      if (!boards.length || boards[0]![0] > when + RECORDED) return;
+      [posted, last, seen] = [at, boards[0]![1], when];
+    }
     const board = last;
     book.push(Math.round(board * UNIT), at);
     const own = Math.log(board);
-    for (const [name, now] of latest) {
-      const price = name === "board" ? board : now;
+    for (const [name, price] of [...latest, ["board", board] as const]) {
       const list = history.get(name) ?? history.set(name, []).get(name)!;
       list.push(Math.log(price));
       if (list.length > 150) list.shift();
@@ -118,8 +142,8 @@ function play(file: string): Result {
       square.got = end === "won" ? 2 : end === "back" ? 1 : 0;
       return false;
     });
-    // A tap counts at the first price that comes so long after it.
-    const lands = (after: number, square: Square) => posted === at && at >= square.at + after + WAIT;
+    // A tap counts at the first price that was seen so long after it.
+    const lands = (after: number, square: Square) => posted === at && seen >= square.at + after + WAIT;
     const quick = open.filter((square) => square.quick === undefined && lands(QUICK, square));
     const slow = open.filter((square) => square.slow === undefined && lands(SLOW, square));
     const arrived = open.filter((square) => at === square.at + SLOW);
@@ -202,6 +226,12 @@ function play(file: string): Result {
     if (!clock || at - clock > 30_000) clock = Math.ceil(at / 10) * 10;
     for (; clock < at; clock += 10) step(clock);
     if (name === "apart") marked = Number(price);
+    else if (name === "board") {
+      const when = Number(line.split(",")[3]);
+      isPosted ||= !!when;
+      if (when) post = [Number(price), when];
+      else boards.push([at, Number(price)]);
+    }
     else if (price) latest.set(name, Number(price));
     else latest.delete(name);
   }

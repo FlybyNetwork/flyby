@@ -52,7 +52,8 @@ const LATE: u64 = 2;
 const PLACES: u64 = 64;
 /// A stake that no price touched is lost only if this many of its column's seconds have one.
 const ENOUGH: usize = 3;
-/// A tap counts at the first price that comes this long after it or later, so nobody gains by one that is not here yet.
+/// A tap counts at the first price that was seen this long after it or later, so nobody gains by offers that are not in
+/// it yet. When it was posted says too little: it may be made of offers from before the tap.
 pub const WAIT: u64 = 50 * MS;
 /// If none came in this time, the stake goes back. No column starts before that, as `lead` is a second or more.
 pub const PATIENCE: u64 = SECOND;
@@ -434,6 +435,7 @@ impl Tapline {
             low: range.low,
             high: range.high,
             apart: last.is_some_and(|last| last.apart),
+            seen: last.map_or(0, |last| last.seen),
         };
         self.market_at(config, &moment, now / SECOND)
     }
@@ -441,6 +443,11 @@ impl Tapline {
     /// The first price at `at` or later, if it came.
     fn moment(config: &Config, at: u64) -> Option<Moment> {
         FlybyMomentsClient::new(&config.feed).first(at)
+    }
+
+    /// The first price that was seen at `at` or later, if it came.
+    fn fresh(config: &Config, at: u64) -> Option<Moment> {
+        FlybyMomentsClient::new(&config.feed).seen_since(at)
     }
 
     /// The market when a price came. It's the same whenever it is asked for: the seconds before that are over.
@@ -606,7 +613,7 @@ impl Tapline {
         let (mut decided, mut back, mut is_raised) = (0, 0, false);
         while let Some(wait) = tap.waits.first().copied() {
             let [due, end] = [WAIT, PATIENCE].map(|after| wait.came + after);
-            let moment = (now >= due).then(|| Self::moment(config, due)).flatten();
+            let moment = (now >= due).then(|| Self::fresh(config, due)).flatten();
             if moment.is_none() && now < end {
                 break;
             }
@@ -615,9 +622,9 @@ impl Tapline {
                 .and_then(|moment| {
                     let at = *moment.quote.at;
                     let market = known
-                        .filter(|(then, _)| *then == at)
+                        .filter(|(seen, _)| *seen == moment.seen)
                         .map_or_else(|| self.market_then(config, &moment), |(_, market)| market);
-                    *known = Some((at, market));
+                    *known = Some((moment.seen, market));
                     market.map(|market| (at, market))
                 });
             tap.waits.remove(0);
@@ -959,7 +966,7 @@ impl Tapline {
     }
 
     /// Stakes on a box, or adds to what its player has there. The stake and what it may win are taken now, and it's a fixed order
-    /// from then on: it counts at the odds of the first price that comes `WAIT` later, if those are `least` hundredths or more.
+    /// from then on: it counts at the odds of the first price seen `WAIT` later, if those are `least` hundredths or more.
     pub fn tap(&mut self, column: u64, row: u64, stake: i128, least: u32) {
         let config = self.config.get();
         let now = *get_block_timepoint();
