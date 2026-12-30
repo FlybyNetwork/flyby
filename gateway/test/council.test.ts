@@ -51,8 +51,8 @@ let shown = "";
 let tamper = (blocks: Block[]) => blocks;
 /** What its status says is its newest block, unless it is the true one. */
 let newest: number | undefined;
-/** Whether it says which block is its newest. */
-let tells = true;
+/** Whether it says which block is its newest, or a false one. */
+let tells: boolean | number = true;
 /** What its status says instead. */
 let altered: object = {};
 /** Another session answers at `moved/`, or this one, which gives its blocks only up to here. */
@@ -88,7 +88,7 @@ const server = createServer(async (request, response) => {
   if (url.pathname === "/moved/blocks" && isMoved) return void response.writeHead(409).end();
   const blocks = (await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))))
     .filter(({ height }) => height <= upTo).map((block) => (block.height === bent && url.pathname === "/moved/blocks" ? { ...block, time: String(BigInt(block.time) + 1n) } : block));
-  if (tells) response.setHeader("newest-block", session.journal.newest);
+  if (tells) response.setHeader("newest-block", tells === true ? session.journal.newest : tells);
   response.end(JSON.stringify(["/lies/blocks", "/altered/blocks"].includes(url.pathname) ? tamper(blocks) : blocks));
 });
 
@@ -533,7 +533,11 @@ test("what a player won from another is on the hub, with the council's signature
   assert.equal((await ask((await session.client.getChainTip()).blockHeight - 1n, [])).length, 2);
   assert(performance.now() - asked < 5000, "it waited for the count");
   // The count doesn't go on to a later one before it has said what is wrong with the first.
-  const tip = async () => (await session.client.getChainTip()).blockHeight - 1n;
+  let newestAsked = 0n;
+  /** Another one each time, as two questions about one block can be the same. */
+  const tip = async () => {
+    for (let at; ; await sleep(20)) if ((at = (await session.client.getChainTip()).blockHeight - 1n) > newestAsked) return (newestAsked = at);
+  };
   await assert.rejects(ask(await tip(), won4()), /Only 1 of 3 signatures/);
   counts.forEach((db) => (db.exec("ROLLBACK"), db.close()));
   await until("the count to go on", () => members.every((m) => !m.report().open));
@@ -563,6 +567,13 @@ test("what a player won from another is on the hub, with the council's signature
   hanging.mock.restore();
   await until("the right one", () => members.every((m) => !m.report().open));
   assert(["one", "two"].every((name) => !unsignedIn(join(root, name)).some(({ body }) => fromText(body).results?.block === first)));
+  // With a clock that is ahead they still wait with the count, as a round can take several transactions at one block.
+  const isAhead = t.mock.method(Date, "now", () => time() + 900_000);
+  const round = await tip();
+  assert.equal((await ask(round, won4())).length, 2);
+  await sleep(5000);
+  assert.equal((await ask(round, [{ player: Buffer.from(randomBytes(32)), result: 0n }])).length, 2);
+  isAhead.mock.restore();
   // A number that is too high for a server of Stellar's that is behind may still be right.
   const { simulateTransaction } = rpc.Server.prototype;
   const behind = t.mock.method(rpc.Server.prototype, "simulateTransaction", async function (this: rpc.Server, ...of: Parameters<typeof simulateTransaction>) {
@@ -588,6 +599,12 @@ test("a member signs neither more than was cashed out nor another state", async 
   await assert.rejects(askCouncil(council, operator(), { out }, Buffer.alloc(1)), /Only 1 of 3 signatures; .*Not seen up to block \d+/);
   await sleep(3000);
   assert.deepEqual([keptBy("one").length, members[0]!.report().open], [before, 1]);
+  assert.match(members[0]!.report().why!, /doesn't say which block is its newest/);
+  assert.equal(log.filter(({ name, why }: any) => name === "one" && /which block is its newest/.test(why)).length, 1);
+  // One that is far too high doesn't put it off for good.
+  tells = 9e15;
+  await until("it to be heard", () => !members[0]!.report().why);
+  await sleep(1000);
   tells = true;
   await until("the refusal", () => ["one", "two"].every((name) => keptBy(name).length === before + 1));
   newest = undefined;

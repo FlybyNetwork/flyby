@@ -712,6 +712,9 @@ test("a request that is refused long after it was asked is news then", async (t)
   seen.ask({ header: "h", body: "early 30" });
   assert(refusedLately({ refused: seen.unsigned.refused } as never));
   assert.equal(unsignedIn(root).find(({ body }) => body === "early 30")!.at, kept.at);
+  // If it's right by now, that is no news.
+  seen.signed("early 30");
+  assert(!refusedLately({ refused: seen.unsigned.refused } as never));
   // A stop can come before anybody has an answer.
   assert.deepEqual([seen.undecided(), seen.unsigned.open], [[], undefined]);
   seen.ask({ header: "h", body: "last" });

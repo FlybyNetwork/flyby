@@ -429,7 +429,7 @@ export async function startMember(options: MemberOptions) {
   const plain = (text?: string) => text?.replaceAll(options.stellar.rpcUrl, new URL(options.stellar.rpcUrl).origin).slice(0, 1000);
   const report = (): CouncilReport => ({
     ...options.who,
-    hub: session?.hub, operator: session?.operator, state, why: plain(why ?? heldBy() ?? early ?? following?.stellar.holds ?? (isNear ? counting : undefined)),
+    hub: session?.hub, operator: session?.operator, state, why: plain(why ?? heldBy() ?? early ?? following?.stellar.holds ?? (isNear ? counting : undefined) ?? (isSilent && seen.unsigned.open ? SILENT : undefined)),
     // After a new start the engine may run again what is known already.
     block: following ? Math.min(seen.height, at?.block ?? 1) : seen.height,
     from: seen.from > 1 ? seen.from : undefined,
@@ -476,6 +476,8 @@ export async function startMember(options: MemberOptions) {
    * only for what is in a block already. No clock tells that, as any can be set. */
   let mark: { asked: string[]; block: number } | undefined;
   let due: string[] = [];
+  /** An older gateway doesn't say which block is its newest. */
+  let isSilent = false;
   /** Decides on what was open: on results of blocks that our engine has made, and on all else that is due. What can't be told now stays open. Our
    * own engine is asked first, so Stellar's silence hides nothing false. */
   const settle = () => {
@@ -818,6 +820,13 @@ export async function startMember(options: MemberOptions) {
         const asked = mark ? [] : seen.undecided();
         const blocks = await whole(await ask(at + 1), ask);
         if (asked.length && newest) mark ??= { asked, block: newest };
+        if (mark && newest) mark.block = Math.min(mark.block, newest);
+        // An answer from a packed file has no such block either, but it's never empty.
+        if (newest) isSilent = false;
+        else if (!blocks.length && asked.length && !isSilent) {
+          isSilent = true;
+          options.report({ kind: "unchecked", why: SILENT });
+        }
         return blocks;
       }));
       // It is waited for later, and we may stop before.
@@ -850,7 +859,7 @@ export async function startMember(options: MemberOptions) {
     const marks = new Marks();
     if (seen.from === 1 && !options.isWitness && height > 1) {
       // Which block was the newest that long ago. Those that the engine has let go are older.
-      const time = Date.now() - COUNT_LATE_MS;
+      const time = at!.time - COUNT_LATE_MS;
       let [block, newer] = [1, height + 1];
       while (newer - block > 1) {
         const middle = (block + newer) >> 1;
@@ -860,7 +869,7 @@ export async function startMember(options: MemberOptions) {
       marks.add({ block, time });
       counting = "It still counts what players won";
     }
-    if (seen.from === 1 && !options.isWitness) countAlong({ count: following.books.count, upTo: () => Math.min(marks.before(Date.now() - COUNT_LATE_MS), seen.firstOpen), tell: (text) => (counting = text), signal }).catch(() => {});
+    if (seen.from === 1 && !options.isWitness) countAlong({ count: following.books.count, upTo: () => Math.min(marks.before((at?.time ?? 0) - COUNT_LATE_MS), seen.firstOpen), tell: (text) => (counting = text), signal }).catch(() => {});
     for (let coming = after(height); !signal.aborted; ) {
       const blocks = await coming;
       // The next ones are on their way while these run. A witness that has all but the last few waits for more of them.
@@ -1354,6 +1363,7 @@ export async function checkNumber(hub: Pick<ReturnType<typeof openHub>, "standin
     if (performance.now() > end) throw new Error(notNext(next, number));
   }
 }
+const SILENT = "The session doesn't say which block is its newest, so a commit or cash-out that is false stays open here and isn't called refused. Its gateway is older than this member";
 const notNext = (next: bigint, number: bigint) => `The hub takes results ${next} next, not ${number}`;
 
 /** An action may only run if the commit its app made with it is on Stellar, or goes there
@@ -1773,6 +1783,7 @@ export class Seen {
   /** It was right after all, too. */
   signed(body: string) {
     this.#db.prepare("DELETE FROM asked WHERE hash = ? AND state <> 'refused'").run(hashOf(body));
+    this.#db.prepare("UPDATE asked SET ended = time WHERE hash = ?").run(hashOf(body));
   }
 
   /** Those that can be decided: about results of blocks up to `upTo`, and all that are `due`. */
