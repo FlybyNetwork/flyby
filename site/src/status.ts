@@ -1,7 +1,9 @@
 // Asks every part of Flyby whether it works, for as long as the page is open.
 
-import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
+import { connect, engineAddress, isCrowded, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { holdings } from "../../live/holdings.ts";
+import { booksNow, cell, counter, from, readSums, type Sums } from "./books.ts";
 import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, works } from "./council.ts";
 import { type Good, headline } from "./headline.ts";
 import { appNow } from "./homes.ts";
@@ -30,19 +32,45 @@ function show(name: string, good: Good, text: string) {
   if (title.textContent !== verdict) title.textContent = verdict;
 }
 
+const table = document.getElementById("books") as HTMLTableElement;
+let sums: Sums[] = [];
+const shortfalls = counter();
+
 let status: Status | undefined;
+/** When it was asked for, by the clock that nobody sets. */
+let asked = 0;
+const looks = new Set<() => void>();
+/** The session's first answer that was asked for at `since` or later. While it refuses calls this waits, as the last one gets old. */
+const answerSince = (since: number) => new Promise<Status>((done, fail) => {
+  const look = () => {
+    if (status && asked < since) return;
+    looks.delete(look);
+    if (status) done(status);
+    else fail(new Error("The session isn't answering"));
+  };
+  looks.add(look);
+  look();
+});
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
 const begun = new Promise<void>((done) => (begin = done));
 onSession((s, crowded) => {
   const isOther = !isSession(status ?? {}, s?.status ?? {});
   status = s?.status;
+  asked = s ? performance.now() - (Date.now() - s.asked) : 0;
   // What an app was on the session before says nothing of it on this one.
   if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");
+  if (isOther && sums.length) {
+    shortfalls.forget();
+    drawBooks(sums.map(({ token, symbol }) => ({ token, symbol })));
+    show("money", undefined, "Asking");
+  }
+  for (const look of looks) look();
   begin();
   if (!s) {
     show("session", crowded ? undefined : false, crowded ? "Too many calls from your network. Trying again" : "It isn't answering");
     for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "memory", "council"]) show(name, undefined, crowded ? "Unknown until then" : "Unknown while the session isn't answering");
+    if (!crowded && sums.length) drawBooks(sums.map(({ token, symbol }) => ({ token, symbol })));
     return;
   }
   const { closing, full, waits } = s.status;
@@ -93,28 +121,50 @@ async function price(name: string, feed: string) {
   }
 }
 
-let short = 0;
+/** What the hub has, which hub that is, and when it was read. */
+let whole: { hub: string; now: Awaited<ReturnType<typeof holdings>> | null; at: number } | undefined;
+
+function drawBooks(all: Sums[]) {
+  sums = all;
+  table.tBodies[0]!.replaceChildren(...all.map((one) => {
+    const row = document.createElement("tr");
+    const [name, ...columns] = [...table.tHead!.rows[0]!.cells].map(({ textContent }) => textContent!);
+    row.append(...[[name!, one.symbol], ...[one.held, one.owed, one.waiting].map((units, i) => [columns[i]!, cell(units)])].map(([title, text]) => {
+      const made = document.createElement("td");
+      Object.assign(made.dataset, { in: title });
+      made.textContent = text!;
+      return made;
+    }));
+    return row;
+  }));
+}
+
 /** Read from Stellar and from the session by this browser, so nobody has to believe the operator's sums. Which hub it is the session says
  * itself, so its address stands there, to compare with the one that the operator has made known. */
 async function money() {
   if (!status) return;
+  const { hub, operator, tokens, network } = status;
   try {
     client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
-    const all = await readBacking({ ...status, network: serverOf(status.network) }, client);
-    const lacks = all.find((t) => t.held < t.owed);
-    // Once can be a Stellar server that is a ledger behind.
-    short = lacks ? short + 1 : 0;
-    if (lacks && short === 1) return;
-    const whole = (n: bigint) => (n / 10_000_000n).toLocaleString("en");
-    const say = (t: (typeof all)[number]) => `${whole(t.held)} ${t.symbol} in the hub's books for ${whole(t.owed)} in the session`;
-    // The engine has let go of these, and only the operator knows for how much.
-    const { waiting, failed, spaced = 0 } = status.cashOuts;
-    const many = waiting + failed + spaced;
-    const besides = many ? `. Not counted: ${many} withdrawal${many > 1 ? "s" : ""} that wait${many > 1 ? "" : "s"} to be paid` : "";
-    show("money", !lacks, `${lacks ? `Only ${say(lacks)}` : all.map(say).join(", ")}${besides}. The hub is ${status.hub}`);
+    const all = await readSums(tokens, from({ ...status, network: serverOf(network) }, client, answerSince));
+    // It may be gone by now, or another.
+    if (!all || status?.hub !== hub || status.operator !== operator) return;
+    drawBooks(all);
+    const [good, text] = booksNow(all, whole?.hub === hub ? whole.now : undefined, shortfalls.count(all));
+    show("money", good, `${text}. The hub is ${hub}`);
   } catch (e) {
-    if (status && !isCrowded(e)) show("money", false, "It can't be read");
+    if (!status || isCrowded(e)) return;
+    drawBooks(tokens.map(({ stellar, symbol }) => ({ token: stellar, symbol })));
+    show("money", undefined, "Unknown, as it can't be read now");
   }
+}
+
+/** The hub's own balance, against its books for all its operators. Once a minute, but sooner for another hub and after no answer. */
+async function tokensThere() {
+  if (!status || (whole?.hub === status.hub && performance.now() - whole.at < (whole.now ? 60_000 : 15_000))) return;
+  const { hub, network, tokens } = status;
+  const now = await holdings({ hub, tokens, network: serverOf(network) }).catch((e) => (console.warn("The hub's tokens can't be read:", e), null));
+  whole = { hub, now, at: performance.now() };
 }
 
 interface Region { title: string; gateway: string }
@@ -196,3 +246,4 @@ document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_RE
 const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));
+void begun.then(() => often(tokensThere));

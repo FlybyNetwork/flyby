@@ -1750,6 +1750,103 @@ test("who cashes out to one account again and again waits after its share of tod
   assert.equal(health().spaced, undefined);
 });
 
+test("what waits is summed up to the last unit for each token, and what may be paid by now is told apart", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const payments = openPayments(join(dir, `${files++}.db`));
+  t.after(() => payments.close());
+  const sums = () => payments.sums(["xlm", "usd"]);
+  const none = { amount: "0", surely: "0" };
+  assert.deepEqual(sums(), { xlm: none, usd: none });
+  // More than a REAL holds to the unit.
+  const large = 2n ** 53n + 1n;
+  payments.owe([cashOut("a", large), { ...cashOut("b", 7n), token: "usd" }]);
+  assert.deepEqual(sums(), { xlm: { amount: `${large}`, surely: `${large}` }, usd: { amount: "7", surely: "7" } });
+  const sent = payments.next(false)!;
+  assert.equal(sent.to, "a");
+  assert.deepEqual(sums().xlm, { amount: `${large}`, surely: "0" }, "it is on its way");
+  payments.owe([cashOut("c", 5n)]);
+  assert.deepEqual(sums().xlm, { amount: `${large + 5n}`, surely: "5" });
+  payments.paid(sent);
+  assert.deepEqual(sums().xlm, { amount: "5", surely: "5" });
+  // Refused, and what is signed for anyone can send. What was added since isn't.
+  let out = payments.next(false)!;
+  while (out.to !== "c") out = (payments.failed(out, true), payments.next(false)!);
+  payments.failed(out, true, 0, true);
+  assert.deepEqual(sums().xlm, { amount: "5", surely: "0" });
+  payments.owe([cashOut("c", 8n, 3n)]);
+  assert.deepEqual(sums().xlm, { amount: "8", surely: "3" });
+});
+
+test("the sums of what waits are those of the rows after any change, also one that is rolled back, and after a restart", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const file = join(dir, `${files++}.db`);
+  let payments = openPayments(file, 3);
+  t.after(() => payments.close());
+  const db = new DatabaseSync(file);
+  t.after(() => db.close());
+  // More than 64 bits hold.
+  const huge = 2n ** 63n;
+  const isRight = (after: string) => {
+    const sums = { xlm: { amount: 0n, surely: 0n }, usd: { amount: 0n, surely: 0n } };
+    for (const row of db.prepare("SELECT token, amount, shown, tries, refusals FROM payment").all()) {
+      const one = sums[row.token as "xlm"], amount = BigInt(row.amount as string), shown = Number(row.shown);
+      one.amount += amount;
+      if (row.tries === row.refusals && shown < Number.MAX_SAFE_INTEGER && amount > BigInt(shown)) one.surely += amount - BigInt(shown);
+    }
+    const text = ({ amount, surely }: typeof sums.xlm) => ({ amount: `${amount}`, surely: `${surely}` });
+    assert.deepEqual(payments.sums(["xlm", "usd"]), { xlm: text(sums.xlm), usd: text(sums.usd) }, after);
+  };
+  let seed = 11;
+  const dice = (sides: number) => (seed = (seed * 48271) % 2147483647) % sides;
+  const total = new Map<string, bigint>();
+  const out = () => {
+    const [to, token] = [`account${dice(6)}`, dice(2) ? "xlm" : "usd"], amount = dice(4) ? BigInt(dice(1000) + 1) : huge;
+    const sum = (total.get(token + to) ?? 0n) + amount;
+    total.set(token + to, sum);
+    return { ...cashOut(to, sum, amount), token };
+  };
+  const seen = new Set<string>();
+  let sent: CashOut | undefined;
+  for (let step = 0; step < 1500; step++) {
+    const doing: Record<string, () => unknown> = {
+      owe: () => payments.owe([out(), out()]),
+      next: () => (sent = payments.next(dice(2) === 1) ?? sent),
+      paid: () => sent && payments.paid(sent),
+      "paid in part": () => sent && sent.total > 5n && payments.paid({ ...sent, total: sent.total - 5n }, sent.total),
+      settle: () => sent && payments.settle(sent, sent.total - 3n),
+      refused: () => sent && payments.failed(sent, true, 13, dice(2) === 1),
+      "without an answer": () => sent && payments.failed(sent, false),
+      unsent: () => (sent = payments.next(false)) && payments.unsent(sent),
+      "rolled back": () => assert.throws(() => payments.owe([out(), { ...cashOut("x", 1n), to: null as never }])),
+      "a day": () => t.mock.timers.tick(9 * HOUR),
+      restart: () => (payments.close(), (payments = openPayments(file, 3))),
+    };
+    const names = Object.keys(doing), name = names[dice(names.length)]!;
+    doing[name]!();
+    seen.add(name);
+    isRight(`${name} at ${step}`);
+  }
+  assert.equal(seen.size, 11);
+});
+
+test("what a million cash-outs come to is known at once", (t) => {
+  const file = join(dir, `${files++}.db`);
+  openPayments(file).close();
+  const db = new DatabaseSync(file);
+  // Without them it is filled in a second. They are made again.
+  for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL").all()) db.exec(`DROP INDEX ${name}`);
+  db.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1000000)
+    INSERT INTO payment (token, player, recipient, total, amount, size, asked, due, refusals)
+    SELECT CASE WHEN i > 500000 THEN 'xlm' ELSE 'usd' END, CAST(printf('%032d', i) AS BLOB), 'a', '7', '7', 7, '7', 0, 0 FROM n`);
+  db.close();
+  const payments = openPayments(file);
+  t.after(() => payments.close());
+  const began = performance.now();
+  for (let i = 0; i < 100; i++) assert.equal(payments.sums(["xlm", "usd"]).xlm!.amount, "3500000");
+  // Counting them takes a second or two each time.
+  assert(performance.now() - began < 1000);
+});
+
 test("what strangers pay to someone uses up nothing of what their apps pay them", (t) => {
   const { drain, owe, next, paid, health } = taker(t, 10);
   let total = 0n;

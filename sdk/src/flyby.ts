@@ -116,8 +116,9 @@ export interface Status {
    * Those `spaced` are of holders who have had their share of today.
    * After a start nobody is paid while the hub's books are `uncounted`, which takes a few seconds.
    * `closed` says of which tokens the hub pays nobody for now: its owner paused it, or the limit of the day is reached,
-   * and about how long it stays so. That time isn't in `seconds`. */
-  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; spaced?: number; held?: boolean; uncounted?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
+   * and about how long it stays so. That time isn't in `seconds`. `unpaid` has the `amount` of all that wait, for each token by its contract on
+   * Stellar, in its smallest unit. What of it is `surely` not paid yet leaves out what may have landed by now. Older gateways do not say. */
+  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; spaced?: number; held?: boolean; uncounted?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }>; unpaid?: Record<string, { amount: string; surely: string }> };
   /** The link to Stellar: for how many seconds commits wait without any landing, how many the app has that waits `longest` for one of its own,
    * how many records Stellar refuses, `againstRules` of them as they break a rule of their app, and how long ago its events and the session's
    * were `heard` and `read`. `over` counts the apps whose commits wait as they have cost their share of today's fees. With `reset`, Stellar's

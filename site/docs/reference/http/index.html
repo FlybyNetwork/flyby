@@ -26,7 +26,7 @@
   "block": 3199,
   "freeGb": 1717,
   "memory": 0.004,
-  "cashOuts": { "waiting": 0, "seconds": 0, "failed": 0 },
+  "cashOuts": { "waiting": 1, "seconds": 2, "failed": 0, "unpaid": { "CDLZ…CYSC": { "amount": "50000000", "surely": "50000000" } } },
   "link": { "waiting": 2, "seconds": 3, "longest": 3, "refused": 0, "heard": 1, "read": 0 }
 }</code></pre><p>Addresses starting with C are on Stellar, the others on the session, in base58. <a href="/docs/reference/typescript/#Status">What each field means</a>. Some show up only when they apply:</p>
 <ul>
@@ -38,6 +38,7 @@
 <li><code>"noTrustline": 1</code>, <code>"tooLittle": 1</code> and <code>"fullOrFrozen": 1</code>, in <code>cashOuts</code>: how many of the <code>failed</code> go to an account without a trustline for the token, how many would open an account with less than 1 XLM, and how many go to one whose trustline is full or frozen.</li>
 <li><code>"closed": {"C…": {"why": "limit", "seconds": 40000}}</code>, in <code>cashOuts</code>: the tokens that the hub pays to nobody for now, and about how long. <code>limit</code> is the most that <a href="/docs/operator/#owner">the operator's owner</a> lets go in a day, and with <code>paused</code> they stopped all payouts for a while. What waits stays owed, and doesn't count in <code>seconds</code> meanwhile.</li>
 <li><code>"spaced": 3</code>, in <code>cashOuts</code>: how many more wait for their turn, as their player has had the operator's most for a day. They aren't in <code>waiting</code>.</li>
+<li><code>"unpaid"</code>, in <code>cashOuts</code>: how much waits to be paid out, for each token, in its smallest unit. The hub has to hold that on top of what the accounts have. <code>surely</code> leaves out what may have been paid by now, as it's on its way or signed for.</li>
 <li><code>"over": 1</code>, in <code>link</code>: how many apps have commits that wait, as the app has cost its share of the day's fees.</li>
 <li><code>"putOff": 17000</code>, in <code>link.results</code>: in so many seconds the next <a href="/docs/operator/">results</a> are posted, later than usual as the last ones cost much. What a cash-out needs is posted at once.</li>
 <li><code>"newKeys": 5200000</code>, in <code>link</code>: other keys <a href="/docs/operator/#new-keys">were announced</a> to sign for the operator, and can take over from this ledger.</li>

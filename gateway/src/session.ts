@@ -565,7 +565,7 @@ export async function startSession(options: SessionOptions) {
       owes: () => payments.owes(),
       cashOuts: () => {
         const closed = bridge.closed();
-        return { ...payments.health(bridge.shut), ...(held && { held }), ...(held === undefined && { uncounted: true }), ...(Object.keys(closed).length && { closed }) };
+        return { ...payments.health(bridge.shut), unpaid: payments.sums(tokens.map(({ stellar }) => stellar)), ...(held && { held }), ...(held === undefined && { uncounted: true }), ...(Object.keys(closed).length && { closed }) };
       },
       link: () => ({ ...bridge.health(), ...(newKeys !== undefined && { newKeys }) }),
       late: bridge.late,

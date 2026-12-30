@@ -1402,6 +1402,24 @@
               "uncounted": {
                 "type": "boolean",
                 "description": "True after a start until the hub's books are counted for the first time. Nobody is paid before that. Otherwise left out"
+              },
+              "unpaid": {
+                "type": "object",
+                "description": "What all cash-outs that wait come to, for each token by its contract on Stellar. Older gateways leave it out",
+                "additionalProperties": {
+                  "type": "object",
+                  "required": ["amount", "surely"],
+                  "properties": {
+                    "amount": {
+                      "type": "string",
+                      "description": "All of it, in the token's smallest unit"
+                    },
+                    "surely": {
+                      "type": "string",
+                      "description": "Without what may have been paid by now, as it's on its way or signed for"
+                    }
+                  }
+                }
               }
             }
           },
