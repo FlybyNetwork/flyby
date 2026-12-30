@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { type Board, Chart, eased, firstOnSale, follow, renewed, ROWS, squaresOn } from "./chart.ts";
+import { type Board, Chart, eased, firstOnSale, follow, refusedFor, renewed, ROWS, squaresOn } from "./chart.ts";
 import { COLUMN, COLUMNS, Heights, PAIRS } from "./market.ts";
 import { multiplier } from "./odds.ts";
 import { countdown } from "./panel.ts";
@@ -186,4 +186,11 @@ test("a tap goes by the odds that were seen or read out, and nobody buys far fro
   hears.click!({ offsetX: beside.x, offsetY: beside.y });
   hears.click!({ offsetX: x, offsetY: beside.y - 1 });
   assert.deepEqual(taps.map(([c, r]) => [c, r]), [[column + 1, 3000], [column, 6001]]);
+});
+
+test("a square that closed meanwhile is not said to pay too little", () => {
+  assert.equal(refusedFor(20, 21, 0, 140), "ColumnClosed");
+  assert.equal(refusedFor(21, 21, 0, 140), "OddsMoved");
+  assert.equal(refusedFor(21, 21, 175, 140), undefined);
+  assert.equal(refusedFor(21, 21, 174, 140), "OddsMoved");
 });

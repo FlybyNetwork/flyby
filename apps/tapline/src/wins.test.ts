@@ -96,6 +96,16 @@ test("a stake that came back takes no word away from the win on its square, nor 
   assert.deepEqual(wins.page.said(), []);
 });
 
+test("stakes of one square that come back in one block, one after the other, are told together", () => {
+  const wins = browser().page();
+  wins.page.isSeen = false;
+  wins.back("btc", back(1, 5n, 3n));
+  wins.back("btc", back(1, 5n, 3n));
+  wins.page.isSeen = true;
+  wins.show();
+  assert.deepEqual(wins.page.said(), ["1: 10"]);
+});
+
 test("a stake that its player saw come back is not told on the other board", () => {
   const { page } = browser();
   const [first, next] = [page(), page()];

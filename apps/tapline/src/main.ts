@@ -13,8 +13,8 @@ import { Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, UNSURE, whyPause
 import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
-import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, renewed, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, mostAsked, PAIRS, PATIENCE, remember, SLIPS, STAKES, WAIT } from "./market.ts";
+import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, refusedFor, renewed, ROWS } from "./chart.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, PATIENCE, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { Book } from "./feed.ts";
 import { isCut, LOOKS, type Market } from "./odds.ts";
@@ -335,7 +335,8 @@ async function tap(column: number, row: number, seen: number) {
     const speed: { sent: number; taken?: number } = { sent: performance.now() };
     speeds.set(`${column}/${row}`, speed);
     const least = leastFor(seen || pays, slip);
-    if (least > mostAsked(payAt(board, column, row))) throw new NotTaken("OddsMoved");
+    const refused = refusedFor(column, firstOnSale(engineNow(), closing()), payAt(board, column, row), least);
+    if (refused) throw new NotTaken(refused);
     await player!.tap(column, row, cost, BigInt(least));
     speed.taken = performance.now();
     bets.taken(sent);
@@ -514,7 +515,7 @@ function take(event: Event, live = false) {
       showOpen();
       if (live) {
         play("refused");
-        if (document.hidden) wins!.add(pair.name, [event]);
+        if (document.hidden) wins!.back(pair.name, event);
         else wins!.shown(pair.name, event);
       }
       if (hadPrice(back.since)) return moved(mark.column, mark.row);

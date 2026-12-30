@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, gas, openFlyby, run } from "@flyby/sdk";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, type OpenTap, tapKey } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, leastFor, type OpenTap, tapKey } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { Tapline } from "../src/tapline.ts";
 import { decodeTap } from "../src/taps.ts";
@@ -93,7 +93,7 @@ async function play() {
     }
     const from = performance.now();
     try {
-      await run(wallet, Tapline.v0_1.tap.invocation(app, gas(), { column, row: box.row, stake: DOLLAR, least: (box.pays * 8n) / 10n }), Tapline.v0_1.tap);
+      await run(wallet, Tapline.v0_1.tap.invocation(app, gas(), { column, row: box.row, stake: DOLLAR, least: BigInt(leastFor(Number(box.pays))) }), Tapline.v0_1.tap);
       times.push(performance.now() - from);
     } catch (e) {
       const why = (e instanceof Error ? e.message : String(e)).replace(/transaction \w+/, "a transaction");

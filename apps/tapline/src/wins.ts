@@ -44,6 +44,12 @@ export function missedWins(
       for (const [key, paid] of sums) waiting.set(key, paid);
       show();
     },
+    /** A stake that came back just now, heard once. Others of its square and block may follow. */
+    back(board: string, event: Settled) {
+      const key = keyOf(board, event);
+      waiting.set(key, (waiting.get(key) ?? 0n) + event.fields.paid);
+      show();
+    },
     /** The square itself shows it, to whoever looks. */
     shown(board: string, event: Settled) {
       if (isSeen()) keep([keyOf(board, event)]);

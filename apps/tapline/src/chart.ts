@@ -1,4 +1,4 @@
-import { COLUMN, COLUMNS, columnAt, exactly, type Heights, MOST_PAYOUT, leastFor, type Pair, STAKES } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, exactly, type Heights, MOST_PAYOUT, leastFor, mostAsked, type Pair, STAKES } from "./market.ts";
 import { landsAt, type Market, mostAt } from "./odds.ts";
 
 /** Seconds of past price shown to the left of now. */
@@ -109,6 +109,10 @@ export interface Scene {
 
 /** The first column still on sale that many milliseconds before it starts. */
 export const firstOnSale = (now: number, lead: number) => Math.ceil((now + lead) / 1000 / COLUMN);
+
+/** Why the contract would refuse a tap that asks for `least`, as far as this page knows: it closed, or `pays` too little now. */
+export const refusedFor = (column: number, first: number, pays: number, least: number) =>
+  column < first ? "ColumnClosed" : least > mostAsked(pays) ? "OddsMoved" : undefined;
 
 /** Undefined for a square that a board says nothing of, and zero for one that is not on sale. */
 function saysOf(board: Board | undefined, column: number, row: number) {
