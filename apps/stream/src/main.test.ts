@@ -209,7 +209,7 @@ mock.module("../../past.ts", { namedExports: {
 } });
 let seenLately: ((asks: () => void) => Promise<void>) | undefined;
 mock.module("../../signin.ts", { namedExports: {
-  NotSignedIn: class extends Error {}, EXPLORER: "https://explorer.test", pageOf: (address: string) => `see ${address}`,
+  NotSignedIn: class extends Error {}, pageOf: (address: string) => `see ${address}`, txPage: (tx: string) => `https://explorer.test/tx/${tx}`,
   startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { get address() { return me; }, how, get seenLately() { return seenLately; } }, need: async () => ({ address: "ME", how }), moneyAgain: async () => { did.push("money"); await topUp(); }, wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
 } });
 /** For each page whether it brings money to start with. */

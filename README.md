@@ -78,22 +78,22 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
 
 | Transaction | What it shows |
 |---|---|
-| [08817ffa…](https://testnet.steexp.com/tx/08817ffa6808a344c6a478c0c5dd1f5d1342f42ac6be407020eb22ba7d7a85a4) | A record is locked for the session |
-| [22e208d6…](https://testnet.steexp.com/tx/22e208d62ea3e1103cf56fb3e80ffbfdf244f9a045de29f78017c1c6d2935559) | It's committed, and a Stellar contract is called in that transaction |
-| [d9e6b982…](https://testnet.steexp.com/tx/d9e6b98225c2bbe26bbb9b2b9c8d171e30c4a543b10b9087ca0e3416327bf38d) | Its contract asks for its release |
-| [8b53d411…](https://testnet.steexp.com/tx/8b53d4116b1514e88759643531909d66991b87514e565f532a17f533ef4f0ce1) | It's released, two ledgers later |
+| [08817ffa…](https://testnet.stellarindex.io/transactions/08817ffa6808a344c6a478c0c5dd1f5d1342f42ac6be407020eb22ba7d7a85a4) | A record is locked for the session |
+| [22e208d6…](https://testnet.stellarindex.io/transactions/22e208d62ea3e1103cf56fb3e80ffbfdf244f9a045de29f78017c1c6d2935559) | It's committed, and a Stellar contract is called in that transaction |
+| [d9e6b982…](https://testnet.stellarindex.io/transactions/d9e6b98225c2bbe26bbb9b2b9c8d171e30c4a543b10b9087ca0e3416327bf38d) | Its contract asks for its release |
+| [8b53d411…](https://testnet.stellarindex.io/transactions/8b53d4116b1514e88759643531909d66991b87514e565f532a17f533ef4f0ce1) | It's released, two ledgers later |
 
 Our public session's contracts, [as it names them now](live/contracts.ts):
 
 | Contract | On Stellar | Contract | On Stellar |
 |---|---|---|---|
-| The hub | [CDMH…HJ3X](https://testnet.steexp.com/contract/CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X) | The counter | [CAH3…T7K4](https://testnet.steexp.com/contract/CAH32SE7332GYTJ6CLE4VYUEEWFRH64MOJ5IITNXJWXPXQHNSC6FT7K4) |
-| Tapline | [CDSU…OQDH](https://testnet.steexp.com/contract/CDSUFMWOLXXMXKF2V5KFDW56JK2SGJTRTCLAQ4QF5AHP2M2ZGJUFOQDH), [CD3L…6IWI](https://testnet.steexp.com/contract/CD3LIFXPIXACUWDNDGN6WIO3HVLBTRMZTJMGTU5ITCWYSHSKB5XA6IWI) | Holdfast | [CBWV…N2QM](https://testnet.steexp.com/contract/CBWVG5736IHK7MOZUEVNLT6S5U7H44FSWPCXZBLVHZWHQCQZYNSBN2QM) |
-| Exchange | [CCJC…ZSSD](https://testnet.steexp.com/contract/CCJCWQY3JHZO7D4FYUQYNDV4RFE5IXY3UQFK2LCJUK5SO43DMYKLZSSD) | Budget | [CBA3…ZJNQ](https://testnet.steexp.com/contract/CBA37TU5CFKGJWDCCRF4QZNIK4UA6RCVDCLJ3IMKARUUF7Q7RYIGZJNQ) |
-| Stream | [CC6I…VJEJ](https://testnet.steexp.com/contract/CC6I4KAUIVZVQDLI2SZUACFVLK46OPW3ENHZ7JOYENGNCD3HHM6QVJEJ) | Sealed bids | [CCZ2…MR53](https://testnet.steexp.com/contract/CCZ2LDNTMEZ7PTKRBABYDBQMWJPXGALZJYGCORE5TPFBAAOXIT2CMR53) |
-| Up or down | [CAIM…RAZ5](https://testnet.steexp.com/contract/CAIMX7YZ7SCDFESFTFW5SGX6SGVFHDAPXEHKIIF5PTW33Y6MGXICRAZ5) | Outgrow | [CDFO…XGHE](https://testnet.steexp.com/contract/CDFOUT5TZCUGDMH5NIP7XELKEFCAVOKKS4OSYOTGEOP4BN2TWZXZXGHE), [CDOC…RK3K](https://testnet.steexp.com/contract/CDOCVUILFM7FHZG5AF6OWTKRA4PFQTNXLY2Y2K622KH46H7YYWTORK3K) |
-| Roulette | [CCDX…KEFW](https://testnet.steexp.com/contract/CCDXW7XGHA6CYY4HKJNOOYYWSLZWTMJXOYBDAB6ACXW2NOZO3TNKKEFW) | Coin flip | [CB6Y…OHGL](https://testnet.steexp.com/contract/CB6YNW35AGMOCRDCNPTYG53GD4W2Q24GMY5GZFSXKWHLFTQJH4EVOHGL) |
-| Dice | [CB2D…S4BG](https://testnet.steexp.com/contract/CB2DRI3S7LRKEA7OXVBITEUQ45JMPHKDMWPFW55VZFWNO7KX47GBS4BG) | | |
+| The hub | [CDMH…HJ3X](https://testnet.stellarindex.io/contracts/CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X) | The counter | [CAH3…T7K4](https://testnet.stellarindex.io/contracts/CAH32SE7332GYTJ6CLE4VYUEEWFRH64MOJ5IITNXJWXPXQHNSC6FT7K4) |
+| Tapline | [CDSU…OQDH](https://testnet.stellarindex.io/contracts/CDSUFMWOLXXMXKF2V5KFDW56JK2SGJTRTCLAQ4QF5AHP2M2ZGJUFOQDH), [CD3L…6IWI](https://testnet.stellarindex.io/contracts/CD3LIFXPIXACUWDNDGN6WIO3HVLBTRMZTJMGTU5ITCWYSHSKB5XA6IWI) | Holdfast | [CBWV…N2QM](https://testnet.stellarindex.io/contracts/CBWVG5736IHK7MOZUEVNLT6S5U7H44FSWPCXZBLVHZWHQCQZYNSBN2QM) |
+| Exchange | [CCJC…ZSSD](https://testnet.stellarindex.io/contracts/CCJCWQY3JHZO7D4FYUQYNDV4RFE5IXY3UQFK2LCJUK5SO43DMYKLZSSD) | Budget | [CBA3…ZJNQ](https://testnet.stellarindex.io/contracts/CBA37TU5CFKGJWDCCRF4QZNIK4UA6RCVDCLJ3IMKARUUF7Q7RYIGZJNQ) |
+| Stream | [CC6I…VJEJ](https://testnet.stellarindex.io/contracts/CC6I4KAUIVZVQDLI2SZUACFVLK46OPW3ENHZ7JOYENGNCD3HHM6QVJEJ) | Sealed bids | [CCZ2…MR53](https://testnet.stellarindex.io/contracts/CCZ2LDNTMEZ7PTKRBABYDBQMWJPXGALZJYGCORE5TPFBAAOXIT2CMR53) |
+| Up or down | [CAIM…RAZ5](https://testnet.stellarindex.io/contracts/CAIMX7YZ7SCDFESFTFW5SGX6SGVFHDAPXEHKIIF5PTW33Y6MGXICRAZ5) | Outgrow | [CDFO…XGHE](https://testnet.stellarindex.io/contracts/CDFOUT5TZCUGDMH5NIP7XELKEFCAVOKKS4OSYOTGEOP4BN2TWZXZXGHE), [CDOC…RK3K](https://testnet.stellarindex.io/contracts/CDOCVUILFM7FHZG5AF6OWTKRA4PFQTNXLY2Y2K622KH46H7YYWTORK3K) |
+| Roulette | [CCDX…KEFW](https://testnet.stellarindex.io/contracts/CCDXW7XGHA6CYY4HKJNOOYYWSLZWTMJXOYBDAB6ACXW2NOZO3TNKKEFW) | Coin flip | [CB6Y…OHGL](https://testnet.stellarindex.io/contracts/CB6YNW35AGMOCRDCNPTYG53GD4W2Q24GMY5GZFSXKWHLFTQJH4EVOHGL) |
+| Dice | [CB2D…S4BG](https://testnet.stellarindex.io/contracts/CB2DRI3S7LRKEA7OXVBITEUQ45JMPHKDMWPFW55VZFWNO7KX47GBS4BG) | | |
 
 ## Our figures
 

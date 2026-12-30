@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { friendbot, openFlyby, openRpc, TOKEN, uploadCode } from "@flyby/sdk";
 import { Asset, Keypair } from "@stellar/stellar-sdk";
+import { pageOf, txPage } from "../../explorer.ts";
 import { exact, PRICE } from "../src/shop.ts";
 import { Buyer, inFolder } from "./buyer.ts";
 import { close, keepReady, look, open } from "./budgets.ts";
@@ -26,7 +27,7 @@ const flyby = await openFlyby(session, { background: true }).catch(() => {
   process.exit(1);
 });
 const net = flyby.status.network;
-const seen = (what: string, id: string) => (net.passphrase.startsWith("Test") ? `https://stellar.expert/explorer/testnet/${what}/${id}` : id);
+const seen = (page: (id: string) => string, id: string) => (net.passphrase.startsWith("Test") ? page(id) : id);
 const token = Asset.native().contractId(net.passphrase);
 const [owner, sender, till, program] = Array.from({ length: 4 }, () => Keypair.random()) as [Keypair, Keypair, Keypair, Keypair];
 const folder = mkdtempSync(join(tmpdir(), "budget-web-"));
@@ -43,7 +44,7 @@ await Promise.all([owner, sender, till].map((key) => friendbot(net, key.publicKe
 say("An owner and a shop have new accounts on Stellar with test XLM");
 await uploadCode(net, owner, readFileSync(new URL("../../../contracts/stellar/flyby_allowance.wasm", import.meta.url)));
 const budget = await open(net, owner.publicKey(), owner, 0, { agent: program.publicKey(), token, to: [till.publicKey()], perMinute: LIMIT, time: TIME_S, total: TOTAL });
-say(`The owner signed a budget: ${exact(TOTAL)} XLM, at most ${exact(LIMIT)} at once, for ${TIME_S / 60} minutes, only to ${till.publicKey()}\n         ${seen("contract", budget)}`);
+say(`The owner signed a budget: ${exact(TOTAL)} XLM, at most ${exact(LIMIT)} at once, for ${TIME_S / 60} minutes, only to ${till.publicKey()}\n         ${seen(pageOf, budget)}`);
 
 await keepReady(net, owner, budget, await look(net, budget));
 
@@ -53,7 +54,7 @@ const paid: string[] = [];
 const buy = async () => {
   const { answer, transaction } = await buyer.buy(url, PRICE, () => {});
   paid.push(transaction!);
-  return `${answer}\n         ${seen("tx", transaction!)}`;
+  return `${answer}\n         ${seen(txPage, transaction!)}`;
 };
 const { status, headers } = await fetch(url);
 say(`GET ${url} answers ${status} with ${[...headers.keys()].filter((name) => name.startsWith("payment")).join(", ").toUpperCase()}`);

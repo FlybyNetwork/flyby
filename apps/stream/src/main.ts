@@ -15,7 +15,7 @@ import { beganAt, past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
 import { addressIn, LOCKED, passkeyAt } from "../../recipient.ts";
 import { ended } from "../../send.ts";
-import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
+import { NotSignedIn, pageOf, type SignedIn, startSignIn, txPage } from "../../signin.ts";
 import { CONFIRM, payable } from "../../trust.ts";
 import { brief, isRefused } from "../../who.ts";
 import { type Links, linksOf } from "./links.ts";
@@ -178,7 +178,7 @@ const { on, say, draw } = buttons(() => [
   $("coming").textContent = isKnown ? `${exact((now?.paid ?? 0n) - landed())} XLM on its way to Stellar` : `Asking Stellar how much of ${exact(now!.paid)} XLM has arrived`;
   for (const [id, hash] of [["terms", links.terms], ["payment", links.payout], ["over", links.end]] as const) {
     $(id).hidden = !hash;
-    if (hash) $<HTMLAnchorElement>(id).href = `${EXPLORER}/tx/${hash}`;
+    if (hash) $<HTMLAnchorElement>(id).href = txPage(hash);
   }
   $("proof").hidden = !links.terms && !links.payout && !links.end;
   $("hand").hidden = !!watched || !now || isUnpaid();

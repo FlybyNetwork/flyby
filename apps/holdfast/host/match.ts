@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { engineAddress, openFlyby } from "@flyby/sdk";
 import { holdFolder } from "../../../gateway/src/node.ts";
+import { txPage } from "../../explorer.ts";
 import { read, topUp } from "../../saved.ts";
 import { openArena } from "./arena.ts";
 import { startHost } from "./host.ts";
@@ -42,5 +43,5 @@ const result = await playRound(flyby, app, bots, console.log).catch((e) => fail(
 console.log(`\n${summary(result)}`);
 const tx = await winOnStellar(flyby, app, home, result.winner);
 if (!tx) fail("The transaction of the win could not be found. It may still be on its way to Stellar.");
-console.log(`The win on Stellar: ${network.passphrase.startsWith("Test") ? `https://testnet.steexp.com/tx/${tx}` : tx}`);
+console.log(`The win on Stellar: ${tx && network.passphrase.startsWith("Test") ? txPage(tx) : tx}`);
 process.exit();

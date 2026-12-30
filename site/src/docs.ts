@@ -1,4 +1,5 @@
 import "./shell.ts";
+import { pageOf } from "../../apps/explorer.ts";
 import { GATEWAY, isTestnet } from "./pulse.ts";
 
 const links = [...document.querySelectorAll<HTMLAnchorElement>(".here a")];
@@ -46,7 +47,7 @@ async function showOracle() {
   const name = (contract: string, isLinked = true) => {
     const made = document.createElement(isLinked ? "a" : "code");
     made.textContent = `${contract.slice(0, 4)}…${contract.slice(-4)}`;
-    if (made instanceof HTMLAnchorElement) made.href = `https://testnet.steexp.com/contract/${contract}`;
+    if (made instanceof HTMLAnchorElement) made.href = pageOf(contract);
     return made;
   };
   // Only testnet has a guard, and it doesn't need the session.

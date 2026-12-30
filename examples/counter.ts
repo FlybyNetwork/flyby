@@ -153,7 +153,7 @@ for (let cursor: string | undefined, isLast = false; !isLast; ) {
   cursor = page.cursor;
   isLast = page.events.length < limit;
 }
-const link = (tx: string) => (testnet ? `https://testnet.steexp.com/tx/${tx}` : tx);
+const link = (tx: string) => (testnet ? `https://testnet.stellarindex.io/transactions/${tx}` : tx);
 // A public session's hub serves other apps at the same time.
 const isOurs = (e: (typeof events)[number]) =>
   e.topic.some((t) => scValToNative(t) === appId) || Buffer.from(me).equals(scValToNative(e.value).player ?? Buffer.alloc(0));

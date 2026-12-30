@@ -1,6 +1,7 @@
 // The hub's events as people read them, for the home page and the explorer.
 
 import type { Status } from "@flyby/sdk";
+import { txPage } from "../../apps/explorer.ts";
 import { homes } from "./homes.ts";
 import type { Entry } from "./ledger.ts";
 import { isTestnet } from "./pulse.ts";
@@ -26,14 +27,15 @@ const UNIT = 10_000_000;
 
 /** Names for the contracts and tokens in Stellar's events. */
 export const known = new Map<string, string>();
-let explorer = "";
+/** Only testnet has a block explorer. */
+let isPublic = false;
 
 export async function ownContracts() {
   return (await (await fetch("/counter.json", { cache: "no-store" })).json()) as { hub: string; operator: number; home: string; app: string };
 }
 
 export async function learnNames(status: Pick<Status, "network" | "tokens">) {
-  if (isTestnet(status)) explorer = "https://testnet.steexp.com";
+  isPublic = isTestnet(status);
   for (const { stellar, symbol } of status.tokens) known.set(stellar, symbol);
   const contracts = await ownContracts();
   known.set(contracts.home, "The counter on this site");
@@ -52,13 +54,13 @@ export function learnApps({ hub }: Pick<Status, "hub">, learned: () => void) {
 export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 export const nameOf = (e: Entry) => (e.fields.released ? "Released" : e.fields.calledOff ? "Keys kept" : (NAMES[e.name] ?? e.name));
 /** A link to a block explorer, or plain text on a network that has none. */
-export function link(path: string, text: string) {
-  if (!explorer) return document.createTextNode(text);
+export function link(page: string, text: string) {
+  if (!isPublic) return document.createTextNode(text);
   const a = document.createElement("a");
-  Object.assign(a, { href: `${explorer}/${path}`, target: "_blank", rel: "noreferrer", textContent: text });
+  Object.assign(a, { href: page, target: "_blank", rel: "noreferrer", textContent: text });
   return a;
 }
-export const txLink = (tx: string) => link(`tx/${tx}`, `${tx.slice(0, 8)}…`);
+export const txLink = (tx: string) => link(txPage(tx), `${tx.slice(0, 8)}…`);
 
 export function aboutLink(e: Entry) {
   if (!e.about) return document.createTextNode("");

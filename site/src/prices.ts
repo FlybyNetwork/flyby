@@ -3,10 +3,11 @@
 import { engineAddress, NotTaken, openFlyby, readOptions } from "@flyby/sdk";
 import { FlybyFeed, flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Client as Oracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
+import { pageOf } from "../../apps/explorer.ts";
 import { lately } from "../../apps/lately.ts";
 import { ownContracts, short } from "./entries.ts";
 import { dollars } from "./guard.ts";
-import { askGuard, EXPLORER, tell } from "./guard-table.ts";
+import { askGuard, tell } from "./guard-table.ts";
 import { GATEWAY, isTestnet, soon } from "./pulse.ts";
 
 const SPAN_MS = 60_000;
@@ -51,7 +52,7 @@ async function findOracle() {
   // Only testnet has an explorer.
   if (isTestnet(flyby.status)) {
     const address = $<HTMLAnchorElement>("home");
-    Object.assign(address, { href: `${EXPLORER}/contract/${home}`, textContent: short(home), title: home, hidden: false });
+    Object.assign(address, { href: pageOf(home), textContent: short(home), title: home, hidden: false });
   }
   return oracle;
 }

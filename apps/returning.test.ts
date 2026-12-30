@@ -28,7 +28,7 @@ Object.assign(globalThis, {
   window: globalThis, location: { hostname: "localhost", hash: "", search: "", reload() {} }, history: { replaceState() {} },
   matchMedia: () => ({ matches: false, addEventListener() {} }), requestAnimationFrame: () => 0, innerWidth: 0, devicePixelRatio: 1, getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, setInterval: (work: () => void) => ticks.push(work),
   addEventListener: (...given: Parameters<EventTarget["addEventListener"]>) => window.addEventListener(...given),
-  fetch: async () => ({ json: async () => ({ app: toBase58(address(1)), maker: toBase58(address(2)) }) }),
+  fetch: async () => ({ json: async () => ({ app: toBase58(address(1)), maker: toBase58(address(2)), home: "C1" }) }),
 });
 
 const XLM = toBase58(address(8)), DOLLAR = toBase58(address(9)), app = toBase58(address(1));
