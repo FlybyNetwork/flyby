@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { lost, report } from "../../evidence/quote-case.ts";
 
 const text = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
-const output = text("evidence/quote-case.txt"), page = text("site/use/index.html");
+const output = text("evidence/quote-case.txt"), page = text("site/use/exchange/index.html");
 const COLUMNS = ["half", "always", "end", "soon", "best", "quicker"] as const;
 type Row = Record<(typeof COLUMNS)[number], { day: number; trades: number }>;
 
