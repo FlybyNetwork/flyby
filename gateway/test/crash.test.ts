@@ -57,6 +57,8 @@ const TRIMS = Number(process.env.TRIMS ?? 0);
 const KEEPS = TRIMS ? ["--keep-hours", "0.01"] : [];
 /** Some blocks as the session gave them before they went, by height. */
 const live = new Map<number, Block>();
+/** What the faucet gave to those who only play. */
+let given = 0n;
 
 /** What the session gives of its blocks from one on. */
 async function givenFrom(height: number) {
@@ -220,6 +222,22 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
 });
 
 test("old blocks that went can still be checked, from the first one or from a state", { skip: !TRIMS }, async (t) => {
+  // The engine writes down its first state after some thousand blocks.
+  const hasState = async () => (await fetch(`${URL}/state`)).ok;
+  if (!(await hasState())) {
+    const flyby = await openFlyby(URL);
+    const token = engineAddress(flyby.status.tokens[0]!.engine);
+    let playing = true;
+    const players = Array.from({ length: 6 }, async () => {
+      const wallet = flyby.wallet(randomBytes(32)), { address } = wallet.account;
+      await flyby.faucet(address, undefined, undefined, 1);
+      given += TOKEN;
+      const call = ERC20.v0_1.transfer.invocation(token, gas(), { receiver: address, amount: 1n });
+      while (playing) await run(wallet, call, undefined, 3000).catch(() => sleep(100));
+    });
+    await until("a state", hasState, 1200).finally(() => (playing = false));
+    await Promise.all(players);
+  }
   const { block: tip, oldestBlock } = await (await fetch(`${URL}/status`)).json();
   assert(oldestBlock > 1);
   for (let next = 1; next < tip; ) {
@@ -239,15 +257,16 @@ test("old blocks that went can still be checked, from the first one or from a st
   }
   // Somebody whose page was closed all the while asks what became of a call.
   const flyby = await openFlyby(URL);
-  for (const blockHeight of [2n, BigInt(oldestBlock) - 1n]) {
+  // The engine keeps its newest 2048 blocks in any case.
+  const gone = Math.min(oldestBlock, tip - 2048) - 1;
+  assert(gone > 2);
+  for (const blockHeight of [2n, BigInt(gone)]) {
     await assert.rejects(
       flyby.client.getEvents({ filters: [{ addresses: [engineAddress(flyby.status.port)] }], limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight } } }),
-      (e) => Number(oldestKept(e)) >= oldestBlock,
+      (e) => Number(oldestKept(e)) > gone,
     );
   }
-  const hasState = (await fetch(`${URL}/state`)).ok;
-  if (!hasState) t.diagnostic("The engine has written down no state, so only the first way is checked");
-  for (const recent of hasState ? [false, true] : [false]) {
+  for (const recent of [false, true]) {
     const folder = mkdtempSync(join(tmpdir(), "flyby-witness-"));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
     let done: Compared | undefined;
@@ -257,7 +276,6 @@ test("old blocks that went can still be checked, from the first one or from a st
     assert.equal(verdict(done).code, ENDS.right);
     assert.equal(!!done!.from, recent);
   }
-  if (!hasState) return;
   const folder = mkdtempSync(join(tmpdir(), "flyby-member-"));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   let begun = 0;
@@ -282,7 +300,7 @@ test("old blocks that went can still be checked, from the first one or from a st
 
 test("a kill in the middle of a refill leaves the faucet all that it brought", async () => {
   let flyby = await start();
-  let handed = 0n;
+  let handed = given;
   for (const engineToo of [false, true]) {
     // Until it is caught with a deposit that Stellar has and the session does not.
     for (let caught = false, tries = 0; !caught; tries++) {
@@ -306,7 +324,7 @@ test("a kill in the middle of a refill leaves the faucet all that it brought", a
       flyby = await start();
     }
   }
-  assert(handed > 0n);
+  assert(handed > given);
   const whole = async () => (await stocked(flyby.status, dir, since)).amount === handed + (await inFaucet(flyby));
   // With this much it orders no more, so nothing is on its way.
   await until("the faucet to be full", async () => (await inFaucet(flyby)) >= XLM_LOW, 400);
