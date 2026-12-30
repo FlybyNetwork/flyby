@@ -1202,15 +1202,15 @@ test("the council reads blocks however busy the visitors are", async (t) => {
 test("a member's call to the session doesn't count with those of its address", async (t) => {
   const [one, stranger] = [Keypair.random(), Keypair.random()];
   const council = { threshold: 2, members: [{ key: one.publicKey() }] };
-  t.after(await startServer({ ...options, line: openLine(), port: 9647, status: { ...options.status, council }, limits: { callsPerSecond: 40, faucet: 1 } }));
+  t.after(await startServer({ ...options, line: openLine(), port: 9647, status: { ...options.status, council }, limits: { callsPerSecond: 1, faucet: 1 } }));
   const call = async (from: string, by?: Keypair) => {
     const said = JSON.stringify({ state: "watching", block: 7, signs: true, time: 1, start: "", n: 1 });
     const headers = { "x-forwarded-for": from, ...(by && { [MEMBER]: askedBy(by, "?n=1") }) };
     return (await fetch("http://127.0.0.1:9647/council?n=1", { method: "POST", headers, body: JSON.stringify({ said, by: askedBy(one, said), have: [], answers: [] }) })).status;
   };
   assert.deepEqual([await call("8.8.8.8"), await call("8.8.8.8", stranger), await call("8.8.8.8", one)], [403, 403, 200]);
-  await Promise.all(Array.from({ length: 200 }, () => call("9.9.9.9")));
-  assert.equal(await call("9.9.9.9"), 429);
+  // Among them, as an address may soon call again.
+  assert((await Promise.all(Array.from({ length: 20 }, () => call("9.9.9.9")))).includes(429));
   assert.equal(await call("9.9.9.9", one), 200);
 });
 
