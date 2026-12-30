@@ -3,11 +3,13 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { deploy, fund, gas, NETWORKS, openFlyby, openWallet, run, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -29,8 +31,7 @@ const BLOCK_MS = 10;
 const PLAYERS = 25;
 /** Of one column, so one of them has many times what a call decides. */
 const SQUARES = 8;
-/** On each board each player taps so many of them at once, and as many again a second later. The crowd signs in the process that
- * posts the prices, and all of it at once would hold those up, which players in their own browsers don't. */
+/** On each board each player taps so many of them at once, and as many again a second later. */
 const AT_ONCE = 2;
 /** Of the taps so many may be refused as the last price is too old. */
 const MOST_PAUSED = 4;
@@ -91,12 +92,15 @@ test("when many tap at once on both boards, all taps are decided in time", async
   }));
 
   const players = await Promise.all(Array.from({ length: PLAYERS }, async () => {
-    const player = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32))), me = player.account.address;
+    const seed = randomBytes(32), player = openWallet(client, Ed25519Signer.fromSeed(seed)), me = player.account.address;
     await fund(wallet, me, 200n * TOKEN);
     while (!(await held(me))) await session.giveDollars(me).catch(() => sleep(200));
     for (const { app } of boards) await run(player, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: app, difference: 100n * DOLLAR }));
-    return player;
+    return seed;
   }));
+  const crowd = new Worker(new URL("crowd.ts", import.meta.url), { workerData: { url: `${url}/rpc`, seeds: players, stake: STAKE } });
+  ends.push(() => crowd.terminate());
+  await once(crowd, "message");
 
   /** When a tap was in a block and when it was decided, by this machine's clock. */
   const heard = new Map<string, { tapped?: number; ended?: number; counts?: boolean }>();
@@ -129,23 +133,21 @@ test("when many tap at once on both boards, all taps are decided in time", async
   await Promise.all(boards.map(onSale));
   const offers = await Promise.all(boards.map(onSale));
   const from = performance.now();
-  const taps = (await Promise.all(Array.from({ length: SQUARES / AT_ONCE }, async (_, wave) => {
-    await sleep(wave * 1000);
-    const squares = offers.flatMap((offer) => offer.slice(wave * AT_ONCE, (wave + 1) * AT_ONCE));
-    return Promise.allSettled(players.flatMap((player) => squares.map(({ app, column, row }) =>
-      run(player, Tapline.v0_1.tap.invocation(app, gas(), { column, row, stake: STAKE, least: 0n }), Tapline.v0_1.tap))));
-  }))).flat();
+  crowd.postMessage(Array.from({ length: SQUARES / AT_ONCE }, (_, wave) => offers.flatMap((offer) => offer.slice(wave * AT_ONCE, (wave + 1) * AT_ONCE))));
+  /** Why each was refused, if it was. */
+  const [taps] = (await once(crowd, "message")) as [(string | undefined)[]];
   const sent = performance.now() - from;
   await sleep(PATIENCE + LEAD * 1000);
 
-  const missing = taps.filter(({ status }) => status === "rejected") as PromiseRejectedResult[];
-  const paused = missing.filter(({ reason }) => String(reason).includes("Paused")).length;
+  const missing = taps.filter((why) => why !== undefined);
+  const paused = missing.filter((why) => why.includes("Paused")).length;
   const all = [...heard.values()].filter(({ tapped }) => tapped !== undefined), done = all.filter(({ ended }) => ended !== undefined);
   const waits = done.map(({ tapped, ended }) => ended! - tapped!).sort((a, b) => a - b);
   const at = (share: number) => Math.round(waits[Math.min(waits.length - 1, Math.floor(waits.length * share))]!);
   const counted = done.filter(({ counts }) => counts).length;
-  t.diagnostic(`${taps.length} taps, all answered after ${Math.round(sent)} ms, ${missing.length} not taken${missing[0] ? ` (${missing[0].reason})` : ""}, ${paused} of them for an old price; ${MOST_LANDED} a call: ${counted} count, ${done.length - counted} went back, ${all.length - done.length} still wait; decided after ${at(0.5)} ms at the median, ${at(0.99)} for 99 of 100, ${at(1)} at most; keeper: ${JSON.stringify(trouble.slice(-3))}`);
+  t.diagnostic(`${taps.length} taps, all answered after ${Math.round(sent)} ms, ${missing.length} not taken${missing[0] ? ` (${missing[0]})` : ""}, ${paused} of them for an old price; ${MOST_LANDED} a call: ${counted} count, ${done.length - counted} went back, ${all.length - done.length} still wait; decided after ${at(0.5)} ms at the median, ${at(0.99)} for 99 of 100, ${at(1)} at most; keeper: ${JSON.stringify(trouble.slice(-3))}`);
   assert.equal(all.length, taps.length - missing.length);
+  assert.deepEqual(missing.filter((why) => !/Paused|StakeTooLarge/.test(why)), [], "a tap was refused for something else than its price or the pool");
   assert(paused <= MOST_PAUSED, `${paused} taps were refused for an old price`);
   assert.equal(counted, all.length, "a tap was not decided in time");
 });
