@@ -3,7 +3,7 @@
 import { openHub, type Status } from "@flyby/sdk";
 import type { Client as Hub, Operator, SignerChange } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import type { Entry } from "./ledger.ts";
-import { lastPlace, type Place, remember } from "./last.ts";
+import { hasMoved, isSession, lastPlace, type Place, remember } from "./last.ts";
 
 /** How many ledgers the new keys have to take over, as in stellar/hub/src/lib.rs. */
 export const OPEN = 103_680;
@@ -59,24 +59,29 @@ export async function markChanges(entries: Entry[], ledger: number, hub: Pick<Hu
 /** Shows it in `line` for as long as the page is open. */
 export async function watchChange(line: HTMLElement, onSession: (take: (session?: { status: Status }) => void) => void) {
   let place: Place | undefined;
-  let saved = "";
+  let saved: Place | undefined;
+  let left = 1;
   // It is stopped while its keys are changed, and its hub still says so.
   onSession((s) => {
     if (!s) return void (place ?? lastPlace().then((last) => (place ??= last)));
+    // What the operator before announced isn't this one's.
+    if (place && !isSession(place, s.status)) [line.textContent, line.hidden, left] = ["", true, 1];
     place = s.status;
-    if (saved === place.hub) return;
-    saved = place.hub;
+    if (saved && !hasMoved(saved, place)) return;
+    saved = place;
     remember(s.status);
   });
-  let left = 1;
   for (;;) {
     const asked = document.hidden ? undefined : place;
     if (asked) {
       try {
-        line.textContent = await readChange(openHub(asked.network, asked.hub), asked.operator);
+        const text = await readChange(openHub(asked.network, asked.hub), asked.operator);
+        if (!isSession(asked, place!)) continue;
+        line.textContent = text;
         left = FAILURES;
       } catch (e) {
         console.warn("The hub can't be asked about new keys:", e);
+        if (!isSession(asked, place!)) continue;
         // What was announced still holds.
         if (--left <= 0 && !line.textContent) line.textContent = "Stellar isn't answering, so this page can't tell whether the operator has announced new signing keys.";
       }

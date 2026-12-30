@@ -94,6 +94,7 @@
       <li>The time. A block from over five seconds in the future waits, so nobody is paid early. The session's clock can still be late.</li>
     </ul>
     <p>If anything differs, it stops signing and says why. Only for a secret that was left out it stops signing for that one contract, so that no app can stop a council for the others.</p>
+    <p>Before it signs the results of players, it compares what each won, and the hash of everything that the session's contracts stored by that block. If those differ, it refuses only these results and goes on. A member that <a href="#recent">began from a later state</a> signs no players' results, as it can't know what was won before.</p>
 </details>
   </section>
   <section id="start-one">
@@ -198,7 +199,7 @@ chmod +x .engine/quick/thruput</code></pre>
     <p>With four members or more, one can be off for a few days and catch up. While too few are up, the session goes on, but nothing reaches Stellar.</p>
 <details>
 <summary>Longer absences, lost members and slow ones</summary>
-    <p><b>A member can be off for more than seven days.</b> Stellar's servers have then forgotten what it missed, and it asks the hub. On an older hub it can't sign again, and neither can a new one in its place. One that loses <code>seen.db</code> starts again with an empty folder and a new key, which the operator <a href="/docs/operator/#lost-member">puts in place of the old</a>. If enough others are left, the operator can also go on without it.</p>
+    <p><b>A member can be off for more than seven days.</b> The Stellar server that we use has then forgotten what it missed, as it keeps the events of 120,960 ledgers. So the member asks the hub. On an older hub it can't sign again, and neither can a new one in its place. One that loses <code>seen.db</code> starts again with an empty folder and a new key, which the operator <a href="/docs/operator/#lost-member">puts in place of the old</a>. If enough others are left, the operator can also go on without it.</p>
     <ul>
       <li>If too few are left, records can still be <a href="/security/#way-out">taken back</a>, and anyone can ask to close the operator, which takes a day. Once it's closed the session is over, and players <a href="/security/#money">leave with what the last results say</a>. So have at least four members, <a href="/docs/operator/#lost-member">replace a lost one the same day</a>, and watch <a href="/status/">the status page</a>.</li>
       <li>With four or more, one can be off for a few days and catch up. One that refuses, or sends a wrong signature, counts as off too, and the others are enough.</li>
@@ -232,7 +233,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <tbody>
         <tr><td>0</td><td><b>All right</b> up to a block: every commit, action and withdrawal that the operator brought to Stellar by then follows from the blocks that the session gives</td></tr>
         <tr><td>20</td><td><b>Differs:</b> a transaction on Stellar doesn't follow from the blocks made up to five minutes after it. Or a block's calls make something else than the block says. Or a block takes in another deposit or record than Stellar shows, or tokens that came from nowhere. It names which</td></tr>
-        <tr><td>21</td><td><b>Couldn't check:</b> this proves nothing about the operator, for or against. It names what is missing: a server that didn't answer, a transaction that is still open, or a block that can't be run the way it arrived or came differently when asked for again, which may be the line's fault. It ends so too if another session answers at the address by then. But if it names an arrival that Stellar doesn't show, ask another Stellar server. If none shows it within the seven days that they keep events, the operator made that deposit or record up</td></tr>
+        <tr><td>21</td><td><b>Couldn't check:</b> this proves nothing about the operator, for or against. It names what is missing: a server that didn't answer, a transaction that is still open, or a block that can't be run the way it arrived or came differently when asked for again, which may be the line's fault. It ends so too if another session answers at the address by then. But if it names an arrival that Stellar doesn't show, ask another Stellar server. The one that we use keeps the events of 120,960 ledgers, about seven days. If none shows it within that time, the operator made that deposit or record up</td></tr>
       </tbody>
     </table>
 </details>
@@ -293,7 +294,7 @@ chmod +x .engine/quick/thruput</code></pre>
       <li>With <code>--to</code> it goes on for one to five minutes of blocks after the one you name, to settle what landed just before it.
         If the session or the Stellar server gives nothing new for five minutes in which your computer was awake, it ends with 21. Without <code>--to</code> it waits an hour,
         once it has compared something.</li>
-      <li>Each start reads Stellar again from where the operator was registered, and Stellar's servers keep events for about seven days. So an
+      <li>Each start reads Stellar again from where the operator was registered, and the Stellar server that we use keeps the events of 120,960 ledgers, about seven days. So an
         older session can't be checked from its first block, and a check can't be continued after that, except with a Stellar server that keeps more. <a href="#recent">From a newer state</a> it can. If a session is
         nearly that old, a slow check can run out of events halfway, and ends with 21.</li>
     </ul>

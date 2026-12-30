@@ -63,7 +63,7 @@
 <tr><td><code>getVersionInfo</code></td><td>The engine's wire format and methods</td><td>Nothing</td></tr>
 <tr><td><code>sendTransaction</code></td><td>Takes a signed call, gives its hash. Refused with <code>-32602</code> if the account's Ed25519 key didn't sign it, or if the session takes only cash-outs</td><td><code>signedTransaction</code></td></tr>
 <tr><td><code>getTransactionStatus</code></td><td>Where a call has got to. Waits up to 500 ms for news, so ask again at once</td><td><code>transactionHash</code></td></tr>
-<tr><td><code>getTransactionReceipt</code></td><td>What a finished call did</td><td><code>transactionHash</code></td></tr>
+<tr><td><code>getTransactionReceipt</code></td><td>What a finished call did. If the server crashes before the block is on its disk, the call can be undone, receipt and all. Wait until the session is two blocks further before you rely on it</td><td><code>transactionHash</code></td></tr>
 <tr><td><code>getTransactionInput</code></td><td>The call as it was sent</td><td><code>transactionHash</code></td></tr>
 <tr><td><code>getTransactionsByBlock</code></td><td>The calls in a block</td><td><code>blockHeight</code></td></tr>
 <tr><td><code>getTransactionsByRootAddress</code></td><td>The calls an account sent</td><td><code>address</code></td></tr>

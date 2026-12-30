@@ -22,7 +22,7 @@ data.push_back(paying.len() as u8);</code></pre>
 let time = *until - *self.since;
 let earned = self.per_second * time as i128 / SECOND as i128;</code></pre>
     <ul>
-      <li>What's rounded down counts again in the next sum. Otherwise someone could round a small wage away by calling in every block.</li>
+      <li>Each sum is rounded down, and the time that it didn't pay for counts in the next one. Otherwise someone could round a small wage away by calling in every block. That time is rounded too, so whoever earns still gets up to one of the token's smallest units less for each call.</li>
       <li>If the money runs out, nothing is earned until more is added, and the gap isn't paid later.</li>
       <li>To show the number moving, the page does the same sum by the session's clock, which it gets from the <a href="/docs/prices/">prices</a>.</li>
     </ul>

@@ -442,7 +442,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return sendSurely(network, sign, kept ?? { get: () => xdr, set: (now) => { xdr = now; } }, undefined, undefined, stillTakes);
     },
 
-    /** Sends a player's tokens back out to any Stellar address. An account that needs a memo, such as an exchange's, is refused, and
+    /** Sends a player's tokens back out to any Stellar account that can receive them. One that needs a memo, such as an exchange's, is refused, and
      * one that no key can move money out of. Throws `NotTaken` if the account has no trustline for the token, unless `status.tokens` does
      * not have that token. With `check: false` that is not looked up, and the tokens wait until it has one. Less than 1 XLM to an account that
      * does not exist waits too, until it exists or this player is owed 1 XLM there. An address that starts with C is not looked at: only pay one

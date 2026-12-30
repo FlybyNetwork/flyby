@@ -3,7 +3,10 @@
 import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, works } from "./council.ts";
+import { type Good, headline } from "./headline.ts";
+import { appNow } from "./homes.ts";
 import { serverOf } from "./hub.ts";
+import { isSession } from "./last.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
 import { cashOutsNow, linkNow } from "./refused.ts";
@@ -14,25 +17,15 @@ import { watchChange } from "./signers.ts";
 const STUCK_MS = 20_000;
 const EVERY_MS = 5000;
 
-const results = new Map<string, boolean>();
+const results = new Map<string, Good>();
 const rows = [...document.querySelectorAll<HTMLElement>("[data-check]")];
 
-/** `undefined` is not known yet, and `null` never will be, which is no fault. */
-function show(name: string, good: boolean | undefined | null, text: string) {
+function show(name: string, good: Good, text: string) {
   const row = rows.find((r) => r.dataset.check === name)!;
-  if (good === undefined) results.delete(name);
-  else results.set(name, good !== false);
+  results.set(name, good);
   row.className = good === true ? "good" : good === false ? "bad" : "";
   row.querySelector("dd")!.textContent = text;
-  const down = rows.filter((r) => results.get(r.dataset.check!) === false);
-  const names = down.map((r) => r.querySelector("dt")!.textContent);
-  const verdict = down.length
-    ? down.length === 1
-      ? `${names[0]} has a problem`
-      : `${names[0]}${down.length === 2 ? "" : `, ${names[1]}`} and ${down.length === 2 ? names[1] : down.length === 3 ? names[2] : `${down.length - 2} others`} have a problem`
-    : results.size === rows.length
-      ? "Everything answers"
-      : "Checking";
+  const verdict = headline(rows.map((r) => ({ name: r.querySelector("dt")!.textContent!, good: results.get(r.dataset.check!) })));
   const title = document.getElementById("verdict")!;
   if (title.textContent !== verdict) title.textContent = verdict;
 }
@@ -42,7 +35,10 @@ let status: Status | undefined;
 let begin!: () => void;
 const begun = new Promise<void>((done) => (begin = done));
 onSession((s, crowded) => {
+  const isOther = !isSession(status ?? {}, s?.status ?? {});
   status = s?.status;
+  // What an app was on the session before says nothing of it on this one.
+  if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");
   begin();
   if (!s) {
     show("session", crowded ? undefined : false, crowded ? "Too many calls from your network. Trying again" : "It isn't answering");
@@ -183,9 +179,9 @@ function draw(title: string, block?: number, its?: Council) {
 }
 
 async function app(name: string) {
-  // Another site's answer cannot be read, only that there was one.
-  const there = await fetch(APPS[name]!, { mode: "no-cors", signal: AbortSignal.timeout(ANSWER_MS) }).then(() => true, () => false);
-  show(name, there, there ? "Its page answers" : "Its page isn't answering");
+  const on = status, now = await appNow(name, APPS[name]!, ANSWER_MS, on);
+  if (!isSession(on ?? {}, status ?? {})) return app(name);
+  show(name, ...now);
 }
 
 /** Each on its own, so one that is slow to answer holds up no other. */

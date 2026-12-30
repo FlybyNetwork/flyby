@@ -186,9 +186,9 @@ to pass, also the last one. Don't call the hub from it. It checks only the rules
   counter does, and run `node deploy.ts` again every week, which renews it from outside. For an app that's online that is the first line of
   https://flyby.network/docs/online/ without `--replace`, as the plain command only renews the one in `data/dev`. Without either it's archived
   after 30 days, or after about 7 if it was never renewed, and commits wait until somebody pays for a call to it. Never call it in `flyby_check`, `flyby_action`,
-  `flyby_undelegate` or anything they call: the operator pays 1 XLM for a commit at most, a renewal costs more, and then no
-  commit of your app gets through. The templates auction, budget, predict and stream still have such a line there, and so do
-  apps started from the counter before it was changed. It costs nothing while it's renewed from outside. In your copy, keep the
+  `flyby_undelegate` or anything they call: the operator refuses a commit whose resources cost over 1 XLM (its bid of up to
+  0.1 XLM for a place in the ledger comes on top), a renewal costs more, and then no commit of your app gets through. The templates auction,
+  budget, predict and stream still have such a line there, and so do apps started from the counter before it was changed. It costs nothing while it's renewed from outside. In your copy, keep the
   line for what users call and split the helper as the counter does: its `only_hub` is for what the hub calls. What you store
   for each user isn't renewed by any of this: if those entries are large, call `extend_ttl` on them too when the user lends the
   record.

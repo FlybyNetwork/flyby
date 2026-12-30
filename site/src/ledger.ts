@@ -14,11 +14,11 @@ export interface Entry {
   fields: Record<string, unknown>;
 }
 
-/** About an hour of ledgers. */
+/** So many ledgers are read back: about an hour on testnet, and less where they close quicker. */
 export const BACK = 720;
 const PAGE = 200;
 
-/** Reads one operator's last hour, then keeps up. `take` also gets
+/** Reads one operator's events of the last `BACK` ledgers, then keeps up. `take` also gets
  * the latest ledger, and whether that was all there is so far. */
 export async function readHub(
   { network, hub, operator }: { network: StellarNetwork; hub: string; operator: number },
