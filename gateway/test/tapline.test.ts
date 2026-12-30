@@ -159,7 +159,7 @@ async function marketOf(owner: ReturnType<typeof openWallet>, amount: bigint) {
 test("a player's taps at one moment all count, on one square and on the one beside it", async (t) => {
   const { wallet } = session, client = steady(session.client);
   const player = openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)));
-  const { app, feed } = await marketOf(player, 100n * DOLLAR);
+  const { app, feed } = await marketOf(player, POOL);
   const { open, tap, land, tapOf, board } = Tapline.v0_1;
   const at = { client, address: app };
   t.after(postPrices(wallet, feed, { latest: () => ({ price: Number(PRICE) / UNIT, at: Date.now() }), stop() {} }, { blockMs: () => 100 }, (e) => console.warn("a price", e)));
@@ -168,7 +168,9 @@ test("a player's taps at one moment all count, on one square and on the one besi
     const column = BigInt(columnAt(Date.now()) + 4);
     await run(player, open.invocation(app, gas(), { column }), open).catch(() => {});
     const [line] = (await whole(() => board.view({ ...at, args: { column, columns: 1n, middle: PRICE, rows: 10n } }))).value;
-    const first = line!.pays.findIndex((pays, i) => pays > 200n && line!.pays[i + 1]! > 200n && (line!.row + BigInt(i)) * line!.height > PRICE);
+    // All six together win less than one player may.
+    const isFit = (pays = 0n) => pays > 200n && pays < 800n;
+    const first = line!.pays.findIndex((pays, i) => isFit(pays) && isFit(line!.pays[i + 1]));
     return first >= 0 && { column, rows: [first, first + 1].map((i) => line!.row + BigInt(i)) };
   });
   const all = async (calls: ReturnType<typeof run>[]) => {
