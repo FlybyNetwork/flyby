@@ -94,7 +94,7 @@ between Stellar and a session (\`stellar/hub\`, \`engine/port\`), the gateway wi
 [the repository](https://github.com/FlybyNetwork/flyby), and the documentation at <https://flyby.network/docs/>.
 
 It needs Node 22.18 or newer, Rust, and Docker for a Stellar network of its own. The gateway's tests run up to six engines at once
-and need 8 GB of memory.
+and need 8 GB of memory. Those with an engine take over an hour on a busy computer. We run them all in the repository, but not all of them from this archive.
 
 \`\`\`sh
 npm ci
