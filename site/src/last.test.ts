@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
-const status = (hub: string) => ({ network: { rpcUrl: "" }, hub, operator: 1 });
+const status = (hub: string, operator = 1) => ({ network: { rpcUrl: "" }, hub, operator, tokens: [] });
 const announced = { number: 1n, signers: [Buffer.alloc(32, 2)], threshold: 1, from: 20_000 };
 const present = { signers: [Buffer.alloc(32, 1)], threshold: 1 };
 
@@ -34,7 +34,7 @@ async function open(t: TestContext, own?: object) {
     t.mock.timers.tick(ms);
     for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done));
   };
-  return { line, hears: async (hub?: string) => (take(hub ? { status: status(hub) as never } : undefined), await passed(1000)), passed };
+  return { line, hears: async (hub?: string, operator?: number) => (take(hub ? { status: status(hub, operator) as never } : undefined), await passed(1000)), passed };
 }
 
 test("announced keys show while the session is stopped, on a first visit and on a reload", async (t) => {
@@ -56,6 +56,9 @@ test("announced keys show while the session is stopped, on a first visit and on 
   await again.hears();
   assert.deepEqual([asked, again.line.hidden], [["seen"], false]);
   assert.match(again.line.textContent, /from ledger 20,000/);
+  await again.hears("seen");
+  await again.hears("seen", 2);
+  assert.equal(JSON.parse(kept["flyby-session"]!).operator, 2, "another operator on the same hub is another session");
 });
 
 test("Stellar's silence is told of at once on opening, and after three failures later", async (t) => {

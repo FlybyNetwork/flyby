@@ -29,6 +29,7 @@ let shown = PAGE;
 let ledger = 0;
 let status: Place | undefined;
 let hub: Hub | undefined;
+let hasCallers = false;
 
 const bars = Array.from({ length: BARS }, () => document.createElement("i"));
 $("bars").replaceChildren(...bars);
@@ -243,6 +244,11 @@ onLedger((l) => {
 });
 onSession(async (s, crowded) => {
   if (s && status && hasMoved(status, s.status)) return location.reload();
+  // Also when it comes back after an outage.
+  if (s && !hasCallers) {
+    hasCallers = true;
+    callers.of(s.status);
+  }
   if (status) return;
   const found = s?.status ?? await lastPlace();
   if (status) return;
@@ -254,7 +260,6 @@ onSession(async (s, crowded) => {
   }
   status = found;
   hub = openHub(status.network, status.hub);
-  if (s) callers.of(s.status);
   $("hub").append("The hub contract: ", link(pageOf(status.hub), status.hub));
   const missing = (e: unknown) => console.warn("Names are missing:", e);
   learnNames(status).then(named, missing);

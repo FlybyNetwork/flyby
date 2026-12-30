@@ -24,23 +24,41 @@ test("a contract has the name of the app that says it's its own, whichever other
   assert.deepEqual(found.sort(), [["9BdJ5QwMSK9QvpP7P8MvW77H29Z47jk9aUDpZfA4N1VW", "roulette"], [at("A"), "outgrow"], [at("G"), "outgrow"], [at("R"), "roulette"], [at("X"), "tapline"]]);
 });
 
-test("an app counts as well only if it names its own contract", async (t) => {
+test("an app counts as well only if it names its contract on this session", async (t) => {
   const answers = (says: (url: string) => Response) => t.mock.method(globalThis, "fetch", async (url: string) => says(url));
-  const named = () => Response.json({ hub: at("H"), app: "9BdJ" });
+  const session = { hub: at("H"), operator: 2 };
+  const named = (more = {}) => Response.json({ ...session, app: "9BdJ", ...more });
   const xlm = (of: () => Response) => (url: string) => (url.endsWith("/market-xlm.json") ? of() : named());
-  const now = (app = "dice") => appNow(app, `https://${app}`, 100);
-  answers(named);
-  assert.deepEqual([await now(), await now("tapline")], [[true, "Its page answers"], [true, "Its page answers"]]);
+  const now = (app = "dice", on: typeof session | undefined = session) => appNow(app, `https://${app}`, 100, on);
+  const good = [true, "Its site answers and names this session"];
+  answers(() => named());
+  assert.deepEqual([await now(), await now("tapline")], [good, good]);
 
-  const error = [false, "Its page answers with an error, 503"];
+  const moving = ["moving", "It's being moved to the new session"];
+  for (const other of [{ hub: at("A") }, { operator: 1 }]) {
+    answers(() => named(other));
+    assert.deepEqual(await now(), moving);
+    answers(xlm(() => named(other)));
+    assert.deepEqual(await now("tapline"), moving);
+  }
+  answers(() => named());
+  assert.deepEqual(await appNow("dice", "https://dice", 100, undefined), [undefined, "Its site answers. For which session is unknown until the session answers"]);
+
+  const stopped = [null, "Its site answers and names this session. Its operator has stopped it, so it takes nothing new"];
+  answers(() => named({ stopped: true }));
+  assert.deepEqual(await now(), stopped);
+  answers(() => named({ stopped: true, operator: 1 }));
+  assert.deepEqual(await now(), moving);
+
+  const error = [false, "Its site answers with an error, 503"];
   answers(() => new Response("", { status: 503 }));
-  assert.deepEqual([await now(), await now("tapline")], [error, error]);
-  answers(() => Response.json({ app: "9BdJ" }, { status: 503 }));
+  assert.deepEqual([await now(), await now("tapline"), await appNow("dice", "https://dice", 100, undefined)], [error, error, error]);
+  answers(() => Response.json({ ...session, app: "9BdJ" }, { status: 503 }));
   assert.deepEqual(await now(), error);
   answers(() => { throw new TypeError("Failed to fetch"); });
-  assert.deepEqual(await now(), [false, "Its page isn't answering"]);
+  assert.deepEqual(await now(), [false, "Its site isn't answering this page"]);
 
-  const nameless = [false, "Its page doesn't say which contract it's for"];
+  const nameless = [false, "Its site doesn't name its contract"];
   for (const body of ["{}", "null", '{"app":""}', "<!doctype html>"]) {
     answers(() => new Response(body));
     assert.deepEqual(await now(), nameless, body);
@@ -49,14 +67,16 @@ test("an app counts as well only if it names its own contract", async (t) => {
   // It opens only once its pool is full. Some servers answer with a page of their own instead of 404.
   for (const none of [() => new Response("", { status: 404 }), () => new Response("<!doctype html>")]) {
     answers(xlm(none));
-    assert.deepEqual(await now("tapline"), [null, "Its page answers. Its XLM board isn't open"]);
+    assert.deepEqual(await now("tapline"), [null, "Its site answers and names this session. Its XLM board isn't open"]);
+    answers((url) => (url.endsWith("/market.json") ? named({ operator: 1 }) : none()));
+    assert.deepEqual(await now("tapline"), moving);
   }
   answers(xlm(() => new Response("", { status: 503 })));
   assert.deepEqual(await now("tapline"), error);
   answers(xlm(() => Response.json({})));
   assert.deepEqual(await now("tapline"), nameless);
   answers((url) => (url.endsWith("/market.json") ? new Response("", { status: 404 }) : named()));
-  assert.deepEqual(await now("tapline"), [false, "Its page answers with an error, 404"]);
+  assert.deepEqual(await now("tapline"), [false, "Its site answers with an error, 404"]);
 });
 
 test("every app writes the file that it is asked for", () => {

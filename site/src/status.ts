@@ -3,6 +3,7 @@
 import { connect, engineAddress, isCrowded, readBacking, type Status } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, works } from "./council.ts";
+import { type Good, headline } from "./headline.ts";
 import { appNow } from "./homes.ts";
 import { serverOf } from "./hub.ts";
 import { lasts } from "./pace.ts";
@@ -15,25 +16,15 @@ import { watchChange } from "./signers.ts";
 const STUCK_MS = 20_000;
 const EVERY_MS = 5000;
 
-const results = new Map<string, boolean>();
+const results = new Map<string, Good>();
 const rows = [...document.querySelectorAll<HTMLElement>("[data-check]")];
 
-/** `undefined` is not known yet, and `null` never will be, which is no fault. */
-function show(name: string, good: boolean | undefined | null, text: string) {
+function show(name: string, good: Good, text: string) {
   const row = rows.find((r) => r.dataset.check === name)!;
-  if (good === undefined) results.delete(name);
-  else results.set(name, good !== false);
+  results.set(name, good);
   row.className = good === true ? "good" : good === false ? "bad" : "";
   row.querySelector("dd")!.textContent = text;
-  const down = rows.filter((r) => results.get(r.dataset.check!) === false);
-  const names = down.map((r) => r.querySelector("dt")!.textContent);
-  const verdict = down.length
-    ? down.length === 1
-      ? `${names[0]} has a problem`
-      : `${names[0]}${down.length === 2 ? "" : `, ${names[1]}`} and ${down.length === 2 ? names[1] : down.length === 3 ? names[2] : `${down.length - 2} others`} have a problem`
-    : results.size === rows.length
-      ? "Everything answers"
-      : "Checking";
+  const verdict = headline(rows.map((r) => ({ name: r.querySelector("dt")!.textContent!, good: results.get(r.dataset.check!) })));
   const title = document.getElementById("verdict")!;
   if (title.textContent !== verdict) title.textContent = verdict;
 }
@@ -192,6 +183,6 @@ async function often(check: () => Promise<void>) {
 }
 // Only our own site is built with regions.
 document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_REGIONS;
-const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => async () => show(name, ...(await appNow(name, APPS[name]!, ANSWER_MS))))];
+const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => async () => show(name, ...(await appNow(name, APPS[name]!, ANSWER_MS, status))))];
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));

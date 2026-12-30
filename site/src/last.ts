@@ -28,9 +28,12 @@ export async function lastPlace(): Promise<Place | undefined> {
   const own = await fetch("/counter.json", { cache: "no-store" }).then((r) => r.json() as Promise<Partial<Place>>).catch(() => undefined);
   const last = remembered();
   if (!own?.network || !own.hub || own.operator === undefined) return last;
-  const isSame = own.hub === last?.hub && own.operator === last.operator;
+  const isSame = last && isSession(own, last);
   return { network: own.network, hub: own.hub, operator: own.operator, tokens: isSame ? last.tokens : [] };
 }
 
+/** Whether both are the same session: a hub can have several operators. */
+export const isSession = (one: Partial<Pick<Place, "hub" | "operator">>, other: Pick<Place, "hub" | "operator">) => one.hub === other.hub && one.operator === other.operator;
+
 /** Whether what a page shows of one session is wrong for the other. */
-export const hasMoved = (was: Place, now: Place) => now.hub !== was.hub || now.operator !== was.operator || now.tokens.length !== was.tokens.length;
+export const hasMoved = (was: Place, now: Place) => !isSession(now, was) || now.tokens.length !== was.tokens.length;

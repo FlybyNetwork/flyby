@@ -1,3 +1,6 @@
+import type { Good } from "./headline.ts";
+import { isSession, type Place } from "./last.ts";
+
 /** What each of our apps has its contracts in, at its own address. The others have `app.json`. */
 export const FILES: Record<string, string[]> = { tapline: ["market.json", "market-xlm.json"], exchange: ["market.json"], outgrow: ["game.json"], holdfast: ["game.json"] };
 
@@ -11,28 +14,34 @@ export async function homes(apps: Record<string, string>, hub: string, found: (a
 }
 
 const isPage = (text: string) => text.trimStart().startsWith("<");
-/** What the status page says of an app: well only if each of its files names its contract, and `null` if it has less open than it could, which is no fault. */
-export async function appNow(name: string, at: string, ms: number): Promise<[good: boolean | null, text: string]> {
-  const all = await Promise.all((FILES[name] ?? ["app.json"]).map(async (file): Promise<[boolean | null, string]> => {
+/** The worst of an app's files is what counts for it. */
+const WORST: Good[] = [false, "moving", undefined, null, true];
+/** What the status page says of an app, by the files that name its contracts. Its page itself can't be read from another site. */
+export async function appNow(name: string, at: string, ms: number, session?: Pick<Place, "hub" | "operator">): Promise<[good: Good, text: string]> {
+  const all = await Promise.all((FILES[name] ?? ["app.json"]).map(async (file): Promise<[Good, string]> => {
     try {
       const answer = await fetch(`${at}/${file}`, { cache: "no-store", signal: AbortSignal.timeout(ms) });
       const text = await answer.text();
       // It opens only once its pool is full, and some servers answer with a page of their own instead of 404.
-      if (file === "market-xlm.json" && (answer.status === 404 || (answer.ok && isPage(text)))) return [null, "Its page answers. Its XLM board isn't open"];
-      if (!answer.ok) return [false, `Its page answers with an error, ${answer.status}`];
-      return namesApp(text) ? [true, "Its page answers"] : [false, "Its page doesn't say which contract it's for"];
+      if (file === "market-xlm.json" && (answer.status === 404 || (answer.ok && isPage(text)))) return [null, `${WELL}. Its XLM board isn't open`];
+      return answer.ok ? told(text, session) : [false, `Its site answers with an error, ${answer.status}`];
     } catch {
-      return [false, "Its page isn't answering"];
+      return [false, "Its site isn't answering this page"];
     }
   }));
-  return all.find(([good]) => good === false) ?? all.find(([good]) => good === null) ?? all[0]!;
+  return WORST.flatMap((good) => all.filter((one) => one[0] === good))[0]!;
 }
 
-function namesApp(text: string) {
+const WELL = "Its site answers and names this session";
+function told(text: string, session?: Pick<Place, "hub" | "operator">): [Good, string] {
+  let says: Partial<Pick<Place, "hub" | "operator">> & { app?: unknown; stopped?: boolean } | null = null;
   try {
-    const app: unknown = JSON.parse(text)?.app;
-    return typeof app === "string" && app !== "";
+    says = JSON.parse(text);
   } catch {
-    return false;
+    // Then it names nothing.
   }
+  if (typeof says?.app !== "string" || !says.app) return [false, "Its site doesn't name its contract"];
+  if (!session) return [undefined, "Its site answers. For which session is unknown until the session answers"];
+  if (!isSession(says, session)) return ["moving", "It's being moved to the new session"];
+  return says.stopped ? [null, `${WELL}. Its operator has stopped it, so it takes nothing new`] : [true, WELL];
 }
