@@ -12,10 +12,10 @@ const root = import.meta.dirname;
 const { version, engines, overrides, devDependencies, scripts } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 /** All of these belong to it. From apps/ comes only what they import, and apps/starter, the counter's page. */
 const CORE = /^(gateway|sdk\/src|examples|apps\/starter|(engine|stellar)\/.+)\/|^(engine|stellar)\/[^/]+\.toml$|^(engine|stellar)\/Cargo\.lock$|^contracts\/(build\.sh|(engine|stellar)\/)|^(LICENSE|\.gitignore|old-node\.cjs|tsconfig\.json|sdk\/package\.json)$/;
-/** Tests that go through an app, or look at what all apps have. */
+/** Tests that go through an app, or look at what all apps have, and what only they need. */
 const LEFT_OUT = [
   ...["auction", "budget", "coinflip", "exchange", "memory", "offer", "predict", "rest", "room", "roulette", "rush", "stream", "tapline", "unsettled"].map((name) => `gateway/test/${name}.test.ts`),
-  "gateway/scripts/draws.ts", "gateway/scripts/memory.ts", "apps/launch.test.ts", "apps/owed.test.ts", "apps/preview.test.ts", "apps/stale.test.ts", "apps/why.test.ts",
+  "gateway/test/crowd.ts", "gateway/scripts/draws.ts", "gateway/scripts/memory.ts", "apps/launch.test.ts", "apps/owed.test.ts", "apps/preview.test.ts", "apps/stale.test.ts", "apps/why.test.ts",
 ];
 const OTHER = "FLYBY_ENGINE names another one.";
 /** There it takes any engine that it finds before it fetches one. */
@@ -219,7 +219,7 @@ export function makeCore(commit = commitHere(), folder = join(root, "dist")) {
       scripts: SCRIPTS,
       overrides: { axios: overrides.axios }, devDependencies,
     }, null, 2)}\n`);
-    change("gateway/package.json", ...LEFT_OUT.filter((file) => file.startsWith("gateway/test/")).map((file): [string, string] => [` ${relative("gateway", file)}`, ""]));
+    change("gateway/package.json", ...LEFT_OUT.filter((file) => /^gateway\/test\/.*\.test\.ts$/.test(file)).map((file): [string, string] => [` ${relative("gateway", file)}`, ""]));
     for (const file of coreFiles(kept())) if (/\.ts$/.test(file)) change(file, ...(CUTS[file] ?? []));
     change("stellar/Cargo.toml", [/# Its test snapshots .*\nexclude = .*\n/, ""]);
     // Tests on Exchange's contract, as the one that renews itself.
