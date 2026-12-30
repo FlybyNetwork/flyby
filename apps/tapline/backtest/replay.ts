@@ -1,20 +1,23 @@
 // Plays the odds against recorded prices, as the contract sells and settles, and says what players got back.
-// Usage: node backtest/replay.ts btc|xlm FILE... [--write]
+// Usage: node backtest/replay.ts btc|xlm FILE... [--tighter] [--write]
 // FILE has a line for each change of a price: time in ms, source, price. The source `board` is what the board had. If its lines also
 // have the time in ms at which that price was seen, each is a price as it was posted; else that is made up here. Any other source
 // is what a player may watch, and an empty price ends it. The source `apart` is 1 while the markets were too far apart, and else 0. Each file's first hour is only used to know the price's habits.
+// --tighter plays the numbers that kept about 20 of every 100.
 // --write keeps some of the squares for the contract's tests and the page's.
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import { gunzipSync } from "node:zlib";
 import { Book, UNIT } from "../src/feed.ts";
-import { COLUMN, COLUMNS, KEPT, LEAD, leastFor, outcome, PAIRS, PATIENCE, WAIT } from "../src/market.ts";
+import { COLUMN, COLUMNS, KEPT, LEAD, leastFor, outcome, type Pair, PAIRS, PATIENCE, TIGHTER, WAIT } from "../src/market.ts";
 import { ROWS as BOARD } from "../src/chart.ts";
 import { heightOf, isCut, isWild, LEAST, LOOKS, type Market, mostAt, multiplier, price, ROWS } from "../src/odds.ts";
 
-const [coin, ...files] = process.argv.slice(2).filter((arg) => arg !== "--write") as ["btc" | "xlm", ...string[]];
-const pair = PAIRS[coin];
+const unknown = process.argv.slice(2).find((arg) => arg.startsWith("--") && !["--tighter", "--write"].includes(arg));
+if (unknown) throw new Error(`There is no ${unknown}`);
+const [coin, ...files] = process.argv.slice(2).filter((arg) => !arg.startsWith("--")) as ["btc" | "xlm", ...string[]];
+const pair: Pair = { ...PAIRS[coin], ...(process.argv.includes("--tighter") ? TIGHTER[coin] : {}) };
 const LONG = COLUMN * 1000;
 /** Every so many ms all squares are looked at. The nearest are, more often. */
 const [EVERY, NEAREST] = [35_000, 3000];
@@ -64,7 +67,7 @@ function ageAt(second: number) {
 interface Square { at: number; column: number; row: number; height: number; shown: number; away: number; hint: number; gaps: number[]; ways: string[]; isSample: boolean; mood: string; isBurst: boolean; pace: number; apart: number; met: number; soon: number; why: string; quick?: number; slow?: number; got: number }
 /** What a kind of tap got back. Taps of one minute share their luck, so minutes are what is counted. */
 interface Sum { taps: number; back: number; minutes: number; squares: number; crossed: number; counts: number }
-interface Result { sums: Record<string, Sum>; moments: number; full: number; isWild: number; isOver: number; longest: number; heights: Record<string, number>; dashes: Record<string, number>; empty: number; hours: number; kept: string[]; turned: Record<string, [number, number, number]>; whys: Record<string, number>; apart: number[] }
+interface Result { sums: Record<string, Sum>; moments: number; full: number; isWild: number; isOver: number; longest: number; heights: Record<string, number>; dashes: Record<string, number>; empty: number; hours: number; kept: string[]; turned: Record<string, [number, number, number]>; won: Record<string, [number, number]>; whys: Record<string, number>; apart: number[] }
 
 function read(file: string) {
   const bytes = readFileSync(file);
@@ -97,7 +100,7 @@ function play(file: string): Result {
   /** Two seconds of each price, to see who went first. */
   const history = new Map<string, number[]>();
   const heights = new Map<number, number>();
-  const result: Result = { sums: {}, moments: 0, full: 0, isWild: 0, isOver: 0, longest: 0, heights: {}, dashes: {}, empty: 0, hours: 0, kept: [], turned: {}, whys: {}, apart: APART.map(() => 0) };
+  const result: Result = { sums: {}, moments: 0, full: 0, isWild: 0, isOver: 0, longest: 0, heights: {}, dashes: {}, empty: 0, hours: 0, kept: [], turned: {}, won: {}, whys: {}, apart: APART.map(() => 0) };
   const done: Square[] = [];
   const moments: { gaps: number[]; later: number; at: number; price: number }[] = [];
   let open: Square[] = [];
@@ -236,6 +239,7 @@ function play(file: string): Result {
           "below the price": away < 0,
           "the price's own row": !away,
           "the last column": column === from + COLUMNS - 1,
+          "the rows that the board shows": Math.abs(row - middle) <= BOARD >> 1,
         }).filter(([, is]) => is).map(([way]) => way);
         open.push({ at, column, row, height, shown, away, hint, gaps, ways, isSample, mood, isBurst: burst > Number(pair.wild) && pace <= Number(pair.wild), pace, apart: marked ? Infinity : APART.findLast((_, i) => at - farApart[i]! < 5000) ?? 0, met: 0, soon: 0, why: "", got: 0 });
         done.push(open.at(-1)!);
@@ -307,6 +311,11 @@ function play(file: string): Result {
       // A tap that lands below its least isn't taken, so it is no part of what players staked.
       const back = (met: number, pays = 0) => (!isTaken(met) || !pays || pays < asked ? undefined : square.got === 2 ? pays / 100 : square.got);
       const [quick, slow] = [back(soon, square.quick), back(met, square.slow)];
+      if (name === USUAL && isSample && slow !== undefined) for (const kind of [kinds[1]!, shown <= 500 ? "pays 5x or less" : ""]) {
+        const won = (result.won[kind] ??= [0, 0]);
+        won[0]++;
+        won[1] += Number(square.got === 2);
+      }
       const allowed = `a drop of ${name}`;
       for (const kind of name === USUAL ? kinds : [allowed, `${allowed}, ${kinds[1]}`]) {
         if (quick !== undefined && isNear && away * hint >= 0.5) add(`${kind}|first`, square, quick);
@@ -333,7 +342,7 @@ function play(file: string): Result {
 if (!isMainThread) parentPort!.postMessage(play(workerData as string));
 else {
   const left = [...files];
-  const all: Result = { sums: {}, moments: 0, full: 0, isWild: 0, isOver: 0, longest: 0, heights: {}, dashes: {}, empty: 0, hours: 0, kept: [], turned: {}, whys: {}, apart: APART.map(() => 0) };
+  const all: Result = { sums: {}, moments: 0, full: 0, isWild: 0, isOver: 0, longest: 0, heights: {}, dashes: {}, empty: 0, hours: 0, kept: [], turned: {}, won: {}, whys: {}, apart: APART.map(() => 0) };
   await Promise.all(Array.from({ length: Math.min(3, files.length) }, async () => {
     for (let file = left.shift(); file; file = left.shift()) {
       const got = await new Promise<Result>((resolve, reject) => new Worker(new URL(import.meta.url), { workerData: file, argv: process.argv.slice(2) }).once("message", resolve).once("error", reject));
@@ -347,6 +356,7 @@ else {
       all.kept.push(...got.kept);
       got.apart.forEach((n, i) => void (all.apart[i]! += n));
       for (const [why, n] of Object.entries(got.whys)) all.whys[why] = (all.whys[why] ?? 0) + n;
+      for (const [kind, counts] of Object.entries(got.won)) all.won[kind] = (all.won[kind] ?? [0, 0]).map((n, i) => n + counts[i]!) as [number, number];
       for (const [mood, counts] of Object.entries(got.turned)) all.turned[mood] = (all.turned[mood] ?? [0, 0, 0]).map((n, i) => n + counts[i]!) as [number, number, number];
     }
   }));
@@ -360,6 +370,8 @@ else {
   }).join("");
   const steps = (all.hours * 3600) / COLUMN;
   const share = (n: number, of: number) => `${((100 * n) / of).toFixed(1)}%`;
+  const { feed: _feed, name: _name, mostLost: _mostLost, digits: _digits, file: _file, ...odds } = pair;
+  console.log(`Settings: ${Object.entries(odds).map((one) => one.join(" ")).join(", ")}\n`);
   console.log(`${pair.name}, ${all.hours.toFixed(1)} hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by ${USUAL}, at the most.\n`);
   console.log("".padEnd(60) + ["saw it first", "best guesser", "nearest squares", "anywhere"].map((name) => name.padStart(20)).join(""));
   const kinds = [...new Set(Object.keys(all.sums).map((kind) => kind.split("|")[0]!))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
@@ -374,6 +386,8 @@ else {
   for (const [mood, [taps, refused, returned]] of Object.entries(all.turned).sort()) console.log(`  ${mood}: ${share(refused, taps)} and ${share(returned, taps)} of ${taps}`);
   const taps = Object.entries(all.turned).filter(([kind]) => kind.startsWith(`${USUAL}, pays`)).reduce((sum, [, [n]]) => sum + n, 0);
   console.log(`Refused at any drop, as the square is no longer sold: ${Object.entries(all.whys).map(([why, n]) => `${why} ${((100 * n) / taps).toFixed(2)}%`).join(", ")}`);
+  const won = Object.entries(all.won).filter(([kind]) => kind).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
+  console.log(`\nA person's taps that counted and won: ${won.map(([kind, [n, wins]]) => `${kind} ${share(wins, n)}`).join(", ")}`);
   if (process.argv.includes("--write")) {
     const each = Math.ceil(all.kept.length / 400);
     writeFileSync(new URL(`../contract/tests/${coin}.txt`, import.meta.url), `${all.kept.filter((_, i) => i % each === 0).join("\n")}\n`);

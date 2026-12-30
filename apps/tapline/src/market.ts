@@ -56,14 +56,25 @@ export interface Pair {
   /** Where the page finds the contract of the market. */
   file: string;
 }
+/** For test money, so on average players get back about what they stake or a little more. */
 export const PAIRS = {
   /** The odds were fitted on this one, in rows of $5, and tested on these. */
-  btc: { feed: "BTC/USD", name: "Bitcoin", row: 2n * 100_000_000n, more: 140n, thin: 1n, lean: 50n, near: 150n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1021n, cut: 5n, wildest: 1540n, apart: 10n, mostLost: 2_500, digits: 2, file: "market.json" },
+  btc: { feed: "BTC/USD", name: "Bitcoin", row: 2n * 100_000_000n, more: 0n, thin: 1n, lean: 50n, near: 0n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1021n, cut: 5n, wildest: 1540n, apart: 10n, mostLost: 2_500, digits: 2, file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 150n, thin: 60n, lean: 50n, near: 80n, likely: 3n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 0n, thin: 30n, lean: 50n, near: 0n, likely: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
+/** The numbers that kept about 20 of every 100, in place of the same ones above. `backtest/replay.ts` plays them with `--tighter`. */
+export const TIGHTER = {
+  btc: { more: 140n, near: 150n },
+  xlm: { more: 150n, thin: 60n, near: 80n, likely: 3n },
+} satisfies Record<keyof typeof PAIRS, Partial<Pair>>;
 /** A pair as this market has it: one keeps the numbers that it was made with, whatever new ones get. */
 export const playedOn = (pair: Pair, { row, share, wildest }: Pick<tapline.v0_1.Config, "row" | "share" | "wildest">): Pair => ({ ...pair, ...share, row, wildest });
+/** Which of our odds a market has, as one keeps those that it was made with: what we say of a test is only true of the same odds. */
+export function oddsOf(coin: keyof typeof PAIRS, its: Pair) {
+  const has = (wanted: Partial<Pair>) => Object.entries({ ...PAIRS[coin], ...wanted }).every(([key, value]) => its[key as keyof Pair] === value);
+  return has({}) ? "testnet" : has(TIGHTER[coin]) ? "tighter" : undefined;
+}
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;
 /** What all taps of a player on one square pay together at most, in dollars. The market has it from here. */

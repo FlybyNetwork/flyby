@@ -49,6 +49,10 @@ const MOST_LANDINGS = 8;
 const LANDED_MS = 200;
 /** Wait this long to open a column after the contract said that the pool loses too fast. */
 const REST_MS = 10_000;
+/** How many times at once the faucet is asked. */
+const MOST_ASKS = 8;
+/** The faucet may wait a minute or more for Stellar before it has dollars again. `start.ts` gives an app on a server an hour. */
+const FILL_MS = 3_300_000;
 
 interface Saved {
   engine: string;
@@ -531,6 +535,42 @@ async function knowsMoments({ client }: Flyby, feed: ContractAddress) {
   }
 }
 
+/** Has the faucet give the pool's owner so many test dollars, however long it takes up to `FILL_MS`. What an earlier try was given is still
+ * there, so it asks only for the rest. */
+async function collect(flyby: Flyby, me: ContractAddress, amount: bigint, report: KeeperOptions["report"]) {
+  const coin = engineAddress(dollarOf(flyby).engine);
+  const began = Date.now();
+  let told = began;
+  let isDry = false;
+  let has = 0n;
+  for (;;) {
+    let why: unknown;
+    const before = has;
+    try {
+      has = await flyby.balance(coin, me);
+      if (has >= amount) return;
+      // One takes a second, and gives this much.
+      const asks = isDry ? 1 : Math.min(MOST_ASKS, Math.ceil(Number(amount - has) / Number(1000n * DOLLAR)));
+      const answers = await Promise.allSettled(Array.from({ length: asks }, () => flyby.faucet(me, undefined, STORAGE)));
+      why = answers.find((answer) => answer.status === "rejected")?.reason;
+      has = await flyby.balance(coin, me);
+      if (has >= amount) return;
+    } catch (e) {
+      why = e;
+    }
+    isDry = has <= before;
+    // It answers without dollars while it waits for more itself.
+    why ??= isDry ? new Error("The faucet gives no TESTUSD") : undefined;
+    const now = Date.now();
+    if (now - began >= FILL_MS) throw why ?? new Error("The faucet is too slow");
+    if (now - told >= 60_000) {
+      told = now;
+      report({ kind: "filling the pool", has: Number(has / DOLLAR), of: Number(amount / DOLLAR), ...(why !== undefined && { why: String(why) }) });
+    }
+    if (isDry) await sleep(2000);
+  }
+}
+
 async function setUp(
   flyby: Flyby,
   wallet: ReturnType<Flyby["wallet"]>,
@@ -577,17 +617,7 @@ async function setUp(
   }
   // A stop right after funding leaves it done but not written down.
   if (!saved.funded && !(await free())) {
-    // What an earlier start was given is still here, so a restart asks only for the rest.
-    let held = await flyby.balance(coin, me);
-    for (let empty = 0; held < pool; ) {
-      await flyby.faucet(me, undefined, STORAGE);
-      const now = await flyby.balance(coin, me);
-      // It may answer without dollars while it waits for more itself.
-      if (now > held) empty = 0;
-      else if (++empty === 30) throw new Error("The faucet gives no TESTUSD");
-      else await sleep(1000);
-      held = now;
-    }
+    await collect(flyby, me, pool, report);
     report({ kind: "stocked", pool: Number(pool / DOLLAR) });
     await flyby.approve(wallet, coin, app, pool);
     await run(wallet, Tapline.v0_1.fund.invocation(app, gas(), { amount: pool }));
