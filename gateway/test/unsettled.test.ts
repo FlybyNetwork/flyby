@@ -8,7 +8,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { isDeepStrictEqual } from "node:util";
 import { Ed25519Signer } from "@thruputchain/client";
 import { deploy, fund, gas, NETWORKS, openWallet, run, TOKEN } from "@flyby/sdk";
 import { FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
@@ -64,18 +63,18 @@ test("while the exchanges are apart a board pays less, and as before once they a
 
   const columns = Array.from({ length: COLUMNS }, (_, i) => BigInt(columnAt(Date.now()) + 1 + i));
   await Promise.all([less, same].flatMap((app) => columns.map((column) => run(owner, open.invocation(app, gas(), { column }), open).catch(() => {}))));
-  const read = async (app: typeof me) => (await whole(() => board.view({ client, address: app, args: { column: columns[0]!, columns: BigInt(COLUMNS), middle: PRICE, rows: BigInt(ROWS) } }))).value;
-  /** What both pay for each box that both sell, at the same moment. */
+  const asks = [less, same].map((address) => board.viewRequest({ address, args: { column: columns[0]!, columns: BigInt(COLUMNS), middle: PRICE, rows: BigInt(ROWS) } }));
+  /** What both pay for each box that both sell. They are read in one block, as the odds change with every block. */
   const both = async () => {
-    for (const end = Date.now() + 5000; ; ) {
-      const before = await read(less), other = await read(same);
-      if (isDeepStrictEqual(before, await read(less)))
-        return before.flatMap(({ height, row, pays }, i) => {
-          const that = other[i]!;
-          return height > 0n && height === that.height && row === that.row ? pays.map((pays, j) => [Number(pays), Number(that.pays[j])] as const).filter(([a, b]) => a > 0 && b > 0) : [];
-        });
-      assert.ok(Date.now() < end, "the odds never stood still");
-    }
+    const { results } = await whole(() => client.readViews({ calls: asks }), ({ results }) => results.some(({ kind }) => kind !== "return"));
+    const [ours, theirs] = results.map((one) => {
+      assert.ok(one.kind === "return", `a board did not answer: ${one.kind}`);
+      return one.value;
+    });
+    return ours!.flatMap(({ height, row, pays }, i) => {
+      const that = theirs![i]!;
+      return height > 0n && height === that.height && row === that.row ? pays.map((pays, j) => [Number(pays), Number(that.pays[j])] as const).filter(([a, b]) => a > 0 && b > 0) : [];
+    });
   };
   const isMarked = async () => (await whole(() => FlybyMoments.v0_1.first.view({ client, address: feed, args: { at: BigInt(Date.now() - 200) * 1_000_000n } }))).value?.apart;
   const alike = async (when: string) => {
