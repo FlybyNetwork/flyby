@@ -1023,7 +1023,7 @@ test("what the hub still counts from an earlier session has a line with that ses
   stellar.isDown = true;
   const rows = () => dialogs().at(-1)!.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent);
   const deaf = first.tab();
-  assert.match((await first.stays())!, /^100 XLM and anything that you still have in an earlier session, which Stellar hasn't told us yet,$/);
+  assert.match((await first.stays())!, /^whatever you have here, which the session hasn't told us yet, and anything that you still have in an earlier session, which Stellar hasn't told us yet,$/);
   await deaf.open();
   await turns();
   assert.deepEqual(rows(), ["Stellar hasn't said yet what an earlier session still has for you. This page goes on asking. "]);
@@ -1145,6 +1145,25 @@ test("a log-out asks anew, in a panel that was never opened, and names no old su
   first.player.isDeaf = stellar.isDown = true;
   localStorage.setItem(old!["empty"], `${Date.now() - 1_800_000} 3600000`);
   assert.equal(await first.stays(), "whatever you have here, which the session hasn't told us yet, and anything that you still have in an earlier session, which Stellar hasn't told us yet,");
+});
+
+test("a log-out names what lands while it waits, and with a Stellar that doesn't answer still what is here", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const page = await open(), { purse } = page.money;
+  page.held.XLM = 0n;
+  let told = () => {};
+  t.mock.method(purse, "lookBefore", (why?: string) => (why === "out" ? new Promise<void>((done) => (told = done)) : Promise.resolve()));
+  await page.stays();
+  // A bet pays.
+  page.held.XLM = 10n * TOKEN;
+  told();
+  await turns();
+  assert.equal(page.now(), "10 XLM");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.equal(await page.stays(), "whatever you have here, which the session hasn't told us yet,");
+  t.mock.timers.tick(2000);
+  await turns();
+  assert.equal(page.now(), "10 XLM");
 });
 
 test("a log-out counts a win once it is collected, and until then says that it doesn't know", async () => {

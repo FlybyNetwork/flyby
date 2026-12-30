@@ -10,12 +10,14 @@ import { neverPaid, SILENT, whyLate } from "./payouts.ts";
 import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive, OPENS_IT } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
-import { CONFIRM, isTrusting, payable } from "./trust.ts";
+import { CONFIRM, inTime, isTrusting, payable } from "./trust.ts";
 import { saveWayOut } from "./wayout.ts";
 import { brief, isKnown, isRefused, know } from "./who.ts";
 
 /** How often both sides are read while the panel is open. */
 const [HERE_MS, THERE_MS] = [1000, 5000];
+/** So long a log-out waits for what they have elsewhere, of its three seconds in all: the balance comes last. */
+const OTHERS_MS = 2000;
 const NAMES: Record<string, string> = { XLM: "Test XLM", TESTUSD: "Test dollars" }, UNITS: Record<string, string> = { XLM: "test XLM", TESTUSD: "test dollars" };
 /** Each stands under the side that the money leaves, and points to the other. */
 const WAYS = { Withdraw: "Withdraw to Stellar →", "Add money": "← Add to this app" };
@@ -368,8 +370,11 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   async function askAll() {
     const mine = ++anew;
     here.clear();
+    const others = inTime(Promise.all([me.askBehind?.(), purse.lookBefore("out")]), OTHERS_MS).catch((e) => console.warn("Not all has told what they have elsewhere:", e));
     // What is being collected is in no balance until then.
-    await Promise.all([collects().then(() => readHere(mine)), me.askBehind?.(), purse.lookBefore("out")]);
+    await Promise.all([collects(), others]);
+    // Last, as what was on its way may have come meanwhile.
+    await readHere(mine);
   }
   async function readThere() {
     const mine = ++latest;

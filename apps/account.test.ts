@@ -327,12 +327,12 @@ for (const isLate of [false, true]) test(`what keys that were put aside still ha
   const { flyby } = session(), key = (n: number) => JSON.stringify({ stellar: Array(32).fill(n), engine: Array(32).fill(n) });
   const mine = keys("app-test-keys").engine[0]!;
   const held = new Map([[mine, 5n], [101, 7n], [102, 0n], [103, 9n], [104, 11n]]), dollars = new Map([[105, 2n]]);
-  const older = { "app-older-guest-0": key(101), [`app-older-${first}-0`]: key(102), [`app-older-${first}-1`]: key(104), [`app-older-${second}-0`]: key(103), "app-older-guest-1": "broken", "app-older-guest-2": key(105) };
+  const older = { "app-older-guest-0": key(101), [`app-older-${first}-0`]: key(102), [`app-older-${first}-1`]: key(104), [`app-older-${second}-0`]: key(103), "app-older-guest-1": "broken", [`app-older-${first}-2`]: JSON.stringify({ engine: [1, 2] }), "app-older-guest-2": key(105) };
   Object.assign(localStorage, older);
   const sent: [from: number, amount: bigint, to: string][] = [], [xlm, usd] = flyby.status.tokens.map(({ engine }) => engine);
   let isDown = false;
   flyby.balance = async (token, of) => (isDown ? assert.fail("no answer") : (toBase58(token) === xlm ? held : dollars).get(of[0]!) ?? 0n);
-  flyby.wallet = ((engine: Uint8Array) => ({
+  flyby.wallet = ((engine: Uint8Array) => (engine.length !== 32 ? assert.fail("a key has 32 bytes") : {
     account: { address: address(engine[0]!) },
     executeAndWait: async ({ invocation }: { invocation: { amount: bigint; receiver: Uint8Array } }) => {
       if (engine[0] === 105) assert.fail("no session tokens to pay for it");
