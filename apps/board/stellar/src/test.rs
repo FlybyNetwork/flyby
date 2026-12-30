@@ -33,7 +33,9 @@ fn the_rounds_reach_stellar_and_come_home() {
     assert!(!commit(2, &rounds(0, 1, 1).to_state(&chain), false));
     assert!(!commit(2, &rounds(1, 0, 0).to_state(&chain), false));
     assert!(!commit(2, &Bytes::from_array(&chain, &[0; 3]), false));
-    assert!(commit(2, &rounds(1, 1, 1).to_state(&chain), true));
+    assert!(commit(2, &rounds(1, 1, 1).to_state(&chain), false));
+    assert!(!commit(3, &rounds(2, 0, 1).to_state(&chain), false));
+    assert!(commit(3, &rounds(1, 1, 1).to_state(&chain), true));
     assert_eq!(client.rounds(), rounds(1, 1, 1));
     // It goes on from there on the next session.
     assert!(client.open(&hub.operator, &engine_app) > id);

@@ -108,7 +108,8 @@ It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` print
 
 The app is in `apps/garden`: `stellar/src` (the contract on Stellar), `contract/src` (the one on the session), `src` (the page) and `deploy.ts`.
 Change it, run `npm run contracts` again after a change to a contract, and start `npm run dev` again, which deploys what changed.
-Before you try the page, run `npm run check`: it finds, for example, a `number` where the session contract takes a `bigint`. If the page says to check your connection, the cause is often something else: read the browser's console. The tests are still the counter's, so change them with the contracts:
+Before you try the page, run `npm run check`: it finds, for example, a `number` where the session contract takes a `bigint`. If the page says to check your connection, the cause is often something else: read the browser's console.
+Take out the counter's functions that your app doesn't use. With `increment` in both contracts, and `roll` and `count_every` on the session, a user can add to their own total without your page, on Stellar even without a session. The tests are still the counter's, so change them with the contracts:
 
 ```sh
 (cd engine && cargo test -p garden)

@@ -41,6 +41,7 @@ lends: { key: "board", close: (home) => home.close(), rollback: (home) => home.r
       <li>Keys are free, so one person can press as many. If something of value hangs on the result, count people in some other way.</li>
       <li>Stellar refuses a commit that takes a round away. It can't check who won, so your users trust the operator with that.</li>
       <li>A round that isn't over yet when the board goes home is lost, and so is one that a press decides in that very block.</li>
+      <li>A round's time runs on while the session is away, so whoever was ahead then wins it, though nobody could press.</li>
       <li>If a session is gone for good, <code>rollback</code> brings back what Stellar has. Rounds that ended after the last commit are lost then, also those that visitors have already seen.</li>
       <li>After you change a contract, <code>npm run dev</code> deploys both anew, and the rounds won start at 0. To keep them, run <a href="/docs/if-thruput-changes/#new-version"><code>node deploy.ts --keep-stellar</code></a> in the app's folder first.</li>
     </ul>

@@ -72,7 +72,7 @@ mock.module("./board.ts", { namedExports: { Board: { v0_1: {
   board: { view: async ({ args }: { args: { delegation: bigint } }) => ({ value: here.get(args.delegation) ?? null }) },
   press: { invocation: (_: unknown, __: unknown, args: object) => args },
 } } } });
-mock.module("../../buttons.ts", { namedExports: { $: part, whyNot: (e: Error) => e.message } });
+mock.module("../../buttons.ts", { namedExports: { $: part, able: (button: Part, can: boolean) => { button.disabled = !can; }, whyNot: (e: Error) => e.message } });
 mock.module("../../lent.ts", { namedExports: {
   keysFor: () => ({ player: new Uint8Array(32) }),
   recordOf: async () => {
@@ -288,4 +288,29 @@ test("a press that waits for the faucet counts in the round that is on by then",
   gives();
   await settle();
   assert.deepEqual(calls.at(-1), { delegation: 10n, round: 10n, blue: true });
+});
+
+test("presses that fail one after another for want of tokens ask the faucet once", async () => {
+  const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  for (const one of [first, second]) {
+    answers = one;
+    press("red");
+    await settle();
+  }
+  const before = funds;
+  let gives = () => {};
+  faucet = new Promise((done) => { gives = done; });
+  refuses = "Too few tokens";
+  for (const one of [first, second]) {
+    one.resolve();
+    await settle();
+    assert.equal(text("notice"), "Too few tokens");
+    press("blue");
+    await settle();
+  }
+  assert.equal(funds, before + 1);
+  refuses = "";
+  gives();
+  await settle();
+  assert.deepEqual([funds, text("notice")], [before + 1, ""]);
 });

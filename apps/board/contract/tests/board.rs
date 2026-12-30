@@ -68,7 +68,8 @@ impl Game {
         let now = g.run("operator", get_block_timepoint);
         g.start = *now.assert_return_as::<TimePoint>() + 1_000_000_000;
         g.at(0);
-        g.receive(HOME, won(0, 0, 0)).assert_success();
+        g.receive(ID, HOME, won(0, 0, 0).to_state())
+            .assert_success();
         g.env.advance_block();
         g
     }
@@ -87,13 +88,12 @@ impl Game {
         self.env.advance_block_at(time);
     }
 
-    fn receive(&self, app: StellarAddress, rounds: Rounds) -> TransactResult {
+    fn receive(&self, id: u64, app: StellarAddress, state: State) -> TransactResult {
         self.run("operator", move || {
             let key = b"board".as_slice().try_into().unwrap();
             let empty: [u8; 0] = [];
             let data = empty.as_slice().try_into().unwrap();
-            let state = rounds.to_state();
-            port().receive(ID, &who("board"), &app, key, state, data)
+            port().receive(id, &who("board"), &app, key, state, data)
         })
     }
 
@@ -381,6 +381,10 @@ fn only_the_right_caller_gets_through() {
         )
     };
     fails(g.run("alice", receive), BoardError::NotAllowed);
+    let stranger = StellarAddress::Contract([9; 32]);
+    let theirs = g.receive(ID + 1, stranger, won(9, 0, 0).to_state());
+    fails(theirs, BoardError::Stranger);
+    fails(g.receive(ID + 1, HOME, State::default()), BoardError::BadState);
     let again = || {
         board().initialize(&Config {
             port: Address::new(who("alice")),

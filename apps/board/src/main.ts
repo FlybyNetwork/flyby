@@ -1,6 +1,6 @@
 import { engineAddress, gas, needsTokens, readOptions, run, until } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/board/index.js";
-import { $, whyNot } from "../../buttons.ts";
+import { $, able, whyNot } from "../../buttons.ts";
 import { join } from "../../join.ts";
 import { keysFor, recordOf } from "../../lent.ts";
 import { fund } from "../../storage.ts";
@@ -44,7 +44,7 @@ const watch = flyby.watch({ contracts: [app], read, show });
 function show(now: View | null) {
   const before = view;
   view = now;
-  for (const side of SIDES) $<HTMLButtonElement>(side).disabled = !now;
+  for (const side of SIDES) able($(side), !!now);
   ends = now?.ms_left ? performance.now() + Number(now.ms_left) : 0;
   if (!now) {
     for (const id of ["round", "reds", "blues", "won"]) $(id).textContent = "–";
@@ -123,15 +123,16 @@ async function ready() {
 async function press(blue: boolean) {
   if (!view || delegation === undefined || sent >= AT_ONCE) return;
   sent++;
+  const isReady = ready(), used = funded;
   try {
-    const player = await ready();
+    const player = await isReady;
     // Only now, as the faucet may take a while the first time, and a press for a round that has ended counts for nothing.
     if (!view) return;
     await run(player, Board.v0_1.press.invocation(app, gas(), { delegation, round: view.round, blue }));
     if ($("notice").textContent === trouble) say("");
   } catch (e) {
-    // The next press gets more.
-    if (needsTokens(e)) funded = undefined;
+    // The next press gets more, unless one is at it already.
+    if (needsTokens(e) && funded === used) funded = undefined;
     say(trouble = whyNot(e));
   } finally {
     sent--;
