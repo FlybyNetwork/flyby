@@ -307,21 +307,24 @@ test("while it waits for a price and the list of trades is behind, it sends noth
 });
 
 test("each day keeps the block it began with, which is all that an earlier version reads", async (t) => {
-  afresh();
-  const began = height;
-  // As that version left it.
-  (saved as { day?: unknown }).day = { date: new Date().toISOString().slice(0, 10), block: String(began) };
-  const { said, stop } = await start(t);
-  await until("offers", () => open.length > 0 && said.includes("quoting"));
-  trade(true, 1n, 200_000n);
-  height += 1000n;
-  await sleep(600);
-  await stop();
-  assert.equal(file.day!.block, String(began));
-  day().date = "2026-01-01";
-  await start(t);
-  await until("offers the day after", () => open.length > 0);
-  await until("its first block", () => BigInt(file.day!.block!) > began + 1n);
+  // Its first day, and one that such a version began.
+  for (const isFirst of [true, false]) {
+    afresh();
+    const began = height;
+    if (!isFirst) (saved as { day?: unknown }).day = { date: new Date().toISOString().slice(0, 10), block: String(began) };
+    const { said, stop } = await start(t);
+    await until("offers", () => open.length > 0 && said.includes("quoting"));
+    trade(true, 1n, 200_000n);
+    height += 1000n;
+    await sleep(600);
+    await stop();
+    assert.equal(file.day!.block, String(began));
+    day().date = "2026-01-01";
+    const next = await start(t);
+    await until("offers the day after", () => open.length > 0);
+    await until("its first block", () => BigInt(file.day!.block!) > began + 1n);
+    await next.stop();
+  }
 });
 
 test("a trade counts once, also in the block that the next count begins with", async (t) => {
