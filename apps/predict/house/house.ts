@@ -112,6 +112,12 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   /** Has the bank filled if it is low, as such a bank turns bets away. Tells whether it has enough. */
   async function act() {
     if (filling) return false;
+    // Also while the bank is full, or those that a wrong clock noted for later would count once their time comes.
+    const kept = lately();
+    if (kept.length < (saved.fills?.length ?? 0)) {
+      saved.fills = kept;
+      store();
+    }
     const { value: free } = await bank.view({ ...at, args: undefined }).catch((e: Error) => {
       throw e.message.includes("unknown selector") ? new Error("This market still has the contract with rounds, whose bets nobody covers any more. Run deploy.ts with --replace", { cause: e }) : e;
     });
