@@ -1652,7 +1652,7 @@ fn the_money_always_adds_up() {
 /// becomes of them, the money adds up, the coin can end, and alice's next one has its whole hour.
 fn any_two_calls(is_asked: bool, bring: fn(&World)) {
     type Call = (&'static str, fn(&World) -> TransactResult);
-    let calls: [Call; 11] = [
+    let calls: [Call; 15] = [
         ("open", |w| w.open("alice", "alice")),
         ("put", |w| {
             w.run("operator", || {
@@ -1665,6 +1665,10 @@ fn any_two_calls(is_asked: bool, bring: fn(&World)) {
         ("bob leaves", |w| w.leave("bob", true, 5)),
         ("meet", |w| w.meet(7)),
         ("bob tosses", |w| w.flip("bob", true, 3, false)),
+        ("alice tosses", |w| w.flip("alice", true, 3, false)),
+        ("alice leaves", |w| w.leave("alice", true, 7)),
+        ("fund", |w| w.run("carol", || game().fund(ONE))),
+        ("receive", |w| w.receive(ID + 1, HOME, vec![])),
         ("tick", |w| {
             w.run("operator", || tasks().run(&who("coinflip"), TIMER))
         }),

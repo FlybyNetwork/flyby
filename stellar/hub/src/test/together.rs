@@ -44,6 +44,8 @@ fn a_pause_is_not_silence() {
     let from = w.hub.request_closing(&op);
     w.hub.set_limit(&op, &w.token, &1000);
     // It answers as ever, also at the last moment of a pause.
+    let paused = Err(Some(Error::Paused));
+    assert_eq!(w.pay_player(op, 1, &home, 100), paused);
     assert_eq!(w.post(op, 1, &[(0, -40), (1, 40)]), Ok(()));
     w.wait(DAY);
     assert!(w.env.ledger().sequence() >= from);
@@ -66,6 +68,7 @@ fn what_a_limit_holds_back_is_paid_once_by_cash_out_or_way_out() {
     assert_eq!(w.pay_player(op, 0, &cash, 600), Ok(90));
     assert_eq!(w.leave(op, 0, &home), Ok(810));
     w.wait(DAY + 1);
-    assert!(w.pay_player(op, 0, &cash, 600).is_err());
+    let nothing_left = Err(Some(Error::Underfunded));
+    assert_eq!(w.pay_player(op, 0, &cash, 600), nothing_left);
     assert_eq!((w.balance(&cash), w.balance(&home)), (190, 810));
 }
