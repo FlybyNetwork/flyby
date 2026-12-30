@@ -17,6 +17,12 @@ export function renamed(text: string, from: string, name: string) {
   return text.replace(new RegExp(names.join("|"), "g"), name);
 }
 
+/** What apps/why.ts goes without where there are no wallets, which bring some hundred packages. */
+export const WITHOUT_WALLET: [from: string, to: string][] = [
+  ['import { WalletError } from "./wallet.ts";\n', ""],
+  ["  if (e instanceof WalletError) return ALONE;\n", ""],
+];
+
 if (process.argv[1] && realpathSync(process.argv[1]) === import.meta.filename) {
   const [from = "", name = ""] = process.argv.slice(2);
   const app = join(import.meta.dirname, name);

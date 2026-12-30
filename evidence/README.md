@@ -5,6 +5,9 @@ The raw output behind the numbers in the [README](../README.md), and how to get 
 
 Our public session runs Thruput's engine [with our patches](https://flyby.network/docs/operator/#our-engine), so every time that was measured on it is with them.
 
+The outputs were recorded in our working repository, where commits have other ids. In this copy each of our commits in them is named by its id here. Only 0d153ea1
+in [engine-build.txt](engine-build.txt) isn't in it.
+
 | Claim | File | Run it again | Machine and date |
 |---|---|---|---|
 | Anyone can take a record and tokens through our public session in about two minutes | [example.txt](example.txt) | `npm install`, then `npm run example -- https://session.flyby.network` | A new clone on an Apple M1 Max, 28 December 2026: 22 s to install, 65 s to run. Two earlier runs took 92 and 100 s |
