@@ -94,7 +94,7 @@ test("Tapline's largest calls leave some of the memory and the gas free", async 
     // Fewer at once if that is too much, to see how many would do.
     const landed: string[] = [];
     let fits = 0, spent: bigint | Error = 0n;
-    for (const count of [MOST_LANDED, 16, 8]) {
+    for (const count of [MOST_LANDED, 8, 4]) {
       spent = await used(run(player, land.invocation(app, gas(), { taps: others.slice(0, count) }), land));
       landed.push(`for ${count} ${spent}`);
       if (spent instanceof Error) continue;

@@ -40,8 +40,8 @@ const ROUND_MS = 50;
 /** Settlements under way at once. The gateway answers only so many calls a second,
  * and a rush of taps must leave room to open and close columns. */
 const MOST_SETTLING = 32;
-/** The most taps that one call decides. */
-export const MOST_LANDED = 25;
+/** The most squares that one call decides. Each may have four taps, which take a million gas together. */
+export const MOST_LANDED = 12;
 /** And the most such calls under way at once. */
 const MOST_LANDINGS = 8;
 /** How long the news of a decision may take. */
@@ -108,8 +108,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   /** Open columns, and the block each opened in. */
   const columns = new Map<number, number>(saved.open?.columns);
   const busy = new Set<string>();
-  /** Taps whose decision is under way, and those that a call failed for. */
-  const [deciding, failed] = [new WeakSet<object>(), new WeakSet<object>()];
+  /** Taps whose decision is under way, and those that a call failed for, with the number of the last one. */
+  const [deciding, failed] = [new WeakSet<object>(), new WeakMap<object, number>()];
   let [landings, underWay] = [0, 0];
   let landing: ReturnType<typeof setTimeout> | undefined;
   let settling = 0;
@@ -185,7 +185,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     }).catch(() => {}).finally(() => (busy.delete(`settle ${key}`), settling--));
   }
 
-  /** Has the taps decided whose price came, all in one call. One that this fails for is tried again by itself, so that it holds up no other. */
+  /** Has the taps decided whose price came, all in one call. One that this fails for is tried again by itself,
+   * after all that are new and those that failed before it, so that it holds up no other. */
   function land() {
     clearTimeout(landing);
     landing = undefined;
@@ -194,16 +195,18 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     const isDue = ({ waits: [since] }: { waits: number[] }) => priced >= since! + WAIT || now >= since! + PATIENCE;
     const due = waiting.filter((tap) => isDue(tap) && !deciding.has(tap));
     const [again, first] = [due.filter((tap) => failed.has(tap)), due.filter((tap) => !failed.has(tap))];
-    const calls = again.map((tap) => [tap]);
+    const calls: OpenTap[][] = [];
     for (let i = 0; i < first.length; i += MOST_LANDED) calls.push(first.slice(i, i + MOST_LANDED));
+    calls.push(...again.sort((a, b) => failed.get(a)! - failed.get(b)!).map((tap) => [tap]));
     for (const some of calls.slice(0, MOST_LANDINGS - underWay)) {
       underWay++;
+      const number = ++landings;
       for (const tap of some) deciding.add(tap);
       const places = some.map(({ column, row, player }) => ({ column, row, player }));
-      void once(`land ${++landings}`, Tapline.v0_1.land.invocation(app, gas(), { taps: places }), () => {}).then((hasFailed) => {
+      void once(`land ${number}`, Tapline.v0_1.land.invocation(app, gas(), { taps: places }), () => {}).then((hasFailed) => {
         underWay--;
         for (const tap of some) {
-          if (hasFailed) failed.add(tap);
+          if (hasFailed) failed.set(tap, number);
           // Its event follows. Without one it is due again.
           setTimeout(() => deciding.delete(tap), hasFailed ? 0 : LANDED_MS);
         }

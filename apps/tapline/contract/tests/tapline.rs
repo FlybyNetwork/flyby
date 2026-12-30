@@ -143,14 +143,14 @@ impl Game {
             );
         })
         .assert_success();
-        g.env.advance_block();
+        g.wait(g.column * COLUMN * SECOND - 80 * SECOND);
         for name in ["owner"].into_iter().chain(PLAYERS) {
             g.run("owner", move || token().mint(&who(name), FUND))
                 .assert_success();
             g.run(name, || token().adjust_allowance(&who("tapline"), FUND))
                 .assert_success();
         }
-        g.env.advance_block();
+        g.wait(g.column * COLUMN * SECOND - 79 * SECOND);
         g.run("owner", || app().fund(FUND)).assert_success();
         for second in 0..70 {
             g.price(-70_000 + second * 1000, PRICE + second as u64 % 2 * WOBBLE);
@@ -3047,7 +3047,7 @@ fn the_margin_is_where_the_danger_is() {
 /// The most that a call may take here. The gateway gives it 25 million, `CALL_GAS` in `sdk/src/engine.ts`.
 const MOST_GAS: u64 = 15_000_000;
 /// As many boxes as the keeper has one call decide, `MOST_LANDED` in `keeper/keeper.ts`.
-const MOST_LANDED: usize = 25;
+const MOST_LANDED: usize = 12;
 
 fn gas_for<R>(call: impl FnOnce() -> R) -> u64 {
     let before = gas_remaining();

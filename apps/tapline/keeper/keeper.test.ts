@@ -366,6 +366,32 @@ test("taps are decided together once their price came, and one that this fails f
   assert.deepEqual(settled, []);
 });
 
+test("squares that fail each time hold up neither each other nor a new one", async (t) => {
+  const last = MOST_LANDED, tries = new Map<number, number>();
+  let hadNew = 0;
+  const { tell, price } = await landing(t, (players, tell) => {
+    if (players.length > 1) throw new Error("too much gas");
+    const [player] = players as [number];
+    tries.set(player, (tries.get(player) ?? 0) + 1);
+    if (player > last) hadNew = Date.now();
+    else if (player < last) throw new Error("no");
+    tell("LandEvent", player);
+  });
+  for (let player = 1; player <= last; player++) tell("TapEvent", player);
+  await new Promise((done) => setTimeout(done, WAIT + 10));
+  price();
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.deepEqual([...tries.keys()].sort((a, b) => a - b), Array.from({ length: last }, (_, i) => i + 1), "each by itself");
+  assert.equal(tries.get(last), 1);
+  assert(Math.max(...tries.values()) - Math.min(...[...tries].filter(([player]) => player < last).map(([, times]) => times)) <= 1, `in turn: ${[...tries.values()]}`);
+  const from = Date.now();
+  tell("TapEvent", last + 1);
+  await new Promise((done) => setTimeout(done, WAIT + 10));
+  price();
+  await new Promise((done) => setTimeout(done, 600));
+  assert(hadNew - from < 500, `the new one had to wait for ${hadNew - from} ms`);
+});
+
 test("a square stays open when a tap on top of what counts there is given back, and goes when nothing counted", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const file = join(dir, "keeper.json");
