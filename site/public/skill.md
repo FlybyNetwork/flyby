@@ -100,8 +100,8 @@ It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` print
 - A build is killed, or ends without an error of its own: too little memory. Put `CARGO_BUILD_JOBS=1` before it.
 - `cargo test` stops at `valid_indices_.size()`: your container may only use processor cores with high numbers. Give it those from 0, as in `--cpuset-cpus 0-1`.
 - `This folder is part of another npm project`: a folder above is an npm workspace. Go to one outside it.
-- `Too many faucet requests`: everybody behind your internet connection shares one allowance of test tokens. On our public session it gives up to 19 times 20 tokens at once, then 20 about every 75 minutes, and less the fuller the session is.
-  The first `dev` takes 20, and later ones 20 for about every second time that they deploy changed contracts. Have your page ask for 6 for each player, as `fund` in `apps/storage.ts` does: that's enough for up to 130 at once, then one about every 12 minutes. Past it, wait as many minutes as it says.
+- `Too many faucet requests`: everybody behind your internet connection shares one allowance of test tokens. On our public session it gives up to 19 times 20 tokens at once, fewer the fuller the session is, and then 20 about every 48 minutes.
+  The first `dev` takes 20, and later ones 20 for about every second time that they deploy changed contracts, or once your app has stored a megabyte or so. Have your page ask for 6 for each player, as `fund` in `apps/storage.ts` does: there's enough for up to 130 at once, or half of that if 20 at a time took all they can, and then for one about every 7 minutes. Past it, wait as many minutes as it says.
 - The session doesn't answer: look at https://session.flyby.network/status, and try again later.
 
 ### 4. Build what the user wants
