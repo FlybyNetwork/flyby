@@ -1,4 +1,4 @@
-150 bidders at once on one lot of Sealed bids: seven runs made for this on 28 December 2026, and nine on 29 December among our other tests.
+150 bidders at once on one lot of Sealed bids: seven runs made for this on 28 December 2026, and 16 on 29 December among our other tests.
 
 $ cd gateway; nice -n 10 node --test --test-force-exit --test-reporter spec test/auction.test.ts
 
@@ -7,10 +7,12 @@ Runs 1 to 3: an Apple M1 Max, 10 cores, 64 GB, busy with other work. Node 24.6.0
 Runs 4 to 6: a PC with an AMD Ryzen 7 9850X3D, 16 threads, 22 GB for Linux under WSL2, with nothing else running. Node 24.24.0,
   thruput 0.49.1 with our patches (FLYBY_ENGINE names that build). The test also prints how many bids were opened, and checks the same.
 Run 7: the same PC and test, with thruput 0.49.1 as released.
-Runs 8 to 16: the same PC with our patches, while other tests ran on it, and runs 11 and 12 partly at the same time. The load is only noted
-  for the last three. Bids could be opened for 30 seconds by then, and for 15 in runs 1 to 7. Only the test's own lines are kept.
-  Runs 8 to 10 failed at a later check: the contract had begun to send unopened bids back in calls of their own, and the test didn't know
-  that yet. Their bids and times count as in the others.
+Runs 8 to 23: the same PC, 8 with the release and the others with our patches. Other tests ran on it for most of that day, and some of
+  these runs overlapped. The load is only noted for the last three. Bids could be opened for 15 seconds up to run 13, and for 30 since.
+  Only the test's own lines are kept. Runs 14 to 17 failed, as the contract had changed and the test had not. In 14 a bid that our
+  program can't read had begun to cost a tenth of the lowest price, and the run ended there. In 15 to 17 unopened bids had begun to go
+  back in calls of their own. Their bids and times count as in the others.
+Four more runs, three on 28 December and one on 29, passed on that PC with our patches, but of those only the result was kept.
 On both, a local Stellar network ran in Docker, and all bidders in one program on the same machine. "load" is over 1, 5 and 15 minutes.
 Node's warnings about SQLite are left out. Run 7 printed two errors at its start: the faucet's supply could not be read then, and is
 asked for again every two seconds. We haven't looked into why.
@@ -21,14 +23,15 @@ A call that got no answer can be in all the same, which "are in" counts from the
 2. Our program opens them, and can't read 100 of them. The bidders' pages don't open those here, so they go back.
 3. The seller calls the lot off while the bids come in, so not all have to get in.
 
-The lots that were not called off, two a run. All 150 bids were in on each:
+The lots that were not called off, two a run. All 150 bids were in on each of runs 4 to 23:
 
   runs    machine and engine       in after 1 s  after 2 s   the last answer   opened by their own page, the last after the end
   1 to 3  busy Mac, release        1 to 18       5 to 47     5.5 to 17.7 s     150, 150 and 82 of 150; 12.0, 11.2 and 15.2 s
   7       quiet PC, release        18 and 19     42 and 45   6.2 and 6.3 s     150 of 150; 11.2 s
   4 to 6  quiet PC, our patches    48 to 60      111 to 123  2.5 to 2.6 s      150 of 150 each; 8.0 to 8.1 s
-  8 to 16 busy PC, our patches     10 to 22     24 to 45     6.0 to 9.9 s      150 of 150 in four runs, 146 or 147 in five; 9.9 to 16.3 s
-In runs 8 to 16 one or two bidders had no answer on four of the 18 lots. All 150 bids of each first lot were opened.
+  8       that PC, release         18 and 20     43 and 44   6.3 s             150 of 150; 11.2 s
+  9 to 23 that PC, our patches     10 to 53      24 to 116   2.6 to 9.9 s      150 of 150 in ten runs, 146 or 147 in five; 8.0 to 16.3 s
+In runs 8 to 23 one or two bidders had no answer on six of the 32 lots. All 150 bids of each first lot were opened.
 
 run 1, Mon 28 Dec 2026 22:27:39 UTC, load before { 33.55 43.47 50.44 }
 exit 0
@@ -203,7 +206,89 @@ ThruputError: simulateInvocation: invalid params: simulation refused: SyscallErr
 exit 0
 load after 4.31 2.83 1.38
 
-run 8, 29 December 2026, ended about 17:17 UTC, commit 2d416847, thruput 0.49.1 (commit e68283df) flyby.1
+run 8, 29 December 2026, ended about 05:17 UTC, commit f52505cf, thruput 0.49.1 (commit e68283df)
+ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
+# 150 of 150 heard that they are in: 18 within 1 s, 43 within 2 s, 67 within 3 s, 116 within 5 s, the last after 6259 ms. 150 are in.
+# 150 of 150 bids were opened by their pages in 150 tries, half of them 8474 ms after the end and the last after 11225
+# 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 20 within 1 s, 44 within 2 s, 66 within 3 s, 116 within 5 s, the last after 6349 ms. 150 are in.
+# 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+# 63 of 150 heard that they are in: 16 within 1 s, 39 within 2 s, 59 within 3 s, 63 within 5 s, the last after 3189 ms. 63 are in. NotHere
+# tests 1
+# pass 1
+# fail 0
+
+run 9, 29 December 2026, ended about 05:45 UTC, commit ce7c5209, thruput 0.49.1 (commit e68283df) flyby.1
+ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
+# 150 of 150 heard that they are in: 27 within 1 s, 67 within 2 s, 108 within 3 s, 150 within 5 s, the last after 4010 ms. 150 are in.
+# 150 of 150 bids were opened by their pages in 150 tries, half of them 7024 ms after the end and the last after 8240
+# 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 45 within 1 s, 105 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2815 ms. 150 are in.
+# 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 29 within 1 s, 82 within 2 s, 129 within 3 s, 150 within 5 s, the last after 3421 ms. 150 are in.
+# tests 1
+# pass 1
+# fail 0
+
+run 10, 29 December 2026, ended about 10:15 UTC, commit not noted, thruput 0.49.1 (commit e68283df) flyby.1
+ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
+# 150 of 150 heard that they are in: 53 within 1 s, 116 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2579 ms. 150 are in.
+# 150 of 150 bids were opened by their pages in 150 tries, half of them 6706 ms after the end and the last after 7975
+# 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 44 within 1 s, 92 within 2 s, 135 within 3 s, 150 within 5 s, the last after 3253 ms. 150 are in.
+# 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 46 within 1 s, 111 within 2 s, 150 within 3 s, 150 within 5 s, the last after 2725 ms. 150 are in.
+# tests 1
+# pass 1
+# fail 0
+
+run 11, 29 December 2026, ended about 13:34 UTC, commit a9cffd44, thruput 0.49.1 (commit e68283df) flyby.1
+ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
+# 150 of 150 heard that they are in: 11 within 1 s, 29 within 2 s, 46 within 3 s, 81 within 5 s, the last after 8442 ms. 150 are in. No answer to the call: Timed out waiting for transaction BMCL7uXY9t
+# 150 of 150 bids were opened by their pages in 150 tries, half of them 9043 ms after the end and the last after 12479
+# 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 19 within 1 s, 38 within 2 s, 60 within 3 s, 103 within 5 s, the last after 7082 ms. 150 are in.
+# 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 17 within 1 s, 41 within 2 s, 63 within 3 s, 105 within 5 s, the last after 6824 ms. 150 are in.
+# tests 1
+# pass 1
+# fail 0
+
+run 12, 29 December 2026, ended about 14:56 UTC, commit 4bfdc3d5, thruput 0.49.1 (commit e68283df) flyby.1
+ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
+# 150 of 150 heard that they are in: 16 within 1 s, 37 within 2 s, 59 within 3 s, 103 within 5 s, the last after 7258 ms. 150 are in.
+# 150 of 150 bids were opened by their pages in 150 tries, half of them 8535 ms after the end and the last after 11487
+# 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 21 within 1 s, 51 within 2 s, 76 within 3 s, 123 within 5 s, the last after 6234 ms. 150 are in.
+# 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 16 within 1 s, 45 within 2 s, 73 within 3 s, 120 within 5 s, the last after 6378 ms. 150 are in.
+# tests 1
+# pass 1
+# fail 0
+
+run 13, 29 December 2026, ended about 14:58 UTC, commit 782a03d0, thruput 0.49.1 (commit e68283df) flyby.1
+ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
+# 150 of 150 heard that they are in: 15 within 1 s, 43 within 2 s, 68 within 3 s, 117 within 5 s, the last after 6280 ms. 150 are in.
+# 150 of 150 bids were opened by their pages in 150 tries, half of them 8566 ms after the end and the last after 11574
+# 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 21 within 1 s, 55 within 2 s, 84 within 3 s, 133 within 5 s, the last after 5595 ms. 150 are in.
+# 50 bids were opened and 100 went back unopened, and everyone but the winner has all of theirs back
+# 150 of 150 heard that they are in: 15 within 1 s, 46 within 2 s, 69 within 3 s, 113 within 5 s, the last after 6464 ms. 150 are in.
+# tests 1
+# pass 1
+# fail 0
+
+run 14, 29 December 2026, ended about 17:09 UTC, commit 2d416847, thruput 0.49.1 (commit e68283df) flyby.1
+not ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
+# 149 of 150 heard that they are in: 15 within 1 s, 32 within 2 s, 49 within 3 s, 80 within 5 s, the last after 9042 ms. 150 are in. No answer to the call: Timed out waiting for transaction BYFMhBQ2wh
+# 150 of 150 bids were opened by their pages in 150 tries, half of them 9065 ms after the end and the last after 12821
+# 150 bids were opened and 0 went back unopened, and everyone but the winner has all of theirs back
+# 149 of 150 heard that they are in: 11 within 1 s, 30 within 2 s, 47 within 3 s, 83 within 5 s, the last after 8180 ms. 150 are in. No answer to the call: Timed out waiting for transaction 4q5yMWcnob
+# tests 1
+# pass 0
+# fail 1
+
+run 15, 29 December 2026, ended about 17:17 UTC, commit 2d416847, thruput 0.49.1 (commit e68283df) flyby.1
 not ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
 # 150 of 150 heard that they are in: 17 within 1 s, 41 within 2 s, 60 within 3 s, 101 within 5 s, the last after 6991 ms. 150 are in.
 # 147 of 150 bids were opened by their pages in 242 tries, half of them 10037 ms after the end and the last after 14385
@@ -215,7 +300,7 @@ not ok 1 - 150 people who bid at once all get in, and their bids open by themsel
 # pass 0
 # fail 1
 
-run 9, 29 December 2026, ended about 17:21 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
+run 16, 29 December 2026, ended about 17:21 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
 not ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
 # 150 of 150 heard that they are in: 21 within 1 s, 43 within 2 s, 65 within 3 s, 113 within 5 s, the last after 6357 ms. 150 are in.
 # 150 of 150 bids were opened by their pages in 150 tries, half of them 7868 ms after the end and the last after 9936
@@ -227,7 +312,7 @@ not ok 1 - 150 people who bid at once all get in, and their bids open by themsel
 # pass 0
 # fail 1
 
-run 10, 29 December 2026, ended about 17:32 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
+run 17, 29 December 2026, ended about 17:32 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
 not ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
 # 149 of 150 heard that they are in: 14 within 1 s, 30 within 2 s, 47 within 3 s, 80 within 5 s, the last after 8953 ms. 150 are in. No answer to the call: Timed out waiting for transaction syv73AMi95
 # 147 of 150 bids were opened by their pages in 234 tries, half of them 9503 ms after the end and the last after 13537
@@ -239,7 +324,7 @@ not ok 1 - 150 people who bid at once all get in, and their bids open by themsel
 # pass 0
 # fail 1
 
-run 11, 29 December 2026, ended about 17:37 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
+run 18, 29 December 2026, ended about 17:37 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
 ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
 # 150 of 150 heard that they are in: 15 within 1 s, 37 within 2 s, 57 within 3 s, 98 within 5 s, the last after 7610 ms. 150 are in.
 # 150 of 150 bids were opened by their pages in 150 tries, half of them 8405 ms after the end and the last after 11579
@@ -251,7 +336,7 @@ ok 1 - 150 people who bid at once all get in, and their bids open by themselves 
 # pass 1
 # fail 0
 
-run 12, 29 December 2026, ended about 17:39 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
+run 19, 29 December 2026, ended about 17:39 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
 ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
 # 150 of 150 heard that they are in: 18 within 1 s, 41 within 2 s, 66 within 3 s, 112 within 5 s, the last after 6815 ms. 150 are in.
 # 147 of 150 bids were opened by their pages in 258 tries, half of them 10368 ms after the end and the last after 15514
@@ -263,7 +348,7 @@ ok 1 - 150 people who bid at once all get in, and their bids open by themselves 
 # pass 1
 # fail 0
 
-run 13, 29 December 2026, ended about 17:44 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
+run 20, 29 December 2026, ended about 17:44 UTC, commit 92b5d1bd, thruput 0.49.1 (commit e68283df) flyby.1
 ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
 # 150 of 150 heard that they are in: 16 within 1 s, 37 within 2 s, 59 within 3 s, 97 within 5 s, the last after 7959 ms. 150 are in.
 # 146 of 150 bids were opened by their pages in 298 tries, half of them 11114 ms after the end and the last after 16327
@@ -275,7 +360,7 @@ ok 1 - 150 people who bid at once all get in, and their bids open by themselves 
 # pass 1
 # fail 0
 
-run 14, 29 December 2026, ended about 18:14 UTC, commit 117423c7, thruput 0.49.1 (commit e68283df) flyby.1, load before 15.71 18.54 20.99, after 10.04 14.85 18.91
+run 21, 29 December 2026, ended about 18:14 UTC, commit 117423c7, thruput 0.49.1 (commit e68283df) flyby.1, load before 15.71 18.54 20.99, after 10.04 14.85 18.91
 ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
 # 150 of 150 heard that they are in: 22 within 1 s, 45 within 2 s, 72 within 3 s, 122 within 5 s, the last after 6005 ms. 150 are in.
 # 150 of 150 bids were opened by their pages in 150 tries, half of them 9257 ms after the end and the last after 12858
@@ -287,7 +372,7 @@ ok 1 - 150 people who bid at once all get in, and their bids open by themselves 
 # pass 1
 # fail 0
 
-run 15, 29 December 2026, ended about 18:28 UTC, commit 117423c7, thruput 0.49.1 (commit e68283df) flyby.1, load before 12.52 15.29 19.03, after 33.86 33.50 28.87
+run 22, 29 December 2026, ended about 18:28 UTC, commit 117423c7, thruput 0.49.1 (commit e68283df) flyby.1, load before 12.52 15.29 19.03, after 33.86 33.50 28.87
 ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
 # 150 of 150 heard that they are in: 14 within 1 s, 34 within 2 s, 51 within 3 s, 86 within 5 s, the last after 8454 ms. 150 are in. No answer to the call: Timed out waiting for transaction 2pdTj5rtGu
 # 147 of 150 bids were opened by their pages in 263 tries, half of them 10375 ms after the end and the last after 15466
@@ -299,7 +384,7 @@ ok 1 - 150 people who bid at once all get in, and their bids open by themselves 
 # pass 1
 # fail 0
 
-run 16, 29 December 2026, ended about 18:41 UTC, commit 117423c7, thruput 0.49.1 (commit e68283df) flyby.1, load before 33.86 33.50 28.87, after 35.69 36.32 35.62
+run 23, 29 December 2026, ended about 18:41 UTC, commit 117423c7, thruput 0.49.1 (commit e68283df) flyby.1, load before 33.86 33.50 28.87, after 35.69 36.32 35.62
 ok 1 - 150 people who bid at once all get in, and their bids open by themselves or by their pages
 # 150 of 150 heard that they are in: 19 within 1 s, 38 within 2 s, 59 within 3 s, 96 within 5 s, the last after 7755 ms. 150 are in.
 # 150 of 150 bids were opened by their pages in 150 tries, half of them 9543 ms after the end and the last after 13355
