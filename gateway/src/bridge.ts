@@ -608,8 +608,10 @@ class Bridge {
     } catch (e) {
       // The port has it already: an offer landed after all.
       if (message(e) !== "WrongArrival") throw e;
-      this.extra.delete(arrival);
-      report({ kind: "arrived", arrival });
+      // Or, of one that wasn't offered this time, the refusal did. The port then has no record of it.
+      const isBack = back && !(await FlybyPort.v0_1.delegation.view({ client, address: port, args: { delegation: arrival } })).value;
+      if (!isBack) this.extra.delete(arrival);
+      report({ kind: "arrived", arrival, ...(isBack && { refused: back }) });
       return false;
     }
     return !refused;
