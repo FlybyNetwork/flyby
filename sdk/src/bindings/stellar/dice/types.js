@@ -10,5 +10,9 @@ export const Error = {
     /**
      * Another account has the user's place.
      */
-    4: { message: "Kept" }
+    4: { message: "Kept" },
+    /**
+     * A score or a best round is less than before.
+     */
+    5: { message: "GoesBack" }
 };

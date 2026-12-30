@@ -13,6 +13,8 @@ mod test;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     BadState = 1,
+    /// There are no more coins than before, or fewer heads or tails, or less was put on them.
+    GoesBack = 2,
 }
 
 /// All coins that landed on sessions.
@@ -47,7 +49,7 @@ impl Coinflip {
     /// Hands the coin to a session. The hub refuses one that is away already.
     pub fn open(env: Env, operator: u32, engine_app: BytesN<32>) -> u64 {
         only_owner(&env);
-        hub(&env).delegate(
+        hub(&env).delegate_checked(
             &env.current_contract_address(),
             &coin(&env),
             &stored(&env),
@@ -67,7 +69,7 @@ impl Coinflip {
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &coin(&env));
-        // A session can commit anything. If it is no count, the one it was lent stays.
+        // It is empty if no coin has landed yet.
         if let Ok(Some(_)) = decode(&state) {
             env.storage().instance().set(&Key::Last, &state);
         }
@@ -79,8 +81,25 @@ impl Coinflip {
         decode(&record.map_or_else(|| stored(&env), |r| r.state))
     }
 
+    /// The rule that Stellar holds a session to: each change brings more coins, and takes away neither heads nor tails nor stakes.
+    pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        let new = decode(&new)?.ok_or(Error::BadState)?;
+        let Some(old) = decode(&old)? else {
+            return Ok(());
+        };
+        let tails = |count: &Count| count.flips - count.heads;
+        if new.flips <= old.flips
+            || new.heads < old.heads
+            || tails(&new) < tails(&old)
+            || new.staked < old.staked
+        {
+            return Err(Error::GoesBack);
+        }
+        Ok(())
+    }
+
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        hub(&env).address.require_auth();
+        only_hub(&env);
         if key != coin(&env) {
             return Err(Error::BadState);
         }
@@ -94,6 +113,12 @@ impl Coinflip {
 
 fn coin(env: &Env) -> Bytes {
     Bytes::from_slice(env, b"coin")
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &Env) {
+    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

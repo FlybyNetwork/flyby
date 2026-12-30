@@ -8,14 +8,15 @@
 // --keep-hours lets a session's blocks go once it has run for that long after them. Without it all are kept, and the disk fills.
 // --live builds the pages for the names in VITE_* into dist/, for a web server to serve.
 
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { basename, delimiter, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
+import { bringFirst, bringUp, ended, few, holder, NotHere, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
+import { olderMarket } from "./apps/tapline/keeper/older.ts";
 import { hasBuild, ourBuild } from "./gateway/src/build.ts";
 import { about, findEngine, freeOf, getEngine, tools, unfit } from "./gateway/src/install.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
@@ -85,6 +86,12 @@ if (moved !== undefined) {
   process.exit(1);
 }
 
+// Before the gateway runs, as an older one may not go on with what a newer one left.
+const older = wanted.includes("tapline") && existsSync(session) && olderMarket(join(root, "apps/tapline/data", network), JSON.parse(readFileSync(session, "utf8")).port);
+if (older) {
+  console.error(`${older} Until that version runs again, nothing of this session does: its other apps stand still too, and nobody can withdraw.`);
+  process.exit(1);
+}
 const why = process.env.FLYBY_ENGINE ? undefined : unfit();
 if (why) {
   console.error(`${why}. Use Docker there, with its Compose and Buildx plugins: \`docker compose up\`.`);
@@ -170,7 +177,7 @@ const untilOver = (part: string) => ({
 });
 /** Says how to see the whole error of an app that is left out. Not for the oracle, as two setups at once could make two. */
 const orLeftOut = <T>(part: Promise<T>, name: string, cwd: string, args: string[]) => part.catch((e: Error): never => {
-  throw appOf(name) === "oracle" ? e : new Error(`${e.message}. To see the whole error, run this while the session is up: (cd ${cwd} && node ${args.join(" ")})`);
+  throw appOf(name) === "oracle" || e instanceof NotHere ? e : new Error(`${e.message}. To see the whole error, run this while the session is up: (cd ${cwd} && node ${args.join(" ")})`);
 });
 
 /** Runs a part until it prints a line that has `ready` in it. Gives whether it said that its contracts are older than this code. */
@@ -267,7 +274,21 @@ if (!(takesOurs && hasBuild(tools)) && !(await isThere())) needs(BUILDING, freeI
 needs(2, existsSync(join(root, "node_modules")) ? freeGb : Math.min(freeGb, freeIn(root)));
 if (freeGb < 10) say(`Only ${freeGb} GB of disk are free. Below 10 GB the session runs slowly, and below 2 GB it takes only withdrawals.`);
 const changed = (file: string) => statSync(join(root, file), { throwIfNoEntry: false })?.mtimeMs ?? 0;
-if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) show("npm", "ci");
+if (changed("node_modules/.package-lock.json") < changed("package-lock.json")) {
+  const fetched = () => {
+    const { status, signal } = spawnSync("npm", ["ci"], { stdio: "inherit", cwd: root });
+    // Whoever ends npm with Ctrl-C wants no second try.
+    if (signal || status === 130) process.exit(130);
+    return status === 0;
+  };
+  if (!fetched()) {
+    say("The packages couldn't be fetched. Trying once more");
+    if (!fetched()) {
+      console.error("The packages that Flyby needs couldn't be fetched. What npm says above tells why. Check that this computer is online and reaches registry.npmjs.org, then start again.");
+      process.exit(1);
+    }
+  }
+}
 if (takesOurs) await ourBuild(tools, say);
 if (!(await isThere())) needs(BUILDING, freeIn(root));
 try {
@@ -386,11 +407,11 @@ async function build(name: string, cwd: string) {
   for (const file of readdirSync(from)) if (file.endsWith(".json")) tell(served, join(from, file), true);
 }
 /** A page is made for the contracts in this code. While an older one is in use on the session, the page that is up stays. */
-async function page(name: string, cwd: string, port: string, old: boolean) {
-  const served = join(root, "dist", basename(cwd)), file = join(root, cwd, "public/app.json");
+async function page(name: string, cwd: string, port: string, old: boolean, script = "deploy.ts", shown = "public/app.json") {
+  const served = join(root, "dist", basename(cwd)), file = join(root, cwd, shown);
   const stays = old && live && existsSync(served);
   if (stays && existsSync(file) && !tell(served, file)) {
-    return say(`${name}: the page that is up is for another contract than the one in use now, and this code's page wouldn't fit that one either. So it stays as it was. Run node deploy.ts ${at.join(" ")} --replace in ${cwd}, or --keep-stellar instead of --replace, and start again.`);
+    return say(`${name}: the page that is up is for another contract than the one in use now, and this code's page wouldn't fit that one either. So it stays as it was. Run node ${script} --out ${shown} ${at.join(" ")} --replace in ${cwd}, or --keep-stellar instead of --replace, and start again.`);
   }
   if (old) {
     say(`${name}: its contracts are from before the ones in this code, and stay in use. ${
@@ -402,11 +423,11 @@ async function page(name: string, cwd: string, port: string, old: boolean) {
   await start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
 }
 /** Whether a setup left contracts in use that are older than this code. */
-const isOld = (file: string) => !!JSON.parse(readFileSync(join(root, file), "utf8")).old;
+const isOld = (file: string) => existsSync(join(root, file)) && !!JSON.parse(readFileSync(join(root, file), "utf8")).old;
 const at = ["--dir", `data/${network}`];
 // Only here, as it needs the packages, which this may have had to install.
 const titles = new Map(live ? [] : (await import("./apps/preview.ts")).APPS.map(([name, title]) => [name, title]));
-const titleOf = (name: string) => titles.get(name) ?? (name === "oracle" ? "The oracle" : "Flyby");
+const titleOf = (name: string) => titles.get(name) ?? ({ oracle: "The oracle", site: "Flyby" }[name] ?? name);
 /** Ends what runs of an app, which would go on for nothing. */
 function drop(name: string) {
   missing.add(name);
@@ -417,7 +438,9 @@ function leaveOut(name: string, { message }: Error, next: string) {
   else drop(name);
   console.error(`${titleOf(name)} is left out, and everything else goes on: ${message}. ${next}`);
 }
-const setUpSite = (isAgain: boolean) => finish("site setup", "site", ["../apps/starter/deploy.ts", "--out", "public/counter.json", ...at], isAgain);
+const COUNTER = ["../apps/starter/deploy.ts", "public/counter.json"] as const;
+// The site comes up on a new session too, whoever left a counter on the one before.
+const setUpSite = (isAgain: boolean) => finish("site setup", "site", [COUNTER[0], "--out", COUNTER[1], "--leave-open", ...at], isAgain);
 const setUpOracle = (quick: boolean) =>
   finish("oracle setup", "site", ["../apps/oracle/deploy.ts", "--out", "public/oracle.json", ...(live ? ["--served", "../dist/site"] : []), ...(quick ? ["--quick"] : []), ...at], !quick);
 /** Asks for the prices, which may take minutes, and gets them whatever becomes of the rest. One setup at a time, or two would undo each other's work. */
@@ -453,7 +476,7 @@ const kept = async (name: string, step: (isAgain: boolean) => Promise<unknown>) 
     for (;;) {
       await sleep(1_200_000);
       if (missing.has(name)) return;
-      await step(true);
+      await step(true).catch((e: Error) => say(e.message));
     }
   })();
 };
@@ -464,7 +487,11 @@ const auctionUp = new Promise<void>((done) => { auctionRuns = done; });
 const programs: Record<string, string> = { auction: "house", predict: "house", roulette: "house", coinflip: "house", budget: "shop", dice: "table" };
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 const parts = {
-  site: () => Promise.all([kept("site", setUpSite), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld("site/public/counter.json"))),
+  site: () => Promise.all([kept("site", setUpSite).catch((e: Error) => {
+    // Only its counter is another session's then.
+    if (!(e instanceof NotHere)) throw e;
+    say(`The counter on the site is left out: ${e.message}`);
+  }), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld(`site/${COUNTER[1]}`), ...COUNTER)),
   // A larger pool lasts longer, but takes minutes to fill on a small machine.
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
@@ -487,7 +514,7 @@ const inTurn = few(network === "local" ? 5 : Infinity);
 for (const name of taken) leaveOut(name, new Error(`port ${ports[name as keyof typeof ports]} is in use`), "Stop what uses it, then stop this and start again");
 const comes = wanted.filter((name) => !missing.has(name));
 const bring = (names: string[]) => names.map((name) => () => inTurn(parts[name as keyof typeof parts]).catch((e: Error) => {
-  if (live || name === "site") throw e;
+  if ((live && !(e instanceof NotHere)) || name === "site") throw e;
   leaveOut(name, e, "To try it again, stop this and start again");
 }));
 // Bids on a lot that ended can be opened for 15 seconds, and beside all others its program took 12 to start on a small server.

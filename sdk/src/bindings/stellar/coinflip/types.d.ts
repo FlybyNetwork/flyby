@@ -20,4 +20,10 @@ export declare const Error: {
     1: {
         message: string;
     };
+    /**
+     * There are no more coins than before, or fewer heads or tails, or less was put on them.
+     */
+    2: {
+        message: string;
+    };
 };

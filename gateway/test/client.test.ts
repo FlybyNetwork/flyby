@@ -35,7 +35,7 @@ async function rpc(request: IncomingMessage, response: ServerResponse) {
   if (says[method]) response.end(JSON.stringify({ jsonrpc: "2.0", id, result: says[method] }));
 }
 
-async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean; hub?: string; networkHash?: string; cashOuts?: object; tokens?: object[] } = { operator: 3 }) {
+async function gateway(t: TestContext, events: (response: ServerResponse) => void, says: { operator: number; closing?: boolean; hub?: string; networkHash?: string; cashOuts?: object; tokens?: object[]; feeds?: object[] } = { operator: 3 }) {
   const open = new Set<ServerResponse>();
   const server = createServer((request, response) => {
     if (request.url === "/status") return response.end(JSON.stringify({ network: NETWORKS.local, hub: "HUB", ...says, block: 1, blockMs: 10 }));
@@ -107,6 +107,14 @@ test("events are followed in a browser whose streams cannot be looped over", asy
   for (const end = Date.now() + 10_000; !blocks.length && Date.now() < end; ) await sleep(20);
   assert.deepEqual([ready, blocks, open.size], [1, [7], 1]);
   stop();
+});
+
+test("a page can ask for the feeds as they are now", async (t) => {
+  const says: { operator: number; feeds: object[] } = { operator: 3, feeds: [{ name: "XLM/USD", engine: "a" }] };
+  const { url } = await gateway(t, () => {}, says);
+  const flyby = await openFlyby(url);
+  says.feeds = [{ name: "XLM/USD", engine: "a", unsettled: true }];
+  assert.deepEqual(await flyby.feeds(), says.feeds);
 });
 
 test("a stream that this side cannot read is closed before the next one is opened", async (t) => {

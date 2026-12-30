@@ -27,13 +27,15 @@ export interface CouncilReport {
   signs: boolean;
   /** By its own clock, in milliseconds. */
   time: number;
+  /** The contracts that it signs nothing more of, and why. It signs for all others. */
+  except?: string;
   /** What it signed last. */
   signed?: { what: "commit" | "cash-out" | "results"; time: number };
   /** The last time it was asked to sign something that its own engine did not get. */
   refused?: { why: string; time: number };
   /** Questions that it could not tell of yet, as its own engine hadn't come that far. */
   open?: number;
-  /** Questions that it didn't sign and could not keep, or not decide on. */
+  /** Questions that it didn't sign and that it can't decide on for some other reason, or had no room for. */
   left?: number;
   name?: string;
   /** Who runs it, and where. */
@@ -48,7 +50,7 @@ const isText = (value: unknown, most: number) => value === undefined || (typeof 
 /** Whether something that a member signed has all that a report needs, and nothing too long to show. */
 export function isCouncilReport(value: any): value is CouncilReport {
   return ["waiting", "watching", "stuck", "stopped"].includes(value?.state) && Number.isSafeInteger(value.block) && isTime(value.time) && typeof value.signs === "boolean"
-    && [value.from, value.open, value.left].every((n) => n === undefined || (Number.isSafeInteger(n) && n >= 0)) && [value.name, value.by, value.where].every((text) => isText(text, 60)) && isText(value.why, 1000)
+    && [value.from, value.open, value.left].every((n) => n === undefined || (Number.isSafeInteger(n) && n >= 0)) && [value.name, value.by, value.where].every((text) => isText(text, 60)) && isText(value.why, 1000) && isText(value.except, 1000)
     && (value.signed === undefined || (isTime(value.signed?.time) && ["commit", "cash-out", "results"].includes(value.signed.what)))
     && (value.refused === undefined || (isTime(value.refused?.time) && typeof value.refused.why === "string" && value.refused.why.length <= 1000));
 }
@@ -72,8 +74,10 @@ export interface Status {
   council?: { threshold: number; members: { url?: string; key: string }[]; on?: number; refusing?: number };
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
-  /** `unsettled` while there is no price, while the exchanges it is made from are too few or unusually far apart, and five seconds more. */
-  feeds: { name: string; engine: string; unsettled?: boolean }[];
+  /** `unsettled` while the exchanges that the price is made from are too few or unusually far apart, and five seconds more. If there is none,
+   * `missing` says why and for how many seconds. Both change from one second to the next, so ask `feeds()` before you sell on a price:
+   * `status` is from when you opened the session. */
+  feeds: { name: string; engine: string; unsettled?: boolean; missing?: { why: string; seconds: number } }[];
   /** Accounts of the operator's own programs, tests and bots, only with `/status?accounts`. */
   accounts?: { ours: string[]; bots: string[] };
   /** Contracts that call an app back: on a timer, and with random values. */
@@ -99,22 +103,26 @@ export interface Status {
   memory?: number;
   /** Its disk or memory is nearly full, so it takes only cash-outs until its operator makes room. */
   full?: boolean;
+  /** The clock of the session's computer was set back, and its blocks go on from where they were. So for this many seconds it takes no calls, but
+   * for those that bring money out. */
+  waits?: number;
   /** Price contracts without a price from the last minute, by name. Left out if there are none, and by older gateways. */
   noPrice?: string[];
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a
    * trustline, `tooLittle` would open one with less than 1 XLM, and `fullOrFrozen` go to one that takes no more of the token.
    * Those `spaced` are of holders who have had their share of today.
+   * After a start nobody is paid while the hub's books are `uncounted`, which takes a few seconds.
    * `closed` says of which tokens the hub pays nobody for now: its owner paused it, or the limit of the day is reached,
    * and about how long it stays so. That time isn't in `seconds`. */
-  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; spaced?: number; held?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
+  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; spaced?: number; held?: boolean; uncounted?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
   /** The link to Stellar: for how many seconds commits wait without any landing, how many the app has that waits `longest` for one of its own,
    * how many records Stellar refuses, `againstRules` of them as they break a rule of their app, and how long ago its events and the session's
    * were `heard` and `read`. `over` counts the apps whose commits wait as they have cost their share of today's fees. With `reset`, Stellar's
    * network has begun again and the session's hub is gone. `newKeys` is the ledger from which other keys that were announced can sign in place
    * of the operator's and its council's. `index` is there once the engine's index of events is five minutes behind: for how many seconds, in
    * which nobody hears of new commits and cash-outs. Older gateways do not say. */
-  link?: { waiting: number; seconds: number; longest?: number; refused: number; againstRules?: number; heard: number; read?: number; over?: number; reset?: boolean; newKeys?: number; index?: number; results?: { seconds?: number; failing?: number; closeFrom?: number; closed?: boolean } };
+  link?: { waiting: number; seconds: number; longest?: number; refused: number; againstRules?: number; heard: number; read?: number; over?: number; reset?: boolean; newKeys?: number; index?: number; results?: { seconds?: number; failing?: number; putOff?: number; closeFrom?: number; closed?: boolean } };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */
@@ -221,7 +229,8 @@ async function statusOf(url: string): Promise<Status> {
   return answer.json();
 }
 
-function hasRoom({ full }: Status) {
+function hasRoom({ full, waits }: Status) {
+  if (waits) throw new NotTaken(`The clock of this session's computer was set back, so it takes calls again in ${waits} seconds`);
   if (full) throw new NotTaken("This session has nearly run out of room, so it takes nothing in for now");
 }
 
@@ -521,7 +530,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return held;
     },
 
-    /** Throws a `NotTaken` while the session is nearly out of room. Ask before you hand a record over, as it would come
+    /** The feeds as they are now. */
+    async feeds() {
+      return (await statusOf(url)).feeds;
+    },
+
+    /** Throws a `NotTaken` while the session is nearly out of room, or waits for its computer's clock. Ask before you hand a record over, as it would come
      * straight back. */
     async hasRoom() {
       hasRoom(await statusOf(url));

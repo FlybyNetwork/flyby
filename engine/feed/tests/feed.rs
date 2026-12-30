@@ -188,6 +188,27 @@ fn old_seconds_are_forgotten_not_confused() {
 }
 
 #[test]
+fn while_the_time_of_blocks_stands_still_no_price_from_after_the_clock_was_set_back_is_taken() {
+    let mut c = Chain::new();
+    let at = c.start * SECOND;
+    let push = |block: u64, price: u64, seen: u64| {
+        c.env.advance_block_at(TimePoint::new(at + block * 1_000_000));
+        let [seen, until] = [seen, seen + 500].map(|ms| at + ms * 1_000_000);
+        let call = move || feed().push(price, seen, until);
+        c.env.transact(|tx| tx.call(&who("keeper")).run(call))
+    };
+    push(3000, 100, 2800).assert_success();
+    // The clock is 2.9 seconds behind the last block, and the blocks keep that one's time.
+    for clock in [100, 1000, 2000, 2600] {
+        push(3000, 200, clock - 90).fails(FeedError::TooLate);
+    }
+    push(3010, 300, 2810).assert_success();
+    c.env
+        .advance_block_at(TimePoint::new(at + 3020 * 1_000_000));
+    assert_eq!(c.quote().price, 300);
+}
+
+#[test]
 fn a_price_that_was_held_up_is_refused() {
     let c = Chain::new();
     let at = c.start * SECOND;

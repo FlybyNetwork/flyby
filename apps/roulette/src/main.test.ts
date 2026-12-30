@@ -82,7 +82,7 @@ test("the account menu knows of money from one cent, and of what the table still
   has(DOLLAR / 100n - 1n);
   assert.equal(options.stays(), undefined);
   has(DOLLAR / 100n);
-  assert.equal(options.stays(), "$0.01");
+  assert.equal(options.stays(), undefined);
   has(0n);
   mine.owed = [{ round: 10, amount: 36n * DOLLAR, staked: DOLLAR, net: 35n * DOLLAR }];
   mine.collect = async () => { throw new Error("no answer"); };
@@ -94,7 +94,7 @@ test("the account menu knows of money from one cent, and of what the table still
   at = closes(12) - 1;
   tick();
   await settled();
-  assert.equal(options.stays(), "$36.00", "once, and in the balance");
+  assert.equal(options.stays(), undefined, "it's in the balance, which the money panel names");
 });
 
 test("a bet whose ball is stuck counts as theirs until the round is settled, and once", async (t) => {
@@ -138,11 +138,11 @@ test("a win counts once also if this page sees the ball only while it is being c
   at = closes(30) + 12_000;
   tick();
   await settled();
-  assert.equal(options.stays(), "$36.00");
+  assert.equal(options.stays(), "$36.00 to collect");
   done();
   mine.owed = [];
   await settled();
-  assert.equal(options.stays(), "$36.00");
+  assert.equal(options.stays(), undefined);
 });
 
 test("a ball that waits for Stellar into the next round still counts, and its bets are theirs until it rests", async () => {
@@ -164,6 +164,6 @@ test("a ball that waits for Stellar into the next round still counts, and its be
   let done = () => {};
   mine.collect = () => new Promise<void>((then) => { done = then; });
   await goTo(closes(40) + 11_600);
-  assert.equal(options.stays(), "$36.00");
+  assert.equal(options.stays(), "$36.00 to collect");
   done();
 });

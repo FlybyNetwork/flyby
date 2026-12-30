@@ -36,6 +36,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type ContractCall, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
 import { ContractType } from "@thruputchain/protocol";
 import { Callers } from "../src/callers.ts";
+import { catchUp, lastTime } from "../src/catch-up.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER, sessionId } from "../src/council.ts";
 import { openLine } from "../src/line.ts";
@@ -46,6 +47,7 @@ import { topUp } from "../../apps/saved.ts";
 import { STORAGE } from "../../apps/storage.ts";
 import { Practice } from "../../site/src/practice.ts";
 import { startPace } from "../src/pace.ts";
+import { canMark } from "../src/prices.ts";
 import { post } from "../src/post.ts";
 import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
 import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, newAccount, type ServerOptions, startServer } from "../src/server.ts";
@@ -77,7 +79,7 @@ before(async () => {
     node: node.url,
     journal,
     oldest: () => 1,
-    packs: { blocks: async () => [] }, state: async () => undefined,
+    packs: { blocks: async () => [], oldest: async () => undefined }, state: async () => undefined,
     client,
     pace,
     behindProxy: true,
@@ -101,6 +103,7 @@ before(async () => {
     link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
     isLow: () => false,
     isFull: () => false,
+    waits: () => 0,
     waysOut: () => new Map(),
     names: startNames(join(dir, "names.json"), (e) => errors.push(e)),
     callers: new Callers(),
@@ -790,9 +793,17 @@ test("a session that is full still lets players cash out, and do nothing else", 
   const { params } = JSON.parse(body);
   await fetch("http://127.0.0.1:9625/rpc", { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getChainTip", params: { ...params, as: "sendTransaction" } }) });
   assert.match(await again(), /run out of room/);
-  // Nor does it take one now that never ran, though it was sent before.
+  // Nor does it take one now that never ran, though it was sent before, once the engine has forgotten it. That is after 50 blocks,
+  // which take a second or ten.
   body = refusedOnce;
-  await sleep(3000);
+  const { before: transactionHash } = options.journal.exits(JSON.parse(body).params, waysOut([], listed));
+  assert(transactionHash);
+  let known = "retry";
+  for (const end = Date.now() + 60_000; known === "retry" && Date.now() < end; await sleep(50)) {
+    const asked = await fetch(options.node, { method: "POST", headers, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTransactionStatus", params: { transactionHash } }) });
+    known = (await asked.json()).result.status;
+  }
+  assert.equal(known, "unknown");
   assert.match(await again(), /run out of room/);
   await left(99n);
 
@@ -1042,7 +1053,7 @@ test("long answers, requests that are no good and reads that nobody waits for co
   };
   const askChecked = options.journal.askChecked.bind(options.journal);
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  const journal = { blocks, askChecked } as unknown as Journal;
+  const journal = { newest: 9, blocks, askChecked } as unknown as Journal;
   t.after(await startServer({ ...options, port: 9771, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 0.5, faucet: 1 } }));
   t.after(await startServer({ ...options, port: 9773, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 10, faucet: 1 } }));
   const post = (port: number, from: string, body: string) => fetch(`http://127.0.0.1:${port}/rpc`, { method: "POST", headers: { "x-forwarded-for": from }, body }).then(({ status }) => status);
@@ -1132,42 +1143,44 @@ test("a stream tells twice a second that the session goes on, and no more once i
 });
 
 test("blocks that the engine let go come from where they were put, and one that isn't there either is said to be gone", async (t) => {
-  const [journal, packs] = ["engine", "packs"].map((from) => ({ blocks: async (height: number) => (height < 100 ? [] : [{ height, from, calls: [] }]) }));
+  const [journal, packs] = ["engine", "packs"].map((from) => ({ newest: 200, oldest: async () => 100, blocks: async (height: number) => (height < 100 ? [] : [{ height, from, calls: [] }]) }));
   t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => 500, port: 9634 }));
   const ask = async (path: string) => {
     const answer = await fetch(`http://127.0.0.1:9634/${path}`);
     return [answer.status, await answer.text()] as const;
   };
   for (const [height, from] of [[499, "packs"], [500, "engine"]]) assert.equal(JSON.parse((await ask(`blocks?from=${height}`))[1])[0].from, from);
-  assert.deepEqual(await ask("blocks?from=99"), [410, "Block 99 is older than this session keeps. The oldest that it has is 500"]);
+  assert.deepEqual(await ask("blocks?from=99"), [410, "Block 99 is older than this session keeps. The oldest that it has is 100"]);
   assert.equal(JSON.parse((await ask("status"))[1]).oldestBlock, 500);
 });
 
 test("blocks that go while they are read come from where they were put", async (t) => {
   let oldest = 500, isLost = false;
-  const journal = { blocks: async (height: number) => {
+  const errors: unknown[] = [];
+  const journal = { newest: 700, blocks: async (height: number) => {
     if (height === 500) oldest = 600;
     if (isLost) throw new Error("The signature of a call is lost");
     return [{ height, from: "engine", calls: [] }];
   } };
   const packs = { blocks: async (height: number) => [{ height, from: "packs", calls: ["0x00"] }] };
-  t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => oldest, port: 9652 }));
+  t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => oldest, port: 9652, onError: (e) => errors.push(e) }));
   const ask = async (height: number) => {
     const answer = await fetch(`http://127.0.0.1:9652/blocks?from=${height}`);
-    return [answer.status, answer.ok && (await answer.json())[0].from];
+    return [answer.status, answer.ok && (await answer.json())[0].from, answer.headers.get("newest-block")];
   };
-  assert.deepEqual(await ask(500), [200, "packs"]);
-  assert.deepEqual(await ask(600), [200, "engine"]);
+  assert.deepEqual(await ask(500), [200, "packs", null]);
+  assert.deepEqual(await ask(600), [200, "engine", "700"]);
   [oldest, isLost] = [500, true];
-  assert.deepEqual(await ask(500), [200, "packs"]);
+  assert.deepEqual(await ask(500), [200, "packs", null]);
   assert.equal((await ask(600))[0], 502, "that one is still there, so it's a fault");
+  assert.match(String(errors), /^Error: The signature of a call is lost$/);
 });
 
 test("the council reads blocks however busy the visitors are", async (t) => {
   const [one, stranger] = [Keypair.random(), Keypair.random()];
   let letGo = () => {};
   const free = new Promise<void>((done) => (letGo = done));
-  const journal = { blocks: async (from: number) => (from === 1 ? free.then(() => []) : []) } as unknown as Journal;
+  const journal = { newest: 9, blocks: async (from: number) => (from === 1 ? free.then(() => []) : []) } as unknown as Journal;
   const council = { threshold: 2, members: [{ url: "", key: one.publicKey() }] };
   t.after(await startServer({ ...options, journal, port: 9629, status: { ...options.status, council }, limits: { callsPerSecond: 40, faucet: 1 } }));
   const ask = async (query: string, from: string, by?: Keypair, signed = query) => {
@@ -1277,7 +1290,7 @@ test("one address that runs into debt does not shut out the others of its range"
   const askChecked = options.journal.askChecked.bind(options.journal);
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const limits = { callsPerSecond: 400, faucet: 1 };
-  t.after(await startServer({ ...options, port: 9782, pace, limits, journal: { blocks, askChecked } as unknown as Journal }));
+  t.after(await startServer({ ...options, port: 9782, pace, limits, journal: { newest: 9, blocks, askChecked } as unknown as Journal }));
   const ask = async (from: string, path: string, body?: string) => {
     const answer = await fetch(`http://127.0.0.1:9782${path}`, { method: body ? "POST" : "GET", headers: { "x-forwarded-for": from }, body });
     await answer.text();
@@ -1521,6 +1534,42 @@ test("a call that the engine never took is no better off once the session is ful
   assert.equal(engine.asked, 3);
 });
 
+test("while the blocks wait for the computer's clock, only what brings money out goes on, and what ran before", async (t) => {
+  let waits = 0;
+  t.after(() => (waits = 0));
+  const engine = await loud(t, 9738, { waits: () => waits });
+  const from = "8.9.8.3";
+  assert.equal(await engine.send(from, { hash: "before" }), 200);
+  const told = async (params: object, headers: Record<string, string> = { "x-forwarded-for": from }) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params });
+    const answer = await fetch("http://127.0.0.1:9738/rpc", { method: "POST", headers, body });
+    return (await answer.json()).error?.message;
+  };
+  waits = 40_000;
+  const { asked } = engine;
+  assert.match(await told({ hash: "tap" }), /clock .* set back.* 40 seconds/);
+  assert.equal(engine.asked, asked, "the engine never got it");
+  assert.equal(await told({ hash: "out", isExit: true }), undefined);
+  assert.equal(await told({ hash: "before" }), undefined);
+  // The operator's own programs come from this computer.
+  assert.equal(await told({ hash: "keeper" }, {}), undefined);
+  assert.equal(engine.asked, asked + 3);
+  // One that has to wait only a little does so itself, also if that takes longer than was said, and is one of its sender's at once.
+  waits = 100;
+  let turnedAway = 0;
+  const over = Promise.all(Array.from({ length: 150 }, (_, i) => told({ hash: `soon${i}` }).catch(() => void turnedAway++)));
+  await shows(async () => turnedAway, 50);
+  await sleep(300);
+  assert.equal(engine.asked, asked + 3);
+  assert.equal(await told({ hash: "out soon", isExit: true }), undefined);
+  waits = 0;
+  await over;
+  assert.deepEqual([turnedAway, engine.asked], [50, asked + 104]);
+  const from3 = performance.now();
+  for (let i = 0; i < 50; i++) assert.equal(await told({ hash: `usual${i}` }), undefined);
+  assert(performance.now() - from3 < 2500, `${performance.now() - from3} ms for 50 calls`);
+});
+
 test("whoever rents a range of addresses may log four callers' worth, whatever each of them logs", async (t) => {
   const engine = await loud(t, 9728);
   let sent = 0;
@@ -1602,7 +1651,7 @@ test("whoever rents a range of addresses leaves reads of blocks for others", asy
     reading++;
     return new Promise((_, fail) => signal.addEventListener("abort", () => fail(signal.reason)));
   };
-  t.after(await startServer({ ...options, journal: { blocks } as unknown as Journal, port: 9779 }));
+  t.after(await startServer({ ...options, journal: { newest: 9, blocks } as unknown as Journal, port: 9779 }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const read = (from: string) => fetch("http://127.0.0.1:9779/blocks?from=1", { headers: { "x-forwarded-for": from }, signal: stop.signal });
@@ -1625,7 +1674,7 @@ test("blocks are read no further once whoever asked has left", async (t) => {
     reading = true;
     return new Promise((_, fail) => signal.addEventListener("abort", () => (isOver = true, fail(signal.reason))));
   };
-  t.after(await startServer({ ...options, journal: { blocks } as unknown as Journal, port: 9632 }));
+  t.after(await startServer({ ...options, journal: { newest: 9, blocks } as unknown as Journal, port: 9632 }));
   const stop = new AbortController();
   const asked = fetch("http://127.0.0.1:9632/blocks?from=1", { signal: stop.signal });
   asked.catch(() => {});
@@ -2301,29 +2350,38 @@ test("a read that blocks keep breaking off goes on for seconds, but leaves half 
   const answers: string[] = [];
   const read = async (from: string) => {
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateInvocation", params: {} });
-    const { result } = await (await fetch("http://127.0.0.1:9752/rpc", { method: "POST", body, headers: { "x-forwarded-for": from } })).json() as { result?: string };
-    answers.push(`${from} ${result ?? "torn"}`);
+    try {
+      const answer = await fetch("http://127.0.0.1:9752/rpc", { method: "POST", body, headers: { "x-forwarded-for": from } });
+      const text = await answer.text();
+      answers.push(`${from} ${answer.ok ? JSON.parse(text).result ?? "torn" : `${answer.status} ${text}`}`);
+    } catch (e) {
+      answers.push(`${from} ${e}`);
+    }
   };
-  /** Until each of them could have asked as often as any read may, twice over. */
-  const pass = async () => {
-    for (const from = asked; asked < from + 40 * 81; ) await sleep(5);
+  const kinds = ["7.7.7.7 torn", "7.7.7.7 read", "8.8.8.8 torn", "8.8.8.8 read"];
+  /** How many of each kind, and whatever else was answered. */
+  const count = () => [...kinds.map((one) => answers.filter((is) => is === one).length), ...answers.filter((is) => !kinds.includes(is))];
+  const until = async (what: string, isSo: () => boolean) => {
+    for (const end = Date.now() + 40_000; !isSo(); await sleep(5)) {
+      assert(Date.now() < end, `Not in 40 s: ${what}. The engine was asked ${asked} times, and the answers are ${JSON.stringify(count())}`);
+    }
   };
-  const count = () => ["7.7.7.7 torn", "7.7.7.7 read", "8.8.8.8 torn", "8.8.8.8 read"].map((one) => answers.filter((is) => is === one).length);
-  const many = Array.from({ length: 80 }, () => read("7.7.7.7"));
-  const other = read("8.8.8.8");
-  await pass();
+  for (let i = 0; i < 80; i++) void read("7.7.7.7");
+  void read("8.8.8.8");
+  await until("each could have asked as often as any read may, twice over", () => asked >= 40 * 81);
   assert.deepEqual(count(), [30, 0, 0, 0]);
   isTorn = false;
-  await Promise.all([...many, other]);
+  await until("all are answered", () => answers.length === 81);
   assert.deepEqual(count(), [30, 50, 0, 1]);
   isTorn = true;
-  const last = read("8.8.8.8");
-  for (const from = asked; asked < from + 40; ) await sleep(5);
+  const before = asked;
+  void read("8.8.8.8");
+  await until("one alone asks 40 times", () => asked >= before + 40);
   assert.deepEqual(count(), [30, 50, 0, 1]);
   // Each time that the engine was asked counts, so whoever had many such reads waits before the next question.
   assert.equal((await fetch("http://127.0.0.1:9752/status", { headers: { "x-forwarded-for": "7.7.7.7" } })).status, 429);
   now += 5000;
-  await last;
+  await until("the last is answered", () => answers.length === 82);
   assert.deepEqual(count(), [30, 50, 1, 1]);
 });
 
@@ -2456,7 +2514,7 @@ test("blocks are told with every call signed, except the newest", async () => {
   await fund(wallet, operator.account.address, 1n);
   const ask = async (at: number | string) => {
     const answer = await fetch(`${url}/blocks?from=${at}`);
-    return { status: answer.status, blocks: answer.ok ? await answer.json() as Block[] : [] };
+    return { status: answer.status, blocks: answer.ok ? await answer.json() as Block[] : [], newest: Number(answer.headers.get("newest-block")) };
   };
   let blocks: Block[] = [];
   for (const end = Date.now() + 10_000; !blocks.some((b) => b.calls.length) && Date.now() < end; await sleep(50)) ({ blocks } = await ask(from));
@@ -2486,6 +2544,12 @@ test("blocks are told with every call signed, except the newest", async () => {
   assert.equal(n, 0);
   assert((await ask(1)).blocks.length <= 100);
   assert.deepEqual((await ask(from + 1_000_000)).blocks, []);
+  // Each says how far it can give them now. Without that a member calls nothing refused.
+  for (const at of [1, from, from + 1_000_000]) {
+    const least = Number((await options.client.getChainTip()).blockHeight) - 1;
+    const { newest } = await ask(at);
+    assert(newest >= least && newest < Number((await options.client.getChainTip()).blockHeight), `${newest} at ${at}, and it had ${least}`);
+  }
   for (const bad of ["0", "-1", "x", "1.5", ""]) assert.equal((await ask(bad)).status, 400);
   // A member names its session, so that it never runs another one's blocks.
   const its = options.status;
@@ -2496,26 +2560,27 @@ test("blocks are told with every call signed, except the newest", async () => {
 test("blocks that are gone and a state that isn't there are said to be, and a state is given whole", async (t) => {
   const before = { ...options };
   t.after(() => Object.assign(options, before));
+  // Each from another place, as one is only free again once its last answer is closed, a moment after it was read.
   const get = (path: string, from: string) => fetch(`${url}${path}`, { headers: { "x-forwarded-for": from } });
   options.oldest = () => 5;
   const gone = await get("/blocks?from=4", "9.9.1.1");
   assert.deepEqual([gone.status, (await gone.text()).includes("Block 4 is older than this session keeps")], [410, true]);
-  assert.equal((await get("/state", "9.9.1.1")).status, 404);
+  assert.equal((await get("/state", "9.9.1.2")).status, 404);
   const path = join(dir, "0-7.snap");
   options.state = async () => ({ name: "0-7.snap", path });
-  assert.equal((await get("/state", "9.9.1.1")).status, 502);
+  assert.equal((await get("/state", "9.9.1.3")).status, 502);
   const content = randomBytes(300_000);
   writeFileSync(path, content);
-  const given = await get("/state", "9.9.1.1");
+  const given = await get("/state", "9.9.1.4");
   assert.deepEqual([given.status, given.headers.get("content-disposition")], [200, 'attachment; filename="0-7.snap"']);
   assert(content.equals(Buffer.from(await given.arrayBuffer())));
   // One at a time.
   let go = () => {}, asked = () => {};
   const isAsked = new Promise<void>((done) => { asked = done; });
   options.state = () => (asked(), new Promise((done) => { go = () => done(undefined); }));
-  const first = get("/state", "9.9.1.1");
-  await isAsked;
-  assert.equal((await get("/state", "9.9.1.1")).status, 429);
+  const first = get("/state", "9.9.1.5");
+  await Promise.race([isAsked, first.then(({ status }) => assert.fail(`${status}, and the state wasn't asked for`))]);
+  assert.equal((await get("/state", "9.9.1.5")).status, 429);
   go();
   assert.equal((await first).status, 404);
   errors.length = 0;
@@ -2531,4 +2596,35 @@ test("the status says that the session rests, without waking it, and hears that 
   rests = false;
   assert(!("resting" in (await ask("?open"))));
   assert.deepEqual([held, called], [1, 0]);
+});
+
+test("the last block has this computer's time, so nobody waits for it", async (t) => {
+  await fund(operator, operator.account.address, 1n);
+  const catching = await catchUp(async () => {
+    const last = await lastTime(options.client);
+    assert(Math.abs(Date.now() - last!) < 5000, `${last}`);
+    return last;
+  }, async () => true, assert.ifError);
+  t.after(catching.stop);
+  await shows(async () => catching.ms(), 0);
+});
+
+test("a feed from before the mark says at once that it has none, and one of today that it has", async () => {
+  const older = readFileSync(new URL("older-feed.rv32a", import.meta.url));
+  const [old, now] = await Promise.all([older, engineCode("flyby_feed")].map((code) =>
+    deploy(operator, code, 20n * TOKEN, (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: operator.account.address }))));
+  const from = performance.now();
+  assert.deepEqual([await canMark(options.client, old!), await canMark(options.client, now!)], [false, true]);
+  assert(performance.now() - from < 3000);
+});
+
+test("the status says for how many seconds the session takes no calls, if a call can't wait for that itself", async (t) => {
+  let waits = 0;
+  t.after(await startServer({ ...options, port: 9736, waits: () => waits }));
+  const said = async () => (await (await fetch("http://127.0.0.1:9736/status")).json()).waits;
+  assert.equal(await said(), undefined);
+  waits = 900;
+  assert.equal(await said(), undefined);
+  waits = 39_100;
+  assert.equal(await said(), 40);
 });

@@ -34,11 +34,11 @@
         <h1>How Tapline works</h1>
         <p>
           Bitcoin's price draws the line. Tap a square, and if the line touches it, you win what it shows. There's a board for XLM too.
-          The contract works out the odds itself. A tap counts at the odds of the first price seen after it. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above, so a 30x square may count at 15x. If they fell further, your whole stake comes back. The full payout of a tap that counts is set aside then. A hash of the prices that decide
+          The contract works out the odds itself. A tap counts at the odds of the first price seen after it. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above but never to under 3.5x, so a 30x square may count at 15x. If they fell further, your whole stake comes back. The full payout is set aside as your tap arrives, and put right once its price is there. A hash of the prices that decide
           it goes to Stellar.
         </p>
         <a class="button big" href="/">Open the board</a>
-        <p class="small">Test money only. In our test on 26 days of Bitcoin's prices the pool kept <a href="/odds/">about 15 of every 100 staked</a>.</p>
+        <p class="small">Test money only. In our test on 26 days of Bitcoin's prices the pool kept <a href="/odds/">about 20 of every 100 staked</a>.</p>
         <div id="practice">
           <div>
             <p id="hint">Practice round. Tap any square with a number.</p>
@@ -74,8 +74,8 @@
         </div>
         <ol id="steps">
           <li><button type="button">Tap</button><p>Your browser signs it with a key it made for you. From then on nobody can change its stake, or the least odds you take.</p></li>
-          <li><button type="button">In a block</button><p>The contract has taken the stake. In our test from a home, with our own patches to the engine, that was 67&nbsp;ms after signing, at the median. On the server itself a simple call took 15&nbsp;ms. The tap has no odds yet.</p></li>
-          <li><button type="button">Odds fixed</button><p>The first price seen at least 50&nbsp;ms after your tap fixes its odds, and your full payout is set aside. If they fell too far, or no such price comes within a second, your stake comes back.</p></li>
+          <li><button type="button">In a block</button><p>The contract has taken the stake and set your full payout aside. In our test from a home, with our own patches to the engine, that was 67&nbsp;ms after signing, at the median. On the server itself a simple call took 15&nbsp;ms. The tap has no odds yet.</p></li>
+          <li><button type="button">Odds fixed</button><p>The first price seen at least 50&nbsp;ms after your tap fixes its odds, and what is set aside is put right. If the odds fell too far, or no such price comes within a second, your stake comes back.</p></li>
           <li><button type="button">Settled</button><p>Our own program pays a touched square at once. Anyone else can ask for the payment too.</p></li>
           <li><button type="button">Withdrawn</button><p>Your balance goes to your Stellar account in a real transaction. One withdrawal leaves per ledger, so a queue takes longer.</p></li>
         </ol>
@@ -96,7 +96,7 @@
             <div><dt>40 seconds</dt><dd>How far ahead you can tap: eight columns.</dd></div>
             <div><dt>1/20</dt><dd>The most of its free pool the game can lose on one column, half of it on each side of the price.</dd></div>
             <div><dt>$500</dt><dd>The most one square pays, all your taps on it together.</dd></div>
-            <div><dt>15 of 100</dt><dd>About what the pool kept in our test on 26 days of Bitcoin's prices, from one exchange. For XLM we have 7 hours, and it was 16. Expect to get back less than you stake.</dd></div>
+            <div><dt>20 of 100</dt><dd>About what the pool kept in our test on 26 days of Bitcoin's prices, from one exchange. For XLM we have 12 hours, and it was 20. Expect to get back less than you stake.</dd></div>
           </dl>
         </div>
       </section>
@@ -141,7 +141,7 @@
             <ul>
               <li>One contract on the session holds every tap: stake, odds, payout and result.</li>
               <li>Your payout is set aside in full. The owner can withdraw only the rest.</li>
-              <li>If the odds fall by more than 30% before your tap counts, or by more than half on a square above 5x, your stake comes back. On the board you can choose 10%, 20% or any drop instead.</li>
+              <li>If the odds fall by more than 30% before your tap counts, your stake comes back. On a square above 5x it does if they fall by more than half, or to under 3.5x. While your tap is still on its way, a smaller fall can be enough. On the board you can choose any drop instead.</li>
               <li>Tap a square again to add to your bet. Each tap counts at its own odds. One square pays at most $500.</li>
               <li>The price comes from outside the contract. One operator posts it and runs the session, and Stellar doesn't check its work. <a href="/fair-play/">Read what that means</a> first.</li>
             </ul>

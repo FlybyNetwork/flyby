@@ -19,8 +19,9 @@ A round takes bets for 11 seconds. Each chip and each Undo is confirmed at once,
 - `stellar/` lends the table to the session and gives back what Stellar has of it with `last()`: the latest 20 numbers, how
   many balls landed, what was bet on the last one and paid for it, a hash of its key and random value, the bank, and what players
   had won or got back and not collected. Bets on balls still in play are in neither sum. The amounts are the operator's word:
-  nothing on Stellar checks them. They are from when the session last wrote to Stellar, as of the start of that block. So a
-  win that was collected in the same block still counts as owed there until the next ball.
+  Stellar doesn't check them. They are from when the session last wrote to Stellar, as of the start of that block. So a
+  win that was collected in the same block still counts as owed there until the next ball. The same goes for money put in the
+  bank and for a round called off.
 
 ## The number
 
@@ -45,7 +46,7 @@ A ledger can take until the next round's bets are open. The ball then runs on, a
 - It could hold the ball back, also once it knows the number. Without its part after two minutes, or a ledger after an hour, all bets
   come back. It can't use another ledger: the contract takes only one that closed from one to six seconds after the operator's part,
   and Stellar's are at least five seconds apart.
-- It could also write a wrong result to Stellar or pay dollars out wrongly. Stellar checks only its signature.
+- It could also write a wrong result to Stellar or pay dollars out wrongly. Stellar checks only that spins and rounds don't go back.
 - Nobody can hold a spot for nothing: in the last three seconds before bets close no chip can be taken back.
 - What is put in the bank stays there. Nobody can take it out, not even whoever put it in, and not when the session ends.
 - The key to a player's dollars is kept by their browser. If its data is cleared before they withdraw, they are lost.
@@ -53,7 +54,8 @@ A ledger can take until the next round's bets are open. The ball then runs on, a
   players got back. They can still collect those on the session.
 - A player who left has their winnings paid out by our computer, also at a table that was replaced. It finds them by their bets on the
   session. If the session has let go of those by then, or of some, our computer says so, and the winnings wait until the player's own
-  page collects them or somebody calls `clear`.
+  page collects them or somebody calls `clear`. If the table refuses that or gives no answer, it stops after about four hours of
+  trying and says who is left. A ball that it can't bring to an end it tries again without end.
 
 This is an unaudited prototype on a test network. Use test money only.
 

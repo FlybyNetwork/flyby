@@ -43,13 +43,9 @@ mock.module("../src/game.ts", { namedExports: { ...real, keptOf: async () => ({ 
 /** The contracts on Stellar that were renewed, and whether that fails. */
 const renewed: string[] = [];
 let isRefused = false;
-mock.module("@flyby/sdk/bindings/stellar/outgrow/index.js", { namedExports: { Client: class {
-  id: string;
-  constructor({ contractId }: { contractId: string }) { this.id = contractId; }
-  rounds = async () => ({ signAndSend: async () => {
-    if (isRefused) throw new Error("Stellar is away");
-    renewed.push(this.id);
-  } });
+mock.module("../../renew.ts", { namedExports: { ...(await import("../../renew.ts")), renew: async (_net: object, _payer: object, contracts: string[]) => {
+  if (isRefused) throw new Error("Stellar is away");
+  renewed.push(...contracts);
 } } });
 const { spend, startHost } = await import("./host.ts");
 let allowed = 0n, isAway = false;
@@ -74,7 +70,7 @@ async function withPurse(purse: number, deposit: string | undefined, work: (at: 
   const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json"), key = "11".repeat(32);
   writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit, rounds }));
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
-  mock.method(globalThis, "fetch", async () => ({ json: async () => ({}) }));
+  mock.method(globalThis, "fetch", async () => ({ json: async () => status }));
   const at = {
     purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[], wrong: new Set<string>(), well: [] as string[],
     kept: () => JSON.parse(readFileSync(file, "utf8")).deposit,
@@ -143,27 +139,63 @@ test("so is one that came only after the host had stopped waiting for it", async
   });
 });
 
-test("the rounds on Stellar are renewed once a week, an hour after a try that failed, and also while the purse cannot be filled", async () => {
+test("the standings and the rounds on Stellar are looked at once an hour, also while the purse cannot be filled", async () => {
   [isAway, isRefused] = [true, true];
+  renewed.length = 0;
   await withPurse(480, undefined, async (at) => {
     isRefused = false;
     await at.after(6000);
     assert.deepEqual([renewed, at.told.filter((job) => job === "renew")], [[], ["renew"]]);
-    // One try that failed is no trouble yet, as the rounds last for weeks.
+    // One try that failed is no trouble yet, as they last for weeks.
     assert(!at.wrong.has("renew"));
-    // Only the clock moves on, or every timer would run through the week.
+    // Only the clock moves on, or every timer would run through the hour.
     const now = Date.now;
-    let later = 0;
-    const clock = mock.method(Date, "now", () => now() + later);
-    for (const [hours, times] of [[1, 1], [24 * 7, 1], [24 * 7 + 1, 2]] as const) {
-      later = hours * 3_600_000;
-      await at.after(6000);
-      assert.equal(renewed.length, times, `${hours} hours later`);
-    }
+    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    await at.after(6000);
+    assert.deepEqual(renewed, ["C1", "C2"]);
     clock.mock.restore();
     assert.ok(at.told.includes("stock"));
   }, [], "C2");
   isAway = false;
+});
+
+test("they aren't renewed before a deposit that is signed and not through, but an hour later", async () => {
+  renewed.length = 0;
+  await withPurse(480, "the earlier", async (at) => {
+    await at.after(6000);
+    assert.deepEqual([at.kept(), renewed, at.told], [undefined, [], ["renew"]]);
+    const now = Date.now;
+    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    await at.after(6000);
+    clock.mock.restore();
+    assert.deepEqual(renewed, ["C1", "C2"]);
+  }, [], "C2");
+});
+
+test("so are they in a session that is full or ends, and it's told if that fails", async () => {
+  for (const its of [{ full: true }, { closing: true }]) {
+    [status, isRefused] = [its, true];
+    renewed.length = 0;
+    await withPurse(480, undefined, async (at) => {
+      let hours = 0;
+      const now = Date.now;
+      const clock = mock.method(Date, "now", () => now() + hours * 3_600_000);
+      try {
+        await at.after(11_000);
+        assert(!at.wrong.has("renew"));
+        hours++;
+        await at.after(11_000);
+        assert.ok(at.wrong.has("renew"));
+        isRefused = false;
+        hours++;
+        await at.after(11_000);
+        assert.deepEqual([renewed, at.wrong.has("renew")], [["C1", "C2"], false]);
+      } finally {
+        clock.mock.restore();
+        [status, isRefused] = [{}, false];
+      }
+    }, [], "C2");
+  }
 });
 
 test("a bot without the stake stays out until it has it", async () => {

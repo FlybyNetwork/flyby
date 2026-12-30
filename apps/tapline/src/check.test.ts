@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { mock, test } from "node:test";
-import { type Checked, saysOf } from "./proof.ts";
+import { type Checked, comparedOf, saysOf } from "./proof.ts";
 
 const START = 340_000_000 * 5;
 const COMMIT = { tx: "ab".repeat(32), ledger: 7, from: START - 30, until: START + 40, hash: "cd".repeat(32), isSame: false, isOld: false };
@@ -14,7 +14,7 @@ const engine = { config: { view: async () => ({ value: { feed: new Uint8Array(32
 mock.module("@flyby/sdk", { namedExports: { engineAddress: () => new Uint8Array(32), openFlyby: async () => ({ client: {}, status: { network: { passphrase: "Test" } } }) } });
 mock.module("./totals.ts", { namedExports: { homeOf: async () => "C".repeat(56), look: async () => ({}), rowsOf: () => [] } });
 mock.module("./tapline.ts", { namedExports: { Tapline: { v0_1: engine } } });
-mock.module("./proof.ts", { namedExports: { check: async () => found, saysOf } });
+mock.module("./proof.ts", { namedExports: { check: async () => found, comparedOf, saysOf } });
 registerHooks({ load: (url, context, next) => (url.endsWith(".css") ? { format: "module", source: "", shortCircuit: true } : next(url, context)) });
 mock.module("./chrome.ts", { namedExports: { GATEWAY: "", hubLink() {}, loadStatus: async () => { throw new Error("none"); }, startChrome() {}, stellarLink() {} } });
 
@@ -52,6 +52,14 @@ test("so does the check from a terminal, and it fails", async (t) => {
   assert.match(lines.at(-1)!, DIFFER);
   assert.ok(lines.some((line) => line.includes(COMMIT.tx) && /GIVE ANOTHER ONE/.test(line)));
   assert.deepEqual(exit.mock.calls[0]!.arguments, [1]);
+});
+
+test("a touched square that paid its stake is explained, and any other difference is told as one", () => {
+  assert.equal(comparedOf("A", "won", "won"), "By these prices, A was touched, as the board said.");
+  assert.equal(comparedOf("A", "won"), "By these prices, A was touched.");
+  assert.equal(comparedOf("A", "won", "lost"), "By these prices, A was touched, but the board said missed.");
+  assert.equal(comparedOf("A", "lost", "back"), "By these prices, A was missed, but the board said returned.");
+  assert.match(comparedOf("A", "won", "back"), /^By these prices, A was touched, and the board said that the stake came back\. That's what a touch pays at 1x/);
 });
 
 test("a check says why there is nothing to compare only if that is so", () => {

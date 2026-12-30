@@ -46,6 +46,19 @@ test("the status page is not green while the session is behind with its own even
   assert.deepEqual([linkNow(fresh), cashOutsNow({ waiting: 0, seconds: 0, failed: 0 }, fresh)], [[true, "All saved"], [true, "None waiting"]]);
 });
 
+test("the status page is not green while payouts, commits or results wait for a reason of their own", () => {
+  const cashOuts = { waiting: 0, seconds: 0, failed: 0 }, link = { waiting: 0, seconds: 0, refused: 0, heard: 1, read: 1 };
+  assert.deepEqual(cashOutsNow({ ...cashOuts, spaced: 3 }), [null, "3 wait for up to a day, as their owners have had today's share"]);
+  assert.deepEqual(cashOutsNow({ waiting: 2, seconds: 9, failed: 0, spaced: 1 }), [null, "2 waiting, the first for 9 s. 1 more waits for up to a day, as its owner has had today's share"]);
+  assert.deepEqual(cashOutsNow({ ...cashOuts, uncounted: true }), [null, "Waiting for the first count of the hub's books. 0 waiting"]);
+  assert.deepEqual(cashOutsNow({ waiting: 2, seconds: 300, failed: 0, uncounted: true }), [false, "Waiting for the first count of the hub's books. 2 waiting"]);
+  assert.deepEqual(linkNow({ ...link, over: 1 }), [null, "The commits of 1 app wait for up to a day, as it has cost today's share of fees"]);
+  assert.deepEqual(linkNow({ ...link, waiting: 4, over: 2 }), [null, "On its way: 4. The commits of 2 apps wait for up to a day, as they have cost today's share of fees"]);
+  assert.deepEqual(linkNow({ ...link, results: { seconds: 3700, failing: 3600 } }), [false, "The session's results haven't reached Stellar for 3600 s"]);
+  assert.deepEqual(linkNow({ ...link, results: { seconds: 3700, failing: 299 } }), [true, "All saved"]);
+  assert.deepEqual(linkNow({ ...link, results: { seconds: 60, putOff: 17_000 } }), [null, "The next results are posted in about 5 hours, as the last ones cost much"]);
+});
+
 test("the status page tells of an app whose commits wait while others land", () => {
   const link = { waiting: 1200, seconds: 2, longest: 3600, refused: 0, heard: 1, read: 1 };
   assert.deepEqual(linkNow(link), [null, "On its way: 1,200. One app has waited 3600 s, while others go on"]);

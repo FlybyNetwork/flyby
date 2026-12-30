@@ -70,13 +70,37 @@ test("money goes only to an account that can send it on, and to a passkey's only
 
   await choose("not one of ours");
   assert.equal(due.textContent, "This isn't a file that one of our apps saved.");
+  // Some browsers let go of the file when the next choice is called off.
+  file.files = [];
+  await file.onchange();
+  assert.deepEqual([due.textContent, go.disabled], ["The file stays in your browser.", true]);
   assert(go.disabled);
+
+  // Paid, and then no answer: the sum from before doesn't stay, and the button only looks.
+  own = 50_000_000n;
+  await choose(JSON.stringify({ network: sdk.NETWORKS.testnet, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
+  to.value = Keypair.random().publicKey();
+  waits = Promise.resolve().then(() => { slow = Promise.reject(new Error("503")); slow.catch(() => {}); });
+  await press();
+  assert.match(says.textContent, /^5 XLM went to your account\./);
+  assert.deepEqual([/5 XLM/.test(due.textContent), go.textContent], [false, "Try again"]);
+  [waits, slow, to.value] = [undefined, undefined, ""];
+  await press();
+  assert.equal(left.length, 1);
+  left.length = 0;
 
   // The server that the file names is not asked.
   const network = { ...sdk.NETWORKS.testnet, rpcUrl: "https://operator.example" };
   await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
   assert.match(due.textContent, /counts nothing for you so far\. Enter your address/);
   assert(go.disabled);
+  // With nothing to press, only this can say that the address is wrong.
+  await enter("GABC");
+  assert.match(due.textContent, /^The hub counts nothing for you so far\. What you entered isn't a Stellar address\. It starts with G or C and has 56 characters\.$/);
+  assert(go.disabled);
+  await enter("");
+  await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32), partial: true }));
+  assert.match(due.textContent, /^The hub counts nothing for you so far\..* The file doesn't name all of that session's tokens, so there may be more\.$/);
   // What Stellar says late of the file before is nothing to the one chosen since.
   let answer = () => {};
   slow = new Promise((done) => (answer = done));
@@ -86,7 +110,16 @@ test("money goes only to an account that can send it on, and to a passkey's only
   answer();
   await earlier;
   assert.equal(due.textContent, "This isn't a file that one of our apps saved.");
+  // Without an answer the button looks once more, and sends nothing.
+  slow = Promise.reject(new Error("503"));
+  slow.catch(() => {});
+  await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
+  assert.deepEqual([go.textContent, go.disabled], ["Try again", false]);
+  assert.match(due.textContent, /Check your connection and try again/);
   slow = undefined;
+  await press();
+  assert.match(due.textContent, /counts nothing for you so far/);
+  assert.deepEqual([go.textContent, go.disabled, left.length], ["Take my money out", true, 0]);
   await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
 
   // A contract that isn't there, isn't one passkey's, or that nobody hears of. Then one whose passkey isn't the one on this device.
@@ -198,7 +231,16 @@ test("money goes only to an account that can send it on, and to a passkey's only
   await enter(person);
   await press();
   assert.match(says.textContent, /^The operator has until about .* to answer\. Come back then with the same file\. For now only a part of your money could go there\. That account is locked: no key can move money out of it any more\. Use another address\.$/);
+  // What the account can't take yet can still be put right.
+  fails = [{ token: hub, why: "The account has no trustline for it yet, and can't be paid without one" }];
+  await press();
+  assert.match(says.textContent, /^The operator has until about .* with the same file\. As your account is now, your token C\w{3}…\w{4} couldn't go there\. Your account can't hold it yet\. Add a trustline for it in your wallet, then come back\.$/);
+  left.pop();
   isSilent = true;
+  fails = [{ token: hub, why: "The token refused: the account's trustline has no room for it" }];
+  await press();
+  assert.match(says.textContent, /Your token C\w{3}…\w{4} hasn't arrived\. Your account has a limit for it that is too low\. Raise the limit in your wallet, then come back\.$/);
+  left.pop();
   kept[person] = 0n;
   left.pop();
   fails = [];

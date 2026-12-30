@@ -18,6 +18,7 @@ const CLOSING = "This session is about to end and takes no more deposits. Finish
 const AWAY = "The session isn't answering. This page keeps trying, and what it shows may be old.";
 const CROWDED = "Too many calls from your network. Trying again.";
 const NOT_LIVE = "Too many pages are open on this session, so this one doesn't update by itself. Trying again.";
+const WAITS = "The clock of this session's computer was set back. Until that's over, the session only lets money out.";
 const FULL = "This session is nearly full. For now it only lets money out: withdrawals, and in some apps a call like a refund.";
 
 /** Says so on top of the page while the session does not answer, gives this network no stream or has no more room, and once it is
@@ -34,16 +35,16 @@ export function whenClosing({ url, onCrowded }: Pick<Flyby, "url" | "onCrowded">
     const now = await fetch(`${url}/status`, { signal: AbortSignal.timeout(10_000) })
       .then((r) => {
         if (r.status === 429) away = CROWDED;
-        return r.json() as Promise<{ closing?: boolean; full?: boolean }>;
+        return r.json() as Promise<{ closing?: boolean; full?: boolean; waits?: number }>;
       })
       .catch(() => undefined);
     missed = now ? 0 : missed + 1;
-    if (now) heard(!now.closing && !now.full);
+    if (now) heard(!now.closing && !now.full && !now.waits);
     clearTimeout(next);
-    next = setTimeout(check, now ? 60_000 : 5000);
+    next = setTimeout(check, now ? Math.min(60, (now.waits ?? 59) + 1) * 1000 : 5000);
     // One lost answer is no news.
     if (missed === 1) return;
-    state = now ? [now.closing && CLOSING, now.full && FULL].filter(Boolean).join(" ") : away;
+    state = now ? [now.closing && CLOSING, now.full && FULL, now.waits && WAITS].filter(Boolean).join(" ") : away;
     tell();
   };
   function tell() {

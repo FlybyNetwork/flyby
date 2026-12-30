@@ -1,46 +1,46 @@
-Commit de9d53f7, on a PC under WSL2 with all 16 threads, beside two witnesses of our public sessions at low priority.
+Commit 7e184569, on a PC under WSL2, on 6 of its 16 threads, beside a long test of another program. The PC's load was 7 to 8.
 Our engine, and none of the five engines waited for the disk. FLYBY_ENGINE named a folder with a script called thruput in it:
 exec eatmydata <the folder with our engine>/thruput "$@". The members' own programs ran without that, so what they had signed was on the disk.
 
 $ node evidence/council.ts 9881 10
-2026-12-29T01:20:04.289Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and all its members
-Hub CA3MVCQXQYYMCPAFJUVR5RXQPCUDSWMNM3UEM76RRV4NU4ZBTYN3FQWV, new, and byte for byte contracts/stellar/flyby_hub.wasm
+Engine: thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2, a block every 10 ms at most
+2026-12-30T06:35:03.483Z  Stellar testnet. AMD Ryzen 7 9850X3D 8-Core Processor, one machine for the session and all its members
+Hub CA7TE7JYD2ME2KCN3UDLZSLWVW2VM6ATRCVBJVLN5CSJVT2EEUXA4QJ4, new, and byte for byte contracts/stellar/flyby_hub.wasm
 The hub wants 4 signatures from operator 1: its own, and those of any 3 of these 4 members
-  member 1  GAK3GQW6KTQGBS7YHOS3D3BKXB4UJJ6YM74DCHDK75MPGDW4ZV2ZI5QS, asks soroban-rpc.testnet.stellar.gateway.fm
-  member 2  GBCSP446ZFCFJ6XDO2QF4LC3MDZS5SY47JVB6ZVKMADX2W2PV5Q3PNJN, asks rpc.ankr.com
-  member 3  GAZPBYGTVKYE7WLWPHVT7WCR2RV2TGLGKBY2METGNKMSZAR4IATZHZDR, asks soroban-rpc.testnet.stellar.gateway.fm
-  member 4  GCVR55Y3VAZYCK4OKDNZKAGOWFVEKFH35Y2CEJPYT2WG22QICT2BBVPK, asks rpc.ankr.com
-Before the first commit they had to run what was made while the session opened, which took them 6 s
-App CACNP5R2HREH7DOGDH25AZIQHTU5JAZ2TFR6FDWPJREOYBXJSJ4GEOZC
-Owner of the counter GAYOSS44ZCJZ3EUH25JFRGXJNYZ6IXMUYXRBSUFMELUGO2UURYD4W6JI
-Engine thruput 0.49.1 (commit e68283df) flyby.1, a block every 10 ms at most
+  member 1  GCJVZVD5UMS2MEVWCRXSQSDHYK7FMO3QFW43LBLGJD6LQUCDTRPZ2EKD, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 2  GBI2MKR2LNIMTKFDRC7LKCATZD4E4XABW4X6OQRU25JLI66YSTOKMRW5, asks rpc.ankr.com
+  member 3  GAZF2FQ66YU5IT3BJOUUGBLGVEKLEF3IFFO7U6QOWLUHXMGRUN2GT3OQ, asks soroban-rpc.testnet.stellar.gateway.fm
+  member 4  GAITUBLQEGX23FZIZEKNL3FLGOW34JEEYRWNAVLAM7ND6LMSEDVYITMF, asks rpc.ankr.com
+Before the first commit they had to run what was made while the session opened, which took them 4 s
+App CAEEDKUJUAIDKFAE4MDTAWMXATRCFF7BXMYUMBQGVK3EXHLEXDCSQMMO
+Owner of the counter GDGSCE7ASNP6VPK4AYVI4SJU7RADCREWWRRBLES2E42RKQVXFCAIVT6H
 
 It signs what is right
 The owner locks the counter for the session, at 0
-  https://testnet.steexp.com/tx/bd718fced52c11330990eaf97a8dcc88d18b305c0f4bb902a02671acc7ae5675
-Five taps, and a commit of 5, signed by the operator and members 2, 3, 4
-  https://testnet.steexp.com/tx/e821c9fe6fb649eeafd291b16f2029df14184e9e4022de29504474f656059637
-20 of 50 deposited XLM are cashed out to a friend, signed by the operator and members 1, 2, 4
-  https://testnet.steexp.com/tx/2f093e08f5a5b27fcef86b4fbbb63e5e1e8cfd9f5bafe01e492f97272934f376
+  https://testnet.steexp.com/tx/a977de0495ca5180941615e1fd50981d02449cd9a96c09ad55b5bb81fcaf7f42
+Five taps, and a commit of 5, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/bc912f26d100590f868cf0a29e3a34176d5c79207ec31f1e4b333358a771ef18
+20 of 50 deposited XLM are cashed out to a friend, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/22a8ebf158df187b66513ff4bb57b713405a481e2d6dbe1a2ced6251577c2bb7
 
 What it costs
-10 commits one after another. A member's answer took 12 ms at the median and 880 at most (40 answers).
-  The members ran 100 blocks a second, and were 3 behind at the end
+10 commits one after another. A member's answer took 78 ms at the median and 864 at most (40 answers).
+  The members ran 108 blocks a second, and were 16 behind at the end
   They are asked all at once. From the call to Stellar showing the new count: 5.1 s at the median
-Memory after 8528 blocks:
-  member 1  1360 MB, 1034 of it its engine's
-  member 2  1360 MB, 1034 of it its engine's
-  member 3  1367 MB, 1036 of it its engine's
-  member 4  1367 MB, 1035 of it its engine's
-  the session 1371 MB, 1079 of it its engine's
+Memory after 8582 blocks:
+  member 1  1399 MB, 1018 of it its engine's
+  member 2  1415 MB, 1017 of it its engine's
+  member 3  1399 MB, 1017 of it its engine's
+  member 4  1414 MB, 1017 of it its engine's
+  the session 1390 MB, 1025 of it its engine's
 
 When members are away
 Member 4 is off. A commit of 16 lands all the same, signed by the operator and members 1, 2, 3
-  https://testnet.steexp.com/tx/4e1d0951a29ed16e991f434789b19f4f8daa19b1884250b2ad24f254d5089c61
+  https://testnet.steexp.com/tx/edc10de2bf30d8d9d86773add6b6ea5bdff2e973f78de9727b3f62db2df1877b
 Member 3 is off too. The session plays on, and counts 18. After 30 s Stellar still has 16
   "Only 3 of 4 signatures"
-Both are back, and 4 s later the commit that waited lands, signed by the operator and members 1, 2, 3
-  https://testnet.steexp.com/tx/404046165f13d62a19e0e41dec9bec9715159b48be1157971f7d8dfab807a4d8
+Both are back, and 9 s later the commit that waited lands, signed by the operator and members 1, 2, 3
+  https://testnet.steexp.com/tx/171d1fb2ad4ef2883c86dccb7d6f43d70af23efe267b801cbf8005695893588f
 
 It refuses what is wrong
 Three more taps and a commit: the session counts 21. The operator asks each member to sign that Stellar should have 1,000,000
@@ -55,34 +55,57 @@ Asked about the same commit with 21
   member 4  signs
 The operator sends the 1,000,000 to Stellar with its own signature alone
   refused: NotEnoughSignatures
-  https://testnet.steexp.com/tx/386a0652df78268a221d90b9ba50f381dbb044c8019d1ca16f1b0b217d20abc2
+  https://testnet.steexp.com/tx/019445896a6364c2c482f719ce3e5c5d8de4b8d8dd6d204c4a291ec4eb463240
 It sends it again, with three signatures it made itself in the members' names
   refused: Crypto InvalidInput
-  https://testnet.steexp.com/tx/69eaf245a95de4f419507e68d49baf86859856a3aa08cec3a299080dc9333042
-It asks them to sign that all 108030 XLM deposited with it go to the friend, who is owed nothing
-  member 1  refuses: "Not seen up to block 10594"
-  member 2  refuses: "Not seen up to block 10788"
-  member 3  refuses: "Not seen up to block 10978"
-  member 4  refuses: "Not seen up to block 11166"
+  https://testnet.steexp.com/tx/ad73b3d252b9db65a9cb35258111ebe94d7962289fe08e11e0cd91c9a9ebef7f
+It asks them to sign that all 153030 XLM deposited with it go to the friend, who is owed nothing
+  member 1  refuses: "Not seen up to block 11020"
+  member 2  refuses: "Not seen up to block 11205"
+  member 3  refuses: "Not seen up to block 11392"
+  member 4  refuses: "Not seen up to block 11573"
+Each keeps that question with the operator's signature under it, and the session's log warns of it
 It sends that to Stellar with its own signature alone
   refused: NotEnoughSignatures
-  https://testnet.steexp.com/tx/f17220f57980348c14d366399cd9c47ecd4d73c4ab6f1d31aff4cee63c9da09b
+  https://testnet.steexp.com/tx/7f686eac45239296fe292cc47fa7a98586f36cb424134f57ed7461c6ebf509e9
 The gateway, held back meanwhile, sees that somebody used its operator's account, and commits nothing until it is started again with --take-over
 Started again, it asks for the right one, and 21 lands, signed by the operator and members 1, 2, 3
-  https://testnet.steexp.com/tx/95c1116e978e02418dacd97ebf93a70686147092bc1a6f2c42f470a6f6c69633
+  https://testnet.steexp.com/tx/ff044bd9fb629491f9f3c79d2e8a9a1b7bb14dde6bc56a4c89e9697f04273a6d
 
 It sees a block that was changed
-Member 4 is shown block 11583 with another result. It stops signing, and its page says "Block 11583 comes out differently: its calls make something else than it says"
+Member 4 is shown block 12072 with another result. It stops signing, and its page says "Block 12072 comes out differently: its calls make something else than it says"
 
 Home
 The owner asks for the counter, and has it back at 21. The release is signed by the operator and members 1, 2, 3
-  https://testnet.steexp.com/tx/10b3b8b6a20b35d57dace5a694bce23a1ab040beb9a09f6fe8868ef12ed1dc2e
+  https://testnet.steexp.com/tx/00541f2e844b578a02d97d2837769a632c6f81edaaaaed93a550e44ad3fd3bce
 It counts on Stellar again: 22
-  https://testnet.steexp.com/tx/b49c55189086ad41fb5a4c475b9d58fd3df855ad97ea28d2f5b85b29c5f1ceb3
-2026-12-29T01:23:48.809Z
+  https://testnet.steexp.com/tx/6a90683fddd28cad5ef747971f9cc050873a34c057ddba7dd330674346bfaa29
+2026-12-30T06:38:53.613Z
 
 
-The same command right afterwards, on the same PC and with the same engine, but it waited for the disk after each block.
+The same twice more that morning, to see what an answer waits for. A member writes down what it's asked and what became of it, and waits for the disk each time.
+
+07:35 to 07:39 UTC, on all 16 threads, beside the same long test and with a load of 9 to 11. A wait for the disk took 17 to 18 ms at the median, over 100 small writes before and after:
+
+10 commits one after another. A member's answer took 79 ms at the median and 381 at most (40 answers).
+  The members ran 108 blocks a second, and were 12 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.1 s at the median
+
+07:47 to 07:51 UTC, on 6 threads again, with two more tests beside it. Here nothing waited for the disk, not even the members' own programs. That's only for this measurement, never for a member:
+
+10 commits one after another. A member's answer took 5 ms at the median and 65 at most (40 answers).
+  The members ran 106 blocks a second, and were 81 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.1 s at the median
+
+
+The day before, on 29 December 2026 from 01:20 to 01:24 UTC, with commit de9d53f7, our engine flyby.1 and all 16 threads. The engines didn't wait for the disk.
+A member wrote nothing for an answer then. It was asked in another way too, so its times can't be compared with those above:
+
+10 commits one after another. A member's answer took 12 ms at the median and 880 at most (40 answers).
+  The members ran 100 blocks a second, and were 3 behind at the end
+  They are asked all at once. From the call to Stellar showing the new count: 5.1 s at the median
+
+That again right afterwards, on the same PC and with the same engine, but it waited for the disk after each block.
 It began at 2026-12-29T01:24:56.922Z, on the hub CDWOBUELCHXNXJAKNPPRNWBM3WSQGHOUWDC34SSQ5R37SGHFKDFG25BT. We stopped it once it had these figures:
 
 What it costs

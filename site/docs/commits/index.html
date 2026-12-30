@@ -8,7 +8,11 @@
 pub fn commit(&amp;mut self, delegation: u64) {
     self.only_player(delegation);
     let Config { port, home, .. } = self.config.get();
-    let state = self.counts.at(&amp;delegation).get().to_state();
+    let count = self.counts.at(&amp;delegation).get();
+    let state = count.to_state();
+    // Written anew, as that is exclusive: an increment in this block has to run again rather than be left out.
+    self.counts.at_mut(&amp;delegation).delete_exclusive();
+    self.counts.at_mut(&amp;delegation).add(|sums| *sums = count);
     let score = state.as_slice().try_into().ok();
     port.client().commit(delegation, state);
     port.client()
@@ -39,7 +43,8 @@ pub trait Action {
 <li>An operator sends up to eight transactions of commits a ledger, each for another app. With more busy apps than that, they take turns: the one that has waited longest goes next. So do apps whose actions call the same contract. Apps whose actions call another busy app's own contract share a quarter of the time, and so do those that Stellar failed beside others. With a record on its way home they go up to every other ledger.</li>
 <li>An action that Stellar refuses again and again is given up, so that the ones after it can go. Before that it's tried with no other commit of the operator on its way, so other apps can't be why.</li>
 <li>Don't call the hub from an action or from <code>flyby_undelegate</code>, as Stellar doesn't let a contract be entered twice. Reading a <code>record</code> or our <a href="/docs/prices/">price oracle</a> counts too, and so does <code>market()</code> of our Exchange, so send a price in the data instead.</li>
-<li>Without <a href="/docs/council/">a council</a> the operator could send an action your app never asked for, also alone, and <code>flyby_check</code> isn't asked about its data. Don't let its data alone decide over money your app didn't lock.</li>
+<li id="renew">Don't renew storage with <code>extend_ttl</code> in <code>flyby_check</code>, nor in <code>flyby_action</code>, <code>flyby_undelegate</code> or what they call. On testnet, another 15 days for one of our contracts and its code cost 2.5 to 4 XLM, and the operator pays at most 1 XLM for a transaction. So once a renewal is due there, no commit of your app gets through until somebody else pays for a call to your contract. <a href="/docs/stellar/#renew">Renew it from outside</a> instead. Some of our own contracts still have such a line, also the templates auction, budget, predict and stream, and so do apps started from the counter before it was changed. In your copy, keep it for what users call and <a href="/docs/stellar/#take-it-back">split the helper as the counter does</a>: its <code>only_hub</code> is for what the hub calls. The line costs nothing there as long as they're renewed from outside first.</li>
+<li>Without <a href="/docs/council/">a council</a> the operator could send an action your app never asked for, also alone, and <code>flyby_check</code> isn't asked about its data. So check in <code>flyby_action</code> what always holds in an honest session: an error there drops the action and nothing else. Don't let its data alone decide over money your app didn't lock.</li>
 </ul>
 </section>
 <section id="dropped">

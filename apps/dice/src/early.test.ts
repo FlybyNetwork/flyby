@@ -49,6 +49,7 @@ test("log out logs out, after it said that not all is known", async () => {
   const pressOut = () => body.all.filter(({ tag, textContent }) => tag === "button" && textContent === "Log out");
   const [ask, sure] = pressOut();
   ask!.press();
+  await turns();
   assert(body.all.some(({ textContent }) => /^Anything you haven't kept will stay with this account/.test(textContent)));
   assert.equal(page.reloads, 0);
   sure!.press();

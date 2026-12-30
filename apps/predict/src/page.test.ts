@@ -6,6 +6,7 @@ import * as sdk from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { address, anything, localStorage, session, Store } from "../../pretend.ts";
+import { buttonsOf } from "../../pretend.buttons.ts";
 import type { Bet } from "./bets.ts";
 import { BetEvent, isFrom, Player, SettleEvent } from "./player.ts";
 import type { Settled, Told } from "./table.ts";
@@ -31,7 +32,7 @@ function element(): Element {
 /** What the page does again and again, and with each frame. */
 let [ticks, frame] = [[] as (() => void)[], (_: number) => {}];
 const page = anything({
-  addEventListener() {}, createElement: element, hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() }, querySelectorAll: (of: string) => (of.startsWith("button[id]") ? ["real", "out"].map((id) => elements.get(id)).filter(Boolean) : []),
+  addEventListener() {}, createElement: element, hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() }, querySelectorAll: (of: string) => (of.startsWith("button[id]") ? buttonsOf("predict").map((id) => elements.get(id)).filter(Boolean) : []),
   getElementById: (id: string) => elements.get(id) ?? (elements.set(id, Object.assign(element(), { id })), elements.get(id)),
 });
 Object.assign(globalThis, {
@@ -79,11 +80,13 @@ let who: object | undefined;
 let stays: () => string | undefined;
 let brought = 0;
 let changed: () => void = () => {};
-modules.module("../../signin.ts", { namedExports: { startSignIn: (given: { stays: typeof stays }) => {
+class NotSignedIn extends Error {}
+let needs = async () => who;
+modules.module("../../signin.ts", { namedExports: { NotSignedIn, startSignIn: (given: { stays: typeof stays }) => {
   ({ stays } = given);
   // "Log out" can be pressed before the session has answered.
   assert.equal(stays(), undefined);
-  return { get who() { return who; }, need: async () => who, moneyAgain: async () => void brought++, onChange: (does: typeof changed) => { changed = does; } };
+  return { get who() { return who; }, need: () => needs(), moneyAgain: async () => void brought++, onChange: (does: typeof changed) => { changed = does; } };
 } } });
 
 type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void; take: (events: object[]) => boolean };
@@ -480,7 +483,7 @@ test("a bet whose end is too long ago to find is over, and that is told once", a
   now += 3_600_000;
   await again();
   await wait(600);
-  assert.deepEqual([bets(), notice(), stays()], [[], "2 bets ended while you were away. Your balance is up to date.", "105 XLM"]);
+  assert.deepEqual([bets(), notice(), stays()], [[], "2 bets ended while you were away. Your balance is up to date.", undefined]);
   assert.equal(localStorage.getItem(key), null);
   const before = looked;
   await again();
@@ -543,10 +546,10 @@ test("an unchanged price is explained the first time, a missing one always, and 
 
 test("logging out says what is in the balance and in bets", async () => {
   await visit();
-  assert.equal(stays(), "100 XLM");
+  assert.equal(stays(), undefined);
   press(true);
   await wait(20);
-  assert.equal(stays(), "95 XLM and 5 XLM in bets");
+  assert.equal(stays(), "5 XLM in bets");
 });
 
 test("what old rounds owed is told once it has come", async () => {
@@ -589,7 +592,11 @@ test("the money panel says what a withdrawal leaves behind: open bets, old stake
   await wait(20);
   await again();
   assert.equal(await says({}), "5 XLM are in bets and stay here.");
+  assert.equal(stays(), "5 XLM in bets");
   assert.equal(await says({ left: 10n * TOKEN }), "5 XLM are in bets and stay here. 10 XLM are still on earlier rounds. If you clear this browser's data, they are lost.");
+  assert.equal(stays(), "5 XLM in bets and 10 XLM on earlier rounds");
+  await says({ left: 10n * TOKEN, isFailed: true });
+  assert.equal(stays(), "5 XLM in bets and 10 XLM on earlier rounds and what else you may have on earlier rounds, which couldn't be read,");
 });
 
 test("money that moved shows at once, and the way to it stays also with nothing here", async () => {
@@ -646,4 +653,15 @@ test("before the sign-in a press plays for points, and nothing is sent", async (
   now += 1200;
   tick();
   assert.deepEqual([bets(), has(), latest()], [["won", "lost"], 99.75, ["−5", "+4.75"]]);
+});
+
+test("closing the log-in window is no failure", async () => {
+  await visit({ isIn: false });
+  needs = async () => { throw new NotSignedIn(); };
+  await elements.get("real")!.click();
+  assert.equal(elements.get("notice")!.textContent, "");
+  needs = async () => { throw new Error("offline"); };
+  await elements.get("real")!.click();
+  assert.match(elements.get("notice")!.textContent, /^That didn't work/);
+  needs = async () => who;
 });

@@ -48,7 +48,7 @@ test("no page of ours, nor what the SDK gives a page, uses what only Node has", 
 
 /** What our programs write that holds no key. A new name is either here or kept in. */
 const OPEN = `copied package tsconfig .package-lock package-lock index schema release match settings session accounts numbers numbers-commits names banned-names stopped-feeds ways-out usual-prices newest members differs change
-  alive app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
+  alive -kept app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
 
 const noGit = spawnSync("git", ["--version"], { stdio: "ignore" }).status !== 0 && "git is not here";
 test("a file with keys stays out of git, the image and the dev server, wherever its folder is moved outside public/", { skip: noGit }, async (t) => {
@@ -76,6 +76,9 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   // A new project's keys are in data, and all else is its own.
   const kept = files.map((file) => file.replace("/old/", "/data/dev/"));
   assert.deepEqual(ignored(project, [...files, ...own, ...kept]), kept);
+  // Nor does it keep what its setup and its program write beside the page.
+  const beside = ["app.json", "app-kept.json", "alive.json"].map((name) => `apps/garden/public/${name}`);
+  assert.deepEqual(ignored(project, beside), beside);
   assert.deepEqual([...files, ...own].filter((file) => isKey(basename(file))), files);
   const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n");
   const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");

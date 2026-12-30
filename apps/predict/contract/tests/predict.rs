@@ -990,6 +990,82 @@ fn one_timer_tells_stellar_and_another_takes_over_if_it_is_lost() {
     assert_eq!(counted(told(&g.tick(&bets[5]))), [6]);
 }
 
+/// A timer that sends leaves out a bet that ends in its block, so one of the two has to run again.
+#[test]
+fn a_bet_that_ends_as_another_timer_sends_is_told_to_stellar_too() {
+    for sends_first in [true, false] {
+        let g = Game::new();
+        let first = g.bet("alice", true, 1);
+        g.price(3000, 500);
+        let second = g.bet("bob", true, 1);
+        assert_eq!(told(&g.end(&first, 501))[0].counts[0], 1);
+        // The second one's timer comes late, and then again when it should.
+        let over = g.end_of(&second);
+        g.price(over + 9, 501);
+        let third = g.place("carol", true, 1);
+        g.price(over + 49, 501);
+        assert_eq!(told(&g.tick(&second)), []);
+        let third = g.begin(&[third])[0];
+        g.price(g.end_of(&third) - 1, 502);
+        let (one, other) = if sends_first {
+            (second, third)
+        } else {
+            (third, second)
+        };
+        let ran = g.try_tick(&one);
+        assert_eq!(told(&ran).len(), usize::from(sends_first));
+        assert!(!g.try_tick(&other).is_success());
+        g.env.advance_block();
+        let again = told(&g.tick(&other));
+        let all = if sends_first {
+            assert_eq!(again, []);
+            g.at((*g.task(&third).unwrap().due - g.start) / 1_000_000);
+            told(&g.tick(&third))
+        } else {
+            again
+        };
+        assert_eq!(all[0].counts[0], 3);
+        assert_eq!([second, third].map(|bet| g.task(&bet)), [None, None]);
+    }
+}
+
+/// One call ends all of a player's bets that are over, so their other timers find nothing to do. Those hold up nobody's end,
+/// also while another timer is about to send: else Bob's bet would go by the history, and lose.
+#[test]
+fn timers_with_nothing_left_to_end_hold_up_no_other_bet() {
+    for (bets, takes) in [(1, 2), (5, 2), (10, 2), (14, 3), (19, 3)] {
+        let g = Game::new();
+        let first = g.bet("carol", true, 1);
+        g.price(3000, 500);
+        let second = g.bet("carol", true, 1);
+        assert_eq!(told(&g.end(&first, 501))[0].counts[0], 1);
+        let mut all: Vec<Bet> = (0..bets).map(|_| g.place("alice", true, 1)).collect();
+        all.push(g.place("bob", true, 1));
+        let mut theirs = g.begin(&all);
+        let bob = theirs.pop().unwrap();
+        // This one's timer comes again to tell Stellar, and is late.
+        assert_eq!(told(&g.end(&second, 501)), []);
+        assert!(g.task(&second).is_some());
+
+        // Bob wins at the newest price. The middle of the second that he ends in is lower than where he began.
+        let over = g.end_of(&bob);
+        g.price(over - 5, 400);
+        g.price(over - 3, 502);
+        for block in 1.. {
+            g.at(over + (block - 1) * 10);
+            theirs.retain(|bet| !g.try_tick(bet).is_success());
+            let ran = g.try_tick(&bob);
+            if ran.is_success() {
+                assert_eq!((bets, block), (bets, takes));
+                assert_eq!(settled(&ran), [(502, 1.95)]);
+                break;
+            }
+        }
+        // All that had nothing left to end fit into that last block.
+        assert!(theirs.is_empty() || bets > 11);
+    }
+}
+
 #[test]
 fn a_late_bet_takes_its_place_among_the_newest_or_is_only_counted() {
     let g = Game::new();
@@ -1196,21 +1272,47 @@ fn a_call_that_starts_a_bet_is_far_from_the_gas_there_is() {
 
 #[test]
 fn a_call_that_ends_all_it_can_is_far_from_the_gas_there_is() {
-    let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
-    let bets: Vec<Bet> = (0..=AT_ONCE).map(|_| g.place("alice", true, 1)).collect();
-    let bets = g.begin(&bets);
-    g.price(g.end_of(&bets[AT_ONCE]) - 1, 501);
-    let id = bets[0].id;
-    let result = g.run("carol", move || {
-        let before = gas_remaining();
-        FlybyTasksClient::new(&who("tasks")).run(&who("predict"), id);
-        before - gas_remaining()
-    });
-    assert_eq!(settled(&result).len(), 1 + AT_ONCE);
-    let gas = result.assert_return_as::<u64>();
-    println!("{gas} gas for {} ends", 1 + AT_ONCE);
-    // A call has 25 million.
-    assert!(gas < 5_000_000, "{gas}");
+    for another_sends in [false, true] {
+        let g = Game::funded(TestEnvironment::default(), 1_000_000_000);
+        let place = || (0..=AT_ONCE).map(|_| g.place("alice", true, 1)).collect();
+        let mut sender = None;
+        let bets: Vec<Bet> = if another_sends {
+            let first = g.bet("bob", true, 1);
+            g.price(3000, 500);
+            let second = g.bet("bob", true, 1);
+            g.end(&first, 501);
+            // Its timer comes late, so it sends when these end.
+            let over = g.end_of(&second);
+            g.price(over + 9, 501);
+            let bets = place();
+            g.price(over + 49, 501);
+            assert_eq!(told(&g.tick(&second)), []);
+            sender = Some(second);
+            bets
+        } else {
+            place()
+        };
+        let bets = g.begin(&bets);
+        g.price(g.end_of(&bets[AT_ONCE]) - 1, 502);
+        let id = bets[0].id;
+        let result = g.run("carol", move || {
+            let before = gas_remaining();
+            FlybyTasksClient::new(&who("tasks")).run(&who("predict"), id);
+            before - gas_remaining()
+        });
+        assert_eq!(settled(&result).len(), 1 + AT_ONCE);
+        if let Some(sender) = sender {
+            assert_eq!(told(&result), []);
+            assert!(!g.try_tick(&sender).is_success());
+        }
+        let gas = result.assert_return_as::<u64>();
+        println!(
+            "{gas} gas for {} ends, another sends: {another_sends}",
+            1 + AT_ONCE
+        );
+        // A call has 25 million.
+        assert!(gas < 5_000_000, "{gas}");
+    }
 }
 
 #[test]

@@ -2,8 +2,8 @@
 
 Tap a square on a live price chart. If the line touches it, you win. Test money only.
 
-The contract works out the odds itself, at the first price seen after a tap, and sets the full payout aside then. A hash of the
-prices that decide it goes to Stellar.
+The contract works out the odds itself. It sets the full payout aside as a tap arrives. The first price seen at least 50 ms later
+fixes the odds, and what is set aside is adjusted to them. A hash of the prices that decide it goes to Stellar.
 
 ## Where things are
 
@@ -69,16 +69,31 @@ DIST=/tmp/board node apps/tapline/boards.check.mjs
 One operator runs the session and posts the prices. Read
 [fair play](https://tapline.trade/fair-play/) and [odds](https://tapline.trade/odds/).
 
-- **XLM's odds are for test money.** They're Bitcoin's with more taken off, and tested on [7 hours of its price](../../evidence/odds-xlm-replay.txt)
+- **Bitcoin's odds can be beaten.** A program that we trained on past prices got back 107.3 for every 100 staked on the 5 of 100 squares it
+  picked, over [369 days](../../evidence/odds-bitcoin-program.txt). Real money needs tighter limits for each player and a brake that lasts a day.
+- **XLM's odds are for test money.** They're Bitcoin's with more taken off, and tested on [12 hours of its price](../../evidence/odds-xlm-replay.txt)
   only. That price is also cheaper to push, by [our count](../../evidence/push.txt).
-- **What waits is decided late only if the feed still knows its price.** The feed keeps its last 4,096, which is 40 seconds at the least. A tap that
-  nobody had decided by then gets its stake back. The keeper asks as soon as the price is there, and anyone else may ask too.
-- **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew.
+- **What waits is decided late only if the feed still knows its price.** The feed keeps its last 4,096, which is 40 seconds at the least. At the
+  most that ours posts, that's about seven minutes. A tap that nobody had decided by then counts at 1x: a hit pays its stake back, and a miss
+  loses it. Before that it matters only if the odds rose: how much more the tap
+  pays then depends on the room its column has left. It's nothing if the tap is decided two seconds after it came or later, or once its column
+  has started. Otherwise a player could wait for the touch and choose which of their taps gets it. The keeper asks as soon as the price is there, the player's page after 0.8 seconds, and anyone else may ask too.
+- **A tap can't hold out for its odds.** The contract refuses one that asks for more than 80% of the odds it comes at, so its player's
+  limit always holds, except for a tap whose price the feed has forgotten: that one counts at 1x. In our
+  test a player who could ask for all of them got back more than they staked, by counting mainly when the odds rose.
+- **A column stays open while a tap on it isn't decided,** for up to an hour. Until then the pool can't use what is set aside for it.
+- **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew. If an
+  earlier version made the market, only that one can settle its bets, so end the session with it first. Otherwise `npm start` and the keeper
+  refuse, and change nothing.
+- **A market keeps the numbers it was made with.** After an update with other settings the keeper names the ones that differ. They come with a
+  new market.
 - **If the computer's clock is set back, taps wait.** The time of the blocks stands still until the clock has caught up, and so does a tap
   that waits for its price. After that it counts at a new price, or its stake goes back.
 - **Both prices** are made from eleven exchanges, five of them with spot and futures, without the two highest and two lowest. Someone who
   pushes many at once can still move them. For XLM that's cheap: in our count it costs about $14 to move it by 0.027% for a moment, three
   of its smallest rows, with about $12,400 at hand ([output](../../evidence/push.txt)). That's enough to touch a square.
+  A push can win what a column sets aside for one side of the price, and for both sides if the price also goes there and back:
+  $5,000 a column at the most on Bitcoin, and $4,000 on XLM.
 - **A long gap in the prices costs the pool, on average.** If more than two of a column's five seconds have no price, untouched stakes come back, and
   squares touched before are still paid.
 - **The total held** that goes to Stellar is all the test dollars the market has. Those sent straight to its address count too, though they

@@ -116,8 +116,11 @@ export async function refused(what: string, why: string, sender: Keypair, call: 
     .addOperation(operationOf(call)).setSorobanData(data).setTimeout(120).build();
   tx.sign(sender);
   const hash = Buffer.from(tx.hash()).toString("hex");
-  const sent = await server.sendTransaction(tx);
-  check(sent.status === "PENDING", `Stellar takes ${hash} in: ${sent.status}`);
+  const sent = await until(`Stellar to have room for ${hash}`, async () => {
+    const answer = await server.sendTransaction(tx);
+    return answer.status === "TRY_AGAIN_LATER" ? undefined : answer;
+  }, 60);
+  check(sent.status === "PENDING" || sent.status === "DUPLICATE", `Stellar takes ${hash} in: ${sent.status}`);
   const done = await until(hash, async () => {
     const answer = await server.getTransaction(hash);
     return answer.status === "NOT_FOUND" ? undefined : answer;

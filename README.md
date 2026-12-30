@@ -105,7 +105,7 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
 - A stop in Budget is a record of its own. If the session goes silent for good before it sends that back, it stays locked on the hub.
   No money is in it, and the budget itself can still be taken back.
 - An operator sends up to [eight transactions of commits a ledger](evidence/commits.txt), each for another app, and one withdrawal.
-- Tapline's odds are [tested on recorded prices](https://tapline.trade/odds/) of Bitcoin, and on 7 hours of XLM's. A better program than ours may beat them, and XLM's price is cheaper to push.
+- Tapline's odds are [tested on recorded prices](https://tapline.trade/odds/) of Bitcoin, and on 12 hours of XLM's. A program that we trained beat them on Bitcoin, so they're for test money. XLM's price is cheaper to push.
 - In Holdfast [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 - Private sessions, one session across regions and disputes aren't built.
 
@@ -139,6 +139,12 @@ Moving a contract's state to a faster chain and back isn't our idea:
 - [Caravel](https://github.com/wmendes/caravel), Stellar testnet: app chains that run Soroban code. Validators run every block again and sign checkpoints.
 - [SoroDOOM](https://github.com/kalepail/sorodoom), Stellar testnet: a game whose Soroban contract runs off the ledger. The replay and a hash of the final state are on Stellar.
 
+In what we read of these five, no contract of the app's own checks each commit on the chain, as
+[`flyby_check`](https://flyby.network/docs/stellar/#check) can here. State channels come closest: in
+[Nitro](https://github.com/statechannels/go-nitro/blob/main/docs/protocol-tutorial/0020-execution-rules.md) and
+[Perun](https://github.com/hyperledger-labs/perun-eth-contracts/blob/main/contracts/App.sol), on Ethereum, an app's contract can refuse a
+signed state that a member brings to the chain in a dispute.
+
 We found no other project that borrows a record from a contract on Stellar and gives it back. Two things had to be different from MagicBlock:
 
 - **Two contracts.** On Solana the fast chain runs the same program. Thruput's engine
@@ -146,13 +152,16 @@ We found no other project that borrows a record from a contract on Stellar and g
   [the hub](stellar/hub/src/lib.rs#L842) and [the port](engine/port/src/lib.rs#L137) carry the record between two contracts.
 - **The lock.** On Solana the account gets another owner. A Soroban contract's storage
   [can't](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/persisting-data), so the hub keeps the locked copy.
-  [Your contract refuses changes](stellar/counter/src/lib.rs#L59) until the hub [gives it back](stellar/hub/src/lib.rs#L934).
+  [Your contract refuses changes](stellar/counter/src/lib.rs#L59) until the hub [gives it back](stellar/hub/src/lib.rs#L935).
 
 ## The code
 
 The core is about 5,000 lines in four files: [the hub](stellar/hub/src/lib.rs), [the port](engine/port/src/lib.rs),
 [the bridge](gateway/src/bridge.ts) and [a council member](gateway/src/member.ts).
 [Where the rest is, and how to run the tests](https://flyby.network/docs/project/#source)
+
+Each version is a [release](https://github.com/FlybyNetwork/flyby/releases). Its `flyby-core` archive is the code without the apps, and installs,
+builds and tests by itself.
 
 To take part, open an issue or a pull request ([how](https://flyby.network/docs/project/#take-part)). A hole that could cost somebody something
 goes to [SECURITY.md](SECURITY.md). For a coding agent there's [skill.md](https://flyby.network/skill.md).

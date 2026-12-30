@@ -39,9 +39,10 @@ function quickHub() {
   return { real, quick };
 }
 
+const members: Awaited<ReturnType<typeof startMember>>[] = [];
 async function until(what: string, read: () => unknown, seconds = 400) {
   for (const end = Date.now() + seconds * 1000; !(await read()); await sleep(200)) {
-    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}; ${toText(log.slice(-8)).slice(0, 2500)}`);
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}; ${toText(members.map((m) => m.report())).slice(0, 2500)} ${toText(log.slice(-8)).slice(0, 2500)}`);
   }
 }
 
@@ -90,6 +91,7 @@ test("a member joins a running session and another leaves, and payments go on", 
           tokens: session.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), block: Number((await session.client.getChainTip()).blockHeight), blockMs: 100,
         }
       : await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))).catch(() => undefined);
+    if (url.pathname !== "/status") response.setHeader("newest-block", session.journal.newest);
     response.writeHead(answer ? 200 : 503).end(JSON.stringify(answer));
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -98,7 +100,6 @@ test("a member joins a running session and another leaves, and payments go on", 
     session: url, dir: join(root, name), host: "127.0.0.1", port, stellar: { ...net, rpcUrl }, who: { name },
     report: (event) => log.push({ name, ...event }), onExit: (why) => log.push({ name, why }),
   });
-  const members: Awaited<ReturnType<typeof startMember>>[] = [];
   t.after(async () => {
     await Promise.all(members.map((m) => m.stop()));
     await session?.stop();
@@ -153,6 +154,10 @@ test("a member joins a running session and another leaves, and payments go on", 
   assert.deepEqual(new Set(joining), new Set(keys.slice(2)));
   const print = mock.method(console, "log", () => {});
   const quiet = mock.method(console, "error", () => {});
+  await until("its session", () => existsSync(join(root, "first", "session.json")));
+  // Signed now, it would keep until that number comes.
+  const ahead = { ...JSON.parse(Buffer.from(asked, "base64url").toString()), number: "2" };
+  await assert.rejects(approve(join(root, "first"), Buffer.from(JSON.stringify(ahead)).toString("base64url"), true), /not for the hub's next change/);
   const lines: string[] = [];
   for (const name of ["first", "second", "third", "fourth", "fifth"]) {
     await until("its session", () => existsSync(join(root, name, "session.json")));
@@ -210,7 +215,7 @@ test("a member joins a running session and another leaves, and payments go on", 
   assert(members.every(({ key }) => !refusedLately(line.last(key))));
   await assert.rejects(askCouncil(session!.council!, signer, theft, Buffer.alloc(1), undefined, line), /Only 1 of 4 signatures/);
   for (const name of ["first", "third", "fourth"]) {
-    await until("the refusal", () => unsignedIn(join(root, name)).some(({ why }) => why));
+    await until("the refusal", () => unsignedIn(join(root, name)).some(({ is }) => is === "refused"));
     assert.deepEqual(unsignedIn(join(root, name)).map(({ body }) => body), [toText(theft)]);
   }
   await until("the session to hear of it", () => members.every(({ key }) => refusedLately(line.last(key))));

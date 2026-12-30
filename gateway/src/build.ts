@@ -11,7 +11,7 @@ const FROM = "https://github.com/FlybyNetwork/flyby/releases/download/engine-fly
 /** The finished builds of Thruput's engine with our patches, by system. engine-patches has the patches and how each is built. */
 export const BUILDS: Record<string, { file: string; sha256: string; mb: number }> = {
   "linux-x64": { file: "flyby-engine-linux-x86-64.tgz", sha256: "8384e0c671a1f04a547f85fc942993bf84653159b4adf81e697817c9a8956c8a", mb: 28 },
-  "darwin-arm64": { file: "flyby-engine-macos-arm64.tgz", sha256: "09974a0334e56a30d5deb674fbe3664cf25336f9830177a527c631549cc71c89", mb: 26 },
+  "darwin-arm64": { file: "flyby-engine-macos-arm64.tgz", sha256: "f404fd1c71bc98dc61bffaefa93f03f3f17a40cfeae32cc1fd2c0a7bdc52b916", mb: 26 },
 };
 /** Without a byte for this long, a download is given up. */
 const QUIET_MS = 15_000;

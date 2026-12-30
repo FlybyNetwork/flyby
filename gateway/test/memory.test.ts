@@ -14,6 +14,7 @@ import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { MOST_LANDED } from "../../apps/tapline/keeper/keeper.ts";
 import { ROWS } from "../../apps/tapline/src/chart.ts";
 import { columnAt, COLUMNS, DOLLAR, LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
+import { BARE } from "../../apps/tapline/src/odds.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { PRICE as UNIT, postPrices } from "../src/prices.ts";
@@ -65,7 +66,7 @@ test("Tapline's largest calls leave some of the memory and the gas free", async 
     const me = player.account.address;
     const held = async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: me } }))).value;
     const app = await deploy(wallet, smaller(engineCode("tapline"), free), 50n * TOKEN, (at) =>
-      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more: 0n, thin: 0n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart: 0n, lead: BigInt(LEAD), leastStake: STAKE, mostPayout: 500n * DOLLAR }));
+      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, share: BARE, wildest: BARE.wild, lead: BigInt(LEAD), leastStake: STAKE, mostPayout: 500n * DOLLAR }));
     const at = { client, address: app };
     await fund(wallet, me, 200n * TOKEN);
     while ((await held()) < POOL + 10n * DOLLAR) await session.giveDollars(me).catch(() => sleep(200));
@@ -85,7 +86,7 @@ test("Tapline's largest calls leave some of the memory and the gas free", async 
     // Of the last columns, so that none starts before its taps are in.
     const taps = boxes.slice(-MOST_LANDED - 1);
     assert.equal(taps.length, MOST_LANDED + 1, `only ${boxes.length} boxes are on sale`);
-    const put = await Promise.allSettled(taps.flatMap(({ column, row }) => Array.from({ length: WAITS }, () => run(player, tap.invocation(app, gas(), { column, row, stake: STAKE, least: 100n }), tap))));
+    const put = await Promise.allSettled(taps.flatMap(({ column, row }) => Array.from({ length: WAITS }, () => run(player, tap.invocation(app, gas(), { column, row, stake: STAKE, least: 0n }), tap))));
     const missing = put.filter(({ status }) => status === "rejected") as PromiseRejectedResult[];
     await sleep(500);
     const [one, ...others] = taps;

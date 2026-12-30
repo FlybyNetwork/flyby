@@ -21,22 +21,29 @@ Lines, with comments and empty ones. "New" are those that differ from the origin
   index.html                  31               10 new
   deploy.ts                   17               8 new
 
-The seconds above and the trip below are from before the contract on Stellar kept a lowest price and an error for trades without a valid one,
-and before the page could buy, and take the prices back from a silent session. The lines are with all of that. gateway/test/offer.test.ts makes
-the trip with the lowest price, and buys, on a private Stellar network.
+The seconds above are from before the contract on Stellar kept a lowest price and an error for trades without a valid one, and before the page
+could buy, and take the prices back from a silent session. The lines and the trip are with all of that. The trip is of 30 December 2026, 01:08
+to 01:10 UTC, on the same computer at a load of 55 to 75.
 
 $ node evidence/single-offer.ts
-Deploy both contracts              32.96 s
-Make an offer of XLM at $0.250     10.86 s   session –, Stellar $0.250
-Lend its prices                     7.90 s   session $0.250, Stellar $0.250
-50 changes, one after the other    25.54 s   session $0.300, Stellar $0.250
-Commit                              6.61 s   session $0.300, Stellar $0.300
-One more change                     0.82 s   session $0.333, Stellar $0.300
-Bring them home                     7.88 s   session –, Stellar $0.333
+Deploy both contracts              20.15 s
+Make an offer of XLM at $0.250     19.09 s   session –, Stellar $0.250
+Lend its prices                     4.09 s   session $0.250, Stellar $0.250
+50 changes, one after the other     5.27 s   session $0.300, Stellar $0.250
+Buy for 1 TESTUSD, the first time  14.92 s   session $0.300, Stellar $0.250   4.00 XLM
+Commit                              3.22 s   session $0.300, Stellar $0.300
+Buy again                           5.96 s   session $0.300, Stellar $0.300   3.33 XLM
+Change to a price under $0.200      0.24 s   session $0.001, Stellar $0.300
+Commit                              3.00 s   session $0.001, Stellar none
+Buy again                           0.46 s   session $0.001, Stellar none   refused: The offer has no valid price, so nobody can buy.
+Change to $0.333                    0.06 s   session $0.333, Stellar none
+Bring them home                     8.62 s   session –, Stellar $0.333
+Buy again                           5.94 s   session –, Stellar $0.333   3.00 XLM
 
-On Stellar      CCGCOWMHTYAOJ47OPCCU3ZSOK5XYMWQQDYSLMUJH3ZDPWQNVF364M5WL
-On the session  GfDYWhj13dY6VqkUEadgmw9WNAWJxSvYviHHVAWY36uY
-delegated  https://testnet.steexp.com/tx/a5d7630d6c5883e3533572760c8b4fb905feb1fdd9c4d469901fbf4004ad931b
-committed  https://testnet.steexp.com/tx/2debd497979ceb8aabeae1c116c48d51eef8759e5f52828c10c0e47e1a088058
-undelegation_requested  https://testnet.steexp.com/tx/66367449aabc123bb03fcf3a03de3c01145683e97e60bf4434d7691a8f16eb80
-committed  https://testnet.steexp.com/tx/93549b5151fe55cb1ee42b3f912ac4f3e9a32a095da923b64116d3df304593a5
+On Stellar      CDR45IPNJGBPJW5QTN4APMORDPFPG6BAC2PMKBU2PLSP7GVGVPIIDNKZ
+On the session  A8rNyf1kEocMoEsmEJvs5Dp3grewHoTKdLD6YgFfD1xs
+delegated  https://testnet.steexp.com/tx/838f67ecb594606e60c6eb04fddd169c1b1b9de13185152d686a77fcb805e246
+committed  https://testnet.steexp.com/tx/461839768f311b9b6d9b0063d1595595c93b07afce00b428464552a9dd87b42e
+committed  https://testnet.steexp.com/tx/6ef77cb44053d807c0c7d6c9ec92ff249dc2fd49774e138361faabc25c0efc12
+undelegation_requested  https://testnet.steexp.com/tx/202adcba0379af6452a67751a6b7f1bdf050210afe13804794b9cac61f922348
+committed  https://testnet.steexp.com/tx/638c61a9bfb72ac46d6c0935e4cc2612bd72b23baa3a78577b7050cbae11fdda

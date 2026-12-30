@@ -44,7 +44,7 @@ button {
 button:hover { border-color: var(--soft); }
 .main { min-width: 11rem; color: var(--bg); background: var(--ink); border-color: var(--ink); }
 /* After a while only, or a quick answer makes them flicker. */
-#buttons button:is(:disabled, [aria-disabled="true"]) { color: var(--soft); background: none; border-color: var(--line); cursor: default; transition: 0.2s 0.2s; }
+#buttons button:is(:disabled, [aria-disabled="true"]) { color: var(--soft); background: none; border-color: var(--line); cursor: default; transition: color 0.2s 0.2s, background-color 0.2s 0.2s, border-color 0.2s 0.2s; }
 .quiet, nav button, #take, #wait, #join { color: var(--soft); border-color: transparent; }
 
 

@@ -64,6 +64,8 @@ export function whyNot(e: unknown, refused: Record<string, string> = {}, otherwi
   if (e instanceof NoAnswer && isReplaced(e)) return "A new session has started. Your last press may still have counted in the one before. Reload the page to join the new one.";
   if (e instanceof NoAnswer) return "No answer yet. It may still have gone through, so wait a few seconds and look before you try again.";
   if (known) return known[1];
+  const again = /clock .* set back, so it takes calls again in (\d+ \w+)/.exec(text)?.[1];
+  if (again) return `The clock of the session's computer was set back, so nothing was sent. You can still withdraw. Try the rest again in ${again}.`;
   if (/too much at once|^Too many/.test(text)) return CROWDED;
   if (e instanceof NotTaken) return "The session didn't take that, so nothing was sent. Try again in a moment.";
   return otherwise;

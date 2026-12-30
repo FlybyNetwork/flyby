@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -277,6 +277,9 @@ test("setting up says what comes next, and an old stellar how to get a new one t
   rmSync(join(own, "stellar"));
   for (const one of ["thruput", "cargo"]) rmSync(join(tools, one));
   const { status, stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" });
+  tool("stellar", "echo 'stellar: cannot open shared object file: libdbus-1.so.3' >&2; exit 127");
+  const stuck = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" });
+  assert.deepEqual([stuck.status, stuck.stderr], [1, `${join(tools, "stellar")} doesn't start: stellar: cannot open shared object file: libdbus-1.so.3\nIf that is libdbus, on Ubuntu or Debian: sudo apt install libdbus-1-3\n`]);
   rmSync(join(tools, "stellar"));
   assert.equal(status, 1);
   assert(stderr.includes(`this one is 28, at ${join(tools, "stellar")}. `) && stderr.trimEnd().endsWith(`| sh -s -- --dir="${realpathSync(project)}/.tools/bin"`), stderr);
@@ -337,9 +340,10 @@ test("nothing is made in a folder where its contracts couldn't build, nor from a
   }
   const empty = join(at, "empty");
   mkdirSync(empty);
-  chmodSync(empty, 0o555);
+  // Root can write in any folder, but nobody makes one where a link to nowhere is.
+  symlinkSync("nowhere", join(empty, "garden"));
   assert.equal(make(empty, "garden"), "You can't make a folder here. Go to one that is yours\n");
-  chmodSync(empty, 0o755);
+  unlinkSync(join(empty, "garden"));
   for (const words of [["is-odd"], ["--from", "dice"], ["flyby-sdk.tgz"], ["https://example.com/other.tgz"], ["https://flyby.network/flyby-sdk.tgz", "is-odd"]]) assert.match(make(empty, "garden", ...words), /^It takes only a name: npx /, words.join(" "));
   assert.deepEqual(readdirSync(empty), []);
 });

@@ -80,8 +80,9 @@ test("a row says whose a member is and what it does", () => {
   assert.equal(row({ refused: { why: "Our engine says something else of commit 1 of 4", time: now - 60_000 } })[3], "On, at block 5,000. Its engine got something else than it was asked to sign, 60 seconds ago: Our engine says something else of commit 1 of 4");
   // Whatever became of it since.
   assert.equal(row({ from: 4000 })[3], "On, at block 5,000. Signs no results, as it began with block 4,000");
-  assert.equal(row({ open: 1 })[3], "On, at block 5,000. 1 request open, until its engine has come that far");
-  assert.match(row({ open: 2, left: 3 })[3], /2 requests open, .*\. 3 requests it could neither sign nor call wrong, or had no room for$/);
+  assert.equal(row({ except: "Signs nothing more of 1 of the session's contracts. It left a secret out" })[3], "On, at block 5,000. Signs nothing more of 1 of the session's contracts. It left a secret out");
+  assert.equal(row({ open: 1 })[3], "On, at block 5,000. 1 request it can't decide on yet");
+  assert.match(row({ open: 2, left: 3 })[3], /2 requests it can't decide on yet\. 3 requests it could neither sign nor call wrong, or had no room for$/);
   const refused = { why: "Our engine says something else of commit 1 of 4", time: now - 60_000 };
   for (const [more, on] of [[{ block: 10 }, true], [{ why: "The next block takes in arrival 3" }, true], [{ state: "waiting" }, true], [{ state: "stopped", why: "Block 7 differs" }, true], [{}, false]] as const) {
     assert.match(row({ ...more, refused }, on)[3], /asked to sign, 60 seconds ago: Our engine says something else/);

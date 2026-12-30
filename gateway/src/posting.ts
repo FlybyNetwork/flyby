@@ -46,7 +46,7 @@ export class Posting {
   #news: { left: number; from: number };
   /** By the results since the last round. */
   #cost = 0;
-  #state: { posted?: number; closeFrom?: number; closed?: boolean; failing?: number } = {};
+  #state: { posted?: number; closeFrom?: number; closed?: boolean; failing?: number; putOff?: number } = {};
 
   constructor(books: OpenBooks, calls: ResultCalls, block: () => bigint, stateAfter: (block: bigint) => Promise<Uint8Array>, everyMs = EVERY_MS, now = () => performance.now()) {
     this.#now = now;
@@ -97,7 +97,9 @@ export class Posting {
       round.due ??= due;
       if (!changes.length || round.due <= 0) {
         this.#round = undefined;
-        this.#nextAt = this.#now() + Math.max(this.#everyMs, (this.#cost / MOST_A_DAY) * DAY_MS);
+        const rest = (this.#cost / MOST_A_DAY) * DAY_MS;
+        this.#nextAt = this.#now() + Math.max(this.#everyMs, rest);
+        this.#state.putOff = rest > this.#everyMs ? this.#nextAt : undefined;
         this.#cost = 0;
         this.#state.failing = undefined;
         return false;
@@ -133,9 +135,9 @@ export class Posting {
   }
 
   health() {
-    const { posted, closeFrom, closed, failing } = this.#state;
+    const { posted, closeFrom, closed, failing, putOff = 0 } = this.#state;
     const ago = (at: number) => Math.round((this.#now() - at) / 1000);
-    return { ...(posted !== undefined && { seconds: ago(posted) }), ...(failing !== undefined && { failing: ago(failing) }), ...(closeFrom !== undefined && { closeFrom }), ...(closed && { closed }) };
+    return { ...(posted !== undefined && { seconds: ago(posted) }), ...(failing !== undefined && { failing: ago(failing) }), ...(putOff > this.#now() && { putOff: -ago(putOff) }), ...(closeFrom !== undefined && { closeFrom }), ...(closed && { closed }) };
   }
 
   async #standing() {
@@ -204,6 +206,6 @@ export class Posting {
     }
     await this.#books.told(number, changes);
     this.#most = Math.min(MOST, this.#most * 2);
-    this.#state = { posted: this.#now() };
+    this.#state = { posted: this.#now(), putOff: this.#state.putOff };
   }
 }

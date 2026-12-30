@@ -186,11 +186,15 @@ test("what a pool was given has the stakes of open taps, and what was taken out 
 });
 
 test("the share of our tests is the one in the evidence", () => {
-  const kept = (file: string) => {
-    const text = readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
-    return Math.round(100 - Number(/^all +(.*)$/m.exec(text)![1]!.match(/[\d.]+(?= ±)/g)![3]));
-  };
+  const evidence = (file: string) => readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
+  const kept = (file: string) => Math.round(100 - Number(/^all +(.*)$/m.exec(evidence(file))![1]!.match(/[\d.]+(?= ±)/g)![3]));
   assert.deepEqual({ btc: kept("odds-bitcoin-replay.txt"), xlm: kept("odds-xlm-replay.txt") }, published);
+  // New settings need a new recording.
+  const played = (file: string) => Object.fromEntries([.../^Settings: (.*)$/m.exec(evidence(file))![1]!.matchAll(/(\w+) (\d+)/g)].map(([, key, value]) => [key, BigInt(value!)]));
+  for (const [coin, file] of [["btc", "odds-bitcoin-replay.txt"], ["xlm", "odds-xlm-replay.txt"]] as const) {
+    const { feed, name, mostLost, digits, file: _, ...asked } = PAIRS[coin];
+    assert.deepEqual(played(file), asked, `${name}'s odds aren't those of the evidence`);
+  }
 });
 
 test("a market that takes the place of another goes on from its sums, and leaves the other board alone", () => {

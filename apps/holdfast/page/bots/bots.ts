@@ -412,7 +412,7 @@ export class Company {
         [bot.seat, bot.body, bot.up] = [seat, undefined, undefined];
         if (seat !== undefined) {
           const skill = Math.max(0, Math.min(1, (this.#o.difficulty ?? DIFFICULTY) + (Math.random() - 0.5) / 2));
-          // Holdfast's own ranges (bot.rs SKILL and Bot::playing).
+          // The ranges Bot::new draws from: SKILL in rules/src/bot/character.rs, and 0.6 to 1 in rules/src/bot.rs.
           this.#mind.bot(seat, Math.floor(Math.random() * 2 ** 32), 0.25 + 0.35 * skill, 0.6 + 0.4 * skill);
         }
       }

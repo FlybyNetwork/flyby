@@ -8,6 +8,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { deploy, engineAddress, type Flyby, gas, lasting, oldestKept, run, toEngine, TOKEN } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
+import type { Signs } from "../../alive.ts";
 import { gather, load, sameCode, save } from "../../saved.ts";
 import { answers } from "../src/book.ts";
 import { Exchange, exchange } from "../src/exchange.ts";
@@ -18,6 +19,8 @@ import { close, edgeAt, type Funds, type Offer, quotes, result, scarce, type Set
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
 /** A price older than this is not one to trade at. */
 const STALE_MS = 5000;
+/** A price from so much later than now is one that stands still, as the session's clock was set back, or this computer's is behind. */
+const AHEAD_MS = 1000;
 /** Its offers end this many seconds after the price they were made at, so that they do not
  * outlive it by long. It makes them again when half of that is over. */
 const LASTS = 10;
@@ -67,9 +70,10 @@ export interface MakerOptions {
   /** Whether nobody is there to trade. It then offers nothing, but still answers an order that its price has come to. */
   isAlone?: () => boolean;
   report: (event: Record<string, unknown>) => void;
+  signs?: Signs;
 }
 
-export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, isAlone, report }: MakerOptions) {
+export async function startMaker(flyby: Flyby, { file, app: joined, settings, stock, isAlone, report, signs }: MakerOptions) {
   const { client, status } = flyby;
   const saved: Saved = load(file, () => {
     const seed = () => randomBytes(32).toString("hex");
@@ -255,13 +259,17 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
 
   async function round() {
     const { value: latest, stateBlockHeight: tip } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-    if (latest && latest.at !== heard.at) heard = { at: latest.at, when: Date.now() };
-    const old = () => Date.now() - Math.min(heard.when, Number(heard.at / 1_000_000n)) > STALE_MS;
+    if (latest && latest.at !== heard.at) heard = { at: latest.at, when: performance.now() };
+    const isAhead = () => Number(heard.at / 1_000_000n) - Date.now() > AHEAD_MS;
+    const old = () => {
+      const age = Date.now() - Number(heard.at / 1_000_000n);
+      return age > STALE_MS || isAhead() || performance.now() - heard.when > STALE_MS;
+    };
     const wait = async (why = "no fresh price") => {
       if ((await mine()).length) await put([]);
       now(why);
     };
-    if (!latest || old()) return wait();
+    if (!latest || old()) return wait(isAhead() ? "its price is from later than this computer's clock" : undefined);
     const price = fromFeed(Number(latest.price));
     // A wrong price would not even look like a loss, as trades are counted at it.
     const jumped = steady.price > 0 && Math.abs(price / steady.price - 1) > JUMP;
@@ -352,7 +360,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
 
   // A book from before there was a record goes on without one.
   const endSaves = saved.home ? startSaver(flyby, {
-    wallet, app, home: saved.home, stellar: stellarOf(flyby, owner, saved.home, app, inTurn), isAlone, isPaying: () => !!saved.deposit, report,
+    wallet, app, home: saved.home, stellar: stellarOf(flyby, owner, saved.home, app, inTurn), isAlone, isPaying: () => !!saved.deposit, report, signs,
     hadIt: saved.lent === saved.app,
     came: () => {
       saved.lent = saved.app;

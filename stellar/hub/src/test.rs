@@ -440,6 +440,44 @@ fn what_is_saved_lives_for_a_month() {
     });
 }
 
+/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
+/// This is here as a new app starts with a copy of the counter's own tests, and has no such file yet.
+#[test]
+fn a_commit_to_the_shipped_counter_costs_less_than_an_operator_pays_however_old_it_is() {
+    const SHIPPED: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../contracts/stellar/flyby_counter.wasm"
+    ));
+    // Each on a contract that nothing has renewed: a score, then a count on its way home.
+    for release in [false, true] {
+        let mut w = world();
+        let made = (w.hub.address.clone(), Address::generate(&w.env));
+        w.counter = CounterClient::new(&w.env, &w.env.register(SHIPPED, made));
+        let op = w.operator(1, 1);
+        let d = w.delegate(op);
+        let app = w.counter.address.clone();
+        let store = || w.env.storage().instance();
+        w.env.ledger().with_mut(|l| {
+            l.min_persistent_entry_ttl = TTL;
+            l.sequence_number += 400_000;
+        });
+        let left = w.env.as_contract(&app, || store().get_ttl());
+        assert!(left < TTL / 2);
+        // The operator keeps the hub itself, long before then.
+        let keep = || store().extend_ttl(TTL, TTL);
+        w.env.as_contract(&w.hub.address, keep);
+        let commits = vec![&w.env, w.commit(d, 1, 7, release)];
+        let mut scores = vec![&w.env];
+        if !release {
+            scores.push_back(w.action(1, &app, w.count_bytes(7)));
+        }
+        assert_eq!(w.send(&w.bundle(op, commits, scores)), Ok(()));
+        assert!(w.env.cost_estimate().fee().total < 10_000_000);
+        assert_eq!(w.counter.high_score(), if release { 0 } else { 7 });
+        assert_eq!(w.env.as_contract(&app, || store().get_ttl()), left);
+    }
+}
+
 #[test]
 fn oversized_records_are_refused() {
     let w = world();
@@ -1282,6 +1320,33 @@ fn nobody_is_paid_more_than_they_hold() {
     assert_eq!(w.pay_player(op, 1, &to, 130), Ok(130));
     assert_eq!(w.pay_player(op, 0, &to, 70), Ok(10));
     assert_eq!(w.balance(&w.hub.address), 0);
+}
+
+/// Posted results never add up to more than was lost, so only a mistake of the hub itself could count too much for anyone.
+#[test]
+fn even_a_wrong_account_takes_nothing_from_another_operators_players() {
+    let w = world();
+    let (op, other) = (w.operator(1, 1), w.operator(1, 1));
+    let (to, home) = (Address::generate(&w.env), Address::generate(&w.env));
+    w.put(op, 0, 100);
+    w.put(other, 2, 900);
+    assert_eq!(w.pay_player(op, 0, &to, 40), Ok(40));
+    w.env.as_contract(&w.hub.address, || {
+        let wrong = Account {
+            result: 80,
+            ..Default::default()
+        };
+        save(
+            &w.env,
+            &Key::Account(op, w.token.clone(), w.player(1)),
+            &wrong,
+        );
+    });
+    w.close(op);
+    assert_eq!(w.leave(op, 1, &to), Err(Some(Error::Underfunded)));
+    assert_eq!(w.balance(&w.hub.address), 960);
+    assert_eq!(w.leave(op, 0, &to), Ok(60));
+    assert_eq!(w.pay_player(other, 2, &home, 900), Ok(900));
 }
 
 #[test]

@@ -408,7 +408,10 @@ function landed(count: bigint, start?: number, isSeen = true) {
   $("go").textContent = "Start another";
   after("It's back on Stellar.", "Stop practising", () => {});
   // On a page that has only just opened, nobody is at the controls yet.
-  if (wasAboard) $("go").focus({ preventScroll: true });
+  if (!wasAboard) return;
+  // While a step runs it is off, and what is off takes no focus.
+  $<HTMLButtonElement>("go").disabled = false;
+  $("go").focus({ preventScroll: true });
 }
 
 /** Reads what Stellar holds after a commit, which another tab may have asked for, or this one before a reload. */

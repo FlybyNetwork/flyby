@@ -7,6 +7,8 @@
 // What the engine sent and Stellar has not taken yet waits in `Progress`, saved
 // together with how far the engine was read. Each app has its own queue there.
 // Cash-outs wait in `Payments`.
+//
+// What goes at once, what waits, and what follows a refusal, a lost answer or a restart: https://flyby.network/docs/project/#bridge
 
 import type { rpc } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
@@ -116,6 +118,8 @@ export interface Progress {
   delegated: bigint;
   /** Until when what an app has cost counts against its share, as long as it does. */
   costs?: [app: string, until: number][];
+  /** The share that `costs` goes by. */
+  appFees?: bigint;
 }
 
 export type BridgeEvent =
@@ -223,11 +227,15 @@ interface Release {
   patience: Patience;
   /** How often its app was asked. */
   tries: number;
+  /** How often it said yes. */
+  agreed: number;
   asking: boolean;
   /** When the engine first said it does not hold the record. */
   missing?: number;
 }
 
+/** So often an app can say yes and keep the record, for about four minutes, before the log tells of it. */
+const MOST_AGREED = 8;
 const patience = (clock: Clock) => new Patience(clock, 1000, 60_000);
 const longPatience = (clock: Clock) => new Patience(clock, 2000, 600_000);
 const recordId = (app: string, key: Uint8Array) => `${app}/${Buffer.from(key).toString("hex")}`;
@@ -331,9 +339,12 @@ class Bridge {
     if (options.books && options.calls.results) {
       this.posting = new Posting(options.books, options.calls.results, () => this.read.block - 1n, (block) => stateAfter(options.client, block), undefined, this.clock.now);
     }
-    const { bundles, offers, releases, takenBack, costs, ...read } = options.progress;
-    // Earlier versions went by the computer's clock. If that ran ahead, an app waits for no more than a day.
-    this.costs = new Map(costs?.map(([app, until]) => [app, Math.min(until, this.clock.time() + 2 * DAY_MS)]));
+    const { bundles, offers, releases, takenBack, costs, appFees: before, ...read } = options.progress;
+    const { appFees } = options;
+    const [now, scale] = [this.clock.time(), before && appFees ? Number(before) / Number(appFees) : 1];
+    // As if the share had been this one all along. Earlier versions went by the computer's clock: if that ran ahead, an app waits for no more than a day.
+    this.costs = new Map(appFees ? costs?.map(([app, until]) => [app, Math.min(now + (until - now) * scale, now + 2 * DAY_MS)]) : undefined);
+    for (const app of this.costs.keys()) this.tellOver(app);
     this.read = read;
     this.arrived = read.delegated;
     for (const b of bundles) this.queue(b.app).bundles.push(b);
@@ -369,7 +380,7 @@ class Bridge {
       offers: [...this.offers.values()].flat(),
       releases: [...this.releases].map(([d, { record }]) => (record ? [d, record] : d)),
       takenBack: [...this.takenBack],
-      ...(this.costs.size && { costs: [...this.costs] }),
+      ...(this.costs.size && { costs: [...this.costs], appFees: this.o.appFees }),
     });
     this.changed = false;
   }
@@ -608,8 +619,10 @@ class Bridge {
     } catch (e) {
       // The port has it already: an offer landed after all.
       if (message(e) !== "WrongArrival") throw e;
-      this.extra.delete(arrival);
-      report({ kind: "arrived", arrival });
+      // Or, of one that wasn't offered this time, the refusal did. The port then has no record of it.
+      const isBack = back && !(await FlybyPort.v0_1.delegation.view({ client, address: port, args: { delegation: arrival } })).value;
+      if (!isBack) this.extra.delete(arrival);
+      report({ kind: "arrived", arrival, ...(isBack && { refused: back }) });
       return false;
     }
     return !refused;
@@ -631,7 +644,7 @@ class Bridge {
   private wantBack(delegation: bigint, record?: string) {
     const known = this.releases.get(delegation);
     if (known) known.record ??= record;
-    else this.releases.set(delegation, { record, patience: longPatience(this.clock), tries: 0, asking: false });
+    else this.releases.set(delegation, { record, patience: longPatience(this.clock), tries: 0, agreed: 0, asking: false });
   }
 
   async askReleases() {
@@ -668,6 +681,7 @@ class Bridge {
       await (r.tries ? this.askingAgain.run(owner, ask, undefined, r.tries) : ask());
       // Asked again later if the app said yes but kept it.
       r.patience.failed();
+      if (++r.agreed === MOST_AGREED) this.o.report({ kind: "stuck", what: `release of ${delegation}`, why: `${toBase58(engine_app)} says yes each time that it's asked, and keeps the record` });
       return;
     }
     // A view can be behind an arrival, so once is not enough.
@@ -797,7 +811,7 @@ class Bridge {
   /** What an app's share lets go. Past it a record still goes home, with all that was made before it. One that Stellar
    * keeps refusing takes nothing along, or a single one like that would open the way for all others. */
   private open(app: string, q: Queue) {
-    if (!this.o.appFees || isWithin(this.costs.get(app) ?? 0, this.clock.time())) return q.bundles;
+    if (!this.isOver(app)) return q.bundles;
     const last = q.bundles.findLastIndex((b) => b.commits.some((c) => goesHome(c) && !q.held.has(c.delegation)));
     return q.bundles.filter((b, i) => (i <= last && !isExtra(b)) || b.commits.some(goesHome));
   }
@@ -815,17 +829,23 @@ class Bridge {
   }
 
   private cost(app: string, fee: bigint) {
-    const { appFees, report } = this.o;
+    const { appFees } = this.o;
     if (!appFees) return;
     const now = this.clock.time();
     for (const [other, until] of this.costs) if (until < now) this.costs.delete(other);
-    const before = this.costs.get(app) ?? 0;
-    const until = use(before, now, Number(fee), Number(appFees));
-    this.costs.set(app, until);
+    // What goes home past the share counts no more, or an app with many of those would wait for ever.
+    if (this.isOver(app)) return;
+    this.costs.set(app, use(this.costs.get(app) ?? 0, now, Number(fee), Number(appFees)));
     this.changed = true;
-    if (isWithin(before, now) && !isWithin(until, now)) {
-      report({ kind: "stuck", what: `commits of ${app}`, why: "it has cost its share of a day's fees, so they wait and go more slowly. Records that go home don't" });
-    }
+    this.tellOver(app);
+  }
+
+  private isOver(app: string) {
+    return !!this.o.appFees && !isWithin(this.costs.get(app) ?? 0, this.clock.time());
+  }
+
+  private tellOver(app: string) {
+    if (this.isOver(app)) this.o.report({ kind: "stuck", what: `commits of ${app}`, why: "it has cost its share of a day's fees, so they wait and go more slowly. Records that go home don't" });
   }
 
   /** Bundles that wait for no more than their turn. */

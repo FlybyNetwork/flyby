@@ -150,6 +150,17 @@ export async function check(
   };
 }
 
+const RESULT = { won: "touched", lost: "missed", back: "returned" };
+/** What the prices make of a square, beside what the board said of the bet there. */
+export function comparedOf(square: string, end: NonNullable<Checked["end"]>, told?: string) {
+  const by = `By these prices, ${square} was ${RESULT[end]}`;
+  if (!told || !(told in RESULT)) return `${by}.`;
+  if (told === end) return `${by}, as the board said.`;
+  // With too few prices the stake comes back too, but then these say so as well.
+  if (end === "won" && told === "back") return `${by}, and the board said that the stake came back. That's what a touch pays at 1x, which is what a tap counts at if nobody decides it before the feed has forgotten its price.`;
+  return `${by}, but the board said ${RESULT[told as keyof typeof RESULT]}.`;
+}
+
 /** What a check shows of the session's prices, in words. */
 export function saysOf({ end, commits, isWhole, isSoon, isPast }: Pick<Checked, "end" | "commits" | "isWhole" | "isSoon" | "isPast">) {
   if (commits.some(({ isSame, isOld }) => !isSame && !isOld)) return "The session's prices are not the ones that went to Stellar: the hashes differ.";

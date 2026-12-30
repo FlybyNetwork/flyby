@@ -16,13 +16,18 @@ import { know, refuse, type Who } from "./who.ts";
 const { TOKEN } = sdk;
 const [me, friend, other] = [1, 2, 3].map(() => Keypair.random().publicKey()) as [string, string, string];
 /** Stellar: whether it answers, what the player has there, what the hub has paid, and what it says of other accounts. */
-const fresh = () => ({ isDown: false as boolean | "but for locks and memos", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, canLeave: false, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
+const fresh = () => ({ isDown: false as boolean | "but for locks and memos", lacks: "", there: 70n * TOKEN, paid: 0n, has: true, room: 1000n * TOKEN as bigint | undefined, memo: false, canLeave: false, due: 0n, dues: {} as Record<string, bigint>, asked: [] as string[], ready: undefined as undefined | (() => Promise<void>) });
 let stellar = fresh();
 const answer = <T>(give: () => T) => async () => {
   if (stellar.isDown) throw new Error("429");
   return give();
 };
-mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: async () => { if (stellar.isDown === true) throw new Error("429"); return stellar.memo; }, openHub: () => ({ paid: answer(() => ({ result: stellar.paid })), standing: answer(() => ({ simulation: stellar.canLeave ? {} : { error: "HostError" }, result: { closed: false } })) }) } });
+const openHub = () => ({ paid: answer(() => ({ result: stellar.paid })), standing: answer(() => ({ simulation: stellar.canLeave ? {} : { error: "HostError: Error(WasmVm, MissingValue)" }, result: { closed: false } })),
+  account: async ({ player }: { player: Uint8Array }) => answer(() => ({ result: { deposited: stellar.dues[Buffer.from(player).toString("hex")] ?? stellar.due, result: 0n, paid: 0n } }))() });
+/** What leaving counts, over the same hub. */
+mock.module("../sdk/src/stellar.ts", { namedExports: { ...await import("../sdk/src/stellar.ts"), openHub } });
+const { dueTo } = await import(`../sdk/src/leave.ts${"?here"}`) as typeof sdk;
+mock.module("@flyby/sdk", { namedExports: { ...sdk, lasting: async () => {}, needsMemo: async () => { if (stellar.isDown === true) throw new Error("429"); return stellar.memo; }, openHub, dueTo } });
 const XLM = Asset.native().contractId("Test");
 /** What asks of the account that signed in is the real one, over a Stellar that may not answer. */
 const real = await import("./trust.ts");
@@ -83,8 +88,8 @@ async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coin
   // What the session has of the last call: that it ran, once it has paid something out.
   Object.assign(flyby.client, { getTransactionReceipt: async () => (went.length ? { execution: { result: "return" }, total: totalTo(went.at(-1)!.to) } : null) });
   let change = (_?: object) => {};
-  let stays = (): string | undefined => undefined;
-  const signIn = { who: who as object | undefined, need: async () => signIn.who, onChange: (then: typeof change) => void (change = then), alsoStays: (more: typeof stays) => void (stays = more) };
+  let stays = (): string | undefined => undefined, asks = async (): Promise<unknown> => undefined;
+  const signIn = { who: who as object | undefined, need: async () => signIn.who, onChange: (then: typeof change) => void (change = then), alsoStays: (more: typeof stays, how: typeof asks) => void ([stays, asks] = [more, how]) };
   /** The same account's panel in one more tab. */
   const tab = () => tabs.at(tabs.push(startMoney({ flyby, me: player as never, signIn: signIn as never, name: "app", coins, say: (text) => said.push(text), ...more })) - 1)!;
   const money = tab();
@@ -93,7 +98,10 @@ async function open({ who = { address: me, how: "wallet" } as Partial<Who>, coin
   const field = (id: string) => dialog()!.all.find((one) => one.id === id)!;
   const type = (id: string, value: string) => { field(id).value = value; (field(id).oninput as () => void)(); };
   return {
-    money, tab, held, went, said, player, field, type, stays: () => stays(),
+    money, tab, held, went, said, player, field, type, 
+    /** What a log-out names. The sign-in waits longer for what has no answer. */
+    stays: async () => { await Promise.race([asks(), turns()]); return stays(); },
+    now: () => stays(),
     status: () => dialog()!.all.find((one) => one.className === "money-status")!.textContent,
     /** The button that is there to move money, or to look an address up. */
     go: () => shown().find((one) => one.className === "money-go")!,
@@ -988,16 +996,183 @@ test("the end of a withdrawal leaves the amount of a deposit as it was typed", a
 
 test("a deposit on its way is among what stays behind at a log-out, and so is a withdrawal without an answer", async () => {
   const page = await open(), { purse } = page.money;
-  assert.equal(page.stays(), undefined);
+  // The faucet gives everybody dollars, which this app doesn't show and can't pay out.
+  page.held.TESTUSD = 1000n * TOKEN;
+  assert.equal(await page.stays(), "100 XLM");
   localStorage.setItem(purse["deposit"](purse.coins[0]!).place, `${50n * TOKEN} signed`);
-  assert.equal(page.stays(), "50 XLM on its way");
+  assert.equal(await page.stays(), "100 XLM and 50 XLM on its way");
   const out = { id: "1", symbol: "XLM", to: friend, amount: String(20n * TOKEN), at: Date.now(), calls: called };
   localStorage.setItem(`${purse["place"]}-1`, JSON.stringify(out));
-  assert.equal(page.stays(), "50 XLM on its way and a withdrawal of 20 XLM that has no answer yet");
+  assert.equal(await page.stays(), "100 XLM and 50 XLM on its way and a withdrawal of 20 XLM that has no answer yet");
   localStorage.setItem(`${purse["place"]}-1`, JSON.stringify({ ...out, total: out.amount }));
-  assert.equal(page.stays(), "50 XLM on its way", "Stellar pays that whoever is logged in");
+  assert.equal(await page.stays(), "100 XLM and 50 XLM on its way", "Stellar pays that whoever is logged in");
   localStorage.setItem(`${purse["place"]}-1`, JSON.stringify({ ...out, total: out.amount, isOver: true }));
-  assert.equal(page.stays(), "50 XLM on its way and a withdrawal of 20 XLM that isn't paid yet");
+  assert.equal(await page.stays(), "100 XLM and 50 XLM on its way and a withdrawal of 20 XLM that isn't paid yet");
+});
+
+test("what the hub still counts from an earlier session has a line with that session's file, and is named at a log-out", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const first = await open(), { status } = (first.money.purse as unknown as { flyby: sdk.Flyby }).flyby, now = status.operator;
+  dialog()!.close();
+  // That page noted its tokens. Nothing of it is on its way.
+  status.operator = 1000 + now;
+  leave();
+  // A contract of that session held it for their account, and their keys have nothing.
+  const held = Buffer.from(sdk.standIn(me) as Uint8Array).toString("hex");
+  Object.assign(stellar, { canLeave: true, dues: { [held]: 50n * TOKEN } });
+  stellar.isDown = true;
+  const rows = () => dialogs().at(-1)!.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent);
+  const deaf = first.tab();
+  assert.match((await first.stays())!, /^whatever you have here, which the session hasn't told us yet, and anything that you still have in an earlier session, which Stellar hasn't told us yet,$/);
+  await deaf.open();
+  await turns();
+  assert.deepEqual(rows(), ["Stellar hasn't said yet what an earlier session still has for you. This page goes on asking. "]);
+  leave();
+  stellar.isDown = false;
+  const { purse: seen, open: opens } = first.tab();
+  await opens();
+  await until(() => /^The hub still/.test(rows()[0]!));
+  assert.equal(rows().length, 1);
+  assert.match(rows()[0]!, /^The hub still counts 50 XLM and \$50\.00 for you from an earlier session, as of its last results\. You can take it out with that session's file\./);
+  assert.equal(dialogs().at(-1)!.all.filter(({ textContent }) => textContent === "Save that session's file").length, 1);
+  assert.equal(await first.stays(), "100 XLM and 50 XLM and $50.00 left in an earlier session");
+  // They took it out with the file in another tab, and come back to this one.
+  stellar.dues = {};
+  // Within two minutes the hub isn't asked for that again.
+  tell("visibilitychange");
+  await turns();
+  assert.deepEqual([rows().length, seen.before[0]!["isAsking"]], [1, false]);
+  seen.before[0]!["counted"]!.at -= 121_000;
+  tell("visibilitychange");
+  await until(() => !rows().length);
+  assert.equal(await first.stays(), "100 XLM");
+  // Keys that were put aside have a file of their own.
+  const files: Promise<string>[] = [], aside = new Uint8Array(32).fill(5), save = () => dialogs().at(-1)!.all.filter(({ textContent }) => textContent === "Save that session's file");
+  t.mock.method(URL, "createObjectURL", (blob: Blob) => { files.push(blob.text()); return "blob:"; });
+  localStorage.setItem("app-older-guest-0", JSON.stringify({ engine: [...aside] }));
+  stellar.dues = { [Buffer.from(sdk.engineAddress(sdk.playerOf(Keypair.fromRawEd25519Seed(aside).rawPublicKey())) as Uint8Array).toString("hex")]: 3n * TOKEN };
+  // The pages of other tests heard that too, and noted theirs.
+  for (const key of Object.keys(localStorage)) if (key.startsWith("app-tokens-") && !key.endsWith(`-${now}`)) localStorage.removeItem(key);
+  leave();
+  const later = first.tab();
+  localStorage.removeItem(later.purse.before[0]!["empty"]);
+  await later.open();
+  await until(() => save().length === 1);
+  assert.match(rows()[0]!, /^The hub still counts 3 XLM and \$3\.00 for you from an earlier session, as of its last results\. You had that under keys from before, so it has a file of its own\./);
+  assert.equal(await first.stays(), "100 XLM and 3 XLM and $3.00 left in an earlier session");
+  save()[0]!.press();
+  assert.equal(JSON.parse(await files[0]!).key, Buffer.from(aside).toString("hex"));
+  assert.equal(later.purse.before[0]!.hasFile, false, "that isn't the file for what is open there");
+  localStorage.removeItem("app-older-guest-0");
+  // Of a session without the note only XLM is known, so the log-out can't say that this is all.
+  stellar.dues = {};
+  localStorage.removeItem(later.purse.before[0]!["lists"]);
+  localStorage.setItem(later.purse.before[0]!["file"].replace("-file-", "-given-"), "yes");
+  leave();
+  const { purse } = first.tab();
+  await first.stays();
+  await until(() => !!purse.before[0]?.due);
+  assert.equal(await first.stays(), "100 XLM and whatever an earlier session still has for you in tokens that this browser doesn't know");
+});
+
+test("what a hub counts since it had nothing stays in the list and at a log-out, however often that is drawn", async () => {
+  const first = await open(), { status } = (first.money.purse as unknown as { flyby: sdk.Flyby }).flyby, now = status.operator;
+  dialog()!.close();
+  leave();
+  status.operator = 1000 + now;
+  localStorage.setItem(`app-tokens-hub-${now}`, `${XLM} ${status.tokens[1]!.stellar}`);
+  for (const key of Object.keys(localStorage)) if (key.startsWith("app-tokens-") && !key.endsWith(`-${now}`)) localStorage.removeItem(key);
+  Object.assign(stellar, { canLeave: true });
+  const page = first.tab(), [old] = page.purse.before, rows = () => dialogs().at(-1)!.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent);
+  await page.open();
+  await until(() => !!localStorage.getItem(old!["empty"]));
+  assert.deepEqual([rows(), await first.stays()], [[], "100 XLM"]);
+  dialogs().at(-1)!.close();
+  // That was an hour ago, and the results came since.
+  const hour = Date.now() - 3_000_000;
+  localStorage.setItem(old!["empty"], `${hour} 3600000`);
+  old!["counted"]!.at = hour;
+  stellar.due = 5n * TOKEN / 2n;
+  await page.open();
+  await until(() => rows().length === 1);
+  for (let draws = 2; draws--; ) tell("storage");
+  await first.stays();
+  await turns();
+  assert.match(rows()[0]!, /^The hub still counts 5 XLM and \$5\.00 for you from an earlier session/);
+  assert.equal(dialogs().at(-1)!.all.filter(({ textContent }) => textContent === "Save that session's file").length, 1);
+  assert.equal(await first.stays(), "100 XLM and 5 XLM and $5.00 left in an earlier session");
+  assert.equal(localStorage.getItem(old!["empty"]), null);
+  // Nor does a note that another tab wrote before that say more.
+  localStorage.setItem(old!["empty"], `${hour} 3600000`);
+  tell("storage");
+  assert.equal(rows().length, 1);
+});
+
+test("a log-out names all that they have here, also less than one, the other coin, and what keys from before still have", async () => {
+  const page = await open({ coins: ["TESTUSD"] }), ask = page.stays;
+  Object.assign(page.held, { XLM: 9_000_000n, TESTUSD: 1n });
+  assert.equal(await ask(), "0.9 XLM and $0.0000001");
+  Object.assign(page.held, { XLM: 0n, TESTUSD: 0n });
+  assert.equal(await ask(), undefined);
+  Object.assign(page.player, { behind: new Map([["a", { token: page.money.purse["flyby"].status.tokens[0]!.engine, amount: 20n * TOKEN }]]) });
+  tell("storage");
+  assert.equal(await ask(), "20 XLM under keys that you had before");
+  page.player.isDeaf = true;
+  assert.equal(await ask(), "20 XLM under keys that you had before and whatever you have here, which the session hasn't told us yet,");
+  page.player.isDeaf = false;
+  assert.match(shown().find(({ tag }) => tag === "li")!.textContent, /^20 XLM is still under keys that you had before\. This page brings it here, and tries again each time it loads\.$/);
+});
+
+test("a log-out asks anew, in a panel that was never opened, and names no old sum", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const first = await open(), { status } = (first.money.purse as unknown as { flyby: sdk.Flyby }).flyby, now = status.operator;
+  dialog()!.close();
+  leave();
+  status.operator = 1000 + now;
+  localStorage.setItem(`app-tokens-hub-${now}`, `${XLM} ${status.tokens[1]!.stellar}`);
+  for (const key of Object.keys(localStorage)) if (key.startsWith("app-tokens-") && !key.endsWith(`-${now}`)) localStorage.removeItem(key);
+  Object.assign(stellar, { canLeave: true });
+  Object.assign(first.held, { XLM: 0n, TESTUSD: 0n });
+  const { purse } = first.tab(), [old] = purse.before, all = async () => { await first.stays(); await until(() => !!old!.due); return first.stays(); };
+  assert.equal(await all(), undefined);
+  // They won something, and the last results of the session before came. That was found empty an hour ago.
+  first.held.XLM = 36n * TOKEN;
+  localStorage.setItem(old!["empty"], `${Date.now() - 3_000_000} 3600000`);
+  old!["counted"]!.at = Date.now() - 3_000_000;
+  stellar.due = 5n * TOKEN / 2n;
+  assert.equal(await all(), "36 XLM and 5 XLM and $5.00 left in an earlier session");
+  // Without an answer it names neither what was there nor nothing, whatever a page noted an hour ago.
+  first.player.isDeaf = stellar.isDown = true;
+  localStorage.setItem(old!["empty"], `${Date.now() - 1_800_000} 3600000`);
+  assert.equal(await first.stays(), "whatever you have here, which the session hasn't told us yet, and anything that you still have in an earlier session, which Stellar hasn't told us yet,");
+});
+
+test("a log-out names what lands while it waits, and with a Stellar that doesn't answer still what is here", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const page = await open(), { purse } = page.money;
+  page.held.XLM = 0n;
+  let told = () => {};
+  t.mock.method(purse, "lookBefore", (why?: string) => (why === "out" ? new Promise<void>((done) => (told = done)) : Promise.resolve()));
+  await page.stays();
+  // A bet pays.
+  page.held.XLM = 10n * TOKEN;
+  told();
+  await turns();
+  assert.equal(page.now(), "10 XLM");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  assert.equal(await page.stays(), "whatever you have here, which the session hasn't told us yet,");
+  t.mock.timers.tick(2000);
+  await turns();
+  assert.equal(page.now(), "10 XLM");
+});
+
+test("a log-out counts a win once it is collected, and until then says that it doesn't know", async () => {
+  let come = () => {};
+  const page = await open({ collect: () => new Promise<void>((done) => (come = () => { page.held.XLM = 136n * TOKEN; done(); })) });
+  assert.equal(await page.stays(), "whatever you have here, which the session hasn't told us yet,");
+  come();
+  await turns();
+  assert.equal(page.now(), "136 XLM");
 });
 
 test("so is what an earlier session still owes, until it's paid or taken off the list", async (t) => {
@@ -1011,11 +1186,15 @@ test("so is what an earlier session still owes, until it's paid or taken off the
   keep(then, lost({ id: "paid", to: me, total: "1", isPaid: true }));
   status.operator = now;
   leave();
-  first.tab();
-  assert.equal(first.stays(), "50 XLM that you approved in an earlier session and a withdrawal of 5 XLM that isn't paid yet");
+  const { purse } = first.tab(), knows = () => until(() => !!purse.before[0]!.due);
+  await first.stays();
+  await knows();
+  assert.equal(await first.stays(), "100 XLM and 50 XLM that you approved in an earlier session and a withdrawal of 5 XLM that isn't paid yet");
   localStorage.removeItem(place);
   keep(then, { ...sent, isPaid: true });
-  assert.equal(first.stays(), undefined);
+  await first.stays();
+  await knows();
+  assert.equal(await first.stays(), "100 XLM");
 });
 
 test("what another tab leaves behind is gone on with, from the moment it is noted and each time the panel opens", async (t) => {
@@ -1460,6 +1639,7 @@ test("the list has what an earlier session left, to be removed by hand, and an a
   t.mock.method(Purse.prototype, "follow" as never, () => {});
   const { purse, open: shows } = first.tab(), panel = dialogs().at(-1)!, all = () => panel.all.map(({ textContent }) => textContent);
   await shows();
+  await until(() => !!purse.before[0]!.due);
   const rows = () => panel.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent), to = `${friend.slice(0, 4)}…${friend.slice(-4)}`;
   assert.equal(rows().length, 3);
   assert.match(rows()[0]!, new RegExp(`5 XLM to ${to}: we can't tell whether it went out\\. Look at the account, and remove this once you know\\.`));
@@ -1480,9 +1660,10 @@ test("the list has what an earlier session left, to be removed by hand, and an a
   assert.deepEqual([all().includes(`The 5 XLM from before left for ${to}. We haven't seen it arrive yet.`), amount.value], [true, ""]);
   noted("b", { isPaid: true });
   assert.ok(all().includes(`The 7 XLM from before has arrived at your account. The 5 XLM from before left for ${to}. We haven't seen it arrive yet.`));
-  assert.equal(rows().length, 2);
+  await until(() => rows().length === 2);
   for (let left = 2; left--; ) {
     panel.all.find(({ textContent }) => textContent === "Remove")!.press();
+    await until(() => !!purse.before[0]!.due);
     await turns();
     assert.equal(rows().length, left);
   }
@@ -1511,26 +1692,61 @@ test("what an earlier session owes stays in the list until its own file is saved
   const rows = () => panel.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent), SAVE = "Save that session's file";
   await page.open();
   await turns();
-  assert.deepEqual([rows().length, buttons("Remove").length, buttons(SAVE).length], [4, 0, 0], "nobody has said yet whether that hub can be left");
+  assert.deepEqual([rows().length, buttons("Remove").length, buttons(SAVE).length], [5, 0, 0], "nobody has said yet whether that hub can be left");
   leave();
-  Object.assign(stellar, { isDown: false, canLeave: true });
+  Object.assign(stellar, { isDown: false, canLeave: true, due: 20n * TOKEN });
   const again = first.tab(), last = dialogs().at(-1)!;
   const inLast = (text: string) => last.all.filter(({ tag, textContent }) => tag === "button" && textContent === text);
   const lines = () => last.all.filter(({ tag }) => tag === "li").map(({ textContent }) => textContent);
   await again.open();
-  await until(() => inLast(SAVE).length === 4);
+  await until(() => inLast(SAVE).length === 1);
   assert.equal(inLast("Remove").length, 0);
-  assert.match(lines().find((text) => /7 XLM/.test(text))!, /won't be paid by itself any more\. If you took your money out with that session's file, which you can save from the list/);
-  for (const sum of ["6 XLM left for your account", "5 XLM to", "You approved 20 XLM"]) assert.match(lines().find((text) => text.includes(sum))!, /What Stellar counts for you there you can also take out by yourself, with that session's file\./, sum);
+  assert.match(lines().find((text) => /: .*7 XLM|7 XLM to/.test(text))!, /won't be paid by itself any more\. If you took your money out with that session's file, which you can save from the list/);
+  assert.deepEqual(lines().map((text) => ["The hub still counts 40 XLM", "7 XLM to", "6 XLM left for your account", "5 XLM to", "You approved 20 XLM"].findIndex((sum) => text.includes(sum))).sort(), [0, 1, 2, 3, 4]);
+  assert.match(lines()[0]!, /^The hub still counts 40 XLM and \$40\.00 for you from an earlier session, as of its last results\. Of that, 6 XLM is a withdrawal that isn't paid yet\. You can/);
+  assert.equal(await first.stays(), "100 XLM and 40 XLM and $40.00 left in an earlier session (of that, 6 XLM is a withdrawal that isn't paid yet; a withdrawal of 5 XLM has no answer yet; a withdrawal of 7 XLM isn't paid yet; nobody can tell whether the 20 XLM that you approved were taken)");
+  // Only what has not arrived of it is in there, and nothing that doesn't fit.
+  const [before] = again.purse.before;
+  before!.arrived.set("open", 2n * TOKEN);
+  assert.match(first.now()!, /\(of that, 4 XLM is a withdrawal that isn't paid yet;/);
+  before!.arrived.clear();
+  before!["counted"]!.sums = [{ symbol: "XLM", sum: 5n * TOKEN }];
+  tell("storage");
+  assert.match(lines()[0]!, /^The hub still counts 5 XLM for you from an earlier session, as of its last results\. You can/);
+  assert.match(first.now()!, /^100 XLM and 5 XLM left in an earlier session \(a withdrawal of 6 XLM isn't paid yet; /);
+  // Once they took it all out with the file, the one that ended with the session isn't owed any more.
+  assert.match(first.now()!, /a withdrawal of 7 XLM isn't paid yet/);
+  before!.arrived.set("open", 1n * TOKEN);
+  before!["counted"]!.sums = [{ symbol: "XLM", sum: 4n * TOKEN }];
+  assert.match(first.now()!, /\(a withdrawal of 5 XLM isn't paid yet; /);
+  before!["counted"]!.sums = [];
+  assert.match(first.now()!, / and a withdrawal of 5 XLM that isn't paid yet and /);
+  before!.arrived.clear();
+  assert.equal(first.now(), "100 XLM and 20 XLM that you approved in an earlier session and a withdrawal of 6 XLM that isn't paid yet and a withdrawal of 5 XLM that has no answer yet");
+  before!["counted"]!.sums = [{ symbol: "XLM", sum: 40n * TOKEN }];
   inLast(SAVE)[0]!.press();
   await turns();
   const [{ name, text }] = files as [(typeof files)[0]], saved = JSON.parse(await text);
   assert.deepEqual([name, saved.hub, saved.operator, saved.tokens], [`flyby-app-way-out-${then}.json`, status.hub, then, [XLM, DOLLARS]]);
-  assert.equal(lines().length, 4, "saving it takes nothing away");
+  assert.equal(lines().length, 5, "saving it takes nothing away");
+  // It may be all that names the session, so without room to note that the line stays, and the panel says why.
+  localStorage.removeItem(old["lists"]);
+  const { setItem } = localStorage, full = t.mock.method(localStorage, "setItem", ((place: string, text: string) => {
+    if (place === old["lists"]) throw new Error("QuotaExceededError");
+    setItem.call(localStorage, place, text);
+  }) as never);
+  for (const { ariaLabel } of inLast("Remove") as unknown as { ariaLabel: string }[]) {
+    last.all.find((one) => (one as unknown as { ariaLabel?: string }).ariaLabel === ariaLabel)!.press();
+    await turns();
+    assert.match(last.all.find(({ className }) => className === "money-status")!.textContent, /^This browser has no room to note which session that was, so the line stays\. Free some space/);
+    assert.equal(lines().length, 5);
+  }
+  full.mock.restore();
   for (let left = 4; left--; ) {
     inLast("Remove")[0]!.press();
+    await until(() => !!again.purse.before[0]!.due);
     await turns();
-    assert.equal(lines().length, left);
+    assert.equal(lines().length, 1 + left);
   }
 });
 
@@ -1900,10 +2116,15 @@ test("test dollars from an earlier session wait only for a trustline to that ses
   await until(() => rows().includes("$5.00 is waiting, as your account on Stellar can't take it yet."));
   // Its file couldn't name that token and says so, but has the rest.
   assert.match(rows(), /\$7\.00 left for your account in an earlier session\. This browser can't tell which token that was, so we can't look up whether it arrived\. Look at the account\. /);
-  assert.equal(box.all.filter(({ textContent }) => /so the file doesn't name them all/.test(textContent)).length, 0, "it names the only one");
+  assert.equal(box.all.filter(({ textContent }) => /doesn't name them all/.test(textContent)).length, 0, "it names the only one");
   const count = (text: string) => box.all.filter(({ textContent }) => textContent === text).length;
-  assert.deepEqual([count("Save that session's file"), count("See the account"), count("Remove")], [2, 1, 0]);
+  assert.deepEqual([count("Save that session's file"), count("See the account"), count("Remove")], [1, 1, 0]);
   panel.purse.before[0]!.saved();
+  tell("storage");
+  // The file has the first one's token, and not the other's, which goes only if that hub has no such way out at all.
+  await until(() => count("Remove") === 1);
+  assert.match(rows(), /Look at the account\. /);
+  panel.purse.before[0]!.canLeave = false;
   tell("storage");
   await until(() => count("Remove") === 2);
   assert.match(rows(), /Look at the account, and remove this once you know\./);

@@ -452,9 +452,10 @@ test("a guest whose account is another's game here hears after the page started 
 
 test("the menu says how to have the money back while there is some, and nothing in an app without money", async () => {
   localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
-  let left: string | undefined = "$12.00";
+  let left: string | undefined = "$12.00", isThere = true;
   const line = async (more: Partial<SignInOptions>) => {
-    await open(undefined, undefined, { stays: () => left, ...more });
+    const { signIn } = await open(undefined, undefined, { stays: () => left, ...more });
+    if (isThere) signIn.alsoStays(() => undefined);
     const menu = body.all.findLast(({ id }) => id === "sign-menu")!;
     (menu.onbeforetoggle as (e: object) => void)({ newState: "open" });
     const { hidden, textContent } = menu.all.find(({ className }) => className === "sign-keep")!;
@@ -465,6 +466,70 @@ test("the menu says how to have the money back while there is some, and nothing 
   assert.equal(await line({}), undefined);
   left = undefined;
   assert.equal(await line({ keeps }), undefined);
+  // Before the app's session has answered nobody knows, and the log-out says so.
+  isThere = false;
+  assert.ok(await line({ keeps }));
+  const menu = body.all.findLast(({ id }) => id === "sign-menu")!;
+  menu.all.find(({ textContent, tag }) => tag === "button" && textContent === "Log out")!.press();
+  await turns();
+  assert.ok(menu.all.some(({ tag, textContent }) => tag === "p" && textContent.startsWith("whatever you have here, which the session hasn't told us yet, will stay with this account")));
+  assert.equal(await line({}), undefined);
+});
+
+test("a log-out asks anew what would stay behind, waits three seconds for it, and is off once the menu closes", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  localStorage.setItem("flyby-signed-in", JSON.stringify(wallet(address)));
+  const { signIn } = await open(undefined, undefined, { keeps: "Your XLM is kept by this browser." });
+  mock.timers.enable({ apis: ["setTimeout"] });
+  let known: string | undefined, answer = () => {};
+  signIn.alsoStays(() => known, () => new Promise<void>((done) => (answer = done)));
+  const menu = body.all.findLast(({ id }) => id === "sign-menu")!, to = (newState: string) => {
+    (menu.onbeforetoggle as (e: object) => void)({ newState });
+    if (newState === "closed") (menu.ontoggle as (e: object) => void)({ newState });
+  };
+  const leaves = () => menu.all.find(({ textContent, tag }) => tag === "button" && textContent === "Log out")!;
+  const keep = menu.all.find(({ className }) => className === "sign-keep")!, sure = () => menu.all.find(({ tag, textContent }) => tag === "p" && textContent.includes("will stay with this account"))?.textContent;
+  to("open");
+  assert.equal(keep.hidden, true);
+  known = "36 XLM";
+  answer();
+  await turns();
+  assert.equal(keep.hidden, false, "it goes by the new answer");
+  // What is won since the menu opened counts too.
+  known = undefined;
+  leaves().press();
+  await turns();
+  assert.deepEqual([page.reloads, leaves().ariaDisabled], [0, "true"]);
+  known = "72 XLM";
+  answer();
+  await turns();
+  assert.match(sure()!, /^72 XLM will stay/);
+  // Without an answer it says what it has after three seconds.
+  to("closed");
+  to("open");
+  assert.equal(leaves().ariaDisabled, "false");
+  leaves().press();
+  known = "whatever you have here";
+  mock.timers.tick(2999);
+  await turns();
+  assert.match(sure()!, /^72 XLM/);
+  mock.timers.tick(1);
+  await turns();
+  assert.match(sure()!, /^whatever you have here will stay/);
+  // One that was closed meanwhile logs nobody out.
+  known = undefined;
+  to("closed");
+  to("open");
+  leaves().press();
+  to("closed");
+  answer();
+  await turns();
+  assert.equal(page.reloads, 0);
+  to("open");
+  leaves().press();
+  answer();
+  await turns();
+  assert.equal(page.reloads, 1);
 });
 
 test("a guest whose keys went to another account while the tab slept is not told that they wait here", async () => {
@@ -488,6 +553,7 @@ test("an app that cannot answer yet keeps nobody from signing in or out", async 
   assert.equal((await need).address, address);
   assert.equal(dialog(), undefined);
   body.all.find(({ tag, textContent }) => tag === "button" && textContent === "Log out")!.press();
+  await turns();
   assert.deepEqual([page.reloads, stored()["flyby-signed-in"]], [1, undefined]);
   leave();
   // Nor does a session that is not there keep the dialog from opening, also a second time.

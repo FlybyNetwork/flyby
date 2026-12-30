@@ -92,7 +92,7 @@ async function folder(files: Record<string, string> = {}, port?: number) {
     writeFileSync(join(dir, path), what);
   }
   chmodSync(join(dir, ".tools/bin/thruput"), 0o755);
-  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/failed.ts", "gateway/src/build.ts", "gateway/src/install.ts", "gateway/src/ports.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
+  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/tapline/keeper/older.ts", "apps/failed.ts", "gateway/src/build.ts", "gateway/src/install.ts", "gateway/src/ports.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
   return dir;
 }
 
@@ -117,6 +117,20 @@ function runAny(dir: string, ...args: string[]) {
   return { child, over, until, said: () => said };
 }
 const pidIn = (dir: string, name: string) => Number(readFileSync(join(dir, "gateway", name), "utf8"));
+
+test("packages that can't be fetched are tried twice, and then it says what to do", async () => {
+  const lacks = { "package-lock.json": "{}", "bin/npm": '#!/bin/sh\necho "$@" >> npm-runs\necho "npm error network"\nexit 1\n' };
+  const dir = await folder(lacks), runs = () => readFileSync(join(dir, "npm-runs"), "utf8");
+  chmodSync(join(dir, "bin/npm"), 0o755);
+  const start = () => spawnSync(process.execPath, ["start.ts"], { cwd: dir, encoding: "utf8", env: { ...process.env, FLYBY_ENGINE: "", PATH: `${join(dir, "bin")}:${process.env.PATH}` } });
+  const { status, stderr } = start();
+  assert.equal(status, 1);
+  assert.equal(stderr, "The packages that Flyby needs couldn't be fetched. What npm says above tells why. Check that this computer is online and reaches registry.npmjs.org, then start again.\n");
+  assert.equal(runs(), "ci\nci\n");
+  writeFileSync(join(dir, "bin/npm"), "#!/bin/sh\necho again >> npm-runs\nkill -INT $$\n");
+  assert.equal(start().status, 130);
+  assert.equal(runs(), "ci\nci\nagain\n");
+});
 
 test("an oracle and an app that cannot be set up are left out in one line each, and the rest starts and stops", { timeout: 60_000 }, async () => {
   const dir = await folder({ "apps/oracle/deploy.ts": FAILS, "apps/dice/deploy.ts": FAILS, "apps/auction/house/main.ts": FAILS });
@@ -301,6 +315,24 @@ test("on a server a page is only told of a contract that it was made for", { tim
   const up = (name: string) => [readFileSync(join(dir, "dist", name, "index.html"), "utf8"), JSON.parse(readFileSync(join(dir, "dist", name, "app.json"), "utf8"))];
   assert.deepEqual(["dice", "auction", "budget"].map(up), [["before", { app: "A", old: true, stopped: true }], ["new", { app: "B" }], ["before", { app: "A" }]]);
   assert.match(said(), /budget: the page that is up is for another contract/);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("a start on a session with a Tapline market that only an older version can end touches nothing", { timeout: 60_000 }, async () => {
+  const market = (its: object) => JSON.stringify({ app: "A", hash: "00", mostLost: 2500, funded: true, ...its });
+  const files = { "gateway/data/testnet/session.json": '{"port":"P"}', "apps/tapline/keeper/main.ts": READY, "dist/tapline/index.html": "before", "dist/tapline/assets/before.js": "", "apps/tapline/public/market.json": "{}", "node_modules/vite/bin/vite.js": 'import { mkdirSync, writeFileSync } from "node:fs"; const to = process.argv[process.argv.indexOf("--outDir") + 1]; mkdirSync(`${to}/assets`, { recursive: true }); writeFileSync(`${to}/index.html`, "new");' };
+  const old = await folder({ ...files, "apps/tapline/data/testnet/market-P.json": market({}) });
+  const first = run(old, "--live", "--apps", "site,tapline");
+  assert.equal(await first.over, 1);
+  assert.match(first.said(), /^This session has a Tapline market that another version made .*Go back to it and end the session with it.* its other apps stand still too, and nobody can withdraw/);
+  assert.deepEqual([existsSync(join(old, "gateway/gateway.pid")), readFileSync(join(old, "dist/tapline/index.html"), "utf8")], [false, "before"]);
+
+  // One of an earlier session holds nothing up.
+  const dir = await folder({ ...files, "apps/tapline/data/testnet/market-Q.json": market({}), "apps/tapline/data/testnet/market-P.json": market({ layout: 1 }) });
+  const { child, over, until } = run(dir, "--live", "--apps", "site,tapline");
+  await until("Live: the pages are in dist/");
+  assert.equal(readFileSync(join(dir, "dist/tapline/index.html"), "utf8"), "new");
   child.kill("SIGTERM");
   assert.equal(await over, 0);
 });
@@ -542,11 +574,12 @@ test("a session's file that was cut short is told in words, and nothing starts",
   assert.match(said(), /^\S*session\.json is not complete, so nobody knows which session this is\. Bring back its whole folder .*Delete nothing there\.\n$/);
   const file = join(dir, "gateway/data/testnet/session.json");
   assert.equal(readFileSync(file, "utf8"), cut);
-  // One that can't be read is not damaged.
-  chmodSync(file, 0);
+  // One that can't be read is not damaged. A folder in its place can't, by root either.
+  rmSync(file);
+  mkdirSync(file);
   const second = run(dir, "--apps", "site");
   assert.notEqual(await second.over, 0);
-  assert.match(second.said(), /EACCES/);
+  assert.match(second.said(), /EISDIR/);
   assert.doesNotMatch(second.said(), /Bring back/);
 });
 
@@ -559,4 +592,29 @@ test("a start beside a session names it before anything else", { timeout: 60_000
   assert.equal(await over, 1);
   assert.match(said(), /^Flyby runs already, with a session on testnet whose hub is CHUB\. Stop it first/);
   assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
+});
+
+test("an app that its setup leaves on another session is left out at once, also on a server", { timeout: 60_000 }, async () => {
+  for (const [args, up] of [[[], "Ctrl-C stops everything"], [["--live"], "Live: the pages are in dist/"]] as [string[], string][]) {
+    const dir = await folder({
+      "apps/dice/deploy.ts": 'import { appendFileSync } from "node:fs"; appendFileSync("runs", "."); console.error("Another session has dice now"); process.exit(3);',
+      ...(args.length && { "node_modules/vite/bin/vite.js": 'import { cpSync, mkdirSync, writeFileSync } from "node:fs"; const to = process.argv[process.argv.indexOf("--outDir") + 1]; mkdirSync(`${to}/assets`, { recursive: true }); cpSync("public", to, { recursive: true }); writeFileSync(`${to}/index.html`, "new");' }),
+    });
+    const { child, over, until, said } = run(dir, ...args, "--apps", "site,dice,budget");
+    await until(up);
+    assert.match(said(), /Another session has dice now[^]*Dice is left out, and everything else goes on: dice setup left the app where it is, for the reason above/i);
+    assert.equal(readFileSync(join(dir, "apps/dice/runs"), "utf8"), ".");
+    child.kill("SIGTERM");
+    assert.equal(await over, 0);
+  }
+});
+
+test("the site comes up without its counter while another session has that", { timeout: 60_000 }, async () => {
+  const dir = await folder({ "apps/starter/deploy.ts": 'console.error("Another session has the counter now"); process.exit(3);' });
+  const { child, over, until, said } = run(dir, "--apps", "site,budget");
+  await until("Ctrl-C stops everything");
+  assert.match(said(), /Another session has the counter now[^]*The counter on the site is left out: site setup left the app where it is, for the reason above/);
+  assert.match(said(), /\nFlyby +http.*\nBudget +http/);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
 });

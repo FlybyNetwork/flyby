@@ -98,6 +98,16 @@ test("a jump over the whole square touches it, unless seconds are missing betwee
   assert.equal(over(2.2), 0, "nobody saw a price there");
 });
 
+test("a tap that was decided too late counts at 1x, and a touch pays its stake back", () => {
+  const { bets, state } = page();
+  bets.send(C, SQUARE, 1, 3);
+  bets.open(placed());
+  assert.deepEqual(bets.land(landed(SQUARE, me, DOLLAR))!.landed, { seen: 3, pays: 1 });
+  bets.price(LOW, into(0.5));
+  const { mark, wasHit } = bets.settle(settled(DOLLAR))!;
+  assert.deepEqual([wasHit, state(), mark.counts.payout], [true, "back", 1], "given back and not won");
+});
+
 test("a void column takes a touched square back", () => {
   const { bets, state } = page();
   open(bets);
@@ -167,6 +177,32 @@ test("others' taps show once they count", () => {
   assert.equal(bets.others.size, 1);
 });
 
+test("of two taps of another player on a square the second shows, also if the first came back", () => {
+  const { bets } = page();
+  const turnedDown = { ...settled(DOLLAR), topics: { player: you } } as Settled;
+  bets.see(placed(SQUARE, you));
+  bets.see(placed(SQUARE, you));
+  bets.see(turnedDown);
+  assert.equal(bets.others.size, 0);
+  bets.see(landed(SQUARE, you));
+  assert.equal(bets.others.get(`${C}/${SQUARE}`)?.length, 1);
+});
+
+test("two taps that a reload found undecided count one after the other", () => {
+  const { bets } = page();
+  const shows = () => { const { stake, payout, counts, waits } = bets.mine.get(`${C}/${SQUARE}`)!; return [stake, payout, counts.stake, waits.length]; };
+  bets.restore([has(0, 0, 2)], 1000, true);
+  bets.land(landed());
+  assert.deepEqual(shows(), [2, 4, 1, 1]);
+  bets.land(landed(SQUARE, me, 6n * DOLLAR, 2n * DOLLAR));
+  assert.deepEqual(shows(), [2, 6, 2, 0]);
+
+  const other = page().bets;
+  other.restore([has(0, 0, 2)], 1000, true);
+  assert.equal(other.refuse(settled(DOLLAR))?.stake, 1);
+  assert.equal(open(other)?.counts.stake, 1);
+});
+
 test("others' taps keep their place and colour, light up at the touch and go with their column", () => {
   const { bets } = page();
   for (const player of [you, me, you]) for (const event of [placed(SQUARE, player), landed(SQUARE, player)]) bets.see(event);
@@ -216,6 +252,24 @@ test("what the keeper leaves undone the page asks for itself, again and again", 
   bets.settle(settled(3n * DOLLAR));
   wait(3100);
   assert.deepEqual(calls(COLUMN + 9), []);
+});
+
+test("a new tap on a square doesn't make the page wait longer for those before it", () => {
+  const { bets, wait } = page();
+  const calls = () => bets.overdue(into(-3)).map(({ call }) => call);
+  for (const n of [0, 1]) {
+    if (n) wait(700);
+    bets.send(C, SQUARE, 1, 3);
+    bets.open(placed());
+  }
+  assert.deepEqual(calls(), []);
+  wait(150);
+  assert.deepEqual(calls(), ["land"], "850 ms after the first");
+  bets.land(landed());
+  wait(600);
+  assert.deepEqual(calls(), [], "750 ms after the second");
+  wait(100);
+  assert.deepEqual(calls(), ["land"]);
 });
 
 test("more taps on a square add up, and one that does not count or never came leaves the others", () => {
@@ -368,9 +422,44 @@ test("a square that was paid shows what was paid, though a stake on top of it ca
   assert.deepEqual([mark.state, mark.stake, mark.payout, bets.coming], ["won", 1, 3, 0n]);
 });
 
+test("a stake that came back is news where no tap waits for it: after a reload, also beside what counts there, or once its tap was given up", () => {
+  const back = [{ ...settled(DOLLAR), fields: { ...settled(DOLLAR).fields, counted: false } } as Settled];
+  const { bets } = page();
+  assert.deepEqual(bets.unawaited(back), back, "this page never had it");
+  bets.send(C, SQUARE, 1, 3);
+  bets.open(placed());
+  assert.deepEqual(bets.unawaited(back), [], "its square tells of it");
+  bets.land(landed());
+  assert.deepEqual(bets.unawaited(back), back, "another tap counts there");
+  const { mark } = bets.send(C, SQUARE + 1, 1, 3);
+  const other = [{ ...back[0]!, fields: { ...back[0]!.fields, row: BigInt(SQUARE + 1) } }];
+  assert.deepEqual(bets.unawaited(other), []);
+  bets.drop(mark);
+  assert.deepEqual(bets.unawaited(other), other);
+  assert.deepEqual(bets.unawaited([{ ...back[0]!, fields: { ...back[0]!.fields, counted: true } }, placed()]), [], "a square that ended is told of elsewhere");
+});
+
 test("a tap that came back says since when the session had it", () => {
   const { bets, wait } = page();
   bets.open(placed());
   wait(1000);
   assert.equal(bets.refuse(settled(DOLLAR))!.since, 1000);
+});
+
+test("what a second tap on a square counts at is told in hundredths, however sums of dollars come out", () => {
+  const units = (amount: bigint) => Number(amount) / Number(DOLLAR);
+  for (const stakes of [[1, 1], [1, 0.1], [0.1, 5], [5, 0.1], [0.1, 0.1]]) for (let pays = 105; pays <= 1000; pays++) for (const late of [false, true]) {
+    const { bets } = page();
+    const [first, second] = stakes.map(inUnits) as [bigint, bigint];
+    const its = (stake: bigint) => (stake * BigInt(pays)) / 100n;
+    const tap = (stake: bigint, all: bigint, payout: bigint) => {
+      bets.send(C, SQUARE, units(stake), units(its(stake)));
+      const { fields, ...event } = placed();
+      bets.open({ ...event, fields: { ...fields, stake } } as Placed);
+      return bets.land(landed(SQUARE, me, payout, all))!.landed;
+    };
+    tap(first, first, its(first));
+    const told = tap(second, first + second, its(first) + (late ? second : its(second)));
+    assert.deepEqual(told, { seen: pays / 100, pays: late ? 1 : pays / 100 });
+  }
 });

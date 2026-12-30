@@ -100,7 +100,7 @@ pub trait Check {
 <li>The choice is made when the record is locked, and holds until it's released or <a href="#if-the-operator-goes-quiet">taken back</a>. A take-back isn't checked, as it returns a state that passed.</li>
 <li>Every honest state has to pass, the last one too, or the record can only come home by a take-back. Write that as a test. If your contract has no <code>rollback</code>, don't use a check without one.</li>
 <li>For a rule about time, read <code>env.ledger().timestamp()</code> and leave some room. The session's clock is another one, and a commit can land late.</li>
-<li>It runs in the operator's transaction, so keep it small. One that needs more than Stellar allows stops the commits of your app only.</li>
+<li>It runs in the operator's transaction, so keep it small. One that needs more than Stellar allows, or costs over 1 XLM, stops the commits of your app only. So <a href="/docs/commits/#renew">never renew storage</a> in it.</li>
 </ul>
 </section>
 <section id="take-it-back">
@@ -132,12 +132,18 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64
 }
 
 pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Error> {
-    hub(&amp;env).address.require_auth();
+    only_hub(&amp;env);
     let user = Address::from_xdr(&amp;env, &amp;key).map_err(|_| Error::BadState)?;
     env.storage()
         .persistent()
         .set(&amp;Key::Count(user), &amp;decode(&amp;state)?);
     Ok(())
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &amp;Env) {
+    let hub: Address = env.storage().instance().get(&amp;Key::Hub).unwrap();
+    hub.require_auth();
 }</code></pre>
 <p>Don't call the hub from <code>flyby_undelegate</code>. Stellar doesn't let a contract be entered twice, so only <a href="#if-the-operator-goes-quiet"><code>rollback</code></a> could bring the record back.</p>
 </section>
@@ -160,7 +166,7 @@ pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
 <ul>
 <li><code>rollback</code> returns the last committed state. It doesn't call <code>flyby_undelegate</code>.</li>
 <li>If the session still has the record then, only your app there can close it, by releasing it. The operator can't. Until then it can go on changing there, but nothing of it reaches Stellar any more.</li>
-<li>Stellar archives a contract that nobody renews. Renew yours with <code>extend_ttl</code>, as the counter does for 30 days whenever it talks to the hub.</li>
+<li id="renew">Stellar archives a contract that nobody renews. The counter renews itself for 30 days with <code>extend_ttl</code> when a user calls it. A record can be on a session for longer than that, and <a href="/docs/commits/#renew">a commit can't pay for it</a>, so run <code>node deploy.ts</code> again every week, by cron for example. With 24 days or less left, it pays for 30 days again. After about 30 days without any of this the contract is archived. A commit then costs over 1 XLM as a rule, which is more than an operator pays, so it waits until somebody pays for a call to your contract. Any account can do the same with Stellar's <code>extendFootprintTtl</code>, for the contract and its code. None of this covers what your contract stores for each user. If Stellar has archived such an entry, the commit that brings the record home also pays to restore it. That's little for a small one like the counter's. If yours are large, call <code>extend_ttl</code> on the entry when its user lends the record, and extend it from outside while the record is away for longer.</li>
 </ul>
 </section>
 </article>

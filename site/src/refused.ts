@@ -7,22 +7,24 @@ const MANY = 10;
 
 /** What the status page says of withdrawals, and whether that is good. `null` is neither. */
 export function cashOutsNow(cashOuts: Status["cashOuts"], link?: Status["link"]): [good: boolean | null, text: string] {
-  const { waiting, seconds, held, failed, noTrustline = 0, tooLittle = 0, fullOrFrozen = 0, closed = {} } = cashOuts;
-  const wait = `${waiting.toLocaleString("en")} waiting`, again = refusedText(cashOuts);
+  const { waiting, seconds, held, uncounted, failed, noTrustline = 0, tooLittle = 0, fullOrFrozen = 0, spaced = 0, closed = {} } = cashOuts;
+  const turns = spaced && `${spaced.toLocaleString("en")}${waiting ? " more" : ""} ${spaced === 1 ? "waits for up to a day, as its owner has" : "wait for up to a day, as their owners have"} had today's share`;
+  const wait = `${waiting.toLocaleString("en")} waiting`, again = `${turns ? `. ${turns}` : ""}${refusedText(cashOuts)}`;
   if (held) return [false, `Paused, as the hub's books have less than the session owes. ${wait}${again}`];
+  if (uncounted) return [seconds >= SLOW_S ? false : null, `Waiting for the first count of the hub's books. ${wait}${again}`];
   const shut = (why: "paused" | "limit") => Object.values(closed).filter((c) => c.why === why).map((c) => c.seconds);
   const goOn = (all: number[]) => `They go on by themselves ${inAbout(Math.max(...all))}. ${wait}${again}`;
   if (shut("paused").length) return [false, `Paused by the operator. ${goOn(shut("paused"))}`];
   if (shut("limit").length) return [null, `The operator's limit for today is reached. ${goOn(shut("limit"))}`];
   const odd = failed - noTrustline - tooLittle - fullOrFrozen;
   const isBlind = !!link?.index || (link?.read ?? 0) >= SLOW_S;
-  const good = seconds >= SLOW_S || odd >= MANY ? false : odd > 0 || isBlind ? null : true;
+  const good = seconds >= SLOW_S || odd >= MANY ? false : odd > 0 || isBlind || spaced ? null : true;
   return [good, waiting ? `${wait}, the first for ${seconds} s${again}` : again.slice(2) || (isBlind ? "It can't tell of new ones" : "None waiting")];
 }
 
 /** What it says of the link to Stellar. */
 export function linkNow(link: NonNullable<Status["link"]>): [good: boolean | null, text: string] {
-  const { waiting, seconds, longest = 0, heard, read = 0, reset, index } = link;
+  const { waiting, seconds, longest = 0, over = 0, heard, read = 0, reset, index, results } = link;
   // One app's fault, which holds up nobody else.
   const own = recordsRefused(link);
   if (reset) return [false, "Stellar's network has begun again, and this session's hub is gone with all in it"];
@@ -30,8 +32,15 @@ export function linkNow(link: NonNullable<Status["link"]>): [good: boolean | nul
   if (index) return [false, `The session is ${index} s behind in reading its own events, so new commits and cash-outs wait`];
   if (read >= SLOW_S) return [false, `The session hasn't read its own events for ${read} s, so new commits and cash-outs wait`];
   if (seconds >= SLOW_S) return [false, `${waiting.toLocaleString("en")} commits waiting, and none has landed for ${seconds} s`];
-  if (longest >= SLOW_S) return [null, `On its way: ${waiting.toLocaleString("en")}. One app has waited ${longest} s, while others go on${own}`];
-  return [true, waiting ? `On its way: ${waiting.toLocaleString("en")}${own}` : `All saved${own}`];
+  if ((results?.failing ?? 0) >= SLOW_S) return [false, `The session's results haven't reached Stellar for ${results!.failing} s`];
+  const isLate = longest >= SLOW_S;
+  const text = [
+    waiting && `On its way: ${waiting.toLocaleString("en")}`,
+    isLate && `One app has waited ${longest} s, while others go on`,
+    over && `The commits of ${over === 1 ? "1 app" : `${over.toLocaleString("en")} apps`} wait for up to a day, as ${over === 1 ? "it has" : "they have"} cost today's share of fees`,
+    results?.putOff && `The next results are posted ${inAbout(results.putOff)}, as the last ones cost much`,
+  ].filter(Boolean).join(". ");
+  return [isLate || over || results?.putOff ? null : true, (text || "All saved") + own];
 }
 
 function inAbout(seconds: number) {

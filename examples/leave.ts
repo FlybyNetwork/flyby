@@ -19,7 +19,7 @@ if (!file || !values.to) {
   console.error("Call it like this: npm run leave -- <file> --to G… (or C…)");
   process.exit(1);
 }
-const { key, refused, ...session } = JSON.parse(await readFile(file, "utf8")) as Left & { key?: string; refused?: string[] };
+const { key, refused, partial, ...session } = JSON.parse(await readFile(file, "utf8")) as Left & { key?: string; refused?: string[]; partial?: boolean };
 // The server named in the file may have been the operator's own, and gone with it.
 session.network = Object.values(NETWORKS).find(({ passphrase }) => passphrase === session.network.passphrase) ?? session.network;
 const seed = key === undefined ? undefined : Uint8Array.from(Buffer.from(key, "hex"));
@@ -50,5 +50,7 @@ if (waitFor) {
   console.log(`The operator has until ledger ${waitFor.ledger} to answer, in about ${hours} ${hours === 1 ? "hour" : "hours"}. Run this again then.`);
 } else if (!paid.length && !failed.length) console.log("Nothing is due.");
 for (const { token, amount } of paid) console.log(`${Number(amount) / 1e7} of ${token} went to ${values.to}`);
-for (const { token, why } of failed) console.error(`${token} ${waitFor ? "will" : "did"} not reach ${values.to}: ${why}`);
-if (failed.length) process.exitCode = 1;
+for (const { token, why } of failed) console.error(`${token} ${waitFor ? "could not go to" : "did not reach"} ${values.to}${waitFor ? " as it is now" : ""}: ${why}`);
+if (partial) console.log("The file doesn't name all of that session's tokens, as the browser didn't know them. There may be more for you.");
+// While the wait runs, the first step has worked.
+if (failed.length && !waitFor) process.exitCode = 1;

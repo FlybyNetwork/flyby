@@ -319,6 +319,9 @@
           },
           "200": {
             "description": "Up to 100 blocks in a row, without the newest one",
+            "headers": {
+              "newest-block": { "schema": { "type": "integer" }, "description": "The newest block that this address can give now. Left out if the first block comes from a packed file" }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1253,7 +1256,25 @@
                 },
                 "unsettled": {
                   "type": "boolean",
-                  "description": "There is no price, or what it is made from is too little or unusually far apart, or was within the last five seconds"
+                  "description": "What the price is made from is too little or unusually far apart, or was within the last five seconds"
+                },
+                "missing": {
+                  "type": "object",
+                  "description": "There is no price now. Otherwise left out",
+                  "required": [
+                    "why",
+                    "seconds"
+                  ],
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "description": "What the price lacks, in a few words to show to a person. They can change"
+                    },
+                    "seconds": {
+                      "type": "integer",
+                      "description": "For how long there has been none"
+                    }
+                  }
                 }
               }
             }
@@ -1306,6 +1327,10 @@
           "full": {
             "type": "boolean",
             "description": "True while there is so little room that the session takes only cash-outs. Otherwise left out"
+          },
+          "waits": {
+            "type": "integer",
+            "description": "The clock of the session's computer was set back, and its blocks go on from where they were. For at least this many seconds, and up to two more if a price is away, it takes no calls, but for those that bring money out. Otherwise left out"
           },
           "noPrice": {
             "type": "array",
@@ -1369,6 +1394,10 @@
               "held": {
                 "type": "boolean",
                 "description": "True while nobody is paid, because the hub's books have less than the session owes. Otherwise left out"
+              },
+              "uncounted": {
+                "type": "boolean",
+                "description": "True after a start until the hub's books are counted for the first time. Nobody is paid before that. Otherwise left out"
               }
             }
           },
@@ -1437,6 +1466,10 @@
                   "failing": {
                     "type": "integer",
                     "description": "For how many seconds none get to Stellar. Otherwise left out"
+                  },
+                  "putOff": {
+                    "type": "integer",
+                    "description": "In how many seconds the next are posted, while they wait for longer than usual as the last ones cost much. What a cash-out needs is posted at once. Otherwise left out"
                   },
                   "closeFrom": {
                     "type": "integer",

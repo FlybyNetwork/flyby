@@ -273,10 +273,14 @@ test("a counter's owner is the same after a reload, and gets it home with a sess
   [answers, record, held, lets, sequence] = [true, undefined, undefined, true, 100];
   await open("starter");
   await has("over");
+  assert.match(says(), /Hand it over to the session/);
   press("over");
   await has("add", "commit", "home");
+  // What the buttons do that are on now.
+  assert.match(says(), /Commit writes the total to Stellar/);
   await open("starter");
   await has("add", "commit", "home");
+  assert.match(says(), /Commit writes the total to Stellar/);
   assert.deepEqual([part("here").textContent, part("there").textContent], ["6", "5"]);
   [answers, lets] = [false, false];
   await open("starter");

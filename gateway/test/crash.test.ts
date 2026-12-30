@@ -1,13 +1,13 @@
 // The gateway is killed without warning, again and again, while people use it.
 // Needs a local Stellar network; see NETWORKS.local in the SDK.
 // With TRIMS=20, and FLYBY_ENGINE for an engine that can, it also goes on until old blocks went that many times, with a kill
-// each time, and then checks the session as a witness does: its first blocks, and all since its newest state. The engine has
-// written one down after some 150,000 blocks.
+// and a count of all money each time, and then checks the session as a witness does: its first blocks, and all since its newest
+// state. After each of them it writes a line to flyby-trims.txt in the folder for temporary files.
 
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -37,7 +37,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import type { Block } from "../src/journal.ts";
-import { whole } from "../src/member.ts";
+import { startMember, whole } from "../src/member.ts";
 import { XLM_LOW } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
@@ -57,6 +57,8 @@ const TRIMS = Number(process.env.TRIMS ?? 0);
 const KEEPS = TRIMS ? ["--keep-hours", "0.01"] : [];
 /** Some blocks as the session gave them before they went, by height. */
 const live = new Map<number, Block>();
+/** What the faucet gave to those who only play. */
+let given = 0n;
 
 /** What the session gives of its blocks from one on. */
 async function givenFrom(height: number) {
@@ -155,9 +157,17 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   let playing = true;
   t.after(() => (playing = false));
   const { increment, commit, count } = EngineCounter.v0_1;
+  let paused = false;
+  let [times, outs] = [0n, 0n];
   const deposits = (async () => {
-    for (let i = 1n; playing; i++) {
-      const args = { from: user, operator, token: token.stellar, player: me, amount: i * TOKEN };
+    while (playing) {
+      if (paused) {
+        await sleep(50);
+        continue;
+      }
+      // Each has an amount of its own, like each cash-out below, so one that's lost never makes up for one that comes twice. Alice's
+      // 10,000 last for hours.
+      const args = { from: user, operator, token: token.stellar, player: me, amount: TOKEN / 2n + ++times };
       (await (await hub.deposit(args)).signAndSend()).result.unwrap();
       deposited += args.amount;
     }
@@ -165,10 +175,11 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   const play = (async () => {
     // Calls fail while the gateway is away. What did land is read back at the end.
     while (playing) {
-      for (const call of [
+      if (paused) await sleep(50);
+      else for (const call of [
         increment.invocation(game, gas(), { delegation }),
         commit.invocation(game, gas(), { delegation }),
-        FlybyToken.v0_1.exit.invocation(tokenAt, gas(), { to: toEngine(user), amount: TOKEN }),
+        FlybyToken.v0_1.exit.invocation(tokenAt, gas(), { to: toEngine(user), amount: TOKEN / 10n + ++outs }),
       ]) {
         await run(wallet, call, undefined, 2000).catch(() => sleep(50));
       }
@@ -181,6 +192,13 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
     flyby = await start();
     wallet = flyby.wallet(seed);
   }
+  const balance = () => held(flyby, me);
+  const pool = async () => (await hub.pool({ operator, token: token.stellar })).result;
+  const allThere = () => until("every token accounted for", async () => {
+    const [{ deposited: into, paid }, stock] = [await pool(), await stocked(flyby.status, dir, since)];
+    // Nobody asked the faucet for any, so all that it brought is still there.
+    return into === deposited + stock.amount && (await inFaucet(flyby)) === stock.amount && (await balance()) + paid === deposited;
+  }, 180);
   const oldest = async () => (await (await fetch(`${URL}/status`)).json()).oldestBlock as number;
   for (let [i, last] = [0, 1]; i < TRIMS; i++) {
     let now = last;
@@ -194,6 +212,11 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
     await kill(i % 2 === 1);
     flyby = await start();
     wallet = flyby.wallet(seed);
+    paused = true;
+    await allThere();
+    const { paid } = await pool();
+    appendFileSync(join(tmpdir(), "flyby-trims.txt"), `${new Date().toISOString()} ${dir}: ${i + 1} of ${TRIMS}, the oldest block is ${now}. ${i % 2 ? "Engine and gateway" : "The gateway"} killed. Of ${deposited} in ${times} deposits ${paid} went out, and the player has the rest\n`);
+    paused = false;
   }
   const taps = async () =>
     (await count.view({ client: flyby.client, address: game, args: { delegation } })).value;
@@ -205,13 +228,7 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   const engineCount = await taps();
   await until("the last commit", async () => (await counter.count({ user })).result.unwrap() === engineCount);
 
-  const balance = () => held(flyby, me);
-  const pool = async () => (await hub.pool({ operator, token: token.stellar })).result;
-  await until("every token accounted for", async () => {
-    const [{ deposited: into, paid }, stock] = [await pool(), await stocked(flyby.status, dir, since)];
-    // Nobody asked the faucet for any, so all that it brought is still there.
-    return into === deposited + stock.amount && (await inFaucet(flyby)) === stock.amount && (await balance()) + paid === deposited;
-  });
+  await allThere();
   const { paid } = await pool();
   assert(paid > 0n);
   await sleep(3000);
@@ -220,6 +237,22 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
 });
 
 test("old blocks that went can still be checked, from the first one or from a state", { skip: !TRIMS }, async (t) => {
+  // The engine writes down its first state after some thousand blocks.
+  const hasState = async () => (await fetch(`${URL}/state`)).ok;
+  if (!(await hasState())) {
+    const flyby = await openFlyby(URL);
+    const token = engineAddress(flyby.status.tokens[0]!.engine);
+    let playing = true;
+    const players = Array.from({ length: 6 }, async () => {
+      const wallet = flyby.wallet(randomBytes(32)), { address } = wallet.account;
+      await flyby.faucet(address, undefined, undefined, 1);
+      given += TOKEN;
+      const call = ERC20.v0_1.transfer.invocation(token, gas(), { receiver: address, amount: 1n });
+      while (playing) await run(wallet, call, undefined, 3000).catch(() => sleep(100));
+    });
+    await until("a state", hasState, 1200).finally(() => (playing = false));
+    await Promise.all(players);
+  }
   const { block: tip, oldestBlock } = await (await fetch(`${URL}/status`)).json();
   assert(oldestBlock > 1);
   for (let next = 1; next < tip; ) {
@@ -239,15 +272,16 @@ test("old blocks that went can still be checked, from the first one or from a st
   }
   // Somebody whose page was closed all the while asks what became of a call.
   const flyby = await openFlyby(URL);
-  for (const blockHeight of [2n, BigInt(oldestBlock) - 1n]) {
+  // The engine keeps its newest 2048 blocks in any case.
+  const gone = Math.min(oldestBlock, tip - 2048) - 1;
+  assert(gone > 2);
+  for (const blockHeight of [2n, BigInt(gone)]) {
     await assert.rejects(
       flyby.client.getEvents({ filters: [{ addresses: [engineAddress(flyby.status.port)] }], limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight } } }),
-      (e) => Number(oldestKept(e)) >= oldestBlock,
+      (e) => Number(oldestKept(e)) > gone,
     );
   }
-  const hasState = (await fetch(`${URL}/state`)).ok;
-  if (!hasState) t.diagnostic("The engine has written down no state, so only the first way is checked");
-  for (const recent of hasState ? [false, true] : [false]) {
+  for (const recent of [false, true]) {
     const folder = mkdtempSync(join(tmpdir(), "flyby-witness-"));
     t.after(() => rmSync(folder, { recursive: true, force: true }));
     let done: Compared | undefined;
@@ -257,11 +291,31 @@ test("old blocks that went can still be checked, from the first one or from a st
     assert.equal(verdict(done).code, ENDS.right);
     assert.equal(!!done!.from, recent);
   }
+  const folder = mkdtempSync(join(tmpdir(), "flyby-member-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  let begun = 0;
+  // The second time it goes on in the folder that the first one left.
+  for (const recent of [true, false]) {
+    const member = await startMember({
+      session: `${URL}/`, dir: folder, host: "127.0.0.1", port: 9642, recent, stellar: net,
+      report: (event: { kind?: string; block?: number }) => event.kind === "begins" && (begun = event.block!),
+      onExit: (why) => t.diagnostic(why),
+    });
+    try {
+      const at = async () => (await (await fetch(`${member.url}status`)).json()) as { state: string; block: number };
+      let from = 0;
+      await until("a member to watch", async () => begun > 1 && (await at()).state === "watching" && (from = (await at()).block) >= begun, 60);
+      await flyby.faucet(flyby.wallet(randomBytes(32)).account.address);
+      await until("a member to run more blocks", async () => (await at()).block > from, 60);
+    } finally {
+      await member.stop();
+    }
+  }
 });
 
 test("a kill in the middle of a refill leaves the faucet all that it brought", async () => {
   let flyby = await start();
-  let handed = 0n;
+  let handed = given;
   for (const engineToo of [false, true]) {
     // Until it is caught with a deposit that Stellar has and the session does not.
     for (let caught = false, tries = 0; !caught; tries++) {
@@ -285,7 +339,7 @@ test("a kill in the middle of a refill leaves the faucet all that it brought", a
       flyby = await start();
     }
   }
-  assert(handed > 0n);
+  assert(handed > given);
   const whole = async () => (await stocked(flyby.status, dir, since)).amount === handed + (await inFaucet(flyby));
   // With this much it orders no more, so nothing is on its way.
   await until("the faucet to be full", async () => (await inFaucet(flyby)) >= XLM_LOW, 400);

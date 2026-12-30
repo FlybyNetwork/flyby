@@ -117,7 +117,7 @@ const HOUR_MS = 3_600_000;
 let closing: Promise<void> | undefined;
 const checkFolder = () => {
   if (closing) return;
-  const why = endsEarly(statfsSync(dir).type, member.report().block, true);
+  const why = endsEarly(statfsSync(dir).type, member.blocks, { letsGo: !!values["keep-hours"] });
   if (why) report({ kind: "ext4", why } as { kind: string });
 };
 checkFolder();

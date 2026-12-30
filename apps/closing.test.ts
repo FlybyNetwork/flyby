@@ -67,6 +67,12 @@ test("a session that stops answering is said on top of the page until it is back
   status = { full: true };
   await after(60_000);
   assert.deepEqual(heard, [true, true, false, false], "no answer says nothing");
+  // It looks again as soon as that is over.
+  status = { waits: 20 };
+  assert.match((await after(60_000))!, /clock.*set back.*only lets money out/);
+  assert.equal(heard.at(-1), false);
+  status = {};
+  assert.equal(await after(21_000), undefined);
   // One who goes offline is told in seconds, and it is still looked at once each time.
   status = {};
   assert.equal(await after(60_000), undefined);

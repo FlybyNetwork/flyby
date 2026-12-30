@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
@@ -257,28 +257,30 @@ test("a broken file of notes, or a folder that can't be written, stops nothing",
   await (await start()).stop();
   assert.equal(notes().filter(({ boards }) => boards.btc).length, 1, "a good note between bad ones stays");
   assert.match(its.warnings.splice(0).join(), /^Some notes can't be counted\. The file as it was is .*\.broken$/);
-  // It can't be read, but moved.
-  writeFileSync(its.file, "secret");
-  chmodSync(its.file, 0);
-  await (await start()).stop();
+  // It can't be read, but moved. Root can read any file, but no folder in its place.
   const aside = `${its.file}.${Date.now()}.broken`;
-  chmodSync(aside, 0o600);
-  assert.equal(readFileSync(aside, "utf8"), "secret");
-  // Nor moved: it stays as it is, and the page has the new notes.
+  rmSync(aside);
+  rmSync(its.file);
+  mkdirSync(its.file);
+  writeFileSync(join(its.file, "inside"), "secret");
+  await (await start()).stop();
+  assert.equal(readFileSync(join(aside, "inside"), "utf8"), "secret");
+  // Nor moved, as that folder is in the way: it stays as it is, and the page has the new notes.
   its.warnings.splice(0);
   writeFileSync(its.file, "{ no");
-  chmodSync(dir, 0o500);
   const other = await start();
-  chmodSync(dir, 0o700);
   await pass(HOUR);
   await other.stop();
   assert.equal(readFileSync(its.file, "utf8"), "{ no");
   assert.ok((JSON.parse(readFileSync(join(dir, "served/income.json"), "utf8")) as Income).notes.length > 0);
   assert.match(its.warnings.splice(0).join(), /Could not put the old notes aside, so no new ones are saved until the next start/);
   rmSync(its.file);
-  chmodSync(dir, 0o500);
+  // Each save writes there first.
+  const first = `${its.file}.${process.pid}.new`;
+  mkdirSync(first);
   const income = await start();
-  chmodSync(dir, 0o700);
+  assert.match(its.warnings.splice(0).join(), /Could not save the notes/);
+  rmSync(first, { recursive: true });
   await pass(HOUR);
   assert.equal(notes().length, 2, "and none is lost once it can");
   await income.stop();

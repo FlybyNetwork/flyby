@@ -56,7 +56,7 @@ env.crypto().ed25519_verify(&amp;key, &amp;signed, &amp;signature);</code></pre>
   <section id="limits">
     <h2>Limits</h2>
     <ul>
-      <li>The operator signs what's in a record while it's lent, and Stellar can't check the rolls. So it could write a round that nobody played into a lent record, such as one of its own, and the table would show it.</li>
+      <li>The operator signs what's in a record while it's lent, and Stellar can't check the rolls. So it could write a round that nobody played into a lent record, such as one of its own, and the table would show it. The contract only refuses a score or a best round that goes down.</li>
     </ul>
   </section>
   <section id="tests">

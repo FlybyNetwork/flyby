@@ -108,7 +108,7 @@ test("150 people who bid at once all get in, and their bids open by themselves o
   }
 
   const status = { ...session, hub: session.hub.options.contractId, network: net, tokens: [{ symbol: "XLM", engine: toBase58(xlm) }] };
-  const pageOf = (one: typeof people[0] | undefined) => new Bidder({ client, status, wallet: () => one } as unknown as Flyby, { home: home.options.contractId, app: toBase58(app) });
+  const pageOf = (one: typeof people[0] | undefined) => new Bidder({ client, status, wallet: () => one, turn: async () => {} } as unknown as Flyby, { home: home.options.contractId, app: toBase58(app) });
   let sold = 0n;
   /** Whoever bid the most of those that were opened pays that. Everyone else has all of theirs back, but for a tenth of the lowest price
    * if our program could not read it. `least` is one of those opened. */

@@ -276,7 +276,7 @@ test("a stake that comes back opens the way for the next, and counts until then"
   await reconnect([]);
   await press();
   assert.equal(part("play").textContent, "You are in the next round");
-  assert.equal(signedIn.stays(), "105 XLM");
+  assert.equal(signedIn.stays(), "5 XLM in the arena");
   game.sitters[0] = undefined;
   on.out!({ seat: 0, name: ME, why: "back", by: 0, worth: STAKE });
   assert.ok(isOver());
@@ -296,6 +296,7 @@ test("what the page thought was owed is asked again before it is collected", asy
   owed = 5n;
   on.out!({ seat: 0, name: ME, why: "left", by: 0, worth: STAKE });
   await new Promise((done) => setTimeout(done, 250));
+  assert.match(signedIn.stays()!, /^\S+ XLM that isn't collected yet$/);
   calls.length = 0;
   owed = 0n;
   await press();

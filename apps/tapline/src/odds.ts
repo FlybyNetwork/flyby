@@ -94,9 +94,9 @@ export interface Price {
   pays: number;
 }
 
-type Priced = Pick<Pair, "row" | "more" | "thin" | "likely" | "jumpy" | "most" | "wild" | "cut" | "apart">;
+type Priced = Pick<Pair, "row" | "more" | "thin" | "lean" | "near" | "likely" | "jumpy" | "most" | "wild" | "cut" | "apart">;
 /** What the odds ask by themselves, with nothing on top. */
-export const BARE = { more: 0n, thin: 0n, likely: 0n, jumpy: 0n, most: BigInt(MOST), wild: 1_000_000n, cut: 0n, apart: 0n };
+export const BARE = { more: 0n, thin: 0n, lean: 100n, near: 0n, likely: 0n, jumpy: 0n, most: BigInt(MOST), wild: 1_000_000n, cut: 0n, apart: 0n };
 
 /** Whether the average five-second move is more than `limit` millionths of the price. */
 export const isWild = ({ slow, price }: { slow: number | bigint; price: number | bigint }, limit: bigint) => BigInt(slow) * 1_000_000n > BigInt(price) * limit;
@@ -106,15 +106,16 @@ export const isCut = ({ fast, slow, price }: { fast: number | bigint; slow: numb
 
 /** Prices the row whose lowest price is `row` rows of this pair up, for this column, starting in `wait` ms. */
 export function price(market: Market, column: number, wait: number, row: number, pair: Priced = PAIRS.btc): Price {
-  const { row: height, more, thin, jumpy } = pair;
+  const { row: height, thin, jumpy } = pair;
+  const leaning = (lean(market) * pair.lean) / 100n;
   const starts = column * COLUMN;
   const low = BigInt(row) * height;
   const extra = thin + (jumpy * (jumpsByClock(starts) - 100n)) / 100n;
   const ask = (unknown: readonly bigint[]) => {
     const move = level(market, starts, wait, unknown);
-    const found = chance(market, move, starts, wait, low, height);
+    const found = chance(market, move, leaning, starts, wait, low, height);
     const plain = asked(market, move, starts, found, low, height) + extra * FINE;
-    return { found, asked: plain + (plain * margin(market, starts, found, low, height, more)) / FINE / 1000n };
+    return { found, asked: plain + (plain * margin(market, starts, found, low, height, pair)) / FINE / 1000n };
   };
   let most = ask(UNKNOWN);
   // More movement makes some rows likelier and others less so: a market nobody knows may have stood still as well.
@@ -162,26 +163,27 @@ function asked(market: Market, level: bigint, starts: number, chance: bigint, lo
   return (chance * (1000n + more)) / 1000n + wild * FINE;
 }
 
-/** What is asked on top, in thousandths of what a square is priced at, times `FINE`: `extra` of the chance that it loses.
+/** What is asked on top, in thousandths of what a square is priced at, times `FINE`: `more` of the chance that it loses.
  * More towards where the price went in the last second, as who sees another exchange first taps there, and more on
- * weekends, when fewer trades say where the price is. */
-function margin(market: Market, starts: number, chance: bigint, low: bigint, height: bigint, extra: bigint) {
+ * weekends, when fewer trades say where the price is. And `near`. */
+function margin(market: Market, starts: number, chance: bigint, low: bigint, height: bigint, pair: Priced) {
   const [now, then] = [BigInt(market.price), BigInt(market.then[0] ?? market.price)];
   const usual = max(max(BigInt(market.fast), BigInt(market.slow)), 1n);
   const towards = (now < low && now > then) || (now >= low + height && now < then);
   const went = towards ? min((min(now > then ? now - then : then - now, usual) * 2000n) / usual, 1000n) : 0n;
   const more = 1000n + (TOWARDS * went) / 1000n + (isWeekend(starts) ? WEEKEND : 0n);
-  return (extra * more * max(SURE - chance, 0n)) / 10_000n / 1000n;
+  const lost = max(SURE - chance, 0n);
+  const near = (pair.near * ((((chance * lost) / SURE) * lost) / SURE) * 27n) / 4n;
+  return ((pair.more * more * lost) / 1000n + near) / 10_000n;
 }
 
 /** The average move in thousandths of a hundredth of a percent of the price. */
 const moves = (market: Market, level: bigint) => (level * 10_000_000n) / max(BigInt(market.price), 1n);
 
 /** The chance that the price touches `low` to a row above it, in parts of `SURE`. */
-function chance(market: Market, move: bigint, starts: number, wait: number, low: bigint, height: bigint) {
+function chance(market: Market, move: bigint, leaning: bigint, starts: number, wait: number, low: bigint, height: bigint) {
   const at = kind(starts);
   const spread = deviation(move, path(starts, wait) + (busy(starts) * 6n) / 10n);
-  const leaning = lean(market);
   const look = (table: typeof fitted.REACH, part: bigint, up: boolean, gap: bigint) =>
     measured(table, up ? leaning : -leaning, moves(market, move), wait, (gap * 10_000_000n) / max(spread * part, 1n));
   const reached = (up: boolean, gap: bigint) => look(fitted.REACH, fitted.REACHED[at]!, up, gap);

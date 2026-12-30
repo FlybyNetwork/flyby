@@ -7,16 +7,17 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { clientOptions, deploy, engineAddress, friendbot, gas, lasting, NETWORKS, openFlyby, openHub, openRpc, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, friendbot, gas, lasting, NETWORKS, openFlyby, openHub, run, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { Oracle } from "./src/oracle.ts";
 import { Client as StellarOracle } from "@flyby/sdk/bindings/stellar/oracle/index.js";
 import { Client as Guard } from "@flyby/sdk/bindings/stellar/guard/index.js";
 import { Client as Worth } from "@flyby/sdk/bindings/stellar/worth/index.js";
-import { Contract, Keypair } from "@stellar/stellar-sdk";
+import { Keypair } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { OTHERS } from "../guarded.ts";
 import { answersFor, bringHome, minutes } from "../recall.ts";
 import { reasonOf } from "../reason.ts";
+import { renew, renewed } from "../renew.ts";
 import { load, save, topUp } from "../saved.ts";
 
 const built = (path: string) => readFileSync(new URL(`../../contracts/${path}`, import.meta.url));
@@ -236,16 +237,6 @@ const ours = { kind: { tag: "Flyby" as const, values: undefined }, address: home
 const standIn = { ...ours, kind: { tag: "Reflector" as const, values: undefined } };
 const sources = isGuarded ? [ours, ...OTHERS] : [ours, standIn, standIn];
 const hashWith = (contract: Uint8Array, made: unknown) => hashOf(Buffer.concat([contract, Buffer.from(JSON.stringify(made))]));
-/** In ledgers, 10 days: with less left before Stellar archives the guard, the setup sends it a transaction, which gives it 30. */
-const RENEW = 172_800;
-async function renew() {
-  const { guard } = onStellar();
-  if (!guard) return;
-  const { entries, latestLedger } = await openRpc(network).getLedgerEntries(new Contract(guard.home).getFootprint());
-  if ((entries[0]?.liveUntilLedgerSeq ?? 0) - latestLedger > RENEW) return;
-  await (await new Guard({ ...options, contractId: guard.home }).look({ asset: "XLM" })).signAndSend({ force: true });
-}
-
 /** The guard and the example of this version, if they are on Stellar. The file may have those of an earlier one. */
 function onStellar() {
   const guard = saved.guard?.hash === hashWith(guardWasm, sources) ? saved.guard : undefined;
@@ -296,11 +287,12 @@ async function readOnce(wait: number) {
   }
 }
 
+// First, as the rest can take minutes and end in an error.
+await renewed(() => renew(network, owner, [home, ...(saved.guard ? [saved.guard.home] : [])]), [values.out, ...(values.served ? [join(values.served, "oracle.json")] : [])], true);
 const isOn = await takeOver();
 // The guard needs no session. While another has the prices, there is nothing here to wait for.
 const later = (e: unknown) => console.warn(`Oracle: the guard or its example is not done. The next run tries again. The reason: ${reasonOf(e)}`);
 await readOnce(isOn && !values.quick ? PRICE_MS : 0).catch(later);
-await renew().catch(later);
 if (!isGuarded) console.log("Oracle: there is one source here, ours, as this network has no other oracle. The guard compares it with others on testnet alone.");
 mkdirSync(dirname(values.out), { recursive: true });
 // The guard before still answers when a new one could not be made.

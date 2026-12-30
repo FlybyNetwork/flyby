@@ -3,20 +3,21 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Ed25519Signer } from "@thruputchain/client";
+import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { deploy, fund, gas, NETWORKS, openWallet, run, TOKEN } from "@flyby/sdk";
-import { FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { ROWS } from "../../apps/tapline/src/chart.ts";
 import { columnAt, COLUMNS, DOLLAR, LEAD, PAIRS } from "../../apps/tapline/src/market.ts";
+import { BARE } from "../../apps/tapline/src/odds.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { engineCode } from "../src/artifacts.ts";
-import { calm, PRICE as UNIT, postPrices } from "../src/prices.ts";
+import { calm, canMark, PRICE as UNIT, postPrices, together } from "../src/prices.ts";
 import { startSession } from "../src/session.ts";
 import { whole } from "../src/whole.ts";
 import { shows, steady } from "./shows.ts";
@@ -52,7 +53,7 @@ test("while the exchanges are apart a board pays less, and as before once they a
   // Alike but for what they take off while the exchanges are apart.
   const [less, same] = (await Promise.all([10n, 0n].map(async (apart) => {
     const app = await deploy(wallet, engineCode("tapline"), 50n * TOKEN, (at) =>
-      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more: 0n, thin: 0n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 50n * DOLLAR }));
+      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, share: { ...BARE, apart }, wildest: BARE.wild, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 50n * DOLLAR }));
     await run(owner, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: app, difference: POOL }));
     await run(owner, fill.invocation(app, gas(), { amount: POOL }), fill);
     return app;
@@ -95,4 +96,33 @@ test("while the exchanges are apart a board pays less, and as before once they a
   assert.equal(await isMarked(), true, "for some seconds more");
   await shows(isMarked, false, "they agree again", CALMED);
   await alike("after");
+});
+
+test("a session that began with an older feed starts again, and its unsettled prices still land", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+  const start = () => startSession({ dir, stellar: NETWORKS.local, port: 9797, blockMs: 10, report: () => {}, onError: console.error });
+  let session = await start();
+  const posting: (() => void)[] = [], errors: unknown[] = [];
+  t.after(async () => {
+    // A price that is on its way when the session stops is lost, which is no fault.
+    for (const stop of posting) stop();
+    await session.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const code = readFileSync(new URL("older-feed.rv32a", import.meta.url));
+  const older = await deploy(session.wallet, code, 50n * TOKEN, (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: session.wallet.account.address }));
+  await session.stop();
+  const file = join(dir, "session.json"), saved = JSON.parse(readFileSync(file, "utf8"));
+  saved.feeds[0].engine = toBase58(older);
+  writeFileSync(file, JSON.stringify(saved));
+  session = await start();
+  const [old, now] = session.feeds.map(({ engine }) => engine) as [typeof older, typeof older];
+  assert.deepEqual(await Promise.all([old, now].map((feed) => canMark(session.client, feed))), [false, true]);
+  const source = { latest: () => ({ price: 1, at: Date.now(), isUnsettled: true }), stop() {} };
+  const wallet = { execute: session.wallet.execute, join: together(session.wallet) };
+  for (const [feed, marks] of [[old, false], [now, true]] as const) posting.push(postPrices(wallet, feed, source, { blockMs: () => 100 }, (e) => errors.push(e), marks));
+  const isPosted = async (feed: typeof older) => Date.now() - Number((await whole(() => FlybyFeed.v0_1.quote.view({ client: session.client, address: feed, args: undefined }))).value?.at ?? 0n) / 1e6 < 1000;
+  await shows(() => isPosted(old), true, "the older feed has the price");
+  await shows(() => isPosted(now), true, "and so has the other");
+  assert.deepEqual(errors, []);
 });

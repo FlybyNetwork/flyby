@@ -4,7 +4,7 @@
 # Its other libraries come along in out/lib, as Thruput's own release for the Mac has them.
 set -euo pipefail
 patches=$(cd "$(dirname "$0")" && pwd)
-mkdir -p "$1" && cd "$1" && at=$PWD
+mkdir -p "$1" && cd "$1" && at=$(pwd -P)
 source_of() { grep -A1 "github.com/thruputchain/$1.git" "$patches/Dockerfile" | grep -oE '[0-9a-f]{40}' | head -1; }
 get() {
   [ -d "$2" ] && return
@@ -15,15 +15,21 @@ get() {
 get hogd hogd
 get thruput-tools thruput
 export MACOSX_DEPLOYMENT_TARGET=14.0
+# Compilers write the paths of their sources into a program, and in the crates of both programs those have the name of whoever builds it.
+c='' rust='' list=''
+for map in "$at=/engine" "$(cd "${CARGO_HOME:-$HOME/.cargo}" && pwd -P)=/cargo" "$(cd "${RUSTUP_HOME:-$HOME/.rustup}" && pwd -P)=/rustup"; do
+  c="$c -ffile-prefix-map=$map" rust="$rust --remap-path-prefix=$map" list="$list,'--remap-path-prefix=$map'"
+done
 
 cd "$at/hogd"
 [ -d .venv ] || ./scripts/macos-setup.sh
 set +u; . scripts/macos-env.sh; set -u
 ./scripts/fetch.sh
 HOGD_DISTRIBUTION_VERSION=0.1.38-rc.2 ./scripts/build.sh -d "$at/build" -t Release -c clang -j "${JOBS:-2}" -x -DHOGD_USE_SCCACHE=OFF -x -DBUILD_BENCHMARKS=OFF \
-  -x -DBUILD_ARCHITECTURE=armv8.4-a+crypto+sha3+fp16 -x -DRUST_BUILD_CPU=apple-m1 hog-devnode
+  -x -DBUILD_ARCHITECTURE=armv8.4-a+crypto+sha3+fp16 -x "-DRUST_BUILD_CPU=apple-m1$rust" hog-devnode
 cd "$at/thruput"
-GROUNDHOG_SOURCE_COMMIT=$(source_of thruput-tools) cargo +1.96.0 build --locked --release -j "${JOBS:-2}" -p thruput
+CFLAGS=$c CXXFLAGS=$c GROUNDHOG_SOURCE_COMMIT=$(source_of thruput-tools) cargo +1.96.0 build --locked --release -j "${JOBS:-2}" -p thruput \
+  --config "target.'cfg(target_os = \"macos\")'.rustflags=[${list#,}]"
 
 rm -rf "$at/out" && mkdir -p "$at/out/contracts" "$at/out/lib" && cd "$at/out"
 strip -o hog-devnode "$at/build/hogd/devnode/hog-devnode"

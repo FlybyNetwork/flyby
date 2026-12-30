@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { contract, Keypair, StrKey } from "@stellar/stellar-sdk";
 import { isAtWork, NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
-import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
+import { ASKED_BY, askCouncil, type Claim, hashOf, refusedLately, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
 import { Contradiction, blocksIn, whole, Arrivals, checkClock, checkNumber, checkOrder, checkRests, countAlong, keptState, keyIn, Marks, runAgain, Seen, startMember, takeKey, unsignedIn } from "../src/member.ts";
 import { checkForRecent } from "../src/node.ts";
@@ -168,12 +168,13 @@ test("a Stellar server that is a ledger behind has not forgotten anything", asyn
 });
 
 test("a call our own engine had no room for is not held against the operator", async (t) => {
-  let kind = "";
+  let kind = "", busy = Infinity, isStuck = false;
+  const taken: string[] = [];
   const engine = createServer(async (request, response) => {
     let body = "";
     for await (const part of request) body += part;
-    const answers = JSON.parse(body).map(({ id, method }: any) =>
-      ({ jsonrpc: "2.0", id, ...(method === "sendTransaction" ? { error: { code: -1, message: kind, data: { kind } } } : { result: {} }) }));
+    const answers = JSON.parse(body).map(({ id, method, params }: any) =>
+      ({ jsonrpc: "2.0", id, ...((method === "sendTransaction" ? busy-- > 0 : isStuck) || !taken.push(params.signedTransaction ?? method) ? { error: { code: -1, message: kind, data: { kind } } } : { result: {} }) }));
     response.end(JSON.stringify(answers));
   }).listen(0, "127.0.0.1");
   await once(engine, "listening");
@@ -181,8 +182,21 @@ test("a call our own engine had no room for is not held against the operator", a
   const client = { getBlockByHeight: async () => ({ txsHash: "other", eventsHash: "other" }) };
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
   let again: (() => Promise<typeof block | undefined>) | undefined;
-  const run = () => runAgain(client as never, `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, [block], 1, again);
+  const url = () => `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  const run = () => runAgain(client as never, url(), [block], 1, again);
   for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call by block 2/);
+  assert.deepEqual(taken, [], "the block isn't made without its calls");
+  // One that had room again a moment later makes the same block.
+  busy = 2;
+  await runAgain({ getBlockByHeight: async () => block } as never, url(), [{ ...block, calls: ["0x01", "0x02", "0x03"] }], 1);
+  assert.deepEqual(taken.splice(0), ["0x03", "0x01", "0x02", "dev_produceBlock"]);
+  // Nor is a block that it failed to make, whose calls are then in the next one.
+  [kind, isStuck, busy] = ["backendTimeout", true, 0];
+  for (const calls of [["0x01"], []]) {
+    await assert.rejects(runAgain(client as never, url(), [block, { ...block, height: 3, calls }], 1), (e: Error) => /did not make a block/.test(e.message) && e.constructor.name === "Unfit");
+  }
+  [isStuck, busy] = [false, Infinity];
+  busy = Infinity;
   for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, { message: /comes out differently: the calls .* are not the ones in its own hash/, doubt: "garbled" });
   block.txsHash = "other";
   await assert.rejects(run, { message: /comes out differently: its calls make something else/, doubt: "engine" });
@@ -319,8 +333,8 @@ test("a member whose Stellar server fails, or doesn't show what a block takes in
   const stellar = { getHealth: answer({ oldestLedger: 9 }), getEvents: answer({ events: [], cursor: "5" }) };
   const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
   let later = 0;
-  const now = Date.now;
-  t.mock.method(Date, "now", () => now() + later);
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + later);
   const stop = new AbortController();
   t.after(() => stop.abort());
   const until = async (is: () => boolean) => { while (!is()) await sleep(10); };
@@ -447,19 +461,6 @@ test("what is signed is for the operator that is watched, whatever else a claim 
   assert.notDeepEqual(cashOutMessage(hub, 2, out), cashOutMessage(hub, 1, out));
   assert.deepEqual(cashOutMessage(hub, 2, { ...out, ...more }), cashOutMessage(hub, 2, out));
   assert.deepEqual(bundleMessage(hub, 2, { ...bundle, ...more }), bundleMessage(hub, 2, bundle));
-});
-
-test("what a member refused last is known after a new start too", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "flyby-refused-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const open = () => new Seen(join(root, "seen.db"));
-  const first = open();
-  assert.equal(first.refused, undefined);
-  first.refused = { why: "Our engine says something else", time: 7 };
-  first.close();
-  const again = open();
-  assert.deepEqual(again.refused, { why: "Our engine says something else", time: 7 });
-  again.close();
 });
 
 test("a block that was seen cannot come back as another one", (t) => {
@@ -640,35 +641,88 @@ test("what a member didn't sign is kept: the first, the newest, and how many the
   const root = mkdtempSync(join(tmpdir(), "flyby-asked-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   let seen = new Seen(join(root, "seen.db"));
-  const ask = (i: number, why?: string, block?: number) => seen.keepAsked({ header: `signed ${i}`, body: `question ${i}`, block }, why);
-  assert.equal(ask(0), undefined);
-  assert.deepEqual(seen.unsigned, { open: 1, left: undefined });
-  // Asked again it is one, and what was found of it stays known.
-  assert.equal(ask(0, "Our engine made no such cash-out"), undefined);
-  assert.equal(ask(0), "Our engine made no such cash-out");
-  assert.deepEqual(seen.unsigned, { open: undefined, left: undefined });
-  ask(1, undefined, 50);
+  const question = (i: number, block?: number) => ({ header: `signed ${i}`, body: `question ${i}`, block });
+  const ask = (i: number, state?: "open" | "refused" | "unknown", block?: number) => {
+    seen.ask(question(i, block));
+    return state && seen.end(question(i, block), state, `why ${i}`);
+  };
+  ask(0);
+  assert.deepEqual([unsignedIn(root)[0]!.is, seen.unsigned.open], ["open", undefined], "it's only being checked");
+  ask(0, "open");
+  assert.equal(seen.unsigned.open, 1);
+  // Asked again it is one, and what was refused stays so.
+  assert.deepEqual([ask(0, "refused"), ask(0, "refused"), ask(0, "open"), ask(0, "unknown")], [true, false, false, false]);
+  seen.signed("question 0");
+  const { refused, ...others } = seen.unsigned;
+  assert.deepEqual([refused!.why, others], ["why 0", { open: undefined, left: undefined }]);
+  ask(1, "open", 50);
+  ask(2, "open");
+  assert.equal(seen.firstOpen, 50);
+  assert.deepEqual(seen.open(49, []), []);
+  assert.deepEqual(seen.open(50, []).map(({ body }) => body), ["question 1"]);
+  assert.deepEqual(seen.open(0, seen.undecided()).map(({ body }) => body), ["question 2", "question 1"]);
+  seen.signed("question 1");
+  ask(2, "unknown");
+  assert.deepEqual([seen.open(1e9, [hashOf("question 1"), hashOf("question 2")]), seen.firstOpen, seen.unsigned.open, seen.unsigned.left], [[], Infinity, undefined, 1]);
+  // It may be told after all when it's asked once more.
   ask(2);
-  assert.deepEqual(seen.open(49, 0), []);
-  assert.deepEqual(seen.open(50, 0).map(({ body }) => body), ["question 1"]);
-  assert.deepEqual(seen.open(0, Date.now() + 1).map(({ body }) => body), ["question 2", "question 1"]);
-  // One that was right is gone. One that can't be told any more says nothing against the operator, and is counted.
-  seen.settled("question 1", true);
-  seen.settled("question 2", false);
-  assert.deepEqual([seen.open(1e9, 1e15), seen.unsigned], [[], { open: undefined, left: 1 }]);
-  assert.equal(ask(2), undefined);
-  for (let i = 3; i < 1010; i++) ask(i, "Wrong");
+  assert.deepEqual(seen.undecided(), [hashOf("question 2")]);
+  assert.equal(seen.open(0, seen.undecided()).length, 1);
+  ask(2, "unknown");
+  for (let i = 3; i < 1010; i++) ask(i, "unknown");
   seen.close();
   seen = new Seen(join(root, "seen.db"));
   const kept = unsignedIn(root);
-  assert.deepEqual([kept.length, kept[0]!.why, kept[0]!.header, kept[1]!.is, kept.at(-1)!.body], [1000, "Our engine made no such cash-out", "signed 0", "unknown", "question 1009"]);
-  assert.equal(seen.unsigned.left, 1 + 9);
+  assert.deepEqual([kept.length, kept[0]!.why, kept[0]!.header, kept[1]!.is, kept.at(-1)!.body], [1001, "why 0", "signed 0", "unknown", "question 1009"]);
+  assert.equal(seen.unsigned.left, 1008);
   // Large ones have less room.
-  for (let i = 0; i < 70; i++) seen.keepAsked({ header: "x", body: `${i} `.padEnd(1_000_000, "x") }, "Large");
+  for (let i = 0; i < 70; i++) seen.ask({ header: "x", body: `${i} `.padEnd(1_000_000, "x") });
   const large = unsignedIn(root);
-  assert(large.reduce((sum, { body }) => sum + body.length, 0) <= 64_000_000);
-  assert.deepEqual([large[0]!.body, large.at(-1)!.body.slice(0, 3)], ["question 0", "69 "]);
+  assert(large.reduce((sum, { body }) => sum + body.length, 0) <= 64_000_100);
+  assert.deepEqual([large[0]!.body, large[1]!.body, large.at(-1)!.body.slice(0, 3)], ["question 0", "question 2", "69 "]);
+  // What was refused is not pushed out by any of these, only by more of its kind, and never the first and the newest.
+  assert.equal(seen.unsigned.refused!.why, "why 0");
+  for (let i = 2000; i < 2150; i++) ask(i, "refused");
+  const refusals = unsignedIn(root).filter(({ is }) => is === "refused");
+  assert.deepEqual([refusals.length, refusals[0]!.body, refusals.at(-1)!.body], [100, "question 0", "question 2149"]);
+  assert.equal(seen.unsigned.refused!.why, "why 2149");
   seen.close();
+});
+
+test("a request that is refused long after it was asked is news then", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-later-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const seen = new Seen(join(root, "seen.db"));
+  const { now } = Date, asked = now() - 90_000_000;
+  const clock = t.mock.method(Date, "now", () => asked);
+  for (let i = 0; i < 60; i++) seen.ask({ header: "h", body: `early ${i}` });
+  clock.mock.restore();
+  for (let i = 0; i < 150; i++) seen.end({ header: "h", body: `late ${i}` }, "refused", "Wrong");
+  await sleep(5);
+  seen.end({ header: "h", body: "early 30" }, "refused", "No such cash-out");
+  const { refused } = seen.unsigned;
+  assert.equal(refused!.why, "No such cash-out");
+  assert(refusedLately({ refused } as never));
+  const kept = unsignedIn(root).find(({ body }) => body === "early 30")!;
+  assert.equal(kept.at, new Date(asked).toISOString());
+  assert(now() - Date.parse(kept.refusedAt!) < 60_000);
+  // One that keeps coming stays news, and keeps the time of the first.
+  t.mock.method(Date, "now", () => now() + 90_000_000);
+  assert(!refusedLately({ refused } as never));
+  seen.ask({ header: "h", body: "early 30" });
+  assert(refusedLately({ refused: seen.unsigned.refused } as never));
+  assert.equal(unsignedIn(root).find(({ body }) => body === "early 30")!.at, kept.at);
+  // If it's right by now, that is no news.
+  seen.signed("early 30");
+  assert(!refusedLately({ refused: seen.unsigned.refused } as never));
+  // A stop can come before anybody has an answer.
+  assert.deepEqual([seen.undecided(), seen.unsigned.open], [[], undefined]);
+  seen.ask({ header: "h", body: "last" });
+  assert.deepEqual(seen.undecided(), []);
+  seen.close();
+  const next = new Seen(join(root, "seen.db"));
+  assert(next.undecided().includes(hashOf("last")));
+  next.close();
 });
 
 test("a member counts what players won along with the blocks, and stays some minutes behind", async () => {
@@ -1037,6 +1091,12 @@ test("a refused contract gets no signature for a record that a folder has from a
   assert.equal(seen.refusal(bundle(9n)), undefined);
   // Stellar had forgotten this one when the folder began, so nobody here knows whose it is.
   assert.equal(seen.refusal(bundle(8n)), "It left a secret out");
+  // One that began with a later state would stop every other contract's older records so.
+  const recent = new Seen(join(root, "recent.db"));
+  recent.begin(1000, 1, "ab");
+  recent.refuse(bad!, "It left a secret out");
+  assert.equal(recent.refusal(bundle(8n)), undefined);
+  recent.close();
 });
 
 test("a member signs results only for the hub's next number", async () => {

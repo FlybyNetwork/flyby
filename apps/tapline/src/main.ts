@@ -13,8 +13,8 @@ import { Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, UNSURE, whyPause
 import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
-import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, renewed, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, PATIENCE, remember, SLIPS, STAKES, WAIT } from "./market.ts";
+import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, refusedFor, renewed, ROWS } from "./chart.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, PATIENCE, playedOn, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { Book } from "./feed.ts";
 import { isCut, LOOKS, type Market } from "./odds.ts";
@@ -48,8 +48,7 @@ try {
     keeps: "Your dollars and your squares are kept by this browser. Withdraw before you clear its data.",
     stays: () => {
       const open = bets.running.length;
-      const parts = [money !== undefined && money >= DOLLAR / 100n ? dollars(money) : "", open ? `${open} open ${open === 1 ? "square" : "squares"}` : ""];
-      return parts.filter(Boolean).join(" and ") || undefined;
+      return open ? `${open} open ${open === 1 ? "square" : "squares"}` : undefined;
     },
   });
 } catch (e) {
@@ -136,7 +135,7 @@ const say = (text: string) => {
 };
 
 const play = startSounds($<HTMLButtonElement>("mute"));
-const chart = new Chart($<HTMLCanvasElement>("chart"), pair, heights, tap);
+const chart = new Chart($<HTMLCanvasElement>("chart"), pair, heights, tap, (seen) => leastFor(seen, slip));
 $("chart").addEventListener("keydown", (e) => {
   const hasMoved = chart.moved();
   if (hasMoved) notice("The odds moved. Press Enter again.");
@@ -186,7 +185,7 @@ for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair =
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
-  $("keeps").textContent = "In our test on only 7 hours of prices the pool kept about 16 of every 100 staked.";
+  $("keeps").textContent = "In our test on only 12 hours of prices the pool kept about 20 of every 100 staked.";
 }
 const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;
@@ -334,7 +333,10 @@ async function tap(column: number, row: number, seen: number) {
     ready = true;
     const speed: { sent: number; taken?: number } = { sent: performance.now() };
     speeds.set(`${column}/${row}`, speed);
-    await player!.tap(column, row, cost, BigInt(leastFor(seen || pays, slip)));
+    const least = leastFor(seen || pays, slip);
+    const refused = refusedFor(column, firstOnSale(engineNow(), closing()), payAt(board, column, row), least);
+    if (refused) throw new NotTaken(refused);
+    await player!.tap(column, row, cost, BigInt(least));
     speed.taken = performance.now();
     bets.taken(sent);
   } catch (e) {
@@ -348,7 +350,7 @@ async function tap(column: number, row: number, seen: number) {
       money! += cost;
       showMoney();
     }
-    if (/OddsMoved|NotOnSale/.test(String(e))) moved(column, row);
+    if (/OddsMoved|NotOnSale/.test(String(e))) moved(column, row, /OddsMoved/.test(String(e)));
     else notice(ready ? why(e) : whyNotReady(e));
     if (isKnown) play("refused");
     if (!ready) void bring();
@@ -358,11 +360,12 @@ async function tap(column: number, row: number, seen: number) {
   }
 }
 
-/** The odds fell by more than the player allows, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
-function moved(column: number, row: number) {
-  chart.flash(column, row);
+/** The odds fell too far for what the player asks and the contract takes, or none could be told, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
+function moved(column: number, row: number, isLimit = false) {
   const now = payAt(board, column, row);
-  say(`The odds fell before that tap landed. You have your stake back.${now ? ` It pays ${(now / 100).toFixed(2)} times now.` : ""}`);
+  chart.flash(column, row, now);
+  const why = isLimit ? "The odds fell while your tap was on its way, so it didn't count. You have your stake back." : "That tap didn't count: the odds fell too far, or the price wasn't fresh or steady enough. You have your stake back.";
+  say(now ? `${why} It pays ${(now / 100).toFixed(2)} times now${isLimit ? ", so tap again if you want that" : ""}.` : why);
 }
 
 /** Whether a price came in time for a tap that the session was heard to have at `since`. */
@@ -474,8 +477,9 @@ function fly({ column, row, payout }: Mark) {
 /** The line has just touched squares of the player's. The session pays them in a moment, see `take`. */
 function touched(marks: Mark[]) {
   for (const mark of marks) {
-    play("won", { row: mark.row, times: mark.payout / mark.stake });
-    fly(mark);
+    const isWon = mark.payout > mark.stake;
+    play(isWon ? "won" : "back", { row: mark.row, times: mark.payout / mark.stake });
+    if (isWon) fly(mark);
     say(`Touched. $${exactly(mark.payout)} is on its way.`);
   }
   if (!marks.length) return;
@@ -493,7 +497,8 @@ function take(event: Event, live = false) {
     if (live && speed?.taken) $("speed").textContent = `Last tap in a block after ${Math.round(speed.taken - speed.sent)} ms, its odds fixed after ${Math.round(performance.now() - speed.sent)} ms`;
     say(`${named(mark.stake)} placed. It pays $${exactly(mark.payout)} if the line touches it in the next ${Math.max(1, (mark.column + 1) * COLUMN - Math.floor(engineNow() / 1000))} seconds.`);
     const { landed } = mark;
-    if (live && landed && landed.pays < landed.seen) notice(`Your tap counted at ${times(landed.pays)}. The square showed ${times(landed.seen)}.`);
+    if (live && landed?.pays === 1) notice("That tap was decided too late, when its price was no longer known. So it counts at 1x: a touch pays your stake back.");
+    else if (live && landed && landed.pays < landed.seen) notice(`Your tap counted at ${times(landed.pays)}. The square showed ${times(landed.seen)}.`);
     if (mark.state === "hit") showMoney();
     return showOpen();
   }
@@ -503,14 +508,18 @@ function take(event: Event, live = false) {
     const { paid } = event.fields;
     if (!event.fields.counted) {
       const back = bets.refuse(event);
-      if (!back) return;
+      if (!back) {
+        if (bets.unawaited([event]).length) wins!.back(pair.name, event);
+        return;
+      }
       const { mark } = back;
       if (live && money !== undefined) money += paid;
       showMoney();
       showOpen();
       if (live) {
         play("refused");
-        wins!.shown(pair.name, event);
+        if (document.hidden) wins!.back(pair.name, event);
+        else wins!.shown(pair.name, event);
       }
       if (hadPrice(back.since)) return moved(mark.column, mark.row);
       return notice("No price came within a second of that tap, so it doesn't count. You have your stake back.");
@@ -532,9 +541,9 @@ function take(event: Event, live = false) {
       if (hasLeft || document.hidden) wins!.add(pair.name, [event]);
       else wins!.shown(pair.name, event);
     }, 1000);
-    if (wasHit && mark.state === "back") notice("Too few prices came in for that column, so it doesn't count. You have your stake back.");
-    if (wasHit && mark.state === "lost") notice("The session didn't count that touch, so the square is lost.");
-    if (wasHit && mark.state === "won") return;
+    // As it was told at the touch.
+    if (wasHit && units(paid) === mark.counts.payout) return;
+    if (wasHit) notice(mark.state === "back" ? "Too few prices came in for that column, so it doesn't count. You have your stake back." : "The session didn't count that touch, so the square is lost.");
     if (live) {
       play(mark.state as "won" | "lost" | "back", { row: mark.row, times: Number(paid) / Number(stake) });
       if (mark.state === "won") fly(mark);
@@ -562,6 +571,7 @@ async function resync() {
   if (again < Infinity) rereads = setTimeout(() => void resync().catch(console.warn), Math.max(0, asked + again - performance.now()));
   const returned = settlements.filter((event) => event.name === "SettleEvent" && !event.fields.counted && gone.some((mark) => !mark.counts.stake && mark.column === Number(event.fields.column) && mark.row === Number(event.fields.row)));
   for (const event of returned) if (event.name === "SettleEvent") wins!.shown(pair.name, event);
+  wins!.add(pair.name, bets.unawaited(settlements.filter((event) => !returned.includes(event))));
   if (isOld) notice("Your last tap is older than this session keeps, so this page can't show how it ended. What it paid is in your balance.");
   if (isLess) notice("Your last tap on a square didn't count. You have that stake back.");
   if (gone.length) notice(returned.length ? "Your last tap didn't count. You have your stake back." : "The session restarted and undid your last tap. You have your stake back.");
@@ -684,6 +694,7 @@ async function open() {
   // Bets on the other board go on, and are paid into the same balance.
   const [other, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
   lead = Number(rules.lead);
+  const played = playedOn(pair, rules);
   $("pairs").hidden = !other;
   const elsewhere = signIn && other && new Player(flyby, engineAddress(other.app));
   /** What the stream missed of the other board, as each is a page of its own and a square may win while one makes way
@@ -795,7 +806,7 @@ async function open() {
     }
     const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
     if (refusal.is) refusal.look();
-    const paused = whyPaused({ silent: performance.now() - heard, isRefused: refusal.is, quote: value, now: engineNow(), wildest: pair.wildest });
+    const paused = whyPaused({ silent: performance.now() - heard, isRefused: refusal.is, quote: value, now: engineNow(), wildest: played.wildest });
     if (paused) return paused;
     // The first column that still takes taps.
     const next = firstOnSale(engineNow(), closing());
@@ -869,13 +880,13 @@ async function open() {
     const then = LOOKS.slice(0, 2).map((back) => book.middle(second - back, Math.floor(back / 2)));
     if (!board || !isKnown || !ago || then.includes(undefined)) return;
     const { low, high } = book.range(second - 4, 5);
-    board = renewed(board, { price: book.price, fast: Math.round(book.fast), slow: Math.round(book.slow), low, high, then: [...then, ...ago], apart: isApart }, engineNow(), pair);
+    board = renewed(board, { price: book.price, fast: Math.round(book.fast), slow: Math.round(book.slow), low, high, then: [...then, ...ago], apart: isApart }, engineNow(), played);
   };
   const askThen = async () => {
     if (document.hidden || !prices.length) return;
     await flyby.turn();
     const quote = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-    lower = quote.value && isCut(quote.value, pair) ? WILD : isApart ? UNSURE : "";
+    lower = quote.value && isCut(quote.value, played) ? WILD : isApart ? UNSURE : "";
     const { at = 0n, since, fast, slow } = quote.value ?? {};
     // An answer from a second before would undo what this page has counted since.
     if (Math.floor(Number(at / 1_000_000n) / 1000) === Math.floor(book.at / 1000)) {

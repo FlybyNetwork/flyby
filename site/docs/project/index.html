@@ -6,8 +6,8 @@
 <section id="versions">
 <h2>Versions</h2>
 <ul>
-<li>There are no numbered releases. Note which commit of <a href="https://github.com/FlybyNetwork/flyby">the repository</a> you work from.</li>
-<li>Any function or format can still change. See the <a href="/docs/changelog/">changelog</a>.</li>
+<li>Each version is a <a href="https://github.com/FlybyNetwork/flyby/releases">release on GitHub</a>, with the SDK as a file and an archive of the core without the apps. If you work from another commit of the repository, note which.</li>
+<li>Before 1.0 any function or format can change. See the <a href="/docs/changelog/">changelog</a>.</li>
 <li>After an update, rebuild your contracts and deploy them again.</li>
 <li>A hub on Stellar has no owner and can't be upgraded, so a new version is a new hub.</li>
 </ul>
@@ -55,7 +55,7 @@
 <ul>
 <li><code>stellar/hub/src/lib.rs</code>, the hub: locks records, checks commits, holds deposits.</li>
 <li><code>engine/port/src/lib.rs</code>, the port, the hub's other half on the session.</li>
-<li><code>gateway/src/bridge.ts</code>, the bridge: carries records, commits and tokens between the two.</li>
+<li><code>gateway/src/bridge.ts</code>, the bridge: carries records, commits and tokens between the two. <a href="#bridge">How it sends</a></li>
 <li><code>gateway/src/member.ts</code>, a council member: runs every block again before it signs.</li>
 </ul>
 <p>In the folders:</p>
@@ -64,6 +64,27 @@
 <li><code>apps</code> has the apps, the price oracle and what they share. <code>site</code> is this site, and <code>live</code> is how we serve it.</li>
 <li>Holdfast is about half of the code.</li>
 </ul>
+</section>
+<section id="bridge">
+<h2>How the bridge sends</h2>
+<p>Each app has a queue of commits and actions, and withdrawals have one of their own. The functions are in <code>gateway/src/bridge.ts</code>, unless another file is named.</p>
+<ul>
+<li><b>At the same time:</b> up to eight transactions of commits, each for another app and from another account, as <code>startBridge</code> runs <code>sendCommits</code> eight times. After a start the first goes alone until it has landed. One withdrawal goes beside them, or the results that withdrawals need.</li>
+<li><b>What waits:</b> <code>nextToSend</code> picks the app whose last try is longest ago. An app waits for its own transaction, and for any that may run the same contract on Stellar. Those that need others to wait <a href="/docs/commits/#good-to-know">share a quarter of the time</a>. A release is the last commit of its record, in the same queue, and gets up to every other turn.</li>
+<li><b>After a refusal:</b> <code>sendOne</code> asks the hub again, as an earlier try may have landed. What failed on the ledger beside other apps goes alone next. Then it sends half as much, down to the one commit or action that is refused. <code>hold</code> sets that commit's record aside and tries it again after 2 seconds, later 10 minutes. An action that fails alone is dropped, and the log says so.</li>
+<li><b>After a lost answer:</b> <code>land</code> in <code>stellar.ts</code> asks for the transaction and sends the same one again, until it has landed or can't any more. If that stays unclear, <code>look</code> asks the hub how far each record is and which action ran last, and <code>settle</code> drops what is there. A server that is behind isn't believed.</li>
+<li><b>After a restart:</b> <code>save</code> writes the queues each second, with the last block that was read, so what came after that is read again. <code>sendCommits</code> waits until all commits from before the stop have landed or can't any more, and goes on as after a lost answer.</li>
+</ul>
+<p>What always holds, with its test in <code>gateway/test/bridge.test.ts</code>:</p>
+<ul>
+<li><b>A record's commits land in their order, and so do an app's actions.</b> Each commit names the one that the hub must have before it (<code>tryCommit</code>). Test: <i>as many apps commit at once as there are accounts, and each one after the other</i>.</li>
+<li><b>Nothing counts twice, and no release overtakes a commit</b> (<code>look</code>, <code>settle</code>). A withdrawal names all that was ever owed, and the hub pays what is missing (<code>pay</code>). Test: <i>lost replies and restarts repeat nothing and lose nothing</i>.</li>
+<li><b>A refused record holds up no other</b> (<code>setAside</code>). Test: <i>a record Stellar will not take holds up nobody else</i>.</li>
+<li><b>An action is given up only after it failed alone</b> (<code>sendOne</code>). Test: <i>an action is given up only after it failed with nothing beside it</i>.</li>
+<li><b>Nothing goes out while a commit from before a stop may still land</b> (<code>sendCommits</code>). Test: <i>nothing is sent before what was on its way at the last stop has landed</i>.</li>
+<li><b>Nothing goes out from a block that the engine could still lose</b> (<code>collect</code>). Test: <i>nothing is sent from a block that a kill could still undo</i>.</li>
+</ul>
+<p>Not on Stellar: a state that a newer one replaced, one that Stellar goes on refusing, and <a href="/docs/commits/#dropped">a dropped action</a>.</p>
 </section>
 <section id="tests">
 <h2>Tests</h2>

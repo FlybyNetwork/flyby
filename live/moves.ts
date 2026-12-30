@@ -18,7 +18,7 @@ export async function lives(what: string, page: string, file = "alive.json", wit
 }
 
 /** Waits for the first event of an app that a program of ours keeps moving. Those sleep while nobody is there, so this
- * follows as a visitor, which wakes them. Tapline opens nothing for a while around an hour and a half hour.
+ * follows as a visitor, which wakes them.
  * `why` may know why nothing comes, although the program runs. */
 export async function moves(gateway: string, what: string, page: string, file = "market.json", within = 180_000, why?: (app: string) => Promise<string | undefined>) {
   const market = await fetch(`${page}/${file}`, { signal: AbortSignal.timeout(20_000) });

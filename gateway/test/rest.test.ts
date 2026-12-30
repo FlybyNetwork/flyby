@@ -91,11 +91,11 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   });
   ends.push(stopServices);
 
-  const { row, more, thin, likely, jumpy, most, wild, cut, wildest, apart } = PAIRS.btc, lead = BigInt(LEAD);
+  const { row, wildest } = PAIRS.btc, lead = BigInt(LEAD);
   const pool = 40_000n * TOKEN;
   const dollar = await put("flyby_token", (at) => ERC20.v0_1.initialize.invocation(at, gas(), { administrator: me }));
   await run(wallet, ERC20.v0_1.mint.invocation(dollar, gas(), { receiver: me, amount: pool + TOKEN }));
-  const market = await put("tapline", (at) => Tapline.v0_1.initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more, thin, likely, jumpy, most, wild, cut, wildest, apart, lead, leastStake: 1n, mostPayout: 500n * TOKEN }));
+  const market = await put("tapline", (at) => Tapline.v0_1.initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, share: PAIRS.btc, wildest, lead, leastStake: 1n, mostPayout: 500n * TOKEN }));
   await run(wallet, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: market, difference: pool + TOKEN }));
   await run(wallet, Tapline.v0_1.fund.invocation(market, gas(), { amount: pool }));
 
@@ -117,13 +117,13 @@ test("after a long rest the first visitor plays at once, at a price of now, and 
   const url = "http://127.0.0.1:9715";
   const [btc, usd] = [feed, dollar].map((at) => toBase58(at));
   ends.push(await startServer({
-    host: "127.0.0.1", port: 9715, node: node.url, journal, oldest: () => 1, packs: { blocks: async () => [] }, state: async () => undefined, client, pace, behindProxy: false, limits: { callsPerSecond: 2000, faucet: 1 }, onError: (e) => errors.push(e),
+    host: "127.0.0.1", port: 9715, node: node.url, journal, oldest: () => 1, packs: { blocks: async () => [], oldest: async () => undefined }, state: async () => undefined, client, pace, behindProxy: false, limits: { callsPerSecond: 2000, faucet: 1 }, onError: (e) => errors.push(e),
     status: {
       network: NETWORKS.local, hub: "", operator: 0, account: "", port: "", tokens: [{ symbol: "TESTUSD", stellar: "", engine: usd! }], feeds: [{ name: PAIRS.btc.feed, engine: btc! }],
       tasks: "", random: "", keys: "", blockMs: 10,
     },
     room: () => ({ freeGb: 42, memory: 0.1 }), cashOuts: () => ({ waiting: 0, seconds: 0, failed: 0 }), link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
-    isLow: () => false, isFull: () => false, xlmLeft: async () => 0, waysOut: () => new Map(), names: startNames(join(dir, "names.json"), (e) => errors.push(e)), callers: new Callers(), faucet: async () => false,
+    isLow: () => false, isFull: () => false, waits: () => 0, xlmLeft: async () => 0, waysOut: () => new Map(), names: startNames(join(dir, "names.json"), (e) => errors.push(e)), callers: new Callers(), faucet: async () => false,
   }));
   // Tapline's own keeper opens the columns and settles, as it does in a session.
   const [seed, file] = [randomBytes(32), join(dir, "keeper.json")];

@@ -256,6 +256,24 @@ test("a price that grew old while it counted trades is not one to quote at", asy
   assert.equal(oldest, 0);
 });
 
+test("while the session's clock is behind its price, it offers nothing and fills nobody's order", async (t) => {
+  afresh();
+  t.after(() => ([theirs, pricedAt] = [[], () => Date.now()]));
+  const { said } = await start(t);
+  await until("its offers are in the book", () => open.length === 16);
+  const at = Date.now() + 8000;
+  pricedAt = () => at;
+  await until("they are gone", () => !open.length && said.at(-1) === "its price is from later than this computer's clock");
+  const cheapest = 41_000_000n;
+  theirs = [{ price: cheapest, lots: 5n }];
+  const before = puts;
+  // The clock is nearly there again, but the price is as old as before.
+  await sleep(7500);
+  assert.deepEqual([puts, open.length, theirs.length], [before, 0, 1]);
+  pricedAt = () => Date.now();
+  await until("its offers are back", () => open.length > 0);
+});
+
 test("a price that jumps takes its offers away, until the new one has held", async (t) => {
   const { said } = await start(t);
   await until("its offers are in the book", () => open.length === 16);

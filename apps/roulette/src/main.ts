@@ -18,7 +18,7 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { roundNow, seated, takes, tappedBefore, TRAVEL_MS } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { atTable, BETS_MS, broughtBy, called, CENT, CHIPS, closes, DOLLAR, dollars, due, FIRM_MS, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { atTable, BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, FIRM_MS, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** Stellar closes a ledger about every five seconds. A ball that runs for longer than this is said to wait for one. */
@@ -62,10 +62,7 @@ const signIn = startSignIn({
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   keeps: "Your dollars and your bets are kept by this browser. Withdraw before you clear its data.",
-  stays: () => {
-    const parts = [money !== undefined && money >= CENT ? dollars(money) : "", ...atStake()];
-    return parts.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1") || undefined;
-  },
+  stays: () => atStake(uncollected + collecting).join(", ").replace(/, ([^,]*)$/, " and $1") || undefined,
 });
 const play = startSounds($<HTMLButtonElement>("mute"));
 const clock = sessionClock();
@@ -106,11 +103,11 @@ function put(element: Element, text: string) {
 }
 
 /** What is theirs and not in their balance. */
-function atStake() {
+function atStake(won = uncollected) {
   const stuck = (me?.stuck ?? []).filter(({ round }) => !rounds.get(round)?.isTold);
   const running = [...rounds].filter(([of, { isTold }]) => !isTold && !stuck.some(({ round }) => round === of));
   const down = total([...running.flatMap(([, { mine }]) => mine), ...stuck.map(({ staked }) => staked)]);
-  return [uncollected ? `${dollars(uncollected)} to collect` : "", down ? `${dollars(down)} in bets` : ""].filter(Boolean);
+  return [won ? `${dollars(won)} to collect` : "", down ? `${dollars(down)} in bets` : ""].filter(Boolean);
 }
 
 /** What a round's chips came to. */
@@ -325,15 +322,17 @@ function land(round: number, seen: Round) {
   if (!table) say(`${called(number)}: ${inLine(last.brought)}.`);
 }
 
-let settling = false;
+let settling: Promise<void> | undefined;
 /** What the rounds that are over brought, as long as the table still has it. */
 let uncollected = 0n;
+/** What is being collected right now: the page shows it as theirs already, and the session has it in no balance yet. */
+let collecting = 0n;
 /** Whose winnings are in that by the latest read. */
 let counted: number[] = [];
-/** Collects what the rounds that are over brought. */
-async function settle() {
-  if (settling || !me) return;
-  settling = true;
+/** Collects what the rounds that are over brought, one time at a time. */
+const settle = () => (settling ??= settles().finally(() => (settling = undefined)));
+async function settles() {
+  if (!me) return;
   try {
     const now = clock.now();
     let last = roundAt(now).round;
@@ -351,7 +350,8 @@ async function settle() {
       };
       comes(amount);
       try {
-        await guess.until(() => me!.collect(one), () => comes(-amount), again);
+        collecting = amount;
+        await guess.until(() => me!.collect(one).finally(() => (collecting = 0n)), () => comes(-amount), again);
       } catch (e) {
         // The next round tries again, and the other rounds do not wait for it.
         console.warn("Could not collect:", e);
@@ -370,7 +370,6 @@ async function settle() {
     // The next round tries again.
     console.warn("Could not collect:", e);
   } finally {
-    settling = false;
     draw();
   }
 }
@@ -379,7 +378,7 @@ const joined = join().then(({ flyby, contracts }) => {
   me = new Player(flyby, contracts);
   look = startLook(flyby, contracts, (round) => clock.now() >= rests(round));
   purse = startMoney({
-    flyby, me, signIn, name: "roulette", coins: ["TESTUSD"], say, sent: () => play("cashed"), changed: () => void again().catch(console.warn),
+    flyby, me, signIn, name: "roulette", coins: ["TESTUSD"], say, sent: () => play("cashed"), collect: settle, changed: () => void again().catch(console.warn),
     inPlay: () => (atStake().length ? `${atStake().join(" and ")} comes on top.` : ""),
   });
   $("cash").onclick = () => void purse!.open();

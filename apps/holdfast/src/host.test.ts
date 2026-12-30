@@ -18,6 +18,7 @@ mock.module(new URL("../../room.ts", import.meta.url).href, {
     },
   },
 });
+mock.module(new URL("../../renew.ts", import.meta.url).href, { namedExports: { keepRenewed: () => () => {}, renew: async () => {} } });
 const { startHost } = await import("../host/host.ts");
 
 test("the contract keeps the wins of a match's bots, and leaves out those that fill up an arena", async (t) => {

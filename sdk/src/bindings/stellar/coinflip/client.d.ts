@@ -21,6 +21,14 @@ export interface Client {
      * Takes the coin back from a session that did not answer `close`.
      */
     rollback(options?: MethodOptions): Promise<AssembledTransaction<void>>;
+    /**
+     * The rule that Stellar holds a session to: each change brings more coins, and takes away neither heads nor tails nor stakes.
+     */
+    flyby_check(args: {
+        key: Uint8Array;
+        old: Uint8Array;
+        new: Uint8Array;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
     flyby_undelegate(args: {
         key: Uint8Array;
         state: Uint8Array;
@@ -49,6 +57,7 @@ export declare class Client extends ContractClient {
         close: (json: string) => AssembledTransaction<number>;
         count: (json: string) => AssembledTransaction<Result<Count | null, Error>>;
         rollback: (json: string) => AssembledTransaction<void>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
     /** @deprecated Use fromJson instead. */
@@ -57,6 +66,7 @@ export declare class Client extends ContractClient {
         close: (json: string) => AssembledTransaction<number>;
         count: (json: string) => AssembledTransaction<Result<Count | null, Error>>;
         rollback: (json: string) => AssembledTransaction<void>;
+        flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
     };
 }

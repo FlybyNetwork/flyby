@@ -350,10 +350,10 @@ function open(
     settled: () => hub.settled(),
     appFees,
     missed,
-    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) },
-    client: engine,
+    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) } as never,
+    client: engine as never,
     calls: hub.calls,
-    wallet,
+    wallet: wallet as never,
     port: new Uint8Array(32) as ContractAddress,
     tokens,
     progress,
@@ -367,7 +367,7 @@ function open(
     },
     report: (e: BridgeEvent) => events.push(e),
     onClosed: () => events.push({ kind: "note", why: "closed" }),
-  } as unknown as BridgeOptions);
+  });
   const stop = async () => {
     await bridge.stop();
     payments.close();
@@ -1087,6 +1087,23 @@ test("an app that commits faster than Stellar takes it stays bounded and current
   }
 });
 
+test("with more than 200 bundles waiting only the newest state of each record is kept", async () => {
+  const [hub, engine] = [new PretendHub(), new PretendEngine()];
+  hub.trouble = () => "before";
+  const [records, last] = [900n, 3n];
+  for (let d = 1n; d <= records; d++) hub.give(app, d);
+  const b = open(hub, {}, engine);
+  for (let n = 1n; n <= last; n++) {
+    for (let d = 1n; d <= records; d++) engine.commit([d], n);
+    await until("the reading", () => (b.saved.current?.block ?? 0n) > n * records, 60);
+  }
+  await b.stop();
+  const { bundles } = b.saved.current!;
+  assert(bundles.length <= 200, `${bundles.length} bundles wait`);
+  const newest = new Map(bundles.flatMap((one) => one.commits).map((c) => [c.delegation, c.number]));
+  assert.deepEqual([newest.size, new Set(newest.values())], [Number(records), new Set([last])]);
+});
+
 test("a record on its way home does not wait for hundreds of other apps, however busy they are", async () => {
   const hub = new PretendHub();
   hub.calls.atOnce = () => 8;
@@ -1204,10 +1221,14 @@ test("a release that Stellar failed beside others waits two ledgers at most for 
   assert(ordinary - before >= 0.4 * ledgers * busy);
 });
 
-test("too many records of one contract go straight back, and get nothing that releases get", async () => {
+test("too many records of one contract go straight back, and get nothing that releases get", async (t) => {
   const stranger = fromEngine(address(8));
   const [hub, engine] = [new PretendHub(), new PretendEngine()];
   hub.fee = 60n;
+  /** It went back, but nobody answered, and what the engine sent of it is read late. */
+  const LOST = 1500n;
+  let isLost = false;
+  t.mock.method(FlybyPort.v0_1.delegation, "view", async ({ args }: any) => ({ value: args.delegation === 2000n ? { engine_app: address(9), app: address(8) } : null }));
   const receive = Buffer.from(FlybyPort.v0_1.receive.entrypoint);
   const wallet = {
     executeAndWait: async ({ invocation }: any, { timeoutMs }: any) => {
@@ -1222,6 +1243,12 @@ test("too many records of one contract go straight back, and get nothing that re
       await clock.sleep(10);
       // Its app has this one already, from before a restart.
       if (arrival === 2000n) throw no(3);
+      if (arrival === LOST) {
+        if (isLost) throw no(3);
+        isLost = true;
+        void clock.sleep(25_000).then(() => engine.release(LOST, 1n, address(8)));
+        throw new Error("no answer");
+      }
       engine.release(arrival, 1n, address(8));
     },
   };
@@ -1238,19 +1265,20 @@ test("too many records of one contract go straight back, and get nothing that re
   const { commit } = hub.calls;
   hub.calls.commit = async (b, ...rest) => (sent.push(b), commit(b, ...rest));
   const b = open(hub, { offers: [...offers, others] }, engine, wallet, undefined, undefined, undefined, undefined, undefined, 100n);
+  t.after(() => b.stop());
   const back = () => b.events.filter((e) => e.kind === "arrived" && e.refused === "Too many records of its contract wait").length;
   await until("those above its share", () => back() === 1999, 60);
   assert(b.events.some((e) => e.kind === "arrived" && e.arrival === 5000n && !e.refused));
-  await clock.sleep(20_000);
+  await clock.sleep(40_000);
   // They have cost its share of the day's fees, and the rest of them wait. One that somebody wants back does not.
   const before = sent.length;
   assert(hub.records.size > 1000);
+  assert(isLost && hub.records.has(`${stranger}/${LOST}`));
   const wanted = [4000n, 2000n];
   for (const one of wanted) engine.release(one, 1n, address(8));
   await until("the releases", () => !wanted.some((one) => hub.records.has(`${stranger}/${one}`)), 30);
   assert(sent.slice(before).every((s) => s.commits.every((c) => wanted.includes(c.delegation) || c.delegation <= 1000n)));
   assert(sent.every((s) => s.commits.every((c) => !("isExtra" in c))));
-  await b.stop();
 });
 
 test("strangers whose records are stuck do not cost an app its actions", async () => {
@@ -1612,6 +1640,37 @@ test("an app's share from an earlier version whose clock ran ahead holds up its 
   await b.stop();
 });
 
+test("an app over its share waits for no more than a day, however many of its records go home, and a higher share frees it at the next start", async () => {
+  const [hub, engine, busy] = [new PretendHub(), new PretendEngine(), address(8)];
+  hub.fee = 40n;
+  const all = Array.from({ length: 13 }, (_, i) => BigInt(i + 1));
+  for (const d of all) hub.give(fromEngine(busy), d);
+  const last = () => hub.records.get(`${fromEngine(busy)}/13`)!.commits;
+  const start = (saved: Partial<Progress>, appFees: bigint) => open(hub, saved, engine, {}, undefined, undefined, undefined, undefined, undefined, appFees);
+  const b = start({}, 100n);
+  // One after the other, so that each costs a fee of its own.
+  for (const d of all.slice(0, 12)) {
+    engine.release(d, 1n, busy);
+    await until(`record ${d} at home`, () => !hub.records.has(`${fromEngine(busy)}/${d}`));
+  }
+  engine.commit([13n], 1n, ["a1"], undefined, undefined, busy);
+  await clock.sleep(1500);
+  assert.deepEqual([last(), b.health().over], [0n, 1]);
+  await b.stop();
+  const saved = structuredClone(b.saved.current!);
+  const same = start(structuredClone(saved), 100n);
+  await clock.sleep(1500);
+  assert.equal(last(), 0n);
+  clock.pass(86_400_000);
+  await until("the commit after a day", () => last() === 1n);
+  await same.stop();
+  hub.records.get(`${fromEngine(busy)}/13`)!.commits = 0n;
+  const more = start({ ...saved, costs: saved.costs!.map(([app]) => [app, clock.time() + 1.9 * 86_400_000]) }, 100_000n);
+  await until("the commit with a higher share", () => last() === 1n);
+  assert.equal(more.health().over, undefined);
+  await more.stop();
+});
+
 test("one app's commits wait once it has cost its share, and its records still go home", async () => {
   const hub = new PretendHub();
   hub.fee = 40n;
@@ -1638,6 +1697,7 @@ test("one app's commits wait once it has cost its share, and its records still g
   const again = open(hub, b.saved.current!, engine, {}, undefined, undefined, undefined, undefined, undefined, 100n);
   await clock.sleep(500);
   assert.equal(at(greedy, 1n), 3n);
+  assert.deepEqual(again.events.flatMap((e) => (e.kind === "stuck" ? e.what : [])), [`commits of ${fromEngine(greedy)}`]);
   engine.release(1n, 5n, greedy);
   await until("the way home", () => at(greedy, 1n) === undefined);
   await again.stop();
@@ -1658,10 +1718,12 @@ function taker(t: TestContext, most?: number) {
   let total = 0n;
   return {
     drain,
-    owe: (out: CashOut) => payments.owe([out]),
+    owe: (...outs: CashOut[]) => payments.owe(outs),
     next: () => payments.next(false),
     paid: (out: CashOut) => payments.paid(out),
     health: () => payments.health(),
+    owes: () => payments.owes(),
+    failed: (out: CashOut, refused: boolean, why?: number) => payments.failed(out, refused, why),
     unpaid: () => payments.unpaid().get("xlm"),
     /** How many of so many went at once. */
     take: (times: number, to = "greedy") => Array.from({ length: times }, () => (payments.owe([cashOut(to, ++total, 1n)]), drain().length)).reduce((a, b) => a + b, 0),
@@ -1762,6 +1824,141 @@ test("a lower number of payouts a day lets none of those who wait go before thei
   assert.deepEqual([drain(), health().spaced], [[], 6]);
   t.mock.timers.tick(24 * HOUR + 1);
   assert.equal(drain().length, 6);
+});
+
+test("a lower number of payouts a day holds for what was asked while one was on its way, too", (t) => {
+  const { drain, owe, next, paid, health, again } = taker(t, 2);
+  owe(cashOut("shop", 1n, 1n));
+  assert.equal(drain().length, 1);
+  owe(cashOut("shop", 2n, 1n));
+  const sent = next()!;
+  owe(cashOut("shop", 3n, 1n));
+  again(1);
+  paid(sent);
+  t.mock.timers.tick(12 * HOUR + 1);
+  assert.deepEqual([drain(), health().spaced], [[], 1]);
+  t.mock.timers.tick(12 * HOUR);
+  assert.deepEqual([drain(), health().spaced], [["shop"], undefined]);
+});
+
+test("a payout whose turn has come waits like any other, however often a try gets no answer", (t) => {
+  const { owe, next, health, owes, failed } = taker(t, 1);
+  owe(cashOut("shop", 1n, 1n));
+  owe({ ...cashOut("shop", 1n, 1n), player: new Uint8Array(32).fill(7), payer: cashOut("shop", 1n).player });
+  failed(next()!, true, 13);
+  assert.deepEqual([owes(), health().waiting, health().spaced], [false, 0, 1]);
+  t.mock.timers.tick(24 * HOUR + 300_000);
+  // Before anyone tries.
+  assert.deepEqual([owes(), health().waiting, health().spaced], [true, 1, undefined]);
+  assert(Math.abs(health().seconds - 300) <= 1, `${health().seconds}`);
+  for (let i = 0; i < 20; i++) {
+    const out = next();
+    if (out) failed(out, false);
+    t.mock.timers.tick(60_000);
+  }
+  assert.deepEqual([health().waiting, health().spaced], [1, undefined]);
+  assert(Math.abs(health().seconds - 1500) <= 1, `${health().seconds}`);
+});
+
+for (const [before, after, daysOff, since] of [[2, undefined, 0, 0], [1, 100, 0, 0], [10, 20, 0, 0], [2, 3, 3, 70 * HOUR + 60_000]] as const) {
+  test(`with ${after ?? "no number"} instead of ${before} payouts a day${daysOff ? ` after ${daysOff} days off` : ""}, one that may go now has waited since its turn, or since the start`, (t) => {
+    const { take, owe, next, paid, failed, health, again } = taker(t, before);
+    assert.equal(take(before + 1), before);
+    t.mock.timers.tick(before === 10 ? HOUR : 10 * HOUR);
+    owe(cashOut("waits", 1n));
+    t.mock.timers.tick(60_000 + daysOff * 24 * HOUR);
+    again(after);
+    assert.deepEqual([health().waiting, health().spaced], [2, undefined]);
+    assert(Math.abs(health().seconds - 60 - daysOff * 86_400) <= 1, `${health().seconds}`);
+    const first = next()!;
+    assert.equal(first.to, "waits");
+    paid(first);
+    assert(Math.abs(health().seconds - since / 1000) <= 1, `${health().seconds}`);
+    const last = next()!;
+    assert.equal(last.to, "greedy");
+    // It stays so on disk.
+    failed(last, false);
+    t.mock.timers.tick(HOUR);
+    again(after);
+    assert(Math.abs(health().seconds - since / 1000 - 3600) <= 1, `${health().seconds}`);
+  });
+}
+
+for (const after of [undefined, 100]) test(`payouts that a change to ${after ?? "no number"} a day sets free go behind whoever waited before that`, (t) => {
+  const { owe, drain, health, again } = taker(t, 1);
+  for (let n = 1; n <= 6; n++) owe({ ...cashOut("greedy", 1n, 1n), player: new Uint8Array(32).fill(n), payer: new Uint8Array(32) });
+  assert.equal(drain().length, 1);
+  t.mock.timers.tick(HOUR);
+  owe({ ...cashOut("honest", 1n, 1n), player: new Uint8Array(32).fill(9) });
+  t.mock.timers.tick(200_000);
+  again(after);
+  assert.deepEqual(health(), { waiting: 6, seconds: 200, failed: 0 });
+  assert.deepEqual(drain(), ["honest", ...Array(5).fill("greedy")]);
+});
+
+for (const [after, first, last] of [[21, 0, 1303], [25, 0, 864], [39, 0, 37], [20, 72, 1440], [19, 152, 1440]] as const) {
+  test(`with ${after} payouts a day instead of 20, each that waits keeps its place, and none waits longer for a higher number`, (t) => {
+    const { owe, drain, health, again } = taker(t, 20);
+    owe(...Array.from({ length: 40 }, (_, n) => ({ ...cashOut("shop", 1n, 1n), player: new Uint8Array(32).fill(n), payer: new Uint8Array(32) })));
+    assert.deepEqual([drain().length, health().spaced], [20, 20]);
+    again(after);
+    const went: number[] = [];
+    for (let minute = 0; minute <= 1441; minute++) {
+      went.push(...drain().map(() => minute));
+      t.mock.timers.tick(60_000);
+    }
+    assert.equal(went.length, 20);
+    if (after >= 20) went.forEach((minute, n) => assert(minute <= 72 * (n + 1) + 1, `${n}: ${minute}`));
+    assert(Math.abs(went[0]! - first) <= 1 && Math.abs(went.at(-1)! - last) <= 1, `${went}`);
+  });
+}
+
+test("more turns than are taken at once come at the same time, and each is paid once", (t) => {
+  const { owe, next, paid, owes, health, unpaid } = taker(t, 1);
+  const [app, other] = [new Uint8Array(32), new Uint8Array(32).fill(1)];
+  const ask = (n: number, payer: Uint8Array, to: string) => {
+    const player = new Uint8Array(32).fill(2);
+    new DataView(player.buffer).setUint32(0, n);
+    return { ...cashOut(to, 1n, 1n), player, payer };
+  };
+  owe(...Array.from({ length: 2402 }, (_, n) => (n < 2301 ? ask(n, app, "shop") : ask(n, other, "friend"))));
+  for (let i = 0; i < 2; i++) paid(next()!);
+  assert.equal(health().spaced, 2400);
+  t.mock.timers.tick(24 * HOUR + 60_000);
+  const went: { to: string; id: string }[] = [];
+  for (let left = 2400; left; left--) {
+    // Some of them are in the row by now, and some still to be moved there.
+    if (left > 2396) assert.deepEqual([owes(), health()], [true, { waiting: left, seconds: 60, failed: 0 }]);
+    const out = next()!;
+    went.push({ to: out.to, id: Buffer.from(out.player).toString("hex") });
+    paid(out);
+  }
+  assert.deepEqual([next(), owes(), health().waiting, unpaid()], [undefined, false, 0, undefined]);
+  assert.equal(new Set(went.map(({ id }) => id)).size, 2400);
+  assert(went.slice(0, 20).some(({ to }) => to === "friend"), `${went.findIndex(({ to }) => to === "friend")}`);
+});
+
+test("payouts whose turn has come share the row with those who came since, and one payer's many hold up nobody", (t) => {
+  const { owe, next, paid, health } = taker(t, 1);
+  const [app, other] = [new Uint8Array(32), new Uint8Array(32).fill(1)];
+  const player = (n: number) => new Uint8Array(32).fill(n % 200 + 2).fill(n >> 8, 0, 1).fill(n & 255, 1, 2);
+  for (let n = 0; n < 1000; n++) owe({ ...cashOut("shop", 1n, 1n), player: player(n), payer: app });
+  owe({ ...cashOut("friend", 1n, 1n), player: player(2000), payer: other });
+  owe({ ...cashOut("friend", 1n, 1n), player: player(2001), payer: other });
+  for (let i = 0; i < 2; i++) paid(next()!);
+  assert.equal(health().spaced, 1000);
+  t.mock.timers.tick(24 * HOUR + 1);
+  // One more comes each time that one is paid.
+  const went: string[] = [];
+  for (let n = 0; n < 2000; n++) {
+    owe({ ...cashOut(`new${n}`, 1n, 1n), player: player(3000 + n), payer: player(3000 + n) });
+    const out = next()!;
+    went.push(out.to);
+    paid(out);
+  }
+  assert(went.slice(0, 20).includes("friend"), `${went.indexOf("friend")}`);
+  assert(went.slice(0, 200).filter((to) => to.startsWith("new")).length >= 40);
+  assert(went.filter((to) => to === "shop").length >= 900, `${went.filter((to) => to === "shop").length}`);
 });
 
 /** An account by its number, as the engine's events have real ones. */
@@ -2491,7 +2688,7 @@ test("a payments file of every older kind is read, and yesterday's payout goes b
     let payments = openPayments(file, most);
     const kind = `${columns}, ${mark}, ${most}`;
     const { waiting, seconds, failed, fullOrFrozen } = payments.health();
-    assert.deepEqual([waiting, failed, fullOrFrozen], [2, 1, hasWhy && !mark ? 1 : undefined], kind);
+    assert.deepEqual([waiting, failed, fullOrFrozen], [hasLanes ? 3 : 2, 1, hasWhy && !mark ? 1 : undefined], kind);
     assert(seconds >= 86_400 && seconds < 86_500, `${seconds} s, ${kind}`);
     const take = () => {
       const out = payments.next(false);
@@ -2511,7 +2708,7 @@ test("a payments file of every older kind is read, and yesterday's payout goes b
     assert.equal(take(), undefined, kind);
     payments.close();
     payments = openPayments(file, most);
-    assert.deepEqual([payments.health().waiting, payments.health().failed, payments.health().fullOrFrozen], [0, 1, undefined], kind);
+    assert.deepEqual([payments.health().waiting, payments.health().failed, payments.health().fullOrFrozen], [Number(hasLanes), 1, undefined], kind);
     payments.close();
   }
 });
@@ -3615,6 +3812,24 @@ test("after a long absence a request doesn't wait for what came after its record
   await until("the asking", () => at !== undefined, 200);
   await b.stop();
   assert(at! > 90n && at! < 500n, `${at}`);
+});
+
+test("the log tells once of a record that its app agrees to let go and keeps", async (t) => {
+  t.after(() => mock.restoreAll());
+  mock.method(FlybyPort.v0_1.delegation, "view", async () => ({ value: { engine_app: new Uint8Array(32).fill(9), app: APP } }));
+  const b = open(new PretendHub(), { releases: [7n] }, undefined, { executeAndWait: async () => {} });
+  const told = () => b.events.filter((e) => e.kind === "stuck" && e.what === "release of 7");
+  await clock.sleep(60_000);
+  assert.equal(told().length, 0);
+  await clock.sleep(300_000);
+  assert.equal(told().length, 1);
+  for (let i = 0; i < 3; i++) {
+    clock.pass(600_000);
+    await clock.sleep(2000);
+  }
+  await b.stop();
+  assert.equal(told().length, 1);
+  assert.match((told()[0] as { why: string }).why, /says yes each time that it's asked, and keeps the record/);
 });
 
 test("apps that were asked in vain do not take the places of those asked for the first time", async (t) => {

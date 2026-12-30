@@ -9,10 +9,12 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { Seen } from "../src/member.ts";
+import { CORE, THRUPUT } from "../src/version.ts";
 
 const root = join(import.meta.dirname, "../..");
 function folder(t: TestContext) {
@@ -37,6 +39,8 @@ test("a member stops on a full disk, waits for room however long, and goes on", 
   const [quick, room] = [join(dir, "quick.mjs"), join(dir, "room")];
   writeFileSync(quick, QUICK);
   writeFileSync(room, "9e9");
+  // It asks for an engine before anything, and here none has to run.
+  for (const [name, version] of [["thruput", `${THRUPUT} (test) flyby.99`], ["hog-devnode", CORE]]) writeFileSync(join(dir, name!), `#!/bin/sh\necho "${name} ${version}"\n`, { mode: 0o755 });
   const said: string[] = [];
   const session = createServer(async (request, response) => {
     if (request.method !== "POST") return void response.writeHead(503).end();
@@ -47,7 +51,7 @@ test("a member stops on a full disk, waits for room however long, and goes on", 
   await once(session, "listening");
   t.after(() => (session.close(), session.closeAllConnections()));
   const child = spawn(process.execPath, ["--import", quick, join(root, "gateway/src/member-main.ts"), "--json", "--session", `http://127.0.0.1:${(session.address() as AddressInfo).port}/`, "--dir", join(dir, "member"), "--port", "0"],
-    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ROOM: room } });
+    { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, ROOM: room, FLYBY_ENGINE: dir } });
   t.after(() => child.kill("SIGKILL"));
   const ended = once(child, "exit");
   const kinds: string[] = [];
@@ -87,11 +91,17 @@ const ask = async (script: string, ...args: string[]) => {
 test("a member shows what it didn't sign, goes back to its session by itself, and takes no password for its Stellar server", { timeout: 60_000 }, async (t) => {
   const dir = folder(t);
   const seen = new Seen(join(dir, "seen.db"));
-  seen.keepAsked({ header: "h", body: "b" }, "No such cash-out");
+  seen.end({ header: "h", body: "b" }, "refused", "No such cash-out");
   seen.close();
   const { code, out } = await ask("member-main.ts", "--dir", dir, "--refused");
   assert.equal(code, 0);
-  assert.partialDeepStrictEqual(JSON.parse(out), { why: "No such cash-out", header: "h", body: "b" });
+  assert.partialDeepStrictEqual(JSON.parse(out), { is: "refused", why: "No such cash-out", header: "h", body: "b" });
+  const old = new DatabaseSync(join(dir, "seen.db"));
+  old.exec("DROP TABLE asked");
+  old.close();
+  assert.deepEqual(await ask("member-main.ts", "--dir", dir, "--refused"), { code: 0, out: "", err: "" });
+  writeFileSync(join(dir, "refused.jsonl"), `${JSON.stringify({ at: "then", why: "No such commit", header: "h", body: "b" })}\n`);
+  assert.deepEqual(JSON.parse((await ask("member-main.ts", "--dir", dir, "--refused")).out), { is: "refused", at: "then", why: "No such commit", header: "h", body: "b" });
   const other = folder(t);
   assert.match((await ask("member-main.ts", "--dir", other)).err, /Name the session to watch over/);
   const { code: failed, err } = await ask("member-main.ts", "--dir", other, "--session", "http://127.0.0.1:9", "--rpc", "https://me:SECRET@rpc.example");

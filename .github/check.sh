@@ -1,12 +1,12 @@
 #!/bin/sh
 # Runs the `typescript` job of workflows/check.yml on the last commit the way GitHub does: in a new container with
 # Node and no engine. After `npm ci` it has no network either, so a test that fetches one shows. A red step doesn't end it.
-# Needs Docker. CORES says which four it gets, as many as GitHub gives.
+# Needs Docker. Trixie, as our engine needs a glibc as new as that of GitHub's Ubuntu. CORES says which four it gets, as many as GitHub gives.
 set -eu
 cd "$(dirname "$0")/.."
 box=flyby-check-$$
 trap 'docker rm -f $box >/dev/null 2>&1' EXIT
-docker run -d --init --cpuset-cpus "${CORES:-0-3}" --name $box -u node node:24 sleep 36000 >/dev/null
+docker run -d --init --cpuset-cpus "${CORES:-0-3}" --name $box -u node node:24-trixie sleep 36000 >/dev/null
 docker exec $box mkdir /home/node/flyby
 git archive HEAD | docker exec -i -w /home/node/flyby $box tar -xf -
 docker exec -w /home/node/flyby $box sh -c 'git init -q && git add -A && git -c user.name=check -c user.email=check@localhost commit -qm check'

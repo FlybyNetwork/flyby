@@ -14,6 +14,8 @@ mod test;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     BadState = 1,
+    /// There are fewer spins than before, or a newer round without one more, or the last round is an older one or not as it was.
+    GoesBack = 2,
 }
 
 /// How many numbers the table remembers.
@@ -60,7 +62,7 @@ impl Roulette {
     /// Hands the table to a session. The hub refuses one that is away already.
     pub fn open(env: Env, operator: u32, engine_app: BytesN<32>) -> u64 {
         only_owner(&env);
-        hub(&env).delegate(
+        hub(&env).delegate_checked(
             &env.current_contract_address(),
             &table(&env),
             &stored(&env),
@@ -80,7 +82,7 @@ impl Roulette {
     pub fn rollback(env: Env) {
         only_owner(&env);
         let state = hub(&env).rollback(&env.current_contract_address(), &table(&env));
-        // A session can commit anything. If it is no table, the one it was lent stays.
+        // It is empty if no ball has landed yet.
         if let Ok(Some(_)) = decode(&state) {
             env.storage().instance().set(&Key::Last, &state);
         }
@@ -92,8 +94,28 @@ impl Roulette {
         decode(&record.map_or_else(|| stored(&env), |r| r.state))
     }
 
+    /// The rule that Stellar holds a session to: spins are never fewer, and the last round stays as it was until a newer one, which takes one more spin.
+    pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
+        let new = decode(&new)?.ok_or(Error::BadState)?;
+        let Some(old) = decode(&old)? else {
+            return Ok(());
+        };
+        // A ball of an earlier round can land later, and wins are collected.
+        let same = Table {
+            spins: new.spins,
+            bank: new.bank,
+            owed: new.owed,
+            ..old.clone()
+        };
+        let is_newer = new.round > old.round && new.spins > old.spins;
+        if !is_newer && (new != same || new.spins < old.spins) {
+            return Err(Error::GoesBack);
+        }
+        Ok(())
+    }
+
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        hub(&env).address.require_auth();
+        only_hub(&env);
         if key != table(&env) {
             return Err(Error::BadState);
         }
@@ -107,6 +129,12 @@ impl Roulette {
 
 fn table(env: &Env) -> Bytes {
     Bytes::from_slice(env, b"table")
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &Env) {
+    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

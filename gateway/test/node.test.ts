@@ -444,7 +444,7 @@ test("an engine whose core dies is over, though calls to it are open", async (t)
     rmSync(dir, { recursive: true, force: true });
   });
   const client = await connect(node.url);
-  const core = execFileSync("pgrep", ["-f", `hog-devnode .*${dir}/`], { encoding: "utf8" }).trim();
+  const core = execFileSync("pgrep", ["-f", `^[^ ]*hog-devnode .*${dir}/`], { encoding: "utf8" }).trim();
   const filters = [{ addresses: [new Uint8Array(32) as ContractAddress] }];
   const start = { order: "ascending", anchor: { kind: "atHeight", blockHeight: 0n } } as const;
   // Stopped first, so that the calls are surely open when it dies.
@@ -640,4 +640,52 @@ test("an engine that hangs as soon as its port is open is ended within minutes",
   await (await start()).stop();
   assert(isPaused);
   assert.match(said.mock.calls.map(({ arguments: [...all] }) => all.join(" ")).join("\n"), /trying once more:.*indexed no new block for 30 s/s);
+});
+
+test("an engine that began at a state runs from that block, and from no other", { timeout: 60_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-begun-"));
+  const [dir, tools, tip] = [join(root, "session"), join(root, "tools"), join(root, "tip")];
+  const named = process.env.FLYBY_ENGINE;
+  t.after(() => {
+    if (named === undefined) delete process.env.FLYBY_ENGINE;
+    else process.env.FLYBY_ENGINE = named;
+    for (const pid of engineIn(dir)) process.kill(pid, "SIGKILL");
+    rmSync(root, { recursive: true, force: true });
+  });
+  mkdirSync(tools);
+  mkdirSync(join(dir, "chain/events/indexer-outbox"), { recursive: true });
+  writeFileSync(join(dir, "chain/begin-at-state"), `1200 ${"ab".repeat(32)}\n`);
+  writeFileSync(join(dir, "chain/groundhog-faucet.key"), "");
+  // Like ours before its first own block: it knows its newest block, and refuses to say anything about events.
+  writeFileSync(join(tools, "thruput"), `#!${process.execPath}
+const { createServer } = require("node:http"), { readFileSync } = require("node:fs"), args = process.argv;
+if (args.includes("--version")) return console.log("thruput ${THRUPUT} (x) flyby.3");
+createServer(async (request, response) => {
+  const { id, method } = JSON.parse((await request.toArray()).join(""));
+  const result = {
+    getVersionInfo: { wireFormat: "14.8.0", implementation: "${THRUPUT}", commitHash: "0".repeat(40), supportedMethods: ["faucet_requestAirdrop", "getChainTip", "getEvents", "getNetworkInfo", "getVersionInfo"] },
+    getNetworkInfo: { networkHash: "1".repeat(32) },
+    getChainTip: { blockHeight: readFileSync(${JSON.stringify(tip)}, "utf8"), blockHash: "1".repeat(32) },
+  }[method];
+  response.setHeader("content-type", "application/json");
+  response.end(JSON.stringify({ jsonrpc: "2.0", id, ...(result ? { result } : { error: { code: -32054, message: "history page has invalid bounds or cardinality" } }) }));
+}).listen(args[args.indexOf("--port") + 1], "127.0.0.1");
+`, { mode: 0o755 });
+  writeFileSync(join(tools, "hog-devnode"), `#!/bin/sh\necho 'hog-devnode ${CORE}'\n`, { mode: 0o755 });
+  process.env.FLYBY_ENGINE = tools;
+  t.mock.method(console, "warn", () => {});
+  const start = () => startNode({ dir, operator: "1".repeat(32), port: 9651, stuckMs: 100 });
+
+  writeFileSync(tip, "1200");
+  await (await start()).stop();
+  for (const other of ["1199", "1207"]) {
+    writeFileSync(tip, other);
+    await assert.rejects(start(), new RegExp(`It stands at block ${other}, and its folder began at the state of block 1200`));
+    assert.deepEqual(engineIn(dir), []);
+  }
+  // It had made blocks of its own, and lost them.
+  writeFileSync(tip, "1200");
+  writeFileSync(join(dir, "chain/events/indexer-outbox", `committed-${"1207".padStart(20, "0")}.outbox`), "");
+  await assert.rejects(start(), /It answered, and then indexed no new block/);
+  assert.deepEqual(engineIn(dir), []);
 });
