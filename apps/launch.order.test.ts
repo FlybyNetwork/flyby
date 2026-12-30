@@ -85,7 +85,7 @@ const flybyOf = (operator: number) => ({
   url: `http://session-${operator}`, operator,
   status: {
     network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HUB, operator, port: toBase58(address(100 + operator)), closing: sessions[operator]!.closing || undefined,
-    tasks: toBase58(address(4)), random: toBase58(address(5)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
+    tasks: toBase58(address(4)), random: toBase58(address(5)), keys: toBase58(address(9)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
   },
   faucet: answers,
   hasRoom: answers,
