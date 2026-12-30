@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { type ChildProcess, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, hashTransaction, type Invocation, toBase58 } from "@thruputchain/client";
 import { ERC20 } from "@thruputchain/client/contracts";
@@ -374,7 +375,28 @@ function cutLog(log: Buffer) {
   return [log.subarray(0, at), rest] as const;
 }
 
+/** If the test fails, says how each engine that it started began. `startNode` keeps only the end of what one says, and one that dies ends
+ * with a long list of its open files, so why it died is not in there. */
+function tellStarts(t: TestContext) {
+  const MOST = 20_000;
+  const starts: string[] = [];
+  const hear = (message: unknown) => {
+    const { process: child } = message as { process: ChildProcess };
+    // It is told of before it has its streams.
+    process.nextTick(() => {
+      const nth = starts.push("") - 1;
+      for (const from of [child.stdout, child.stderr]) from?.on("data", (part) => (starts[nth] = (starts[nth] + part).slice(0, MOST)));
+    });
+  };
+  subscribe("child_process", hear);
+  t.after(() => {
+    unsubscribe("child_process", hear);
+    if (!t.passed) for (const [nth, said] of starts.entries()) if (said) console.log(`Start ${nth + 1} said first:\n${said}`);
+  });
+}
+
 test("a copy of the index links its finished logs, and a killed engine starts from it with the same balances and events", async (t) => {
+  tellStarts(t);
   const dir = mkdtempSync(join(tmpdir(), "flyby-logs-"));
   const operator = Ed25519Signer.fromSeed(Buffer.alloc(32, 7));
   let node: Awaited<ReturnType<typeof startNode>> | undefined;

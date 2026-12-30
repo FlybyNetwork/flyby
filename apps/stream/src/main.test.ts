@@ -20,6 +20,7 @@ class Part {
   value = "";
   hidden = false;
   disabled = false;
+  inert = false;
   ariaDisabled = "false";
   children: Part[] = [];
   style = { vars: {} as Record<string, string>, setProperty(name: string, value: string) { this.vars[name] = value; } };
@@ -46,7 +47,7 @@ Object.assign(globalThis, {
   localStorage: { getItem: (place: string) => stored.get(place) ?? null, setItem: (place: string, text: string) => void stored.set(place, text) },
   document: {
     activeElement: null, getElementById: part, createElement: () => new Part(),
-    querySelectorAll: (of: string) => (of.startsWith("button[id]") ? BUTTONS.map((id) => Object.assign(part(id), { id })) : []),
+    querySelectorAll: (of: string) => of === ".plan" ? [part(of)] : (of.startsWith("button[id]") ? BUTTONS.map((id) => Object.assign(part(id), { id })) : []),
   },
   location: { hostname: "localhost", search: "", origin: "https://stream.test", pathname: "/" },
   requestAnimationFrame: (draw: () => void) => void frames.push(draw), matchMedia: () => ({ matches: false }),
@@ -72,6 +73,8 @@ const streams = new Map<bigint, typeof stream>();
 const running = () => ({ ...stream, ends: at(100), left: 100n * TOKEN, over: false });
 let collects = 0;
 const did: string[] = [];
+/** Whether the form was locked, each time that a stream was made ready or signed. */
+const locks: boolean[] = [];
 let [place, put] = [{ id: 1n, session: 2n } as { id: bigint; session: bigint } | undefined, 0n];
 /** The stream that this account opened in another browser. */
 let there: typeof place;
@@ -134,10 +137,12 @@ mock.module("./payer.ts", { namedExports: {
     };
     open = async (_who: object, to: string) => {
       did.push(`open for ${to}`);
+      locks.push(part(".plan").inert);
       throw openFails;
     };
     prepare = async () => {
       did.push("prepare");
+      locks.push(part(".plan").inert);
       if (isFull) throw new NotTaken("This session has nearly run out of room, so until its operator makes room it gives nothing away");
     };
     close = async (id: bigint) => {
@@ -706,7 +711,7 @@ test("a comma in the rate is a decimal comma or refused, and never left out, and
     assert.deepEqual(did, []);
   }
   // The contract takes no less to start with.
-  assert.equal(await fill("0.0099999", "10"), "Start paying 0.09 XLM");
+  assert.equal(await fill("0.0099999", "10"), "Start paying 0.099999 XLM");
   part("open").press();
   await settled();
   assert.match(part("notice").textContent, /0\.1 XLM at least/);
@@ -978,6 +983,24 @@ test("a press that comes too late for the passkey spares the next one what Stell
   await start(payer);
   assert.deepEqual(stellarAsked, ["find", "memo", "account", "account", "payable"], "a minute later it may have changed");
   [how, part("to").value] = ["wallet", ""];
+});
+
+test("the form can't be changed from the press until that has ended, however it ends, and the button has the whole amount", async (t) => {
+  const before = openFails;
+  t.after(() => { [how, openFails, part("to").value] = ["wallet", before, ""]; });
+  place = undefined;
+  await look();
+  for (how of ["wallet", "passkey"]) {
+    for (openFails of [new NotTaken("You did not confirm it, so nothing was signed"), new Error("not signed")]) {
+      locks.length = 0;
+      await start();
+      assert.deepEqual([locks, part(".plan").inert], [[true, true], false], `${how} ${openFails.message}`);
+    }
+  }
+  Object.assign(part("rate"), { value: "0.0333" });
+  Object.assign(part("time"), { value: "30" });
+  beats();
+  assert.equal(part("open").textContent, "Start paying 0.999 XLM");
 });
 
 test("one that ended without any money says so, and promises nothing back", async () => {

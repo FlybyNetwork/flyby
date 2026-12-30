@@ -27,6 +27,14 @@ test("a new project gets all of its files", () => {
   assert.deepEqual(build.match(/^ +(engine|stellar)=.*$/gm), ['  engine="" apps=$* stellar=""', '  engine=""', '  stellar=""']);
 });
 
+test("on Windows the command says to go on inside Ubuntu, and makes nothing", () => {
+  const isWindows = "data:text/javascript,Object.defineProperty(process, 'platform', { value: 'win32' })";
+  const { status, stderr } = spawnSync(process.execPath, ["--import", isWindows, join(root, "sdk/src/create.ts"), "garden"], { cwd: at, encoding: "utf8" });
+  assert.equal(status, 1);
+  assert.match(stderr, /^On Windows this runs inside Ubuntu\..* wsl --install in PowerShell/);
+  assert(!existsSync(join(at, "garden")));
+});
+
 test("npm run new makes an app from the starter and from every template", () => {
   const copy = join(at, "copy"), templates = ["dice", "auction", "predict", "budget", "stream"];
   const parts = ["new.ts", "package.json", "apps/renamed.ts", "gateway/src/version.ts", "sdk/src", "stellar/counter", "engine/counter", "engine/Cargo.*", "stellar/Cargo.*", ...["starter", ...templates].map((app) => `apps/${app}`)];

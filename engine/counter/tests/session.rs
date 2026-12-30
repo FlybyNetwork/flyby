@@ -1,8 +1,8 @@
-//! The port, the token and the counter working together on one session.
+//! The counter on a session, with the port and the token. A contract that does something else needs its own tests here.
 
 use ::flyby_counter::{Config, CounterClient, CounterError, record::Count};
 use flyby_engine::*;
-use flyby_token::{ERC20Client, ERC20Error};
+use flyby_token::ERC20Client;
 use thruput_sdk::*;
 
 const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
@@ -82,28 +82,12 @@ impl Session {
         })
     }
 
-    fn credit(&self, arrival: u64, amount: i128) -> TransactResult {
-        self.run("operator", move || {
-            port().credit(arrival, &XLM, &who("alice"), amount)
-        })
-    }
-
     fn increment(&self) -> TransactResult {
         self.run("alice", || counter().increment(1))
     }
 
     fn count(&self) -> i128 {
         self.run("alice", || counter().count(1)).assert_return_as()
-    }
-
-    fn balance(&self, name: &'static str) -> i128 {
-        self.run("alice", move || token().get_balance_of(&who(name)))
-            .assert_return_as()
-    }
-
-    fn next_arrival(&self) -> u64 {
-        self.run("alice", || port().next_arrival())
-            .assert_return_as()
     }
 }
 
@@ -246,6 +230,111 @@ fn two_commits_in_a_block_cannot_share_a_number() {
 }
 
 #[test]
+fn only_the_right_caller_gets_through() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    s.run("mallory", || counter().increment(1)).assert_abort();
+    s.run("mallory", || counter().commit(1)).assert_abort();
+    s.run("mallory", || {
+        FlybyAppClient::new(&who("counter")).flyby_release(1)
+    })
+    .assert_abort();
+    s.run("mallory", || {
+        FlybyAppClient::new(&who("counter")).flyby_receive(
+            2,
+            &HOME,
+            key(),
+            counted(999),
+            Data::default(),
+        )
+    })
+    .assert_abort();
+}
+
+#[test]
+fn only_the_services_call_back() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    let tick = || FlybyTickClient::new(&who("counter")).flyby_tick(1);
+    let roll = || FlybyRandomAppClient::new(&who("counter")).flyby_random(1, [0; 32]);
+    for wrong in ["alice", "operator"] {
+        let result = s.run(wrong, tick);
+        assert_eq!(
+            result.assert_abort_as::<CounterError>(),
+            CounterError::NotAllowed
+        );
+        let result = s.run(wrong, roll);
+        assert_eq!(
+            result.assert_abort_as::<CounterError>(),
+            CounterError::NotAllowed
+        );
+    }
+    s.run("tasks", tick).assert_success();
+    s.run("random", roll).assert_success();
+    s.next_block();
+    let count = s.run("alice", || counter().count(1));
+    assert_eq!(count.assert_return_as::<i128>(), 7);
+}
+
+// From here on it is about the port and the token alone. `npm run new` leaves that out.
+use flyby_token::ERC20Error;
+
+impl Session {
+    fn credit(&self, arrival: u64, amount: i128) -> TransactResult {
+        self.run("operator", move || {
+            port().credit(arrival, &XLM, &who("alice"), amount)
+        })
+    }
+
+    fn balance(&self, name: &'static str) -> i128 {
+        self.run("alice", move || token().get_balance_of(&who(name)))
+            .assert_return_as()
+    }
+
+    fn next_arrival(&self) -> u64 {
+        self.run("alice", || port().next_arrival())
+            .assert_return_as()
+    }
+}
+
+#[test]
+fn only_the_right_caller_gets_through_to_the_port_and_the_token() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    let port_refuses =
+        |r: TransactResult, e: PortError| assert_eq!(r.assert_abort_as::<PortError>(), e);
+    port_refuses(
+        s.run("mallory", || port().commit(1, counted(999))),
+        PortError::NotYourRecord,
+    );
+    port_refuses(
+        s.run("mallory", || port().release(1, counted(999))),
+        PortError::NotYourRecord,
+    );
+    port_refuses(
+        s.run("mallory", || port().act(1, &HOME, Data::default())),
+        PortError::NotYourRecord,
+    );
+    port_refuses(
+        s.run("mallory", || port().credit(2, &XLM, &who("mallory"), 999)),
+        PortError::NotOperator,
+    );
+    port_refuses(
+        s.run("mallory", || port().add_token(&XLM, &who("mallory"))),
+        PortError::NotOperator,
+    );
+    port_refuses(
+        s.run("mallory", || port().initialize(&who("mallory"))),
+        PortError::AlreadyInitialized,
+    );
+    s.run("mallory", || token().mint(&who("mallory"), 999))
+        .assert_abort();
+}
+
+#[test]
 fn arrivals_are_taken_once_and_in_order() {
     let s = Session::new();
     s.credit(2, 100).assert_abort();
@@ -296,57 +385,6 @@ fn a_record_its_app_will_not_take_goes_straight_back() {
     assert_eq!(commits(&back), [(1, 1, counted(5), true)]);
     s.next_block();
     assert_eq!(s.next_arrival(), 2);
-}
-
-#[test]
-fn only_the_right_caller_gets_through() {
-    let s = Session::new();
-    s.receive(1, HOME, 5).assert_success();
-    s.next_block();
-    let port_refuses =
-        |r: TransactResult, e: PortError| assert_eq!(r.assert_abort_as::<PortError>(), e);
-    port_refuses(
-        s.run("mallory", || port().commit(1, counted(999))),
-        PortError::NotYourRecord,
-    );
-    port_refuses(
-        s.run("mallory", || port().release(1, counted(999))),
-        PortError::NotYourRecord,
-    );
-    port_refuses(
-        s.run("mallory", || port().act(1, &HOME, Data::default())),
-        PortError::NotYourRecord,
-    );
-    port_refuses(
-        s.run("mallory", || port().credit(2, &XLM, &who("mallory"), 999)),
-        PortError::NotOperator,
-    );
-    port_refuses(
-        s.run("mallory", || port().add_token(&XLM, &who("mallory"))),
-        PortError::NotOperator,
-    );
-    port_refuses(
-        s.run("mallory", || port().initialize(&who("mallory"))),
-        PortError::AlreadyInitialized,
-    );
-    s.run("mallory", || token().mint(&who("mallory"), 999))
-        .assert_abort();
-    s.run("mallory", || counter().increment(1)).assert_abort();
-    s.run("mallory", || counter().commit(1)).assert_abort();
-    s.run("mallory", || {
-        FlybyAppClient::new(&who("counter")).flyby_release(1)
-    })
-    .assert_abort();
-    s.run("mallory", || {
-        FlybyAppClient::new(&who("counter")).flyby_receive(
-            2,
-            &HOME,
-            key(),
-            counted(999),
-            Data::default(),
-        )
-    })
-    .assert_abort();
 }
 
 fn exit(s: &Session, to: StellarAddress, amount: i128) -> TransactResult {
@@ -433,32 +471,6 @@ fn tokens_move_like_any_other_on_the_engine() {
     // It would take the balance with it.
     s.run("bob", || token().delete_balance()).assert_abort();
     s.run("dave", || token().delete_balance()).assert_success();
-}
-
-#[test]
-fn only_the_services_call_back() {
-    let s = Session::new();
-    s.receive(1, HOME, 5).assert_success();
-    s.next_block();
-    let tick = || FlybyTickClient::new(&who("counter")).flyby_tick(1);
-    let roll = || FlybyRandomAppClient::new(&who("counter")).flyby_random(1, [0; 32]);
-    for wrong in ["alice", "operator"] {
-        let result = s.run(wrong, tick);
-        assert_eq!(
-            result.assert_abort_as::<CounterError>(),
-            CounterError::NotAllowed
-        );
-        let result = s.run(wrong, roll);
-        assert_eq!(
-            result.assert_abort_as::<CounterError>(),
-            CounterError::NotAllowed
-        );
-    }
-    s.run("tasks", tick).assert_success();
-    s.run("random", roll).assert_success();
-    s.next_block();
-    let count = s.run("alice", || counter().count(1));
-    assert_eq!(count.assert_return_as::<i128>(), 7);
 }
 
 #[test]

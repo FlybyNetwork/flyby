@@ -85,7 +85,7 @@ const flybyOf = (operator: number) => ({
   url: `http://session-${operator}`, operator,
   status: {
     network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HUB, operator, port: toBase58(address(100 + operator)), closing: sessions[operator]!.closing || undefined,
-    tasks: toBase58(address(4)), random: toBase58(address(5)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
+    tasks: toBase58(address(4)), random: toBase58(address(5)), keys: toBase58(address(9)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
   },
   faucet: answers,
   hasRoom: answers,
@@ -380,6 +380,40 @@ test("a stop is only told once it's true, and holds over a move", async (t) => {
   assert.deepEqual([where(), page().stopped], [[], true]);
   await run(2, "--go-on");
   assert.deepEqual([where(), page().stopped, wrong], [[2], undefined, []]);
+});
+
+test("--go-on fails if another session's setup takes the app while it waits, and otherwise the app goes on here", async (t) => {
+  const ends = new Set<string>();
+  for (let seed = 1; seed <= 12; seed++) {
+    const { run, setUp, where, page, saved, said, change } = world(t, seed);
+    await run(1);
+    // Its record is home, and the move to the other session ends before that one has it. The next setup there goes on with it.
+    records.clear();
+    bets.clear();
+    fails = 1;
+    assert(!(await run(2, "--keep-stellar")));
+    fails = 0;
+    assert(saved(2).app && !saved(2).lent);
+    const theirs = seed % 4 ? [pause(random() * 60_000).then(() => setUp(2))] : [];
+    const [isDone] = await pass(Promise.all([pause(random() * 60_000).then(() => setUp(1, "--go-on")), ...theirs]));
+    if (!isDone) assert(said.some((line) => line.startsWith("Another session has dice now, so it doesn't go on here.")), said.join("\n"));
+    assert.deepEqual([where(), page().operator, wrong], [[isDone ? 1 : 2], isDone ? 1 : 2, []], `seed ${seed}\n${said.join("\n")}`);
+    ends.add(`${theirs.length} ${isDone}`);
+    if (isDone) continue;
+    // All goes on in the session that took it.
+    for (const [flag, at] of [[undefined, [2]], ["--stop", []], [undefined, []], ["--go-on", [2]], [undefined, [2]]] as const) {
+      assert(await run(2, ...(flag ? [flag] : [])));
+      assert.deepEqual([where(), wrong], [at, []], `seed ${seed}, then ${flag}`);
+    }
+    // Nobody bets while it's replaced.
+    bets.clear();
+    random = () => 0;
+    change(2);
+    assert(await run(2, "--replace"));
+    assert.deepEqual([where(), saved(2).lent], [[2], true]);
+  }
+  // Alone it always works, and beside another one both can come first.
+  assert.deepEqual([...ends].sort(), ["0 true", "1 false", "1 true"]);
 });
 
 test("in any order, and with setups at the same time, nobody bets where they may not, and the app goes on where it's told to", async (t) => {

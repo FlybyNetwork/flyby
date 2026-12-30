@@ -162,6 +162,18 @@ export async function asOf<T>(since: bigint, view: () => Promise<{ value: T; sta
   }
 }
 
+/** When the session made a block, in its own nanoseconds. The engine writes its list of blocks a little after it makes them, so one that
+ * isn't on it yet is asked for again. The last question starts right after two seconds, so on a slow line it all takes longer. The time
+ * can be that old then, so it is not for setting a clock by. */
+export async function blockTime(blockHeight: bigint, ask: Client["getBlockByHeight"]) {
+  for (const end = performance.now() + 2000; ; await new Promise((done) => setTimeout(done, 50))) {
+    const late = performance.now() > end;
+    const block = await ask({ blockHeight });
+    if (block) return BigInt(block.blockTimepoint);
+    if (late) throw new Error(`The session does not show block ${blockHeight} yet`);
+  }
+}
+
 /** What to keep on the page, and what may change it. */
 export interface WatchOptions<T> {
   contracts: ContractAddress[];
@@ -501,8 +513,7 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       const name = (await place.view({ client, address, args: undefined })).value;
       // The session's clock: an account's newest approval counts, and its devices may disagree on the time.
       const { blockHeight } = await client.getChainTip();
-      const block = await client.getBlockByHeight({ blockHeight: blockHeight - 1n });
-      const issued = Number(BigInt(block!.blockTimepoint) / 1_000_000_000n);
+      const issued = Number(await blockTime(blockHeight - 1n, client.getBlockByHeight) / 1_000_000_000n);
       const signed = await signKey(owner, {
         app, key: wallet.account.address, place: new TextDecoder().decode(name), issued, ends: issued + seconds,
       });

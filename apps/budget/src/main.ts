@@ -156,7 +156,9 @@ const { on, say, draw } = buttons(() => [
   // The clock here may be wrong, and only the contract says that it's over.
   ...(isOpen() ? ["end", ...(many() ? now!.programs.flatMap(({ per_minute }, i) => (per_minute ? [`stop${i + 1}`] : [])) : [])] : []),
   ...(late() ? ["close"] : []),
-], () => {
+], (busy) => {
+  // What is signed is what they pressed, so it can't be changed until that has ended.
+  for (const part of document.querySelectorAll<HTMLElement>(".plan")) part.inert = busy;
   const open = isOpen(), secs = Math.max(0, left());
   $("balance").hidden = !signIn.who;
   countUp($("has"), balance, TOKEN, xlm);

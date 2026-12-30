@@ -17,6 +17,8 @@ let has = 100n * TOKEN;
 /** What Stellar doesn't answer about now: a budget, or which there are. */
 let silent = new Set<string>();
 let kept: string[] = [];
+/** Hears that a budget is to be signed. */
+let atOpen = () => {};
 /** What the next question for budgets waits for before its answer, as it stood then, comes. */
 let held: Promise<void> | undefined;
 /** How many have their money kept at hand at this moment, and the most there were. */
@@ -43,6 +45,7 @@ mock.module("../web/budgets.ts", { namedExports: {
     return there[at];
   },
   open: async (_: object, by: string, signer: unknown, n: number, terms: Terms) => {
+    atOpen();
     sent.push(["open", by, signer, n, terms]);
     if (fails) throw fails;
     there[`C${n}`] = standing(terms.total);
@@ -57,12 +60,12 @@ mock.module("../web/budgets.ts", { namedExports: {
 } });
 const standing = (left: bigint, ends = 2_000_000_000n) => ({ left, total: 5n * TOKEN, spent: 5n * TOKEN - left, ends, agent });
 
-type Part = { textContent: string; value: string; type: string; children: Part[]; onclick?: () => Promise<void>; ariaDisabled: string };
+type Part = { textContent: string; value: string; inert: boolean; type: string; children: Part[]; onclick?: () => Promise<void>; ariaDisabled: string };
 const part = (value = ""): Part => {
   const children: Part[] = [];
   const all = (of: Part): Part[] => of.children.flatMap((one) => [one, ...all(one)]);
   const it: Part = anything({
-    value, textContent: "", type: "", hidden: false, ariaDisabled: "false", children, addEventListener() {},
+    value, inert: false, textContent: "", type: "", hidden: false, ariaDisabled: "false", children, addEventListener() {},
     append: (...more: Part[]) => void children.push(...more), replaceChildren: (...more: Part[]) => void children.splice(0, Infinity, ...more),
     querySelectorAll: () => all(it).filter(({ type }) => type === "button"),
   });
@@ -90,6 +93,7 @@ async function page({ isIn = true, how = "wallet", slow = 0, fields = good } = {
   const buttonOf = (row: Part) => row.children.find(({ type }) => type === "button")!;
   return {
     rows, says: () => parts.notice!.textContent, open: () => parts.open!.onclick!(), end: (i: number) => buttonOf(rows()[i]!).onclick!(),
+    locked: () => Object.keys(fields).filter((name) => parts[name]!.inert),
     faster: () => { slow = 0; }, changed: async () => { change(); await settle(); }, later: async () => { look(); await settle(); await settle(); }, text: (i: number) => rows()[i]!.children.map(({ textContent }) => textContent),
   };
 }
@@ -123,6 +127,23 @@ test("a budget that is all spent stays on the page until its time is up, with no
   there.C0 = standing(0n, 1n);
   await web.later();
   assert.equal(web.rows().length, 0);
+});
+
+test("the form can't be changed from the press until that has ended, however it ends", async (t) => {
+  t.after(() => { atOpen = () => {}; });
+  const all = Object.keys(good);
+  for (const [how, slow, failure] of [["wallet", 3000], ["passkey", 0], ["passkey", 3000], ["wallet", 0, new Error("They declined")]] as const) {
+    there = {};
+    const web = await page({ how, slow });
+    fails = failure;
+    let atSigning = all;
+    atOpen = () => { atSigning = web.locked(); };
+    assert.deepEqual(web.locked(), []);
+    const opening = web.open();
+    assert.deepEqual(web.locked(), all);
+    await opening;
+    assert.deepEqual([atSigning, web.locked()], [all, []], `${how} ${slow} ${failure}`);
+  }
 });
 
 test("a device is asked for a passkey only right after a press", async () => {

@@ -22,6 +22,7 @@ else create(what, ...rest);
 
 /** `sdk` is the address to install the SDK from. The files that stay are beside it. */
 function create(name: string, sdk = SDK, ...more: string[]) {
+  if (process.platform === "win32") fail("On Windows this runs inside Ubuntu. If you don't have that, run wsl --install in PowerShell as administrator, and restart if it says so. Then open Ubuntu and go on there: https://flyby.network/docs/quickstart/#what-you-need");
   // npm would take any other word for a package of somebody's.
   if (more.length || !/^https?:\/\//.test(sdk) || !sdk.endsWith(`/${FILE}`)) fail(`It takes only a name: npx --allow-remote=root ${SDK} garden`);
   const why = whyNotCalled(name, template)
@@ -81,7 +82,7 @@ Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v
 \`stellar\` 30 or newer: ${stellar}
 
   cd ${name}
-  npm run setup          once: the session's compiler, which takes some minutes
+  npm run setup          once: gets the session's compiler and its part of Rust
   npm run contracts      builds them, and again after you change them
   npm run dev            deploys them to our session and Stellar testnet, and serves the page
 

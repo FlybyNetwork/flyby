@@ -36,6 +36,18 @@ The rest of our [eleven apps](https://flyby.network/apps/) are reference apps. T
 [some of their players are our bots](https://flyby.network/docs/project/#real). [Stellar by itself is better](https://flyby.network/use/#choose)
 for single payments, votes and most trading of real assets.
 
+Others have built on Flyby too:
+
+- [TUG](https://flyby-tug.vercel.app) by emarc99: a tug-of-war where everyone who opens the page pulls on the same rope ([code](https://github.com/emarc99/flyby-tug))
+- [Tug of War](https://flyby-tug-of-war.vercel.app) by NotAditya01: a tug-of-war against other players or the computer ([code](https://github.com/NotAditya01/flyby-tug-of-war))
+- [Pulse](https://pulse-flyby.pages.dev) by henrysammarfo: a reaction board that everyone shares ([code](https://github.com/henrysammarfo/pulse))
+- [Plinko](https://flyby-plinko.vercel.app) by craddy89: Plinko for one player, with test points ([code](https://github.com/craddy89/flyby-plinko))
+- [The Last Egg](https://the-last-egg-flyby.vercel.app/) by idareyousmile: everyone taps one shared egg, and Flyby's random numbers decide which tap breaks it ([code](https://github.com/idareyousmile/The-Last-Egg))
+- [Agent Arena](https://zip-vs-bastion.vercel.app) by mxn-11: a fighting game between two computer fighters, where the contract on the session works out every move and every hit ([code](https://github.com/mxn-11/agent-arena))
+- [Pull the Cord](https://pullthecord-flyby.vercel.app) by orjinameh: a game where a thief takes coins from a safe and the owner pulls a cord to catch them ([code](https://github.com/orjinameh/pull-the-cord))
+
+These are their own projects, on our public session. We don't check them or run their pages.
+
 ## How to run
 
 ```sh

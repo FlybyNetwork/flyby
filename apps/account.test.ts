@@ -323,8 +323,10 @@ const stored = (place: string) => localStorage.getItem(place);
 for (const isLate of [false, true]) test(`what keys that were put aside still have comes to those in use, and only theirs or a guest's, ${isLate ? "also for who logs in later" : "as the page opens"}`, async () => {
   for (const place of [`app-keys-${first}`, "app-test-keys"]) localStorage.removeItem(place);
   const { Account: Signed, claim, keys } = await page();
-  if (!isLate) claim("app", first);
   const { flyby } = session(), key = (n: number) => JSON.stringify({ stellar: Array(32).fill(n), engine: Array(32).fill(n) });
+  // A random one could begin like one of those that were put aside.
+  localStorage.setItem("app-test-keys", key(100));
+  if (!isLate) claim("app", first);
   const mine = keys("app-test-keys").engine[0]!;
   const held = new Map([[mine, 5n], [101, 7n], [102, 0n], [103, 9n], [104, 11n]]), dollars = new Map([[105, 2n]]);
   const older = { "app-older-guest-0": key(101), [`app-older-${first}-0`]: key(102), [`app-older-${first}-1`]: key(104), [`app-older-${second}-0`]: key(103), "app-older-guest-1": "broken", [`app-older-${first}-2`]: JSON.stringify({ engine: [1, 2] }), "app-older-guest-2": key(105) };

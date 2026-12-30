@@ -153,6 +153,8 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
 
   let drawn = "";
   function draw() {
+    // What is signed is what they pressed, so it can't be changed until that has ended.
+    for (const field of Object.values(fields)) field.inert = isBusy;
     const open = mine?.all.filter((one) => !("left" in one) || one.left > 0n || Number(one.ends) * 1000 > now()) ?? [];
     const stand = [isUnknown, ...open.map((one) => ("left" in one ? [one.at, one.left, one.spent, timeLeft(Number(one.ends) - now() / 1000)] : one.at))].join();
     // The buttons stay as they are while nothing changes, or a press or the keyboard's place in the page could get lost.

@@ -355,10 +355,21 @@ async function read() {
 }
 
 let suggested = "";
+const fill = (amount: bigint) => { $<HTMLInputElement>("amount").value = suggested = xlm(amount).replaceAll(",", ""); };
 /** Fills in a bid, unless the player typed one. */
 function suggest(amount: bigint) {
-  const field = $<HTMLInputElement>("amount");
-  if (!field.value || field.value === suggested) field.value = suggested = xlm(amount).replaceAll(",", "");
+  if (!value("amount") || value("amount") === suggested) fill(amount);
+}
+/** The bid that is on its way, and the lot it is for. */
+let sealing: { id: bigint; amount: bigint } | undefined;
+/** What is signed is what they pressed, so these fields can't be changed until that has ended. */
+async function locked<T>(fields: string[], work: () => Promise<T>) {
+  for (const id of fields) $(id).inert = true;
+  try {
+    return await work();
+  } finally {
+    for (const id of fields) $(id).inert = false;
+  }
 }
 
 function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof read>>) {
@@ -370,7 +381,7 @@ function show({ mark, id, held, approved, found }: Awaited<ReturnType<typeof rea
   if (found && id === chosen) {
     // Whoever comes later sees what came of it at once.
     if (looked && !seen.sale?.over && !opened().length && found.bids.some(({ amount }) => amount !== undefined)) opening = { id: id!, at: performance.now() };
-    else if (!looked) suggest(lot()!.top / 2n > lot()!.least ? lot()!.top / 2n : lot()!.least);
+    else if (!looked) suggest(sealing?.id === id ? sealing!.amount : lot()!.top / 2n > lot()!.least ? lot()!.top / 2n : lot()!.least);
     [seen, looked] = [found, true];
   }
   draw();
@@ -507,7 +518,7 @@ function offered() {
 }
 on("sell", "Putting it up for sale on Stellar", async () => {
   const what = offer();
-  const id = await asSeller((seller) => me.sell(seller, what));
+  const id = await locked(FORM.slice(1), () => asSeller((seller) => me.sell(seller, what)));
   await stellar().catch(unsure);
   choose(id);
   part(".stage").scrollIntoView();
@@ -518,6 +529,10 @@ on("older", "Looking further back", async () => {
   await stellar();
   return "";
 });
+const sealBid = (to: Parameters<typeof place>[0], amount: bigint) => {
+  sealing = { id: to.id, amount };
+  return locked(["amount"], () => place(to, amount)).finally(() => { sealing = undefined; });
+};
 /** Seals a bid on a lot, whichever is chosen by the time that the money is there. */
 async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "title" | "top">, amount: bigint) {
   // What they win is this account's on Stellar.
@@ -557,13 +572,15 @@ async function place({ id, auction, title, top }: Pick<Lot, "id" | "auction" | "
   missed = undefined;
   return chosen === id ? heard("Your bid is sealed.") : `Your bid on ${title} is sealed.`;
 }
-on("bid", "Sealing your bid", () => place(lot()!, bidOn(lot()!)));
+on("bid", "Sealing your bid", () => sealBid(lot()!, bidOn(lot()!)));
 on("next", "", async () => {
   const [to, amount] = [next!, missed && fitting(next!)];
   choose(to.id);
   if (!amount) return "";
+  // The one on the button, and no longer what was typed for the lot before.
+  fill(amount);
   say("Sealing your bid");
-  return place(to, amount);
+  return sealBid(to, amount);
 });
 on("cancel", "Asking Stellar to call it off", async () => {
   const { id, auction } = lot()!;
@@ -600,7 +617,7 @@ const TICK_MS = 250;
 function tend() {
   if (!signIn.who) return;
   for (const { id, auction } of lots.filter((l) => me.has(l.id) && isOpen(l))) {
-    if (looks.has(id) && (looks.get(id) ?? time() + 1n) > time()) continue;
+    if (looks.has(id) && (looks.get(id) ?? Infinity) > time()) continue;
     // Nothing until it is done.
     looks.set(id, undefined);
     void me.tend(auction).catch((e) => (console.warn(e), time() + 1_000_000_000n)).then((next) => {

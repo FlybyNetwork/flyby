@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
-import type { App } from "./launch.ts";
+import type { App, Place } from "./launch.ts";
 import { answering } from "./pretend.faucet.ts";
 import { address, toldOf } from "./pretend.ts";
 
@@ -18,7 +18,7 @@ const HOME = "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI";
 const flyby = {
   status: {
     network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HOME, operator: 1, port: PORT,
-    tasks: toBase58(address(4)), random: toBase58(address(5)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
+    tasks: toBase58(address(4)), random: toBase58(address(5)), keys: toBase58(address(9)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
   },
   faucet: async () => {},
   hasRoom: async () => {},
@@ -47,6 +47,8 @@ mock.module("./owed.ts", { namedExports: { leftIn: async (_flyby: object, _owes:
 mock.module("./renew.ts", { namedExports: { renew: async () => {}, renewed: async () => {} } });
 const { launch } = await import("./launch.ts");
 
+/** What the contract on the session was told last about where it runs. */
+let told: Place | undefined;
 /** Runs the setup of an app whose contracts are on Stellar and on the session already. */
 async function again(saved: object, result: () => unknown = () => null, ...flags: string[]) {
   const dir = mkdtempSync(join(tmpdir(), "launch-"));
@@ -59,7 +61,7 @@ async function again(saved: object, result: () => unknown = () => null, ...flags
   class Home { close = async () => ({ signAndSend: async () => { sent.push("close"); result(); Object.assign(record!, { rollback_from: 7 }); looks = 2; return { result: null }; } }); }
   try {
     await launch({
-      stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}),
+      stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: (_: unknown, place: Place) => (told = place, {}),
       deploy: async () => ({ signAndSend: async () => ({ result: { options: { contractId: HOME } } }) }),
       join: async (_: Home, { engine_app }: { engine_app: Uint8Array }) => ({ signAndSend: async () => { sent.push("join"); result(); if (hasBets) { assert(!record); record = { operator: 1, engine_app, delegation: 1n }; } return { result: null }; } }),
       owes: holdsMoney ? async () => ({ parts: [] }) : undefined,
@@ -109,6 +111,13 @@ test("a contract is replaced only once players have nothing in it, or when told 
   await again(saved, undefined, "--keep-stellar");
   assert.equal(saved.before?.length, 2);
   assert(!said.some((line) => line.includes("which was just replaced")));
+});
+
+test("a contract hears where the session keeps which Stellar account a key acts for", async (t) => {
+  heard(t);
+  told = undefined;
+  await again({ ...OLD }, undefined, "--replace");
+  assert.deepEqual(told!.keys, address(9));
 });
 
 test("what somebody put into the old contract while the new one came is told", async (t) => {

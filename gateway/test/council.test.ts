@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { connect as connectSocket } from "node:net";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,6 +14,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+import { Worker } from "node:worker_threads";
 import { Address, contract, Keypair, rpc } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
 import { Counter as EngineCounter } from "@flyby/sdk/bindings/flyby_counter.ts";
@@ -25,7 +27,7 @@ import {
 import { whyLate } from "../../apps/payouts.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { ASKED_BY, askedBy, type Claim, askCouncil, hashOf, isCouncil, meetCouncil, reachedBy, whatIsAsked } from "../src/council.ts";
-import { type Block, MOST_BLOCKS } from "../src/journal.ts";
+import { type Block, Journal, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, Seen, startMember, unsignedIn } from "../src/member.ts";
 import { asOwner } from "../src/operator.ts";
 import { Posting } from "../src/posting.ts";
@@ -37,6 +39,7 @@ import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { witness } from "../src/witness.ts";
 import { whole } from "../src/whole.ts";
+import { underWay } from "./under-way.ts";
 
 const net = NETWORKS.local;
 const root = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -122,9 +125,32 @@ before(async () => {
   await fund(session.wallet, wallet.account.address, 10n * TOKEN);
 });
 
+/** Stops all, and fails after a minute with what hangs. It did on GitHub, with every test passed, and nothing else ends that. */
+async function stopAll() {
+  const [open, over] = [new Set<string>(), new Array<string>()];
+  const step = async <T>(name: string, stop: Promise<T>) => {
+    open.add(name);
+    const answer = await stop;
+    open.delete(name);
+    over.push(name);
+    return answer;
+  };
+  let workers = 0;
+  const [{ terminate }, { close }, { kill }] = [Worker.prototype, Journal.prototype, ChildProcess.prototype];
+  Worker.prototype.terminate = function () { return step(`worker ${++workers}`, terminate.call(this)); };
+  Journal.prototype.close = function () { return step("the session's journal", close.call(this)); };
+  ChildProcess.prototype.kill = function (signal) { return over.push(`${signal} to ${this.spawnfile} ${this.pid}`), kill.call(this, signal); };
+  // The session ends what it runs for apps and Stellar, then its workers, its journal, the copy of the engine's index and the engine.
+  const stopped = Promise.all(members.map((m, i) => step(`member ${i + 1}`, m.stop()))).then(() => step("the session", session?.stop()));
+  let limit: NodeJS.Timeout;
+  const late = new Promise<string>((done) => (limit = setTimeout(() => done(
+    `After a minute this still hangs: ${[...open].join(", ")}. Done before: ${over.join(", ") || "nothing"}. It waits for: ${process.getActiveResourcesInfo().join(", ")}`), 60_000)));
+  const tooLate = await Promise.race([stopped.then(() => undefined), late]).finally(() => clearTimeout(limit));
+  // Reading them takes a while, and a stop that ends meanwhile is too late all the same.
+  if (tooLate) throw new Error(`${tooLate}. Under way:\n${await underWay().then((all) => all.join("\n"), (e) => `Not known: ${e}`)}`);
+}
 after(async () => {
-  await Promise.all(members.map((m) => m.stop()));
-  await session?.stop();
+  await stopAll();
   server.close();
   rmSync(root, { recursive: true, force: true });
 });
@@ -569,7 +595,10 @@ test("what a player won from another is on the hub, with the council's signature
   await until("both to be found right", () => members.every((m) => !m.report().open));
   assert(["one", "two"].every((name) => !unsignedIn(join(root, name)).some(({ body }) => both.includes(fromText(body).results?.block))));
   // While Stellar takes a question and never answers it, one that is right doesn't hide one that is wrong after it, and isn't lost by that.
-  const hanging = t.mock.method(rpc.Server.prototype, "simulateTransaction", () => new Promise<never>(() => {}));
+  const silence = Promise.withResolvers<never>();
+  const hanging = t.mock.method(rpc.Server.prototype, "simulateTransaction", () => silence.promise);
+  // The session may ask meanwhile too, every five minutes, and its stop waits for that. The library gives such a question up after 30 seconds.
+  t.after(() => silence.reject(new Error("fetch failed")));
   const first = await tip();
   await assert.rejects(ask(first, won4()), /Only 1 of 3 signatures/);
   const second = await tip(), then = performance.now();
