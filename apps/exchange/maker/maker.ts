@@ -14,7 +14,7 @@ import { answers } from "../src/book.ts";
 import { Exchange, exchange } from "../src/exchange.ts";
 import { FEED, fromFeed, LEAST, LOT } from "../src/market.ts";
 import { makeHome, startSaver, stellarOf, WASM } from "./saver.ts";
-import { close, edgeAt, type Funds, type Offer, quotes, result, scarce, type Settings, type Trade, worth } from "./quotes.ts";
+import { close, edgeAt, type Funds, level, type Offer, quotes, result, scarce, type Settings, type Trade, worth } from "./quotes.ts";
 
 const CODE = new URL("../../../contracts/engine/exchange.rv32a", import.meta.url);
 /** A price older than this is not one to trade at. */
@@ -181,6 +181,10 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     if (isEmptyNoted) store();
   }
 
+  /** What it placed last. Once the book has anything else of its own, somebody traded with it. */
+  let placed = "";
+  const amounts = (list: Offer[]) => JSON.stringify(list.map(({ buy, price, lots }) => [buy, price, lots]));
+
   /** Says how many of the new offers found no room. */
   async function put(wanted: Offer[], until = 0) {
     if (wanted.length) offers();
@@ -193,6 +197,7 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       place,
     );
     putAt = receipt.blockHeight;
+    placed = amounts(wanted);
     if (!wanted.length) emptyAt = putAt;
     return answers(receipt).filter((o) => !o.open && !o.traded).length;
   }
@@ -422,7 +427,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const second = Number(latest.at / 1_000_000_000n);
     const last = open.every((o) => o.until - second > LASTS / 2);
     const same = last && close(open, wanted, price, edgeAt(price, move, settings));
-    const out = same ? 0 : await put(wanted, second + LASTS);
+    const next = amounts(open) === placed ? level(wanted, open, price, funds, settings) : wanted;
+    const out = same ? 0 : await put(next, second + LASTS);
     if (out) now("no room in the book", { offers: out });
     else now("quoting", { price });
   }

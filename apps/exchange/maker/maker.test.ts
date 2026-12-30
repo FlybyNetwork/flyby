@@ -529,6 +529,34 @@ function afresh() {
   delete (saved as { day?: unknown }).day;
 }
 
+test("new offers hold what the last ones did, until somebody trades with it", async (t) => {
+  afresh();
+  t.after(() => (priced = 40_000_000n));
+  await start(t);
+  const sums = () => [true, false].map((buy) => side(buy).reduce((sum, o) => sum + locks(o)[1], 0n));
+  /** A little higher, until all its offers are at that. */
+  const move = async () => {
+    const [before, last] = [puts, open];
+    priced += 40_000n;
+    await until("offers at the new price", () => puts > before && open.length === 16 && open[0]!.price > last[0]!.price);
+  };
+  await until("offers", () => open.length === 16);
+  const first = sums();
+  await move();
+  assert.deepEqual(sums(), first);
+  // Too few lots to make new offers for them alone.
+  const best = side(false)[0]!;
+  best.lots -= 100n;
+  balances[DOLLAR]! += 100n * best.price;
+  const left = sums();
+  await move();
+  assert.notEqual(sums()[1], left[1]);
+  assert.notEqual(sums()[1], first[1]);
+  const after = sums();
+  await move();
+  assert.deepEqual(sums(), after);
+});
+
 test("it says when others leave its offers no room, and quotes again when there is some", async (t) => {
   afresh();
   full = true;
