@@ -149,6 +149,7 @@ let isOfBudget = true;
 const { on, say, draw } = buttons(() => [
   ...(signIn.who ? ["out"] : []),
   ...(!isOpen() && (!signIn.who || isKnown) ? ["open"] : []),
+  ...(isOpen() ? [] : ["another"]),
   ...(ready && left() > 0 && !isTheirs() && missing() && canBuy() ? ["add"] : []),
   ...(isOn() || (isOurs() && !isTaken && left() > 0 && now!.left >= PRICE && canAny() && canBuy()) ? ["run"] : []),
   // The clock here may be wrong, and only the contract says that it's over.
@@ -297,7 +298,7 @@ function addRow(text: string, address = "") {
   const [row, mark, limit, agent, away] = ["li", "i", "input", "input", "button"].map((name) => document.createElement(name)) as [HTMLElement, HTMLElement, HTMLInputElement, HTMLInputElement, HTMLButtonElement];
   mark.ariaHidden = "true";
   Object.assign(limit, { type: "text", inputMode: "decimal", autocomplete: "off", value: text });
-  Object.assign(agent, { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: false, placeholder: "Runs on this page", value: address });
+  Object.assign(agent, { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: false, placeholder: "On this page", value: address });
   Object.assign(away, { type: "button", textContent: "×" });
   const one = { limit, agent, row };
   away.onclick = () => {
@@ -323,6 +324,8 @@ function number() {
   });
 }
 $("another").onclick = () => {
+  // The button goes only with the next drawing.
+  if (rows.length >= MANY) return;
   addRow(rows.at(-1)!.limit.value);
   rows.at(-1)!.limit.focus();
 };

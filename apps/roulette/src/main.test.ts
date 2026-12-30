@@ -138,7 +138,7 @@ test("a win counts once also if this page sees the ball only while it is being c
   at = closes(30) + 12_000;
   tick();
   await settled();
-  assert.equal(options.stays(), undefined);
+  assert.equal(options.stays(), "$36.00 to collect");
   done();
   mine.owed = [];
   await settled();
@@ -164,6 +164,6 @@ test("a ball that waits for Stellar into the next round still counts, and its be
   let done = () => {};
   mine.collect = () => new Promise<void>((then) => { done = then; });
   await goTo(closes(40) + 11_600);
-  assert.equal(options.stays(), undefined);
+  assert.equal(options.stays(), "$36.00 to collect");
   done();
 });

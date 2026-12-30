@@ -10,19 +10,21 @@ import { neverPaid, SILENT, whyLate } from "./payouts.ts";
 import { amountOf, Before, type Coin, Elsewhere, hasEnd, isUnknown, NoWord, type Out, Purse, stillComing, sumOf, unsent } from "./purse.ts";
 import { addressIn, canReceive, OPENS_IT } from "./recipient.ts";
 import { el, NotSignedIn, pageOf, type SignIn, txPage } from "./signin.ts";
-import { CONFIRM, isTrusting, payable } from "./trust.ts";
+import { CONFIRM, inTime, isTrusting, payable } from "./trust.ts";
 import { saveWayOut } from "./wayout.ts";
 import { brief, isKnown, isRefused, know } from "./who.ts";
 
 /** How often both sides are read while the panel is open. */
 const [HERE_MS, THERE_MS] = [1000, 5000];
+/** So long a log-out waits for what they have elsewhere, of its three seconds in all: the balance comes last. */
+const OTHERS_MS = 2000;
 const NAMES: Record<string, string> = { XLM: "Test XLM", TESTUSD: "Test dollars" }, UNITS: Record<string, string> = { XLM: "test XLM", TESTUSD: "test dollars" };
 /** Each stands under the side that the money leaves, and points to the other. */
 const WAYS = { Withdraw: "Withdraw to Stellar →", "Add money": "← Add to this app" };
 
 export interface MoneyOptions {
   flyby: Flyby;
-  me: Pick<Account, "address" | "account" | "held" | "payOut" | "changed"> & Partial<Pick<Account, "behind">>;
+  me: Pick<Account, "address" | "account" | "held" | "payOut" | "changed"> & Partial<Pick<Account, "behind" | "askBehind">>;
   signIn: Pick<SignIn, "who" | "need" | "onChange" | "alsoStays">;
   /** The app's, as in the keys it keeps. */
   name: string;
@@ -88,7 +90,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   /** What the session said of itself last, or nothing if it didn't answer, and which look that was. */
   let [session, told]: [Parameters<typeof whyLate>[0] | undefined, number] = [{}, 0];
   /** The newest read of Stellar counts, whichever answer comes last. */
-  let latest = 0;
+  let latest = 0, anew = 0;
 
   const title = el("h2", { id: "your-money-title", tabIndex: -1 }, "Your money");
   const sides = el("div", { className: "money-sides" });
@@ -293,12 +295,12 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   };
   /** At a log-out also what may be a part of it or not, never as a sum beside it. */
   const besides = (old: Purse) => {
-    const text = [inIt(old), ...old.outs.filter((out) => isOwed(out) && isIn(old, out) && !partsOf(old).some(({ id }) => id === out.id)).map((out) => `a withdrawal of ${sumOf(out)} ${waitsFor(out)}`),
+    const text = [inIt(old), ...old.outs.filter((out) => isOwed(out) && isIn(old, out) && !partsOf(old).some(({ id }) => id === out.id)).map((out) => `a withdrawal of ${amountOf(restOf(old, out), out.symbol)} ${waitsFor(out)}`),
       ...purse.lost.filter((one) => one.old === old && isIn(old, one)).map(({ symbol, sum }) => `nobody can tell whether the ${amountOf(sum, symbol)} that you approved were taken`)].filter(Boolean).join("; ");
     return text && ` (${text})`;
   };
   /** What their keys from before still have on this session, by coin. */
-  const behind = () => purse.coins.map(({ symbol, engine }) => [[...me.behind?.values() ?? []].reduce((all, one) => (one.token === toBase58(engine) ? all + one.amount : all), 0n), symbol] as const)
+  const behind = () => purse.coins.map(({ symbol, engine }) => [[...me.behind?.values() ?? []].reduce((all, { token, amount = 0n }) => (token === toBase58(engine) ? all + amount : all), 0n), symbol] as const)
     .filter(([sum]) => sum).map(([sum, symbol]) => amountOf(sum, symbol));
   /** What an earlier session still has for them, over the lines of what is open there. */
   function linesOf(old: Purse) {
@@ -313,7 +315,7 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     ];
   }
   function drawMoves() {
-    if (dialog.open) purse.lookBefore();
+    if (dialog.open) void purse.lookBefore();
     const first = purse.coins.find(({ symbol }) => symbol === coins[0])!;
     // While one is being added, the panel tells how far it is.
     const coming = [...purse.coins.map((one) => [one, isBusy && way === "Add money" && one === coin ? 0n : purse.coming(one)] as const), [first, comes()] as const].filter(([, sum]) => sum);
@@ -350,11 +352,29 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     }
   }
 
-  /** Reads what they have here. */
-  async function readHere() {
+  /** Reads what they have here. What was asked before a log-out asked anew doesn't count any more. */
+  async function readHere(mine = anew) {
     drawMoves();
-    await Promise.all(purse.coins.map(async (one) => here.set(one, await me.held(one.engine)))).catch((e) => console.warn("Could not read the balance:", e));
+    await Promise.all(purse.coins.map(async (one) => {
+      try {
+        const sum = await me.held(one.engine);
+        if (mine === anew) here.set(one, sum);
+      } catch (e) {
+        console.warn("Could not read the balance:", e);
+      }
+    }));
     draw();
+  }
+  const collects = async () => collect?.().catch((e) => console.warn("Could not collect:", e));
+  /** Reads anew what `alsoStays` names, and forgets what was read before, so that what has no answer isn't named by an old sum. */
+  async function askAll() {
+    const mine = ++anew;
+    here.clear();
+    const others = inTime(Promise.all([me.askBehind?.(), purse.lookBefore("out")]), OTHERS_MS).catch((e) => console.warn("Not all has told what they have elsewhere:", e));
+    // What is being collected is in no balance until then.
+    await Promise.all([collects(), others]);
+    // Last, as what was on its way may have come meanwhile.
+    await readHere(mine);
   }
   async function readThere() {
     const mine = ++latest;
@@ -676,28 +696,28 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
   document.addEventListener("visibilitychange", () => {
     purse.tellEnds();
     // They may have taken it out on the page for that.
-    if (dialog.open && !document.hidden) purse.lookBefore("back");
+    if (dialog.open && !document.hidden) void purse.lookBefore("back");
     catchUp();
   });
   // After a turn, as what it calls may come further down in the app's page.
   setTimeout(follow);
   signIn.alsoStays(() => {
-    purse.lookBefore();
-    const isTold = purse.coins.every((one) => here.has(one));
-    void readHere();
+    // XLM is among them once they have some.
+    const isTold = [...shown(), ...purse.coins.filter(({ symbol }) => symbol === "XLM")].every((one) => here.has(one));
     return [
-      ...purse.coins.filter((one) => here.get(one)).map((one) => amountOf(here.get(one)!, one.symbol)),
+      ...shown().filter((one) => here.get(one)).map((one) => amountOf(here.get(one)!, one.symbol)),
       ...behind().map((text) => `${text} under keys that you had before`),
       ...(isTold ? [] : ["whatever you have here, which the session hasn't told us yet,"]),
+      ...([...me.behind?.values() ?? []].some(({ amount }) => amount === undefined) ? ["whatever is under keys that you had before, which the session hasn't told us yet,"] : []),
       ...purse.coins.map((one) => [one, purse.coming(one)] as const).filter(([, sum]) => sum).map(([{ symbol }, sum]) => `${amountOf(sum, symbol)} on its way`),
       ...purse.lost.filter((one) => !isIn(one.old, one)).map(({ symbol, sum }) => `${amountOf(sum, symbol)} that you approved in an earlier session`),
       ...purse.before.flatMap((old) => [...(old.due?.length ? [`${sumsOf(old.due)} left in an earlier session${besides(old)}`] : []), ...old.older.map(({ sums }) => `${sumsOf(sums)} left in an earlier session`)]),
       ...(purse.before.some(({ due }) => !due) ? ["anything that you still have in an earlier session, which Stellar hasn't told us yet,"] : []),
       ...(purse.before.some((old) => old.canLeave && !old.isWhole) ? ["whatever an earlier session still has for you in tokens that this browser doesn't know"] : []),
       // What only this account's key gets out. The rest Stellar pays whoever is logged in.
-      ...purse.all.filter((out) => isOwed(out) && !(purse.from(out) && isIn(purse.from(out)!, out))).map((out) => `a withdrawal of ${sumOf(out)} that ${waitsFor(out)}`),
+      ...purse.all.filter((out) => isOwed(out) && !(purse.from(out) && isIn(purse.from(out)!, out))).map((out) => `a withdrawal of ${amountOf(restOf(purse.from(out) ?? purse, out), out.symbol)} that ${waitsFor(out)}`),
     ].join(" and ") || undefined;
-  });
+  }, askAll);
 
   async function open(to: Way = "Withdraw") {
     try {
@@ -719,12 +739,12 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     isMissed = false;
     // What ends from here on is said in the panel, beside what was missed.
     dialog.showModal();
-    purse.lookBefore("opened");
+    void purse.lookBefore("opened");
     follow();
     draw();
     title.focus();
     const opening = ++openings;
-    void collect?.().catch((e) => console.warn("Could not collect:", e));
+    void collects();
     void keep(readHere, HERE_MS, opening);
     void keep(readThere, THERE_MS, opening);
   }
