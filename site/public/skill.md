@@ -108,7 +108,7 @@ It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` print
 
 The app is in `apps/garden`: `stellar/src` (the contract on Stellar), `contract/src` (the one on the session), `src` (the page) and `deploy.ts`.
 Change it, run `npm run contracts` again after a change to a contract, and start `npm run dev` again, which deploys what changed.
-Before you try the page, run `npm run check`: it finds, for example, a `number` where the session contract takes a `bigint`. If the page says to check your connection, the cause is often something else: read the browser's console. The tests:
+Before you try the page, run `npm run check`: it finds, for example, a `number` where the session contract takes a `bigint`. If the page says to check your connection, the cause is often something else: read the browser's console. The tests are still the counter's, so change them with the contracts:
 
 ```sh
 (cd engine && cargo test -p garden)
@@ -125,6 +125,7 @@ Read the app in it that is closest to what you make, [each explained](https://fl
 - `dice`: random values, with scores kept on Stellar
 
 At the end tell the user the address of the page, what you built, how to start it again (`npm run dev` in the project), and that it's test money on testnet. To let others use it: https://flyby.network/docs/online/
+If it goes online, tell the user what keeps it there: the first line of that page again a few days after the first deploy and then every week, without `--replace`, or Stellar archives the contract. While many people use it, more often, as the contract pays for what it stores. And when we clear the public session, all three lines and a new upload.
 
 ### A session of your own
 
@@ -179,8 +180,9 @@ to pass, also the last one. Don't call the hub from it. It checks only the rules
   last committed state. Users take out their tokens by themselves about a day after asking. In your session contract, call the
   token's `hold_for` wherever a user's part of what it holds changes, or that part stays in the hub.
 - Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the
-  counter does, and run `node deploy.ts` again every week, which renews it from outside. After about 30 days without either it's
-  archived, and commits wait until somebody pays for a call to it. Never call it in `flyby_check`, `flyby_action`,
+  counter does, and run `node deploy.ts` again every week, which renews it from outside. For an app that's online that is the first line of
+  https://flyby.network/docs/online/ without `--replace`, as the plain command only renews the one in `data/dev`. Without either it's archived
+  after 30 days, or after about 7 if it was never renewed, and commits wait until somebody pays for a call to it. Never call it in `flyby_check`, `flyby_action`,
   `flyby_undelegate` or anything they call: the operator pays 1 XLM for a commit at most, a renewal costs more, and then no
   commit of your app gets through. The templates auction, budget, predict and stream still have such a line there, and so do
   apps started from the counter before it was changed. It costs nothing while it's renewed from outside. In your copy, keep the
@@ -233,6 +235,11 @@ For one board that all share, use a fixed key, such as `b"room"`, and have whoev
 after each release. Copy [`apps/predict/deploy.ts`](https://github.com/FlybyNetwork/flyby/blob/main/apps/predict/deploy.ts): `join` locks it, and `lends` names its key and the two functions
 of your Stellar contract that bring it home, `close` (asks for the release) and `rollback` (if the session is gone). `--stop` and `--replace` need them. `apps/outgrow` is a whole game on one, with money in it.
 
+- Anybody can call what you don't restrict. A commit takes the record for itself, and other calls wait for a later block. So refuse one that comes within a few seconds of the last, by `get_block_timepoint()`, which counts nanoseconds, but never one from your own timer.
+- End a round in the contract, with a timer as `apps/auction` does. Pages would all send that call at once, or none would if nobody has one open. Pass the round's number with each call, so a late one doesn't count in the next round.
+- What a call reads after it has added may lack what others added in the same block. So don't log the new total in an event: let the page read it.
+- The number of the lock is a new one after each release. Ask `flyby.record(home, key)` for it once and keep it, as that goes to Stellar and takes time. Read the session with a function that gives `null` when the record isn't there, like the counter's `record`: its `count` gives 0 then, and your page couldn't tell. On `null` drop the number, wait three seconds, ask again and read with what it gives, over and over until you get a record. A new number shows on Stellar before its record is on the session.
+
 `get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players.
 
 ### Built in
@@ -262,6 +269,9 @@ const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { dele
 await run(player, call);                    // signs, sends, waits
 ```
 
+Keep those 32 bytes in `localStorage`, as `keysFor` in `apps/lent.ts` does. With a new key at each visit, a player takes tokens from the faucet every time and can't get back to what was theirs.
+If the faucet fails, let the player's next click ask again, with `fund` in `apps/storage.ts`, which looks at the balance first. A page that keeps the failed promise fails until it's reloaded.
+
 One key may have many calls under way, so a page needn't wait for one answer before the next call: 50 at once all ran. They may run
 in any order. For all players behind one internet connection together, about 100 fit at once.
 
@@ -274,8 +284,9 @@ const { value } = await Counter.v0_1.count.view({ client: flyby.client, address:
 Whole numbers of the session contract are `bigint` here, `u32` and `i32` too, and an empty `Option` is `null`. In the
 Stellar contract's client those two are `number`, and an empty `Option` is `undefined`.
 
-After a lock, `await flyby.arrived(delegation)` before the first call. Another visitor gets the number of the lock from
-`(await flyby.record(home, key))?.delegation`, with the key's bytes. It's nothing once the record is released.
+After a lock of your own, `await flyby.arrived(delegation)` before the first call. Another visitor gets the number of the lock from
+`(await flyby.record(home, key))?.delegation`, with the key's bytes, and reads with it as under [Shared records](#shared-records). `arrived` alone would
+wait 90 seconds for one that is on its way home: `stillThere` in `apps/lent.ts` has both.
 
 Read what Stellar holds, without a signature:
 
@@ -305,6 +316,8 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
   contract refuses it, or a later one ran first. Don't keep the only copy of a fact in one.
 - `rollback` covers records, not tokens. Deposits need the operator's signature to leave.
 - Users have to trust the operator, as there are no fraud proofs. Say so on your page.
+- Call it a Flyby session on your page. The public one runs Thruput's engine with our patches, on our server. Don't show 10 ms as a live figure, but how long the visitor's own last call took, and don't promise that calls sent together land in one block. The block comes with each event and read, so don't ask `/status` for it on a timer.
+- Say “saved” only once your own contract on Stellar has it. Read it there until its total has reached what the player had on screen. If the value can also go down, count the saves or rounds in the record and wait until it has reached that number. A newer save can replace one that waits, so don't wait for exactly yours. A read like the counter's `record` on Stellar gives the last committed state, and the final one after a release. To wait, use `until` from `@flyby/sdk`: `await until(3000, async () => …)` asks every three seconds until you return true, and throws after 90 seconds. Say then that it isn't confirmed yet.
 
 ## More
 
