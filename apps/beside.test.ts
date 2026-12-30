@@ -53,8 +53,8 @@ test("the press that closes a popover does nothing else, and the next one does",
   isOpen = true;
   assert.deepEqual(press(board, ["pointerdown", "auxclick"]), []);
   assert.equal(isOpen, false, "the middle button closes it, and opens no link");
-  // Only of these two: beside a player's card another name is one press away, and so is a move beside a panel.
-  assert.deepEqual([...asked], [":is(#apps-list, #sign-menu):popover-open"]);
+  // Only of these: beside a player's card another name is one press away, and so is a move beside a panel.
+  assert.deepEqual([...asked], [":is(#apps-list, #sign-menu, #fine):popover-open"]);
   // A swipe beside it.
   isOpen = true;
   isOpen = true;

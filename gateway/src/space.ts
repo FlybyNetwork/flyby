@@ -68,9 +68,9 @@ export async function usedOf(pid: string | number, bytes: number) {
   }
 }
 
-/** How often at once one address may ask the faucet for 20 session tokens. A token stores a megabyte, so this is 30% of the engine's memory:
- * over half of what a session takes, as it was. With 2 GB that is 100 players who ask for 6 tokens, and 200 with 4 GB. Each hour brings as much as with 2 GB.
- * From 8 GB on it stays the same: each request also brings 1,000 of the faucet's TESTUSD, and one address must leave some of that. */
+/** How often at once one address may ask the faucet for 20 session tokens, however much memory is free. A token stores a megabyte, so this
+ * is 30% of the engine's memory. From 8 GB on it stays the same: each request also brings 1,000 of the faucet's TESTUSD, and one address must
+ * leave some of that. */
 export const giftsFor = (given = ENGINE_MEMORY) => Math.floor((30 * Math.min(bytesOf(given), bytesOf("8G"))) / bytesOf("2G"));
 
 export interface Room {
@@ -80,6 +80,9 @@ export interface Room {
   /** The share of the engine's memory that is in use. Only Linux tells. */
   memory?: number;
 }
+
+/** How many tokens could still be stored for before the session takes only cash-outs. */
+export const storable = ({ memory = 0 }: Partial<Room> = {}, given = ENGINE_MEMORY) => Math.max(0, ((FULL_MEMORY - memory) * bytesOf(given)) / 1e6);
 
 /** What is left for a session in `dir`. */
 export async function roomIn(dir: string, given = ENGINE_MEMORY): Promise<Room & { free: number }> {
@@ -113,9 +116,10 @@ const EXT4 = 0xef53;
 const EXT4_BLOCKS = 8_400_000;
 
 /** What to say of a disk that takes no more blocks long before it is full. Linux does not tell us whether it was made with `large_dir`. */
-export function endsEarly(type: number, blocks: number) {
-  if (type !== EXT4) return;
-  const why = "The session's folder is on ext4. Unless that was made with large_dir, the engine stops for good at about 8.4 million blocks, a day at full speed";
+export function endsEarly(type: number, blocks: number, member?: { letsGo: boolean }) {
+  if (type !== EXT4 || (member?.letsGo && blocks < EXT4_BLOCKS * 0.7)) return;
+  const why = `The ${member ? "member" : "session"}'s folder is on ext4. Unless that was made with large_dir, the engine stops for good at about 8.4 million blocks, a day at full speed`;
+  if (member) return `${why}. It has ${(blocks / 1e6).toFixed(1)} million. On a server with Ubuntu, live/member.sh gives a new member a disk that takes them all. Its folder can't move there, so do it before this one signs, or have the operator put the new one in its place`;
   return blocks < EXT4_BLOCKS * 0.7 ? `${why}. Use XFS for a session that is to last` : `${why}, and it is past ${EXT4_BLOCKS * 0.7 / 1e6} million. Start a new session on XFS soon`;
 }
 

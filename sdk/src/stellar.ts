@@ -1,5 +1,6 @@
-import { Address, Asset, Contract, contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { FaucetEmpty, NoAnswer, TOKEN } from "./engine.ts";
+import { Address, Asset, Contract, contract, hash, Keypair, Memo, nativeToScVal, Operation, rpc, scValToNative, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import type { FixedBytes } from "@thruputchain/client/contract";
+import { FaucetEmpty, NoAnswer, NotTaken, TOKEN } from "./engine.ts";
 import type { flyby_engine } from "./bindings/flyby_port.ts";
 import type { Ledger } from "./random.ts";
 import { Client as Hub, Error as HUB_ERRORS } from "./bindings/stellar/hub/index.js";
@@ -149,10 +150,42 @@ export async function randomKeyAt(net: StellarNetwork, owner: string, port: stri
   return { key: bytes32(found.val.data.dataValue.value), since: found.lastModifiedLedgerSeq ?? Infinity };
 }
 
-/** The key that a session's operator put on Stellar before it let anyone in. All its random values follow from that one. */
+/** Whether a contract has no such call, as a hub from before it was added. */
+export const lacksCall = (e: unknown) => String(e).includes("MissingValue");
+
+/** The key that a session's operator put on Stellar before it let anyone in. All its random values follow from that one. It is on the
+ * account that sends the commits, which stays when the operator goes to another owner. */
 export async function randomKeyOf({ network, hub, operator, port }: { network: StellarNetwork; hub: string; operator: number; port: string }) {
+  const reader = openHub(network, hub);
+  const [owner, sender] = await Promise.all([
+    reader.operator({ operator }).then(({ result }) => result.unwrap().owner),
+    reader.sender({ operator }).then(({ result }) => result.unwrap()).catch((e) => {
+      if (!lacksCall(e)) throw e;
+    }),
+  ]);
+  const [key, other] = (await Promise.all([...new Set([owner, sender ?? owner])].map((account) => randomKeyAt(network, account, port)))).filter((one) => !!one);
+  // With another account to send from, both can have it. The owner's counts, and the older of the two if they are the same.
+  return key && other && `${key.key}` === `${other.key}` ? { ...key, since: Math.min(key.since, other.since) } : key;
+}
+
+/** Puts a secret of a sealed request on Stellar, for a session that doesn't take it: as the memo of the smallest payment to its
+ * operator. Any account may send it, so on a test network a new one does. With the same `kept` after a reload it goes on with the
+ * payment from before. */
+export async function putSecret({ network, hub, operator }: { network: StellarNetwork; hub: string; operator: number }, secret: Uint8Array, kept: Kept) {
   const { owner } = (await openHub(network, hub).operator({ operator })).result.unwrap();
-  return randomKeyAt(network, owner, port);
+  const server = openRpc(network);
+  const sign = async () => {
+    const from = Keypair.random();
+    await friendbot(network, from.publicKey());
+    const tx = new TransactionBuilder(await server.getAccount(from.publicKey()), { fee: BID, networkPassphrase: network.passphrase })
+      .addOperation(Operation.payment({ destination: owner, asset: Asset.native(), amount: "0.0000001" }))
+      .addMemo(Memo.hash(secret))
+      .setTimeout(60 + (await lateBy(server)))
+      .build();
+    tx.sign(from);
+    return tx;
+  };
+  await sendOnce(network, sign, kept);
 }
 
 /** Without a key it can only read. */
@@ -295,13 +328,13 @@ const LEDGERS = 10;
 /** About how long there is between two. */
 const LEDGER_MS = 5000;
 
-export const latestLedger = async (server: Pick<rpc.Server, "getLatestLedger">) => signedLedger((await server.getLatestLedger()).headerXdr);
+const latestLedger = async (server: Pick<rpc.Server, "getLatestLedger">) => signedLedger((await server.getLatestLedger()).headerXdr);
 
-/** The first ledger that closed after this time, in milliseconds, and that one of these validators signed. Waits for it if there
+/** The first ledger that closed after this time, in milliseconds, and that one of these validators signed, or any if none are named. Waits for it if there
  * is none yet, and throws if Stellar's server no longer has the ones around that time. */
-export async function ledgerAfter(server: Pick<rpc.Server, "getLatestLedger" | "getLedgers">, ms: number, validators: readonly Uint8Array[], signal?: AbortSignal) {
+export async function ledgerAfter(server: Pick<rpc.Server, "getLatestLedger" | "getLedgers">, ms: number, validators?: readonly Uint8Array[], signal?: AbortSignal) {
   const isAfter = (one: SignedLedger) => Number(one.closed_ms) > ms;
-  const counts = (one?: SignedLedger): one is SignedLedger => !!one && isAfter(one) && validators.some((key) => key.every((byte, i) => byte === one.validator[i]));
+  const counts = (one?: SignedLedger): one is SignedLedger => !!one && isAfter(one) && (!validators || validators.some((key) => key.every((byte, i) => byte === one.validator[i])));
   let first = await latestLedger(server);
   let last = first;
   for (; !counts(first); first = await latestLedger(server)) {
@@ -350,6 +383,8 @@ export async function sendOnce(
   sign: () => Promise<Transaction>,
   kept: Kept,
   server: Pick<rpc.Server, "getTransaction" | "getAccount" | "sendTransaction"> = openRpc(net),
+  /** Asked right before it is sent. One that `NotTaken` speaks against is not sent any more, and another failure has it asked again. */
+  mayGo?: () => Promise<void>,
 ) {
   for (;;) {
     const earlier = kept.get();
@@ -359,6 +394,20 @@ export async function sendOnce(
     const hash = Array.from(tx.hash(), (byte) => byte.toString(16).padStart(2, "0")).join("");
     const last = Number(tx.timeBounds!.maxTime);
     let sent = false;
+    let whyNot: unknown;
+    const isWanted = async () => {
+      try {
+        await mayGo?.();
+        whyNot = undefined;
+        return true;
+      } catch (e) {
+        // What may be on its way already is waited for.
+        whyNot = e;
+        if (!(e instanceof NotTaken) || mayHaveLanded) return false;
+        kept.set();
+        throw e;
+      }
+    };
     let [ledger, since] = [0, Date.now()];
     for (;;) {
       const found = await server.getTransaction(hash);
@@ -372,7 +421,7 @@ export async function sendOnce(
       if (found.latestLedgerCloseTime > last + 30) break;
       // What is kept stays, as it may land once ledgers close again.
       if (Date.now() - since > STILL_MS) throw new NoAnswer("Stellar has closed no ledger for two minutes. Try again later");
-      if (!sent && found.latestLedgerCloseTime <= last) {
+      if (!sent && found.latestLedgerCloseTime <= last && (await isWanted())) {
         kept.sent = true;
         const answer = await server.sendTransaction(tx);
         // One from before may have landed already, and a server that is behind has not seen it.
@@ -388,15 +437,17 @@ export async function sendOnce(
     const now = (await server.getAccount(tx.source)).sequenceNumber();
     kept.set();
     if (BigInt(now) >= BigInt(tx.sequence)) throw new Error(`Stellar cannot say whether the transaction ${hash} landed`);
+    if (!earlier && whyNot) throw notTaken(whyNot);
     if (!earlier) throw new Error(`The transaction ${hash} did not land in time`);
   }
 }
 
 class Declined extends Error {}
+const notTaken = (why: unknown) => new NotTaken(why instanceof Error ? why.message : String(why), { cause: why });
 
 /** `sendOnce` for a caller that is there for one answer: while Stellar does not answer it asks on, as a
  * transaction that was sent may have landed, and whoever hears that it failed sends another one. */
-export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transaction>, kept: Kept, server?: Parameters<typeof sendOnce>[3], tries = 60) {
+export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transaction>, kept: Kept, server?: Parameters<typeof sendOnce>[3], tries = 60, mayGo?: Parameters<typeof sendOnce>[4]) {
   // `kept` may be cleared from outside while this one is still out: that must not have another one signed.
   let ours = kept.get() ?? undefined;
   let isDone = false;
@@ -419,13 +470,22 @@ export async function sendSurely(net: StellarNetwork, sign: () => Promise<Transa
   const signOnce = async () => {
     if (isDone) throw new Error("The transaction did not land, and is not wanted any more");
     // Nobody is asked twice for one answer.
-    if (signed) throw new Error("The transaction did not land in time");
+    if (signed) throw against ? notTaken(against) : new Error("The transaction did not land in time");
     signed = true;
     return sign();
   };
+  /** What spoke against sending it when that was last asked. */
+  let against: unknown;
+  const asked = async () => {
+    against = undefined;
+    await mayGo!().catch((e) => {
+      against = e;
+      throw e;
+    });
+  };
   for (;;) {
     try {
-      return await sendOnce(net, signOnce, held, server);
+      return await sendOnce(net, signOnce, held, server, mayGo && asked);
     } catch (e) {
       if (!ours || e instanceof Declined || e instanceof NoAnswer) throw e;
       if (--tries <= 0) throw new NoAnswer("Stellar does not say what became of the transaction. Look at the account before you send it again", { cause: e });
@@ -536,6 +596,6 @@ export function fromEngine(address: EngineStellarAddress) {
 }
 
 /** An address, a hash or a salt as a session contract takes it. Pass 32 bytes: the length is not checked. */
-export function bytes32(raw: Uint8Array) {
+export function bytes32(raw: Uint8Array): FixedBytes<32> {
   return Uint8Array.from(raw) as EngineStellarAddress["value"][0];
 }

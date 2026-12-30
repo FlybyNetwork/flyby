@@ -1,10 +1,11 @@
 // Opens all bids as soon as bidding is over, on every lot, so that no bidder has to be there. Only the key in its file can read
 // them before. After a restart it asks the contract what is still sealed.
 
-import { bytes32, engineAddress, type Flyby, gas, run } from "@flyby/sdk";
+import { bytes32, engineAddress, type Flyby, gas, oldestKept, run } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import nacl from "tweetnacl";
 import { few } from "../../bring.ts";
+import { type Signs, silent } from "../../alive.ts";
 import { load, save } from "../../saved.ts";
 import { Auction, auction as events } from "../src/auction.ts";
 import { BIDDERS, heldUntil, inTime, PAGES, PAGES_MS, sinceBack } from "../src/bidder.ts";
@@ -52,6 +53,11 @@ interface Opened {
   amount: bigint;
   salt: ReturnType<typeof bytes32>;
 }
+/** What a bid can be. */
+interface Terms {
+  least: bigint;
+  top: bigint;
+}
 /** Something that somebody bid on. */
 interface Lot {
   block: bigint;
@@ -77,7 +83,7 @@ const ASKED = 30;
 
 /** `wallet` is who deployed the contract, which lets nobody else open all at once. While `isAlone` nobody has to be
  * told that it is there. */
-export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<Flyby["wallet"]>, file: string, report: (event: object) => void, isAlone = () => false) {
+export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<Flyby["wallet"]>, file: string, report: (event: object) => void, isAlone = () => false, signs: Signs = silent) {
   const { client } = flyby;
   const inTurn = few(ASKED);
   const soon = <T>(ask: () => Promise<T>) => inTurn(() => inTime(ask()));
@@ -109,7 +115,14 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     do {
       const page: Awaited<ReturnType<typeof client.getEvents>> = await soon(() => client.getEvents(
         cursor ? { filters, limit: 200, cursor } : { filters, limit: 200, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: heard } } },
-      ));
+      )).catch((e) => {
+        const oldest = oldestKept(e);
+        if (oldest !== undefined && oldest > heard) {
+          if (heard) report({ kind: "unseen", from: Number(heard), until: Number(oldest) });
+          heard = oldest;
+        }
+        throw e;
+      });
       for (const { event, blockHeight: block } of page.events) {
         const bid = BidEvent.decode(event);
         if (bid && !lots.has(bid.topics.auction)) lots.set(bid.topics.auction, { block, pages: [], bids: new Map(), at: 0 });
@@ -125,15 +138,15 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     if (last + LATE < newest) throw new Error("The session's list of events is behind");
   }
 
-  /** What is in a bid. One that its copy does not open comes with an amount of nought, so the contract gives it back. */
-  async function readBid(auction: bigint, top: bigint, { bidder, seal, copy }: { bidder: ContractAddress; seal: Uint8Array; copy: Uint8Array }): Promise<Opened> {
+  /** What is in a bid. One that its copy does not open, or that is none here, comes with an amount of nought, so the contract gives it back. */
+  async function readBid(auction: bigint, { least, top }: Terms, { bidder, seal, copy }: { bidder: ContractAddress; seal: Uint8Array; copy: Uint8Array }): Promise<Opened> {
     const secret = readCopy(key, copy);
-    const isRight = !!secret && secret.amount > 0n && secret.amount <= top && String(await sealOf(auction, bidder, secret)) === String(seal);
+    const isRight = !!secret && secret.amount >= least && secret.amount <= top && String(await sealOf(auction, bidder, secret)) === String(seal);
     return isRight ? { bidder, amount: secret.amount, salt: bytes32(secret.salt) } : { bidder, amount: 0n, salt: bytes32(new Uint8Array(32)) };
   }
   /** Reads the bids that are still sealed, but none twice, and gives how many are missing. An engine that crashed can have undone
    * its last block, so an open one is asked for again. */
-  async function read(auction: bigint, top: bigint, { pages, bids }: Lot) {
+  async function read(auction: bigint, terms: Terms, { pages, bids }: Lot) {
     let missing = 0;
     const all: ContractAddress[] = [];
     for (let i = 0; i < PAGES; i++) {
@@ -151,7 +164,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     await Promise.all(all.filter((bidder) => !bids.has(String(bidder))).map(async (bidder) => {
       try {
         const { value: bid } = await soon(() => bidOf.view({ ...at, args: { auction, bidder } }));
-        if (bid) bids.set(String(bidder), await readBid(auction, top, { bidder, ...bid }));
+        if (bid) bids.set(String(bidder), await readBid(auction, terms, { bidder, ...bid }));
       } catch (e) {
         missing++;
         failed(`bid on ${auction}`, e);
@@ -194,7 +207,7 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     }
     // What is still sealed goes back by itself now.
     if (now >= sale.closes) return LOOK_MS;
-    const missing = await read(auction, sale.top, lot);
+    const missing = await read(auction, sale, lot);
     // Reading many can take long.
     const then = await time();
     // After that pages open their own, so it goes on without the bids that it got no answer about, and asks for them again later.
@@ -205,9 +218,11 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const unread = bids.filter(({ amount }) => !amount).length;
     const early = Math.min(Number(lot.ended - then) / 1e6 + PAGES_MS + EACH_MS * (unread - 1), left);
     if (bids.length && !bids[0]!.amount && early > 0) return Math.min(early, LOOK_MS);
-    for (let i = 0; i < bids.length; i += AT_ONCE) {
+    // In calls of their own: anyone can read a call before it counts, and open a bid in it that is about to go back.
+    for (let i = 0; i < bids.length; ) {
       if ((await time()) >= sale.closes) return TICK_MS;
-      const turn = bids.slice(i, i + AT_ONCE);
+      const turn = bids.slice(i, Math.min(i + AT_ONCE, i < unread ? unread : bids.length));
+      i += turn.length;
       // It passes over those that their pages opened meanwhile.
       await run(wallet, openAll.invocation(at.address, gas(), { auction, bids: turn }), openAll, CALL_MS);
       for (const { bidder } of turn) lot.bids.delete(String(bidder));
@@ -217,9 +232,12 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
   }
 
   async function look(auction: bigint, lot: Lot) {
-    const wait = await tend(auction, lot).catch((e) => (failed(`lot ${auction}`, e), RETRY_MS));
-    if (wait === undefined) lots.delete(auction);
-    else Object.assign(lot, { job: undefined, at: performance.now() + wait });
+    const job = `lot ${auction}`;
+    const wait = await tend(auction, lot).then((then) => (signs.went(job, true), then), (e) => (signs.went(job, false), failed(job, e), RETRY_MS));
+    if (wait === undefined) {
+      lots.delete(auction);
+      signs.over(job);
+    } else Object.assign(lot, { job: undefined, at: performance.now() + wait });
   }
   /** Bidders seal for its key, and are told whether it is there. */
   const sign = (here: boolean) => run(wallet, readWith.invocation(at.address, gas(), { key: bytes32(key.publicKey), here }), readWith, CALL_MS);
@@ -238,17 +256,20 @@ export async function startOpener(flyby: Flyby, app: string, wallet: ReturnType<
     const jobs = due.slice(0, Math.max(0, LOTS - busy)).map(([auction, lot]) => (lot.job = look(auction, lot)));
     // Of a lot with bids somebody may still watch the page, however long nobody touched it.
     const isNeeded = !hasSigned || !isAlone() || lots.size > 0;
+    if (!isNeeded) signs.over("sign");
     if (isNeeded && now >= signAt && now - heardAt < FRESH_MS) {
       signAt = now + SIGN_MS;
-      signing = sign(true).then(() => { hasSigned = true; }, (e) => { failed("sign", e); signAt = performance.now() + LOOK_MS; });
+      signing = sign(true).then(() => { hasSigned = true; signs.went("sign", true); }, (e) => { signs.went("sign", false); failed("sign", e); signAt = performance.now() + LOOK_MS; });
       jobs.push(signing);
     }
     if ((isAsked || isNeeded) && now >= hearAt && !isHearing) {
       [hearAt, isAsked, isHearing] = [now + HEAR_MS, false, true];
-      jobs.push(hear().then(() => { heardAt = now; }, (e) => { failed("hear", e); [hearAt, isAsked] = [performance.now() + LOOK_MS, true]; }).finally(() => { isHearing = false; }));
+      jobs.push(hear().then(() => { heardAt = now; signs.went("hear", true); }, (e) => { signs.went("hear", false); failed("hear", e); [hearAt, isAsked] = [performance.now() + LOOK_MS, true]; }).finally(() => { isHearing = false; }));
     }
-    if (!jobs.length) return;
+    // Before it heard of the bids once it can't tell whether there is something to do.
+    if (!jobs.length) return heardAt < 0 ? undefined : signs.alive();
     await Promise.all(jobs);
+    signs.alive();
     // A restart reads on from here.
     const first = [...lots.values()].reduce((least, { block }) => (block < least ? block : least), heard);
     if (String(first) !== saved.since) save(file, Object.assign(saved, { since: String(first) }));

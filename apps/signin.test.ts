@@ -737,6 +737,32 @@ test("an empty faucet is waited for in the dialog, second by second", async () =
   await need;
 });
 
+test("a gift that was refused isn't told as one on its way", async () => {
+  slowly();
+  const { it, open } = money();
+  const { signIn } = await open();
+  void signIn.need().catch(() => {});
+  await press("Create New Passkey Wallet");
+  it.fail(new sdk.NotTaken("This session has nearly run out of room, so it gives nothing away for now"));
+  await turns();
+  assert.ok(says(/nearly full and gives nothing away for now\. Try again later\./));
+  await press("Try again");
+  it.fail(new sdk.NotTaken("The session gave nothing. Ask again"));
+  await turns();
+  assert.ok(says(/The test faucet gave nothing\. Try again in a minute\./));
+});
+
+test("a deposit that a closing session refuses isn't told as one to try again", async () => {
+  slowly();
+  const { it, open } = money();
+  const { signIn } = await open();
+  void signIn.need().catch(() => {});
+  await press("Create New Passkey Wallet");
+  it.fail(new sdk.NotTaken("This session is closing and takes no more deposits"));
+  await turns();
+  assert.ok(says(/about to end and takes no more deposits/));
+});
+
 test("who is offline is told, and a press goes on from there", async () => {
   slowly();
   const { it, open } = money();

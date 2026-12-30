@@ -19,17 +19,18 @@
     <link rel="icon" href="data:," />
     <style>html { background: #08090a; }</style>
   </head>
-  <body>
+  <body data-money="practice">
     <header>
       <h1>Exchange</h1>
       <p id="pair">XLM / TESTUSD</p>
-      <p id="last" title="XLM's average price on five exchanges">–</p>
+      <p id="last" title="XLM's price from eleven exchanges">–</p>
       <dl id="stats">
         <div><dt id="span">Change</dt><dd id="moved">–</dd></div>
         <div><dt>High</dt><dd id="high">–</dd></div>
         <div><dt>Low</dt><dd id="low">–</dd></div>
       </dl>
       <div id="purse" hidden>
+        <b class="practice">Practice</b>
         <dl id="have">
           <div><dt>XLM</dt><dd id="xlm">–</dd></div>
           <div><dt>TESTUSD</dt><dd id="dollars">–</dd></div>
@@ -58,6 +59,10 @@
         <canvas id="depth" tabindex="0" role="application" aria-label="All that is wanted and offered up to each price. Left and right arrow keys say what an order that far would cost."></canvas>
       </section>
       <aside>
+        <section id="practising" class="practice" aria-label="Practice">
+          <p><b>Practice.</b> The prices and offers are the exchange's own. Your money and your orders are only in this page, and nothing is sent.</p>
+          <button id="real" type="button">Trade with test money</button>
+        </section>
         <form id="ticket" aria-label="Trade" novalidate>
           <div id="side" role="radiogroup" aria-label="Buy or sell"></div>
           <div id="kind" role="radiogroup" aria-label="Kind of order"></div>
@@ -95,11 +100,11 @@
           <button id="deposit" type="button"></button>
         </section>
         <section id="open" hidden>
-          <h2>Your open offers</h2>
+          <h2 id="opening">Your open offers</h2>
           <ul id="offers"></ul>
         </section>
         <section id="holds" hidden>
-          <h2>Your money</h2>
+          <h2 id="holding">Your money</h2>
           <p><b id="all"></b> in all</p>
           <button id="ways" type="button">Add or withdraw</button>
         </section>
@@ -112,7 +117,7 @@
             <div><dt>TESTUSD held / owed to offers</dt><dd></dd></div>
           </dl>
           <p id="saved" class="hint"></p>
-          <p class="hint">One operator runs this market. It orders the trades, holds your money and signs what Stellar gets. If it goes silent, your balance and offers here are stuck. <a href="/about/#trust">What you have to trust</a></p>
+          <p class="hint">One operator runs this market. It orders the trades, and signs what Stellar gets and pays. If it goes silent, you can get your money from Stellar yourself, after about a day. <a href="/about/#trust">What you have to trust</a></p>
           <p class="hint">Stellar has an order book of its own. Here a trade takes milliseconds and offers cost nothing to place or cancel, but you have to trust the operator. <a href="/about/#stellar">How they differ</a></p>
         </section>
       </aside>
@@ -133,7 +138,7 @@
       </div>
     </main>
     <footer>
-      <span>XLM price from five exchanges</span>
+      <span>XLM price from eleven exchanges</span>
       <span id="chain"></span>
       <ul id="log"></ul>
       <a href="/about/">How it works</a>

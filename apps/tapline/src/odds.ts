@@ -2,35 +2,37 @@
 // `odds.test.ts` holds this to `contract/src/odds.rs`.
 
 import * as fitted from "./fitted.ts";
-import { COLUMN, COLUMNS, type Pair, PAIRS } from "./market.ts";
+import { COLUMN, type Pair, PAIRS } from "./market.ts";
 
 const ONE = 1n << 20n;
 const FINE = 1n << 10n;
 const SURE = 10_000n * FINE;
 export const LEAST = 105;
-export const MOST = 2500;
+export const MOST = 10_000;
+/** Columns that start sooner, in milliseconds, pay half of `MOST` at most: who sees other exchanges first gains most from long shots there. */
+export const SOON = 10_000;
 /** Rows sold above and below the price. */
 export const ROWS = 12;
 
-/** No column that starts within this many seconds after an hour or a half hour is sold, as Bitcoin jumps there. */
-export const CLOSED = 60;
-/** Weekday minutes of the day (UTC), first and how many: just after US shares start to trade, and the last
- * before they stop, in summer and in winter. Nothing is sold. */
-export const WILD = [[811, 2], [871, 2], [1199, 1], [1259, 1]] as const;
+/** How much more prices move just after an hour and a half hour than the averages can know, in hundredths, for each five
+ * seconds of that minute. */
+export const HOUR_JUMPS = [230n, 210n, 140n, 120n, 115n, 115n, 115n, 115n, 115n, 110n, 110n, 100n];
+export const HALF_JUMPS = [165n, 160n, 115n, 105n, 105n, 105n, 105n, 105n, 105n, 100n, 100n, 100n];
+/** And in weekday minutes of the day (UTC), first, how many, and how much: as US shares start to trade, and in the last
+ * minute before they stop, in summer and in winter. */
+export const WILD = [[810, 1, 230], [811, 1, 180], [812, 1, 130], [870, 1, 230], [871, 1, 180], [872, 1, 130], [1199, 1, 165], [1259, 1, 165]] as const;
 /** Those in which more is asked: just after, as the closing orders are shown, and as futures start again. */
 export const WARY = [[813, 5], [873, 5], [1190, 1], [1250, 1], [1322, 2], [1379, 1], [1382, 2]] as const;
-export const isSold = (column: number) => (column * COLUMN) % 1800 >= CLOSED && !isAmong(WILD, column * COLUMN);
 
-function isAmong(minutes: typeof WILD | typeof WARY, starts: number) {
+function among<T extends readonly number[]>(minutes: readonly T[], starts: number) {
   const minute = Math.floor((starts % 86_400) / 60);
-  return !isWeekend(starts) && minutes.some(([first, n]) => minute >= first && minute < first + n);
+  return isWeekend(starts) ? undefined : minutes.find(([first, n]) => minute >= first! && minute < first! + n!);
 }
 /** The first Unix day was a Thursday. */
 const isWeekend = (at: number) => (Math.floor(at / 86_400) + 3) % 7 >= 5;
 
-/** What the pool keeps, in thousandths of a chance, and in ten thousandths on top of it. */
+/** What the pool keeps, in thousandths of a chance. */
 export const EDGE = 15n;
-export const THIN = 15n;
 /** What `asked` adds, in thousandths: in calm, when the pace just rose, at a whole minute, in the minutes above, and
  * behind a sudden move. */
 export const CALM = 400n;
@@ -40,19 +42,27 @@ export const WARIER = 100n;
 export const BEHIND = 100n;
 /** And in ten thousandths, when the price moves wildly. */
 export const WILDER = 100n;
+/** What is added of a pair's own margin, in thousandths of it: towards where the price just went, and on weekends. */
+export const TOWARDS = 2500n;
+export const WEEKEND = 625n;
+
+/** A row is about this many tenths of an average five-second move high, in steps of 1, 2, 3, 5 and 10. The step that is
+ * nearest changes at these, in thousandths. */
+export const TALL = 8;
+export const STEPS = [[1414, 1], [2449, 2], [3873, 3], [7071, 5]] as const;
+
+/** How high the rows of a new column are, if a five-second move is `slow` on average: the height that the
+ * column before it `had`, until that is a half too much or too little. */
+export function heightOf(slow: number, least: number, had?: number) {
+  const want = Math.max(Math.floor((slow * TALL) / 10), least);
+  if (had && want <= Math.floor((had * 3) / 2) && had <= Math.floor((want * 3) / 2)) return had;
+  let ten = 1;
+  while (ten * 10 <= want) ten *= 10;
+  const part = Math.floor((want * 1000) / ten);
+  return Math.max(ten * (STEPS.find(([end]) => part < end)?.[1] ?? 10), least);
+}
 /** A column that starts at no special time: 22 minutes and 25 seconds past noon, on a Thursday. */
 export const ORDINARY = (12 * 3600 + 22 * 60 + 25) / COLUMN;
-/** What to say when none is sold from this one on, or nothing. */
-export function whyUnsold(column: number, now: number) {
-  let next = column;
-  while (!isSold(next)) next++;
-  const back = (next - COLUMNS) * COLUMN - Math.floor(now / 1000);
-  if (back > 0) return `No squares now, as prices often jump at this time. Back in ${back} s`;
-}
-
-/** Nothing is sold while an average five-second move is above this many rows. */
-export const FASTEST = 8;
-
 /** Seconds to look back to for a price. The first two tell which way it goes, the others how far. */
 export const LOOKS = [1, 10, 120, 300, 600, 3600] as const;
 /** How far a price is taken to have gone since a time that nobody knows the price at, in the least average moves. */
@@ -73,6 +83,8 @@ export interface Market {
   high: number;
   /** The price at each of `LOOKS`, where it is known. */
   then: (number | undefined)[];
+  /** Whether the markets that the price is made from are far apart. */
+  apart?: boolean;
 }
 
 export interface Price {
@@ -82,14 +94,28 @@ export interface Price {
   pays: number;
 }
 
+type Priced = Pick<Pair, "row" | "more" | "thin" | "lean" | "near" | "likely" | "jumpy" | "most" | "wild" | "cut" | "apart">;
+/** What the odds ask by themselves, with nothing on top. */
+export const BARE = { more: 0n, thin: 0n, lean: 100n, near: 0n, likely: 0n, jumpy: 0n, most: BigInt(MOST), wild: 1_000_000n, cut: 0n, apart: 0n };
+
+/** Whether the average five-second move is more than `limit` millionths of the price. */
+export const isWild = ({ slow, price }: { slow: number | bigint; price: number | bigint }, limit: bigint) => BigInt(slow) * 1_000_000n > BigInt(price) * limit;
+/** Whether all odds are lower for it: that starts after half a minute of wild moves already. */
+export const isCut = ({ fast, slow, price }: { fast: number | bigint; slow: number | bigint; price: number | bigint }, { wild }: Pick<Pair, "wild">) =>
+  isWild({ slow: BigInt(fast) > BigInt(slow) ? fast : slow, price }, wild);
+
 /** Prices the row whose lowest price is `row` rows of this pair up, for this column, starting in `wait` ms. */
-export function price(market: Market, column: number, wait: number, row: number, { row: height, more }: Pick<Pair, "row" | "more"> = PAIRS.btc): Price {
+export function price(market: Market, column: number, wait: number, row: number, pair: Priced = PAIRS.btc): Price {
+  const { row: height, thin, jumpy } = pair;
+  const leaning = (lean(market) * pair.lean) / 100n;
   const starts = column * COLUMN;
   const low = BigInt(row) * height;
+  const extra = thin + (jumpy * (jumpsByClock(starts) - 100n)) / 100n;
   const ask = (unknown: readonly bigint[]) => {
     const move = level(market, starts, wait, unknown);
-    const found = chance(market, move, starts, wait, low, height);
-    return { found, asked: asked(market, move, starts, found, low, height) + (found * more) / 1000n };
+    const found = chance(market, move, leaning, starts, wait, low, height);
+    const plain = asked(market, move, starts, found, low, height) + extra * FINE;
+    return { found, asked: plain + (plain * margin(market, starts, found, low, height, pair)) / FINE / 1000n };
   };
   let most = ask(UNKNOWN);
   // More movement makes some rows likelier and others less so: a market nobody knows may have stood still as well.
@@ -97,18 +123,26 @@ export function price(market: Market, column: number, wait: number, row: number,
     const still = ask([0n, 0n, 0n, 0n]);
     if (still.asked > most.asked) most = still;
   }
-  return { chance: Number(most.found) / Number(SURE), pays: Number((100n * SURE) / most.asked) };
+  const part = 100n - (isCut(market, pair) ? pair.cut : 0n) - (market.apart ? pair.apart : 0n);
+  const pays = (part * SURE) / (most.asked || 1n);
+  return { chance: Number(most.found) / Number(SURE), pays: Number((pays * (100n - (pays < 200n ? pair.likely : 0n))) / 100n) };
 }
 
+/** The most that is sold for a column that starts in `wait` milliseconds. */
+export const mostAt = (wait: number, most: bigint) => Math.min(Number(most), wait < SOON ? MOST / 2 : MOST);
+
 /** What the board shows: hundredths, or 0 for a square that is not sold. */
-export function multiplier(market: Market, column: number, wait: number, row: number, pair: Pick<Pair, "row" | "more"> = PAIRS.btc) {
-  if (!isSold(column)) return 0;
-  if (Math.max(market.fast, market.slow) > FASTEST * Number(pair.row)) return 0;
+export function multiplier(market: Market, column: number, wait: number, row: number, pair: Priced = PAIRS.btc) {
   // After a gap nobody can tell which way it is going, but who sees prices elsewhere.
   if (market.then[0] === undefined || market.then[1] === undefined) return 0;
+  const pays = landsAt(market, column, wait, row, pair);
+  return pays <= mostAt(wait, pair.most) ? pays : 0;
+}
+/** What a tap counts at, before the most that is sold: less likely squares than that count at the most. 0 if it wouldn't. */
+export function landsAt(market: Market, column: number, wait: number, row: number, pair: Priced) {
   if (Math.abs(row - Math.floor(market.price / Number(pair.row))) > ROWS) return 0;
   const { pays } = price(market, column, wait, row, pair);
-  return pays >= LEAST && pays <= MOST ? pays : 0;
+  return pays >= LEAST ? pays : 0;
 }
 
 /** What a square is priced at: its chance and a little more. More still where few such moments were seen, or
@@ -123,20 +157,33 @@ function asked(market: Market, level: bigint, starts: number, chance: bigint, lo
   let more = EDGE + (max(350n - moved, 0n) * CALM) / 350n;
   more += (min(max(rise - 1250n, 0n), 2000n) * RISE) / 1000n;
   if (starts % 60 === 0) more += MARK;
-  if (isAmong(WARY, starts)) more += WARIER;
+  if (among(WARY, starts)) more += WARIER;
   more += (min(max(jump - 300n, 0n), 2000n) * BEHIND) / 1000n;
   const wild = (min(max(moved - 3000n, 0n), 1500n) * WILDER) / 1500n;
-  return (chance * (1000n + more)) / 1000n + (THIN + wild) * FINE;
+  return (chance * (1000n + more)) / 1000n + wild * FINE;
+}
+
+/** What is asked on top, in thousandths of what a square is priced at, times `FINE`: `more` of the chance that it loses.
+ * More towards where the price went in the last second, as who sees another exchange first taps there, and more on
+ * weekends, when fewer trades say where the price is. And `near`. */
+function margin(market: Market, starts: number, chance: bigint, low: bigint, height: bigint, pair: Priced) {
+  const [now, then] = [BigInt(market.price), BigInt(market.then[0] ?? market.price)];
+  const usual = max(max(BigInt(market.fast), BigInt(market.slow)), 1n);
+  const towards = (now < low && now > then) || (now >= low + height && now < then);
+  const went = towards ? min((min(now > then ? now - then : then - now, usual) * 2000n) / usual, 1000n) : 0n;
+  const more = 1000n + (TOWARDS * went) / 1000n + (isWeekend(starts) ? WEEKEND : 0n);
+  const lost = max(SURE - chance, 0n);
+  const near = (pair.near * ((((chance * lost) / SURE) * lost) / SURE) * 27n) / 4n;
+  return ((pair.more * more * lost) / 1000n + near) / 10_000n;
 }
 
 /** The average move in thousandths of a hundredth of a percent of the price. */
 const moves = (market: Market, level: bigint) => (level * 10_000_000n) / max(BigInt(market.price), 1n);
 
 /** The chance that the price touches `low` to a row above it, in parts of `SURE`. */
-function chance(market: Market, move: bigint, starts: number, wait: number, low: bigint, height: bigint) {
+function chance(market: Market, move: bigint, leaning: bigint, starts: number, wait: number, low: bigint, height: bigint) {
   const at = kind(starts);
   const spread = deviation(move, path(starts, wait) + (busy(starts) * 6n) / 10n);
-  const leaning = lean(market);
   const look = (table: typeof fitted.REACH, part: bigint, up: boolean, gap: bigint) =>
     measured(table, up ? leaning : -leaning, moves(market, move), wait, (gap * 10_000_000n) / max(spread * part, 1n));
   const reached = (up: boolean, gap: bigint) => look(fitted.REACH, fitted.REACHED[at]!, up, gap);
@@ -192,8 +239,19 @@ function kind(starts: number) {
 
 /** The milliseconds that these five seconds count for: the price moves more at some times. */
 function busy(starts: number) {
-  const part = fitted.PATH[kind(starts)]! * fitted.MINUTES[Math.floor(starts / 60) % 60]!;
+  const part = (fitted.PATH[kind(starts)]! * fitted.MINUTES[Math.floor(starts / 60) % 60]! * jumps(starts)) / 100n;
   return (BigInt(COLUMN) * part * part) / 100_000n;
+}
+
+function jumps(starts: number) {
+  const wild = among(WILD, starts);
+  return wild ? BigInt(wild[2]) : jumpsByClock(starts);
+}
+
+/** The same for the first minute of each hour and half hour. */
+function jumpsByClock(starts: number) {
+  const table = { 0: HOUR_JUMPS, 30: HALF_JUMPS }[Math.floor(starts / 60) % 60];
+  return table ? table[Math.floor((starts % 60) / COLUMN)]! : 100n;
 }
 
 /** The same for the time until a column starts. */

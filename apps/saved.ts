@@ -2,13 +2,26 @@
 
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type Flyby, friendbot, lateBy, openRpc, sendOnce, type StellarNetwork, TOKEN } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 
+/** What a file of an app's program says. */
+export function read(file: string, whatToDo: string) {
+  const text = readFileSync(file, "utf8");
+  try {
+    return JSON.parse(text);
+  } catch {
+    // What the parser says can have a piece of a key in it.
+    throw new Error(`${file} is not complete. ${whatToDo}`);
+  }
+}
+
+/** The keys and the progress in a file, or fresh ones if there's none. */
 export function load<T>(file: string, fresh: () => T): T {
-  if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8"));
+  if (existsSync(file)) return read(file, "It holds keys, so put it back from a copy");
   const value = fresh();
   save(file, value);
   return value;
@@ -22,12 +35,21 @@ export async function topUp({ client, faucet }: Pick<Flyby, "client" | "faucet">
 
 export function save(file: string, value: unknown) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  writeFileSync(`${file}.new`, JSON.stringify(value, null, 2), { mode: 0o600, flush: true });
-  renameSync(`${file}.new`, file);
+  // Another process may be saving the same one.
+  const next = `${file}.${process.pid}.new`;
+  writeFileSync(next, JSON.stringify(value, null, 2), { mode: 0o600, flush: true });
+  renameSync(next, file);
   // Or a power cut could still bring the old one back.
   const folder = openSync(dirname(file), "r");
   fsyncSync(folder);
   closeSync(folder);
+}
+
+/** Tells the session beside these apps which accounts are an app's bots, so that nobody takes them for people. `dir` is the app's own
+ * folder, called as the session's is. For a session elsewhere there is no such folder, and its operator knows them. */
+export function tellBots(dir: string, app: string, bots: string[], sessions = fileURLToPath(new URL("../gateway/data/", import.meta.url))) {
+  const session = join(sessions, basename(dir));
+  if (existsSync(session)) save(join(session, "accounts", `${app}.json`), { bots });
 }
 
 /** Notes what an app is made from, or reports that what runs was made from something else.

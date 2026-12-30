@@ -1,12 +1,17 @@
-import { expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { random } from "../src/core/random.ts";
 import { BACK_MS, type Caller, Company, type Fighter } from "./bots.ts";
 import { Mind, type Point } from "./mind.ts";
 
 const mind = new Mind(8);
 const settled = () => new Promise(setImmediate);
 
+// A bot's skill and seed are drawn by chance: each test draws the same ones every run.
+beforeEach(() => void vi.spyOn(Math, "random").mockImplementation(random(1)));
+afterEach(() => void vi.restoreAllMocks());
+
 /** One bot in a session of our own making: every call waits until the test answers it. */
-function alone() {
+function alone(isAlone = false) {
   let clock = 0,
     people = 1;
   const fighters = new Map<number, Fighter>(),
@@ -25,10 +30,11 @@ function alone() {
     step: (_, _first, path) => call("step", path),
     fire: () => call("fire"),
   };
+  const round = { starts: 0, ends: 1e9 };
   const company = new Company(
     {
       fighters,
-      round: { starts: 0, ends: 1e9 },
+      round,
       now: () => clock,
       here: () => Array.from({ length: people }, (_, n) => ({ name: `person ${n}` })),
       free: () => ({ empty: [1, 2, 3], away: [] }),
@@ -37,10 +43,11 @@ function alone() {
     },
     mind,
     [caller],
-    { placed: (f) => f.trail.at(-1)!.at, report: (e) => reports.push(e), clock: () => clock },
+    { placed: (f) => f.trail.at(-1)!.at, report: (e) => reports.push(e), clock: () => clock, isAlone },
   );
   return {
     fighters,
+    round,
     waiting,
     reports,
     company,
@@ -118,6 +125,17 @@ test("a refused step puts the bot back where the session has it", async () => {
   await s.pass(45);
   const { x, y } = mind.read(3).at;
   expect(Math.hypot(x - 3300, y), `${x}, ${y}`).toBeLessThan(20);
+});
+
+test("in a match of bots alone it sits down with nobody there, and ends the round when its time is up", async () => {
+  const s = alone(true);
+  s.people(0);
+  await s.pass(100);
+  s.take("join")!.done();
+  s.sit(3300);
+  s.round.ends = 200;
+  await s.pass(1000);
+  expect([s.take("end"), s.take("leave")]).toEqual([expect.anything(), undefined]);
 });
 
 test("it sits down while somebody plays, comes back some time after a death, and leaves with the last person", async () => {

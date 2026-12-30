@@ -8,17 +8,18 @@ import { $, buttons, whyNot } from "../../buttons.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
+import { closer } from "../../late.ts";
 import { exact, Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
-import { past } from "../../past.ts";
+import { beganAt, past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
 import { addressIn, LOCKED, passkeyAt } from "../../recipient.ts";
 import { ended } from "../../send.ts";
-import { EXPLORER, NotSignedIn, pageOf, type SignedIn, startSignIn } from "../../signin.ts";
+import { NotSignedIn, pageOf, type SignedIn, startSignIn, txPage } from "../../signin.ts";
 import { CONFIRM, payable } from "../../trust.ts";
 import { brief, isRefused } from "../../who.ts";
 import { type Links, linksOf } from "./links.ts";
-import { earned, LONGEST, Payer, START } from "./payer.ts";
+import { earned, LEAST, LONGEST, Payer, START } from "./payer.ts";
 import { stream } from "./stream.ts";
 
 const SHOWN = 6;
@@ -85,12 +86,15 @@ let put = 0n;
 const isUnpaid = () => !!now?.over && !put && !now.paid;
 /** It is over, and what went into it was not seen here. */
 const isUnseen = () => !!now?.over && !put && now.paid > 0n;
-/** Only the browser that opened it can put the first money in, and pause it. */
+/** Only the browser that opened it can add money, and pause it. */
 const isMine = () => !watched && !!now && toBase58(now.from) === toBase58(me.address);
 /** Whether whoever pays is also paid, as if no account is named. A stream that is over stays on show with its own two. */
 const isSelf = () => (now ? fromEngine(now.payer) === fromEngine(now.to) : !value("to").trim());
 /** How much of what each stream paid out Stellar has, once that is known. */
 const arrived = new Map<bigint, bigint>();
+const payoutsOf = ({ id, paid }: Pick<NonNullable<typeof now>, "id" | "paid">) => `${id} ${paid}`;
+/** The payouts that the session has let go of. */
+let tooOld = "";
 const landed = () => (now && arrived.get(now.id)) ?? 0n;
 /** Its transactions on Stellar, as far as they were found. */
 let links: Links = {};
@@ -166,20 +170,21 @@ const { on, say, draw } = buttons(() => [
   $("unearned").hidden = isUnseen();
   $("holds").textContent = isUnpaid() ? "" : now?.over ? `goes back to ${watched ? "them" : "you"}` : isOpen ? (watched ? "not earned yet" : "still yours") : "to pay";
   $("how").textContent = isPaused ? "earned, paused" : "earned";
-  const isKnown = !now || arrived.has(now.id);
+  const isKnown = !now || arrived.has(now.id), isGone = !isKnown && tooOld === payoutsOf(now!);
   $("there").hidden = !isKnown;
   $("paid").textContent = xlm(landed());
-  $("coming").hidden = !now || (isKnown && now.paid <= landed());
+  $("coming").hidden = !now || isGone || (isKnown && now.paid <= landed());
+  $("gone").hidden = !isGone;
   $("coming").textContent = isKnown ? `${exact((now?.paid ?? 0n) - landed())} XLM on its way to Stellar` : `Asking Stellar how much of ${exact(now!.paid)} XLM has arrived`;
   for (const [id, hash] of [["terms", links.terms], ["payment", links.payout], ["over", links.end]] as const) {
     $(id).hidden = !hash;
-    if (hash) $<HTMLAnchorElement>(id).href = `${EXPLORER}/tx/${hash}`;
+    if (hash) $<HTMLAnchorElement>(id).href = txPage(hash);
   }
   $("proof").hidden = !links.terms && !links.payout && !links.end;
   $("hand").hidden = !!watched || !now || isUnpaid();
   if (now) $<HTMLAnchorElement>("link").href = page(now.id);
   // Before there is one, nobody is named yet.
-  if (now && network.passphrase.startsWith("Test")) $<HTMLAnchorElement>("theirs").href = pageOf(fromEngine(now.to));
+  if (now && network.passphrase.startsWith("Test")) for (const id of ["theirs", "where"]) $<HTMLAnchorElement>(id).href = pageOf(fromEngine(now.to));
   $("flow").classList.toggle("runs", left() > 0 && !isDry && !isPaused && total() < all());
   // What makes no sense now is not there.
   for (const part of document.querySelectorAll<HTMLElement>(".plan")) part.hidden = isOpen || !!watched;
@@ -276,7 +281,7 @@ let awaited = "";
 /** Says that money is with the worker only once Stellar has paid it. */
 async function follow() {
   if (!now?.paid) return;
-  const { id, paid, to } = now, mine = `${id} ${paid}`;
+  const { id, paid, to } = now, mine = payoutsOf(now);
   if (awaited === mine) return;
   awaited = mine;
   const has = (amount: bigint) => {
@@ -287,6 +292,10 @@ async function follow() {
   };
   try {
     const total = await me.landed(id, fromEngine(to), (coming) => has(paid - coming));
+    if (total === undefined) {
+      tooOld = mine;
+      return draw();
+    }
     has(paid);
     if (now?.id !== id) return;
     sent = total;
@@ -327,9 +336,9 @@ async function list() {
       }
       if (of?.id !== now?.id) continue;
       // The line above has a single one.
-      $("payouts").replaceChildren(...(sent.length > 1 ? sent.slice(0, SHOWN) : []).map((amount) => {
+      $("payouts").replaceChildren(...(sent.length > 1 ? sent.slice(0, SHOWN) : []).map((text) => {
         const row = document.createElement("li");
-        row.textContent = `${xlm(amount)} XLM`;
+        row.textContent = text;
         return row;
       }));
     }
@@ -339,24 +348,34 @@ async function list() {
 }
 
 /** Of a stream that is over, which changes no more: its payouts take the whole of the past to find. */
-let final: { id: bigint; paid: bigint; sent: bigint[] } | undefined;
+let final: { id: bigint; paid: bigint; sent: string[] } | undefined;
 
 /** What was sent to the worker so far, newest first. */
-async function payouts({ id, paid, over }: NonNullable<typeof now>) {
+async function payouts({ id, paid, over, ends, time }: NonNullable<typeof now>) {
   if (!paid) return [];
   if (over && final?.id === id && final.paid === paid) return final.sent;
   // What none of them paid went out as it ended.
   const rest = (seen: bigint[]) => paid - seen.reduce((sum, amount) => sum + amount, 0n);
+  const told = (amount: bigint) => `${xlm(amount)} XLM`;
+  let oldest = undefined as bigint | undefined;
   const collected = await past(
     flyby.client,
     [CollectEvent.filter({ addresses: [app], topics: { stream: id } })],
     (event) => CollectEvent.decode(event)?.fields.amount,
     (seen) => rest(seen) <= 0n || (!over && seen.length >= SHOWN),
     Infinity,
+    undefined,
+    undefined,
+    (block) => { oldest = block; },
   );
-  if (!over) return collected;
+  if (!over) return collected.map(told);
   const last = rest(collected);
-  final = { id, paid, sent: last > 0n ? [last, ...collected] : collected };
+  // Its time began with its first money, before any payout.
+  if (oldest !== undefined && last > 0n && (await beganAt(flyby.client, oldest)) > Number((ends - time) / 1_000_000n)) {
+    // Few enough that the long line has room.
+    const newest = collected.slice(0, SHOWN / 2);
+    final = { id, paid, sent: [...newest.map(told), `${told(rest(newest))} in earlier payouts or at the end`] };
+  } else final = { id, paid, sent: (last > 0n ? [last, ...collected] : collected).map(told) };
   return final.sent;
 }
 
@@ -386,6 +405,7 @@ async function start() {
   const [rate, time] = [typed(value("rate")), seconds()];
   if (!(time > 0)) throw new Told("Enter for how many seconds it runs, as digits only.");
   if (time > LONGEST) throw new Told(`It can run for ${LONGEST.toLocaleString("en")} seconds at most, just under three days.`);
+  if (rate * BigInt(time) < LEAST) throw new Told(`A stream starts with ${exact(LEAST)} XLM at least. Enter more for each second, or a longer time.`);
   const named = value("to").trim() && addressIn(value("to"), flyby.status, true);
   if (isRefused(named)) return "Somebody else may be able to spend from this address, so our apps send nothing to it. Enter another one.";
   if (!signIn.who) {
@@ -637,22 +657,9 @@ signIn.onChange(() => {
   void seek();
 });
 void seek();
-/** The streams that this page closed because their timer didn't, or tried to. If that fails, there is a button. */
-const closed = new Set<bigint>();
-async function closeLate() {
-  // By a clock that is fast its time would seem up.
-  if (!late() || !clock.isTold || closed.has(now!.id)) return;
-  const { id } = now!;
-  closed.add(id);
-  try {
-    if (watched) await me.prepare();
-    await me.close(id);
-    await again();
-  } catch (e) {
-    console.warn(e);
-  }
-}
-setInterval(() => { draw(); void closeLate(); }, 250);
+/** Its timer may never come. By a clock that is fast its time would seem up, so this waits for the session's. */
+const closeLate = closer(() => (late() && clock.isTold ? now!.id : undefined), (id) => me.close(id).then(again));
+setInterval(() => { draw(); closeLate(); }, 250);
 $("notice").textContent = "";
 draw();
 count();

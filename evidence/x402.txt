@@ -1,0 +1,30 @@
+30 December 2026, 07:08 to 07:10 UTC, commit dbc11d49, Stellar testnet with test XLM, on an Apple M1 Max
+A program pays a shop on the web by x402, from a budget that its owner signed on Stellar.
+
+The session ran on the same Mac with our engine and sold its Bitcoin price through the shop:
+$ node gateway/src/main.ts --network testnet --port 8931 --dir <a new folder>
+$ node apps/budget/web/demo.ts http://127.0.0.1:8931
+
+  5.2 s  An owner and a shop have new accounts on Stellar with test XLM
+ 15.3 s  The owner signed a budget: 0.035 XLM, at most 1 at once, for 10 minutes, only to GAKRQKLPINY7KBGRNC7E4MRRVXAY3TTJLHMBRDEXCWAKJS5FCJQ5R6QN
+         https://stellar.expert/explorer/testnet/contract/CCQZVYS7RQL3WF5XAG7NQIXVN6DZJEENWW7BCXM3K6IPJ6FNCHEZTK2K
+ 16.1 s  GET http://127.0.0.1:62668/price answers 402 with PAYMENT-REQUIRED
+ 20.3 s  Paid 0.01 XLM for {"pair":"BTC/USD","price":48562.62986823,"at":"2026-12-30T07:08:55.183Z"}
+         https://stellar.expert/explorer/testnet/tx/41f4838751b0d09ade4074450ab5017cef419d10965e27872aabcefcea92147a
+ 26.2 s  Paid 0.01 XLM. The shop's first answer was lost, and the same payment had it again: {"pair":"BTC/USD","price":48563.91129739,"at":"2026-12-30T07:08:59.582Z"}
+         https://stellar.expert/explorer/testnet/tx/023a42a3f3ae7269b437abf2bf8113068726b5a3bdde7aee9567081e30433061
+ 26.2 s  Two at once, with money left for one. It takes a minute until it's sure that the other can't be paid any more
+ 92.3 s  Paid 0.01 XLM for {"pair":"BTC/USD","price":48561.15991308,"at":"2026-12-30T07:09:05.387Z"}
+         https://stellar.expert/explorer/testnet/tx/acf4cb7c196c0b361641d21deae53f582c7ba1eefad103f8851c0afdf8c5f2c0
+ 92.3 s  The other: Nothing was paid. The shop: Stellar refuses the payment: HostError: Error(Auth, InvalidAction)
+ 92.5 s  A shop that raised its price: Nothing was paid: the shop asks for 200000, and you pay 100000 at the most
+ 92.8 s  A shop at another address: Nothing was paid: the budget can't pay what the shop asks for. The shop: it wants to be paid at GB75JIKBCTXX3A2C5SLCNOALALBXMMF5DU4CY5H34HETTZPYYMDUNSN6, which the budget's owner didn't name
+ 93.0 s  The budget says 0.03 XLM was spent, and the shop's account has as much more
+ 94.6 s  The owner ended it, and 0.005 XLM came back
+
+Read again from Stellar afterwards, each of the three transactions is one transfer of 0.01 XLM, from the budget's contract to the shop's
+account. A third account, the shop's too, sent them and paid a fee of 0.0037 XLM for each.
+The budget's contract is contracts/stellar/flyby_allowance.wasm, byte for byte. Its hash on Stellar starts with d875187a.
+
+The three refusals have no transaction, as nothing was sent for them. The payments are on Stellar itself and not in the session.
+Shop, program and owner were all ours, on one computer. Another maker's shop or program wasn't tried here, nor real money.

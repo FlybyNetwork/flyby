@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -17,15 +17,19 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { type Block, Journal } from "../src/journal.ts";
 import { runAgain, whole } from "../src/member.ts";
-import type * as Node from "../src/node.ts";
+import { findEngine } from "../src/install.ts";
+import { type NodeOptions, startNode } from "../src/node.ts";
+import { Race } from "./race/race.ts";
 
 const OURS = process.env.FLYBY_ENGINE;
 type Engine = "stock" | "ours";
-/** It looks for its engine once, when it is loaded. */
-async function load(engine: Engine): Promise<typeof Node> {
-  if (engine === "ours") process.env.FLYBY_ENGINE = OURS;
-  else delete process.env.FLYBY_ENGINE;
-  return import(`../src/node.ts?${engine}`);
+/** Starts a node on this engine, as it looks for one at each start. */
+async function start(engine: Engine, options: NodeOptions) {
+  delete process.env.FLYBY_ENGINE;
+  const folder = engine === "ours" ? OURS : (await findEngine(true))?.folder;
+  assert(folder, "`npm start -- --release` first: it gets Thruput's release");
+  process.env.FLYBY_ENGINE = folder;
+  return startNode(options);
 }
 /** More than our engine looks at when it starts. */
 const RECORDS = 1100;
@@ -33,7 +37,7 @@ const RECORDS = 1100;
 test("the stock engine and ours take turns on one folder, and each reads all that the other wrote", { skip: !OURS && "FLYBY_ENGINE is not set", timeout: 280_000 }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "flyby-engines-"));
   const signer = Ed25519Signer.fromSeed(randomBytes(32));
-  let node: Awaited<ReturnType<typeof Node.startNode>> | undefined;
+  let node: Awaited<ReturnType<typeof startNode>> | undefined;
   t.after(async () => {
     await node?.stop();
     process.env.FLYBY_ENGINE = OURS;
@@ -43,8 +47,7 @@ test("the stock engine and ours take turns on one folder, and each reads all tha
   let tip = 0n;
 
   const turn = async (engine: Engine, { until = 0, calls = 0, killed = false } = {}) => {
-    const { startNode } = await load(engine);
-    node = await startNode({ dir, operator: toBase58(signer.publicKey.ed25519), port: 9695, blockMs: 10 });
+    node = await start(engine, { dir, operator: toBase58(signer.publicKey.ed25519), port: 9695, blockMs: 10 });
     assert.equal(node.onDemand, engine === "ours", "that is the other engine");
     const client = await connect(node.url), wallet = openWallet(client, signer);
     const ask = async (method: string, params: object) => {
@@ -102,14 +105,14 @@ for (const [made, again] of [["ours", "stock"], ["stock", "ours"]] as const)
       rmSync(root, { recursive: true, force: true });
     });
     const signer = Ed25519Signer.fromSeed(Buffer.alloc(32, 7)), operator = toBase58(signer.publicKey.ed25519);
-    const start = async (engine: Engine, port: number, blockMs?: number) => {
+    const begin = async (engine: Engine, port: number, blockMs?: number) => {
       const dir = join(root, engine);
       mkdirSync(dir);
-      const node = await (await load(engine)).startNode({ dir, operator, port, blockMs });
+      const node = await start(engine, { dir, operator, port, blockMs });
       ends.push(node.stop);
       return node;
     };
-    const first = await start(made, 9752, 10), second = await start(again, 9754);
+    const first = await begin(made, 9752, 10), second = await begin(again, 9754);
     const journal = new Journal(join(root, "journal.db"), first.url);
     ends.push(() => journal.close());
 
@@ -136,3 +139,36 @@ for (const [made, again] of [["ours", "stock"], ["stock", "ours"]] as const)
     const other = { ...blocks.at(-1)!, eventsHash: blocks[0]!.eventsHash === blocks.at(-1)!.eventsHash ? "" : blocks[0]!.eventsHash };
     await assert.rejects(runAgain(copy, second.url, [other], tip), /came out differently/);
   });
+
+test("a contract can't see which of two calls in a block came first, as another engine would see it otherwise", { skip: !OURS && "FLYBY_ENGINE is not set", timeout: 280_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-race-")), ends: (() => unknown)[] = [];
+  t.after(async () => {
+    for (const end of ends.reverse()) await end();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const signer = Ed25519Signer.fromSeed(Buffer.alloc(32, 7)), operator = toBase58(signer.publicKey.ed25519);
+  const begin = async (name: string, port: number, blockMs?: number) => {
+    mkdirSync(join(root, name));
+    const node = await start("ours", { dir: join(root, name), operator, port, blockMs });
+    ends.push(node.stop);
+    return node;
+  };
+  const first = await begin("first", 9756, 50), second = await begin("second", 9758);
+  const journal = new Journal(join(root, "journal.db"), first.url);
+  ends.push(() => journal.close());
+  const client = await connect(first.url, { fetch: journal.fetch }), wallet = openWallet(client, signer);
+  const copy = await connect(second.url), from = Number((await copy.getChainTip()).blockHeight);
+  // Built from the folder beside it, with `thruput build --package race --bindings ts`.
+  const race = await deploy(wallet, readFileSync(new URL("race/race.rv32a", import.meta.url)), 10n * TOKEN);
+  let lane = 0n;
+  for (let round = 0; round < 10; round++) {
+    const lanes = Array.from({ length: 50 }, () => lane++);
+    await Promise.allSettled([Race.v0_1.put, Race.v0_1.take].flatMap((call) => lanes.map((lane) =>
+      wallet.executeAndWait({ gasLimit: gas(50_000_000n), invocation: call.invocation(race, gas(), { lane }) }))));
+  }
+  const tip = Number((await client.getChainTip()).blockHeight), blocks: Block[] = [];
+  const ask = (height: number, call?: number) => journal.blocks(height, tip - height, call);
+  for (const end = Date.now() + 30_000; from + blocks.length + 1 < tip && Date.now() < end; ) blocks.push(...(await whole(await ask(from + 1 + blocks.length), ask)));
+  assert(Math.max(...blocks.map((block) => block.calls.length)) >= 50, "no block had many of them");
+  await runAgain(copy, second.url, blocks);
+});

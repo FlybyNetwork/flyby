@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test, type TestContext } from "node:test";
-import { bringFirst, bringUp, ended, few, holder, publish, ranBy, tell, untilDone, untilReady, waysOf } from "./bring.ts";
+import { bringFirst, bringUp, ended, few, holder, publish, ranBy, tell, NotHere, untilDone, untilReady, waysOf } from "./bring.ts";
 
 const children: ChildProcess[] = [];
 after(() => children.forEach((child) => child.kill()));
@@ -136,6 +136,12 @@ test("a page that stays up is told that its contracts are old, and one without t
   tell(served, file);
   assert.deepEqual(readdirSync(served), ["app.json"]);
   assert.equal(readFileSync(join(served, "app.json"), "utf8"), '{"app":"a","old":true}');
+  // One that was made for another contract, until it's made again.
+  writeFileSync(file, '{"app":"b","old":true}');
+  assert.equal(tell(served, file), false);
+  assert.match(readFileSync(join(served, "app.json"), "utf8"), /"a"/);
+  assert.equal(tell(served, file, true), true);
+  assert.match(readFileSync(join(served, "app.json"), "utf8"), /"b"/);
 });
 
 test("what an app writes of its contract reaches the page that is up, but not one for another contract", (t) => {
@@ -273,4 +279,11 @@ test("the others wait for the program of the first, but not for its page, nor fo
   await new Promise((done) => setTimeout(done, 150));
   assert.deepEqual(did, ["a", "b"]);
   await assert.rejects(bringFirst(async () => { throw new Error("no"); }, up, others), /^Error: no$/);
+});
+
+test("a setup that leaves an app where it is isn't tried again, whatever runs it", async () => {
+  let runs = 0;
+  const leaves = { spawn: () => (runs++, spawn(process.execPath, ["-e", "process.exit(3)"], { stdio: ["ignore", "pipe", "pipe"] })), isStopping: () => false };
+  for (const again of [() => true, () => false]) await assert.rejects(untilDone("dice setup", { ...leaves, again, stop: () => assert.fail("stopped") }), NotHere);
+  assert.equal(runs, 2);
 });

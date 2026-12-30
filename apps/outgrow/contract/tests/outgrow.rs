@@ -13,7 +13,19 @@ const HOME: StellarAddress = StellarAddress::Contract([7; 32]);
 const ROUNDS: StellarAddress = StellarAddress::Contract([9; 32]);
 const XLM: StellarAddress = StellarAddress::Contract([8; 32]);
 const ROOM: u64 = 1;
+/// In seconds. All that comes by chance in the arena follows from the time, so it's always the same.
+const START: u64 = 1_899_999_000;
 const PURSE: i128 = 100 * STAKE as i128;
+
+/// The most that a step may take here, or the call that sends the room home. The gateway gives them 25 million, `CALL_GAS` in
+/// `sdk/src/engine.ts`.
+const MOST_GAS: u64 = 15_000_000;
+
+fn gas_for(call: impl FnOnce()) -> u64 {
+    let before = gas_remaining();
+    call();
+    before - gas_remaining()
+}
 
 fn who(name: &str) -> ContractAddress {
     ContractAddress::named(name)
@@ -39,22 +51,32 @@ struct Session {
 
 impl Session {
     fn new() -> Self {
+        Self::new_at(START)
+    }
+
+    fn new_at(second: u64) -> Self {
         let chain = TestEnvironment::no_cost();
-        flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
-        flyby_token::register_mock_contract(&chain).deploy_contract_to(&who("token"));
-        flyby_tasks::register_mock_contract(&chain).deploy_contract_to(&who("tasks"));
-        // `BUILT=1 cargo test` plays what is shipped, in the memory it has there.
         if std::env::var("BUILT").is_ok() {
-            let contract = load_rv32_contract(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine/outgrow.rv32a"));
-            chain.setup_create_contract(&contract);
-            chain.setup_create_deployment(&who("game"), &contract);
+            // What is shipped, with the gas and the memory that it takes.
+            for (file, at) in [
+                ("flyby_port", "port"),
+                ("flyby_token", "token"),
+                ("flyby_tasks", "tasks"),
+                ("outgrow", "game"),
+            ] {
+                let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../contracts/engine");
+                let contract = load_rv32_contract(format!("{folder}/{file}.rv32a"));
+                chain.setup_create_contract(&contract);
+                chain.setup_create_deployment(&who(at), &contract);
+            }
         } else {
+            flyby_port::register_mock_contract(&chain).deploy_contract_to(&who("port"));
+            flyby_token::register_mock_contract(&chain).deploy_contract_to(&who("token"));
+            flyby_tasks::register_mock_contract(&chain).deploy_contract_to(&who("tasks"));
             outgrow::register_mock_contract(&chain).deploy_contract_to(&who("game"));
         }
-        let now = chain
-            .transact(|tx| tx.call(&who("anyone")).run(get_block_timepoint))
-            .assert_return_as::<TimePoint>();
-        let s = Session { chain, now: std::cell::Cell::new(*now), said: Holds::default() };
+        let s = Session { chain, now: std::cell::Cell::new(second * 1_000_000_000), said: Holds::default() };
+        s.pass(0);
         s.run("operator", || {
             port().initialize(&who("operator"));
             token().initialize(&who("port"));
@@ -79,13 +101,16 @@ impl Session {
 impl Session {
     /// The room is here, and everyone of `names` has a purse that the game may take from.
     fn open(names: &[&str]) -> Self {
-        let s = Self::new();
-        s.receive(HOME, &[]).assert_success();
-        s.pass(10);
+        Self::new().opened(names)
+    }
+
+    fn opened(self, names: &[&str]) -> Self {
+        self.receive(HOME, &[]).assert_success();
+        self.pass(10);
         for (n, name) in names.iter().enumerate() {
-            s.fill_purse(n as u64 + 2, name);
+            self.fill_purse(n as u64 + 2, name);
         }
-        s
+        self
     }
 
     fn fill_purse(&self, arrival: u64, name: &str) {
@@ -150,7 +175,7 @@ impl Session {
     }
 
     fn release(&self) -> TransactResult {
-        self.run("operator", || FlybyAppClient::new(&who("game")).flyby_release(ROOM))
+        self.run("operator", || gas_for(|| FlybyAppClient::new(&who("game")).flyby_release(ROOM)))
     }
 
     fn end_of(&self, name: &'static str) -> Option<End> {
@@ -160,9 +185,7 @@ impl Session {
     /// The timer's next step.
     fn tick(&self) -> TransactResult {
         self.pass(BEAT_MS as u64);
-        let ran = self.run("operator", || {
-            FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM)
-        });
+        let ran = self.run("operator", || gas_for(|| FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM)));
         self.pass(1);
         ran
     }
@@ -229,7 +252,7 @@ fn a_full_arena_fits_in_the_memory_of_a_call() {
             s.put(|_, clock, _| clock.ends = clock.at + 10);
         }
         let step = s.tick();
-        step.assert_success();
+        assert!(step.assert_return_as::<u64>() < MOST_GAS);
         let parts = step.filter_events::<StepEvent>(&who("game"));
         assert!(parts.last().unwrap().payload().is_last);
         if ends {
@@ -252,7 +275,9 @@ fn a_full_arena_fits_in_the_memory_of_a_call() {
 
 #[test]
 fn the_largest_way_home_fits_in_a_call_too() {
-    let waiting: Vec<String> = (0..SEATS).map(|n| format!("waiting {n}")).collect();
+    // So many get their stake back that as many are to be paid as can be while somebody still gets in.
+    let back = 7;
+    let waiting: Vec<String> = (0..SEATS + back).map(|n| format!("waiting {n}")).collect();
     let all: Vec<&str> = NAMES.into_iter().chain(waiting.iter().map(|name| name.as_str())).collect();
     let s = Session::open(&all);
     for (n, name) in NAMES.iter().enumerate() {
@@ -274,14 +299,21 @@ fn the_largest_way_home_fits_in_a_call_too() {
     });
     s.assert_whole();
     assert_eq!(Session::outs(&s.tick()).len(), SEATS);
-    for (n, name) in waiting.iter().enumerate() {
+    for (n, name) in waiting[..back].iter().enumerate() {
+        s.enter(name, n as u32).assert_success();
+        s.steer(name, n as u32, 1, Wish { leaves: true, ..Wish::default() }).assert_success();
+    }
+    assert_eq!(Session::outs(&s.tick()).len(), back);
+    for (n, name) in waiting[back..].iter().enumerate() {
         s.enter(name, n as u32).assert_success();
     }
-    // The step that ended the round has paid one, and nobody has been paid since.
+    assert_eq!(s.queue().len(), CROWD - 1);
     let books = s.books();
-    assert!(books.waiting == SEATS as u64 * STAKE && books.owed > 14 * STAKE, "{books:?}");
+    assert!(books.waiting == SEATS as u64 * STAKE && books.owed > (CROWD as u64 - 1) * STAKE, "{books:?}");
     let released = s.release();
-    released.assert_success();
+    let gas: u64 = released.assert_return_as();
+    println!("the largest way home: {gas} gas");
+    assert!(gas < MOST_GAS);
     s.pass(10);
     assert_eq!(Session::outs(&released).len(), SEATS);
     assert_eq!((s.held("game"), s.held("house")), (0, (books.arena + books.dots) as i128));
@@ -297,11 +329,7 @@ fn the_largest_way_home_fits_in_a_call_too() {
 fn costs() {
     let s = Session::open(&NAMES);
     let measure = |what: &str, by: &str, call: Box<dyn FnOnce() + std::panic::UnwindSafe>| {
-        let ran = s.run(by, move || {
-            let before = gas_remaining();
-            call();
-            before - gas_remaining()
-        });
+        let ran = s.run(by, move || gas_for(call));
         if !ran.is_success() {
             println!("{what}: {:?} {:?}", ran.fault_message(), ran.exec_result());
         }
@@ -340,7 +368,7 @@ fn costs() {
     s.put(move |_, clock, _| clock.ends = clock.at + 10);
     measure("the end of a round", "operator", step());
     look();
-    measure("one is paid", "operator", step());
+    measure("four are paid", "operator", step());
 }
 
 fn fails(result: TransactResult, with: OutgrowError) {
@@ -368,16 +396,32 @@ impl Session {
     fn assert_whole(&self) {
         let Books { arena, dots, waiting, owed } = self.books();
         assert_eq!(self.held("game"), (arena + dots + waiting + owed) as i128, "{:?}", self.books());
+        let kept: i128 = NAMES.iter().map(|name| self.kept_for(name)).sum();
+        assert!(kept <= self.held("game"), "{kept} said, {} here", self.held("game"));
+    }
+
+    /// Right after a step that said it: what a player has eaten is theirs too, and a stake that waits is whole.
+    fn assert_kept(&self) {
         let sitters = self.sitters();
+        let look = || thruput_sdk::storage::contract_state_root::<Outgrow>().look().worths().to_vec();
+        let worths: Vec<u64> = self.run("game", look).assert_return_as();
         for name in NAMES {
-            let sits = sitters.iter().flatten().any(|s| s.player == who(name));
+            let sits = sitters.iter().enumerate().filter_map(|(n, s)| Some((n, (*s)?))).find(|(_, s)| s.player == who(name));
+            let has = sits.map_or(0, |(n, s)| if s.is_in { worths[n] } else { STAKE });
             let owed: i128 = self.run("anyone", move || game().owed_to(&who(name))).assert_return_as();
-            assert_eq!(self.kept_for(name), owed + i128::from(sits) * STAKE as i128, "{name}");
+            assert_eq!(self.kept_for(name), owed + has as i128, "{name}");
         }
     }
 
     fn sitters(&self) -> Vec<Option<Sitter>> {
         self.run("anyone", || game().sitters()).assert_return_as()
+    }
+
+    fn queue(&self) -> Vec<ContractAddress> {
+        let queue = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let to = queue.clone();
+        self.put(move |_, clock, _| to.lock().unwrap().clone_from(&clock.queue));
+        std::mem::take(&mut queue.lock().unwrap())
     }
 
     fn round(&self) -> (u32, u64, bool) {
@@ -576,7 +620,7 @@ fn the_page_can_check_its_rules_against_these() {
 #[test]
 fn the_page_can_check_what_it_reads_against_this() {
     let s = Session::open(&NAMES);
-    // The news tell the time, and a session here starts at today's: always the same moment in 2030.
+    // The news tell the time, whatever the opening took.
     s.pass(1_900_000_000_000 - s.now.get() / 1_000_000);
     for (n, name) in NAMES.iter().enumerate() {
         s.enter(name, n as u32).assert_success();
@@ -646,12 +690,27 @@ fn the_page_can_check_what_it_reads_against_this() {
 
 #[test]
 fn the_contract_holds_what_its_books_say_through_whole_rounds() {
-    let s = Session::open(&NAMES);
+    // Each time is another arena.
+    let runs = [0, 1, 2, 3, 4].map(|n| std::thread::spawn(move || whole_rounds(START + n)));
+    let mut all = [0; 4];
+    for run in runs {
+        let seen = run.join().unwrap();
+        all = std::array::from_fn(|i| all[i] + seen[i]);
+    }
+    let [paid, rounds, told, grown] = all;
+    assert!(paid > 100 && rounds > 20, "{paid} paid in {rounds} rounds");
+    assert!(told > 100 && grown > 20, "{told} told, {grown} of them worth more than they came with");
+}
+
+/// How many were paid, how many rounds began or ended, how often all was named, and how many had grown then.
+fn whole_rounds(second: u64) -> [usize; 4] {
+    let s = Session::new_at(second).opened(&NAMES);
     s.fill_purse(SEATS as u64 + 2, "house");
     let mut dice = Dice(11);
     let mut wishes = [Wish::default(); SEATS];
     let (mut calls, mut paid, mut rounds) = (0, 0, 0);
     let mut last = Record::default();
+    let (mut stepped, mut told, mut grown) = (None, 0, 0);
     for step in 0..450 {
         // Short rounds.
         if step % 150 == 100 {
@@ -681,7 +740,15 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
         }
         let ran = s.tick();
         ran.assert_success();
-        paid += Session::outs(&ran).iter().filter(|o| o.why != Why::Eaten).count();
+        let outs = Session::outs(&ran);
+        paid += outs.iter().filter(|o| o.why != Why::Eaten).count();
+        // `tick` ends a millisecond after its step.
+        let second = (s.now.get() / 1_000_000 - 1) / 1000;
+        if stepped.replace(second).is_some_and(|last| last != second) || outs.iter().any(|o| o.why != Why::Back) {
+            s.assert_kept();
+            told += 1;
+            grown += NAMES.iter().filter(|name| s.kept_for(name) > STAKE as i128).count();
+        }
         rounds += ran.filter_events::<RoundEvent>(&who("game")).len();
         for record in s.records(&ran) {
             record.assert_follows(&last);
@@ -690,7 +757,6 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
         }
         s.assert_whole();
     }
-    assert!(paid > 20 && rounds > 4, "{paid} paid in {rounds} rounds");
     let worth = s.books().arena + s.books().dots + s.books().waiting + s.books().owed;
     let before = NAMES.iter().map(|name| s.held(name)).sum::<i128>() + s.held("house");
     let released = s.release();
@@ -701,6 +767,7 @@ fn the_contract_holds_what_its_books_say_through_whole_rounds() {
     assert_eq!(s.books(), Books { arena: 0, dots: 0, waiting: 0, owed: 0 });
     assert_eq!(s.held("game"), 0);
     assert_eq!(NAMES.iter().map(|name| s.held(name)).sum::<i128>() + s.held("house"), before + worth as i128);
+    [paid, rounds, told, grown]
 }
 
 #[test]
@@ -728,6 +795,8 @@ fn a_stake_becomes_a_cell_and_comes_back_three_seconds_after_the_wish() {
 fn what_the_house_gives_comes_up_as_dots() {
     let s = Session::open(&["ann", "house"]);
     fails(s.run("house", || game().give(0)), OutgrowError::BadState);
+    fails(s.run("house", || game().give(MOST_GIVEN + 1)), OutgrowError::BadState);
+    fails(s.run("ann", || game().give(STAKE)), OutgrowError::NotAllowed);
     s.run("house", || game().give(6 * STAKE)).assert_success();
     s.pass(10);
     assert_eq!((s.held("house"), s.books().waiting), (PURSE - 6 * STAKE as i128, 6 * STAKE));
@@ -826,13 +895,13 @@ fn what_lies_about_with_nobody_there_goes_to_the_house() {
 fn no_money_comes_into_a_room_that_goes_home_or_falls_asleep_in_the_same_block() {
     type Call = fn(&Session) -> TransactResult;
     let enters: Call = |s| s.run("bob", || game().enter(1));
-    let gives: Call = |s| s.run("bob", || game().give(STAKE));
+    let gives: Call = |s| s.run("house", || game().give(STAKE));
     let goes_home: Call = |s| s.release();
     let falls_asleep: Call = |s| s.run("operator", || FlybyTasksClient::new(&who("tasks")).run(&who("game"), ROOM));
     for comes in [enters, gives] {
         for goes in [goes_home, falls_asleep] {
             for is_first in [true, false] {
-                let s = Session::open(&["ann", "bob"]);
+                let s = Session::open(&["ann", "bob", "house"]);
                 // A timer with nobody there, whose next step is its last.
                 s.run("ann", || game().wake()).assert_success();
                 s.pass(BEAT_MS as u64);
@@ -1330,6 +1399,82 @@ fn a_stake_that_waits_can_be_taken_back() {
     s.assert_whole();
 }
 
+/// Forty come and go as fast as they can, ten at a time, while six play.
+#[test]
+fn however_many_come_and_go_every_step_works_and_everyone_is_paid() {
+    let players = &NAMES[..6];
+    let others: Vec<&'static str> = (0..40).map(|n| &*format!("other {n}").leak()).collect();
+    let s = Session::open(&[players, &others].concat());
+    for (n, name) in players.iter().enumerate() {
+        s.enter(name, n as u32).assert_success();
+    }
+    s.tick().assert_success();
+    let (mut most, mut refused) = (0, 0);
+    for round in 1..=80 {
+        // The round ends amid all this, and then those who wait go on.
+        if round == 40 {
+            s.put(|_, clock, _| clock.ends = clock.at + 10);
+        }
+        for (n, name) in others[round % 4 * 10..][..10].iter().enumerate() {
+            let seat = (n + players.len()) as u32;
+            let entered = s.enter(name, seat);
+            if entered.is_success() {
+                s.steer(name, seat, 1, Wish { leaves: true, ..Wish::default() }).assert_success();
+            } else {
+                fails(entered, OutgrowError::SeatTaken);
+                refused += 1;
+            }
+        }
+        let ran = s.tick();
+        ran.assert_success();
+        assert!(round != 40 || Session::outs(&ran).iter().filter(|out| out.why == Why::Over).count() == players.len());
+        most = most.max(s.queue().len());
+        s.assert_whole();
+    }
+    assert!(refused > 0 && (CROWD..CROWD + SEATS).contains(&most), "{refused} refused, {most} to be paid at most");
+    while !s.queue().is_empty() {
+        s.tick().assert_success();
+    }
+    assert_eq!(s.books().owed, 0);
+    assert!(others.iter().all(|name| s.held(name) == PURSE));
+    s.enter("ann", 0).assert_success();
+}
+
+#[test]
+fn whoever_got_out_first_is_paid_first_and_nobody_twice() {
+    let s = Session::open(&NAMES);
+    s.enter("pat", 15).assert_success();
+    s.tick();
+    s.put(|_, clock, _| clock.ends = clock.at + SHUT_MS);
+    let (early, late) = NAMES[..8].split_at(4);
+    let paid = |names: &[&'static str]| names.iter().all(|name| s.held(name) == PURSE);
+    for (n, name) in NAMES[..8].iter().enumerate() {
+        s.enter(name, n as u32).assert_success();
+        s.steer(name, n as u32, 1, Wish { leaves: true, ..Wish::default() }).assert_success();
+    }
+    s.tick();
+    assert!(paid(early) && late.iter().all(|name| s.held(name) == PURSE - STAKE as i128));
+    // Eve has her money at once, and is out of the queue.
+    s.run("pat", || game().collect(&who("eve"))).assert_success();
+    s.pass(5);
+    assert_eq!((s.held("eve"), s.queue()), (PURSE, late[1..].iter().map(|name| who(name)).collect()));
+    // Fay comes again and goes before she is paid.
+    s.enter("fay", 0).assert_success();
+    s.steer("fay", 0, 1, Wish { leaves: true, ..Wish::default() }).assert_success();
+    // In an arena that has stopped, whoever goes is paid at once, however many were before them.
+    s.pass(STOPPED_MS);
+    s.run("pat", || game().leave()).assert_success();
+    s.pass(5);
+    assert!(s.held("pat") > PURSE - STAKE as i128 && s.queue().len() == 3);
+    s.run("fay", || game().leave()).assert_success();
+    s.pass(5);
+    assert_eq!((s.held("fay"), s.queue()), (PURSE, late[2..].iter().map(|name| who(name)).collect()));
+    s.assert_whole();
+    s.tick();
+    assert!(paid(late) && s.queue().is_empty());
+    s.assert_whole();
+}
+
 #[test]
 fn a_stake_that_waits_is_not_given_back_for_silence() {
     let s = Session::open(&["ann", "bob"]);
@@ -1417,7 +1562,8 @@ fn a_payment_that_the_token_refuses_stays_owed() {
     // More than there is, so that it has to refuse.
     s.put(|arena, _, _| arena.pieces[0].worth += STAKE);
     s.steer("ann", 0, 1, Wish { leaves: true, ..aim(0, 0) });
-    assert_eq!(s.kept_for("ann"), STAKE as i128);
+    // As she came, or as she was worth if a second began in between.
+    assert!([STAKE, STAKE - SCATTER].contains(&(s.kept_for("ann") as u64)));
     let out = s.tick_to_out();
     assert_eq!(s.books().owed, out.worth);
     assert_eq!(s.kept_for("ann"), out.worth as i128);

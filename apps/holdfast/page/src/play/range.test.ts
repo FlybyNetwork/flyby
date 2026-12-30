@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as THREE from "three/webgpu";
 import { cameraPosition, cameraProjectionMatrixInverse, positionLocal, positionView } from "three/tsl";
 import { loadSim, type SimExports } from "../../rules/js/sim-wasm.ts";
 import { weaponById } from "../sim/weapons.ts";
 import { CASES, type CasePort } from "./spentCase.ts";
 import type { Box, World } from "../sim/types.ts";
+import { random } from "../core/random.ts";
 import { TEST_HILLS, terrainHeight, terrainSlope, type TerrainSpec } from "../sim/terrain.ts";
 import { SEA } from "../sim/island.ts";
 import type { Sfx } from "../audio/sfx.ts";
@@ -28,6 +29,10 @@ import { runNode } from "../render/runNode.fixture.ts";
 
 // Some cases step thousands of frames: a busy machine needs more than the usual five seconds.
 vi.setConfig({ testTimeout: 60_000 });
+
+// Speeds, spins and jitter are drawn by chance: each test draws the same ones every run.
+beforeEach(() => void vi.spyOn(Math, "random").mockImplementation(random(1)));
+afterEach(() => void vi.restoreAllMocks());
 
 // The range on its own wasm, without a browser: the page furniture is a stub that keeps what is written to it.
 type El = {

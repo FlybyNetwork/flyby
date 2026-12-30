@@ -4,6 +4,7 @@ import { type Flyby, toEngine } from "@flyby/sdk";
 import { type ContractAddress, ThruputError } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
 import { StrKey } from "@stellar/stellar-sdk";
+import { inBrowser } from "../../pretend.ts";
 import { Tapline, tapline } from "./tapline.ts";
 import { allows, answerOf, homeOf, look, rowsOf } from "./totals.ts";
 
@@ -17,6 +18,8 @@ const SETTLED = (() => {
   const data = new CxsWriter();
   for (const n of [1000n, 5n]) data.writeUint64(n);
   for (const n of [10n, 30n]) data.writeInt128(n);
+  data.writeUint64(5n);
+  data.writeBool(true);
   return { topics: [topics!.topic0![0]!, topics!.topic1![0]!], data: data.finish() };
 })();
 
@@ -38,11 +41,11 @@ test("Stellar is asked about what a market says now, in the bytes of a report an
   const session = { client: {}, status: {}, record: async () => state && { state } } as unknown as Flyby;
   t.mock.method(Tapline.v0_1.totals, "view", async () => ({ value: { taps: 6n, staked: 200n, paid: 190n, held: -1n, owed: (1n << 64n) + 5n, since: 9n } }));
   let says = async () => ({ result: { isOk: () => false } });
-  const asked: { key: Buffer; old: Buffer; new: Buffer }[] = [];
-  const ask = () => allows(session, "", app, { flyby_check: (args: never) => (asked.push(args), says()) } as never);
+  const asked: { key: Uint8Array; old: Uint8Array; new: Uint8Array }[] = [];
+  const ask = () => inBrowser(() => allows(session, "", app, { flyby_check: (args: never) => (asked.push(args), says()) } as never));
   assert.equal(await ask(), false);
-  const sent = asked[0]!.new;
-  assert.deepEqual([asked[0]!.key.toString(), asked[0]!.old, sent.length], ["totals", old, 152]);
+  const sent = Buffer.from(asked[0]!.new);
+  assert.deepEqual([new TextDecoder().decode(asked[0]!.key), asked[0]!.old, sent.length], ["totals", old, 152]);
   const sum = (i: number) => (sent.readBigInt64BE(i * 16) << 64n) + sent.readBigUInt64BE(i * 16 + 8);
   assert.deepEqual([0, 1, 2, 3, 4].map(sum), [6n, 200n, 190n, -1n, (1n << 64n) + 5n]);
   assert.deepEqual([80, 88, 96].map((at) => sent.readBigUInt64BE(at)), [9n, 77n, 77n]);
@@ -73,12 +76,12 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   t.mock.method(Tapline.v0_1.book, "view", async () => ({ value: book }));
   /** How many seconds ago each tap was settled, the latest first. */
   let ago = [400, 600, 3000];
-  let pages = 1;
+  let pages = 1, oldest = 1n;
   const session = Promise.resolve({ client: {
     getEvents: async ({ cursor }: { cursor?: string }) => {
       const page = Number(cursor ?? 0);
       const events = ago.map((_, i) => ({ event: SETTLED, blockHeight: BigInt(i) })).slice(page * 200, (page + 1) * 200);
-      return { events, nextCursor: page + 1 < pages ? String(page + 1) : null };
+      return { events, nextCursor: page + 1 < pages ? String(page + 1) : null, oldestIndexedBlockHeight: oldest };
     },
     getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: BigInt(Math.round((NOW - ago[Number(blockHeight)]!) * 1000)) * 1_000_000n }),
   } } as unknown as Flyby);
@@ -105,8 +108,12 @@ test("a page shows a board's totals, or says why it has none", async (t) => {
   // Two pages are enough for these.
   settled = 1234n + 300n;
   assert.equal((await lent()).note, undefined);
-  [pages, settled] = [1, 1236n];
-  ago = [400, 600, 3000];
+  // The older one of these two went with its block.
+  [pages, settled, ago] = [1, 1236n, [30]];
+  assert.equal((await lent()).note, undefined);
+  oldest = 2n;
+  assert.match((await lent()).note!, /settled 2 more/);
+  [oldest, ago] = [1n, [400, 600, 3000]];
   const clock = t.mock.method(Date, "now");
   for (const off of [-3600, 0, 3600]) {
     clock.mock.mockImplementation(() => (NOW + off) * 1000);

@@ -50,13 +50,17 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
   let session: Awaited<ReturnType<typeof startSession>> | undefined;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url!, "http://session");
+    if (request.method === "POST") return void response.writeHead(403).end();
     const answer = url.pathname === "/status"
       ? session && {
-          network: net, hub: session.hub.options.contractId, operator: session.operator, account: session.account,
+          network: net, hub: session.hub.options.contractId, operator: session.operator, account: session.account, networkHash: session.networkHash,
           port: toBase58(session.port), tasks: toBase58(session.tasks), random: toBase58(session.random), keys: toBase58(session.keys),
-          tokens: session.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), block: 1, blockMs: 100,
+          tokens: session.tokens.map((token) => ({ ...token, engine: toBase58(token.engine) })), blockMs: 100,
+          // Before its contracts were there, so a member has to wait for them.
+          block: 1,
         }
-      : await session?.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))).catch(() => undefined);
+      : (await session?.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))).catch(() => undefined))
+        ?.filter(({ height }) => height < 3 || (haveWaited ||= members.every((m) => /which is in no block up to 2\./.test(m.report().why ?? ""))));
     response.writeHead(answer ? 200 : 503).end(JSON.stringify(answer));
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -65,6 +69,7 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
     report: (event) => log.push(event), onExit: (why) => log.push({ why }),
   });
   const stays = () => watch("member", 9670);
+  let haveWaited = false;
   let members = await Promise.all([...(drops ? [watch("dropped", 9672)] : []), ...(before ? [stays()] : [])]);
   t.after(async () => {
     await Promise.all(members.map((m) => m.stop()));
@@ -87,6 +92,7 @@ async function goesOn(t: TestContext, before: 0 | 1 | 2) {
   const { operator, tokens: [xlm] } = session;
   // Before anything is asked of it, or its key could not be replaced.
   for (const { url } of members) await until("the member to see its key on the hub", async () => (await (await fetch(url)).json()).signs === true);
+  if (before) await until("the members to say that the contracts are not there", () => haveWaited);
   const seed = randomBytes(32);
   const wallet = openWallet(session.client, Ed25519Signer.fromSeed(seed));
   const player = Buffer.from(wallet.account.address);

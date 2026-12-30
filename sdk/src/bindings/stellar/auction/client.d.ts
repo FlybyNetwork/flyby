@@ -10,12 +10,13 @@ export interface Client {
      */
     lots(options?: MethodOptions): Promise<AssembledTransaction<bigint>>;
     /**
-     * Puts something up for sale and returns its number. Bids of at
-     * most `top` are taken for `time_ms` milliseconds.
+     * Puts something up for sale and returns its number. Bids from
+     * `least` to `top` are taken for `time_ms` milliseconds.
      */
     open(args: {
         seller: string | Address;
         title: string;
+        least: bigint;
         top: bigint;
         time_ms: number;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<bigint, Error>>>;
@@ -26,16 +27,20 @@ export interface Client {
         from: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<Array<Lot>, Error>>>;
     /**
-     * Calls the auction off. Nobody buys, and bidders get everything back.
-     *
-     * There is no `rollback`: the session may have paid the seller already, who
-     * could then take the lot back as unsold as well.
+     * Calls the auction off. Nobody buys, and bidders get their money back, but for what false bids cost.
      */
     cancel(args: {
         id: bigint;
     }, options?: MethodOptions): Promise<AssembledTransaction<Result<number, Error>>>;
     /**
-     * The rule that Stellar holds a session to: a buyer pays more than nothing and at most the lot's `top`. Every
+     * Gives a lot back to its seller once its operator is closed and the hub's wait after `cancel` is over.
+     * Bidders take their money out at the hub. A seller who may have been paid for it gets nothing back here.
+     */
+    rollback(args: {
+        id: bigint;
+    }, options?: MethodOptions): Promise<AssembledTransaction<Result<null, Error>>>;
+    /**
+     * The rule that Stellar holds a session to: a buyer pays no less than the lot's `least` and no more than its `top`. Every
      * honest end passes, as there is no other way home for a lot.
      */
     flyby_check(args: {
@@ -80,6 +85,7 @@ export declare class Client extends ContractClient {
         open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         page: (json: string) => AssembledTransaction<Result<Lot[], Error>>;
         cancel: (json: string) => AssembledTransaction<Result<number, Error>>;
+        rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;
@@ -91,6 +97,7 @@ export declare class Client extends ContractClient {
         open: (json: string) => AssembledTransaction<Result<bigint, Error>>;
         page: (json: string) => AssembledTransaction<Result<Lot[], Error>>;
         cancel: (json: string) => AssembledTransaction<Result<number, Error>>;
+        rollback: (json: string) => AssembledTransaction<Result<null, Error>>;
         flyby_check: (json: string) => AssembledTransaction<Result<null, Error>>;
         set_session: (json: string) => AssembledTransaction<void>;
         flyby_undelegate: (json: string) => AssembledTransaction<Result<null, Error>>;

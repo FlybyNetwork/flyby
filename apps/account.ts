@@ -170,6 +170,11 @@ export class Account {
     }
   }
 
+  /** For a loop of the page, before it asks: see `flyby.turn`. */
+  turn() {
+    return this.flyby.turn();
+  }
+
   /** The wallet's account, if the player chose one. */
   get chosen() {
     return localStorage.getItem(this.chosenAt) ?? undefined;

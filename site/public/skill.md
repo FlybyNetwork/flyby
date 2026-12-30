@@ -11,50 +11,71 @@ Read the whole file, not a summary: `curl -fsSL https://flyby.network/skill.md`
 
 Your contract on Stellar locks a record, up to 4 KB of bytes, for a session: a fast chain of Thruput contracts that
 makes a block about every 10 ms while people use it, on our server
-(https://flyby.network/docs/concepts/#pace). `evidence/README.md` has the numbers, also for the engine that `npm start` runs. The record changes in the session, is committed to
+(https://flyby.network/docs/concepts/#pace). `evidence/README.md` has the numbers, also for Thruput's release without our patches. The record changes in the session, is committed to
 Stellar when the app asks, and is released at the end. An app is two contracts and a client. In code `delegate` locks, `undelegate` releases, and a `delegation` is the number of one lock.
 
 A session runs the engine of Project Thruput, a preview that the Stellar Development Foundation introduced in October 2026.
-`npm start` runs Thruput's release. Our public session adds our patches, for short blocks and many small calls on one machine. Session contracts use Thruput's
+Our public session runs Thruput's engine with our patches, for short blocks and many small calls on one machine. `npm start` fetches the same build if there is one for the system, and otherwise uses Thruput's release. Session contracts use Thruput's
 Rust SDK, not Soroban's. It's new, so read https://www.thruput.network/llms.txt instead of relying on memory. Those docs can be ahead of
 what Flyby uses: `thruput-sdk` 0.67.0 (https://docs.rs/thruput-sdk/0.67.0) and `thruput` 0.49.1.
 
 ## Start
 
-Needs Node 22.18 or newer, and Rust with `rustup`. Work in a clone of the Flyby repository:
+Needs Node 22.18 or newer. To build contracts, and to start a session where there's no finished build of the engine (Linux on x86-64 with glibc 2.39, Macs with an Apple chip and macOS 26), also Rust with `rustup`. Work in a clone of the Flyby repository.
+`npm start` runs a session on Stellar testnet, its page and eleven apps, until you stop it:
 
 ```sh
 git clone https://github.com/FlybyNetwork/flyby
 cd flyby
-npm start          # a session on Stellar testnet, its page and eleven apps, until you stop it
-npm run example    # in a second terminal: one record and one token, all the way through
+npm start
+```
+
+In a second terminal, this takes one record and one token all the way through:
+
+```sh
+npm run example
 ```
 
 - It's ready when it prints `Ctrl-C stops everything.` The gateway listens on `http://127.0.0.1:8787`.
-- The first run compiles the engine for some minutes. `CARGO_BUILD_JOBS=4 npm start` spares some cores.
+- The first run downloads the engine. On a system without a build of ours it compiles Thruput's release for some minutes, and `CARGO_BUILD_JOBS=4 npm start` spares some cores.
 - `npm start -- --network local` uses a private Stellar network in Docker, and only prices come from outside.
 - All the apps want 8 GB of memory. For your own you need none of them: `npm start -- --apps site`.
 - Ignore price source warnings.
 
-To build contracts:
+To build contracts you need `stellar` 30 or newer. Check `stellar --version`, and `brew upgrade stellar-cli` an old one. On a Mac:
 
 ```sh
 rustup target add wasm32v1-none
-brew install stellar-cli         # 30 or newer: check `stellar --version`, and `brew upgrade stellar-cli` an old one
-# on Linux, in the repository's folder: Stellar's ready-made one, without sudo. Ignore its hint about PATH
+brew install stellar-cli
+```
+
+On Linux, in the repository's folder, take Stellar's ready-made one, without sudo. Ignore its hint about PATH:
+
+```sh
+rustup target add wasm32v1-none
 curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"
 ```
 
 Don't compile the Stellar tool with cargo unless you must: it takes over ten minutes.
 
-Make an app. It starts as a working counter with a page:
+Make an app. It starts as a working counter with a page. Run the second command again after you change a contract:
 
 ```sh
 npm run new -- garden
-npm run contracts -- garden      # again after you change a contract
-npm run dev -w @flyby/garden     # while `npm start` runs: deploys it, serves http://127.0.0.1:5180 and goes on
-(cd engine && cargo test -p garden)            # tests of its session contract: apps/garden/contract/tests
-(cd stellar && cargo test -p flyby-garden)     # and of the Stellar one: apps/garden/stellar/src/test.rs
+npm run contracts -- garden
+```
+
+While `npm start` runs, this deploys it, serves http://127.0.0.1:5180 and goes on:
+
+```sh
+npm run dev -w @flyby/garden
+```
+
+The tests of its session contract are in `apps/garden/contract/tests`, and those of the Stellar one in `apps/garden/stellar/src/test.rs`:
+
+```sh
+(cd engine && cargo test -p garden)
+(cd stellar && cargo test -p flyby-garden)
 ```
 
 Without the repository, on our public session instead of `npm start`: `npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden` makes a
@@ -63,14 +84,21 @@ It starts as the counter only.
 
 Or start from a template, tests included, with `npm run new -- garden --from <name>`:
 
-- `predict`: bets on the price of bitcoin, up or down for ten seconds, against a bank in the contract
-- `stream`: pay by the second, to a Stellar account
 - `budget`: a program that spends money within a limit and an end time
+- `stream`: pay by the second, to a Stellar account
 - `auction`: anyone opens one, others bid in secret, a timer ends it, and Stellar keeps the result
+- `predict`: bets on the price of bitcoin, up or down for ten seconds, against a bank in the contract
 - `dice`: random values, with scores kept on Stellar
 
 [What each does](https://flyby.network/docs/templates/). The counter is in `stellar/counter/src/lib.rs`,
 `engine/counter/src/lib.rs` (for the session) and `examples/counter.ts` (the client).
+
+The counter's record is defined once, in `apps/garden/stellar/src/record.rs` (the templates of `--from` have their own encoding). Both contracts compile that file, and `record!` gives it `to_state` and
+`from_state` with the same bytes on both sides. Fields: whole numbers from `u32` to `i128`, `bool`, `Address`, `BytesN<32>` or another record.
+768 bytes at most, or it doesn't build. Put rules that need no storage there too. To add a field, change this file only, then build the contracts.
+A contract upgraded in place can't read rows stored with the old fields: give the new record a storage key of its own, and make it from the old one where missing.
+
+If the user has a Soroban contract, follow https://flyby.network/docs/from-soroban/ and `apps/offer`.
 
 Exact signatures are in `stellar/hub/src/lib.rs`, `stellar/sdk/src/lib.rs`,
 `engine/sdk/src/lib.rs`, `sdk/src/flyby.ts`, `sdk/src/engine.ts`, `sdk/src/stellar.ts`.
@@ -102,7 +130,15 @@ to pass, also the last one. Don't call the hub from it. It checks only the rules
 - If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
   last committed state. Users take out their tokens by themselves about a day after asking. In your session contract, call the
   token's `hold_for` wherever a user's part of what it holds changes, or that part stays in the hub.
-- Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the counter does.
+- Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the
+  counter does, and run `node deploy.ts` again every week, which renews it from outside. After about 30 days without either it's
+  archived, and commits wait until somebody pays for a call to it. Never call it in `flyby_check`, `flyby_action`,
+  `flyby_undelegate` or anything they call: the operator pays 1 XLM for a commit at most, a renewal costs more, and then no
+  commit of your app gets through. The templates auction, budget, predict and stream still have such a line there, and so do
+  apps started from the counter before it was changed. It costs nothing while it's renewed from outside. In your copy, keep the
+  line for what users call and split the helper as the counter does: its `only_hub` is for what the hub calls. What you store
+  for each user isn't renewed by any of this: if those entries are large, call `extend_ttl` on them too when the user lends the
+  record.
 - In tests, use `flyby_hub::testutils::TestHub`: the real hub, with an operator whose `commit` signs as a session would.
 
 ## On the session
@@ -125,9 +161,10 @@ Then call the port:
 
 Calls in one block all see the state from before it:
 
-- To count, use a `Balance` and `increase`. Any number of those fit in one block.
+- For what is only added to, use a `Balance` and `increase`, or `Sums<Count>` for a whole record of `u32` and `u64`. Any number of those fit in one block.
 - To change a value you've read, use `set_exclusive` or `delete_exclusive`. Of two such calls, one waits for a
   later block and sees what the other did.
+- A commit only reads. Take the record exclusively in the same call, or what is added in that block isn't in it.
 - Use plain `set` only if the old value doesn't matter. Two calls that `set` the same value both succeed, so if both
   read 4 and `set` 5, one is lost without an error. If the values differ, one waits for a later block.
 - Keep players' state apart, such as in a `Map` by player, and nobody waits.
@@ -145,8 +182,8 @@ as the key. Pass what the session needs, such as how long it runs, in `data`. `a
 the timer that ends it. If you need no bids or money, start from the counter and copy how that does it.
 
 For one board that all share, use a fixed key, such as `b"room"`, and have whoever deploys the app lock it, at first and
-after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unless it's locked already (`joined`).
-`apps/outgrow` is a whole game on one, with money in it.
+after each release. `apps/predict` does: its `deploy.ts` locks it with `join`, and `lends` says how it comes home, which
+`--stop` and `--replace` need. `apps/outgrow` is a whole game on one, with money in it.
 
 `get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players.
 
@@ -156,7 +193,10 @@ after each release. `apps/predict` does: its `deploy.ts` locks it (`join`) unles
   still reads as set, so let any call do overdue work and schedule again. [More](https://flyby.network/docs/timers/)
 - Random values: `request`, with a seed from the player and a tag of their own. The operator knows the value once you
   ask, so close the bets first. If players share a value, the operator can also work it out early and steer it with a
-  last bet of its own: say so on your page, or give each player their own value.
+  last bet of its own.
+- For money use a sealed number, which nobody knows early: `request_sealed` with the hash of each player's secret, or
+  `request_ledger` for a number that many share. Set a time limit with `take_back`.
+  [More](https://flyby.network/docs/random/sealed/)
 - Prices: `quote` and `range`, for BTC/USD and XLM/USD
 - Tokens: `exit` to cash out. Without a trustline for the token, or with less than 1 XLM for an account that doesn't exist, the
   payment waits until the account can take it. The client's `withdraw` checks for the trustline first, but not for the 1 XLM.

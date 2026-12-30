@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type TestContext, test } from "node:test";
-import { toBase58 } from "@thruputchain/client";
+import { setTimeout as sleep } from "node:timers/promises";
+import { ThruputError, toBase58 } from "@thruputchain/client";
 import { engineAddress } from "@flyby/sdk";
 import { flyby_engine, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Posting } from "../src/posting.ts";
-import { Books, type Change, countTo, idOf, pick } from "../src/results.ts";
+import { Books, type Change, countTo, idOf, openBooks, pick } from "../src/results.ts";
 import { Refused } from "../src/stellar.ts";
 import type { EngineEvent } from "../src/tail.ts";
+import { bothClocks } from "./clocks.ts";
 import { asOpen, PretendResults } from "./pretend-results.ts";
+import { countAlong } from "../src/member.ts";
 
 // Made by hand: how the engine writes them down is for the tests on a real one.
 const kinds = { ...thruput_erc20_if.v0_1.events, ...flyby_engine.v0_1 } as unknown as Record<string, { decode?: (e: any) => unknown }>;
@@ -52,6 +55,34 @@ function open(t: TestContext, name = "results.db") {
 /** With what this session's own events say came from Stellar. */
 const poster = (books: Books, hub: PretendResults, block = () => books.height, everyMs = 0) => new Posting(asOpen(books, block), hub, block, async () => new Uint8Array(32), everyMs);
 
+test("a damaged count is put aside, as a session that let blocks go can't make it again", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-results-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "results.db");
+  for (const damaged of ["first ", "second "]) {
+    writeFileSync(file, damaged.repeat(1000));
+    const books = openBooks("http://127.0.0.1:1", file, []);
+    assert.equal(await books.number(), 0n);
+    await books.stop();
+    assert.equal(readFileSync(`${file}.damaged`, "utf8"), "first ".repeat(1000));
+  }
+});
+
+test("a count that lacks blocks that are gone says what to do", async (t) => {
+  const { books } = open(t);
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable" } } } as never);
+  let oldest = 5000n;
+  const getEvents = async ({ start }: { start: { order: string } }) => {
+    if (start.order === "ascending") throw gone;
+    return { events: [], oldestIndexedBlockHeight: oldest };
+  };
+  await assert.rejects(countTo(books, { getEvents } as never, TOKENS, 6000n, 50), /put that file back from the newest backup/);
+  // The engine says the same of a place that it has not come to yet.
+  oldest = 1n;
+  await assert.rejects(countTo(books, { getEvents } as never, TOKENS, 6000n, 50), gone);
+  assert.equal(books.height, 0n);
+});
+
 test("what came from Stellar and went back there is no result", (t) => {
   const { add, result } = open(t);
   add(mint(ANN, 100n), mint(BEN, 50n), send(ANN, BEN, 30n), exit(BEN, 80n));
@@ -91,6 +122,26 @@ test("what a contract pays out is its recipient's, and a word for them left stan
   assert.deepEqual([result(ANN), result(address(9)), result(BEN), result(HOUSE), sum()], [usd(-40), usd(30), usd(10), 0n, 0n]);
 });
 
+test("nothing that contracts say takes from what a Stellar address was paid", (t) => {
+  const { add, result } = open(t);
+  let seed = 11;
+  const draw = (sides: number) => (seed = (seed * 48271) % 2147483647) % sides;
+  const [seller, payers] = [address(9), [ANN, BEN, HOUSE]];
+  add(...payers.map((one) => mint(one, usd(1000))));
+  let [paid, more] = [0n, 0];
+  for (let i = 0; i < 1500; i++) {
+    const [one, id, amount] = [payers[draw(3)]!, BigInt(draw(3)), BigInt(draw(30)) * UNIT / 10n];
+    const what = draw(6);
+    if (what === 0 && amount) add(send(one, seller, amount), exit(seller, amount)), (paid += amount);
+    else if (what === 1) add(times(one, id, draw(4)));
+    else if (what === 2) add(send(one, payers[draw(3)]!, amount));
+    else add(hold(one, draw(2) ? seller : payers[draw(3)]!, id, amount));
+    assert(result(seller) >= paid);
+    more += Number(result(seller) > paid);
+  }
+  assert(more > 100 && more < 1500, `${more}`);
+});
+
 test("a word for all under an id counts for what was said before it", (t) => {
   const { add, result } = open(t);
   const all = () => [result(ANN), result(BEN), result(HOUSE)];
@@ -119,6 +170,17 @@ test("many small rows push nobody out", (t) => {
   assert.deepEqual([result(address(6)), result(HOUSE) + result(ANN) + result(address(5)) + result(BEN)], [usd(49), -usd(49)]);
   assert.equal(result(BEN), 0n);
   assert(result(ANN) > 0n);
+});
+
+test("of a contract's rows the largest hundred thousand count", (t) => {
+  const { add, result } = open(t);
+  const rows = Array.from({ length: 100_002 }, (_, i) => hold(HOUSE, i % 2 ? ANN : BEN, BigInt(i), i < 2 ? usd(0.002) : usd(0.003)));
+  add(mint(HOUSE, usd(1000)), ...rows);
+  assert.deepEqual([result(ANN), result(BEN), result(HOUSE)], [usd(150), usd(150), usd(-300)]);
+  // One that goes makes room for the next.
+  add(hold(HOUSE, ANN, 99_999n, 0n));
+  assert.equal(result(ANN) + result(BEN), usd(300) - usd(0.003) + usd(0.002));
+  assert.equal(result(HOUSE), -result(ANN) - result(BEN));
 });
 
 test("what counts for each is the same as if all were worked out anew", (t) => {
@@ -192,6 +254,33 @@ test("events are read on every page, once each, and only up to the block that is
   assert.equal(won(), 900n);
   // One that isn't made yet is not waited for beyond the time.
   assert.equal(await countTo(books, client as never, TOKENS, 301n, 50), 300n);
+});
+
+test("a member that joins late has counted almost all before it is asked, however many goes that takes", async (t) => {
+  const { books } = open(t);
+  const [EACH, BLOCKS] = [20, 3000];
+  const all = Array.from({ length: EACH * BLOCKS }, (_, i) => ({ ...send(ANN, BEN, 1n), blockHeight: BigInt(1 + Math.floor(i / EACH)) }));
+  const client = {
+    getEvents: async ({ limit, cursor, start }: { limit: number; cursor?: string; start?: { anchor: { blockHeight: bigint } } }) => {
+      const from = cursor ? Number(cursor) : Number(start!.anchor.blockHeight - 1n) * EACH;
+      return { events: all.slice(from, from + limit), latestIndexedBlockHeight: BigInt(BLOCKS), nextCursor: from + limit < all.length ? String(from + limit) : null };
+    },
+  };
+  let goes = 0;
+  const count = (height: bigint) => (goes++, countTo(books, client as never, TOKENS, height, 50));
+  const newest = BigInt(BLOCKS);
+  assert(await count(newest) < newest, "one go is not enough");
+  const stop = new AbortController();
+  let isReady = false;
+  const done = countAlong({ count, upTo: () => BLOCKS - 100, tell: (text) => (isReady = !text), signal: stop.signal });
+  while (!isReady) await sleep(10);
+  assert(goes > 2, `${goes}`);
+  // It stays behind, so that results of a block since then can still be compared.
+  assert.equal(books.height, newest - 100n);
+  assert.equal(await count(newest - 50n), newest - 50n);
+  assert.equal(books.results().find((c) => c.player === toBase58(BEN as never))?.result, BigInt(EACH * (BLOCKS - 50)));
+  stop.abort();
+  await assert.rejects(done, /aborted/);
 });
 
 const change = (player: string, result: bigint, said?: bigint, isNew?: boolean): Change => ({ token: "USD", player, result, said, isNew });
@@ -307,6 +396,27 @@ test("a sign of life needs nothing but the hub", async (t) => {
   assert.equal(hub.close_from, null);
 });
 
+test("a clock that ran a day ahead and is set right holds up neither results nor a sign of life", async (t) => {
+  const { books, add, hub, signal } = start(t);
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  const set = bothClocks(t);
+  const posting = poster(books, hub, undefined, 300_000);
+  set(26 * 3_600_000);
+  add(mint(ANN, usd(50)), send(ANN, BEN, usd(20)));
+  await posting.answer(signal);
+  while (await posting.step(signal));
+  const { number } = hub;
+  set(-26 * 3_600_000);
+  hub.close_from = 5;
+  add(send(ANN, BEN, usd(5)));
+  t.mock.timers.tick(301_000);
+  assert.equal(posting.health().seconds, 301);
+  await posting.answer(signal);
+  assert.equal(hub.close_from, null);
+  while (await posting.step(signal));
+  assert(hub.number > number + 1n);
+});
+
 test("a cash-out waits for what was won before it, and not for what is won meanwhile", async (t) => {
   const { add, hub, include } = start(t);
   add(mint(ANN, usd(10_000)), send(ANN, BEN, usd(5)));
@@ -343,6 +453,49 @@ test("someone who was paid too much holds up only as much as that", async (t) =>
   assert.equal(deposited.get(id(thief)), usd(11));
   await round();
   assert.deepEqual(said(), [usd(-29), usd(20), usd(9), 0n]);
+});
+
+test("results that somebody else signed with the same key are put right, also when they came just once", async (t) => {
+  const { books, add, hub, posting, signal, round, isRight, include } = start(t);
+  const thief = address(4);
+  add(mint(ANN, usd(50)), mint(thief, usd(1)), send(ANN, BEN, usd(20)));
+  await round();
+  const forge = () => {
+    hub.said.set(id(thief), usd(30)).set(id(ANN), usd(-50));
+    hub.number++;
+  };
+  forge();
+  await round();
+  isRight();
+  // Between two restarts too, and together with an answer of our own.
+  forge();
+  await round(poster(books, hub));
+  isRight();
+  forge();
+  hub.close_from = 5;
+  await posting.answer(signal);
+  await round();
+  isRight();
+  // In place of ours, which the hub then refuses.
+  add(send(ANN, BEN, usd(1)));
+  const { post } = hub;
+  hub.post = async () => {
+    hub.post = post;
+    forge();
+    throw new Refused("Error(Contract, #32)");
+  };
+  await assert.rejects(include(BEN));
+  await include(BEN);
+  await round();
+  isRight();
+  // Its own signs of life make it ask about nobody.
+  const { asked } = hub;
+  for (let i = 0; i < 2; i++) {
+    hub.close_from = 5;
+    await posting.answer(signal);
+  }
+  await round();
+  assert.equal(hub.asked, asked);
 });
 
 test("what someone brings and loses after an answer got lost is posted in full", async (t) => {
@@ -383,6 +536,23 @@ test("a lost answer has only those looked up whom it was about, and a lost file 
   assert.equal([...hub.said.values()].filter((result) => result).length, 152);
 });
 
+test("more accounts than one question may ask about are all looked up after the file is lost", async (t) => {
+  const { hub, books, signal } = start(t);
+  const all = crowd(451);
+  const events = [mint(HOUSE, usd(1000)), ...all.map((one, i) => send(HOUSE, one, usd(1) + BigInt(i)))];
+  const posted = open(t);
+  posted.add(...events);
+  hub.number = 7n;
+  for (const c of posted.books.results()) hub.said.set(idOf(c), c.result);
+  hub.said.delete(id(all[450]!));
+  books.add(events, 1n);
+  hub.asked = 0;
+  const posting = poster(books, hub);
+  while (await posting.step(signal));
+  assert(hub.asked >= 452, `${hub.asked}`);
+  assert.deepEqual(hub.posts.flatMap((p) => p.tokens.flatMap((x) => x.players.map((y) => toBase58(y.player as never)))), [toBase58(all[450]! as never)]);
+});
+
 test("results that are refused for their size go in smaller parts", async (t) => {
   const { add, hub, posting, signal, isRight } = start(t);
   add(mint(HOUSE, usd(5000)), ...crowd(120).map((p) => send(HOUSE, p, usd(2))));
@@ -392,6 +562,7 @@ test("results that are refused for their size go in smaller parts", async (t) =>
     return post(results);
   };
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
   for (let i = 0; i < 40; i++) {
     await posting.step(signal).catch(() => {});
     t.mock.timers.tick(30_000);
@@ -401,23 +572,43 @@ test("results that are refused for their size go in smaller parts", async (t) =>
 
 test("results that cost much come less often, and new accounts are let in by time", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
-  const { add, hub, round } = start(t, 300_000);
+  bothClocks(t);
+  const { add, hub, posting, round } = start(t, 300_000);
   add(mint(HOUSE, usd(5000)), ...crowd(700).map((p) => send(HOUSE, p, usd(2))));
   // 5 XLM of 500 a day are a hundredth of it, 864 seconds.
   hub.fee = 12_500_000n;
   assert.equal(await round(), 4);
   assert.equal(hub.said.size, 301);
+  assert.equal(posting.health().putOff, 864);
   t.mock.timers.tick(863_000);
   assert.equal(await round(), 0);
   t.mock.timers.tick(1000);
   hub.fee = 0n;
   await round();
   assert.equal(hub.said.size, 601);
+  assert.equal(posting.health().putOff, undefined);
   t.mock.timers.tick(299_000);
   assert.equal(await round(), 0);
   t.mock.timers.tick(1000);
   await round();
   assert.equal(hub.said.size, 701);
+});
+
+test("results that were put off stay so, and are told as that, when a cash-out brings its own along", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
+  const { add, hub, posting, round, include } = start(t, 300_000);
+  add(mint(ANN, usd(50)), send(ANN, BEN, usd(20)));
+  // A tenth of a day's 500 XLM.
+  hub.fee = 500_000_000n;
+  await round();
+  assert.equal(posting.health().putOff, 8640);
+  t.mock.timers.tick(100_000);
+  add(send(ANN, BEN, usd(5)));
+  const { number } = hub;
+  await include(BEN);
+  assert.equal(hub.number, number + 1n);
+  assert.deepEqual([posting.health().seconds, posting.health().putOff], [0, 8540]);
 });
 
 test("a server that is behind changes nothing of what is known", async (t) => {

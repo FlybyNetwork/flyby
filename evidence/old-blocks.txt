@@ -1,0 +1,130 @@
+A session that lets its old blocks go, on a PC with an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, in Docker with 6 of its 16 threads and
+7 GB of memory. Other jobs ran on the rest. The local Stellar network shared the 6 threads. Our engine, build flyby.3. It begins with the
+version before this one, 24da87f7, and its engine, build flyby.1, and the first kill is the update. Six players send each other money
+without a pause, each a call after the other. A kill is SIGKILL to the gateway and the engine at the same moment.
+A player gives up a call after 3 seconds and makes the next one. Those aren't in the times.
+
+The PC's clock ran 1 to 2% fast until 23:58 UTC on 29 December, and was set back by up to 0.6 s every half minute. Lengths from before
+that are too long by as much.
+
+== The short run, 29 December 2026, 22:32 to 22:43 UTC. Blocks stay for 3 minutes.
+$ BEFORE=… ENGINE_BEFORE=… KEEP_HOURS=0.05 node evidence/old-blocks.ts 2 6
+
+  0.8 min  New: block 616, the oldest 1, 307 MB in all: events 4 MB, index 300 MB, copies of the index 1 MB, state 2 MB, signatures 1 MB, packed blocks 0 MB
+  2.8 min  Playing: 5633 calls, the median 123 ms, 99 of 100 within 206, the longest 368
+  2.8 min  With all blocks: block 2557, the oldest 1, 378 MB in all: events 20 MB, index 300 MB, copies of the index 13 MB, state 41 MB, signatures 2 MB, packed blocks 0 MB
+  2.8 min  Killed and updated, with all blocks: a call ran 3.2 s after the start
+  3.8 min  Playing: 2713 calls, the median 129 ms, 99 of 100 within 209, the longest 282
+  3.9 min  Killed, and told to let old ones go: a call ran 3.1 s after the start
+  7.1 min  While the first old blocks were packed: 8852 calls, the median 127 ms, 99 of 100 within 216, the longest 329
+  7.1 min  Until all of before were gone: 0 calls, the median undefined ms, 99 of 100 within undefined, the longest undefined
+  7.1 min  Without old blocks: block 6611, the oldest 3644, 426 MB in all: events 53 MB, index 306 MB, copies of the index 25 MB, state 37 MB, signatures 5 MB, packed blocks 2 MB
+ 10.1 min  Three minutes later: block 9478, the oldest 6044, 437 MB in all: events 29 MB, index 306 MB, copies of the index 46 MB, state 49 MB, signatures 5 MB, packed blocks 3 MB
+ 10.2 min  Killed, without old blocks: a call ran 2.2 s after the start
+ 11.2 min  Playing: 2765 calls, the median 124 ms, 99 of 100 within 224, the longest 2946
+ 11.2 min  The session says that it has no word of the first cash-out any more, and Stellar still has it, once
+ 11.2 min  The state is one file of 1 MB
+ 11.3 min  All 6020000000 units are there
+
+It ended with exit code 0.
+
+== The long run, 30 December 2026, 02:08 to 10:09 UTC. Blocks stay for 1 hour, which comes to 75 minutes.
+One version throughout, with the gateway as it was on 29 December, 18:00 UTC. The member has two later fixes of its own. Its engine waits
+for the disk with each block, which was busy with other jobs, so it fell behind: 4,850 blocks after hour 2.
+A run before this one ended after 3 hours: the script had given the member a port that the session's engine needs. Its money wasn't counted.
+$ KEEP_HOURS=1 HOURS=6 node evidence/old-blocks.ts 20 6
+
+  0.8 min  New: block 611, the oldest 1, 308 MB in all: events 4 MB, index 300 MB, copies of the index 1 MB, state 2 MB, signatures 1 MB, packed blocks 0 MB
+  5.8 min  Playing: 13521 calls, the median 127 ms, 99 of 100 within 237, the longest 402
+  5.8 min  With all blocks: block 5248, the oldest 1, 452 MB in all: events 42 MB, index 300 MB, copies of the index 33 MB, state 69 MB, signatures 4 MB, packed blocks 0 MB
+ 10.8 min  Playing: 13241 calls, the median 130 ms, 99 of 100 within 244, the longest 481
+ 10.8 min  With all blocks: block 9792, the oldest 1, 524 MB in all: events 80 MB, index 300 MB, copies of the index 66 MB, state 67 MB, signatures 7 MB, packed blocks 0 MB
+ 15.8 min  Playing: 13117 calls, the median 130 ms, 99 of 100 within 257, the longest 494
+ 15.8 min  With all blocks: block 14290, the oldest 1, 596 MB in all: events 118 MB, index 300 MB, copies of the index 100 MB, state 64 MB, signatures 10 MB, packed blocks 0 MB
+ 20.8 min  Playing: 15263 calls, the median 113 ms, 99 of 100 within 204, the longest 303
+ 20.8 min  With all blocks: block 19525, the oldest 1, 695 MB in all: events 161 MB, index 300 MB, copies of the index 137 MB, state 79 MB, signatures 14 MB, packed blocks 0 MB
+ 20.9 min  Killed, with all blocks: a call ran 2.6 s after the start
+ 21.9 min  Playing: 3345 calls, the median 102 ms, 99 of 100 within 200, the longest 2646
+ 21.9 min  Killed, and told to let old ones go: a call ran 1.9 s after the start
+ 97.5 min  While the first old blocks were packed: 229685 calls, the median 112 ms, 99 of 100 within 219, the longest 2815
+ 97.5 min  Until all of before were gone: 6 calls, the median 169 ms, 99 of 100 within 170, the longest 172
+ 97.5 min  Without old blocks: block 99561, the oldest 23796, 1877 MB in all: events 828 MB, index 338 MB, copies of the index 612 MB, state 51 MB, signatures 69 MB, packed blocks 13 MB
+100.5 min  Three minutes later: block 102411, the oldest 23796, 2029 MB in all: events 659 MB, index 634 MB, copies of the index 632 MB, state 57 MB, signatures 69 MB, packed blocks 13 MB
+100.6 min  Killed, without old blocks: a call ran 4.9 s after the start
+101.6 min  Playing: 2421 calls, the median 145 ms, 99 of 100 within 255, the longest 346
+101.6 min  The session says that it has no word of the first cash-out any more, and Stellar still has it, once
+101.7 min  Without old blocks, counted: the players have 960196406 + 1059938687 + 999729586 + 1000186409 + 999873177 + 1000075735 = 6020000000, as at the start. The hub took in 1530060000000 and paid out 40000000, each cash-out once
+104.9 min  Killed in the middle of the packing, with blocks from 27001 on kept, packed up to the file of 27001 and 0 still to delete: a call ran 3.0 s after the start
+106.0 min  The next trim came to its end
+106.1 min  After the kill in the packing, counted: the players have 950210935 + 1069923829 + 999762367 + 1000185725 + 999878434 + 1000038710 = 6020000000, as at the start. The hub took in 1530070000000 and paid out 50000000, each cash-out once
+106.2 min  Killed in the middle of the deleting, with blocks from 30374 on kept, packed up to the file of 30001 and 3352 still to delete: a call ran 3.1 s after the start
+109.3 min  The next trim came to its end
+109.4 min  After the kill in the deleting, counted: the players have 940190582 + 1079895594 + 999777206 + 1000228916 + 999885745 + 1000021957 = 6020000000, as at the start. The hub took in 1530080000000 and paid out 60000000, each cash-out once
+169.4 min  Hour 1: 176694 calls, the median 117 ms, 99 of 100 within 241, the longest 734
+169.5 min  After hour 1: block 170853, the oldest 89066, 1838 MB in all: events 683 MB, index 494 MB, copies of the index 659 MB, state 74 MB, signatures 69 MB, packed blocks 48 MB, and the member's folder 1298 MB
+169.6 min  After hour 1, counted: the players have 930101726 + 1089923682 + 999623462 + 1000198364 + 999993092 + 1000159674 = 6020000000, as at the start. The hub took in 1530090000000 and paid out 70000000, each cash-out once
+169.6 min  The member's last word: 2026-12-30T04:00:08.281Z {"kind":"signed","why":"The state it began with led to one that was signed on Stellar"}
+170.6 min  Killed in the middle of the packing, with blocks from 89066 on kept, packed up to the file of 89066 and 0 still to delete: a call ran 4.7 s after the start
+171.7 min  The next trim came to its end
+171.9 min  After the kill in the packing, counted: the players have 920139702 + 1099913623 + 999624358 + 1000208537 + 999979854 + 1000133926 = 6020000000, as at the start. The hub took in 1530100000000 and paid out 80000000, each cash-out once
+231.9 min  Hour 2: 189375 calls, the median 106 ms, 99 of 100 within 239, the longest 802
+231.9 min  After hour 2: block 237805, the oldest 152986, 1995 MB in all: events 710 MB, index 617 MB, copies of the index 796 MB, state 33 MB, signatures 69 MB, packed blocks 82 MB, and the member's folder 2471 MB
+232.0 min  After hour 2, counted: the players have 910069851 + 1110034619 + 999704598 + 1000092814 + 1000064429 + 1000033689 = 6020000000, as at the start. The hub took in 1530110000000 and paid out 90000000, each cash-out once
+232.0 min  The member's last word: 2026-12-30T04:00:08.281Z {"kind":"signed","why":"The state it began with led to one that was signed on Stellar"}
+292.0 min  Hour 3: 207356 calls, the median 99 ms, 99 of 100 within 238, the longest 1135
+292.0 min  After hour 3: block 309133, the oldest 216211, 3203 MB in all: events 775 MB, index 1202 MB, copies of the index 1440 MB, state 48 MB, signatures 71 MB, packed blocks 116 MB, and the member's folder 3064 MB
+292.2 min  After hour 3, counted: the players have 900110128 + 1120095799 + 999651867 + 1000198566 + 999989686 + 999953954 = 6020000000, as at the start. The hub took in 1530120000000 and paid out 100000000, each cash-out once
+292.2 min  The member's last word: 2026-12-30T04:00:08.281Z {"kind":"signed","why":"The state it began with led to one that was signed on Stellar"}
+294.8 min  Killed in the middle of the deleting, with blocks from 220104 on kept, packed up to the file of 219211 and 3893 still to delete: a call ran 4.1 s after the start
+297.9 min  The next trim came to its end
+298.0 min  After the kill in the deleting, counted: the players have 890101088 + 1130098412 + 999688424 + 1000208114 + 999987884 + 999916078 = 6020000000, as at the start. The hub took in 1530130000000 and paid out 110000000, each cash-out once
+358.0 min  Hour 4: 206560 calls, the median 99 ms, 99 of 100 within 230, the longest 1446
+358.1 min  After hour 4: block 386794, the oldest 294009, 2436 MB in all: events 773 MB, index 874 MB, copies of the index 1100 MB, state 29 MB, signatures 72 MB, packed blocks 157 MB, and the member's folder 4062 MB
+358.2 min  After hour 4, counted: the players have 880106967 + 1140138596 + 999713448 + 1000217762 + 999883163 + 999940064 = 6020000000, as at the start. The hub took in 1530140000000 and paid out 120000000, each cash-out once
+358.2 min  The member's last word: 2026-12-30T04:00:08.281Z {"kind":"signed","why":"The state it began with led to one that was signed on Stellar"}
+418.2 min  Hour 5: 170369 calls, the median 116 ms, 99 of 100 within 363, the longest 2315
+418.3 min  After hour 5: block 445543, the oldest 361685, 3466 MB in all: events 701 MB, index 1459 MB, copies of the index 1665 MB, state 82 MB, signatures 72 MB, packed blocks 192 MB, and the member's folder 2045 MB
+418.4 min  After hour 5, counted: the players have 870086420 + 1149988697 + 999876719 + 1000320142 + 999785285 + 999942737 = 6020000000, as at the start. The hub took in 1530150000000 and paid out 130000000, each cash-out once
+418.4 min  The member's last word: 2026-12-30T04:00:08.281Z {"kind":"signed","why":"The state it began with led to one that was signed on Stellar"}
+419.3 min  Killed in the middle of the packing, with blocks from 361685 on kept, packed up to the file of 361685 and 0 still to delete: a call ran 4.9 s after the start
+420.4 min  The next trim came to its end
+420.5 min  After the kill in the packing, counted: the players have 860107471 + 1160000077 + 999864518 + 1000300022 + 999784632 + 999943280 = 6020000000, as at the start. The hub took in 1530160000000 and paid out 140000000, each cash-out once
+480.5 min  Hour 6: 193713 calls, the median 105 ms, 99 of 100 within 256, the longest 1879
+480.6 min  After hour 6: block 514119, the oldest 427662, 2653 MB in all: events 723 MB, index 1106 MB, copies of the index 1285 MB, state 40 MB, signatures 72 MB, packed blocks 227 MB, and the member's folder 2998 MB
+480.7 min  After hour 6, counted: the players have 850085679 + 1169811767 + 999938458 + 1000333773 + 999847930 + 999982393 = 6020000000, as at the start. The hub took in 1530170000000 and paid out 150000000, each cash-out once
+480.7 min  The member's last word: 2026-12-30T04:00:08.281Z {"kind":"signed","why":"The state it began with led to one that was signed on Stellar"}
+480.7 min  The state is one file of 7 MB
+480.8 min  At the end, counted: the players have 840085183 + 1179811991 + 999939724 + 1000333684 + 999847279 + 999982139 = 6020000000, as at the start. The hub took in 1530180000000 and paid out 160000000, each cash-out once
+
+It ended with exit code 0.
+
+== Twenty trims, each followed by a kill, 30 December 2026, 06:39 to 07:26 UTC, with the gateway as it was that morning.
+One player pays in and cashes out all the time. After each trim all that went in and out is counted, in units of 0.0000001 XLM.
+$ TRIMS=20 node --test gateway/test/crash.test.ts
+
+  1 of 20, the oldest block is 1062. The gateway killed. Of 315002016 in 63 deposits 217024926 went out, and the player has the rest
+  2 of 20, the oldest block is 1091. Engine and gateway killed. Of 335002278 in 67 deposits 222026056 went out, and the player has the rest
+  3 of 20, the oldest block is 2429. The gateway killed. Of 565006441 in 113 deposits 415088975 went out, and the player has the rest
+  4 of 20, the oldest block is 3432. Engine and gateway killed. Of 790012561 in 158 deposits 595181405 went out, and the player has the rest
+  5 of 20, the oldest block is 4916. The gateway killed. Of 1045021945 in 209 deposits 774305452 went out, and the player has the rest
+  6 of 20, the oldest block is 6124. Engine and gateway killed. Of 1290033411 in 258 deposits 955463465 went out, and the player has the rest
+  7 of 20, the oldest block is 6154. The gateway killed. Of 1305034191 in 261 deposits 959467331 went out, and the player has the rest
+  8 of 20, the oldest block is 7393. Engine and gateway killed. Of 1530046971 in 306 deposits 1131648708 went out, and the player has the rest
+  9 of 20, the oldest block is 8439. The gateway killed. Of 1760062128 in 352 deposits 1310869415 went out, and the player has the rest
+  10 of 20, the oldest block is 9443. Engine and gateway killed. Of 2010081003 in 402 deposits 1489120662 went out, and the player has the rest
+  11 of 20, the oldest block is 10921. The gateway killed. Of 2250101475 in 450 deposits 1669406952 went out, and the player has the rest
+  12 of 20, the oldest block is 12149. Engine and gateway killed. Of 2465121771 in 493 deposits 1853733092 went out, and the player has the rest
+  13 of 20, the oldest block is 13338. The gateway killed. Of 2710147153 in 542 deposits 2018052318 went out, and the player has the rest
+  14 of 20, the oldest block is 14443. Engine and gateway killed. Of 2940173166 in 588 deposits 2176385309 went out, and the player has the rest
+  15 of 20, the oldest block is 15488. The gateway killed. Of 3145198135 in 629 deposits 2354791419 went out, and the player has the rest
+  16 of 20, the oldest block is 16492. Engine and gateway killed. Of 3385229503 in 677 deposits 2536237403 went out, and the player has the rest
+  17 of 20, the oldest block is 17956. The gateway killed. Of 3635264628 in 727 deposits 2731754738 went out, and the player has the rest
+  18 of 20, the oldest block is 19191. Engine and gateway killed. Of 3880301476 in 776 deposits 2921292443 went out, and the player has the rest
+  19 of 20, the oldest block is 19225. The gateway killed. Of 3895303810 in 779 deposits 2927310098 went out, and the player has the rest
+  20 of 20, the oldest block is 20549. Engine and gateway killed. Of 4125340725 in 825 deposits 3110865869 went out, and the player has the rest
+
+Then a witness checked it all from the first block, and another one from a recent state:
+  1225 s: ALL RIGHT up to block 20,000, made at 2026-12-30 06:58:05 UTC. On Stellar 645 commits, 2,918 actions and 726 cash-outs match, the last in 22aea07925641a771ee0371e342b1787c71bec8fa14f5b6d9dae847a132d275c. The state after block 467 is the one that was signed on Stellar in b855e7672b76d570162c7845e9430255d9a09277fcfd5e2fbdaed0ace80d5078
+  298 s: ALL RIGHT up to block 21,431, made at 2026-12-30 06:59:24 UTC. On Stellar 4 commits, 10 actions and 4 cash-outs match, the last in f349bd280c09f6c9ddbce8f9bbbe5fa1ab642135845fe25408c36bfe66d776d6. It began with the state that the session gave of block 21,261, made at 2026-12-30 06:59:14 UTC. All before that is taken on trust, with 1,468 transactions on Stellar that can be from then. No state since then was signed on Stellar
+
+It ended with exit code 0.

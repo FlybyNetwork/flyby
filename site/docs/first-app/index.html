@@ -3,27 +3,37 @@
 <article>
 <h1>Your first app</h1>
 <p class="lede">Take a working counter, add a button that doubles it up to a thousand, and show the best score from Stellar.</p>
-<p>You need Node 22.18 or newer, Rust with <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. On Linux, run this in the folder of the repository or of your own project:</p>
-<pre><code>curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"</code></pre>
-<p>You can ignore its hint about <code>PATH</code>, as the build adds the folder itself.</p>
+<section id="tools">
+<h2>Get the tools</h2>
+<p>You need <a href="https://nodejs.org">Node</a> 22.18 or newer, <a href="https://rustup.rs">Rust</a>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. See <a href="/docs/quickstart/#what-you-need">which computers it works on</a>. Compiling also needs the system's C compiler, and on Linux <code>stellar</code> needs libdbus. On Ubuntu, get both first:</p>
+<pre data-name="On Ubuntu"><code>sudo apt update &amp;&amp; sudo apt install -y build-essential curl git libdbus-1-3</code></pre>
+<p>On a Mac it comes with <code>xcode-select --install</code>. Then get Rust and the <code>stellar</code> tool, and leave out what you have:</p>
+<pre data-name="On a Mac or Linux"><code>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+. "$HOME/.cargo/env"
+rustup target add wasm32v1-none
+curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$HOME/.cargo/bin"</code></pre>
+</section>
 
 <section id="make">
 <h2>Create the app</h2>
 <p>There are two ways, and the rest of this page is the same for both. Without our repository, on our public session:</p>
-<pre data-name="An empty folder"><code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
+<pre data-name="An empty folder"><code>npx --yes --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
 cd garden
 npm run setup
 npm run contracts -- garden
 npm run dev -w @flyby/garden</code></pre>
-<p>The repository's folder is then <code>garden</code>. Or in a copy of the repository, on a session of your own: start it and leave it running.</p>
+<p><code>setup</code> gets the session's compiler, once. The first time all of this takes about 5 to 20 minutes, mostly for compiling.</p>
+<p>Where this page says “in the repository”, it's then the new folder, <code>garden</code>. Or in a copy of the repository, on a session of your own: start it and leave it running.</p>
 <pre data-name="In the repository"><code>npm start</code></pre>
 <p>Make an app called garden.</p>
 <pre data-name="In a second terminal"><code>npm run new -- garden
 npm run contracts -- garden
 npm run dev -w @flyby/garden</code></pre>
+<p>The first build also gets a nightly Rust, which the session's contract needs. <code>npm run dev</code> puts both contracts on Stellar testnet and on the session. A faucet pays for that, so you need no account or wallet.</p>
 <p>Open <a href="http://127.0.0.1:5180">127.0.0.1:5180</a> and press the buttons from left to right. They lock the counter, change it, commit it and release it. The code is in <code>apps/garden</code>:</p>
 <ul>
 <li><code>stellar</code>: the contract that owns the counters</li>
+<li><code>stellar/src/record.rs</code>: what a counter is, for both contracts and the page</li>
 <li><code>contract</code>: the one that changes them on the session</li>
 <li><code>src/trip.ts</code>, which calls both, and <code>src/main.ts</code>, the page</li>
 <li><code>deploy.ts</code>, which deploys the contracts when they change</li>
@@ -37,17 +47,16 @@ npm run dev -w @flyby/garden</code></pre>
 <p>Then add the call, under <code>increment</code>.</p>
 <pre data-src="apps/garden/contract/src/lib.rs" data-after="    pub fn increment(&amp;mut self, delegation: u64) {
         self.only_player(delegation);
-        self.counts.at_mut(&amp;delegation).increase(1);
+        self.add(delegation, 1);
     }"><code>    pub fn double(&amp;mut self, delegation: u64) {
         self.only_player(delegation);
         let count = self.count(delegation);
         ensure(count &lt; 1000, CounterError::TooBig);
-        self.counts.at_mut(&amp;delegation).increase(count);
+        self.add(delegation, count as u64);
     }</code></pre>
 <ul>
 <li><code>only_player</code> lets in only the key that the counter's owner named when locking it. In code the lock is a <code>delegation</code>.</li>
-<li>All calls in a block see the count from before it, so two doubles turn 5 into 15, not 20. Any number of <code>increment</code> calls fit, as they only add.</li>
-<li>If that matters, use a <code>Value</code> and <a href="/docs/session/#one-block"><code>set_exclusive</code></a>. The second call then waits for a later block.</li>
+<li>Two doubles in one block both read 5 and add 5, so it becomes 15. The counter is <a href="/docs/session/#one-block">a sum</a>, which many can add to at once. Where that matters, use a value.</li>
 </ul>
 </section>
 
@@ -71,8 +80,8 @@ fn doubling_stops_at_a_thousand() {
 <section id="on-stellar">
 <h2>The rule on Stellar</h2>
 <p>That rule holds on the session. Your contract on Stellar has one too, and it holds even if the operator signs something else: a count never goes down.</p>
-<pre data-src="apps/garden/stellar/src/lib.rs"><code>pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result&lt;(), Error> {
-    if decode(&amp;new)? &lt; decode(&amp;old)? {
+<pre data-name="Already in apps/garden/stellar/src/lib.rs"><code>pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result&lt;(), Error> {
+    if decode(&amp;new)?.total &lt; decode(&amp;old)?.total {
         return Err(Error::GoesDown);
     }
     Ok(())
@@ -88,7 +97,7 @@ fn doubling_stops_at_a_thousand() {
 <p>Call the new method under <code>add</code>. The last argument of <code>run</code> gives errors their names.</p>
 <pre data-src="apps/garden/src/trip.ts" data-after="  add = () => this.#play(increment.invocation(this.#app, gas(), this.#which));"><code>  double = () => {
     const { double } = Counter.v0_1;
-    return run(this.#player, double.invocation(this.#app, gas(), this.#which), double);
+    return run(this.player, double.invocation(this.#app, gas(), this.#which), double);
   };</code></pre>
 <p>Put a button under “Add one”.</p>
 <pre data-src="apps/garden/index.html" data-after="        &lt;button id=&quot;add&quot; disabled>Add one&lt;/button>"><code>        &lt;button id="double" disabled>Double it&lt;/button></code></pre>
@@ -98,7 +107,7 @@ on("double", "", async () => {
   await trip.double();
   await show();
 }, away);</code></pre>
-<p>Stop the page and run <code>npm run dev -w @flyby/garden</code> again, which deploys the new contract. Add one, then double until the page says <code>TooBig</code>.</p>
+<p>Press “Bring it home” if the counter is still locked, as a contract stays in use while a record of it is lent. Then stop the page and run <code>npm run dev -w @flyby/garden</code> again, which deploys the new contract. Add one, then double. At 1,024 the page says that the session refused it.</p>
 </section>
 
 <section id="best">
@@ -114,10 +123,41 @@ on("double", "", async () => {
 <p>Double a few times and commit.</p>
 </section>
 
+<section id="field">
+<h2>Add a field</h2>
+<p>A counter's fields are in one file. Add one that says how often it was changed, under <code>total</code>:</p>
+<pre data-src="apps/garden/stellar/src/record.rs" data-after="        pub total: u64,"><code>        pub changes: u32,</code></pre>
+<p>Give it a start, instead of <code>Self { total: 0 }</code>:</p>
+<pre data-src="apps/garden/stellar/src/record.rs" data-instead="        Self { total: 0 }"><code>        Self { total: 0, changes: 0 }</code></pre>
+<p>And count, under <code>self.total += amount;</code>:</p>
+<pre data-src="apps/garden/stellar/src/record.rs" data-after="        self.total += amount;"><code>        self.changes += 1;</code></pre>
+<p>Both contracts now store it, send it and check it. The page has it in the types of both clients once you build the contracts. Read it in <code>src/trip.ts</code>, above <code>best</code>:</p>
+<pre data-src="apps/garden/src/trip.ts" data-after="  async isAway() {
+    return Boolean(await this.#record());
+  }"><code>  changes = async () => ({
+    session: (await this.record())?.changes,
+    stellar: (await this.#home.record({ user: this.#user })).result.unwrap().changes,
+  });</code></pre>
+<p>Test that it makes the trip:</p>
+<pre data-src="apps/garden/contract/tests/session.rs"><code>#[test]
+fn a_record_knows_how_often_it_was_changed() {
+    let s = Session::new();
+    s.receive(1, HOME, 5).assert_success();
+    s.next_block();
+    s.increment().assert_success();
+    s.next_block();
+    let record = s.run("alice", || counter().record(1));
+    let record = record.assert_return_as::&lt;Option&lt;Count>>().unwrap();
+    assert_eq!((record.total, record.changes), (6, 2));
+}</code></pre>
+<p>Contracts that are out go by the old fields, so once the counter is home, <code>npm run dev -w @flyby/garden</code> deploys both contracts anew.</p>
+<p>For a record of another kind, begin in <code>stellar/src/record.rs</code> too. Then change the calls in <code>contract/src/lib.rs</code> and <code>stellar/src/lib.rs</code>, their tests, <code>src/trip.ts</code>, and last <code>src/main.ts</code> and <code>index.html</code>.</p>
+</section>
+
 <section id="yours">
 <h2>Next steps</h2>
 <ul>
-<li>Put anything in a record, up to 4&nbsp;KB.</li>
+<li>Put <a href="/docs/stellar/#record">other fields</a> in the record.</li>
 <li>Add <a href="/docs/timers/">a timer</a>, <a href="/docs/random/">random values</a>, <a href="/docs/prices/">prices</a> or <a href="/docs/tokens/">tokens</a>.</li>
 <li>Read <a href="/security/">what your users have to trust</a>.</li>
 <li><a href="/docs/online/">Put it online</a>.</li>

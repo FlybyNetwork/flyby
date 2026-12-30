@@ -8,10 +8,6 @@ export const Error = {
      */
     2: { message: "OwesTooMuch" },
     /**
-     * It says that it holds more of a token than the hub has for all sessions.
-     */
-    3: { message: "NotBacked" },
-    /**
      * It has fewer trades than before, or is from an earlier time.
      */
     4: { message: "GoesBack" },

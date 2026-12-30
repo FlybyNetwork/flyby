@@ -12,7 +12,7 @@ export interface Bet {
      */
     id: bigint;
     /**
-     * Twice the stake for a win, nothing for a loss, and the stake for one whose price did not change or was missing.
+     * `PAYS` hundredths of the stake for a win, nothing for a loss, and the stake for one whose price did not change or was missing.
      */
     paid: bigint;
     stake: bigint;

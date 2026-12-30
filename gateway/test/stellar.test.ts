@@ -5,11 +5,13 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { before, test } from "node:test";
-import { Address, Asset, Contract, contract, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";
-import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
+import { Address, Asset, AuthClawbackEnabledFlag, AuthRevocableFlag, contract, Contract, Keypair, Operation, TransactionBuilder, type xdr } from "@stellar/stellar-sdk";
+import { toBase58 } from "@thruputchain/client";
+import { clientOptions, friendbot, lacksTrustline, needsMemo, NETWORKS, openHub, openRpc, randomKeyOf, refill, sendOnce, signCall, signFor, type StellarSigner, uploadCode as upload } from "@flyby/sdk";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
+import { asOwner } from "../src/operator.ts";
 import { checkVersion, deployHub } from "../src/session.ts";
-import { AGAINST_RULES, assetContract, bundleMessage, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, uploadCode } from "../src/stellar.ts";
+import { AGAINST_RULES, assetContract, bundleMessage, FULL_OR_FROZEN, hubCalls, payRent, Refused, refusedWith, runsOurs, signersMessage, tellRandomKey, UNSURE, uploadCode } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const [owner, payer, signer, stranger] = [1, 2, 3, 4].map(() => Keypair.random()) as Keypair[];
@@ -122,6 +124,42 @@ test("an app's code cannot run up the operator's fees", async () => {
   await calls.commit({ app, commits, actions: [] });
 });
 
+test("commits go out side by side from accounts of their own, and none of them can be robbed", async () => {
+  const channels = [Keypair.random(), Keypair.random()];
+  await Promise.all(channels.map((k) => friendbot(net, k.publicKey())));
+  const stellar = openRpc(net);
+  const { hub, operator } = calls;
+  const sent: string[] = [];
+  const beside = hubCalls({ stellar, hub: hub as ReturnType<typeof openHub>, operator, owner: owner!, payer: payer!, signer: signer!, channels: () => channels, sending: async (tx) => void sent.push(tx.source) });
+  // Until one has landed.
+  assert.equal(beside.atOnce(), 1);
+  const state = Buffer.alloc(8);
+  await (await probe.delegate({ hub: hub.options.contractId, operator, engine_app: randomBytes(32), first: 10, count: 2, state })).signAndSend();
+  const app = probe.options.contractId as string;
+  const key = (n: number) => Buffer.from([0, 0, 0, n]);
+  const before = [(await stellar.getAccount(owner!.publicKey())).sequenceNumber(), await balance()];
+  const xlm = await assetContract(net, stranger!);
+  const thefts = [owner!, ...channels].map((k, i) => ({
+    number: 10n + BigInt(i), contract: app, data: Buffer.concat([xlm, k.publicKey()].map((a) => Buffer.from(new Address(a).toScVal().toXdr()))),
+  }));
+  const { delegation } = (await hub.record({ app, key: key(10) })).result!;
+  const other = (await hub.record({ app, key: key(11) })).result!.delegation;
+  await Promise.all([
+    beside.commit({ app, commits: [commit(10, delegation, state, false)], actions: thefts }),
+    beside.commit({ app, commits: [commit(11, other, state, false)], actions: [] }),
+  ]);
+  assert.equal(beside.atOnce(), 2);
+  for (const n of [10, 11]) assert.equal((await hub.record({ app, key: key(n) })).result!.commits, 1n);
+  // A server that has not come to an app's last commit would refuse the next.
+  const { sequence } = await stellar.getLatestLedger();
+  const next = { app, commits: [{ ...commit(10, delegation, state, false), after: 1n, number: 2n }], actions: [] };
+  await assert.rejects(beside.commit(next, undefined, sequence + 100), (e: Error) => !(e instanceof Refused) && /is behind/.test(e.message));
+  const { ledger } = await beside.commit(next, undefined, sequence);
+  assert(ledger > sequence);
+  assert.deepEqual(sent.slice(0, 2).sort(), channels.map((k) => k.publicKey()).sort());
+  assert.deepEqual([(await stellar.getAccount(owner!.publicKey())).sequenceNumber(), await balance()], before);
+});
+
 test("a call Stellar refuses is told apart from one that did not get through", async () => {
   const out = {
     token: await assetContract(net, app),
@@ -141,6 +179,47 @@ test("a call Stellar refuses is told apart from one that did not get through", a
     signer: signer!,
   });
   await assert.rejects(lost.cashOut(out), (e) => !(e instanceof Refused));
+});
+
+test("an account that takes no more of a token is told from a hub that has too little of it itself", async (t) => {
+  const { operator } = calls;
+  const hub = openHub(net, calls.hub.options.contractId, owner!);
+  const [issuer, full, frozen, fine] = [1, 2, 3, 4].map(() => Keypair.random()) as [Keypair, Keypair, Keypair, Keypair];
+  await Promise.all([issuer, full, frozen, fine].map((k) => friendbot(net, k.publicKey())));
+  const server = openRpc(net);
+  const send = async (key: Keypair, operation: xdr.Operation) => {
+    const tx = new TransactionBuilder(await server.getAccount(key.publicKey()), { fee: "1000", networkPassphrase: net.passphrase }).addOperation(operation).setTimeout(60).build();
+    tx.sign(key);
+    assert.equal((await server.pollTransaction((await server.sendTransaction(tx)).hash)).status, "SUCCESS");
+  };
+  await send(issuer, Operation.setOptions({ setFlags: AuthRevocableFlag | AuthClawbackEnabledFlag }));
+  const asset = new Asset("COIN", issuer.publicKey());
+  const token = await assetContract(net, app, asset);
+  await Promise.all([full, frozen, fine].map((k) => send(k, Operation.changeTrust({ asset, ...(k === full && { limit: "0.0000005" }) }))));
+  const coin: any = await contract.Client.from({ ...clientOptions(net, issuer), contractId: token });
+  await (await coin.set_authorized({ id: frozen.publicKey(), authorize: false })).signAndSend();
+  (await (await hub.set_cap({ operator, token, cap: 1000n })).signAndSend()).result.unwrap();
+  const deposit = { from: issuer.publicKey(), operator, token, player: randomBytes(32), amount: 100n };
+  (await (await hub.deposit(deposit, clientOptions(net, issuer))).signAndSend()).result.unwrap();
+
+  const why = (to: Keypair) =>
+    calls.cashOut({ token, player: deposit.player, to: to.publicKey(), total: 6n, amount: 6n }).then(() => "paid", refusedWith);
+  assert.deepEqual([await why(full), await why(frozen)], [FULL_OR_FROZEN, FULL_OR_FROZEN]);
+  const build = contract.AssembledTransaction.build;
+  const silent = t.mock.method(contract.AssembledTransaction, "build", (async (o: any) => {
+    if (o.method === "balance") throw new Error("no answer");
+    return build.call(contract.AssembledTransaction, o);
+  }) as typeof build);
+  assert.equal(await why(full), UNSURE);
+  silent.mock.restore();
+  const from = hub.options.contractId;
+  await (await coin.clawback({ from, amount: 95n })).signAndSend();
+  assert.deepEqual([await why(fine), await why(full)], [10, 10], "the hub has 5 left");
+  await (await coin.mint({ to: from, amount: 95n })).signAndSend();
+  await (await coin.set_authorized({ id: from, authorize: false })).signAndSend();
+  assert.deepEqual([await why(fine), await why(frozen)], [11, 11], "the hub itself is frozen");
+  await (await coin.set_authorized({ id: from, authorize: true })).signAndSend();
+  assert.equal(await why(fine), "paid");
 });
 
 test("a commit that breaks a rule of its app is told from any other refusal", async () => {
@@ -198,6 +277,37 @@ test("an operator announces new signers, and its owner's account sends nothing f
   const accepted = [{ signer: 0, signature: next.sign(signersMessage(hub, "accept", operator, change)) }];
   const { simulation } = await hub.accept_signers({ operator, signatures: accepted });
   assert.match(simulation && "error" in simulation ? simulation.error : "", /Error\(Contract, #14\)/); // TooEarly
+});
+
+test("the key of random values is found after the operator changes hands, and as old as it is", async () => {
+  const [first, second, third, thief] = [1, 2, 3, 4].map(() => Keypair.random()) as [Keypair, Keypair, Keypair, Keypair];
+  await Promise.all([first, third, thief].map((k) => friendbot(net, k.publicKey())));
+  const contractId = calls.hub.options.contractId;
+  const hub = openHub(net, contractId, first);
+  const operator = (await (await hub.register_operator({ owner: first.publicKey(), signers: [first.rawPublicKey()], threshold: 1 })).signAndSend()).result.unwrap();
+  const [port, key] = [toBase58(randomBytes(32) as never), randomBytes(32)];
+  const read = () => randomKeyOf({ network: net, hub: contractId, operator, port });
+  const tell = (from: Keypair) => tellRandomKey(net, from, port, key, async () => {});
+  assert.equal(await read(), undefined);
+  await tell(first);
+  const said = await read();
+  assert.deepEqual(Buffer.from(said!.key), key);
+  const by = async (one: Keypair) => asOwner(net, contractId, one);
+  // The gateway gets another account, which has the key later.
+  const owner = await by(first);
+  await owner.send(owner.hub.set_sender({ operator, sender: third.publicKey() }));
+  assert.deepEqual(await read(), said);
+  await tell(third);
+  assert.deepEqual(await read(), said);
+  // Whoever steals the key of the account that sends can't put another in place of the owner's.
+  await tellRandomKey(net, thief, port, randomBytes(32), async () => {});
+  await owner.send(owner.hub.set_sender({ operator, sender: thief.publicKey() }));
+  assert.deepEqual(await read(), said);
+  await owner.send(owner.hub.set_sender({ operator, sender: first.publicKey() }));
+  await owner.send(owner.hub.offer_owner({ operator, to: second.publicKey() }));
+  const next = await by(second);
+  await next.send(next.hub.accept_owner({ operator }));
+  assert.deepEqual(await read(), said);
 });
 
 test("a hub that keeps no count of actions is not joined", async () => {
@@ -267,13 +377,23 @@ test("an account that runs low is filled up, and only then", async () => {
   assert(await held() > full - 1_000_000n);
 });
 
-test("a bundle of any size too large for Stellar is refused, so that it is made smaller", async () => {
-  const app = probe.options.contractId;
-  // The network's limit is met first, then the server's own limits on a request.
-  for (const records of [13, 48, 100]) {
-    const commits = Array.from({ length: records }, (_, i) => commit(i, BigInt(i + 1), Buffer.alloc(4096), false));
-    await assert.rejects(calls.commit({ app, commits, actions: [] }), Refused, `${records} records`);
-  }
+test("a bundle too large for Stellar is refused, so that it is made smaller, and the same records in less land", async () => {
+  const app = probe.options.contractId, { hub, operator } = calls;
+  const [first, count] = [20, 20];
+  await (await probe.delegate({ hub: hub.options.contractId, operator, engine_app: randomBytes(32), first, count, state: Buffer.alloc(8) })).signAndSend();
+  // They count up, after those of the tests before this one.
+  const { delegation } = (await hub.record({ app, key: Buffer.from([0, 0, 0, first]) })).result!;
+  const send = (from: number, records: number, bytes: number, number: bigint) => {
+    const commits = Array.from({ length: records }, (_, i) => ({ ...commit(from + i, delegation + BigInt(from + i - first), randomBytes(bytes), false), after: number - 1n, number }));
+    return calls.commit({ app, commits, actions: [] });
+  };
+  const refuses = (why: RegExp) => (e: Error) => e instanceof Refused && why.test(e.message);
+  // Five at a time: their first large state costs so much rent that more would be refused for the fee.
+  for (let i = 0; i < count; i += 5) await send(first + i, 5, 4096, 1n);
+  // The network's limit is met first, then ours, before a server has to answer a request that large.
+  await assert.rejects(send(first, count, 4096, 2n), refuses(/txSorobanInvalid/));
+  for (const records of [48, 100]) await assert.rejects(send(first, records, 4096, 2n), refuses(/^It is too large$/));
+  await send(first, count, 8, 2n);
 });
 
 test("the hub's rent is paid before a commit or a cash-out would have to, and only then", async () => {

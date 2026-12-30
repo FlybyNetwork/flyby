@@ -1,5 +1,24 @@
+/** Waits until the program of an app says that all its jobs went well a moment ago: apps/alive.ts, and Budget's shop in a file of its own. */
+export async function lives(what: string, page: string, file = "alive.json", within = 180_000) {
+  for (const end = Date.now() + within; ; await new Promise((done) => setTimeout(done, Math.min(2000, within)))) {
+    let why = `${page}/${file} gives no answer that says so`;
+    try {
+      const answer = await fetch(`${page}/${file}`, { signal: AbortSignal.timeout(20_000) });
+      if (!answer.ok) why = `${page}/${file} answers ${answer.status}`;
+      else {
+        const { at = 0, starts } = (await answer.json()) as { at?: number; starts?: boolean };
+        if (!starts && Date.now() - at < 60_000) return console.log("ok", what, "does its jobs");
+        why = starts ? `no job of it went well since its start at ${new Date(at).toISOString()}` : `the last time that all its jobs went well was ${at ? new Date(at).toISOString() : "before its start"}`;
+      }
+    } catch {
+      // A page that is being put up, or a connection that broke off.
+    }
+    if (Date.now() > end) throw new Error(`${what}: ${why}`);
+  }
+}
+
 /** Waits for the first event of an app that a program of ours keeps moving. Those sleep while nobody is there, so this
- * follows as a visitor, which wakes them. Tapline opens nothing for a while around an hour and a half hour.
+ * follows as a visitor, which wakes them.
  * `why` may know why nothing comes, although the program runs. */
 export async function moves(gateway: string, what: string, page: string, file = "market.json", within = 180_000, why?: (app: string) => Promise<string | undefined>) {
   const market = await fetch(`${page}/${file}`, { signal: AbortSignal.timeout(20_000) });

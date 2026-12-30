@@ -21,7 +21,7 @@
 
       <section id="worked">
         <h2>One case, counted: quoting on an exchange</h2>
-        <p>Say you make a market in XLM. You keep an offer to buy and one to sell in an order book, close to the price. When the price moves, both have to move with it, or somebody trades on the old ones. XLM's average price on five exchanges changed 1.1 million times in <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/README.md">47 recorded hours</a>, about 6.5 times a second. <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/exchange/maker/maker.ts">Our own market maker</a> looks at it up to four times a second, so say you move your offers four times a second.</p>
+        <p>Say you make a market in XLM. You keep an offer to buy and one to sell in an order book, close to the price. When the price moves, both have to move with it, or somebody trades on the old ones. XLM's average price on five exchanges changed 1.1 million times in <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/README.md">47 recorded hours</a>, about 6.5 times a second. That's how our price was made then. Now it's made from <a href="/docs/prices/#sources">eleven exchanges</a>. <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/exchange/maker/maker.ts">Our own market maker</a> looks at it up to four times a second, so say you move your offers four times a second.</p>
         <div class="wide" tabindex="0" role="region" aria-label="A day of quoting, counted">
         <table class="plain reach day">
           <thead><tr><th>In a day</th><th>On Stellar directly</th><th>In a session</th></tr></thead>
@@ -29,13 +29,57 @@
             <tr><td>Moves you want to make</td><td data-in="Stellar">4 a second × 86,400 seconds = 345,600</td><td data-in="Session">The same 345,600</td></tr>
             <tr><td>New states of the order book</td><td data-in="Stellar">One a ledger, about every 5 seconds: 86,400 / 5 = 17,280</td><td data-in="Session">One a block, <a href="/docs/concepts/#pace">about every 10 ms</a> on our server</td></tr>
             <tr><td>Moves that can take effect before your next one</td><td data-in="Stellar">17,280 at most, 1 in 20</td><td data-in="Session">All of them. You move every 250 ms</td></tr>
-            <tr><td>Until an offer is in the book, <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">from a home</a></td><td data-in="Stellar">3.2 seconds at the median</td><td data-in="Session">65 ms at the median</td></tr>
+            <tr><td>Until an offer is in the book, <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">from a home</a></td><td data-in="Stellar">3.2 seconds at the median</td><td data-in="Session">65 ms at the median, with <a href="/docs/operator/#our-engine">our patches to the engine</a></td></tr>
             <tr><td>What Stellar gets</td><td data-in="Stellar">Every move and every trade</td><td data-in="Session">Your deposits and withdrawals, and the market's record once a minute, so 1,440 times at most</td></tr>
           </tbody>
         </table>
         </div>
-        <p>You can try this on <a data-app="exchange">Exchange</a>. Its contract moves all your offers in one call without a fee, and matches the orders by public rules, so other market makers can quote beside you. <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/exchange/README.md#join-the-book">Connect yours</a>. One call in a block can change the book, so all who quote and trade there take turns.</p>
-        <p>In return, one operator orders the calls and holds the money until you cash out. So far that's test money.</p>
+        <h3 id="how-often">How often to move an offer</h3>
+        <p>Stellar holds the money and settles it, and a session is for moving offers in between. How much that helps depends on how close to the price you quote. When the price passes an offer before it's moved, somebody can trade on the newer price, and this is what that costs the maker in a day:</p>
+        <div class="wide" tabindex="0" role="region" aria-label="What a maker loses to takers in a day">
+        <table class="plain reach day">
+          <thead><tr><th>Offers from the price</th><th>The maker moves them once a ledger</th><th>It moves them every 250 ms</th></tr></thead>
+          <tbody>
+            <tr><td>0.005%</td><td data-in="Once a ledger">$601 to $1,203</td><td data-in="Every 250 ms">$849 to $1,242</td></tr>
+            <tr><td>0.01%</td><td data-in="Once a ledger">$429 to $859</td><td data-in="Every 250 ms">$361 to $589</td></tr>
+            <tr><td>0.02%</td><td data-in="Once a ledger">$230 to $461</td><td data-in="Every 250 ms">$114 to $183</td></tr>
+            <tr><td>0.05%</td><td data-in="Once a ledger">$49 to $97</td><td data-in="Every 250 ms">$11 to $17</td></tr>
+            <tr><td>0.1%</td><td data-in="Once a ledger">$12 to $23</td><td data-in="Every 250 ms">$1</td></tr>
+            <tr><td>0.2%</td><td data-in="Once a ledger">$3 to $5</td><td data-in="Every 250 ms">$0</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <p>We assumed the average XLM price of five exchanges on 27 and 28 December 2026, $1,000 offered on each side at every move, and takers who have no costs, see a new price when the maker does and whose orders take as long as the maker's (<a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/quote-case.ts">the script</a>, <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/quote-case.txt">its output and the rest of what we assumed</a>).</p>
+        <p>Once a ledger, takers trade at the price of the maker's next move. Stellar shuffles the orders in a ledger, so that nobody can count on being first. The lower figure is for takers who come before the maker in half of the ledgers, the higher one for takers who always do.</p>
+        <p>Every 250 ms, takers always come first. The lower figure is for takers who trade as soon as it pays, the higher one for takers who trade at the price of the maker's next move, as in a ledger.</p>
+        <ul>
+          <li><b>Very close to the price</b>, moving more often doesn't have to help. At 0.005% and at 0.01% it can cost the maker more or less, as the offers are renewed more often, and taken more often.</li>
+          <li><b>A little further out</b>, from 0.02% to 0.1%, it helps with both kinds of takers. Our own market maker starts at 0.05% while it holds as much in XLM as in dollars.</li>
+          <li><b>Far from the price</b>, at 0.2%, a move each ledger is enough for most: takers traded on an offer 6 to 12 times in all 47 hours.</li>
+        </ul>
+        <p>With costs of their own, for example to sell what they bought somewhere else, takers take less. If that's 0.1%, the amounts at 0.05% are $12 to $25 once a ledger, and under $1 every 250 ms. If it's 0.02%, they are $38 to $75, and $10 to $11, and moving more often helps at 0.005% too: $306 to $323, and $370 to $740 once a ledger.</p>
+        <p>With orders 65 ms quicker than the maker's, takers who trade at the price of its next move take $27 a day at 0.05% every 250 ms, still less than once a ledger. At 0.02% they take $260, which can be more. Stellar's fees for a move of both offers in every ledger are only $0.04 a day.</p>
+        <p>This isn't a maker's profit or loss. It leaves out everyone who trades for other reasons, and what the maker's holdings gain or lose afterwards. It's also two days of one coin, and the small figures are rough: $3 to $5 at 0.2% rests on 12 trades at most, $1 at 0.1% on 14, and under $1 with costs of 0.1% on a single one.</p>
+        <h3 id="ordinary">Beside an ordinary exchange</h3>
+        <p>By that we mean a company that holds your money and matches orders on its own servers. With real money, that and Stellar's own order book are better choices than ours today. This is what differs:</p>
+        <div class="wide" tabindex="0" role="region" aria-label="An ordinary exchange and ours">
+        <table class="plain reach day">
+          <thead><tr><th></th><th>An ordinary exchange</th><th><a data-app="exchange">Exchange</a>, on a session</th></tr></thead>
+          <tbody>
+            <tr><td>Who you trade with</td><td data-in="An ordinary exchange">Many traders, in many coins</td><td data-in="Exchange">So far mostly our own market maker, in XLM</td></tr>
+            <tr><td>Money</td><td data-in="An ordinary exchange">Real money</td><td data-in="Exchange">Test money. Nobody has audited the contracts</td></tr>
+            <tr><td>Speed</td><td data-in="An ordinary exchange">An order needn't wait for a block, and many makers can move at once</td><td data-in="Exchange"><a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">65 ms</a> from a home, at the median. One call in a block can change the book, and one call can replace all 16 offers of a maker. In <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/engine-limits.txt">a test of the engine</a>, not of Exchange, about 37 calls a second changed one record</td></tr>
+            <tr><td>Fees</td><td data-in="An ordinary exchange">Usually a share of each trade</td><td data-in="Exchange">None for offers and trades. A deposit on testnet cost <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">0.033 XLM</a>, and a first one 0.059</td></tr>
+            <tr><td>Who holds the money</td><td data-in="An ordinary exchange">The company</td><td data-in="Exchange">A contract on Stellar. A withdrawal needs the operator's signature, and a dishonest operator could <a href="/security/#operator">pay it out wrongly</a></td></tr>
+            <tr><td>Who can check the matching</td><td data-in="An ordinary exchange">The company, and whoever it lets in</td><td data-in="Exchange">Anyone. The rules and every order are public, and <a href="/docs/council/#witness">one command</a> runs a session's blocks again in its first seven days</td></tr>
+            <tr><td>If the company or the operator stops answering</td><td data-in="An ordinary exchange">You depend on it to be paid out</td><td data-in="Exchange">You <a href="/leave/">take your tokens out of the contract yourself</a>, about a day after asking. What you won or lost since the last results isn't in it. They're posted every five minutes</td></tr>
+          </tbody>
+        </table>
+        </div>
+        <p>So a session suits a team that wants a market with its money on Stellar and rules that anyone can check, where makers can still follow the price.</p>
+        <p>For swaps, for offers that stay for hours, and for whoever quotes a few times a minute, Stellar's own order book is better, as <a href="#choose">nobody has to trust an operator</a>.</p>
+        <p>You can try quoting on <a data-app="exchange">Exchange</a>. Its contract moves all your offers in one call without a fee, and matches the orders by public rules, so other market makers can quote beside you. <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/exchange/README.md#join-the-book">Connect yours</a>. One call in a block can change the book, so all who quote and trade there take turns.</p>
+        <p>In return, one operator orders the calls, and a withdrawal needs its signature. So far that's test money.</p>
       </section>
 
       <section id="markets" class="case">
@@ -47,20 +91,20 @@
         <dl class="legs">
           <div><dt>Locked</dt><dd>A market, a round or a position</dd></div>
           <div class="up"><dt>On the session</dt><dd>Orders, matching and payouts</dd></div>
-          <div><dt>Back on Stellar</dt><dd>Cash-outs and the outcome of each round</dd></div>
+          <div><dt>Back on Stellar</dt><dd>Withdrawals and the outcome of each round</dd></div>
         </dl>
       </section>
 
       <section id="payments" class="case">
         <div>
           <h2>Small, frequent payments</h2>
-          <p>People deposit once and pay as they go. The operator holds the tokens until they cash out, so keep amounts small.</p>
+          <p>People deposit once and pay as they go. Stellar holds the tokens, and a withdrawal needs the operator's signature, so keep amounts small.</p>
           <p class="see">Try <a data-app="stream">Stream</a>, or start from <a href="/docs/templates/stream/">its template</a>. <a href="/docs/tokens/">How tokens move</a></p>
         </div>
         <dl class="legs">
           <div><dt>Locked</dt><dd>The terms of a stream. A plain transfer locks nothing</dd></div>
           <div class="up"><dt>On the session</dt><dd>Transfers and allowances</dd></div>
-          <div><dt>Back on Stellar</dt><dd>One cash-out, to any account</dd></div>
+          <div><dt>Back on Stellar</dt><dd>One withdrawal, to any account</dd></div>
         </dl>
       </section>
 

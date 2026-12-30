@@ -4,13 +4,158 @@
 //! [`FlybyPortClient`] to commit them to Stellar or send them home.
 //! A contract that uses neither still runs on a session unchanged; its state
 //! simply lives and ends there.
+//!
+//! [`record!`] defines a record once for this contract and the one on Stellar.
 #![cfg_attr(not(feature = "dev"), no_std)]
 
 extern crate alloc;
 
 use alloc::vec::Vec;
+use core::marker::PhantomData;
+use thruput_sdk::crypto::sha256;
+use thruput_sdk::storage::{Balance, Deletable, Keypath};
 use thruput_sdk::types::BytesM;
 use thruput_sdk::*;
+
+#[doc(hidden)]
+pub mod codec;
+use codec::Field;
+
+/// What the fields of a [`record!`] are made of here.
+#[doc(hidden)]
+pub mod fields {
+    pub use crate::StellarAddress as Address;
+    pub use thruput_sdk::contract_type as stored;
+    pub type BytesN<const N: usize> = [u8; N];
+    pub type Env = ();
+}
+
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __state {
+    ($name:ident $($field:ident: $type:ty),*) => {
+        #[allow(dead_code)]
+        impl $name {
+            pub fn to_state(&self) -> $crate::State {
+                let mut bytes = [0; <Self as $crate::codec::Field>::SIZE];
+                $crate::codec::Field::write(self, &mut bytes);
+                bytes.as_slice().try_into().ok().unwrap()
+            }
+            /// None if the bytes are something else.
+            pub fn from_state(state: &$crate::State) -> Option<Self> {
+                let bytes = state.as_slice();
+                if bytes.len() != <Self as $crate::codec::Field>::SIZE {
+                    return None;
+                }
+                $crate::codec::Field::read(&(), bytes)
+            }
+        }
+        // `for<'a>` has the compiler look at the bounds only where `Sums` asks, so other records are fine without them.
+        impl $crate::Summed for $name
+        where
+            $(for<'a> $type: $crate::Number),*
+        {
+            fn sums(&self, mut each: impl FnMut(i128)) {
+                $(each($crate::Number::sum(&self.$field));)*
+            }
+            fn of(mut next: impl FnMut() -> i128) -> Self {
+                Self { $($field: $crate::Number::of(next())),* }
+            }
+        }
+    };
+}
+
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(message = "`Sums` holds a `u32` or a `u64`, and not a `{Self}`")]
+pub trait Number {
+    fn sum(&self) -> i128;
+    fn of(sum: i128) -> Self;
+}
+
+macro_rules! sums {
+    ($($number:ty)*) => {$(
+        impl Number for $number {
+            fn sum(&self) -> i128 {
+                *self as i128
+            }
+            // Calls in one block can't see each other pass the limit, and a record that can't be read could never go home.
+            fn of(sum: i128) -> Self {
+                sum.try_into().unwrap_or(Self::MAX)
+            }
+        }
+    )*};
+}
+sums!(u32 u64);
+
+#[doc(hidden)]
+pub trait Summed {
+    fn sums(&self, each: impl FnMut(i128));
+    fn of(next: impl FnMut() -> i128) -> Self;
+}
+
+/// A record of numbers that are only added to, in a `Map<_, Node<Sums<_>>>`. Any number of calls that add fit in one block.
+#[derive(Debug)]
+pub struct Sums<T> {
+    at: Keypath,
+    of: PhantomData<fn() -> T>,
+}
+
+impl<T> From<Keypath> for Sums<T> {
+    fn from(at: Keypath) -> Self {
+        Self {
+            at,
+            of: PhantomData,
+        }
+    }
+}
+
+impl<T: Summed> Sums<T> {
+    /// Zeros if nothing was added. A number that has passed its type's limit stays there.
+    pub fn get(&self) -> T {
+        let mut n = 0u32..;
+        T::of(|| Balance::from(self.at.child(&n.next().unwrap())).get())
+    }
+
+    /// Adds what `rule` makes of zeros. So the rule can add, but not read the record, or take away.
+    pub fn add(&mut self, rule: impl FnOnce(&mut T)) {
+        let mut more = T::of(|| 0);
+        rule(&mut more);
+        let mut n = 0u32..;
+        more.sums(|sum| Balance::from(self.at.child(&n.next().unwrap())).increase(sum));
+    }
+}
+
+impl<T: Summed> Deletable for Sums<T> {
+    fn delete_internal(&mut self, exclusive: bool) {
+        let mut n = 0u32..;
+        T::of(|| {
+            Balance::from(self.at.child(&n.next().unwrap())).delete_internal(exclusive);
+            0
+        });
+    }
+}
+
+/// As Stellar's `to_xdr` writes it, and zeros up to the length of the longer kind.
+impl Field for StellarAddress {
+    const SIZE: usize = 44;
+    fn write(&self, bytes: &mut [u8]) {
+        let xdr = self.to_stellar();
+        bytes[..xdr.as_slice().len()].copy_from_slice(xdr.as_slice());
+    }
+    fn read(_: &(), bytes: &[u8]) -> Option<Self> {
+        Self::from_stellar(bytes).or_else(|| Self::from_stellar(&bytes[..40]))
+    }
+}
+
+impl<const N: usize> Field for [u8; N] {
+    const SIZE: usize = N;
+    fn write(&self, bytes: &mut [u8]) {
+        bytes.copy_from_slice(self);
+    }
+    fn read(_: &(), bytes: &[u8]) -> Option<Self> {
+        bytes.try_into().ok()
+    }
+}
 
 /// Sizes match the limits of the hub on Stellar.
 pub type Key = BytesM<128>;
@@ -335,7 +480,7 @@ pub struct PriceEvent {
     pub at: TimePoint,
 }
 
-/// A price posted by its keeper as often as every block. A block sees the
+/// A price posted by its keeper up to ten times a second. A block sees the
 /// price of the block before it.
 #[contract(throws = FeedError, emits(PriceEvent))]
 pub trait FlybyFeed {
@@ -403,6 +548,13 @@ pub trait FlybyTasks {
     fn run(&mut self, app: &ContractAddress, tag: u64);
 }
 
+/// How long the session was away, in nanoseconds, if a timer that looks far more often than `away_ms` last did so at `last`.
+/// Nobody could call anything then, so no time limit may run on.
+pub fn away_since(last: TimePoint, away_ms: u64) -> Option<u64> {
+    let gap = (*get_block_timepoint()).saturating_sub(*last);
+    (gap > away_ms * 1_000_000).then_some(gap)
+}
+
 /// Implemented by a contract that schedules tasks.
 #[contract]
 pub trait FlybyTick {
@@ -450,7 +602,7 @@ pub struct Validators {
     pub keys: Vec<[u8; 32]>,
 }
 
-/// What the validators of Stellar agreed on for a ledger, signed by the one that proposed it.
+/// What one of Stellar's validators proposed for a ledger, and signed.
 #[contract_type]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ledger {
@@ -472,6 +624,29 @@ pub struct Sealed {
     pub hashes: Vec<[u8; 32]>,
     pub secrets: Vec<Option<[u8; 32]>>,
     pub answer: Option<Answer>,
+}
+
+/// The most secrets that one number takes.
+pub const MOST_SECRETS: usize = 4;
+
+impl Sealed {
+    /// The number, once the operator's part and every secret are there. One that a ledger opens has none here.
+    pub fn number(&self) -> Option<[u8; 32]> {
+        let secrets: Vec<_> = self.secrets.iter().copied().collect::<Option<_>>()?;
+        let part = self.answer?.value;
+        (!secrets.is_empty()).then(|| opened(&part, &secrets))
+    }
+}
+
+/// The number that the operator's part and the users' secrets give.
+pub fn opened(part: &[u8; 32], secrets: &[[u8; 32]]) -> [u8; 32] {
+    let mut bytes = [0; 48 + 32 * MOST_SECRETS];
+    bytes[..16].copy_from_slice(b"flyby_random/end");
+    bytes[16..48].copy_from_slice(part);
+    for (at, secret) in bytes[48..].chunks_exact_mut(32).zip(secrets) {
+        at.copy_from_slice(secret);
+    }
+    *sha256(&bytes[..48 + 32 * secrets.len()])
 }
 
 /// The operator's part.
@@ -600,7 +775,12 @@ pub trait FlybyRandom {
     #[contract(effect = "stateChanging")]
     fn open(&mut self, app: &ContractAddress, tag: u64, place: u32, secret: [u8; 32]);
 
-    /// Adds the ledger that a request waits for. Anyone may.
+    /// Adds a user's secret without a call to the app, so that no app can keep it out. `open` with one of them
+    /// gives the app its number then.
+    #[contract(effect = "stateChanging")]
+    fn put(&mut self, app: &ContractAddress, tag: u64, place: u32, secret: [u8; 32]);
+
+    /// Adds the ledger that a request waits for: the only one that closes from one to six seconds after the operator's part. Anyone may.
     #[contract(effect = "stateChanging")]
     fn bring(&mut self, app: &ContractAddress, tag: u64, ledger: &Ledger);
 
@@ -683,8 +863,40 @@ pub trait FlybyKeys {
 }
 
 #[cfg(test)]
+#[path = "../../../stellar/sdk/src/every.rs"]
+mod every;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    use crate::every::{BYTES, Every, Inner};
+
+    #[test]
+    fn a_record_is_the_same_bytes_as_on_stellar() {
+        let every = Every {
+            a: 1,
+            b: -2,
+            c: 3,
+            d: -4,
+            e: 5,
+            f: -6,
+            g: true,
+            account: StellarAddress::Account([7; 32]),
+            contract: StellarAddress::Contract([8; 32]),
+            h: [9; 3],
+            inner: Inner { last: 10 },
+        };
+        assert_eq!(every.to_state().as_slice(), BYTES);
+        let read = |bytes: &[u8]| Every::from_state(&bytes.try_into().unwrap());
+        assert_eq!(read(&BYTES), Some(every));
+        assert_eq!(read(&BYTES[1..]), None);
+        for (at, wrong) in [(56, 2), (60, 1), (108, 9)] {
+            let mut bytes = BYTES;
+            bytes[at] = wrong;
+            assert_eq!(read(&bytes), None);
+        }
+    }
 
     #[test]
     fn stellar_addresses_read_as_stellar_writes_them() {
@@ -700,4 +912,35 @@ mod tests {
             assert_eq!(StellarAddress::from_stellar(&bytes[..39]), None);
         }
     }
+}
+
+/// A price as it came, with all that was known of the market then.
+#[cfg(feature = "moments")]
+#[contract_type]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Moment {
+    pub quote: Quote,
+    /// Of its second, up to it.
+    pub low: u64,
+    pub high: u64,
+    /// Whether the markets it was made from were unusually far apart.
+    pub apart: bool,
+    /// When the oldest offer that it was made from was seen, in nanoseconds: never later than it came.
+    pub seen: u64,
+}
+
+/// What a feed still knows of its last few thousand prices.
+#[cfg(feature = "moments")]
+#[contract]
+pub trait FlybyMoments {
+    /// As `push`, for a price of markets that are unusually far apart.
+    fn push_apart(&mut self, price: u64, seen: u64, until: u64);
+
+    /// The first price that came at `at` or later, in nanoseconds. None if none did yet, or if `at` is before all that are kept.
+    #[contract(effect = "readOnly")]
+    fn first(&self, at: u64) -> Option<Moment>;
+
+    /// The first price that was seen at `at` or later, so nothing in it is older than that. None as for `first`.
+    #[contract(effect = "readOnly")]
+    fn seen_since(&self, at: u64) -> Option<Moment>;
 }

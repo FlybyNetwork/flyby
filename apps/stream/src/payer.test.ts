@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
-import { TOKEN, toEngine } from "@flyby/sdk";
+import { setImmediate as turn } from "node:timers/promises";
+import { standIn, TOKEN, toEngine } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
-import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Transaction } from "@stellar/stellar-sdk";
+import { Account, Keypair, type Operation, rpc, scValToNative, StrKey, type Transaction, xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
-import { address, localStorage, session, signer } from "../../pretend.ts";
+import { address, inBrowser, localStorage, session, signer } from "../../pretend.ts";
 import type { SignedIn } from "../../signin.ts";
 import { earned, needed, Payer } from "./payer.ts";
 import { Streams, stream as types } from "./stream.ts";
@@ -152,10 +153,10 @@ test("a pause waits for no other call of this player", async (t) => {
 /** A call's events: what it had the token send, and which stream that was for. */
 type Sent = { to: string; amount: bigint; total: bigint; player?: number } | { collected: bigint } | { over: bigint; returned: bigint };
 /** A page whose session shows these calls, the newest first. It tells how much of a stream's money is still to come, and which total it waits for. */
-function pageOf(t: TestContext, calls: Sent[][]) {
+function pageOf(t: TestContext, calls: Sent[][], oldest = 1n) {
   const { me } = payer();
   const events = <T>(turn: (sent: Sent) => T | undefined) => (({ events }: { events: Sent[] }) => events.flatMap((one) => turn(one) ?? [])) as never;
-  t.mock.method(flyby_engine.v0_1.ExitEvent, "allFromReceipt", events((one) => ("to" in one ? { topics: { player: address(one.player ?? 1) }, fields: { ...one, to: toEngine(one.to) } } : undefined)));
+  t.mock.method(flyby_engine.v0_1.ExitEvent, "allFromReceipt", events((one) => ("to" in one ? { topics: { player: one.player ? address(one.player) : standIn(one.to) }, fields: { ...one, to: toEngine(one.to) } } : undefined)));
   t.mock.method(types.v0_1.CollectEvent, "allFromReceipt", events((one) => ("collected" in one ? { topics: { stream: one.collected } } : undefined)));
   t.mock.method(types.v0_1.OverEvent, "allFromReceipt", events((one) => ("over" in one ? { topics: { stream: one.over }, fields: one } : undefined)));
   const { flyby } = me as unknown as { flyby: { client: object } };
@@ -167,15 +168,15 @@ function pageOf(t: TestContext, calls: Sent[][]) {
     getEvents: async ({ cursor = 0 }: { cursor?: number }) => {
       const mine = calls.filter((call) => call.some((one) => ("collected" in one ? one.collected : "over" in one ? one.over : undefined) === asked));
       const isBehind = !cursor && indexed < 9n;
-      return { latestIndexedBlockHeight: indexed++, nextCursor: cursor < mine.length ? cursor + 1 : null, events: isBehind ? [{ transactionHash: calls.at(-1) }] : mine.slice(Math.max(0, cursor - 1), cursor).map((transactionHash) => ({ transactionHash })) };
+      return { oldestIndexedBlockHeight: oldest, latestIndexedBlockHeight: indexed++, nextCursor: cursor < mine.length ? cursor + 1 : null, events: isBehind ? [{ transactionHash: calls.at(-1) }] : mine.slice(Math.max(0, cursor - 1), cursor).map((transactionHash) => ({ transactionHash })) };
     },
     waitForTransactionReceipt: async (events: Sent[]) => ({ events }),
   });
   return async (id: bigint, to: string, paid: bigint) => {
     [asked, indexed] = [id, 8n];
     let left: bigint | undefined;
-    await me.landed(id, to, (amount) => { left = amount; }, { paid: async (of: { to: string }) => (assert.equal(of.to, to), { result: paid }) } as unknown as Parameters<typeof me.landed>[3]);
-    return [left, waitsFor];
+    const landed = await me.landed(id, to, (amount) => { left = amount; }, { paid: async (of: { player: Uint8Array; to: string }) => (assert.deepEqual([of.player, of.to], [standIn(to), to]), { result: paid }) } as unknown as Parameters<typeof me.landed>[3]);
+    return landed === undefined ? "too old" : [left, waitsFor];
   };
 }
 const [worker, other] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
@@ -191,6 +192,11 @@ test("money counts as with the worker only once Stellar has paid the call that s
   assert.deepEqual(await coming(2n, worker, 10n), [20n, 30n]);
   assert.deepEqual(await coming(2n, worker, 30n), [0n, 30n]);
   await assert.rejects(coming(2n, Keypair.random().publicKey(), 10n), /does not show/);
+});
+
+test("payouts from before the oldest block there is are called too old, and later ones still count", async (t) => {
+  const coming = pageOf(t, [[{ to: worker, amount: 20n, total: 30n }, { collected: 2n }], [{ to: other, amount: 5n, total: 5n }, { over: 3n, returned: 5n }]], 50n);
+  assert.deepEqual([await coming(1n, worker, 0n), await coming(3n, worker, 0n), await coming(2n, worker, 10n)], ["too old", "too old", [20n, 30n]]);
 });
 
 test("of two streams to one worker neither counts what the other paid, nor what it still has to", async (t) => {
@@ -266,4 +272,38 @@ test("a press brings more test money when the next stream takes more than is lef
   me.takes = 60n * TOKEN;
   await me.start(none, none);
   assert.deepEqual([made.asked.deposits.length, made.balances[engine]], [1, 140n * TOKEN]);
+});
+
+test("whoever closes a stream on a new device first gets what the call costs, and one whose faucet is empty still tries", async (t) => {
+  const { flyby } = session(), did: string[] = [];
+  const me = new Payer(flyby, { home, app: toBase58(address(1)) });
+  t.mock.method(console, "warn", () => {});
+  Object.assign(me, { call: async () => void did.push("close") });
+  Object.assign(flyby, { faucet: async () => void did.push("faucet") });
+  await me.close(7n);
+  Object.assign(flyby, { faucet: async () => { throw new Error("Too many faucet requests"); } });
+  await me.close(7n);
+  assert.deepEqual(did, ["faucet", "close", "close"]);
+});
+
+test("a browser asks Stellar about what was earned, in the bytes that the session sends", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { me } = payer();
+  t.mock.method(me, "look", async () => ({ paid: (3n << 64n) + 10n }));
+  const asked: { key: Uint8Array; old: Uint8Array; new: Uint8Array }[] = [];
+  let said: boolean | undefined;
+  await inBrowser(async () => {
+    void me.broke({ id: 1n, session: 2n, payer: passkey }, {
+      stream: async () => ({ result: { unwrap: () => ({ over: false }) } }),
+      flyby_check: async (args: (typeof asked)[0]) => (asked.push(args), { result: { isOk: () => false } }),
+    } as unknown as Parameters<typeof me.broke>[1]).then((it) => { said = it; });
+    for (let i = 0; i < 60; i++) {
+      await turn();
+      t.mock.timers.tick(5000);
+    }
+  });
+  assert.equal(said, true);
+  const [{ key, old, new: state }] = asked as [(typeof asked)[0]];
+  assert.deepEqual([scValToNative(xdr.ScVal.fromXdr(key)), old.length], [[passkey, 1n], 0]);
+  assert.deepEqual(state, Uint8Array.from([...new Uint8Array(7), 3, ...new Uint8Array(7), 10]));
 });

@@ -80,7 +80,7 @@ export interface Caller {
   rounds(seat: number): Promise<number | undefined>;
   end(): Promise<unknown>;
 }
-interface Options {
+export interface Options {
   /** Where someone was at a moment, by the contract's own sum (Match.placed). */
   placed(fighter: Fighter, then: number): Point;
   report(event: Record<string, unknown>): void;
@@ -92,6 +92,8 @@ interface Options {
   clock?(): number;
   company?: number;
   difficulty?: number;
+  /** All of them play, with nobody else there. */
+  isAlone?: boolean;
 }
 
 const why = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -382,7 +384,8 @@ export class Company {
       clock = this.#clock();
     const names = this.bots.map((b) => b.caller.name);
     const people = arena.here().filter((f) => !names.includes(f.name)).length;
-    const wanted = people ? Math.max(0, (this.#o.company ?? COMPANY) - people) : 0;
+    const { isAlone } = this.#o;
+    const wanted = isAlone ? this.bots.length : people ? Math.max(0, (this.#o.company ?? COMPANY) - people) : 0;
     const { round } = arena,
       now = arena.now();
     const seats = new Map([...arena.fighters.values()].map((f) => [f.name, f.seat]));
@@ -395,7 +398,7 @@ export class Company {
       this.#mind.forget(seat);
     }
     // A win is kept even if its winner closed the page.
-    if ((people || arena.contested()) && now > round.ends + 500 && clock > this.#ending && this.bots[0]) {
+    if ((people || isAlone || arena.contested()) && now > round.ends + 500 && clock > this.#ending && this.bots[0]) {
       this.#ending = clock + 2000;
       void this.#act(this.bots[0], this.bots[0].caller.end());
     }
@@ -409,7 +412,7 @@ export class Company {
         [bot.seat, bot.body, bot.up] = [seat, undefined, undefined];
         if (seat !== undefined) {
           const skill = Math.max(0, Math.min(1, (this.#o.difficulty ?? DIFFICULTY) + (Math.random() - 0.5) / 2));
-          // Holdfast's own ranges (bot.rs SKILL and Bot::playing).
+          // The ranges Bot::new draws from: SKILL in rules/src/bot/character.rs, and 0.6 to 1 in rules/src/bot.rs.
           this.#mind.bot(seat, Math.floor(Math.random() * 2 ** 32), 0.25 + 0.35 * skill, 0.6 + 0.4 * skill);
         }
       }

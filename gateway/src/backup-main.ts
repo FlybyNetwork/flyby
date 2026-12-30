@@ -22,8 +22,10 @@ async function main() {
   const [copy, dir] = [named(given), values.dir ? named(values.dir) : join("data", network)];
   const ledger = ledgerOf(openRpc({ ...NETWORKS[network], ...(values.rpc && { rpcUrl: values.rpc }) }));
   if (what === "save") {
-    const files = await saveCopy(dir, copy, ledger);
-    return `Copied ${files} files to ${copy}. Whoever has them can sign as you. The copy is good until the session sends Stellar anything more, so make a new one each time it stops`;
+    const { files, unknown } = await saveCopy(dir, copy, ledger);
+    const copied = `Copied ${files} files to ${copy}. Whoever has them can sign as you`;
+    if (unknown) throw new Error(`${copied}. But Stellar didn't confirm that this folder is the newest, so restore may refuse the copy later: ${unknown}. Save another one to a new folder before you rely on it. --rpc names another server`);
+    return `${copied}. The copy is good until the session sends Stellar anything more, so make a new one each time it stops`;
   }
   const at = await restoreCopy(copy, dir, ledger);
   const { council } = load(join(dir, "session.json")) as { council?: { members: object[] } };

@@ -120,7 +120,17 @@ test("a price is held back when the second opinion is too far off, not when ther
   assert.equal(seen(undefined, 100), undefined);
 });
 
-test("one exchange alone is not believed", () => {
+test("a price that is held back says for which of its sources", () => {
+  const why = (source: PriceSource) => (source.latest(), source.why!());
+  const none = { ...says(), why: () => "Too few are heard" };
+  assert.match(why(checked(says(100), says(102), 0.01))!, /disagrees/);
+  assert.equal(why(checked(none, says(102), 0.01)), "Too few are heard");
+  assert.match(why(backed(says(100), says()))!, /No second source/);
+  assert.equal(why(backed(none, says(100))), "Too few are heard");
+  assert.match(why(backed(checked(says(100), says(102), 0.01), says(102)))!, /disagrees/);
+});
+
+test("our own price alone is not believed", () => {
   const seen = (...others: (number | undefined)[]) => backed(says(100), ...others.map(says)).latest()?.price;
   assert.equal(seen(undefined, undefined), undefined);
   assert.equal(seen(99, undefined), 100);

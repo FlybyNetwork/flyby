@@ -138,6 +138,11 @@ export function untilReady(name: string, { spawn, ready, again, old = false, pat
   });
 }
 
+/** A setup left this session without its app, and said why. Trying again changes nothing. */
+export class NotHere extends Error {}
+/** The exit code that says so: NOT_HERE in launch.ts. */
+const NOT_HERE = 3;
+
 /** Runs a part that finishes by itself. One that fails is tried again, a few times until it stops everything or throws, or without end if it is `again`. */
 export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit, isStopping, stop, tell }: Pick<Part, "spawn" | "pause" | "limit" | "isStopping" | "stop"> & { again: () => boolean; /** Told what a run said is wrong, or nothing. */ tell?: (text: string) => void }) {
   return new Promise<void>((done, fail) => {
@@ -153,6 +158,10 @@ export function untilDone(name: string, { spawn, again, pause = PAUSE_MS, limit,
           return done();
         }
         if (isStopping()) return;
+        if (code === NOT_HERE) {
+          errors.letOut();
+          return fail(new NotHere(`${name} left the app where it is, for the reason above`));
+        }
         const isLast = ++failed >= TRIES || time.isLate();
         const ends = isLast && !again();
         const what = `${name} ${time.isLate() ? `was not ready after ${limit! / 60_000} minutes` : `failed (${code})`}${errors.why()}`;
@@ -219,20 +228,23 @@ export async function holder(gateway: string) {
 export const waysOf = (listed: Record<string, string[]>, { app, waysOut }: { app: string; waysOut?: string[] }, old: boolean) =>
   (old && listed[app]) || waysOut || [];
 
-/** Gives a page that is not made again what the setup says now, such as that its contracts are old: `live/check.ts` goes by it. */
-export function tell(served: string, file: string) {
+const appIn = (file: string) => (JSON.parse(readFileSync(file, "utf8")) as { app?: string }).app;
+/** Gives a page that is up what the setup says now, such as that its contracts are old: `live/check.ts` goes by it. One that was made for
+ * another contract would call this one wrongly, so it's left alone, and the answer is false. `isNew` if it was just made for this one. */
+export function tell(served: string, file: string, isNew = false) {
   const to = join(served, basename(file));
-  if (!existsSync(to)) return;
+  if (!existsSync(to)) return true;
+  if (!isNew && appIn(to) !== appIn(file)) return false;
   copyFileSync(file, `${to}.new`);
   renameSync(`${to}.new`, to);
+  return true;
 }
 
-/** Writes down what a page reads of its contract, also for the page that is up, unless that is about another contract: it is made again then. */
+/** Writes down what a page reads of its contract, also for the page that is up. One for another contract is made again. */
 export function publish(file: string, its: { app: string; [more: string]: unknown }, served?: string) {
   writeFileSync(`${file}.new`, JSON.stringify(its));
   renameSync(`${file}.new`, file);
-  const up = served && join(served, basename(file));
-  if (up && existsSync(up) && JSON.parse(readFileSync(up, "utf8")).app === its.app) tell(served, file);
+  if (served) tell(served, file);
 }
 
 export interface Template {
@@ -252,7 +264,7 @@ export async function bringUp(name: string, { setUp, isOld, program, page, say, 
   await setUp();
   const old = isOld();
   if (program && old) {
-    say(`${name}: its contracts are older than this code, so its program may not work with them. Everything else goes on. To use the new ones: (cd apps/${name} && node deploy.ts --dir data/${network} --replace), then start again. What users left in the old ones stays there.`);
+    say(`${name}: its contracts are older than this code, so its program may not work with them. Everything else goes on. To use the new ones: (cd apps/${name} && node deploy.ts --dir data/${network} --replace), then start again. If users still have something in the old ones, that stops and says how to go on.`);
   }
   await program?.(old);
   await page(old);

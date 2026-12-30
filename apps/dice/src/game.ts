@@ -158,10 +158,10 @@ export class Game extends Loan {
     if (!found) return;
     const landings = [RollEvent.filter({ addresses: [this.#app], topics: { delegation } })];
     const read = (event: Parameters<typeof RollEvent.decode>[0], block: bigint) => ({ block, landed: RollEvent.decode(event) });
-    // It lands in the transaction that opens it.
+    // It lands in the transaction that opens it, or later if the secret was only put down. No other roll of the game can come between.
     const [landing] = await past(client, landings, read, () => true, undefined, undefined, found.opened);
     const [last] = await past(client, landings, read, () => true);
-    if (landing?.block !== found.opened) throw new Told("The session shows no die for this number, so it can't be checked.");
+    if (!landing) throw new Told("The session shows no die for this number, so it can't be checked.");
     const { face: side, lost } = landing.landed!.fields;
     // As `face` in contract/src/lib.rs.
     const first = new DataView(found.number.buffer, found.number.byteOffset).getUint32(0);

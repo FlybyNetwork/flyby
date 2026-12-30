@@ -55,7 +55,7 @@ ours4 80 s: block 5221, 62/s, 355 MB, load 2.59
 ours4 90 s: block 5801, 58/s, 359 MB, load 2.50
 ours4 100 s: block 6361, 56/s, 367 MB, load 2.42
 
-The engine that npm start installs, its folder on the disk
+Thruput's release, its folder on the disk
 released 10 s: block 141, 14/s, 324 MB, load 2.53
 released 20 s: block 461, 32/s, 327 MB, load 2.53
 released 30 s: block 801, 34/s, 330 MB, load 2.76
@@ -76,10 +76,25 @@ ours-memory 50 s: block 22701, 508/s, 448 MB, load 1.95
 ours-memory 60 s: block 28001, 530/s, 487 MB, load 2.10
 ours-memory 70 s: block 30001, 200/s, 527 MB, load 1.85
 
-The engine that npm start installs, its folder in memory
+Thruput's release, its folder in memory
 released-memory 10 s: block 401, 40/s, 326 MB, load 2.62
 released-memory 20 s: block 1001, 60/s, 333 MB, load 2.37
 released-memory 30 s: block 1601, 60/s, 342 MB, load 2.16
 released-memory 40 s: block 2101, 50/s, 353 MB, load 2.14
 released-memory 50 s: block 2601, 50/s, 361 MB, load 2.60
 released-memory 60 s: block 3301, 70/s, 367 MB, load 2.66
+
+== On the same PC while it had much else to do. 30 December 2026, 03:57 to 04:01 UTC
+Commit aa919ff4 and our engine flyby.3, on 4 threads, with the machine's load at 31 to 33. One ran after the other, with the session beside it on the same threads.
+The blocks are the first 1419 of a session on a local Stellar. For 75 seconds six players sent each other tokens in it. Nobody played while its blocks were run again.
+Each line: what ran, blocks a second, and from which block to which.
+
+The engine waits for the disk. That's five waits for each block
+witness: 17/s, 61 to 561
+witness: 15/s, 61 to 521
+member: 16/s, 61 to 541
+
+The engine doesn't wait, as in the member's image (eatmydata before the engine, and not before the member)
+member: 176/s, 61 to 1441. It stopped there, as it had all of them and the few that the session made since
+
+A wait took 17 to 23 ms on average that night, over 100 small writes each time, with a load of 28 to 34. We didn't measure it on 28 December.

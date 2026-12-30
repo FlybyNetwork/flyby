@@ -14,6 +14,7 @@ import { blocksIn, engineAddress, friendbot, gas, NETWORKS, openFlyby, openWalle
 import { FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { blockHeight, Ed25519Signer, toBase58 } from "@thruputchain/client";
+import { engine } from "../src/node.ts";
 
 const { values } = parseArgs({ options: { rounds: { type: "string", default: "10" }, port: { type: "string", default: "9787" } } });
 const url = `http://127.0.0.1:${values.port}`;
@@ -51,8 +52,7 @@ async function kill() {
   return pids.length;
 }
 
-const engine = execFileSync(process.env.FLYBY_ENGINE ? join(process.env.FLYBY_ENGINE, "thruput") : join(import.meta.dirname, "../../.tools/bin/thruput"), ["--version"], { encoding: "utf8" }).trim();
-console.log(`engine: ${engine}\ndata: ${dir}`);
+console.log(`${await engine()}\ndata: ${dir}`);
 let isBad = false;
 try {
   await start();

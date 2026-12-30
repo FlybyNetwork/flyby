@@ -43,8 +43,8 @@ fn run&lt;R: xdr::WriteXDR + 'static&gt;(
     self.run("alice", || counter().increment(1))
 }</code></pre>
 <pre data-name="Run them"><code>cd engine
-cargo test -p garden          # an app made with npm run new
-cargo test -p flyby-counter   # the counter's own</code></pre>
+cargo test -p garden</code></pre>
+<p>That's for an app called garden. The counter's own are in <code>flyby-counter</code>.</p>
 <ul>
 <li>Call <code>next_block</code> between two calls that write <a href="/docs/session/#one-block">the same value</a> with <code>set_exclusive</code>. On a session one of them waits, but in a test it fails.</li>
 <li>Two plain <code>set</code>s to the same new value both pass, as on a session. Check the value too.</li>
@@ -86,6 +86,12 @@ cargo test -p flyby-counter   # the counter's own</code></pre>
     (chain, hub, counter)
 }
 
+fn counted(chain: &amp;Env, total: u64) -> Bytes {
+    let mut count = Count::new();
+    count.add(total);
+    count.to_state(chain)
+}
+
 #[test]
 fn a_count_goes_out_and_comes_home() {
     let (chain, hub, counter) = world();
@@ -95,7 +101,7 @@ fn a_count_goes_out_and_comes_home() {
     assert_eq!(counter.try_increment(&amp;user), Err(Ok(Error::Delegated)));
     // What the operator signs once the session has committed, and again to send the record home.
     let commit = |number, count: u64, home| {
-        let state = Bytes::from_array(&amp;chain, &amp;count.to_be_bytes());
+        let state = counted(&amp;chain, count);
         let key = user.clone().to_xdr(&amp;chain);
         hub.commit(&amp;counter.address, &amp;key, id, number, &amp;state, home, None)
     };
@@ -111,14 +117,14 @@ fn only_the_hub_brings_a_count_home() {
     let user = Address::generate(&amp;chain);
     // From here on, nobody has signed anything.
     chain.set_auths(&amp;[]);
-    let state = Bytes::from_array(&amp;chain, &amp;9u64.to_be_bytes());
+    let state = counted(&amp;chain, 9);
     let forged = counter.try_flyby_undelegate(&amp;user.clone().to_xdr(&amp;chain), &amp;state);
     assert!(forged.is_err());
     assert_eq!(counter.count(&amp;user), 0);
 }</code></pre>
 <pre data-name="Run them"><code>cd stellar
-cargo test -p flyby-garden     # an app made with npm run new
-cargo test -p flyby-counter    # the counter's own</code></pre>
+cargo test -p flyby-garden</code></pre>
+<p>The counter's own are in <code>flyby-counter</code> here too.</p>
 </section>
 <section id="the-whole-trip">
 <h2>Full trip</h2>

@@ -1,6 +1,6 @@
 // Makes a new app in apps/<name>: a contract for each side, a program that deploys them, and a page.
 // It starts out as a working counter, or as one of the templates.
-// Usage: npm run new -- <name> [--from dice|auction|predict|budget|stream]
+// Usage: npm run new -- <name> [--from budget|stream|auction|predict|dice]
 // With --out <folder> --rev <commit>, sdk/pack.ts has it make a project for sdk/src/create.ts to copy. That one needs nothing else of
 // this repository, and takes the crates from the commit on GitHub.
 
@@ -8,13 +8,13 @@ import { execFileSync } from "node:child_process";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
-import { renamed } from "./apps/renamed.ts";
+import { renamed, WITHOUT_WALLET } from "./apps/renamed.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
 import { FILE, fileOf, isKey, REPOSITORY, SDK, whyNotCalled } from "./sdk/src/project.ts";
 
 const root = import.meta.dirname;
 const SESSION = "https://session.flyby.network";
-const TEMPLATES = ["dice", "auction", "predict", "budget", "stream"];
+const TEMPLATES = ["budget", "stream", "auction", "predict", "dice"];
 const { values: { from, out, rev }, positionals: [name = ""] } = parseArgs({ allowPositionals: true, options: { from: { type: "string" }, out: { type: "string" }, rev: { type: "string" } } });
 const app = join(out ?? root, "apps", name);
 if (name && existsSync(app)) fail(`apps/${name} is there already`);
@@ -59,7 +59,7 @@ Next, with \`npm start\` running in another terminal:
 
   apps/${name}/stellar     the contract that owns the records
   apps/${name}/contract    the contract that changes them on the session
-  apps/${name}/src         the page`);
+${from ? "" : `  apps/${name}/stellar/src/record.rs   what a record is, for both and the page\n`}  apps/${name}/src         the page`);
 
 function counter() {
   copy("apps/starter", ".");
@@ -69,7 +69,7 @@ function counter() {
   change("stellar/Cargo.toml", ["flyby-counter", `flyby-${name}`]);
   change("contract/Cargo.toml", ["flyby-counter", name], ["flyby_counter", name]);
   change("contract/src/main.rs", ["flyby_counter", name]);
-  change("contract/src/lib.rs", ["`stellar/counter`", `\`apps/${name}/stellar\``]);
+  change("contract/src/lib.rs", ["`stellar/counter`", `\`apps/${name}/stellar\``], ["../../../stellar/counter/src/record.rs", "../../stellar/src/record.rs"]);
   change("contract/tests/session.rs", ["flyby_counter", name]);
   change("deploy.ts",
     ["@flyby/sdk/bindings/flyby_counter.ts", `./src/${name}.ts`],
@@ -96,12 +96,17 @@ function own(out: string) {
       files.push(at);
     }
   }
-  change("../why.ts", [`import { WalletError } from "./wallet.ts";\n`, ""], ["  if (e instanceof WalletError) return ALONE;\n", ""]);
+  change("../why.ts", ...WITHOUT_WALLET);
   // A project's keys are in its data folders only, and its other files can have any name but keys.json.
-  change("../preview.ts", [`, \`*-\${"[A-Za-z0-9]".repeat(32)}*.json*\`, "{key,keys,keeper,host,site}.json*"`, `, "**/keys.json"`], [" Their files stay in here by name too, if the folder was moved.", ""]);
+  change("../preview.ts", [`, \`*-\${"[A-Za-z0-9]".repeat(32)}*.json*\`, "{key,keys,keeper,host,site,owner}.json*"`, `, "**/keys.json"`], [" Their files stay in here by name too, if the folder was moved.", ""]);
   const both = ["Cargo.toml", "Cargo.lock"].flatMap((file) => [`engine/${file}`, `stellar/${file}`]);
   for (const file of [...both, "engine/.cargo", "engine/rust-toolchain.toml", "engine/thruput.toml", "contracts/build.sh", "contracts/sources.sh", "tsconfig.json"]) cpSync(join(root, file), join(out, file), { recursive: true });
   writeFileSync(join(out, "contracts/sources.txt"), "");
+  // One that its page opens copies of has to be the very file whose hash is in its code, and another build could make another.
+  const deploys = readFileSync(join(app, "deploy.ts"), "utf8");
+  for (const file of readdirSync(join(root, "contracts/stellar"))) {
+    if (deploys.includes(`"${file.replace(".wasm", "")}"`)) cpSync(join(root, "contracts/stellar", file), join(out, "contracts/stellar", file));
+  }
   for (const side of ["engine", "stellar"]) {
     const path = join(out, side, "Cargo.toml");
     writeFileSync(path, readFileSync(path, "utf8")
@@ -112,10 +117,12 @@ function own(out: string) {
     const lock = join(out, side, "Cargo.lock");
     writeFileSync(lock, readFileSync(lock, "utf8").replace(/\[\[package\]\]\nname = .+\nversion = .+\n(?!source)(?:dependencies = \[[^\]]*\]\n)?\n?/g, ""));
   }
+  // None of the contracts that it names is there, whichever they are.
+  const build = join(out, "contracts/build.sh");
+  writeFileSync(build, readFileSync(build, "utf8").replace(/^  (engine|stellar)="[a-z][a-z ]*"$/gm, '  $1=""'));
   change("../../contracts/build.sh",
     [`$(sed -n 's/^export const THRUPUT = "\\(.*\\)";/\\1/p' gateway/src/version.ts)`, THRUPUT],
-    ['engine="port token counter feed tasks random keys"', 'engine=""'],
-    ['stellar="hub counter guard worth standings"', 'stellar=""'],
+    ["cargo install thruput --version $version --locked --force --root .tools", "npm run setup"],
     ['if [ $# -eq 0 ]; then cp "$on_stellar/wasm32v1-none/release/flyby_probe.wasm" contracts/stellar/; fi\n', ""],
     ["sdk/src/bindings/tmp", "contracts/tmp"],
     ["sdk/src/bindings/stellar/$name", "apps/$name/src/bindings"],
@@ -132,11 +139,11 @@ function own(out: string) {
   // An install can leave the app's own client out: without scripts, or before the app's folder is there.
   change("package.json", ["node deploy.ts", "flyby link && node deploy.ts"], ['"build": "', '"build": "flyby link && ']);
   // Also in a build, which would look for a session on each visitor's computer.
-  change("src/main.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
+  change("../gateway.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   const scripts = {
     // The same as `unfit` of gateway/src/install.ts says, as none of our code is there yet.
-    setup: `if [ "$(uname)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then echo "The compiler doesn't run on a Mac with an Intel chip. Work on Linux there, for example in Docker." >&2; exit 1; fi; cargo install thruput --version ${THRUPUT} --locked --root .tools && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
+    setup: `if [ "$(uname)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" != 1 ]; then echo "The compiler doesn't run on a Mac with an Intel chip. Work on Linux there, for example in Docker." >&2; exit 1; fi; command -v cargo >/dev/null || { echo "This needs Rust, from https://rustup.rs. Then open a new terminal and run it again." >&2; exit 1; }; cargo install thruput --version ${THRUPUT} --locked $(.tools/bin/thruput --version >/dev/null 2>&1 || echo --force) --root .tools && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
     contracts: "sh contracts/build.sh",
     new: "flyby new",
     dev: `npm run dev -w @flyby/${name}`,

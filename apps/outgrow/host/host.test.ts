@@ -43,13 +43,9 @@ mock.module("../src/game.ts", { namedExports: { ...real, keptOf: async () => ({ 
 /** The contracts on Stellar that were renewed, and whether that fails. */
 const renewed: string[] = [];
 let isRefused = false;
-mock.module("@flyby/sdk/bindings/stellar/outgrow/index.js", { namedExports: { Client: class {
-  id: string;
-  constructor({ contractId }: { contractId: string }) { this.id = contractId; }
-  rounds = async () => ({ signAndSend: async () => {
-    if (isRefused) throw new Error("Stellar is away");
-    renewed.push(this.id);
-  } });
+mock.module("../../renew.ts", { namedExports: { ...(await import("../../renew.ts")), renew: async (_net: object, _payer: object, contracts: string[]) => {
+  if (isRefused) throw new Error("Stellar is away");
+  renewed.push(...contracts);
 } } });
 const { spend, startHost } = await import("./host.ts");
 let allowed = 0n, isAway = false;
@@ -70,13 +66,13 @@ test("the hourly limit holds over a new start of the host, and what was refused 
 });
 
 /** A host with an empty arena, a purse and a Stellar that takes each deposit once, however often it is asked. */
-async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[] }) => Promise<void>, bots: string[] = [], rounds?: string) {
+async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[]; wrong: Set<string>; well: string[] }) => Promise<void>, bots: string[] = [], rounds?: string) {
   const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json"), key = "11".repeat(32);
   writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit, rounds }));
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
-  mock.method(globalThis, "fetch", async () => ({ json: async () => ({}) }));
+  mock.method(globalThis, "fetch", async () => ({ json: async () => status }));
   const at = {
-    purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[],
+    purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[], wrong: new Set<string>(), well: [] as string[],
     kept: () => JSON.parse(readFileSync(file, "utf8")).deposit,
     after: async (ms: number) => {
       calls.length = 0;
@@ -101,7 +97,8 @@ async function withPurse(purse: number, deposit: string | undefined, work: (at: 
   };
   // Its first look at the purse is over before it answers, which takes the time that is made up here.
   let host: Awaited<ReturnType<typeof startHost>> | undefined;
-  const starts = startHost(flyby as never, file, ({ job }) => void (job && at.told.push(job))).then((one) => (host = one));
+  const signs = { went: (job: string, well: boolean) => void (well ? (at.wrong.delete(job), at.well.push(job)) : at.wrong.add(job)), over: (job: string) => void at.wrong.delete(job), alive() {} };
+  const starts = startHost(flyby as never, file, ({ job }) => void (job && at.told.push(job)), signs).then((one) => (host = one));
   try {
     while (!host) await at.after(500);
     game.sitters[0] = { name: "ann", life: 1, isIn: true };
@@ -129,35 +126,76 @@ test("so is one that came only after the host had stopped waiting for it", async
     [at.purse, at.isLate] = [40, true];
     for (let i = 0; i < 2200 && !at.told.includes("stock"); i++) await at.after(50);
     assert.deepEqual([at.kept(), at.sent, at.told], ["deposit 1", ["deposit 1"], ["stock"]]);
+    // For as long as it waits for the deposit again.
+    await at.after(6000);
+    assert.deepEqual([...at.wrong], ["stock"]);
     // Before its next try.
     [at.purse, at.isLate] = [540, false];
     await at.after(6000);
-    assert.deepEqual([at.kept(), at.sent], [undefined, ["deposit 1"]]);
+    assert.deepEqual([at.kept(), at.sent, [...at.wrong]], [undefined, ["deposit 1"], []]);
     at.purse = 40;
     await at.after(6000);
     assert.deepEqual([at.kept(), at.sent, at.purse], [undefined, ["deposit 1", "deposit 2"], 540]);
   });
 });
 
-test("the rounds on Stellar are renewed once a week, an hour after a try that failed, and also while the purse cannot be filled", async () => {
+test("the standings and the rounds on Stellar are looked at once an hour, also while the purse cannot be filled", async () => {
   [isAway, isRefused] = [true, true];
+  renewed.length = 0;
   await withPurse(480, undefined, async (at) => {
     isRefused = false;
     await at.after(6000);
     assert.deepEqual([renewed, at.told.filter((job) => job === "renew")], [[], ["renew"]]);
-    // Only the clock moves on, or every timer would run through the week.
+    // One try that failed is no trouble yet, as they last for weeks.
+    assert(!at.wrong.has("renew"));
+    // Only the clock moves on, or every timer would run through the hour.
     const now = Date.now;
-    let later = 0;
-    const clock = mock.method(Date, "now", () => now() + later);
-    for (const [hours, times] of [[1, 1], [24 * 7, 1], [24 * 7 + 1, 2]] as const) {
-      later = hours * 3_600_000;
-      await at.after(6000);
-      assert.equal(renewed.length, times, `${hours} hours later`);
-    }
+    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    await at.after(6000);
+    assert.deepEqual(renewed, ["C1", "C2"]);
     clock.mock.restore();
     assert.ok(at.told.includes("stock"));
   }, [], "C2");
   isAway = false;
+});
+
+test("they aren't renewed before a deposit that is signed and not through, but an hour later", async () => {
+  renewed.length = 0;
+  await withPurse(480, "the earlier", async (at) => {
+    await at.after(6000);
+    assert.deepEqual([at.kept(), renewed, at.told], [undefined, [], ["renew"]]);
+    const now = Date.now;
+    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    await at.after(6000);
+    clock.mock.restore();
+    assert.deepEqual(renewed, ["C1", "C2"]);
+  }, [], "C2");
+});
+
+test("so are they in a session that is full or ends, and it's told if that fails", async () => {
+  for (const its of [{ full: true }, { closing: true }]) {
+    [status, isRefused] = [its, true];
+    renewed.length = 0;
+    await withPurse(480, undefined, async (at) => {
+      let hours = 0;
+      const now = Date.now;
+      const clock = mock.method(Date, "now", () => now() + hours * 3_600_000);
+      try {
+        await at.after(11_000);
+        assert(!at.wrong.has("renew"));
+        hours++;
+        await at.after(11_000);
+        assert.ok(at.wrong.has("renew"));
+        isRefused = false;
+        hours++;
+        await at.after(11_000);
+        assert.deepEqual([renewed, at.wrong.has("renew")], [["C1", "C2"], false]);
+      } finally {
+        clock.mock.restore();
+        [status, isRefused] = [{}, false];
+      }
+    }, [], "C2");
+  }
 });
 
 test("a bot without the stake stays out until it has it", async () => {
@@ -221,6 +259,24 @@ test("the house gives nothing while nobody knows what became of a deposit", asyn
     assert.deepEqual([at.kept(), await at.after(9000)], ["deposit 1", []]);
     [at.purse, at.fails] = [540, false];
     assert.deepEqual([await at.after(9000), at.kept(), at.sent], [["give"], undefined, ["deposit 1"]]);
+  });
+});
+
+test("a gift that fails goes wrong until one goes through, however often it's tried", async () => {
+  await withPurse(480, undefined, async (at) => {
+    fails = new sdk.NotTaken("no");
+    try {
+      let gifts = 0;
+      for (let i = 0; i < 60; i++) {
+        gifts += (await at.after(1000)).length;
+        assert.equal(at.wrong.has("fill"), gifts > 0);
+      }
+      assert(gifts > 3 && !at.well.includes("fill"), "in between it's never well");
+    } finally {
+      fails = undefined;
+    }
+    await at.after(11_000);
+    assert(!at.wrong.has("fill"));
   });
 });
 

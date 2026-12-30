@@ -35,17 +35,19 @@ export declare const Error: {
     8: {
         message: string;
     };
+    /**
+     * None, too many, or two with the same key.
+     */
+    9: {
+        message: string;
+    };
 };
 /**
  * Struct: Budget
  */
 export interface Budget {
     /**
-     * The program's key on the session.
-     */
-    agent: Uint8Array;
-    /**
-     * Who puts the first money in on the session, which starts the time.
+     * The only one who adds money on the session. The first starts the time.
      */
     from: Uint8Array;
     /**
@@ -58,10 +60,7 @@ export interface Budget {
     operator: number;
     over: boolean;
     owner: string;
-    /**
-     * The most it can spend at once. That much comes back over a minute.
-     */
-    per_minute: bigint;
+    programs: Array<Program>;
     /**
      * The budget's number on that session.
      */
@@ -75,11 +74,24 @@ export interface Budget {
      */
     time: bigint;
     /**
-     * The only one on the session that it can pay.
-     */
-    to: Uint8Array;
-    /**
-     * The most that can be put in, and so the most it can spend in all.
+     * The most that can be put in, and so the most that all programs can spend together.
      */
     total: bigint;
+}
+/**
+ * One that spends a budget on the session.
+ */
+export interface Program {
+    /**
+     * Its key.
+     */
+    agent: Uint8Array;
+    /**
+     * The most it can spend at once. That much comes back over a minute.
+     */
+    per_minute: bigint;
+    /**
+     * The only one that it can pay.
+     */
+    to: Uint8Array;
 }

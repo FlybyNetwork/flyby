@@ -1,5 +1,5 @@
-import { blocksIn, type Flyby, gas, needsTokens, NoAnswer, refusal, run } from "@flyby/sdk";
-import type { ContractAddress } from "@thruputchain/client";
+import { blocksIn, type Flyby, gas, needsTokens, NoAnswer, oldestKept, refusal, run } from "@flyby/sdk";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { fund } from "../../storage.ts";
 import { Budgets, budget } from "./budget.ts";
 import { since } from "./since.ts";
@@ -10,6 +10,8 @@ const { FundEvent } = budget.v0_1;
 const MINUTE_MS = 60_000;
 /** The longest that a budget lives, with the wait for its first money, as `LONGEST` in stellar/src/lib.rs says. */
 export const LIFE_MS = 3 * 24 * 60 * MINUTE_MS;
+/** So many budgets it looks at in one go. */
+const LOOKS = 100;
 /** Between two payments, however much the budget still allows. */
 const PAUSE_MS = 50;
 /** It tries again after this long at the latest, as its clock may be wrong, and looks as often for a new budget. */
@@ -24,7 +26,7 @@ export async function look({ client }: Pick<Flyby, "client">, app: ContractAddre
 }
 
 /** What the contract says of a budget from which nothing more can be bought. */
-const DONE = ["NotEnough", "TooLate", "NotHere"];
+const DONE = ["NotEnough", "TooLate", "NotHere", "Stopped"];
 /** How long until `at`. One further off than it ever waits is from before the clock was set back, and is due. */
 const until = (at: number, now: number) => (at - now > LONGEST_MS ? 0 : Math.max(at - now, 0));
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
@@ -42,6 +44,11 @@ export async function through<T>(work: () => Promise<T>, isOn = () => true) {
   }
 }
 
+type Budget = NonNullable<Awaited<ReturnType<typeof look>>>;
+type Part = Budget["programs"][number];
+/** What a budget says of one of its programs. */
+export const partOf = ({ programs }: Budget, agent: ContractAddress) => programs.find((one) => toBase58(one.agent) === toBase58(agent));
+
 /** What it knows of a budget that it spends. */
 interface Running {
   id: bigint;
@@ -53,14 +60,15 @@ interface Running {
   next: number;
   /** The highest order that it was paid for, or that was tried. The contract takes only a higher one. */
   order: bigint;
+  /** Whom it pays. */
+  to: string;
 }
-type Budget = NonNullable<Awaited<ReturnType<typeof look>>>;
 
 /** What a program that spends all budgets it gets tells of. */
 export interface Told {
   /** Once it can pay and has read what came before, which takes a while in a busy session. A short budget could end meanwhile. */
   ready(): void;
-  found(id: bigint, budget: Budget): void;
+  found(id: bigint, budget: Budget, own: Part): void;
   /** Before a payment is sent, as its answer can be lost. */
   paying(id: bigint, order: bigint): void;
   /** What became of it: it was paid, in this block, it was not, or nobody knows. */
@@ -101,8 +109,9 @@ export class Program {
     isOn?: () => boolean; may?: () => boolean | Promise<boolean>; now?: () => number; told?: Pick<Told, "sent">;
   } = {}) {
     const budget = await through(() => look(this.#flyby, this.#app, id), isOn);
-    if (!budget) throw new Error("NotHere");
-    const one = running(id, amount, budget);
+    const own = budget && partOf(budget, this.address);
+    if (!own?.per_minute) throw new Error(own ? "Stopped" : "NotHere");
+    const one = running(id, amount, own);
     while (isOn()) {
       // Each try asks, as the shop can close and answers can go missing while calls don't get through.
       await through(async () => {
@@ -116,11 +125,15 @@ export class Program {
 
   /** Spends every budget that names this program, whoever opened it, as long as `isOn` says. They take turns, so one
    * whose payment gets no answer can hold up the others for 20 seconds. One is found by the money put into it, and waits while
-   * `may` says no. */
-  async work(amount: bigint, told: Told, { isOn = () => true, may = () => true, now = Date.now }: { isOn?: () => boolean; may?: (id: bigint) => boolean; now?: () => number } = {}) {
+   * `may` says no. With `shop`, those that pay anybody else are left alone, as anyone can open any number of them: it says who the shop is,
+   * and until it knows, nothing is found. `known` are those that it found before it was started again. */
+  async work(amount: bigint, told: Told, { isOn = () => true, may = () => true, now = Date.now, shop, known = [] }: {
+    isOn?: () => boolean; may?: (id: bigint) => boolean; now?: () => number; shop?: () => string | undefined; known?: bigint[];
+  } = {}) {
+    const isElsewhere = (to: string) => !!shop && to !== shop();
     const funded = since(this.#flyby.client, [FundEvent.filter({ addresses: [this.#app], topics: { agent: this.address } })], (event) => FundEvent.decode(event)?.topics.budget, { blocks: blocksIn(BigInt(LIFE_MS / 10), this.#flyby.status.blockMs) });
     /** Those that got money and were not looked at yet. */
-    const fresh = new Set<bigint>();
+    const fresh = new Set(known);
     const all = new Map<bigint, Running>();
     let isReady = false;
     for (let [looked, readied] = [-Infinity, -Infinity]; isOn();) {
@@ -141,22 +154,28 @@ export class Program {
             isReady = true;
             told.ready();
           }
-          for (const id of fresh) {
-            const budget = await look(this.#flyby, this.#app, id);
+          const next = shop && shop() === undefined ? [] : [...fresh].slice(0, LOOKS);
+          for (const [id, budget] of await Promise.all(next.map(async (id) => [id, await look(this.#flyby, this.#app, id)] as const))) {
             fresh.delete(id);
+            const own = budget && partOf(budget, this.address);
+            if (known.includes(id) && (!budget || budget.over)) told.done(id, "NotHere");
+            else if (known.includes(id) && own?.per_minute === 0n) told.done(id, "Stopped");
             // The contract says whether its time is up, as the clock here may be wrong.
-            if (!budget || budget.over || budget.left < amount || budget.per_minute < amount) continue;
-            all.set(id, running(id, amount, budget));
-            told.found(id, budget);
+            if (!own || budget.over || budget.left < amount || own.per_minute < amount || isElsewhere(toBase58(own.to))) continue;
+            all.set(id, running(id, amount, own));
+            told.found(id, budget, own);
           }
-          // One that waits is not paid from, so nothing else tells that it is over.
-          for (const id of all.keys()) {
-            if (may(id) || (await look(this.#flyby, this.#app, id))?.over === false) continue;
+          // One that waits is not paid from, so nothing else tells that it is over, or that its owner stopped this program.
+          for (const { id, to } of all.values()) if (isElsewhere(to)) all.delete(id);
+          const waiting = [...all.keys()].filter((id) => !may(id)).slice(0, LOOKS);
+          await Promise.all(waiting.map(async (id) => {
+            const budget = await look(this.#flyby, this.#app, id), runs = budget?.over === false;
+            if (runs && partOf(budget, this.address)?.per_minute) return;
             all.delete(id);
-            told.done(id, "NotHere");
-          }
+            told.done(id, runs ? "Stopped" : "NotHere");
+          }));
         } catch (e) {
-          told.trouble(e);
+          told.trouble(oldestKept(e) === undefined ? e : new Error("A budget that got its money before this session's oldest block can't be found any more. Open a new one if yours is missing"));
         }
       }
       for (const one of all.values()) {
@@ -194,7 +213,8 @@ export class Program {
       told?.sent(one.id, order, e instanceof NoAnswer ? undefined : false);
       if ((e as Error).message === "OrderPaid") {
         // Another program with this key paid for a higher one.
-        one.order = (await look(this.#flyby, this.#app, one.id))?.order ?? one.order;
+        const budget = await look(this.#flyby, this.#app, one.id);
+        one.order = (budget && partOf(budget, this.address))?.order ?? one.order;
         one.next = now() + PAUSE_MS;
         return;
       }
@@ -207,4 +227,4 @@ export class Program {
   }
 }
 
-const running = (id: bigint, amount: bigint, { per_minute, order }: Budget): Running => ({ id, time: back(amount, per_minute), fullAt: -Infinity, next: -Infinity, order });
+const running = (id: bigint, amount: bigint, { per_minute, order, to }: Part): Running => ({ id, to: toBase58(to), time: back(amount, per_minute), fullAt: -Infinity, next: -Infinity, order });

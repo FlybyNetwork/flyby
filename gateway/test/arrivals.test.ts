@@ -4,11 +4,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Asset, Keypair } from "@stellar/stellar-sdk";
+import { Keypair } from "@stellar/stellar-sdk";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { clientOptions, friendbot, NETWORKS, openHub, uploadCode } from "@flyby/sdk";
 import { notedSince } from "../src/absence.ts";
+import { assetContract } from "../src/stellar.ts";
 
 const net = NETWORKS.local;
 const code = (name: string) => readFileSync(new URL(`../../contracts/stellar/${name}.wasm`, import.meta.url));
@@ -21,7 +22,8 @@ test("all who come at the same time are taken in, and the notes add up to what c
   const id = (await (await Hub.deploy({ ...clientOptions(net, owner), wasmHash: hubCode })).signAndSend()).result.options.contractId;
   const hub = openHub(net, id, owner);
   const operator = (await (await hub.register_operator({ owner: owner.publicKey(), signers: [owner.rawPublicKey()] as never, threshold: 1 })).signAndSend()).result.unwrap();
-  const token = Asset.native().contractId(net.passphrase);
+  // A new network has none for XLM yet.
+  const token = await assetContract(net, owner);
   await (await hub.set_cap({ operator, token, cap: 10n ** 10n })).signAndSend();
   const deployed = await Counter.deploy({ hub: id, owner: owner.publicKey() }, { ...clientOptions(net, owner), wasmHash: counterCode });
   const counter = (await deployed.signAndSend()).result.options.contractId;

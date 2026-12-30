@@ -3,7 +3,7 @@
   "info": {
     "title": "Flyby gateway",
     "version": "0.1.0",
-    "description": "The five endpoints of a Flyby session. Addresses on Stellar start with C or G; addresses on the session are base58.",
+    "description": "The endpoints of a Flyby session. Addresses on Stellar start with C or G; addresses on the session are base58.",
     "license": {
       "name": "Apache 2.0",
       "identifier": "Apache-2.0"
@@ -21,8 +21,33 @@
         "operationId": "getStatus",
         "summary": "What the session is",
         "parameters": [
-          { "name": "shown", "in": "query", "allowEmptyValue": true, "description": "Someone is looking at a page that shows the block height, so blocks keep coming for five more seconds", "schema": { "type": "string" } },
-          { "name": "open", "in": "query", "allowEmptyValue": true, "description": "Something of yours is at stake, such as an open bet, so the session does not slow to a price a second for five more seconds", "schema": { "type": "string" } }
+          {
+            "name": "shown",
+            "in": "query",
+            "allowEmptyValue": true,
+            "description": "Someone is looking at a page that shows the block height, so blocks keep coming for five more seconds",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "open",
+            "in": "query",
+            "allowEmptyValue": true,
+            "description": "Something of yours is at stake, such as an open bet, so the session does not slow to a price a second for five more seconds",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "accounts",
+            "in": "query",
+            "allowEmptyValue": true,
+            "description": "Adds the accounts of the operator's own programs, tests and bots",
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -274,13 +299,29 @@
           {
             "name": "call",
             "in": "query",
-            "schema": { "type": "integer", "minimum": 0 },
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            },
             "description": "The call of the first block to go on from, which `more` named"
+          },
+          {
+            "name": "of",
+            "in": "query",
+            "schema": { "type": "string" },
+            "description": "The session these have to be from, as its hub, operator and port from /status with a dot between them"
           }
         ],
         "responses": {
+          "409": {
+            "description": "Another session than `of` is at this address",
+            "content": { "text/plain": { "schema": { "type": "string" } } }
+          },
           "200": {
             "description": "Up to 100 blocks in a row, without the newest one",
+            "headers": {
+              "newest-block": { "schema": { "type": "integer" }, "description": "The newest block that this address can give now. Left out if the first block comes from a packed file" }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -294,6 +335,16 @@
           },
           "400": {
             "description": "The first block is not named",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The block is older than this session keeps",
             "content": {
               "text/plain": {
                 "schema": {
@@ -335,6 +386,243 @@
         }
       }
     },
+    "/state": {
+      "get": {
+        "operationId": "getState",
+        "summary": "The newest state that the engine wrote down, from which another engine can go on",
+        "responses": {
+          "200": {
+            "description": "One file with all that contracts store",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is none yet",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many. Wait and try again",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The gateway cannot take more just now",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The session did not answer",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/calls": {
+      "get": {
+        "operationId": "getCalls",
+        "summary": "Who called in the last hour",
+        "responses": {
+          "200": {
+            "description": "Signed calls by who sent them: the operator's own programs, its bots, and every account that is not on the operator's list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "since",
+                    "at",
+                    "ours",
+                    "bots",
+                    "others"
+                  ],
+                  "properties": {
+                    "since": {
+                      "type": "integer",
+                      "description": "The time from which on the figures count, in milliseconds since 1970"
+                    },
+                    "at": {
+                      "type": "integer"
+                    },
+                    "ours": {
+                      "type": "object",
+                      "required": [
+                        "calls",
+                        "accounts",
+                        "newest"
+                      ],
+                      "properties": {
+                        "calls": {
+                          "type": "integer"
+                        },
+                        "accounts": {
+                          "type": "integer",
+                          "description": "How many different ones, up to 20,000 every five minutes"
+                        },
+                        "newest": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "account",
+                              "at",
+                              "tx",
+                              "contracts"
+                            ],
+                            "properties": {
+                              "account": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "integer",
+                                "description": "In milliseconds"
+                              },
+                              "tx": {
+                                "type": "string",
+                                "description": "The call's hash in base58"
+                              },
+                              "contracts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "bots": {
+                      "type": "object",
+                      "required": [
+                        "calls",
+                        "accounts",
+                        "newest"
+                      ],
+                      "properties": {
+                        "calls": {
+                          "type": "integer"
+                        },
+                        "accounts": {
+                          "type": "integer",
+                          "description": "How many different ones, up to 20,000 every five minutes"
+                        },
+                        "newest": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "account",
+                              "at",
+                              "tx",
+                              "contracts"
+                            ],
+                            "properties": {
+                              "account": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "integer",
+                                "description": "In milliseconds"
+                              },
+                              "tx": {
+                                "type": "string",
+                                "description": "The call's hash in base58"
+                              },
+                              "contracts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "others": {
+                      "type": "object",
+                      "required": [
+                        "calls",
+                        "accounts",
+                        "newest"
+                      ],
+                      "properties": {
+                        "calls": {
+                          "type": "integer"
+                        },
+                        "accounts": {
+                          "type": "integer",
+                          "description": "How many different ones, up to 20,000 every five minutes"
+                        },
+                        "newest": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "account",
+                              "at",
+                              "tx",
+                              "contracts"
+                            ],
+                            "properties": {
+                              "account": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "integer",
+                                "description": "In milliseconds"
+                              },
+                              "tx": {
+                                "type": "string",
+                                "description": "The call's hash in base58"
+                              },
+                              "contracts": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/faucet": {
       "post": {
         "operationId": "askFaucet",
@@ -361,7 +649,7 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 20,
-                    "description": "How many tokens for storage, 20 if left out. Fewer count for less of the hourly limit: 6 or fewer as six twentieths of a request"
+                    "description": "How many tokens for storage, 20 if left out. Fewer count for less of the limit: 6 or fewer as six twentieths of a request"
                   },
                   "xlm": {
                     "type": "integer",
@@ -381,7 +669,9 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": ["xlm"],
+                  "required": [
+                    "xlm"
+                  ],
                   "properties": {
                     "xlm": {
                       "type": "boolean",
@@ -389,7 +679,9 @@
                     }
                   }
                 },
-                "example": { "xlm": true }
+                "example": {
+                  "xlm": true
+                }
               }
             }
           },
@@ -454,7 +746,7 @@
             }
           },
           "502": {
-            "description": "The session did not answer, or cannot tell whether the XLM came. Look at the balance before you ask again",
+            "description": "The session did not answer, or cannot tell what came. Look at the balance before you ask again",
             "content": {
               "text/plain": {
                 "schema": {
@@ -462,6 +754,178 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/council": {
+      "get": {
+        "operationId": "getCouncil",
+        "summary": "Who signs with the operator, and what each of them says",
+        "responses": {
+          "200": {
+            "description": "Its members in the order that the hub knows them",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "threshold",
+                    "time",
+                    "members",
+                    "joining"
+                  ],
+                  "properties": {
+                    "threshold": {
+                      "type": "integer",
+                      "description": "How many must sign, the operator included"
+                    },
+                    "time": {
+                      "type": "integer",
+                      "description": "The session's clock, in milliseconds since 1970"
+                    },
+                    "members": {
+                      "type": "array",
+                      "description": "From signer 1 on",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "on"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "description": "Its key on the hub"
+                          },
+                          "said": {
+                            "type": "string",
+                            "description": "JSON that it wrote itself, a CouncilReport of the SDK"
+                          },
+                          "by": {
+                            "type": "string",
+                            "description": "The SHA-256 of `said` in hex, a dot, and its key's Ed25519 signature of `flyby question <that hash>` in base64"
+                          },
+                          "on": {
+                            "type": "boolean",
+                            "description": "The gateway heard from it in the last ten seconds"
+                          },
+                          "ago": {
+                            "type": "integer",
+                            "description": "How many seconds ago it was heard last"
+                          }
+                        }
+                      }
+                    },
+                    "joining": {
+                      "type": "array",
+                      "description": "Those whom a change that the operator has proposed would bring in. They watch, and sign nothing yet",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "key",
+                          "on"
+                        ],
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "description": "Its key on the hub"
+                          },
+                          "said": {
+                            "type": "string",
+                            "description": "JSON that it wrote itself, a CouncilReport of the SDK"
+                          },
+                          "by": {
+                            "type": "string",
+                            "description": "The SHA-256 of `said` in hex, a dot, and its key's Ed25519 signature of `flyby question <that hash>` in base64"
+                          },
+                          "on": {
+                            "type": "boolean",
+                            "description": "The gateway heard from it in the last ten seconds"
+                          },
+                          "ago": {
+                            "type": "integer",
+                            "description": "How many seconds ago it was heard last"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "callCouncil",
+        "summary": "For members only: says how one is, and hears what it is asked",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "said",
+                  "by",
+                  "have",
+                  "answers"
+                ],
+                "properties": {
+                  "said": {
+                    "type": "string"
+                  },
+                  "by": {
+                    "type": "string"
+                  },
+                  "have": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "answers": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the operator asks, held for up to half a second",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "start"
+                  ],
+                  "properties": {
+                    "start": {
+                      "type": "string"
+                    },
+                    "n": {
+                      "type": "integer"
+                    },
+                    "ask": {
+                      "type": "array",
+                      "items": {
+                        "type": "object"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key is not on the council"
           }
         }
       }
@@ -665,7 +1129,8 @@
             "type": "object",
             "required": [
               "rpcUrl",
-              "passphrase"
+              "passphrase",
+              "friendbot"
             ],
             "properties": {
               "rpcUrl": {
@@ -676,6 +1141,13 @@
               },
               "friendbot": {
                 "type": "string"
+              },
+              "validators": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Whose word counts for a ledger. Left out if it's that of whoever signed the latest ones"
               }
             },
             "description": "The Stellar network it settles on"
@@ -696,6 +1168,10 @@
             "type": "string",
             "description": "The account the operator acts with on the session"
           },
+          "networkHash": {
+            "type": "string",
+            "description": "What this session's calls are signed for, 32 bytes in base58, so that none of them runs on another session. Older gateways leave it out"
+          },
           "council": {
             "type": "object",
             "required": [
@@ -713,12 +1189,12 @@
                 "items": {
                   "type": "object",
                   "required": [
-                    "url",
                     "key"
                   ],
                   "properties": {
                     "url": {
-                      "type": "string"
+                      "type": "string",
+                      "description": "Left out for a member that calls the session itself"
                     },
                     "key": {
                       "type": "string",
@@ -726,6 +1202,14 @@
                     }
                   }
                 }
+              },
+              "on": {
+                "type": "integer",
+                "description": "How many members can sign what the session has just made. Older gateways don't say"
+              },
+              "refusing": {
+                "type": "integer",
+                "description": "How many sign nothing new, as they missed something or saw something wrong. Older gateways don't say"
               }
             }
           },
@@ -769,6 +1253,28 @@
                 },
                 "engine": {
                   "type": "string"
+                },
+                "unsettled": {
+                  "type": "boolean",
+                  "description": "What the price is made from is too little or unusually far apart, or was within the last five seconds"
+                },
+                "missing": {
+                  "type": "object",
+                  "description": "There is no price now. Otherwise left out",
+                  "required": [
+                    "why",
+                    "seconds"
+                  ],
+                  "properties": {
+                    "why": {
+                      "type": "string",
+                      "description": "What the price lacks, in a few words to show to a person. They can change"
+                    },
+                    "seconds": {
+                      "type": "integer",
+                      "description": "For how long there has been none"
+                    }
+                  }
                 }
               }
             }
@@ -798,6 +1304,10 @@
             "type": "boolean",
             "description": "It is about to end, and takes no more deposits"
           },
+          "oldestBlock": {
+            "type": "integer",
+            "description": "The events and receipts of older blocks are gone. Left out while the session has them all"
+          },
           "block": {
             "type": "integer",
             "description": "The last block"
@@ -818,9 +1328,22 @@
             "type": "boolean",
             "description": "True while there is so little room that the session takes only cash-outs. Otherwise left out"
           },
+          "waits": {
+            "type": "integer",
+            "description": "The clock of the session's computer was set back, and its blocks go on from where they were. For at least this many seconds, and up to two more if a price is away, it takes no calls, but for those that bring money out. Otherwise left out"
+          },
+          "noPrice": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Price contracts without a price from the last minute, by name. Left out if there are none, and by older gateways"
+          },
           "cashOuts": {
             "type": "object",
-            "required": ["waiting", "seconds", "failed"],
+            "required": [
+              "waiting",
+              "seconds",
+              "failed"
+            ],
             "properties": {
               "waiting": {
                 "type": "integer",
@@ -842,16 +1365,51 @@
                 "type": "integer",
                 "description": "Those of the refused whose account doesn't exist yet, and which are too small to open it. Left out if there are none"
               },
+              "fullOrFrozen": {
+                "type": "integer",
+                "description": "Those of the refused whose account takes no more of the token, as its trustline is full or frozen. Left out if there are none"
+              },
+              "spaced": {
+                "type": "integer",
+                "description": "Cash-outs of holders who have had their share of today. They aren't in failed. Left out if there are none"
+              },
+              "closed": {
+                "type": "object",
+                "description": "The tokens that the hub pays to nobody for now, by their contract on Stellar. Left out if there are none",
+                "additionalProperties": {
+                  "type": "object",
+                  "required": ["why", "seconds"],
+                  "properties": {
+                    "why": {
+                      "enum": ["paused", "limit"],
+                      "description": "The operator's owner has paused all payouts, or the limit of the day is reached"
+                    },
+                    "seconds": {
+                      "type": "integer",
+                      "description": "About how long it stays so"
+                    }
+                  }
+                }
+              },
               "held": {
                 "type": "boolean",
                 "description": "True while nobody is paid, because the hub's books have less than the session owes. Otherwise left out"
+              },
+              "uncounted": {
+                "type": "boolean",
+                "description": "True after a start until the hub's books are counted for the first time. Nobody is paid before that. Otherwise left out"
               }
             }
           },
           "link": {
             "type": "object",
             "description": "The link to Stellar. Older gateways leave it out",
-            "required": ["waiting", "seconds", "refused", "heard"],
+            "required": [
+              "waiting",
+              "seconds",
+              "refused",
+              "heard"
+            ],
             "properties": {
               "waiting": {
                 "type": "integer",
@@ -860,6 +1418,10 @@
               "seconds": {
                 "type": "integer",
                 "description": "For how long some have waited without any landing"
+              },
+              "longest": {
+                "type": "integer",
+                "description": "For how long the app that waits longest has had commits waiting without one of its own landing. Older gateways leave it out"
               },
               "refused": {
                 "type": "integer",
@@ -873,9 +1435,25 @@
                 "type": "integer",
                 "description": "Seconds since the hub's events were last read"
               },
+              "read": {
+                "type": "integer",
+                "description": "Seconds since what the session sends to Stellar was last read. Older gateways leave it out"
+              },
+              "over": {
+                "type": "integer",
+                "description": "Apps whose commits wait, as they have cost their share of today's fees. Left out if there are none"
+              },
               "reset": {
                 "type": "boolean",
                 "description": "True once Stellar's network has begun again, and the session's hub is gone. Otherwise left out"
+              },
+              "index": {
+                "type": "integer",
+                "description": "For how many seconds the engine's index of events has been behind, from five minutes on. Nobody hears of new commits and cash-outs meanwhile. Otherwise left out"
+              },
+              "newKeys": {
+                "type": "integer",
+                "description": "The ledger from which other keys that were announced can sign in place of the operator's and its council's. Otherwise left out"
               },
               "results": {
                 "type": "object",
@@ -889,6 +1467,10 @@
                     "type": "integer",
                     "description": "For how many seconds none get to Stellar. Otherwise left out"
                   },
+                  "putOff": {
+                    "type": "integer",
+                    "description": "In how many seconds the next are posted, while they wait for longer than usual as the last ones cost much. What a cash-out needs is posted at once. Otherwise left out"
+                  },
                   "closeFrom": {
                     "type": "integer",
                     "description": "The ledger from which anyone can close the operator, once somebody has asked for a sign of life"
@@ -897,6 +1479,28 @@
                     "type": "boolean",
                     "description": "True once the operator is closed for good. Otherwise left out"
                   }
+                }
+              }
+            }
+          },
+          "accounts": {
+            "type": "object",
+            "description": "Accounts of the operator's own programs, tests and bots, only if asked for",
+            "required": [
+              "ours",
+              "bots"
+            ],
+            "properties": {
+              "ours": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "bots": {
+                "type": "array",
+                "items": {
+                  "type": "string"
                 }
               }
             }

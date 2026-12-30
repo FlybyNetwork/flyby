@@ -1,6 +1,6 @@
 // Both ways between the session and Stellar, for one player. Each press moves money once, whatever becomes of the page.
 
-import { dueTo, engineAddress, type Flyby, lasting, needsTokens, NotTaken, openHub, openRpc, playerOf, refill, refusal, TOKEN } from "@flyby/sdk";
+import { dueTo, engineAddress, type Flyby, lasting, needsTokens, NotTaken, oldestKept, openHub, openRpc, playerOf, refill, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Keypair, nativeToScVal, type Operation, scValToNative, type Transaction, TransactionBuilder } from "@stellar/stellar-sdk";
 import { type ContractAddress, fromBase58, toBase58, UnsupportedRpcValue } from "@thruputchain/client";
@@ -11,7 +11,7 @@ import type { SignedIn } from "./signin.ts";
 import { ENOUGH, STORAGE } from "./storage.ts";
 import { entryOf, heldThere, isXlm } from "./trust.ts";
 import type { Left } from "./wayout.ts";
-import { isSure, whyNot } from "./why.ts";
+import { isSure, unanswered, whyNot } from "./why.ts";
 
 const { ExitEvent } = flyby_engine.v0_1;
 /** So long a press waits to hear what became of it or of the one before, and a look that nobody waits for. */
@@ -67,6 +67,8 @@ export interface Out {
   isBack?: boolean;
   /** The operator was closed for good before the hub paid it, and the hub counts less for the player than that. */
   isOver?: boolean;
+  /** The session has let go of the blocks that would tell what became of it. */
+  isGone?: boolean;
   /** The transaction that paid it. */
   tx?: string;
   /** The player hasn't seen yet what became of it: whoever presses then may only mean to send that one again. Only `saw` ends this. */
@@ -86,7 +88,7 @@ export const sumOf = ({ amount, symbol }: Pick<Out, "amount" | "symbol">) => amo
 export const isUnknown = ({ total, isBack }: Out) => !total && !isBack;
 export const hasEnd = ({ isPaid, isBack, isOver }: Out) => !!(isPaid || isBack || isOver);
 /** And that for so long that the player may put an end to it. */
-export const isOld = (out: Out) => isUnknown(out) && Date.now() - out.at > OLD_MS;
+export const isOld = (out: Out) => isUnknown(out) && (!!out.isGone || Date.now() - out.at > OLD_MS);
 
 /** All that the call's player ever sent where it sent something, as its receipt says. */
 const totalOf = (receipt: Parameters<typeof ExitEvent.singleFromReceipt>[0], { engine }: Coin) => String(ExitEvent.singleFromReceipt(receipt, { address: engine }).fields.total);
@@ -467,7 +469,7 @@ export class Purse {
         if (went) throw new Before(earlier);
         // To their own account nothing can be lost, so they need not wait.
         if (went === undefined && !isOwn) {
-          throw noWord(earlier, `We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${isOld(earlier) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
+          throw noWord(earlier, `We don't know yet what became of the ${sumOf(earlier)} from before, so nothing more was sent. ${this.now(earlier).isGone ? "It is older than this session keeps. " : ""}${isOld(this.now(earlier)) ? "Look at the account it was for, and remove it from the list below once you know." : "Try again in a minute."}`);
         }
       }
       // Whoever never had any can't pay for the call. All others are asked by the session itself, or in `send`.
@@ -492,6 +494,7 @@ export class Purse {
     });
     this.sending = id;
     step("Sending it");
+    let lost: unknown;
     try {
       await send().catch(async (e) => {
         // Only one that surely wasn't taken goes once more.
@@ -506,12 +509,13 @@ export class Purse {
           throw refusal(e) ? new Told("The session refused it, so nothing was sent. Your money is still here.", { cause: e }) : e;
         }
         console.warn("No answer to the cash-out:", e);
+        lost = e;
         step("No answer yet. Looking up whether it went out");
       });
       const went = await this.look(out!, SETTLES_MS);
       // Its record may be gone, and it is asked about all the same.
       this.note(out!, {});
-      if (went === undefined) throw noWord(out!, `No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking while this session runs. Look at your balance before you send it again.`);
+      if (went === undefined) throw noWord(out!, unanswered(lost, `No answer yet for your ${sumOf(out!)}, so we can't tell whether it went out. This page goes on asking while this session runs. Look at your balance before you send it again.`));
       // With enough for the call and too little for what it stores the session doesn't say why it ended, and the next press would end the same.
       if (!went) await this.fund(ENOUGH);
       if (!went) throw new Told("It didn't go through, so nothing was sent. Your money is still here. Try again.");
@@ -567,17 +571,32 @@ export class Purse {
     const blockHeight = BigInt(out.calls[0]!.from);
     const read = async () => {
       // Before the receipts, which are then there for all up to that block.
-      const { latestIndexedBlockHeight: seen } = await client.getEvents({ filters: [{ addresses: [coin.engine] }], limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight } } });
-      return Promise.all(out.calls.map(async ({ hash, until }) => {
+      const kept = () => client.getEvents({ filters: [{ addresses: [coin.engine] }], limit: 1, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight } } });
+      let gone: unknown;
+      const seen = await kept().then((page) => page.latestIndexedBlockHeight, (e) => {
+        if (oldestKept(e) === undefined) throw e;
+        gone = e;
+        return 0n;
+      });
+      const ends = await Promise.all(out.calls.map(async ({ hash, until }) => {
         const receipt = await client.getTransactionReceipt({ transactionHash: fromBase58(hash, 32) });
+        // A call can run some blocks after the one it was made for, and its receipt be there when that one is gone.
+        if (!receipt && gone) return "gone";
         if (!receipt) return seen > BigInt(until) ? "never ran" : undefined;
         const { execution } = receipt;
         if (execution instanceof UnsupportedRpcValue || execution.result === "other") return undefined;
         return execution.result === "return" ? { total: totalOf(receipt, coin) } : "refused";
       }));
+      // One that went out is all there is to know.
+      if (ends.some((one) => typeof one === "object")) return ends;
+      if (ends.includes("gone")) throw gone;
+      // The session can let old blocks go at any moment, and a receipt that went with them is no sign that it never ran.
+      if (ends.includes("never ran")) await kept();
+      return ends;
     };
     for (const end = Date.now() + ms; ; await pause(300)) {
       try {
+        await this.flyby.turn();
         let ends = await read();
         // A crash can undo a session's newest block, so what is found counts once it is still there after that.
         if (ends.some(Boolean)) {
@@ -598,6 +617,10 @@ export class Purse {
         }
       } catch (e) {
         console.warn("The session does not say whether it went out:", e);
+        if (oldestKept(e) !== undefined) {
+          this.note(out, { isGone: true });
+          return undefined;
+        }
       }
       if (Date.now() > end) return undefined;
     }

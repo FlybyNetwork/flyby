@@ -52,6 +52,7 @@ export async function randomSecret() {
   return { secret, hash: await secretHash(secret) };
 }
 
+/** What to send of a secret before it may go out. */
 export const secretHash = async (secret: Uint8Array) => bytes32(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(secret))));
 
 /** Whether the operator's part of a sealed request is the only one it could give, as `checkRandom` finds, and is for these terms

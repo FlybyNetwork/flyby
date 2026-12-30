@@ -4,10 +4,10 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Flyby explorer</title>
-    <meta name="description" content="Watch the session and Stellar live: block pace, ledgers, locks, commits and cash-outs, and look up any contract on the hub." />
+    <meta name="description" content="Watch the session and Stellar live: block pace, ledgers, locks, commits and withdrawals, and look up any contract on the hub." />
     <meta name="theme-color" content="#08090a" />
     <meta property="og:title" content="Flyby explorer" />
-    <meta property="og:description" content="Watch the session and Stellar live: block pace, ledgers, locks, commits and cash-outs, and look up any contract on the hub." />
+    <meta property="og:description" content="Watch the session and Stellar live: block pace, ledgers, locks, commits and withdrawals, and look up any contract on the hub." />
     <meta property="og:image" content="/og.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -41,10 +41,23 @@
         <div id="found" aria-live="polite"></div>
       </section>
 
+      <section id="callers">
+        <h2>Who uses the session</h2>
+        <p id="callers-note">Every call is signed by an account. The operator lists the accounts of its own programs, tests and bots.</p>
+        <dl class="readings" id="groups" aria-label="Calls by who sent them"></dl>
+        <div id="callers-of" class="choices" role="group" aria-label="Show calls from"></div>
+        <div class="wide" tabindex="0" role="region" aria-label="Newest calls">
+          <table class="few">
+            <thead><tr><th>Account</th><th>Called</th><th>When</th></tr></thead>
+            <tbody id="calls"><tr><td colspan="3">Asking the session</td></tr></tbody>
+          </table>
+        </div>
+      </section>
+
       <section id="events">
         <h2 id="events-title">Last hour</h2>
         <p>Most of the commits come from our own apps and their bots.</p>
-        <div id="kinds" role="group" aria-label="Show"></div>
+        <div id="kinds" class="choices" role="group" aria-label="Show"></div>
         <div class="wide" tabindex="0" role="region" aria-label="Events">
           <table>
             <thead><tr><th>What</th><th>For</th><th>Details</th><th>Ledger</th><th>When</th><th>Transaction</th></tr></thead>
@@ -57,7 +70,7 @@
 
       <section id="random">
         <h2>Random values</h2>
-        <p>Your browser checks each proof as it arrives. It can't tell whether the request had the right count: only whoever asked can. <a href="/docs/random/#check-a-value">How the check works</a></p>
+        <p>Your browser checks each proof as it arrives. It can't tell whether the request had the right count: only whoever asked can. Of a <a href="/docs/random/sealed/">sealed number</a> it shows the operator's part. <a href="/docs/random/#check-a-value">How the check works</a></p>
         <div class="wide" tabindex="0" role="region" aria-label="Random values">
           <table>
             <thead><tr><th>For</th><th>Value</th><th>Check</th><th>Block</th></tr></thead>
@@ -70,11 +83,11 @@
         <h2>Testnet examples</h2>
         <p>From earlier sessions, with an earlier version of the hub.</p>
         <ul class="kept">
-          <li><a href="https://testnet.steexp.com/tx/fc64e3c8aa98f97f44b5cfa227e72fdbc48c0d2db112e94864e5a7754f3d4a06">A record is locked</a></li>
-          <li><a href="https://testnet.steexp.com/tx/23e0517693833792f5079d274f5ecee2c3082aa09d4b4dc8b2115a8091650395">Its new state is committed, and an action runs</a></li>
-          <li><a href="https://testnet.steexp.com/tx/62520cd38970abe7f6e29cdf57845a2e1dac22c0a6c7f92053829cb8888a44ec">It's released</a></li>
-          <li><a href="https://testnet.steexp.com/tx/9ca91cb7eace93e78d990536b5e1e25ad80ed8017e2e67971fe89d50862ce62e">50 XLM is deposited</a></li>
-          <li><a href="https://testnet.steexp.com/tx/7b16cce85c45fa0e4a2cf77e5ddccf3b3657e29147f5eb08e4be7d663f995764">20 XLM is cashed out to someone else</a></li>
+          <li><a href="https://testnet.stellarindex.io/transactions/fc64e3c8aa98f97f44b5cfa227e72fdbc48c0d2db112e94864e5a7754f3d4a06">A record is locked</a></li>
+          <li><a href="https://testnet.stellarindex.io/transactions/23e0517693833792f5079d274f5ecee2c3082aa09d4b4dc8b2115a8091650395">Its new state is committed, and an action runs</a></li>
+          <li><a href="https://testnet.stellarindex.io/transactions/62520cd38970abe7f6e29cdf57845a2e1dac22c0a6c7f92053829cb8888a44ec">It's released</a></li>
+          <li><a href="https://testnet.stellarindex.io/transactions/9ca91cb7eace93e78d990536b5e1e25ad80ed8017e2e67971fe89d50862ce62e">50 XLM is deposited</a></li>
+          <li><a href="https://testnet.stellarindex.io/transactions/7b16cce85c45fa0e4a2cf77e5ddccf3b3657e29147f5eb08e4be7d663f995764">20 XLM is withdrawn to someone else</a></li>
         </ul>
       </section>
     </main>

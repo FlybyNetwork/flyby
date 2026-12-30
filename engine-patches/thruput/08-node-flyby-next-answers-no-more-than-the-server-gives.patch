@@ -1,0 +1,245 @@
+node: flyby_next answers no more than the server gives
+
+It ended an answer after a number of transactions, whatever their receipts
+weighed. The server gives no answer above 10 MB, so the same question then
+failed each time, and all the blocks it asked for were passed over.
+
+An answer now ends before the block with which its receipts would take more
+than 8 MB. If a single block has more, those that don't fit are null, and
+whoever wants one asks for it. Receipts are read 64 at a time.
+
+diff --git a/crates/node-supervisor/src/next_block.rs b/crates/node-supervisor/src/next_block.rs
+index 3588583..840835f 100644
+--- a/crates/node-supervisor/src/next_block.rs
++++ b/crates/node-supervisor/src/next_block.rs
+@@ -22,6 +22,12 @@ const MAX_WAIT: Duration = Duration::from_secs(30);
+ const MAX_BLOCKS: i64 = 256;
+ /// An answer ends with the block that reaches this many transactions.
+ const MAX_TRANSACTIONS: usize = 1000;
++/// What the receipts of an answer take at most, so that the server never finds
++/// it too large.
++const MAX_BYTES: usize = jsonrpsee::core::TEN_MB_SIZE_BYTES as usize * 4 / 5;
++/// For a transaction's hash and what is between two of them.
++const BYTES_BESIDE: usize = 64;
++const READS_AT_ONCE: usize = 64;
+ /// Reads without a rest for a block that is committed and being indexed.
+ const EAGER_READS: u32 = 16;
+ 
+@@ -42,8 +48,10 @@ struct NextBlocks {
+     #[serde(with = "thruput_json_rpc_types::decimal")]
+     block_height: BlockHeight,
+     transactions: Vec<TxHash>,
+-    /// One for each of `transactions`, as `getTransactionReceipt` gives it.
+-    receipts: Vec<out::TransactionReceipt>,
++    /// One for each of `transactions`, as `getTransactionReceipt` gives it. In
++    /// place of those that are too much for one answer it has `null`, which is
++    /// only so with a single block.
++    receipts: Vec<Option<out::TransactionReceipt>>,
+ }
+ 
+ mod optional_height {
+@@ -134,12 +142,14 @@ async fn blocks<R>(read: &R, after: i64, indexed: i64) -> RpcResult<NextBlocks>
+ where
+     R: NativeHistoryPlane + NativeTransactionReadPlane + Clone,
+ {
+-    let mut height = after;
+-    let mut transactions = Vec::new();
+-    while height < indexed.min(after.saturating_add(MAX_BLOCKS))
+-        && transactions.len() < MAX_TRANSACTIONS
+-    {
+-        height += 1;
++    let mut next = NextBlocks {
++        block_height: BlockHeight::new(after),
++        transactions: Vec::new(),
++        receipts: Vec::new(),
++    };
++    let mut bytes = 0;
++    for height in after + 1..=indexed.min(after.saturating_add(MAX_BLOCKS)) {
++        let mut transactions = Vec::new();
+         let mut cursor = None;
+         loop {
+             let page = page(read, height, cursor).await?;
+@@ -149,41 +159,78 @@ where
+                 break;
+             }
+         }
++        let is_first = height == after + 1;
++        let mut left = MAX_BYTES - bytes;
++        let receipts = receipts(read, &transactions, &mut left).await?;
++        if !is_first && receipts.iter().any(Option::is_none) {
++            break;
++        }
++        bytes = MAX_BYTES - left;
++        next.block_height = BlockHeight::new(height);
++        next.transactions.extend(transactions);
++        next.receipts.extend(receipts);
++        if next.transactions.len() >= MAX_TRANSACTIONS {
++            break;
++        }
+     }
++    Ok(next)
++}
+ 
+-    let mut reads = JoinSet::new();
+-    for (index, hash) in transactions.iter().copied().enumerate() {
+-        let read = read.clone();
+-        reads.spawn(async move {
+-            let receipt = read
+-                .native_receipt(RpcRequestContext::unbounded(), hash)
+-                .await;
+-            (index, receipt)
+-        });
+-    }
++/// The receipts of one block, and none for those that no longer fit in `left`
++/// bytes.
++async fn receipts<R>(
++    read: &R,
++    transactions: &[TxHash],
++    left: &mut usize,
++) -> RpcResult<Vec<Option<out::TransactionReceipt>>>
++where
++    R: NativeTransactionReadPlane + Clone,
++{
+     let mut receipts = Vec::with_capacity(transactions.len());
+-    while let Some(read) = reads.join_next().await {
+-        let (index, receipt) = read.map_err(|error| {
+-            rpc_error(&RpcServerError::BackendUnavailable(format!(
+-                "receipt read: {error}"
+-            )))
+-        })?;
+-        let receipt = receipt
+-            .map_err(|error| read_error(&error))?
+-            .ok_or_else(|| {
+-                rpc_error(&RpcServerError::invalid_data(
+-                    BackendDataInvalidReason::InconsistentResult,
+-                    "an indexed transaction has no receipt",
+-                ))
++    for hashes in transactions.chunks(READS_AT_ONCE) {
++        let mut reads = JoinSet::new();
++        for (index, hash) in hashes.iter().copied().enumerate() {
++            let read = read.clone();
++            reads.spawn(async move {
++                let receipt = read
++                    .native_receipt(RpcRequestContext::unbounded(), hash)
++                    .await;
++                (index, receipt)
++            });
++        }
++        let mut some = Vec::with_capacity(hashes.len());
++        while let Some(read) = reads.join_next().await {
++            let (index, receipt) = read.map_err(|error| {
++                rpc_error(&RpcServerError::BackendUnavailable(format!(
++                    "receipt read: {error}"
++                )))
+             })?;
+-        receipts.push((index, receipt));
++            let receipt = receipt
++                .map_err(|error| read_error(&error))?
++                .ok_or_else(|| {
++                    rpc_error(&RpcServerError::invalid_data(
++                        BackendDataInvalidReason::InconsistentResult,
++                        "an indexed transaction has no receipt",
++                    ))
++                })?;
++            some.push((index, receipt));
++        }
++        some.sort_unstable_by_key(|(index, _)| *index);
++        for (_, receipt) in some {
++            let size = serde_json::to_vec(&receipt)
++                .map_or(usize::MAX, |json| json.len())
++                .saturating_add(BYTES_BESIDE);
++            // After one that does not fit none does, so that no more are read.
++            let fits = size <= *left;
++            *left = if fits { *left - size } else { 0 };
++            receipts.push(fits.then_some(receipt));
++        }
++        if *left == 0 {
++            receipts.resize_with(transactions.len(), || None);
++            break;
++        }
+     }
+-    receipts.sort_unstable_by_key(|(index, _)| *index);
+-    Ok(NextBlocks {
+-        block_height: BlockHeight::new(height),
+-        transactions,
+-        receipts: receipts.into_iter().map(|(_, receipt)| receipt).collect(),
+-    })
++    Ok(receipts)
+ }
+ 
+ async fn page<R: NativeHistoryPlane>(
+diff --git a/crates/node-supervisor/src/next_block/tests.rs b/crates/node-supervisor/src/next_block/tests.rs
+index 1ddaa31..6fc7a20 100644
+--- a/crates/node-supervisor/src/next_block/tests.rs
++++ b/crates/node-supervisor/src/next_block/tests.rs
+@@ -98,10 +98,16 @@ impl NativeTransactionReadPlane for Indexed {
+ }
+ 
+ fn receipt(hash: TxHash) -> out::TransactionReceipt {
++    // From 100 on they are large, of which one answer holds two.
++    let execution = if hash.0.0[0] < 100 {
++        json!({"result": "fault"})
++    } else {
++        json!({"result": "return", "returnData": format!("0x{}", "ab".repeat(1_500_000))})
++    };
+     serde_json::from_value(json!({
+         "transactionHash": hash,
+         "blockHeight": "1",
+-        "execution": {"result": "fault"},
++        "execution": execution,
+         "events": [],
+         "gasUsed": "1",
+     }))
+@@ -155,6 +161,52 @@ async fn answers_at_once_with_all_newer_blocks() {
+     assert_eq!(hashes(&newest), (json!("3"), json!([]), vec![]));
+ }
+ 
++#[tokio::test]
++async fn an_answer_is_never_larger_than_the_server_gives() {
++    let read = Indexed::default();
++    for transactions in [
++        &[1, 100][..],
++        &[101, 2],
++        &[102],
++        &[103, 3, 104, 105, 4],
++        &[5],
++    ] {
++        read.add(transactions);
++    }
++    let (_driver, committed) = watch::channel(5);
++    let module = module(read, committed);
++
++    let mut answers = Vec::new();
++    let mut after = json!("0");
++    while after != json!("5") {
++        let answer = ask(&module, json!({"after": after})).await;
++        let size = serde_json::to_vec(&answer).expect("bug: json").len();
++        assert!(size < jsonrpsee::core::TEN_MB_SIZE_BYTES as usize, "{size}");
++        after = answer["blockHeight"].clone();
++        answers.push(hashes(&answer));
++    }
++    let told = |hashes: &[u8]| json!(hashes.iter().map(|byte| hash(*byte)).collect::<Vec<_>>());
++    let large = [json!(hash(103)), json!(hash(3)), json!(hash(104))];
++    assert_eq!(
++        answers,
++        [
++            (
++                json!("2"),
++                told(&[1, 100, 101, 2]),
++                [1, 100, 101, 2].map(|byte| json!(hash(byte))).to_vec()
++            ),
++            (json!("3"), told(&[102]), vec![json!(hash(102))]),
++            // Alone, and without the receipts that are too much.
++            (
++                json!("4"),
++                told(&[103, 3, 104, 105, 4]),
++                [&large[..], &[Value::Null, Value::Null]].concat()
++            ),
++            (json!("5"), told(&[5]), vec![json!(hash(5))]),
++        ]
++    );
++}
++
+ #[tokio::test]
+ async fn holds_until_a_committed_block_is_indexed() {
+     let read = Indexed::default();

@@ -30,7 +30,7 @@
         <div>
           <h1>How Exchange works</h1>
           <p class="lede">One contract holds the order book and matches the orders. All the money is test money.</p>
-          <p>From a home we placed an offer here in 65 ms and cancelled it in 68. <a href="#stellar">How we measured</a></p>
+          <p>From a home we placed an offer here in 65 ms and cancelled it in 68, with our own patches to the engine. <a href="#stellar">How we measured</a></p>
           <p id="where" hidden>It's <code id="app"></code> on the session, where you can <a href="http://localhost:5172/docs/reference/http/#blocks">look up every call</a>.<span id="there" hidden> On Stellar its record is in <a id="home"></a>.</span></p>
         </div>
         <figure>
@@ -96,6 +96,7 @@
       <section>
         <h2>Logging in</h2>
         <div>
+          <p>Without logging in you can practise. Your orders then trade against the order book as your page reads it, with money that is only in that tab, and nobody else sees them. An open offer of yours trades once a new offer comes to its price, or somebody trades at a worse price. The same goes for what is left of an order that traded in part. The book doesn't change through practice, so a large order can look easier than it would be.</p>
           <p>Log in with a Stellar wallet or a passkey, and you get 1,000 test XLM, and 1,000 TESTUSD while there are any. Both come from the session's own faucet. If that has no XLM left, yours comes from Stellar's test faucet, as a deposit. A key in your browser then signs each order, so nothing asks you again.</p>
           <p>“Your money” shows what you have here and in your account on Stellar, and moves it from one to the other at any time. You can also withdraw to another address, which you confirm first. Each withdrawal is a transaction on Stellar, and “Your money” links to it. The key stays in this browser, so come back with the same browser and account. If you clear the browser's data, what you have here is lost.</p>
         </div>
@@ -106,7 +107,7 @@
         <div>
           <p>A program of ours keeps offers on both sides. It has its own key and makes the same calls as you, and the contract treats it like anyone else.</p>
           <ul class="facts">
-            <li>Its prices follow XLM's average price on five exchanges. It stops while Stellar Index, a price service of ours, is more than 1% away from that.</li>
+            <li>Its prices follow XLM's price from eleven exchanges. It stops while Stellar Index, a price service of ours, is more than 1% away from that.</li>
             <li>It offers eight prices on each side, with larger amounts further from the middle. When the price moves fast, it moves them all further out.</li>
             <li>Its offers end after ten seconds unless it makes them again.</li>
             <li>It stops for the day once its trades have lost 5% of its funds, at the price it sees. When that price jumps by 2%, it takes its offers away for a minute.</li>
@@ -120,7 +121,7 @@
       <section>
         <h2>Limits</h2>
         <dl>
-          <div><dt>32</dt><dd>Offers kept on each side. When there are more, the smallest goes, and its owner gets the money back. An offer counts as smaller the further it is from the best price: half its size at 0.1% away, a third at 0.2%, and so on. So someone with a lot of test money can push others' offers out, and then cancel.</dd></div>
+          <div><dt>32</dt><dd>Offers kept on each side. When there are more, the smallest goes, and its owner gets the money back. An offer counts as smaller the further it is behind the price from the exchanges: half its size at 0.1% behind, a third at 0.2%, and so on. So someone with a lot of test money can push others' offers out, and then cancel.</dd></div>
           <div><dt>16</dt><dd>Open offers one account may have.</dd></div>
           <div><dt>0.2%</dt><dd>How far a market order may go past the last offer it would take, if the best offers move first. The worst price on the page has it in already.</dd></div>
           <div><dt>1</dt><dd>Call in a block that can change the book. All orders and cancellations wait for a block of their own, so someone who sends very many can hold up everyone's.</dd></div>
@@ -131,8 +132,8 @@
         <h2>What you have to trust</h2>
         <ul class="facts">
           <li>One operator runs the session. It decides which order goes first, so it could hold yours back or act before you.</li>
-          <li>It also holds your money while that is on the session, and signs every withdrawal. Stellar doesn't check its work, but never pays out more of a token than was deposited.</li>
-          <li>If it goes silent or the session is cleared, your balance and your offers are stuck.</li>
+          <li>Stellar holds the tokens, and a withdrawal needs the operator's signature. Stellar doesn't check its work, but never pays out more of a token than was deposited.</li>
+          <li>If it goes silent or the session is cleared, you can <a href="http://localhost:5172/security/#money">get your balance and the money in your offers from Stellar yourself</a>, about a day after asking. For that you need the file that “Your money” saves. The last few minutes' trades don't count.</li>
           <li>The operator, the market maker and this page are all ours. Nearly every offer in the book is from our own program.</li>
           <li>This is an unaudited prototype on a test network. Use test money only.</li>
           <li>TESTUSD is our own test token. You can withdraw it to Stellar and add it here again.</li>

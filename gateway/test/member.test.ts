@@ -1,23 +1,25 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { test } from "node:test";
+import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Keypair, StrKey } from "@stellar/stellar-sdk";
-import { NETWORKS, openHub } from "@flyby/sdk";
+import { contract, Keypair, StrKey } from "@stellar/stellar-sdk";
+import { isAtWork, NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
-import { ASKED_BY, askCouncil, type Claim, type Sent } from "../src/council.ts";
+import { ASKED_BY, askCouncil, type Claim, hashOf, refusedLately, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
-import { blocksIn, whole, Arrivals, checkOrder, checkRests, runAgain, Seen, startMember, takeKey } from "../src/member.ts";
+import { Contradiction, blocksIn, whole, Arrivals, checkClock, checkNumber, checkOrder, checkRests, countAlong, keptState, keyIn, Marks, runAgain, Seen, startMember, takeKey, unsignedIn } from "../src/member.ts";
+import { checkForRecent } from "../src/node.ts";
 import { bundleMessage, cashOutMessage } from "../src/stellar.ts";
 import { fromText, save } from "../src/text.ts";
+import { flyby_engine } from "@flyby/sdk/bindings/flyby_port.ts";
 
 const COUNT = 250;
 const place = (n: number) => `${1n << 32n}-${n}`;
@@ -67,6 +69,68 @@ test("a member finds arrivals on every page, after a restart, and when its place
   assert.deepEqual(asked.slice(3), [11, place(100), 15, place(100), place(200)]);
 });
 
+test("a state that was signed on Stellar is compared once our engine has come to it", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-states-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const signed = [3n, 6n, 9n];
+  const stellar = {
+    getHealth: async () => ({ oldestLedger: 1 }),
+    getEvents: async () => ({ events: signed.map((value) => ({ topic: [], value })), cursor: `${(50n << 32n) - 1n}-0000000000` }),
+  };
+  const hub = {
+    options: { contractId: "hub" },
+    spec: { eventTopicFilter: () => [] },
+    parseEvent: (_: unknown, block: bigint) => ({ name: "ResultsPosted", data: { block, state: Buffer.alloc(32, Number(block)) } }),
+  };
+  const heard = async (name: string) => {
+    const arrivals = new Arrivals(new Seen(join(root, name)), hub as never, 1, stellar as never, () => {});
+    await arrivals.hear(49, AbortSignal.timeout(5000));
+    return arrivals;
+  };
+  const stateOf = async (block: number) => Buffer.alloc(32, block).toString("hex");
+  const other = async () => "00".repeat(32);
+  const late = await heard("late.db");
+  // What was signed before the state it began with says nothing of ours.
+  assert.equal(await late.isSigned(4, 5, other), false);
+  assert.equal(await late.isSigned(4, 8, stateOf), true);
+  assert.equal(await late.isSigned(4, 8, other), false);
+  // Of a block that our own engine let go meanwhile nothing can be compared, and that is no reason to stop.
+  const client = { getBlockByHeight: async () => null } as never;
+  await assert.rejects(late.isSigned(4, 9, (block) => keptState(client, block, () => 9)), /does not have block 9/);
+  assert.equal(await late.isSigned(4, 9, (block) => keptState(client, block, () => 10)), false);
+  assert.equal(await late.isSigned(4, 9, other), false);
+  // A witness compares them elsewhere, and would never drop them here.
+  const kept = new Seen(join(root, "witness.db"));
+  await new Arrivals(kept, hub as never, 1, stellar as never, () => {}, undefined, true).hear(49, AbortSignal.timeout(5000));
+  assert.deepEqual(kept.states, []);
+  // One that starts again before its engine is that far still knows them.
+  await heard("again.db");
+  signed.length = 0;
+  const again = await heard("again.db");
+  await assert.rejects(again.isSigned(7, 9, other), /another state after block 9 than the one that was signed on Stellar/);
+});
+
+test("a member that began with a later state has nothing against what may be from before it, and one from the first block has", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-before-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const out = { token: "xlm", player: new Uint8Array(32), to: "G", total: 30n, amount: 10n };
+  const bundle = (number: bigint) => ({ app: "app", actions: [], commits: [{ delegation: 7n, number, state: Buffer.alloc(8, 1) }] });
+  const claims = [{ out }, { bundle: bundle(4n) }] as never[];
+  const [whole, late] = ["whole.db", "late.db"].map((name) => new Seen(join(root, name))) as [Seen, Seen];
+  late.begin(900, 1, "00");
+  for (const claim of claims) {
+    assert(whole.notMade(claim) instanceof Contradiction);
+    assert(!(late.notMade(claim) instanceof Contradiction));
+    assert.match(String(late.notMade(claim)), /began with the state of block 900/);
+    assert.equal(late.supports(claim), false, "it isn't signed either");
+  }
+  // Once it has seen that player and that record, only smaller numbers can be from before.
+  late.add(901, { bundles: [bundle(4n)], exits: [out] } as never);
+  assert(late.notMade({ out: { ...out, total: 40n } } as never) instanceof Contradiction);
+  assert(late.notMade({ bundle: bundle(5n) } as never) instanceof Contradiction);
+  assert(!(late.notMade({ out: { ...out, total: 20n } } as never) instanceof Contradiction));
+});
+
 test("a Stellar server that is a ledger behind has not forgotten anything", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-behind-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -104,12 +168,13 @@ test("a Stellar server that is a ledger behind has not forgotten anything", asyn
 });
 
 test("a call our own engine had no room for is not held against the operator", async (t) => {
-  let kind = "";
+  let kind = "", busy = Infinity, isStuck = false;
+  const taken: string[] = [];
   const engine = createServer(async (request, response) => {
     let body = "";
     for await (const part of request) body += part;
-    const answers = JSON.parse(body).map(({ id, method }: any) =>
-      ({ jsonrpc: "2.0", id, ...(method === "sendTransaction" ? { error: { code: -1, message: kind, data: { kind } } } : { result: {} }) }));
+    const answers = JSON.parse(body).map(({ id, method, params }: any) =>
+      ({ jsonrpc: "2.0", id, ...((method === "sendTransaction" ? busy-- > 0 : isStuck) || !taken.push(params.signedTransaction ?? method) ? { error: { code: -1, message: kind, data: { kind } } } : { result: {} }) }));
     response.end(JSON.stringify(answers));
   }).listen(0, "127.0.0.1");
   await once(engine, "listening");
@@ -117,8 +182,21 @@ test("a call our own engine had no room for is not held against the operator", a
   const client = { getBlockByHeight: async () => ({ txsHash: "other", eventsHash: "other" }) };
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
   let again: (() => Promise<typeof block | undefined>) | undefined;
-  const run = () => runAgain(client as never, `http://127.0.0.1:${(engine.address() as AddressInfo).port}`, [block], 1, again);
+  const url = () => `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  const run = () => runAgain(client as never, url(), [block], 1, again);
   for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call by block 2/);
+  assert.deepEqual(taken, [], "the block isn't made without its calls");
+  // One that had room again a moment later makes the same block.
+  busy = 2;
+  await runAgain({ getBlockByHeight: async () => block } as never, url(), [{ ...block, calls: ["0x01", "0x02", "0x03"] }], 1);
+  assert.deepEqual(taken.splice(0), ["0x03", "0x01", "0x02", "dev_produceBlock"]);
+  // Nor is a block that it failed to make, whose calls are then in the next one.
+  [kind, isStuck, busy] = ["backendTimeout", true, 0];
+  for (const calls of [["0x01"], []]) {
+    await assert.rejects(runAgain(client as never, url(), [block, { ...block, height: 3, calls }], 1), (e: Error) => /did not make a block/.test(e.message) && e.constructor.name === "Unfit");
+  }
+  [isStuck, busy] = [false, Infinity];
+  busy = Infinity;
   for (kind of ["transactionInvalid", "transactionRejected"]) await assert.rejects(run, { message: /comes out differently: the calls .* are not the ones in its own hash/, doubt: "garbled" });
   block.txsHash = "other";
   await assert.rejects(run, { message: /comes out differently: its calls make something else/, doubt: "engine" });
@@ -209,6 +287,146 @@ test("a member says so when Stellar has forgotten an arrival it never saw", { ti
   const record = await arrivals.find(8n, signal);
   assert.equal(record.name, "Delegated");
   assert.equal(record.stateHash, createHash("sha256").update(state).digest("hex"));
+});
+
+/** A member's view of a hub with this many deposits, all of which Stellar has forgotten, on a server that fails now and then. */
+function forgotten(t: TestContext, newest: number, answer: (from: number, most: number) => unknown, later?: bigint) {
+  const root = mkdtempSync(join(tmpdir(), "flyby-forgotten-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const place = (n: number) => (n ? { number: BigInt(n) } : null);
+  const hub = {
+    options: { contractId: "hub" },
+    spec: { eventTopicFilter: () => [] },
+    newest: async () => ({ result: place(newest) }),
+    arrivals: async ({ from, most }: { from: { number: bigint }; most: number }) => {
+      const first = Number(from.number);
+      await answer(first, most);
+      const notes = Array.from({ length: Math.min(most, first) }, (_, i) => first - i);
+      return { result: notes.map((n) => ({ number: BigInt(n), brought: { tag: "Deposit", values: ["xlm", new Uint8Array(32), BigInt(n)] }, before: place(n - 1) })) };
+    },
+  };
+  const stellar = { getHealth: async () => ({ oldestLedger: 9 }), getEvents: async () => ({ events: [], cursor: "5" }) };
+  const seen = new Seen(join(root, "seen.db"));
+  if (later) seen.arrived([{ name: "Deposited", data: { arrival: later } }] as never, "5");
+  return new Arrivals(seen, hub as never, 1, stellar as never, () => {}, 0);
+}
+
+test("a new member of a session with thousands of old deposits gets through all of them, whatever calls fail", { timeout: 60_000 }, async (t) => {
+  let asked = 0;
+  const arrivals = forgotten(t, 5000, () => {
+    if (++asked % 20 === 0) throw new Error("Request failed with status code 429");
+  });
+  const { signal } = new AbortController();
+  for (const n of [1n, 2n, 4999n]) assert.equal((await arrivals.find(n, signal)).data.amount, n);
+  assert(asked < 600, `it asked ${asked} times`);
+});
+
+test("a member whose Stellar server fails, or doesn't show what a block takes in, says so before long and not at once", { timeout: 20_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-silent-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let isDown = true;
+  const answer = <T>(value: T) => async () => {
+    if (isDown) throw new Error("Request failed with status code 503");
+    return value;
+  };
+  const hub = { options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] }, newest: answer({ result: { number: 0n, ledger: 0 } }) };
+  const stellar = { getHealth: answer({ oldestLedger: 9 }), getEvents: answer({ events: [], cursor: "5" }) };
+  const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {});
+  let later = 0;
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + later);
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const until = async (is: () => boolean) => { while (!is()) await sleep(10); };
+  const reading = arrivals.keepUp(stop.signal).catch(() => {});
+  await sleep(100);
+  assert.equal(arrivals.holds, undefined);
+  later += 25_000;
+  assert.match(arrivals.holds!, /^Its Stellar server doesn't answer: .*503/);
+  isDown = false;
+  const finding = arrivals.find(3n, stop.signal).catch(() => {});
+  await until(() => !arrivals.holds);
+  assert(arrivals.waits);
+  later += 25_000;
+  assert.match(arrivals.holds!, /takes in arrival 3/);
+  stop.abort();
+  await Promise.all([reading, finding]);
+});
+
+test("one failed question to Stellar holds nothing up once the next goes well", { timeout: 60_000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-once-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let isDown = false;
+  const getEvents = async () => {
+    if (isDown) throw new Error("Request failed with status code 503");
+    return { events: [], cursor: "5" };
+  };
+  const hub = { options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] } };
+  const arrivals = new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, { getHealth: async () => ({ oldestLedger: 9 }), getEvents } as never, () => {});
+  const stop = new AbortController();
+  t.after(() => stop.abort());
+  const reading = arrivals.keepUp(stop.signal).catch(() => {});
+  await sleep(100);
+  isDown = true;
+  await assert.rejects(arrivals.hear(1e9, stop.signal), /503/);
+  isDown = false;
+  await sleep(11_000);
+  const now = Date.now;
+  t.mock.method(Date, "now", () => now() + 25_000);
+  assert.equal(arrivals.holds, undefined);
+  stop.abort();
+  await reading;
+});
+
+test("a member says so when Stellar's server doesn't read what is in its archive", { timeout: 60_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pass = setInterval(() => t.mock.timers.tick(1000), 1);
+  t.after(() => clearInterval(pass));
+  // Only the older ones are there, so a newer one is found all the same.
+  const arrivals = forgotten(t, 30, (from, most) => {
+    if (from - most < 20) throw new contract.AssembledTransaction.Errors.ExpiredState("You need to restore some contract state");
+  });
+  const { signal } = new AbortController();
+  assert.equal((await arrivals.find(25n, signal)).data.amount, 25n);
+  await assert.rejects(arrivals.find(20n, signal), /arrival 20 is in its archive.*--rpc/);
+});
+
+test("a hub that takes longer than a try is heard all the same", { timeout: 60_000 }, async (t) => {
+  const { signal } = new AbortController();
+  const slow = forgotten(t, 30, async () => {
+    await sleep(1500);
+    throw new contract.AssembledTransaction.Errors.ExpiredState("You need to restore some contract state");
+  }, 31n);
+  await assert.rejects(slow.find(20n, signal), /arrival 20 is in its archive.*--rpc/);
+});
+
+test("an arrival is found by its event while the hub can't be read", { timeout: 60_000 }, async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pass = setInterval(() => t.mock.timers.tick(1000), 1);
+  t.after(() => clearInterval(pass));
+  const root = mkdtempSync(join(tmpdir(), "flyby-late-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let [asked, read] = [0, 0];
+  const hub = {
+    options: { contractId: "hub" }, spec: { eventTopicFilter: () => [] },
+    parseEvent: (_: unknown, arrival: bigint) => ({ name: "Deposited", data: { arrival } }),
+    newest: async () => { asked++; throw new Error("Request failed with status code 503"); },
+  };
+  const stellar = {
+    getHealth: async () => ({ oldestLedger: 2 }),
+    getEvents: async () => (++read < 9 ? { events: [], cursor: "1" } : { events: [{ topic: [], value: 3n }], cursor: "3" }),
+  };
+  const { signal } = new AbortController();
+  assert.equal((await new Arrivals(new Seen(join(root, "seen.db")), hub as never, 1, stellar as never, () => {}).find(3n, signal)).data.arrival, 3n);
+  assert(asked);
+  const before = asked;
+  for (let i = 0; i < 20; i++) await new Promise((done) => setImmediate(done));
+  assert(asked <= before + 1, "it goes on asking the hub for what it has");
+});
+
+test("a witness doesn't take a clock that is minutes late", () => {
+  checkClock(7n, 1_000_000, 3n, 1_300_000);
+  assert.throws(() => checkClock(7n, 1_000_000, 3n, 1_421_000), /Block 7 says it was made 7 minutes before arrival 3 was on Stellar/);
 });
 
 test("a block made while others are read is not handed out without the one before it", async (t) => {
@@ -419,9 +637,238 @@ test("nothing that a session says instead of blocks gets past the door", async (
   ]) assert.throws(() => blocksIn(bad), /does not answer with blocks/);
 });
 
+test("what a member didn't sign is kept: the first, the newest, and how many there was no room for", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-asked-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  let seen = new Seen(join(root, "seen.db"));
+  const question = (i: number, block?: number) => ({ header: `signed ${i}`, body: `question ${i}`, block });
+  const ask = (i: number, state?: "open" | "refused" | "unknown", block?: number) => {
+    seen.ask(question(i, block));
+    return state && seen.end(question(i, block), state, `why ${i}`);
+  };
+  ask(0);
+  assert.deepEqual([unsignedIn(root)[0]!.is, seen.unsigned.open], ["open", undefined], "it's only being checked");
+  ask(0, "open");
+  assert.equal(seen.unsigned.open, 1);
+  // Asked again it is one, and what was refused stays so.
+  assert.deepEqual([ask(0, "refused"), ask(0, "refused"), ask(0, "open"), ask(0, "unknown")], [true, false, false, false]);
+  seen.signed("question 0");
+  const { refused, ...others } = seen.unsigned;
+  assert.deepEqual([refused!.why, others], ["why 0", { open: undefined, left: undefined }]);
+  ask(1, "open", 50);
+  ask(2, "open");
+  assert.equal(seen.firstOpen, 50);
+  assert.deepEqual(seen.open(49, []), []);
+  assert.deepEqual(seen.open(50, []).map(({ body }) => body), ["question 1"]);
+  assert.deepEqual(seen.open(0, seen.undecided()).map(({ body }) => body), ["question 2", "question 1"]);
+  seen.signed("question 1");
+  ask(2, "unknown");
+  assert.deepEqual([seen.open(1e9, [hashOf("question 1"), hashOf("question 2")]), seen.firstOpen, seen.unsigned.open, seen.unsigned.left], [[], Infinity, undefined, 1]);
+  // It may be told after all when it's asked once more.
+  ask(2);
+  assert.deepEqual(seen.undecided(), [hashOf("question 2")]);
+  assert.equal(seen.open(0, seen.undecided()).length, 1);
+  ask(2, "unknown");
+  for (let i = 3; i < 1010; i++) ask(i, "unknown");
+  seen.close();
+  seen = new Seen(join(root, "seen.db"));
+  const kept = unsignedIn(root);
+  assert.deepEqual([kept.length, kept[0]!.why, kept[0]!.header, kept[1]!.is, kept.at(-1)!.body], [1001, "why 0", "signed 0", "unknown", "question 1009"]);
+  assert.equal(seen.unsigned.left, 1008);
+  // Large ones have less room.
+  for (let i = 0; i < 70; i++) seen.ask({ header: "x", body: `${i} `.padEnd(1_000_000, "x") });
+  const large = unsignedIn(root);
+  assert(large.reduce((sum, { body }) => sum + body.length, 0) <= 64_000_100);
+  assert.deepEqual([large[0]!.body, large[1]!.body, large.at(-1)!.body.slice(0, 3)], ["question 0", "question 2", "69 "]);
+  // What was refused is not pushed out by any of these, only by more of its kind, and never the first and the newest.
+  assert.equal(seen.unsigned.refused!.why, "why 0");
+  for (let i = 2000; i < 2150; i++) ask(i, "refused");
+  const refusals = unsignedIn(root).filter(({ is }) => is === "refused");
+  assert.deepEqual([refusals.length, refusals[0]!.body, refusals.at(-1)!.body], [100, "question 0", "question 2149"]);
+  assert.equal(seen.unsigned.refused!.why, "why 2149");
+  seen.close();
+});
+
+test("a request that is refused long after it was asked is news then", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-later-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const seen = new Seen(join(root, "seen.db"));
+  const { now } = Date, asked = now() - 90_000_000;
+  const clock = t.mock.method(Date, "now", () => asked);
+  for (let i = 0; i < 60; i++) seen.ask({ header: "h", body: `early ${i}` });
+  clock.mock.restore();
+  for (let i = 0; i < 150; i++) seen.end({ header: "h", body: `late ${i}` }, "refused", "Wrong");
+  await sleep(5);
+  seen.end({ header: "h", body: "early 30" }, "refused", "No such cash-out");
+  const { refused } = seen.unsigned;
+  assert.equal(refused!.why, "No such cash-out");
+  assert(refusedLately({ refused } as never));
+  const kept = unsignedIn(root).find(({ body }) => body === "early 30")!;
+  assert.equal(kept.at, new Date(asked).toISOString());
+  assert(now() - Date.parse(kept.refusedAt!) < 60_000);
+  // One that keeps coming stays news, and keeps the time of the first.
+  t.mock.method(Date, "now", () => now() + 90_000_000);
+  assert(!refusedLately({ refused } as never));
+  seen.ask({ header: "h", body: "early 30" });
+  assert(refusedLately({ refused: seen.unsigned.refused } as never));
+  assert.equal(unsignedIn(root).find(({ body }) => body === "early 30")!.at, kept.at);
+  // If it's right by now, that is no news.
+  seen.signed("early 30");
+  assert(!refusedLately({ refused: seen.unsigned.refused } as never));
+  // A stop can come before anybody has an answer.
+  assert.deepEqual([seen.undecided(), seen.unsigned.open], [[], undefined]);
+  seen.ask({ header: "h", body: "last" });
+  assert.deepEqual(seen.undecided(), []);
+  seen.close();
+  const next = new Seen(join(root, "seen.db"));
+  assert(next.undecided().includes(hashOf("last")));
+  next.close();
+});
+
+test("a member counts what players won along with the blocks, and stays some minutes behind", async () => {
+  const marks = new Marks();
+  assert.equal(marks.before(1e9), 1);
+  for (let block = 1; block <= 10_000; block++) marks.add({ block, time: block * 100 });
+  assert.equal(marks.before(500), 1);
+  const at = marks.before(400_000);
+  assert(at <= 4000 && at > 3890, `${at}`);
+  assert(marks.before(1e9) > 9890);
+
+  // It takes several goes, as each counts for half a second at the most.
+  const stop = new AbortController();
+  const said: (string | undefined)[] = [];
+  let [counted, fails] = [0n, true];
+  const done = countAlong({
+    count: async (height) => {
+      if (fails) return fails = false, Promise.reject(new Error("The engine is busy"));
+      return counted = counted + 3000n < height ? counted + 3000n : height;
+    },
+    upTo: () => 10_000, tell: (text) => said.push(text), signal: stop.signal,
+  });
+  while (counted < 10_000n) await sleep(20);
+  await sleep(50);
+  stop.abort();
+  await assert.rejects(done, /aborted/);
+  assert.match(String(said[1]), /still counts what players won, and has come to block 3,000 of 10,000/);
+  assert.equal(said.at(-1), undefined);
+});
+
 /** A member whose session does not answer. */
 const waits = (dir: string) => startMember({
   session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
+});
+
+test("a member and a witness start with the requests that an older version kept", async (t) => {
+  const first = "hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, why TEXT, header TEXT NOT NULL, body TEXT NOT NULL";
+  const second = first.replace("why TEXT", "state TEXT NOT NULL, why TEXT");
+  const rows = [["open", null], ["refused", "Wrong"], ["unknown", ""], ["refused", "False"]] as const;
+  // What it refused last: the one that was asked first, the one that was asked last, and the first once more, for a reason that isn't in its row.
+  for (const last of ["Wrong", "False", "Wrong again"]) for (const columns of [first, second]) for (const isWitness of [false, true]) {
+    const dir = mkdtempSync(join(tmpdir(), "flyby-requests-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const start = () => startMember({
+      session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, stellar: NETWORKS.local, isWitness, report: () => {}, onExit: () => {},
+    });
+    const { key, stop } = await start();
+    await stop();
+    const db = new DatabaseSync(join(dir, "seen.db"));
+    db.exec("DROP TABLE asked");
+    db.prepare("INSERT INTO note VALUES ('refused', ?)").run(JSON.stringify({ why: last, time: 5000 }));
+    const before = await start();
+    assert.deepEqual(before.report().refused, { why: last, time: 5000 }, "from before it kept requests");
+    await before.stop();
+    db.exec(`DROP TABLE asked; CREATE TABLE asked (${columns})`);
+    for (const [i, [state, why]] of rows.entries()) {
+      db.prepare(`INSERT INTO asked VALUES (${[...columns.matchAll(/,/g), 0].map(() => "?")})`)
+        .run(hashOf(`${i}`), 1000 + i, 5, 4, ...(columns === second ? [state] : []), why, "signed", `${i}`);
+    }
+    db.close();
+    const at = (ms: number) => new Date(ms).toISOString();
+    const kept = [["unknown", "This member was updated before it could tell"], ["refused", "Wrong"], ["unknown", ""], ["refused", "False"]] as const;
+    const shown = kept.map(([is, why], i) => ({ at: at(1000 + i), ...(is === "refused" && { refusedAt: at(why === last ? 5000 : 1000 + i) }), is, why, height: 5, header: "signed", body: `${i}` }));
+    assert.deepEqual(unsignedIn(dir), shown, "also before it's brought up to date");
+    assert.equal(await keyIn(dir), key);
+    for (let i = 0; i < 2; i++) {
+      const member = await start();
+      assert.equal(member.key, key);
+      const { open, left, refused } = member.report();
+      assert.deepEqual([open, left, refused], [undefined, 2, { why: last, time: 5000 }]);
+      await member.stop();
+      assert.deepEqual(unsignedIn(dir), shown);
+    }
+    const seen = new Seen(join(dir, "seen.db"));
+    seen.ask({ header: "signed", body: "new", block: 6 });
+    assert.deepEqual([seen.firstOpen, unsignedIn(dir).at(-1)!.body], [6, "new"]);
+    seen.end({ header: "signed", body: "new", block: 6 }, "refused", "New");
+    assert.equal(seen.unsigned.refused!.why, "New");
+    seen.close();
+  }
+});
+
+test("a note that is older than the request it's about doesn't change when that was refused, and a long reason is cut", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-note-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "seen.db"), long = "R".repeat(1500);
+  new Seen(file).close();
+  const db = new DatabaseSync(file);
+  db.exec(`DROP TABLE asked; CREATE TABLE asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, header TEXT NOT NULL, body TEXT NOT NULL);
+    INSERT INTO asked VALUES ('1', 5000, 5, NULL, 'refused', 'Other', 'h', 'other'), ('2', 9000, 5, NULL, 'refused', '${long}', 'h', 'r');
+    INSERT INTO note VALUES ('refused', '{"why":"${long.slice(0, 1000)}","time":1000}')`);
+  db.close();
+  const seen = new Seen(file);
+  t.after(() => seen.close());
+  assert.deepEqual(seen.unsigned.refused, { why: long.slice(0, 1000), time: 9000 });
+});
+
+test("what a member found wrong is said after a new start too, also on a full disk, and without the key of its Stellar server", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-differs-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const rpcUrl = "https://rpc.example/v1/SECRET";
+  const last = { at: Date.parse("2026-12-29T08:15:00Z"), block: 1234, why: `Block 1200 comes out differently, says ${rpcUrl}`, doubt: "engine" };
+  const start = (isPast: boolean) => {
+    save(join(root, "differs.json"), { first: last, last, isPast });
+    return startMember({ session: "http://127.0.0.1:9/", dir: root, host: "127.0.0.1", port: 0, stellar: { ...NETWORKS.local, rpcUrl }, report: () => {}, onExit: () => {} });
+  };
+  const member = await start(false);
+  const { why, state } = member.report();
+  assert.equal(why, "It found something wrong at 2026-12-29 08:15 UTC: Block 1200 comes out differently, says https://rpc.example. It signs again once it has come past block 1,234");
+  assert(!isAtWork({ ...member.report(), state: "watching", signs: true, hub: "h", operator: 1 }, 1, { hub: "h", operator: 1 }), state);
+  const stopping = member.stop("Its disk is nearly full");
+  assert.match(member.report().why!, /Block 1200 comes out differently.* Its disk is nearly full$/);
+  await stopping;
+  const later = await start(true);
+  assert.deepEqual([later.report().why, later.report().from], [undefined, undefined]);
+  await later.stop();
+  const seen = new Seen(join(root, "seen.db"));
+  seen.begin(900, 1, "00");
+  seen.close();
+  save(join(root, "session.json"), { hub: "h", operator: 1, port: "p" });
+  const recent = await start(true);
+  assert.equal(recent.report().from, 900);
+  await recent.stop();
+});
+
+test("without an engine that can begin at a recent state a member says so at once", async (t) => {
+  if (await checkForRecent().then(() => true, () => false)) return t.skip("This engine can");
+  const dir = join(tmpdir(), "flyby-no-recent");
+  await assert.rejects(startMember({
+    session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, recent: true, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
+  }), /begin at a recent state.*leave out --recent/);
+  assert(!existsSync(dir));
+});
+
+test("a member asks for the engine that its folder needs, also if this start doesn't say so", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-least-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const least = (name: string, more = {}) => new Promise<number>((done, fail) => void startMember({
+    session: "http://127.0.0.1:9/", dir: join(root, name), host: "127.0.0.1", port: 0, stellar: NETWORKS.local, report: () => {}, onExit: () => {}, ...more,
+    install: async (_, least) => done(least),
+  }).then((member) => t.after(() => member.stop()), fail));
+  for (const [name, file] of [["trimmed", "events/keep-from"], ["begun", "begin-at-state"]] as const) {
+    mkdirSync(join(root, name, "engine/chain/events"), { recursive: true });
+    writeFileSync(join(root, name, "engine/chain", file), "");
+  }
+  assert.deepEqual([await least("new"), await least("recent", { recent: true }), await least("keeps", { keepHours: 72 }), await least("trimmed"), await least("begun")], [0, 3, 3, 3, 3]);
 });
 
 test("a key signs only for the folder that remembers what it signed", async (t) => {
@@ -436,6 +883,10 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   const first = await key(dir);
   // Stopped before there was a session, it goes on.
   assert.equal(await key(dir), first);
+  // A session can name a key that was made before there was a session.
+  const early = await keyIn(join(root, "early"));
+  assert.equal(await keyIn(join(root, "early")), early);
+  assert.equal(await key(join(root, "early")), early);
   cpSync(join(dir, "key.json"), join(other, "key.json"));
   // More than once, as a start that is refused must leave nothing that lets the next one in.
   for (let i = 0; i < 2; i++) await assert.rejects(key(other), /what it signed is not.*a new key/);
@@ -477,6 +928,17 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   const its = await key(last);
   save(join(last, "session.json"), a);
   assert.equal(await key(last), its);
+  // Its key is given only for that session.
+  let there: object = a;
+  const session = createServer((_, response) => response.end(JSON.stringify(there))).listen(0, "127.0.0.1");
+  await once(session, "listening");
+  t.after(() => session.close());
+  const url = `http://127.0.0.1:${(session.address() as AddressInfo).port}/`;
+  await assert.rejects(keyIn(last), /watches operator 5 of hub H with port P1, and its key .* can't sign for another session.*an empty folder/);
+  assert.equal(await keyIn(last, url), its);
+  there = b;
+  await assert.rejects(keyIn(last, url), /empty folder\. At http.* is operator 5 of hub H with port P2/);
+  await assert.rejects(keyIn(last, "http://127.0.0.1:9/"), /one that can't be read/);
   assert.equal(await key(last), its);
   for (const other of [b, { ...a, operator: 6 }, { ...a, hub: "I" }]) {
     save(join(last, "session.json"), other);
@@ -491,11 +953,69 @@ test("a key signs only for the folder that remembers what it signed", async (t) 
   await assert.rejects(key(dir), (e: Error) => /can't be read.*give nothing up/.test(e.message) && !/can't sign any more/.test(e.message));
   cpSync(aside, whole);
   assert.equal(await key(dir), first);
+  // Nothing says what a damaged key file has in it.
+  const text = readFileSync(join(dir, "key.json"), "utf8");
+  for (const damaged of [text.replace(/[0-9a-f]{64}/, (seed) => `${seed}"${seed}`), text.slice(0, 30), "", "{}", text.replace(/[0-9a-f]{4}"/, '"')]) {
+    writeFileSync(join(dir, "key.json"), damaged);
+    await assert.rejects(key(dir), (e: Error) => /key\.json is not complete.*put it back from a copy$/.test(e.message) && !e.cause);
+    assert.equal(readFileSync(join(dir, "key.json"), "utf8"), damaged);
+  }
+  writeFileSync(join(dir, "key.json"), text);
+  assert.equal(await key(dir), first);
   // The hub knows the old key, so another one would never count.
   save(join(dir, "session.json"), {});
   rmSync(join(dir, "key.json"));
   await assert.rejects(key(dir), /key\.json is missing/);
   assert(!existsSync(join(dir, "key.json")));
+});
+
+test("a member that kept its session without the network's hash asks for it, and takes no other session's", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-hash-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  await (await waits(dir)).stop();
+  const file = join(dir, "session.json");
+  const old = { hub: "HUB", operator: 1, account: "A", port: "P", tasks: "T", random: "R", keys: "K", tokens: [] };
+  let says: object = {}, asked = 0;
+  const server = createServer((request, response) => void response.end(request.url === "/status" ? (asked++, JSON.stringify({ ...old, network: NETWORKS.local, ...says })) : "[]")).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => (server.closeAllConnections(), server.close()));
+  save(file, old);
+  for (const [answer, hash] of [[{}, undefined], [{ hub: "OTHER", networkHash: "2" }, undefined], [{ networkHash: "1" }, "1"], [{ networkHash: "3" }, "1"]] as const) {
+    [says, asked] = [answer, 0];
+    const member = await startMember({ session: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`, dir, host: "127.0.0.1", port: 0, stellar: NETWORKS.local, report: () => {}, onExit: () => {} });
+    for (let i = 0; !asked && i < 40; i++) await sleep(50);
+    await sleep(100);
+    await member.stop();
+    assert.deepEqual(fromText(readFileSync(file, "utf8")), { ...old, ...(hash && { networkHash: hash }) }, JSON.stringify(answer));
+  }
+});
+
+test("a member that kept no hash goes on while its session is silent, and gets the hash later", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-silent-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  await (await waits(dir)).stop();
+  const file = join(dir, "session.json");
+  const old = { hub: StrKey.encodeContract(Buffer.alloc(32, 1)), operator: 1, account: "A", port: "P", tasks: "T", random: "R", keys: "K", tokens: [] };
+  let isSilent = true, reads = 0;
+  const server = createServer((request, response) => {
+    if (request.url !== "/status") return reads++, void response.writeHead(500).end();
+    if (!isSilent) response.end(JSON.stringify({ ...old, network: NETWORKS.local, networkHash: "1" }));
+    else request.socket.destroy();
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => (server.closeAllConnections(), server.close()));
+  save(file, old);
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const member = await startMember({ session: url, dir, host: "127.0.0.1", port: 0, stellar: { ...NETWORKS.local, rpcUrl: `${url}stellar` }, report: () => {}, onExit: () => {} });
+  t.after(() => member.stop());
+  const until = async (is: () => boolean) => {
+    for (let i = 0; !is() && i < 100; i++) await sleep(50);
+    assert(is());
+  };
+  await until(() => reads > 0);
+  assert.deepEqual(fromText(readFileSync(file, "utf8")), old);
+  isSilent = false;
+  await until(() => (fromText(readFileSync(file, "utf8")) as { networkHash?: string }).networkHash === "1");
 });
 
 test("a new key signs once the hub has it and no longer has the one before", () => {
@@ -587,4 +1107,71 @@ test("a member signs for nothing but what its engine said, in every part", (t) =
   assert(!takes(bundle({ app: "B" })));
   for (const wrong of [{ key: bytes(9) }, { delegation: 8n }, { number: 1n }, { state: bytes(9) }, { release: true }]) assert(!takes(bundle({}, wrong)), Object.keys(wrong)[0]);
   for (const wrong of [{ number: 4n }, { contract: "C2" }, { data: bytes(9) }]) assert(!takes(bundle({}, {}, wrong)), Object.keys(wrong)[0]);
+});
+
+test("a contract in which a secret was refused gets no more signatures, also after a restart, and nobody else loses theirs", (t) => {
+  t.after(() => mock.restoreAll());
+  const root = mkdtempSync(join(tmpdir(), "flyby-refused-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mock.method(flyby_engine.v0_1.ReceiveEvent, "decode", (e: any) => e.received ?? null);
+  const [bad, good] = [3, 4].map((n) => new Uint8Array(32).fill(n) as never);
+  const came = (arrival: bigint, engine_app: unknown) => ({ event: { received: { topics: { arrival }, fields: { engine_app } } }, blockHeight: 1n });
+  let seen = new Seen(join(root, "seen.db"));
+  seen.held([came(7n, bad), came(8n, bad), came(9n, good), { event: {}, blockHeight: 1n }] as never);
+  // Action 1 rests on a commit of record 7, and so on.
+  const said = [7n, 8n, 9n].map((delegation) => ({ delegation, number: 1n, key: Buffer.alloc(1), state: Buffer.alloc(1), release: false }));
+  seen.add(2, { bundles: [{ app: "A", commits: said, actions: [7n, 8n, 9n].map((delegation) => ({ delegation, number: delegation - 6n, contract: "C", data: Buffer.alloc(1) })) }], exits: [] } as never);
+  const bundle = (commits: bigint[], actions: bigint[] = []) => ({ app: "A", commits: commits.map((delegation) => ({ delegation })), actions: actions.map((delegation) => ({ number: delegation - 6n })) }) as never;
+  assert.equal(seen.refusal(bundle([7n, 9n], [8n])), undefined);
+  assert.equal(seen.refusals(), undefined);
+  seen.refuse(bad!, "It left a secret out");
+  seen.refuse(bad!, "And another");
+  seen = new Seen(join(root, "seen.db"));
+  for (const its of [bundle([7n]), bundle([9n, 8n]), bundle([], [7n])]) assert.equal(seen.refusal(its), "It left a secret out");
+  assert.equal(seen.refusals(), "Signs nothing more of 1 of the session's contracts. It left a secret out");
+  // Another contract's records, also of the same app on Stellar.
+  assert.equal(seen.refusal(bundle([9n], [9n])), undefined);
+});
+
+test("a refused contract gets no signature for a record that a folder has from an older version either", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-older-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "seen.db");
+  const [bad, good] = [3, 4].map((n) => new Uint8Array(32).fill(n) as never);
+  const older = new Seen(file);
+  older.arrived([[7n, bad], [9n, good]].map(([arrival, engine_app]) => ({ name: "Delegated", data: { arrival, engine_app } })) as never, "1");
+  older.close();
+  // It didn't keep to which contract a record went.
+  const db = new DatabaseSync(file);
+  db.exec("DROP TABLE held");
+  db.close();
+  const seen = new Seen(file);
+  const bundle = (delegation: bigint) => ({ app: "A", commits: [{ delegation }], actions: [] }) as never;
+  assert.equal(seen.refusal(bundle(8n)), undefined);
+  seen.refuse(bad!, "It left a secret out");
+  assert.equal(seen.refusal(bundle(7n)), "It left a secret out");
+  assert.equal(seen.refusal(bundle(9n)), undefined);
+  // Stellar had forgotten this one when the folder began, so nobody here knows whose it is.
+  assert.equal(seen.refusal(bundle(8n)), "It left a secret out");
+  // One that began with a later state would stop every other contract's older records so.
+  const recent = new Seen(join(root, "recent.db"));
+  recent.begin(1000, 1, "ab");
+  recent.refuse(bad!, "It left a secret out");
+  assert.equal(recent.refusal(bundle(8n)), undefined);
+  recent.close();
+});
+
+test("a member signs results only for the hub's next number", async () => {
+  let number = 4n;
+  let asked = 0;
+  const hub = { standing: async () => (asked++, { result: { number, closed: false } }) };
+  const check = (of: bigint, ms = 0) => checkNumber(hub as never, 1, of, performance.now() + ms);
+  await check(5n);
+  await assert.rejects(check(4n, 60_000), /the number 4 are on Stellar already/);
+  await assert.rejects(check(6n, -1), /The hub takes results 5 next, not 6/);
+  // A server that is behind gets the time to catch up.
+  asked = 0;
+  setTimeout(() => (number = 5n), 200);
+  await check(6n, 60_000);
+  assert.equal(asked, 2);
 });

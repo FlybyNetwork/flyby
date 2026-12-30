@@ -1,12 +1,15 @@
 import "./shell.ts";
-import { isCrowded, NotTaken, openHub } from "@flyby/sdk";
+import { isCrowded, NotTaken, openHub, openRpc } from "@flyby/sdk";
 import type { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
+import { pageOf } from "../../apps/explorer.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnApps, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
+import { readCouncil, signersIn } from "./council.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
 import { lastPlace, type Place } from "./last.ts";
-import { onLedger, onSession } from "./pulse.ts";
+import { GATEWAY, onLedger, onSession } from "./pulse.ts";
+import { showCallers } from "./callers.ts";
 import { showDraws } from "./draws.ts";
 import { showReadings } from "./readings.ts";
 import { markChanges, watchChange } from "./signers.ts";
@@ -52,7 +55,7 @@ function draw() {
     .map((e) => ({
       // Names come later than the first events, and only the rows that they are for are made anew.
       id: `${known.get(e.about ?? "") ?? ""} ${detail(e)} ${e.id}`,
-      make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), txLink(e.tx)]),
+      make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), e.name === "committed" || e.name === "cashed_out" ? withSigners(e) : txLink(e.tx)]),
     }));
   if (rows.length === 0) {
     const none = row(["None in the last hour. New ones appear by themselves."]);
@@ -61,6 +64,37 @@ function draw() {
   }
   showRows($("entries"), rows);
   $("more").hidden = found.length <= shown;
+}
+
+/** Who signed each transaction that somebody asked about. */
+const signed = new Map<string, string>();
+/** The link to a transaction, and who signed it once that is asked for: that takes a question to Stellar each. */
+function withSigners(e: Entry) {
+  const cell = document.createElement("span");
+  const ask = document.createElement("button");
+  ask.type = "button";
+  ask.textContent = "Who signed?";
+  const tell = (text: string) => ask.replaceWith(text);
+  ask.onclick = async () => {
+    ask.disabled = true;
+    try {
+      const at = status!;
+      const answer = await openRpc(at.network).getTransaction(e.tx);
+      const signers = "envelopeXdr" in answer ? signersIn(answer.envelopeXdr.toXdr("base64"), at.network.passphrase, at.hub) : undefined;
+      if (!signers) throw new Error("not a call of the hub itself");
+      const members = signers.filter((n) => n > 0);
+      const names = (await readCouncil(GATEWAY, at).catch(() => undefined))?.members.map((m) => m.report?.name);
+      // Somebody else may have sat in a seat before the keys changed.
+      const isSince = !all.some((other) => other.name === "signers_changed" && other.id >= e.id);
+      signed.set(e.tx, members.length ? `Signed by the operator and ${members.map((n) => (isSince && names?.[n - 1]) || `member ${n}`).join(", ")}` : "Signed by the operator alone");
+      tell(signed.get(e.tx)!);
+    } catch {
+      ask.disabled = false;
+      ask.textContent = "Can't be read. Again?";
+    }
+  };
+  cell.append(txLink(e.tx), " ", signed.get(e.tx) ?? ask);
+  return cell;
 }
 
 function drawBars() {
@@ -136,6 +170,7 @@ async function lookUp() {
 /** Shows a name that came after what it is the name of. */
 function named() {
   draw();
+  callers.draw();
   const title = $("found").querySelector("h3");
   if (title?.textContent === contract) title.textContent = known.get(contract) ?? contract;
 }
@@ -158,8 +193,9 @@ function choose(address: string) {
 $("search").onsubmit = (e) => {
   e.preventDefault();
   const address = $<HTMLInputElement>("address").value.trim();
-  if (address && !StrKey.isValidContract(address)) {
-    $("found").textContent = "That isn't a contract address. They start with C and have 56 characters.";
+  // Emptied after a look-up, it shows everything again.
+  if (address ? !StrKey.isValidContract(address) : !contract) {
+    $("found").textContent = `${address ? "That isn't a contract address." : "Enter a contract address."} They start with C and have 56 characters.`;
     return;
   }
   choose(address);
@@ -189,6 +225,7 @@ function take(entries: Entry[], latest: number, done: boolean) {
 }
 
 showReadings(1000);
+const callers = showCallers();
 void watchChange($("keys"), onSession);
 showDraws($("draws")).catch((e) => {
   console.error(e);
@@ -215,7 +252,8 @@ onSession(async (s, crowded) => {
   }
   status = found;
   hub = openHub(status.network, status.hub);
-  $("hub").append("The hub contract: ", link(`contract/${status.hub}`, status.hub));
+  if (s) callers.of(s.status);
+  $("hub").append("The hub contract: ", link(pageOf(status.hub), status.hub));
   const missing = (e: unknown) => console.warn("Names are missing:", e);
   learnNames(status).then(named, missing);
   learnApps(status, named).catch(missing);

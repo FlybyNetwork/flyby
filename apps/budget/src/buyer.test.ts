@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { all, Buyer } from "./buyer.ts";
 import { MOST_OPEN, PRICE, type Sign, type Sold } from "./shop.ts";
 
 const sold = (...seconds: number[]): Sold => ({
   first: Math.min(...seconds), last: Math.max(...seconds), low: 100, high: 102.5, count: seconds.length, paid: "0", block: "0",
-  bought: seconds.map((second, i) => ({ order: String(i + 1), second, low: 100 + i, high: 100 + i })),
+  bought: seconds.map((second, i) => ({ by: "me", order: String(i + 1), second, low: 100 + i, high: 100 + i })),
 });
 
 const pay = (buyer: Buyer, budget: bigint, order: bigint) => {
@@ -17,7 +17,7 @@ test("a program gets the shop's answer to each order once, and in the end all th
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const said: string[] = [];
   let [has, asked]: [Sold | undefined, number] = [undefined, 0];
-  const buyer = new Buyer(async () => (asked++, has), async () => undefined, async () => undefined, (text) => said.push(text));
+  const buyer = new Buyer("me", async () => (asked++, has), async () => undefined, async () => undefined, (text) => said.push(text));
   await buyer.look();
   assert.equal(asked, 0);
   said.length = 0;
@@ -39,7 +39,7 @@ test("a program gets the shop's answer to each order once, and in the end all th
 test("a shop that never answers is waited for a while, and that is said", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const said: string[] = [];
-  const buyer = new Buyer(async () => undefined, async () => undefined, async () => undefined, (text) => said.push(text));
+  const buyer = new Buyer("me", async () => undefined, async () => undefined, async () => undefined, (text) => said.push(text));
   pay(buyer, 7n, 1n);
   buyer.done(7n);
   await buyer.look();
@@ -57,7 +57,7 @@ test("it may pay only while the shop is there and has answered all but a few, an
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   const said: string[] = [];
   let [sign, has]: [Sign | undefined, Sold | undefined] = [undefined, undefined];
-  const buyer = new Buyer(async () => has, async () => sign, async () => undefined, (text) => said.push(text));
+  const buyer = new Buyer("me", async () => has, async () => sign, async () => undefined, (text) => said.push(text));
   buyer.found(7n, "shop", 0n);
   assert.equal(buyer.may(7n), false);
   // The clock there is an hour behind, so only the next sign of life tells.
@@ -96,7 +96,7 @@ test("it may pay only while the shop is there and has answered all but a few, an
 test("payments that go on don't keep it from saying that the answers are missing, and that it has stopped", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const said: string[] = [];
-  const buyer = new Buyer(async () => undefined, async () => ({ app: "", address: "shop", at: Date.now() }), async () => undefined, (text) => said.push(text));
+  const buyer = new Buyer("me", async () => undefined, async () => ({ app: "", address: "shop", at: Date.now() }), async () => undefined, (text) => said.push(text));
   buyer.found(7n, "shop", 0n);
   const lines: [number, string][] = [];
   for (let second = 0; second < 60; second++) {
@@ -112,13 +112,13 @@ test("payments that go on don't keep it from saying that the answers are missing
 });
 
 /** The shop's file once it has answered these orders. */
-const answers = (...orders: number[]): Sold => ({ ...sold(...orders.map((_, i) => 60 + i)), paid: String(PRICE * BigInt(orders.length)), bought: orders.map((order, i) => ({ order: String(order), second: 60 + i, low: 100, high: 100 })) });
+const answers = (...orders: number[]): Sold => ({ ...sold(...orders.map((_, i) => 60 + i)), paid: String(PRICE * BigInt(orders.length)), bought: orders.map((order, i) => ({ by: "me", order: String(order), second: 60 + i, low: 100, high: 100 })) });
 
 test("the answer to a payment that nobody confirmed is told too, and one that never landed is not waited for", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const said: string[] = [];
   let [has, spent, asked]: [Sold | undefined, bigint, number] = [undefined, 0n, 0];
-  const buyer = new Buyer(async () => has, async () => ({ app: "", address: "shop", at: Date.now() }), async () => (asked++, spent), (text) => said.push(text));
+  const buyer = new Buyer("me", async () => has, async () => ({ app: "", address: "shop", at: Date.now() }), async () => (asked++, spent), (text) => said.push(text));
   buyer.found(7n, "shop", 0n);
   await buyer.look();
   said.length = 0;
@@ -146,11 +146,63 @@ test("the answer to a payment that nobody confirmed is told too, and one that ne
   assert.deepEqual([said, asked], [[], 2], "nothing is waited for any more");
 });
 
+/** A program whose payments all went without an answer, of a budget that others pay from too. */
+async function unanswered(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const now = { spent: 0n, paid: 0n };
+  const buyer = new Buyer("me", async () => ({ ...answers(), paid: String(now.paid) }), async () => ({ app: "", address: "shop", at: Date.now() }), async () => now.spent, () => {});
+  buyer.found(7n, "shop", 0n);
+  await buyer.look();
+  for (let order = 1n; order <= MOST_OPEN; order++) {
+    buyer.paying(7n, order);
+    buyer.sent(7n, order, undefined);
+  }
+  return { buyer, now };
+}
+
+test("payments that never landed are not waited for while the budget's other programs go on paying", async (t) => {
+  const { buyer, now } = await unanswered(t);
+  const may: boolean[] = [];
+  for (let second = 1; second <= 10; second++) {
+    // The shop is always one payment behind.
+    now.spent += 5n * PRICE;
+    now.paid = now.spent - PRICE;
+    t.mock.timers.tick(1000);
+    await buyer.look();
+    may.push(buyer.may(7n));
+  }
+  assert.deepEqual(may, [false, false, false, false, false, false, true, true, true, true]);
+});
+
+test("a payment that may have landed is waited for until the shop has answered all that was spent by then", async (t) => {
+  const { buyer, now } = await unanswered(t);
+  now.spent = 20n * PRICE;
+  t.mock.timers.tick(6000);
+  const may = async (spent: bigint, paid: bigint) => {
+    [now.spent, now.paid] = [spent * PRICE, paid * PRICE];
+    t.mock.timers.tick(1000);
+    await buyer.look();
+    return buyer.may(7n);
+  };
+  assert.deepEqual([await may(20n, 10n), await may(30n, 19n), await may(40n, 20n)], [false, false, true]);
+});
+
+test("payments that never landed are not waited for after the session lost what was spent", async (t) => {
+  const { buyer, now } = await unanswered(t);
+  [now.spent, now.paid] = [20n * PRICE, 10n * PRICE];
+  t.mock.timers.tick(6000);
+  await buyer.look();
+  assert.equal(buyer.may(7n), false);
+  now.spent = 10n * PRICE;
+  await buyer.look();
+  assert.equal(buyer.may(7n), true);
+});
+
 test("a budget that gets more once it has run out is not told of as done", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const said: string[] = [];
   let has: Sold | undefined;
-  const buyer = new Buyer(async () => has, async () => undefined, async () => undefined, (text) => said.push(text));
+  const buyer = new Buyer("me", async () => has, async () => undefined, async () => undefined, (text) => said.push(text));
   pay(buyer, 7n, 1n);
   buyer.done(7n);
   pay(buyer, 7n, 2n);
@@ -166,7 +218,7 @@ test("a program that was started again pays no more until the shop has answered 
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
   const said: string[] = [];
   let has: Sold | undefined;
-  const buyer = new Buyer(async () => has, async () => ({ app: "", address: "shop", at: Date.now() }), async () => undefined, (text) => said.push(text));
+  const buyer = new Buyer("me", async () => has, async () => ({ app: "", address: "shop", at: Date.now() }), async () => undefined, (text) => said.push(text));
   const spent = BigInt(MOST_OPEN + 2) * PRICE;
   buyer.found(7n, "shop", spent);
   await buyer.look();
@@ -189,7 +241,7 @@ test("a program that was started again pays no more until the shop has answered 
 
 test("more money in a budget is not for a shop that has not answered what it was paid", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 0 });
-  const buyer = new Buyer(async () => undefined, async () => ({ app: "", address: "shop", at: Date.now() }), async () => undefined, () => {});
+  const buyer = new Buyer("me", async () => undefined, async () => ({ app: "", address: "shop", at: Date.now() }), async () => undefined, () => {});
   const spent = BigInt(MOST_OPEN) * PRICE;
   for (const wait of [1000, 20_000]) {
     buyer.found(7n, "shop", 0n);
@@ -209,7 +261,7 @@ test("a shop that can't be asked any more is closed after a while, and its missi
   const said: string[] = [];
   let [isGone, at]: [boolean, number] = [false, Date.now()];
   const read = async <T>(value: T) => { if (isGone) throw new Error("refused"); return value; };
-  const buyer = new Buyer(() => read(undefined), () => read({ app: "", address: "shop", at }), () => read(0n), (text) => said.push(text));
+  const buyer = new Buyer("me", () => read(undefined), () => read({ app: "", address: "shop", at }), () => read(0n), (text) => said.push(text));
   buyer.found(7n, "shop", 0n);
   await buyer.look();
   pay(buyer, 7n, 1n);
@@ -237,4 +289,18 @@ test("a shop that can't be asked any more is closed after a while, and its missi
   at = Date.now();
   await buyer.look();
   assert.deepEqual([said, buyer.may(7n)], [["The shop is open."], true]);
+});
+
+test("the answers to a budget's other programs are not taken for its own, also with the same numbers", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 0 });
+  const said: string[] = [];
+  let has = answers(1);
+  has.bought[0]!.by = "another";
+  const buyer = new Buyer("me", async () => has, async () => undefined, async () => undefined, (text) => said.push(text));
+  pay(buyer, 7n, 1n);
+  await buyer.look();
+  assert.deepEqual(said.splice(0), ["The shop is closed right now. Your program pays nothing until it's back."]);
+  has = { ...answers(1, 1), bought: [...has.bought, ...answers(1).bought] };
+  await buyer.look();
+  assert.deepEqual(said, ["Budget 7: got 00:01:00 UTC, $100.00, for order 1"]);
 });

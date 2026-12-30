@@ -1,0 +1,24 @@
+29 December 2026, Apple M1 Max in Europe: 15 minutes with the gateway's new price beside the one it had before, on the same machine. Before, Bitcoin's
+was that of one exchange and XLM's the average of five. A price goes to the feed every 100 ms at most, which comes on top of both.
+The recording isn't in the project.
+
+$ node evidence/late.ts BTC.csv before=before-BTC.csv now=posted-BTC.csv
+
+16 markets, 15 minutes from 2026-12-29T19:19:41.556Z
+26 moves of 0.02% or more within a second in the average of all markets. Half of each move is in the price later by
+  before: 500 ms in the middle, 1900 ms in 90 of 100, not within five seconds 5 times
+  now: 0 ms in the middle, 100 ms in 90 of 100, not within five seconds 0 times
+6 moves of 0.03% or more within a second in the average of all markets. Half of each move is in the price later by
+  before: 500 ms in the middle, 1900 ms in 90 of 100, not within five seconds 1 times
+  now: 50 ms in the middle, 100 ms in 90 of 100, not within five seconds 0 times
+
+$ node evidence/late.ts XLM.csv before=before-XLM.csv now=posted-XLM.csv
+
+16 markets, 15 minutes from 2026-12-29T19:21:28.713Z
+27 moves of 0.02% or more within a second in the average of all markets. Half of each move is in the price later by
+  before: 100 ms in the middle, 350 ms in 90 of 100, not within five seconds 0 times
+  now: 50 ms in the middle, 100 ms in 90 of 100, not within five seconds 0 times
+12 moves of 0.03% or more within a second in the average of all markets. Half of each move is in the price later by
+  before: 100 ms in the middle, 350 ms in 90 of 100, not within five seconds 0 times
+  now: 50 ms in the middle, 150 ms in 90 of 100, not within five seconds 0 times
+

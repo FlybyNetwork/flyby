@@ -1,5 +1,5 @@
 // Does what somebody without this repository does: makes a project with npx in an empty folder, follows
-// /docs/first-app/ in it, then builds, tests and typechecks it.
+// /docs/first-app/ in it, then builds, tests and typechecks it. And /docs/from-soroban/ after that.
 // The packed SDK comes from a server here instead of the site, and the Rust crates from the last commit instead of GitHub.
 // Usage: npm run check:create [-- --keep]
 
@@ -9,8 +9,9 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { followTutorial } from "../copy.ts";
+import { basename, join, relative } from "node:path";
+import { followSoroban, followTutorial } from "../copy.ts";
+import { findEngine } from "../gateway/src/install.ts";
 import { pack, revOf } from "./pack.ts";
 import { FILE, fileOf } from "./src/project.ts";
 
@@ -30,6 +31,7 @@ git(root, "clone", "-q", "--bare", root, join(at, "flyby"));
 
 const env = {
   ...process.env,
+  FLYBY_ENGINE: (await findEngine())?.folder ?? "",
   PATH: `${join(root, ".tools/bin")}:${process.env.PATH}`,
   CARGO_NET_GIT_FETCH_WITH_CLI: "true",
   GIT_CONFIG_COUNT: "1",
@@ -75,6 +77,9 @@ try {
   await run("elsewhere", "npm", "ci", "--cache", join(at, "cache"));
   cpSync(join(at, "garden/apps"), join(at, "elsewhere/apps"), { recursive: true, filter: (path) => basename(path) !== "node_modules" });
   await run("elsewhere", "npm", "run", "build", "-w", "@flyby/garden");
+
+  const garden = join(at, "garden");
+  await followSoroban(garden, "offer", (command, args, cwd = garden) => run(relative(at, cwd), command, ...args));
 
   // It deploys to where its page goes.
   writeFileSync(join(at, "garden/apps/garden/.env"), "VITE_GATEWAY=http://127.0.0.1:65500\n");

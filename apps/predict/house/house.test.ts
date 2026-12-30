@@ -17,6 +17,9 @@ interface World {
   /** None in a market with the contract from before. */
   banked?: bigint;
   held: bigint;
+  isOpen?: boolean;
+  /** What its gateway says of the session. */
+  says?: { closing?: boolean; full?: boolean };
   /** What it has on rounds of the market before, and which of those are over. */
   stakes?: Record<string, readonly [bigint, bigint]>;
   over?: string[];
@@ -38,6 +41,8 @@ interface World {
   isDry?: boolean;
   /** A round whose stake can't be read. */
   broken?: string;
+  /** The oldest block that the session still has. Each takes a second from when the tests began. */
+  oldest?: bigint;
 }
 
 const NET = { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" } as StellarNetwork;
@@ -85,11 +90,15 @@ async function house(t: TestContext, left: object, world: World) {
   const getEvents = async ({ cursor }: { cursor?: string }) => {
     if (world.isDeaf) throw new Error("no events");
     pages++;
-    const all = (world.events ?? []).toReversed(), from = Number(cursor ?? 0);
-    return { events: all.slice(from, from + 2).map((event) => ({ event, blockHeight: event.block })), nextCursor: from + 2 < all.length ? String(from + 2) : null };
+    const { oldest = 1n } = world, all = (world.events ?? []).filter(({ block }) => oldest === 1n || block >= oldest).toReversed(), from = Number(cursor ?? 0);
+    return { events: all.slice(from, from + 2).map((event) => ({ event, blockHeight: event.block })), nextCursor: from + 2 < all.length ? String(from + 2) : null, oldestIndexedBlockHeight: oldest };
   };
+  const getBlockByHeight = async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: (BigInt(START) + blockHeight * 1000n) * 1_000_000n });
+  t.mock.method(Predict.v0_1.look, "view", async () => ({ value: { is_open: world.isOpen ?? true } }));
+  t.mock.method(globalThis, "fetch", async () => Response.json(world.says ?? {}));
   const flyby = {
-    client: { getEvents, getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 100n * TOKEN }) },
+    url: "http://session",
+    client: { getEvents, getBlockByHeight, getChainTip: async () => ({ blockHeight: ++tip }), getBalance: async () => ({ rawBalance: 100n * TOKEN }) },
     status: { tokens: [{ stellar: XLM, engine: toBase58(address(8)) }], network: NET },
     // What it sends is seen above.
     wallet: () => ({ account: { address: ME }, executeAndWait: async ({ invocation }: { invocation: unknown }) => {
@@ -111,8 +120,11 @@ async function house(t: TestContext, left: object, world: World) {
     },
     approve: async () => calls.push("approve"),
   } as unknown as Flyby;
+  /** Its jobs that go wrong. */
+  const wrong = new Set<string>();
+  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
   const reports: { kind: string; job?: string; why?: string }[] = [];
-  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event as (typeof reports)[number]));
+  const stop = await startHouse(flyby, APP, file, (event) => reports.push(event as (typeof reports)[number]), signs);
   t.after(stop);
   const turns = async () => { for (let i = 0; i < 100; i++) await new Promise(setImmediate); };
   await (world.isStuck ? turns() : stop.opened);
@@ -124,13 +136,35 @@ async function house(t: TestContext, left: object, world: World) {
     }
   };
   const kept = () => JSON.parse(readFileSync(file, "utf8"));
-  return { calls, reports, looks, stop, pages: () => pages, kept, saved: kept() };
+  return { calls, reports, looks, stop, wrong, pages: () => pages, kept, saved: kept() };
 }
 const START = Date.now();
 
 test("it fills a bank that is low, and leaves another alone", async (t) => {
   assert.deepEqual((await house(t, {}, { banked: LOW - 1n, held: PURSE })).calls, ["fund 1000"]);
   assert.deepEqual((await house(t, {}, { banked: LOW, held: PURSE })).calls, []);
+});
+
+test("a bank that is low, or a bet that can't be settled, is a job that goes wrong for as long as it lasts", async (t) => {
+  clock(t);
+  const full = await house(t, {}, { banked: LOW, held: PURSE });
+  assert.deepEqual([...full.wrong], []);
+  // Neither is tried again at each look.
+  const dry = await house(t, {}, { banked: 0n, held: 0n, isDry: true });
+  for (let i = 0; i < 15; i++, await dry.looks(1)) assert.deepEqual([...dry.wrong], ["bank"]);
+  const refuses: Record<string, string> = { 1: "NoPrice" };
+  const stuck = await house(t, {}, { banked: LOW, held: PURSE, events: [{ block: 1n, bet: [1n, 60_000] }], refuses });
+  for (let i = 0; i < 15; i++, await stuck.looks(1)) assert.deepEqual([...stuck.wrong], ["settle"]);
+  delete refuses["1"];
+  await stuck.looks(13);
+  assert.deepEqual([...stuck.wrong], []);
+});
+
+test("a market that went home, or a session that is about to end or has no room, gets nothing for its bank, and that's no trouble", async (t) => {
+  for (const world of [{ isOpen: false }, { says: { closing: true } }, { says: { full: true } }]) {
+    const { calls, wrong, saved } = await house(t, {}, { banked: 0n, held: PURSE, ...world });
+    assert.deepEqual([calls, [...wrong], saved.fills], [[], [], undefined]);
+  }
 });
 
 test("it fills the bank ten times an hour at most, also when it is started again, and says once that it holds back", async (t) => {
@@ -221,6 +255,31 @@ test("started again it reads from the oldest bet that was open, and in a new mar
   assert.deepEqual([again.calls, again.pages()], [["settle 1"], 2]);
   const other = await house(t, { since: { app: BEFORE, block: "60" } }, { ...full, events });
   assert.deepEqual([other.calls, other.pages()], [["settle 1"], 22]);
+});
+
+test("it says so if the session let blocks go that it had not read", async (t) => {
+  clock(t);
+  const { reports, looks } = await house(t, { since: { app: APP, block: "50" } }, { ...full, oldest: 65n, events: [{ block: 70n, bet: [2n, 0] }, { block: 71n, settled: 2n }] });
+  await looks(3);
+  assert.deepEqual(reports, [{ kind: "unseen", from: 50, until: 65 }]);
+});
+
+test("a quiet market is not said to have gone unseen, whether the house ran on or was started again", async (t) => {
+  clock(t);
+  const world: World = { ...full, events: [{ block: 1n, bet: [1n, 0] }, { block: 2n, settled: 1n }] };
+  const { reports, looks, kept, stop } = await house(t, {}, world);
+  await looks(20);
+  // Nothing came in the 100 seconds since, and the session has let all from before go.
+  world.oldest = 90n;
+  await looks(1);
+  world.events!.push({ block: 120n, bet: [2n, 0] }, { block: 121n, settled: 2n });
+  await looks(3);
+  assert.deepEqual(reports, []);
+  stop();
+  const { since } = kept(), restarted = async (oldest: bigint) => (await house(t, { since }, { ...full, oldest, events: [] })).reports;
+  assert.deepEqual(await restarted(110n), []);
+  // It was away for longer than the session keeps blocks.
+  assert.deepEqual(await restarted(200n), [{ kind: "unseen", from: Number(since.block), until: 200 }]);
 });
 
 test("it misses none if it could not read the events for a while", async (t) => {

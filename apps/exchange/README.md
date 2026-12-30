@@ -26,10 +26,10 @@ Stellar's own order book is the better one for real money: validators check each
 ## Join the book
 
 Our market maker calls the contract like anybody else, and it can quote on a book that isn't its own. This starts yours beside ours, after
-`npm install`:
+`npm install`. In what the first command prints, `app` is the book's address, a new one with each session. Put it into the second:
 
 ```sh
-curl -s https://exchange.flyby.network/market.json      # "app" is the book's address, a new one with each session
+curl -s https://exchange.flyby.network/market.json
 npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.flyby.network --app <address>
 ```
 
@@ -57,12 +57,13 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
 
 ## Limits
 
-- **The operator** orders the calls, holds the money and signs every withdrawal. It could act before you or hold your order back. The market maker is
-  ours too, and nearly every offer is from it.
-- **If the operator goes silent**, balances and offers on the session are stuck. The record on Stellar has only totals, so it can't pay anybody.
+- **The operator** orders the calls, so it could act before you or hold your order back. Stellar holds the tokens, and a cash-out needs the
+  operator's signature. The market maker is ours too, and nearly every offer is from it.
+- **If the operator goes silent**, users [get their money from Stellar themselves](https://flyby.network/security/#money), about a day after
+  asking, with the file that "Your money" saves. The money in their offers counts too. The last few minutes' trades don't.
 - **The record** is the operator's word. Small trades between two accounts can set its prices and volume. Nothing on Stellar uses it yet, and each
-  session starts a new one at a new address.
-- **The book** keeps 32 offers a side and 16 for each account. When a side is full, the offer that is smallest for its distance from the best price
+  session starts a new one at a new address. A trade in the very block of a save is missing on Stellar until the next save, about a minute.
+- **The book** keeps 32 offers a side and 16 for each account. When a side is full, the offer that is smallest for its distance from the feed's price
   goes, and its owner gets the money back. An account that has more than 8 offers on that side loses one of its own instead, but someone with a
   lot of test money and several accounts can still push others' offers out, and then cancel. One call in a block can change the book, so
   someone who sends very many can hold up everyone's.
@@ -74,10 +75,13 @@ It's an unaudited prototype for test money.
 
 ## Run it
 
+The first command starts a session on Stellar testnet, the site, the page and the market maker. The others test the page and the market maker, the
+session contract, the Stellar contract, and all of it on a local Stellar.
+
 ```sh
-npm start -- --apps site,exchange       # a session on Stellar testnet, the site, the page and the market maker
-npm test -w @flyby/exchange             # the page and the market maker
-cd engine && cargo test -p exchange     # the session contract
-cd stellar && cargo test -p flyby-exchange
-node --test gateway/test/exchange.test.ts   # all of it, on a local Stellar
+npm start -- --apps site,exchange
+npm test -w @flyby/exchange
+(cd engine && cargo test -p exchange)
+(cd stellar && cargo test -p flyby-exchange)
+node --test gateway/test/exchange.test.ts
 ```

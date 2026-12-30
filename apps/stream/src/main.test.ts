@@ -8,6 +8,7 @@ import "../../errors.ts";
 import { Late } from "../../account.ts";
 import { stream as events } from "./stream.ts";
 import { Told } from "../../money.ts";
+import { buttonsOf } from "../../pretend.buttons.ts";
 import { REAL } from "../../pretend.passkey.ts";
 import { refuse } from "../../who.ts";
 
@@ -39,7 +40,7 @@ const parts = new Map<string, Part>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, new Part()).get(id)!;
 const frames: (() => void)[] = [];
 const frame = () => { for (const draw of frames.splice(0)) draw(); };
-const BUTTONS = ["open", "fund", "pause", "end", "close", "collect", "out", "copy"];
+const BUTTONS = buttonsOf("stream");
 const stored = new Map<string, string>();
 Object.assign(globalThis, {
   localStorage: { getItem: (place: string) => stored.get(place) ?? null, setItem: (place: string, text: string) => void stored.set(place, text) },
@@ -107,8 +108,10 @@ let isBroken = false;
 const compared: bigint[] = [];
 /** Holds up what is read after a payout. */
 let read = Promise.resolve();
+/** The session has let go of all payouts. */
+let isLongAgo = false;
 mock.module("./payer.ts", { namedExports: {
-  START: 100, LONGEST: 100, earned: ({ owed, paid, since, per_second, paused }: typeof stream) => paid + owed + (paused ? 0n : (per_second * (at(0) - since)) / 1_000_000_000n),
+  START: 100, LEAST: TOKEN / 10n, LONGEST: 100, earned: ({ owed, paid, since, per_second, paused }: typeof stream) => paid + owed + (paused ? 0n : (per_second * (at(0) - since)) / 1_000_000_000n),
   Payer: class {
     get place() { return place; }
     get put() { return put; }
@@ -117,6 +120,7 @@ mock.module("./payer.ts", { namedExports: {
     landed = async (_id: bigint, to: string, coming: (amount: bigint) => void) => {
       assert.equal(to, worker);
       if (isSilent) throw new Error("Stellar is silent");
+      if (isLongAgo) return;
       coming(unpaid);
       await stellar;
       return 77n;
@@ -194,10 +198,18 @@ const flyby = {
 };
 mock.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app: "11111111111111111111111111111111", home: "CHOMEOFSTREAMS" } }) } });
 mock.module("../../clock.ts", { namedExports: { sessionClock: () => ({ now: Date.now, heard() {}, get isTold() { return isTold; } }) } });
-mock.module("../../past.ts", { namedExports: { past: async () => [] } });
+/** The payouts that the session still tells of, the newest first, and when its oldest block began if older ones are gone. */
+let [collected, oldestAt]: [bigint[], number | undefined] = [[], undefined];
+mock.module("../../past.ts", { namedExports: {
+  past: async (...[, , , , , , , gone]: [unknown, unknown, unknown, unknown, unknown, unknown, unknown, ((oldest: bigint) => void)?]) => {
+    if (oldestAt !== undefined) gone?.(9n);
+    return collected;
+  },
+  beganAt: async () => oldestAt,
+} });
 let seenLately: ((asks: () => void) => Promise<void>) | undefined;
 mock.module("../../signin.ts", { namedExports: {
-  NotSignedIn: class extends Error {}, EXPLORER: "https://explorer.test", pageOf: (address: string) => `see ${address}`,
+  NotSignedIn: class extends Error {}, pageOf: (address: string) => `see ${address}`, txPage: (tx: string) => `https://explorer.test/tx/${tx}`,
   startSignIn: ({ arrival }: { arrival?: unknown }) => (brings.push(!!arrival), { who: { get address() { return me; }, how, get seenLately() { return seenLately; } }, need: async () => ({ address: "ME", how }), moneyAgain: async () => { did.push("money"); await topUp(); }, wanted: () => undefined, onChange: (tell: () => void) => void told.push(tell) }),
 } });
 /** For each page whether it brings money to start with. */
@@ -554,6 +566,21 @@ test("until Stellar says how much has arrived, the page says that it is asking",
   assert.deepEqual([part("there").hidden, part("coming").hidden, part("paid").textContent], [false, true, "40"]);
 });
 
+test("payouts from before what the session keeps are not asked about for ever, and the page links to the account that got them", async () => {
+  [place, isLongAgo] = [{ id: 4n, session: 5n }, true];
+  await look();
+  await settled();
+  assert.deepEqual([part("there").hidden, part("coming").hidden, part("gone").hidden, part("where").href], [true, true, false, `see ${worker}`]);
+  isLongAgo = false;
+  await look();
+  await settled();
+  assert.equal(part("gone").hidden, false, "nothing is asked again");
+  place = { id: 5n, session: 6n };
+  await look();
+  await settled();
+  assert.deepEqual([part("there").hidden, part("gone").hidden], [false, true]);
+});
+
 test("after a reload what is in the worker's account is not said to be on its way with the newest payout", async () => {
   part("steps").hidden = true;
   let pay = () => {};
@@ -678,6 +705,12 @@ test("a comma in the rate is a decimal comma or refused, and never left out, and
     assert.match(part("notice").textContent, says);
     assert.deepEqual(did, []);
   }
+  // The contract takes no less to start with.
+  assert.equal(await fill("0.0099999", "10"), "Start paying 0.09 XLM");
+  part("open").press();
+  await settled();
+  assert.match(part("notice").textContent, /0\.1 XLM at least/);
+  assert.deepEqual(did, []);
   mine = 5n * TOKEN;
   await fill("1", "10");
 });
@@ -1021,7 +1054,7 @@ test("a stream whose timer never comes is closed by the page of whoever earns it
   beats();
   beats();
   await settled();
-  assert.deepEqual([did, part("close").hidden], [["prepare", "close 7"], true]);
+  assert.deepEqual([did, part("close").hidden], [["close 7"], true]);
   [stream, isTold] = [before, false];
 });
 
@@ -1056,4 +1089,27 @@ test("a link to a stream of an earlier session, or to none, or a damaged one say
     assert.equal(part("rest").textContent, "0.0000", "what the hidden form would cost is nobody's");
     assert.equal(part("open").hidden, true);
   }
+});
+
+test("of a stream that is over, payouts that the session no longer has are told as such, and not as one", async () => {
+  const before = stream;
+  const began = Date.now() - 100_000;
+  stream = { ...stream, over: true, ends: at(0), time: 100_000_000_000n, left: 0n, owed: 0n, paid: 60n * TOKEN };
+  for (const [i, [found, oldest, rows]] of ([
+    [[3n, 2n], undefined, ["55 XLM", "3 XLM", "2 XLM"]],
+    // Older blocks are gone, but none since it began.
+    [[3n, 2n], began, ["55 XLM", "3 XLM", "2 XLM"]],
+    [[3n, 2n], began + 1, ["3 XLM", "2 XLM", "55 XLM in earlier payouts or at the end"]],
+    [[9n, 8n, 7n, 6n, 5n, 4n, 3n], began + 1, ["9 XLM", "8 XLM", "7 XLM", "36 XLM in earlier payouts or at the end"]],
+  ] as [bigint[], number | undefined, string[]][]).entries()) {
+    parts.clear();
+    [collected, oldestAt] = [found.map((amount) => amount * TOKEN), oldest];
+    let shown: string[] = [];
+    part("payouts").replaceChildren = (...those: Part[]) => { shown = those.map(({ textContent }) => textContent); };
+    Object.assign(location, { search: "?stream=1-9-CHOMEOFS" });
+    await import(`./main.ts?over${i}` as string);
+    await settled();
+    assert.deepEqual(shown, rows);
+  }
+  [stream, collected, oldestAt] = [before, [], undefined];
 });

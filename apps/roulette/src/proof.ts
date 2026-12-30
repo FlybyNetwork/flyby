@@ -92,7 +92,7 @@ export function sayHeld(is: Held, number: number): { verdict: string; limits: st
     limits: "That holds as long as the session's clock was right. If the operator had it run late, it could still have bet after it saw the ledger." };
   const fits = `Checked in this browser: the proof fits ${number}, but`;
   if (is === "unread") return { from, beside, limits: "Open it again in a moment. Stellar's server keeps ledgers for about a week.",
-    verdict: `${fits} Stellar didn't say which ledger was the first after bets closed. So it can't rule out another number.` };
+    verdict: `${fits} Stellar didn't tell this page the operator's key, or which ledger was the first after bets closed. So it can't rule out another number.` };
   if (is === "late") return { from, beside, limits: "",
     verdict: `${fits} an earlier ledger would have done. The operator could have waited for one that it liked better.` };
   if (is === "early") return { from, beside, limits: "",

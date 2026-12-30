@@ -2,8 +2,9 @@
 
 const SHORT = 0.08;
 const LONG = 34;
-/** Seconds after the tap. Only the confirmation is a measured figure; the rest is an example. */
-const CONFIRMED = 0.067;
+/** Seconds after the tap. Only the block's is a measured figure; the rest is an example. */
+const IN_BLOCK = 0.067;
+const FIXED = 0.4;
 const COLUMN_FROM = 7;
 const TOUCHED = 9.2;
 const CASHED = 15;
@@ -11,7 +12,7 @@ const PAID = 22;
 const LEDGER = 5;
 const FIRST_LEDGER = 2;
 /** How much of the zoom each step stands at. */
-const STEPS = [0, 0.2, 0.86, 1];
+const STEPS = [0, 0.12, 0.36, 0.86, 1];
 const BLOCK = 0.01;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -90,7 +91,9 @@ export function startTravel() {
     pen.globalAlpha = 1;
 
     const events: [number, string, string, number][] = [[0, "Tap", "", 0]];
-    if (zoom < 0.55) events.push([CONFIRMED, "Confirmed", "67 ms", 0]);
+    // A name is left out where it would run into the next.
+    if (x(IN_BLOCK) - x(0) > 30) events.push([IN_BLOCK, "In a block", "67 ms", 0]);
+    if (x(FIXED) - x(0) > 40 && x(FIXED) < width) events.push([FIXED, "Odds fixed", "", 0]);
     if (shown) events.push([TOUCHED, "Line touches, paid", "", shown]);
     if (zoom > 0.97) events.push([CASHED, "Withdraw", "", 1]);
     for (const [at, name, note, alpha] of events) {

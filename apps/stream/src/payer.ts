@@ -1,4 +1,4 @@
-import { asOf, clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, run, type StellarSigner, TOKEN } from "@flyby/sdk";
+import { asOf, clientOptions, type ContractSigner, engineAddress, type Flyby, fromEngine, gas, openHub, readOptions, run, standIn, type StellarSigner, TOKEN } from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/stream/index.js";
 import { Address, type Keypair, nativeToScVal, xdr } from "@stellar/stellar-sdk";
@@ -15,6 +15,8 @@ import { stream, Streams } from "./stream.ts";
 const { stream: read, fund, collect, pause, close } = Streams.v0_1;
 const { CollectEvent, OverEvent } = stream.v0_1;
 export const START = 100;
+/** The least that one starts with, as the contract on the session says. */
+export const LEAST = TOKEN / 10n;
 /** The most seconds that a stream can run, as in stellar/src/lib.rs. */
 export const LONGEST = 258_600;
 /** So many are looked up at the same time. */
@@ -75,15 +77,14 @@ export class Payer extends Account {
   }
 
   /** Whether Stellar refuses what the session says was earned, as it's more than the payer signed for. */
-  broke({ id, session, payer = this.stellar.publicKey() }: Place) {
-    const home = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract });
+  broke({ id, session, payer = this.stellar.publicKey() }: Place, home: Pick<Home, "stream" | "flyby_check"> = new Home({ ...readOptions(this.flyby.status.network), contractId: this.#contract })) {
     const key = xdr.ScVal.scvVec([new Address(payer).toScVal(), nativeToScVal(id, { type: "u64" })]).toXdr();
     return broke(async () => (await home.stream({ payer, id })).result.unwrap(), async () => {
       const { paid } = (await this.look(session))!;
-      const earned = Buffer.alloc(16);
-      earned.writeBigUInt64BE(BigInt.asUintN(64, paid >> 64n));
-      earned.writeBigUInt64BE(BigInt.asUintN(64, paid), 8);
-      return (await home.flyby_check({ key: Buffer.from(key), old: Buffer.alloc(0), new: earned })).result.isOk();
+      const earned = new Uint8Array(16), numbers = new DataView(earned.buffer);
+      numbers.setBigInt64(0, paid >> 64n);
+      numbers.setBigUint64(8, BigInt.asUintN(64, paid));
+      return (await home.flyby_check({ key, old: new Uint8Array(), new: earned })).result.isOk();
     });
   }
 
@@ -97,7 +98,7 @@ export class Payer extends Account {
 
   /** As of the last call that changed it, or this player's own last call. */
   async look(id: bigint) {
-    return (await asOf(this.since, () => read.view({ client: this.flyby.client, address: this.app, args: { id } }))) ?? undefined;
+    return (await asOf(this.since, () => read.view({ client: this.flyby.client, address: this.app, args: { id } }), this.flyby.turn)) ?? undefined;
   }
 
   /** Sends what was earned to the worker on Stellar. The contract lets anyone ask, as it can go nowhere else. */
@@ -113,7 +114,7 @@ export class Payer extends Account {
   }
 
   /** Waits until Stellar has paid the worker all that this stream has sent them by now. Tells first how much of it is still to come. Gives
-   * all that was sent there by then, for any stream. */
+   * all that was sent there by then, for any stream, or nothing if the session has let go of all of this one's payouts. */
   async landed(id: bigint, to: string, coming: (amount: bigint) => void, hub: Pick<ReturnType<typeof openHub>, "paid"> = openHub(this.flyby.status.network, this.flyby.status.hub)) {
     const { client, status: { operator, tokens } } = this.flyby;
     const token = engineAddress(tokens[0]!.engine);
@@ -135,7 +136,7 @@ export class Payer extends Account {
         if (!payout) continue;
         if (!last) {
           last = payout;
-          paid = (await hub.paid({ operator, token: tokens[0]!.stellar, player: this.app as unknown as Buffer, to })).result;
+          paid = (await hub.paid({ operator, token: tokens[0]!.stellar, player: standIn(to), to })).result;
         }
         // Totals run over all streams to this worker, and Stellar pays them in that order.
         const missing = payout.total - paid;
@@ -146,6 +147,7 @@ export class Payer extends Account {
     };
     // A page can be empty and not the last.
     while (!(await isDone()) && sent.nextCursor) sent = await client.getEvents({ filters, limit: 5, cursor: sent.nextCursor });
+    if (!last && sent.oldestIndexedBlockHeight > 1n) return;
     if (!last) throw new Error("The session does not show what it sent");
     coming(left);
     await this.flyby.paidOut(token, { events: [last.event] }, to);
@@ -182,6 +184,8 @@ export class Payer extends Account {
 
   /** Pays everyone, in case the timer did not. */
   async close(id: bigint) {
+    // On a new device whoever opens the page has no session tokens yet. If the faucet has none either, the call says so.
+    await this.prepare().catch(console.warn);
     await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
@@ -233,7 +237,7 @@ export function earned({ left, owed, paid, per_second, since, paused, ends }: st
 type Events = Awaited<ReturnType<Flyby["client"]["waitForTransactionReceipt"]>>["events"];
 interface Payout {
   amount: bigint;
-  /** All that the contract had sent this account by then, for any stream. */
+  /** All that contracts had sent this account by then, for any stream. */
   total: bigint;
   event: Events[number];
 }
@@ -244,7 +248,8 @@ function payoutIn(events: Events, { app, token, id, to }: { app: ContractAddress
   for (const event of events) {
     const one = { events: [event] };
     for (const { topics, fields } of flyby_engine.v0_1.ExitEvent.allFromReceipt(one, { address: token })) {
-      if (toBase58(topics.player) === toBase58(app)) sent.push({ amount: fields.amount, total: fields.total, event, to: fromEngine(fields.to) });
+      const to = fromEngine(fields.to);
+      if (toBase58(topics.player) === toBase58(standIn(to))) sent.push({ amount: fields.amount, total: fields.total, event, to });
     }
     const [over] = OverEvent.allFromReceipt(one, { address: app });
     const [done = over] = CollectEvent.allFromReceipt(one, { address: app });

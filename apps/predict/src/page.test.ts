@@ -6,6 +6,7 @@ import * as sdk from "@flyby/sdk";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { toBase58 } from "@thruputchain/client";
 import { address, anything, localStorage, session, Store } from "../../pretend.ts";
+import { buttonsOf } from "../../pretend.buttons.ts";
 import type { Bet } from "./bets.ts";
 import { BetEvent, isFrom, Player, SettleEvent } from "./player.ts";
 import type { Settled, Told } from "./table.ts";
@@ -31,7 +32,7 @@ function element(): Element {
 /** What the page does again and again, and with each frame. */
 let [ticks, frame] = [[] as (() => void)[], (_: number) => {}];
 const page = anything({
-  addEventListener() {}, createElement: element, hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() }, querySelectorAll: (of: string) => (of.startsWith("button[id]") ? ["real", "out"].map((id) => elements.get(id)).filter(Boolean) : []),
+  addEventListener() {}, createElement: element, hidden: false, cookie: "", activeElement: null, fonts: { load: async () => [], ready: Promise.resolve() }, querySelectorAll: (of: string) => (of.startsWith("button[id]") ? buttonsOf("predict").map((id) => elements.get(id)).filter(Boolean) : []),
   getElementById: (id: string) => elements.get(id) ?? (elements.set(id, Object.assign(element(), { id })), elements.get(id)),
 });
 Object.assign(globalThis, {
@@ -79,11 +80,13 @@ let who: object | undefined;
 let stays: () => string | undefined;
 let brought = 0;
 let changed: () => void = () => {};
-modules.module("../../signin.ts", { namedExports: { startSignIn: (given: { stays: typeof stays }) => {
+class NotSignedIn extends Error {}
+let needs = async () => who;
+modules.module("../../signin.ts", { namedExports: { NotSignedIn, startSignIn: (given: { stays: typeof stays }) => {
   ({ stays } = given);
   // "Log out" can be pressed before the session has answered.
   assert.equal(stays(), undefined);
-  return { get who() { return who; }, need: async () => who, moneyAgain: async () => void brought++, onChange: (does: typeof changed) => { changed = does; } };
+  return { get who() { return who; }, need: () => needs(), moneyAgain: async () => void brought++, onChange: (does: typeof changed) => { changed = does; } };
 } } });
 
 type Watch = { read: () => Promise<unknown>; show: (all: unknown) => void; take: (events: object[]) => boolean };
@@ -160,7 +163,7 @@ test("every press is one stake, shown at once, and paid by what the session says
   now += 10_030;
   take(over(one!, 10n));
   take(over(two!, 0n));
-  assert.deepEqual([bets(), latest()], [["won", "lost"], ["−5", "+5"]]);
+  assert.deepEqual([bets(), latest()], [["won", "lost"], ["−5", "+4.75"]]);
   await wait(20);
   assert.equal(has(), 100);
   assert.equal(at.sent.length, 2);
@@ -205,7 +208,7 @@ test("nothing is sent that the page knows will be refused", async () => {
   at.has = 100n * TOKEN;
   at.market = { ...at.market, most_up: 4n * TOKEN };
   await again();
-  await refuses(/^That's more than our bank takes on one bet/);
+  await refuses(/^That's more than our bank takes from one player/);
   at.market = { ...at.market, most_up: 0n };
   await again();
   await refuses(/^Our bank has as much on that side/);
@@ -385,7 +388,7 @@ test("a page that starts over shows the open bets and tells once how the others 
   at.past = { settled: [{ bet: told(4n), end: 1n, paid: 0n }, { bet: told(3n, true, 1n), end: 1n, paid: 2n * TOKEN }], isWhole: true };
   await again();
   await wait(1100);
-  assert.deepEqual([notice(), latest()], ["While you were away, 2 bets ended. In all, you lost 4 XLM.", ["−5", "+1"]]);
+  assert.deepEqual([notice(), latest()], ["While you were away, 2 bets ended. In all, you lost 4.05 XLM.", ["−5", "+0.95"]]);
   assert.equal(localStorage.getItem(`predict-open-${app}-${toBase58(address(2))}`), '["5"]');
 });
 
@@ -398,18 +401,18 @@ test("a result that was told is not told again, however old the read that comes 
   const end = over(bet!, 10n) as { settled: Settled };
   take(end);
   show(old);
-  assert.deepEqual([bets(), latest()], [["won"], ["+5"]]);
+  assert.deepEqual([bets(), latest()], [["won"], ["+4.75"]]);
   at.past = { settled: [end.settled], isWhole: true };
   now += 2000;
   await again();
   await wait(600);
-  assert.deepEqual([bets(), latest(), notice(), has()], [["won"], ["+5"], "", 105]);
+  assert.deepEqual([bets(), latest(), notice(), has()], [["won"], ["+4.75"], "", 105]);
   // Another tab may still have it for open.
   const key = `predict-open-${app}-${toBase58(address(2))}`;
   localStorage.setItem(key, JSON.stringify([String(bet!.id)]));
   await again();
   await wait(600);
-  assert.deepEqual([latest(), notice(), localStorage.getItem(key)], [["+5"], "", null]);
+  assert.deepEqual([latest(), notice(), localStorage.getItem(key)], [["+4.75"], "", null]);
 });
 
 test("a bet whose answer comes after its end is told once", async () => {
@@ -432,7 +435,7 @@ test("a bet whose answer comes after its end is told once", async () => {
   now += 2000;
   await again();
   await wait(600);
-  assert.deepEqual([bets(), latest(), notice()], [["won"], ["+5"], ""]);
+  assert.deepEqual([bets(), latest(), notice()], [["won"], ["+4.75"], ""]);
 });
 
 test("a bet that the session has no word of any more is told as undone, and only if all was looked through", async () => {
@@ -495,7 +498,7 @@ test("a bet that is found over while another is looked for has its turn after it
   at.market.bets = [];
   await again();
   await wait(1200);
-  assert.deepEqual([bets(), latest()], [["won"], ["+5", "−5"]]);
+  assert.deepEqual([bets(), latest()], [["won"], ["+4.75", "−5"]]);
 });
 
 test("a bet whose end another tab told is over on this board too", async () => {
@@ -506,7 +509,7 @@ test("a bet whose end another tab told is over on this board too", async () => {
   // The list belongs to both tabs, and the other one is done with it.
   localStorage.removeItem(`predict-open-${app}-${toBase58(address(2))}`);
   await wait(700);
-  assert.deepEqual([bets(), latest()], [["won"], ["+5"]]);
+  assert.deepEqual([bets(), latest()], [["won"], ["+4.75"]]);
 });
 
 test("what a bet brought is told although its call got no answer", async () => {
@@ -518,7 +521,7 @@ test("what a bet brought is told although its call got no answer", async () => {
   take(over(told(9n), 10n));
   fail(new NoAnswer("lost"));
   await wait(20);
-  assert.deepEqual([bets(), latest()], [["No answer", "won"], ["+5"]]);
+  assert.deepEqual([bets(), latest()], [["No answer", "won"], ["+4.75"]]);
 });
 
 test("an unchanged price is explained the first time, a missing one always, and another player's bets are not told", async () => {
@@ -620,15 +623,45 @@ test("a press that had to wait is announced with its own stake", async () => {
   assert.deepEqual([at.sent, text("said")], [[[true, 5n]], "5 on up, for ten seconds."]);
 });
 
+test("the line moves to the price to beat once the session has it, and no end is said before the session says it", async () => {
+  const { at, take, tick, bets, text } = await visit();
+  const early = { ...await at.answer(true, 5n * TOKEN), start: 0n };
+  at.answer = async () => early;
+  press(true);
+  await wait(20);
+  take({ bet: { ...early, start: 48_020n * 100_000_000n } });
+  now += 9900;
+  take({ price: 48_010 });
+  now += 200;
+  tick();
+  assert.deepEqual([bets(), text("said")], [["open"], "5 on up, for ten seconds."]);
+  take({ settled: { bet: { ...early, start: 48_020n * 100_000_000n }, end: 48_010n * 100_000_000n, paid: 0n } });
+  assert.deepEqual([bets(), text("said")], [["lost"], "Lost 5."]);
+});
+
 test("before the sign-in a press plays for points, and nothing is sent", async () => {
   const { at, has, take, tick, bets, latest, text } = await visit({ isIn: false });
   assert.deepEqual([has(), text("unit")], [100, "points"]);
   press(true);
   press(false);
   assert.deepEqual([has(), bets(), at.sent], [90, ["open", "open"], []]);
-  now += 9000;
+  now += 200;
+  take({ price: 48_005 });
+  tick();
+  now += 8800;
   take({ price: 48_010 });
   now += 1200;
   tick();
-  assert.deepEqual([bets(), has(), latest()], [["won", "lost"], 100, ["−5", "+5"]]);
+  assert.deepEqual([bets(), has(), latest()], [["won", "lost"], 99.75, ["−5", "+4.75"]]);
+});
+
+test("closing the log-in window is no failure", async () => {
+  await visit({ isIn: false });
+  needs = async () => { throw new NotSignedIn(); };
+  await elements.get("real")!.click();
+  assert.equal(elements.get("notice")!.textContent, "");
+  needs = async () => { throw new Error("offline"); };
+  await elements.get("real")!.click();
+  assert.match(elements.get("notice")!.textContent, /^That didn't work/);
+  needs = async () => who;
 });

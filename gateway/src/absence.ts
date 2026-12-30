@@ -1,5 +1,6 @@
 // What came to a session while it was off for longer than Stellar's servers keep events, by what the hub itself still says.
 
+import { contract } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import type { Arrival, Client as Hub, Place } from "@flyby/sdk/bindings/stellar/hub/index.js";
@@ -12,6 +13,8 @@ import { groups } from "./tail.ts";
 const AT_ONCE = 20;
 /** Notes for one answer. Stellar limits what a call may read. */
 const NOTES = 10;
+/** After so many questions it says that it is still at it, as whoever starts it takes a long silence for a fault. */
+const SAY_EVERY = 200;
 type Read = <T>(ask: () => Promise<{ result: T; simulation?: { latestLedger: number } }>) => Promise<T>;
 
 /** As the hub's events have it. `Gone` is a record that came and that its app has taken back since. */
@@ -20,6 +23,9 @@ export type Missed =
   | { name: "Delegated"; data: { arrival: bigint; app: string; key: Uint8Array; engine_app: Uint8Array; state: Uint8Array; data: Uint8Array } }
   | { name: "Gone"; data: { arrival: bigint } }
   | { name: "RolledBack" | "UndelegationRequested"; data: { delegation: bigint; app: string; key: Uint8Array } };
+
+/** Whether Stellar's server found an entry only in its archive, and did not read it there. */
+export const isArchived = (e: unknown) => e instanceof contract.AssembledTransaction.Errors.ExpiredState;
 
 /** Its hub is from before hubs kept what arrived. */
 export class Unknown extends Error {}
@@ -36,8 +42,11 @@ export async function notedSince(hub: Pick<Hub, "newest" | "arrivals">, operator
   }
   while (place && place.number >= from) {
     const at: Place = place;
-    const notes = await read(() => hub.arrivals({ operator, from: at, most: NOTES }));
-    if (!notes.length) throw new Error(`Stellar's server does not show arrival ${at.number}`);
+    const notes = await read(async () => {
+      const answer = await hub.arrivals({ operator, from: at, most: Math.min(NOTES, Number(at.number - from) + 1) });
+      if (!answer.result.length) throw new Error(`Stellar's server does not show arrival ${at.number}`);
+      return answer;
+    });
     for (const { number, brought } of notes) found.set(number, brought);
     place = notes.at(-1)!.before;
   }
@@ -53,13 +62,16 @@ export async function whatCame(o: {
   progress: Pick<Progress, "offers" | "delegated">;
   /** Asks until there is an answer. Each question by itself, as thousands in a row would hardly ever all go well. */
   patiently?: <T>(ask: () => Promise<T>) => Promise<T>;
+  say?: (text: string) => void;
 }): Promise<{ events: Missed[]; ledger: number }> {
-  const { hub, operator, client, port, progress, patiently = (ask) => ask() } = o;
+  const { hub, operator, client, port, progress, patiently = (ask) => ask(), say } = o;
+  let asked = 0;
   const { arrivals, ledger } = await patiently(async () => {
     const { result, simulation } = await hub.operator({ operator });
     return { arrivals: result.unwrap().arrivals, ledger: simulation!.latestLedger };
   });
   const read: Read = (ask) => patiently(async () => {
+    if (++asked % SAY_EVERY === 0) say?.(`Still reading what came while this session was off: ${asked.toLocaleString("en")} questions so far`);
     const { result, simulation } = await ask();
     // One of several servers can be behind the one that was asked first.
     if (simulation!.latestLedger < ledger) throw new Error("Stellar's server is behind");

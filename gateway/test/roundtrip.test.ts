@@ -46,7 +46,9 @@ import { localStorage } from "../../apps/pretend.ts";
 import { Purse } from "../../apps/purse.ts";
 import { Player } from "../../apps/roulette/src/player.ts";
 import { engineCode } from "../src/artifacts.ts";
-import { startSession, XLM_LOW } from "../src/session.ts";
+import { goBack, ledgerOf } from "../src/backup.ts";
+import { lastIn } from "../src/numbers.ts";
+import { accountsIn, channelsOf, startSession, XLM_LOW } from "../src/session.ts";
 import { allOf, readEvents } from "../src/tail.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { load, save } from "../src/text.ts";
@@ -59,48 +61,60 @@ const net = NETWORKS.local;
 const dir = mkdtempSync(join(tmpdir(), "flyby-"));
 const events: BridgeEvent[] = [];
 const errors: unknown[] = [];
-/** What the sessions send to Stellar with commits and with the faucet's orders, in turn, and those that met another. */
-const sent: string[] = [];
+/** What the sessions send to Stellar with commits and with the faucet's orders, in turn, and those that met another of their account. */
+const sent: { hash: string; what: string; source: string }[] = [];
 const met: string[] = [];
 const failed = new Set<string>();
-let under: { hash: string; what: string } | undefined;
+const under = new Map<string, { hash: string; what: string }>();
+/** Friendbot makes no accounts to send commits from, so the owner's does. */
+let isAlone = true;
 /** How many of the next reads of an account Stellar answers with a 503. */
 let refusals = 0;
 /** Passes everything on to Stellar, and looks at each of an owner's transactions. */
 const watch = createServer(async (request, response) => {
   const chunks = [];
   for await (const chunk of request) chunks.push(chunk);
+  if (request.method === "GET") {
+    const account = new URL(request.url!, net.friendbot).searchParams.get("addr")!;
+    if (isAlone && channelsOf(keysIn(dir).owner).some((key) => key.publicKey() === account)) return void response.writeHead(400).end();
+    const { status } = await fetch(`${net.friendbot}?addr=${account}`);
+    return void response.writeHead(status).end();
+  }
   const body = Buffer.concat(chunks).toString();
   const { method, params } = JSON.parse(body);
   if (refusals && method === "getLedgerEntries" && params.keys.some((key: string) => xdr.LedgerKey.fromXdr(key, "base64").type === "account")) {
     refusals--;
     return void response.writeHead(503).end();
   }
-  let tx: { hash: string; what: string } | undefined;
+  let tx: { hash: string; what: string; source: string } | undefined;
+  const isUnder = () => [...under.values()].some(({ hash }) => hash === params.hash);
   if (method === "sendTransaction") {
     const call = TransactionBuilder.fromXdr(params.transaction, net.passphrase) as Transaction;
     const [op] = call.operations;
     const what = op?.type === "invokeHostFunction" && op.func.type === "hostFunctionTypeInvokeContract" ? String(op.func.value.functionName) : "";
-    if (what === "commit" || what === "deposit") tx = { hash: Buffer.from(call.hash()).toString("hex"), what };
+    if (what === "commit" || what === "deposit") tx = { hash: Buffer.from(call.hash()).toString("hex"), what, source: call.source };
   }
   // Stellar does not answer when it is first asked for one, which must not let the next one go.
-  if (method === "getTransaction" && params.hash === under?.hash && !failed.has(params.hash)) {
+  if (method === "getTransaction" && isUnder() && !failed.has(params.hash)) {
     failed.add(params.hash);
     return void response.destroy();
   }
-  if (tx && under && under.hash !== tx.hash) met.push(`${tx.what} while ${under.what} was under way`);
-  if (tx) sent.push(tx.what);
-  if (tx) under = tx;
+  if (tx) {
+    const other = under.get(tx.source);
+    if (other && other.hash !== tx.hash) met.push(`${tx.what} while ${other.what} was under way`);
+    sent.push(tx);
+    under.set(tx.source, tx);
+  }
   const answer = await fetch(net.rpcUrl, { method: "POST", headers: { "content-type": "application/json" }, body }).then((r) => r.text(), () => undefined);
   if (answer === undefined) return void response.destroy();
   const { status } = JSON.parse(answer).result ?? {};
-  const isOver = method === "getTransaction" ? params.hash === under?.hash && status !== "NOT_FOUND" : tx && status !== "PENDING" && status !== "DUPLICATE";
-  if (isOver) under = undefined;
+  if (method === "getTransaction" && status !== "NOT_FOUND") for (const [source, { hash }] of under) if (hash === params.hash) under.delete(source);
+  if (tx && status !== "PENDING" && status !== "DUPLICATE") under.delete(tx.source);
   response.setHeader("content-type", "application/json").end(answer);
 }).listen(9614, "127.0.0.1");
-const watched = { ...net, rpcUrl: "http://127.0.0.1:9614" };
+const watched = { ...net, rpcUrl: "http://127.0.0.1:9614", friendbot: "http://127.0.0.1:9614/friendbot" };
 const open = (at = dir, more: Partial<Parameters<typeof startSession>[0]> = {}) =>
-  (under = undefined, startSession)({ dir: at, stellar: watched, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: (e) => (errors.push(e), console.error(e)), ...more });
+  (under.clear(), startSession)({ dir: at, stellar: watched, port: 9613, blockMs: 10, report: (e) => events.push(e), onError: (e) => (errors.push(e), console.error(e)), ...more });
 
 const alice = Keypair.random();
 const user = alice.publicKey();
@@ -507,14 +521,73 @@ test("a restart loses nothing and repeats nothing", async () => {
   await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
   await session.stop();
   const seen = events.length;
+  // Its files say which chain they are of. Another one's blocks are not theirs, though it is as long.
+  const file = join(dir, "session.json");
+  const saved = load(file);
+  assert.equal(saved.last.hash.length, 32);
+  save(file, { ...saved, last: { ...saved.last, hash: saved.last.hash.map((byte: number, i: number) => (i ? byte : byte ^ 1)) } });
+  await assert.rejects(open(), /has another block \d+ .* older copy/);
+  save(file, saved);
+  // From one account until now, and from now on from some of their own.
+  const { owner } = keysIn(dir);
+  const from = (what: string) => new Set(sent.filter((tx) => tx.what === what).map((tx) => tx.source));
+  const alone = Keypair.fromRawEd25519Seed(Buffer.from(owner, "hex")).publicKey();
+  assert.deepEqual([from("commit"), from("deposit")], [new Set([alone]), new Set([alone])]);
+  const copy = `${dir}-alone`;
+  execFileSync("cp", ["-Rp", dir, copy]);
+  sent.length = 0;
+  isAlone = false;
   session = await open();
   wallet = openWallet(session.client, player);
   await until("the commit", async () => (await onStellar()) === 10n);
   await tap(delegation, 1);
   await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
   await until("the next commit", async () => (await onStellar()) === 11n);
+  const channels = channelsOf(owner).map((key) => key.publicKey());
+  assert(from("commit").size && [...from("commit")].every((source) => channels.includes(source)));
   const stuck = events.slice(seen).filter((e) => e.kind === "stuck");
   assert.deepEqual(stuck, []);
+  await session.stop();
+  try {
+    // It knows nothing of the accounts that have sent commits since.
+    await assert.rejects(open(copy), /for cash-outs or commits/);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+  session = await open();
+  wallet = openWallet(session.client, player);
+});
+
+test("after an earlier version the owner's account sends one commit first, so that version too sees that its copies are old", async () => {
+  await (await counter.request_undelegation({ user })).signAndSend();
+  await until("the hand-back", async () => !(await isAway()));
+  const delegation = await delegate(game);
+  await arrived(delegation);
+  await session.stop();
+  const ledger = ledgerOf(openRpc(net));
+  await goBack(dir, ledger);
+  const copy = `${dir}-earlier`;
+  execFileSync("cp", ["-Rp", dir, copy]);
+  sent.length = 0;
+  try {
+    session = await open();
+    wallet = openWallet(session.client, player);
+    const start = await onStellar();
+    for (const n of [1n, 2n]) {
+      await tap(delegation, 1);
+      await run(wallet, EngineCounter.v0_1.commit.invocation(game, gas(), { delegation }));
+      await until(`commit ${n}`, async () => (await onStellar()) === start + n);
+    }
+    const [owner] = accountsIn(dir) as [string];
+    const from = [...new Map(sent.filter((tx) => tx.what === "commit").map((tx) => [tx.hash, tx.source])).values()];
+    assert.equal(from[0], owner);
+    assert(!from.slice(1).includes(owner) && from.length > 1);
+    // This is all that the earlier version compares.
+    assert((await ledger.used([owner])).get(owner)! > lastIn(copy).own[owner]!.number);
+    await assert.rejects(goBack(copy, ledger), /the newest folder/);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
 });
 
 test("timers run and dice are rolled, also across a restart", async () => {
@@ -754,7 +827,6 @@ test("a session starts although Stellar fails to answer once when its account is
 test("the faucet is filled with the least limits it takes, and says so when it brings nothing with less", async () => {
   await session.stop();
   // All that came before did both, often at the same time.
-  assert(sent.includes("commit") && sent.includes("deposit"), `${sent}`);
   assert.deepEqual(met, []);
   const at = join(dir, "least");
   const limits = (xlm: bigint, dollars: bigint) => ({ caps: new Map([["XLM", xlm * TOKEN], ["TESTUSD", dollars * TOKEN]]) });

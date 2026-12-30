@@ -45,6 +45,37 @@ pub trait Hub {
 <li><code>delegate_checked</code> does the same, and then <a href="#check">your contract is asked about every commit</a>.</li>
 <li>Your contract must not change a locked record.</li>
 </ul>
+<section id="record">
+<h2>Define the record</h2>
+<p>Write the record's fields once, in a file that both contracts compile. This is the counter's:</p>
+<pre data-src="stellar/counter/src/record.rs"><code>super::record! {
+    pub struct Count {
+        pub total: u64,
+    }
+}
+
+impl Count {
+    pub fn new() -> Self {
+        Self { total: 0 }
+    }
+
+    pub fn add(&amp;mut self, amount: u64) {
+        self.total += amount;
+    }
+}</code></pre>
+<p>The contract on Stellar has it as <code>mod record</code>. The one on the session names the same file:</p>
+<pre data-name="apps/garden/contract/src/lib.rs"><code>#[path = "../../stellar/src/record.rs"]
+pub mod record;</code></pre>
+<ul>
+<li><code>record!</code> comes from <code>flyby-stellar</code> in one and from <code>flyby-engine</code> in the other. It adds <code>to_state</code> and <code>from_state</code>, with the same bytes on both sides.</li>
+<li>A field is a <code>u32</code>, <code>i32</code>, <code>u64</code>, <code>i64</code>, <code>u128</code>, <code>i128</code>, <code>bool</code>, <code>Address</code>, <code>BytesN&lt;32></code> of any length, or another record. A list needs an encoding of your own.</li>
+<li>Rules that need no storage, such as <code>add</code>, can go there too. Then both contracts have the same ones.</li>
+<li id="record-size">A record has 768 bytes at most, or it doesn't build. That's what an <a href="/docs/commits/">action</a> can carry. A session function that returns it can answer with 1,024, where a <code>bool</code> or a short <code>BytesN</code> takes at least 4. The hub itself takes up to 4,096, for an encoding of your own.</li>
+<li>If a function of each contract returns the record, the clients that <code>npm run contracts</code> writes for your page have its type.</li>
+<li>A field you add changes the bytes. Release the records that are on a session first, and deploy both contracts together.</li>
+<li>If you upgrade your contract in place, it can't read what it stored with the old fields. Keep the new record under a storage key of its own, and where it has none yet, make it from the old one.</li>
+</ul>
+</section>
 <section id="check">
 <h2>Check each commit</h2>
 <p>The hub knows who signed a commit, not what your app allows. If you lock a record with <code>delegate_checked</code>, the hub calls this before each commit and before the release:</p>
@@ -58,7 +89,7 @@ pub trait Check {
 }</code></pre>
 <p>The counter's rule is that a count never goes down:</p>
 <pre data-src="stellar/counter/src/lib.rs"><code>pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result&lt;(), Error> {
-    if decode(&amp;new)? &lt; decode(&amp;old)? {
+    if decode(&amp;new)?.total &lt; decode(&amp;old)?.total {
         return Err(Error::GoesDown);
     }
     Ok(())
@@ -69,7 +100,7 @@ pub trait Check {
 <li>The choice is made when the record is locked, and holds until it's released or <a href="#if-the-operator-goes-quiet">taken back</a>. A take-back isn't checked, as it returns a state that passed.</li>
 <li>Every honest state has to pass, the last one too, or the record can only come home by a take-back. Write that as a test. If your contract has no <code>rollback</code>, don't use a check without one.</li>
 <li>For a rule about time, read <code>env.ledger().timestamp()</code> and leave some room. The session's clock is another one, and a commit can land late.</li>
-<li>It runs in the operator's transaction, so keep it small. One that needs more than Stellar allows stops the commits of your app only.</li>
+<li>It runs in the operator's transaction, so keep it small. One that needs more than Stellar allows, or costs over 1 XLM, stops the commits of your app only. So <a href="/docs/commits/#renew">never renew storage</a> in it.</li>
 </ul>
 </section>
 <section id="take-it-back">
@@ -89,7 +120,7 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64
         .instance()
         .get(&amp;Key::Session)
         .ok_or(Error::NoSession)?;
-    let state = Bytes::from_array(&amp;env, &amp;stored(&amp;env, &amp;user).to_be_bytes());
+    let state = stored(&amp;env, &amp;user).to_state(&amp;env);
     Ok(hub(&amp;env).delegate_checked(
         &amp;env.current_contract_address(),
         &amp;user.to_xdr(&amp;env),
@@ -101,12 +132,18 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64
 }
 
 pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Error> {
-    hub(&amp;env).address.require_auth();
+    only_hub(&amp;env);
     let user = Address::from_xdr(&amp;env, &amp;key).map_err(|_| Error::BadState)?;
     env.storage()
         .persistent()
         .set(&amp;Key::Count(user), &amp;decode(&amp;state)?);
     Ok(())
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &amp;Env) {
+    let hub: Address = env.storage().instance().get(&amp;Key::Hub).unwrap();
+    hub.require_auth();
 }</code></pre>
 <p>Don't call the hub from <code>flyby_undelegate</code>. Stellar doesn't let a contract be entered twice, so only <a href="#if-the-operator-goes-quiet"><code>rollback</code></a> could bring the record back.</p>
 </section>
@@ -124,11 +161,12 @@ pub fn rollback(env: Env, user: Address) -> Result&lt;u64, Error> {
     let state = hub(&amp;env).rollback(&amp;env.current_contract_address(), &amp;user.clone().to_xdr(&amp;env));
     let count = decode(&amp;state)?;
     env.storage().persistent().set(&amp;Key::Count(user), &amp;count);
-    Ok(count)
+    Ok(count.total)
 }</code></pre>
 <ul>
 <li><code>rollback</code> returns the last committed state. It doesn't call <code>flyby_undelegate</code>.</li>
-<li>Stellar archives a contract that nobody renews. Renew yours with <code>extend_ttl</code>, as the counter does for 30 days whenever it talks to the hub.</li>
+<li>If the session still has the record then, only your app there can close it, by releasing it. The operator can't. Until then it can go on changing there, but nothing of it reaches Stellar any more.</li>
+<li id="renew">Stellar archives a contract that nobody renews. The counter renews itself for 30 days with <code>extend_ttl</code> when a user calls it. A record can be on a session for longer than that, and <a href="/docs/commits/#renew">a commit can't pay for it</a>, so run <code>node deploy.ts</code> again every week, by cron for example. With 24 days or less left, it pays for 30 days again. After about 30 days without any of this the contract is archived. A commit then costs over 1 XLM as a rule, which is more than an operator pays, so it waits until somebody pays for a call to your contract. Any account can do the same with Stellar's <code>extendFootprintTtl</code>, for the contract and its code. None of this covers what your contract stores for each user. If Stellar has archived such an entry, the commit that brings the record home also pays to restore it. That's little for a small one like the counter's. If yours are large, call <code>extend_ttl</code> on the entry when its user lends the record, and extend it from outside while the record is away for longer.</li>
 </ul>
 </section>
 </article>

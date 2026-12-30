@@ -12,7 +12,7 @@ flyby.status.hub;       // the hub on Stellar
 flyby.status.operator;  // the operator your contract locks records for</code></pre>
 <ul>
 <li>Get addresses from <code>status</code>, as a new session has new ones.</li>
-<li>With anything of value, pass the ones you know as <code>{ expect: { hub, operator } }</code>. Otherwise whoever takes over the gateway's address can point your users' deposits at their own contract.</li>
+<li>With anything of value, pass what you know of the session as <code>{ expect: { hub, operator, network, tokens } }</code>, as its <code>status</code> had it when you deployed. Otherwise whoever takes over the gateway's address can point your users' deposits at their own contract.</li>
 </ul>
 </section>
 <section id="sign-in">
@@ -45,23 +45,23 @@ export async function connect(theme: object): Promise&lt;StellarSigner> {
   const id = await this.#delegate();
   await this.flyby.arrived(id);
   this.delegation = id;
-}
-
-/** Goes on with a counter that is still on the session. False once it is home. */
-async resume() {
-  const held = await this.#record();
-  if (!held) return false;
-  const isHome = async () => (await this.#record())?.delegation !== held.delegation;
+}</code></pre>
+<p><code>resume</code> goes on with a record that is still on the session:</p>
+<pre data-src="apps/lent.ts"><code>/** The number of a record that `app` still has on the session, to go on with. Nothing once it is home. */
+export async function stillThere(flyby: Pick&lt;Flyby, "arrived" | "status">, app: string, record: () => Promise&lt;Held>) {
+  const held = await record();
+  if (!held) return;
+  // Its number means nothing to this contract.
+  if (held.operator !== flyby.status.operator || toBase58(held.engine_app) !== app) throw new Told("Another session or an older contract has it. Bring it home first.");
+  const isHome = async () => (await record())?.delegation !== held.delegation;
   if (held.rollback_from) {
     // It was asked to come home, so the session lets go of it any moment.
     await until(500, isHome);
-    return false;
+    return;
   }
-  if (!(await this.flyby.arrived(held.delegation, isHome))) return false;
-  this.delegation = held.delegation;
-  return true;
+  return (await flyby.arrived(held.delegation, isHome)) ? held.delegation : undefined;
 }</code></pre>
-<p>Keep both keys in the browser and call <code>resume</code> when the page opens, so a reload loses nothing. If a lock was sent just before, call it until that has landed.</p>
+<p>Keep both keys in the browser, as <code>keysFor</code> in <code>apps/lent.ts</code> does, and call <code>resume</code> when the page opens, so a reload loses nothing. If a lock was sent just before, call it until that has landed.</p>
 </section>
 <section id="find-session">
 <h2>Find a session</h2>
@@ -105,7 +105,7 @@ const { value } = await count.view({ client: flyby.client, address, args: { dele
 <ul>
 <li><code>run</code> resolves once the call is in a block. Views cost nothing and need no key. An empty <code>Option</code> is <code>null</code> here, and <code>undefined</code> from a Stellar contract.</li>
 <li>Calls sent without waiting may run in another order. If that matters, wait for each, or number them and have your contract refuse older ones.</li>
-<li>A signed call never runs twice on one session, though <a href="/security/#one-key">another session may take it too</a>. It can run late: up to about three seconds on a busy session, or your <code>timeoutMs</code> if that's longer, minutes on a quiet one that makes blocks <a href="/docs/reference/http/">on demand</a>. It's good for 300 blocks of 10&nbsp;ms, or as many as fit into a longer <code>timeoutMs</code>, and more if blocks can be shorter. Check whether it ran before you send another in its place.</li>
+<li>A signed call never runs twice, and <a href="/security/#one-key">no other session takes it</a> if yours started on 29 December 2026 or later. It can run late: up to about three seconds on a busy session, or your <code>timeoutMs</code> if that's longer, minutes on a quiet one that makes blocks <a href="/docs/reference/http/">on demand</a>. It's good for 300 blocks of 10&nbsp;ms, or as many as fit into a longer <code>timeoutMs</code>, and more if blocks can be shorter. Check whether it ran before you send another in its place.</li>
 </ul>
 </section>
 <section id="keep-up">
@@ -136,7 +136,7 @@ useEffect(() =&gt; flyby.watch({ contracts, read, show: setValue }).stop, []);</
 <ul>
 <li>Events come within milliseconds of their block. Pass each to your binding's <code>decodeEvent</code>.</li>
 <li>The stream reconnects by itself but resends nothing, so read the state in <code>connected</code>. That runs the first time too.</li>
-<li>If too many streams are open on the visitor's network, this page gets none until one is free. <code>onCrowded</code> tells you, so your page can say why it stands still.</li>
+<li>If too many streams are open on the visitor's network, or on the whole session, this page gets none until one is free. <code>onCrowded</code> tells you, so your page can say why it stands still.</li>
 <li>A read through <code>flyby.client</code> is never older than your last event or call, unless the session is over two seconds behind. A client you make with <code>connect</code> from <code>@flyby/sdk</code> doesn't wait: for some milliseconds after a call it can still read the old state.</li>
 <li>A tab that's hidden, or untouched for 15 minutes, no longer keeps the session at full speed. Coming back wakes it.</li>
 </ul>

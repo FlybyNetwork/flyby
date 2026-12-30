@@ -31,28 +31,44 @@ fn range(&amp;self, from: u64, seconds: u32) -> Option&lt;Range>;</code></pre>
 <section id="sources">
 <h2>Sources</h2>
 <dl class="terms">
-<div><dt>BTC/USD</dt><dd>Binance's BTC/USDT mid price, posted up to every block. It stops half a second after Binance goes quiet.</dd></div>
-<div><dt>XLM/USD</dt><dd>The average of Binance, OKX, Bybit, Kraken and Bitstamp, posted 1 to 10 times a second. It stops half a second after fewer than two are heard.</dd></div>
+<div><dt>BTC/USD</dt><dd>One price from eleven exchanges, posted up to 10 times a second.</dd></div>
+<div><dt>XLM/USD</dt><dd>Made the same way.</dd></div>
 </dl>
 <ul>
 <li>Both also stop while they're over 1% from Stellar Index or 10% from Reflector. If Stellar Index is silent or withholds its price, only the 10% check is left. If both are silent, the feed stops. A price that Stellar Index itself warns of can still stop ours, but doesn't count as a second source.</li>
 <li><a href="https://stellarindex.io">Stellar Index</a> is our own average of many exchanges, maybe including these.</li>
 <li><a href="https://reflector.network">Reflector</a> is an oracle on Stellar, up to a few minutes behind. Its check is skipped if it has no price from the last 15 minutes.</li>
-<li>One USDT counts as one dollar. If it loses its peg, prices are off until a check stops them.</li>
-<li>For XLM, each exchange counts with the price between its best two offers, nearer to the side with less on it. One is left out if it's silent for a second, unchanged for a minute, or over 0.3% from the middle one (or either of the middle two).</li>
+<li>We read Binance, OKX, Bybit, Bitget and Gate, each with two markets: spot and futures. Kraken, Bitstamp and Coinbase count with spot, and Hyperliquid, Lighter and Aster with futures. That makes 16 markets.</li>
+<li>Each counts with the price halfway between its best two offers, however large those are. Coinbase tells us its offers only when somebody trades. We correct it for that market's usual distance from the others, which is an average of about ten minutes. The level is that of the eight that trade the coin itself. Futures count only while they're within 0.07% of those.</li>
+<li>Most of these prices are in USDT. We tell what that is in dollars from Bitcoin, which Kraken, Bitstamp and Coinbase trade in dollars. It's an average of about ten minutes. Of three the middle one counts, of two the one closer to that average, and one alone never moves it.</li>
+<li>The two highest and the two lowest are left out, and the price is the average of the rest. So a push on one exchange alone can't take it past what others say, however long it lasts.</li>
+<li>Someone who pushes many exchanges at once can still move it. For XLM that's cheap: moving it by $0.00003 (0.027%) for a moment usually costs about $14, with $12,400 at hand. For Bitcoin, $15 (0.03%) costs about $8,100 for a moment. Holding it away for five minutes at two of the three that trade it in dollars costs about $5,300 if nobody trades against that, and moves every coin by 0.03%. We counted that on the order books of 29 December 2026, from 16:44 to 18:15 UTC. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/push.txt">How we counted</a></li>
+<li>A market is left out if we heard nothing from it for 0.4 seconds, or for 0.5 if there are too few without it. It's also left out if its offers haven't changed for a minute. What reaches us late counts as old, wherever the exchange says when it sent it. All do but Binance's spot market. We measure that for each market, not for each coin, and against how fast its messages usually come. So if everything is already late when the gateway starts, it can't tell. If the way to the exchanges gets much slower and stays so, there's no price for an hour or more, until that counts as usual. A restart of the gateway ends that at once. How fast messages come also depends on the computer's own clock, and that of a virtual machine can jump. So every two seconds the gateway asks five exchanges what time it is, and goes by that. While fewer than two of them answer within half a second, prices may stop after a jump until they do.</li>
+<li>When a price is posted, the oldest offer it needs is usually 0.3 seconds old, and seldom over 0.4. A price that lands more than half a second after that offer is refused. There are two exceptions. While nobody is there, it has a little longer. And if blocks are 0.2 seconds apart or more, as when the disk is almost full, it has two blocks to land. With blocks half a second apart, a price can then be 1.5 seconds old when it lands.</li>
+<li>If an exchange hangs up twice in a row right after we asked for a coin, we ask it for that coin again after an hour. If it only stops talking about a coin, we ask again after a minute or two.</li>
+<li>There's no price with fewer than five markets, with fewer than three that trade the coin itself, or if the rest are over 0.3% apart.</li>
+<li>A price also ends if Bitcoin's three prices in dollars no longer fit what we take USDT for:
+<ul>
+<li>With all three heard, the middle one has to be within 0.07%. If only two or one are heard, one of them has to be.</li>
+<li>If that isn't so for a minute, or none is heard, there's no price until it is again.</li>
+<li>It ends at once if the middle one is over 0.3% off, or both of two are, and on the same side. If two are off on different sides, it goes on for up to that minute.</li>
+</ul></li>
+<li>In <code>/status</code>, a feed has <code>unsettled: true</code> while the exchanges are over 0.07% apart. It's also there while the three in dollars don't fit as above, only two are heard and one of them doesn't fit, or fewer than two were heard for three seconds. It stays for five seconds after, and for five after a price was away. Prices go on, but whoever watches the exchanges knows more then, so what an app sells on them should pay less. A page asks <code>flyby.feeds()</code> before each sale: <code>flyby.status</code> is from when it opened the session. A contract asks the feed itself: <a href="/docs/reference/services/#moments"><code>first</code></a> says <code>apart</code>. Sessions that began before 30 December 2026 have older feeds, which can't say it.</li>
+<li>After a start the first price waits until the exchanges are within 0.2% of each other, and two of the three in dollars within 0.07%. If two of those are away, it waits until one is back. What it has learned of a coin's distances is kept for a day. Without that, the feed is <code>unsettled</code> for the first minute.</li>
+<li>If USDT suddenly loses 0.5% of its worth, there's no price for about 20 minutes, and with 2% for about 70. In the year to 29 December 2026 no hour moved it by even 0.1%, from its first price to its last.</li>
 </ul>
 </section>
 <section id="more">
 <h2>Add a feed</h2>
-<p>An operator starts the gateway with the feed's name and the Binance pair it follows:</p>
+<p>An operator starts the gateway with the feed's name:</p>
 <pre data-name="In the repository"><code>npm start --workspace gateway -- --network testnet \
-  --feed ETH/USD=ethusdt --feed SOL/USD=solusdt</code></pre>
+  --feed ETH/USD --feed SOL/USD</code></pre>
 <p>A page finds it by name:</p>
 <pre data-name="Your page"><code>const eth = flyby.status.feeds.find((f) =&gt; f.name === "ETH/USD");</code></pre>
 <ul>
-<li>It's posted up to 10 times a second, and stops half a second after Binance goes quiet.</li>
-<li>A price in dollars also stops while it's over 10% from Reflector, if Reflector knows it. Others, such as ETH/BTC, are checked against nothing.</li>
-<li>If Binance has nothing new, its last price is posted again with a new time, for a minute at most.</li>
+<li>It's made from the same exchanges as Bitcoin's, as far as they trade the coin. Lighter counts only for BTC, XLM, ETH and SOL. It needs five markets, and three of them have to trade the coin itself. With only five or six, one exchange that has two of them can stop the price, but not move it.</li>
+<li>It stops while it's over 10% from Reflector's price. If Reflector has none from the last 15 minutes, or doesn't know the coin, nothing else checks it. Contracts can't see that, so ask your operator before money depends on it.</li>
+<li>Only prices in dollars can be added. A feed that the gateway wasn't started with gets no prices, and <code>/status</code> leaves it out.</li>
 </ul>
 </section>
 <section id="from-a-contract-on-stellar">

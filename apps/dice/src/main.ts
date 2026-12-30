@@ -1,10 +1,11 @@
-import { FaucetEmpty, needsTokens } from "@flyby/sdk";
+import { needsTokens } from "@flyby/sdk";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
+import { txPage } from "../../explorer.ts";
 import { join } from "../../join.ts";
 import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
-import { shareIsBack } from "../../patient.ts";
+import { whyNoGift } from "../../patient.ts";
 import { sayDraw } from "../../secrets.ts";
 import { NotSignedIn, pageOf, startSignIn } from "../../signin.ts";
 import { CONFIRM } from "../../trust.ts";
@@ -144,7 +145,7 @@ const { on, say, draw } = buttons(
     const isFlying = !!mine && best() > kept;
     $("score").textContent = mine && best() ? String(best()) : "–";
     $("there").textContent = !mine ? "not read yet" : isFlying ? "on its way to Stellar" : best() ? "kept on Stellar" : "nothing on Stellar yet";
-    link("there", arrived && !isFlying && arrived.best === String(kept) ? `https://testnet.steexp.com/tx/${arrived.tx}` : pageOf(contracts.home));
+    link("there", arrived && !isFlying && arrived.best === String(kept) ? txPage(arrived.tx) : pageOf(contracts.home));
     $("there").classList.toggle("flying", isFlying);
     $("check").classList.toggle("known", !!thrown.length && !rolling && !now?.rolling);
     const isWorthIt = signIn.who ? mine?.best === kept : table.some(({ user }) => user === game.user);
@@ -192,13 +193,13 @@ function heard(text: string) {
   return "";
 }
 let funding: Promise<void> | undefined;
-/** Has this player able to pay for calls. The faucet gives only so much an hour, so it can be empty. A press doesn't wait for more:
+/** Has this player able to pay for calls. The faucet gives each address only so much, and can be empty. A press doesn't wait for more:
  * the ways out are off while one is at work. */
 function funded() {
   return funding ??= game.fund().catch((e) => {
     console.warn(e);
-    const wait = shareIsBack(e);
-    throw new Told(wait ? `Your network has had its share of test money. There is more in ${wait}.` : e instanceof FaucetEmpty ? "The faucet is empty for now. Try again in a minute." : "The session isn't answering. Try again in a moment.");
+    const [why, again] = whyNoGift(e);
+    throw new Told(`${why}. Try again ${again}.`);
   }).finally(() => { funding = undefined; });
 }
 
@@ -478,7 +479,7 @@ on("bank", "", async () => {
   play("banked");
   say(`${was.pot} banked.`);
   const isBest = best() > kept;
-  more(isBest ? "Your best round reaches Stellar in 10 to 40 seconds. A ledger closes about every 5 seconds, and our apps take turns." : "", isBest);
+  more(isBest ? "Your best round reaches Stellar in about 10 seconds. A ledger closes about every 5 seconds." : "", isBest);
   draw();
   const failed = await guess.until(game.bank, () => { more(""); if (now === banked) [now, rolls, banking] = [was, had, undefined]; }, again).then(() => "", topUp);
   if (failed) return failed;
@@ -497,7 +498,7 @@ on("home", "", async () => {
     try {
       if (await game.bringHome()) said = "Your record is back on Stellar.";
       else {
-        said = stuck = "Stellar has your request, but the session doesn't answer. Keep this page open. About an hour after you first asked, a button here lets you take back the record that last reached Stellar.";
+        said = stuck = "Stellar has your request, but the session doesn't answer. About an hour after you first asked, a button here lets you take back the record that last reached Stellar. You can close this page until then.";
       }
     } catch (e) {
       said = whyNot(e);

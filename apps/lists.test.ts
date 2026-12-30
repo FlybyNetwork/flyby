@@ -35,18 +35,50 @@ test("every list of the apps has all of them", () => {
   const named = [...FOOTER.matchAll(/data-app="(\w+)">([^<]+)</g)].map(([, name, title]) => [name, title, Number(ports.get(name!))]);
   assert.deepEqual(APPS.map(([name, title, port]) => [name, title, port]), named, "apps/preview.ts");
   // The same order wherever people see them.
-  const order = APPS.map(([name]) => name), byUse = order.filter((name) => name !== "holdfast");
-  // The page about them has Holdfast beside the other games, after the markets and payments.
-  byUse.splice(byUse.indexOf("outgrow"), 0, "holdfast");
-  for (const [path, what] of lists.filter(([path]) => /^site\/((apps|status)\/)?index/.test(path))) assert.deepEqual(found(path, what), path === "site/apps/index.html" ? byUse : order, path);
+  const order = APPS.map(([name]) => name);
+  for (const [path, what] of lists.filter(([path]) => /^site\/((apps|status)\/)?index/.test(path))) assert.deepEqual(found(path, what), order, path);
+  const local = text("site/docs/local/index.html");
+  // Also where they stand by name, and the templates among them.
+  const byName = (path: string, from: string, to: string) => {
+    const part = text(path).split(from)[1]!.split(to)[0]!;
+    return APPS.map(([name, title]) => [name, part.search(new RegExp(`\\b${title}\\b`))] as const).toSorted(([, a], [, b]) => a - b).map(([name, at]) => (at < 0 ? `no ${name}` : name));
+  };
+  assert.deepEqual(byName("README.md", "| Contract | On Stellar | Contract | On Stellar |", "\n\n"), order, "README.md");
+  assert.deepEqual(byName("evidence/README.md", "| App | Transaction |", "\n\n"), order, "evidence/README.md");
+  assert.deepEqual([.../Names for <code>--apps<\/code>.*/.exec(local)![0].matchAll(/<code>(\w+)<\/code>/g)].map(([, name]) => name).filter((name) => name !== "site"), order, "docs/local");
+  const templates = order.filter((name) => existsSync(new URL(`../site/docs/templates/${name}/index.html`, import.meta.url)));
+  assert.equal(templates.length, 5);
+  // `ports` above is in the order of start.ts, which prints the pages and names them in an error.
+  assert.deepEqual([...ports.keys()], ["site", ...order], "start.ts");
+  assert.deepEqual([.../const TEMPLATES = \[(.*)\]/.exec(text("new.ts"))![1]!.matchAll(/"(\w+)"/g)].map(([, name]) => name), templates, "new.ts");
+  assert.deepEqual(found("site/src/manual.ts", /"\/docs\/templates\/(\w+)\/"/g), templates, "the docs' menu");
+  assert.deepEqual(found("site/docs/templates/index.html", /<tr><td><a href="\/docs\/templates\/(\w+)\/">/g), templates, "docs/templates");
+  assert.deepEqual(found("site/docs/templates/index.html", /<tr><td>[^<]+<\/td><td>(\w+)<\/td>/g), templates, "docs/templates#fit");
+  assert.deepEqual(found("site/public/skill.md", new RegExp(`^- \`(${templates.join("|")})\`:`, "gm")), templates, "skill.md");
+  const said = { budget: "a budget", stream: "pay by the second", auction: "sealed-bid auction", predict: "up or down", dice: "dice" } as Record<string, string>;
+  const line = /\/docs\/templates\/\): (.*)/.exec(text("site/public/llms.txt"))![1]!;
+  assert.deepEqual(line.split(", ").map((one) => templates.find((name) => one.startsWith(said[name]!))), templates, "llms.txt");
+  const [description] = found("site/docs/templates/index.html", /<meta name="description" content="([^"]+)"/g);
+  const told = templates.map((name) => description!.search(new RegExp(said[name]!.replaceAll(" ", "[ -]"))));
+  assert.ok(told[0]! > 0 && told.every((at, i) => !i || at > told[i - 1]!), description);
   const live = sorted(found("live/compose.yaml", /^ {2}VITE_(\w+): https/gm)).map((name) => name.toLowerCase());
   assert.deepEqual(apps.filter((name) => !live.includes(name)), [], "live/compose.yaml");
   const copied = found("Dockerfile", /COPY .*apps\/(\w+)\/package\.json/g);
   assert.deepEqual(apps.filter((name) => !copied.includes(name)), [], "Dockerfile");
   const checked = text("live/check.ts");
   assert.deepEqual(apps.filter((name) => !checked.includes(name.toUpperCase())), [], "live/check.ts");
-  const local = text("site/docs/local/index.html");
+  // Holdfast has no money in it, and the events of the other two tell that their programs run.
+  const programs = apps.filter((name) => ["house", "host", "shop", "keeper", "maker"].some((kind) => existsSync(new URL(`${name}/${kind}/main.ts`, import.meta.url))) && !["holdfast", "tapline", "exchange"].includes(name));
+  assert.deepEqual(programs.filter((name) => !checked.match(/for \(const name of \[(.*?)\]\) await lives/)?.[1]!.includes(`"${name.toUpperCase()}"`)), [], "live/check.ts, a sign of life");
   assert.deepEqual([...ports.keys()].filter((name) => !local.includes(`<code>${name}</code>`)), [], "docs/local");
+});
+
+test("an app whose money live/owed.ts counts says so where it's set up, or --replace wouldn't ask", () => {
+  const setUp = readdirSync(new URL("./", import.meta.url)).filter((name) => existsSync(new URL(`${name}/deploy.ts`, import.meta.url)) && text(`apps/${name}/deploy.ts`).includes("await launch({"));
+  const counted = found("live/owed.ts", /^import \{ owes as \w+ \} from "\.\.\/apps\/(\w+)\/owes\.ts";$/gm);
+  assert.deepEqual(setUp.filter((name) => /^ {2}owes,$/m.test(text(`apps/${name}/deploy.ts`))).sort(), sorted(counted));
+  // The others hold none on the session. What the offer's contract on Stellar holds is asked there.
+  assert.deepEqual(setUp.filter((name) => !counted.includes(name)).sort(), ["dice", "offer", "starter"]);
 });
 
 test("every list of the ports has all of them", () => {
@@ -70,12 +102,17 @@ test("what agents read names the versions we use", () => {
   }
 });
 
-test("every test of the gateway runs in both lists", () => {
+test("the core that Thruput's release is asked to run is the one that our patches are for", () => {
+  assert.deepEqual(found("gateway/src/version.ts", /CORE = "([^"]+)"/g), found("engine-patches/Dockerfile", /HOGD_DISTRIBUTION_VERSION=(\S+)/g));
+});
+
+test("every test of the gateway runs, here and in check", () => {
   // Needs our own build of the engine, and runs where there is one.
   const all = readdirSync(new URL("../gateway/test", import.meta.url)).filter((name) => name.endsWith(".test.ts") && name !== "engines.test.ts");
   const named = (path: string, lines: RegExp) => sorted([...text(path).match(lines)!.join().matchAll(/\btest\/([\w-]+\.test\.ts)/g)].map(([, name]) => name!));
-  assert.deepEqual(named("gateway/package.json", /"test": .*/g), sorted(all), "gateway/package.json");
-  assert.deepEqual(named(".github/workflows/check.yml", /- run: node --test .*/g), sorted(all), "check.yml");
+  assert.deepEqual(named("gateway/package.json", /"test:(alone|engine)": .*/g), sorted(all), "gateway/package.json");
+  assert.deepEqual(found("gateway/package.json", /"test": "npm run (test:\w+) &&/g).concat(found("gateway/package.json", /"test": .*&& npm run (test:\w+)"/g)), ["test:alone", "test:engine"], "gateway/package.json");
+  assert.deepEqual(sorted(found(".github/workflows/check.yml", /- run: npm run (test:\w+)/g)), ["test:alone", "test:engine"], "check.yml");
 });
 
 test("they are counted right", () => {
@@ -176,18 +213,27 @@ test("the cell game has one name wherever people read it", () => {
   assert.deepEqual(pages.filter((path) => /\bOutgrow\b/.test(text(path))), [], "a page says %CELL%");
   assert.match(filled(text("apps/outgrow/index.html")), new RegExp(`<h1>${CELL}</h1>`));
   // Those two can't take it from cell.ts.
-  assert.ok(text("README.md").includes(`| ${CELL} |`), "README.md");
+  assert.ok(new RegExp(`\\b${CELL}\\b`).test(text("README.md")), "README.md");
   for (const name of [CELL, "Engulf"]) assert.ok(whyNotName(name), `gateway/src/name-rules.ts: no player may be called ${name}`);
 });
 
-test("the README counts the core's lines and the contracts as they are", () => {
-  const readme = text("README.md");
-  const rows = [...readme.matchAll(/^\| \[[\w./]+\]\(([\w./]+)\) \| (\d+) \|/gm)].map(([, path, lines]) => [path!, Number(lines)] as const);
-  assert.equal(rows.length, 4);
-  const real = rows.map(([path]) => [path, text(path).split("\n").length - 1] as const);
-  assert.deepEqual(rows, real);
-  const all = real.reduce((sum, [, lines]) => sum + lines, 0).toLocaleString("en-US");
-  assert.ok(readme.includes(`The core is ${all} lines in four files`), all);
-  const contracts = readdirSync(new URL("../contracts/stellar", import.meta.url)).length;
-  assert.ok(readme.includes(`all ${contracts} contracts in \`contracts/stellar\``), `${contracts} contracts`);
+test("no page takes the engine that npm start fetches for Thruput's release", () => {
+  const inside = (dir: string): string[] => readdirSync(new URL(`../${dir}`, import.meta.url), { recursive: true, encoding: "utf8" }).map((name) => `${dir}/${name}`);
+  const pages = ["README.md", "AGENTS.md", "site/public/skill.md", ...inside("site/docs"), ...inside("evidence")].filter((name) => /\.(md|html|txt|ts)$/.test(name));
+  const wrong = /npm start('s engine| (runs|uses|installs) Thruput's)|engine (that|which) npm start (runs|installs|uses)/;
+  assert.ok(pages.length > 40);
+  assert.deepEqual(pages.filter((name) => wrong.test(text(name).replace(/<[^>]*>|`/g, "").replace(/\s+/g, " "))), []);
+});
+
+test("whoever asks for a check waits for what it says", () => {
+  const files = ["gateway/src", "gateway/scripts", "sdk/src", "live", "evidence"].flatMap((dir) =>
+    readdirSync(new URL(`../${dir}`, import.meta.url)).filter((name) => name.endsWith(".ts")).map((name) => `${dir}/${name}`)).concat("start.ts");
+  const checks = sorted(files.flatMap((path) => found(path, /^export async function (check\w+)/gm)));
+  assert.ok(checks.includes("checkForCouncil"));
+  const forgotten = files.flatMap((path) => {
+    // One that is of this file may have the same name, and nothing to wait for.
+    const others = checks.filter((name) => !text(path).includes(`export function ${name}(`));
+    return found(path, new RegExp(`^(?!.*(?:await|return|function|=>) (?:\\(await import\\("[^"]+"\\)\\)\\.)?(?:${others.join("|")})\\()(.*\\b(?:${others.join("|")})\\(.*)`, "gm")).map((line) => `${path}: ${line.trim()}`);
+  });
+  assert.deepEqual(forgotten, []);
 });

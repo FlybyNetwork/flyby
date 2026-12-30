@@ -13,7 +13,7 @@ the rest at 09:55:
     7,773  Commit Outgrow's room                           4a8317f43f6f9057d166cec5098384a85e52472279809c5c3b74b018ce4f68ba
     9,709  Commit a counter, and call a contract           e9969b00da2bdabafa54403972595ee0dcc4bfc2a933f2c6c905d0257bc9fd4f
    40,173  The same for another counter                    22e208d62ea3e1103cf56fb3e80ffbfdf244f9a045de29f78017c1c6d2935559
-   11,837  Commit a Dice score, and offer it to the table  dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4
+   11,837  Commit a Dice score, and call its contract      dbfaf420fb71e1ce9bd95f1d8ccf03b5612dd440f52ddcc069d94510fa5676e4
    21,425  Commit Coin flip's count                        5dd81ad7d2d493b9202fb2f0b8eacf79b431afac002e0255a4cc25ee8578a26f
    25,023  Commit Holdfast's winners                       d67e8f3fda2f145e2ce708357c5ea506d79fe6efa4b6fe6d1ca645cb5e0ebbd8
    74,819  Commit Outgrow's room, another time             0a46d0bc3541b1b09d8c0597793ff17c6a04e91e720308c6d5eda7368540c6e7
@@ -49,3 +49,30 @@ Cash out                       493  0.00108  0.00114  0.00114  0.01774  ad3b2942
 The dearest are rent. A lock keeps its contract, and the contract's code, on Stellar for 30 more days when they have less than half of
 that left. So the first lock after somebody puts new code there pays for the code: 2.75 XLM for our counter's, once. Every other lock
 cost about 0.10 at most. The dearest commit was the first of Up or down's table, which had to be stored at its full length.
+
+
+Deposits and locks on a new hub, 29 December 2026
+The hub now keeps a note of each deposit and each lock, so both cost more than above. This hub was made for the test from
+contracts/stellar/flyby_hub.wasm, SHA-256 e21fb33fdfa5ebd5a2a79701a3bec53cc40de025179f78a75574e7552da9e5b9.
+Two new accounts deposited 1 XLM at a time, each for a player of its own, and then each locked a record of our counter:
+
+$ node evidence/fees.mjs 15 CDBRSR33KJS5I7Y5EV5OIS74TVVKUZHKXSCQXAGFCY2V7555T5CY2TIF --each
+2026-12-29T20:18:37.900Z, the last 15 minutes at CDBRSR33KJS5I7Y5EV5OIS74TVVKUZHKXSCQXAGFCY2V7555T5CY2TIF
+
+XLM                           many    least   middle  9 of 10     most
+Lock a record                    2  0.07914  0.07914  0.11491  0.11491  74b596cfd3a12b708dc78b4ffdfc2cb64f5a4ec04980413ac6bb552e6b4cd9db
+Deposit                          6  0.03347  0.03347  0.09127  0.09127  63df5d883ab79a2b68005dd2e9d728ab0f56c95418cf17062160dfb8aab637ff
+
+  0.09127  Deposit, 1 by GCCV3           63df5d883ab79a2b68005dd2e9d728ab0f56c95418cf17062160dfb8aab637ff
+  0.05856  Deposit, 1 by GDYFQ           e8b298c24e382e1bc9e103d9693603e5a61a99a805f7d233d0d06707453c0693
+  0.03347  Deposit, 2 by GCCV3           78b142d0f1d6aef9eecf380d4e5bcd436e4f2ae3efadf1d111c64e2ae6a881f9
+  0.03347  Deposit, 3 by GCCV3           189028a888bb6f6259d80bf898fb3e79bb5ec6c4f58a8cea16e77e5cd2e52613
+  0.03347  Deposit, 4 by GCCV3           286a73accbdbc2adeeea4d92ed79a3b0b0d863fbc8e6cfbd55273516e5a9f7a9
+  0.03347  Deposit, 5 by GCCV3           3130e006a3187625b1c5428399de7a3b718b8b3adefaa12ac805b48e4967c6ed
+  0.11491  Lock a record, 1 by GCCV3     74b596cfd3a12b708dc78b4ffdfc2cb64f5a4ec04980413ac6bb552e6b4cd9db
+  0.07914  Lock a record, 1 by GDYFQ     d087b29ca49f4ea5b2f2a9a50dc7657d1e1bbda5fac441974dc68d566005e305
+
+A player's first deposit also pays to store the player's balance, and the hub's first deposit and first lock pay for more entries that
+are new. A second hub from the same file, CBTL45YMAUO4ODUMR645Q4ZX3KF7YB44HPRUYPSPXPXDKDOFOJNBQ7YL, cost the same to the last digit two
+minutes later. Stellar's price for storage moves, though. With the hub's version of that afternoon a player's later deposits cost 0.02728 at
+13:55 UTC, in a run whose transactions we didn't keep, and 0.03327 at 20:19, on CD22PPS6UMHWVAEHTHGM37HRGZPQA3VOS3G3ZM7XB6BGA32Q3URBU5FT.

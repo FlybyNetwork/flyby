@@ -84,7 +84,12 @@ test("a session on ext4 is told at its start, and again in good time, that its f
   const [ext4, xfs] = [0xef53, 0x58465342];
   assert.match(endsEarly(ext4, 2)!, /Use XFS/);
   assert.match(endsEarly(ext4, 5_880_000)!, /Start a new session on XFS soon/);
+  assert.match(endsEarly(ext4, 2_000_000, { letsGo: false })!, /^The member's folder is on ext4\..* It has 2\.0 million\. .*live\/member\.sh/);
   assert.equal(endsEarly(xfs, 20_000_000), undefined);
+  assert.equal(endsEarly(xfs, 20_000_000, { letsGo: false }), undefined);
+  // One that lets old blocks go is only told if it has that many at once.
+  assert.equal(endsEarly(ext4, 2_000_000, { letsGo: true }), undefined);
+  assert.match(endsEarly(ext4, 6_000_000, { letsGo: true })!, /^The member's folder is on ext4/);
 });
 
 test("an address gets storage tokens for less than a third of the engine's memory", () => {

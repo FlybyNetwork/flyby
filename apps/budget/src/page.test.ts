@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Told } from "../../money.ts";
-import { mock, test } from "node:test";
+import { after, mock, test } from "node:test";
+import { readFileSync } from "node:fs";
 import { register } from "node:module";
 import { setImmediate as turn, setTimeout as wait } from "node:timers/promises";
 import { NoAnswer, NotTaken, toEngine, TOKEN } from "@flyby/sdk";
@@ -11,27 +12,49 @@ import { budget } from "./budget.ts";
 import { Program } from "./program.ts";
 import { PRICE } from "./shop.ts";
 
-const BUTTONS = ["out", "open", "add", "run", "end", "close"];
-type Element = { id: string; textContent: string; value: string; hidden: boolean; ariaDisabled: string; click: () => Promise<void> };
+/** The buttons that the page has from the start, without the one that logs in, which isn't its own. */
+const BUTTONS = [...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/<button\b[^>]*\bid="(\w+)"/g)].map(([, id]) => id!).filter((id) => id !== "account");
+/** Those that the page let them press at some time in these tests, and those that it has drawn. */
+const offered = new Set<string>(), drawn = new WeakSet<Element>();
+type Element = { id: string; textContent: string; value: string; hidden: boolean; ariaDisabled: string; className: string; children: Element[]; own: Element[]; into: (all: Element[]) => void; onclick: () => void; click: () => Promise<void> };
 let elements = new Map<string, Element>();
-/** Remembers its text, and calls what was given for a click. */
+/** Remembers its text and what is put into it, and calls what was given for a click. */
 function element(id = ""): Element {
-  const clicked: ((e: object) => unknown)[] = [];
+  const clicked: ((e: object) => unknown)[] = [], children: Element[] = [];
+  let within: Element[] = [];
   return anything({
-    id, textContent: "", value: "", hidden: false, ariaDisabled: "false", childElementCount: 0, children: [], dataset: {}, style: anything(), checkVisibility: () => true,
+    id, textContent: "", value: "", hidden: false, ariaDisabled: "false", childElementCount: 0, children, dataset: {}, style: anything(), checkVisibility: () => true,
+    append: (...all: Element[]) => { for (const one of all) children.push(one), one.into(children); },
+    into: (all: Element[]) => { within = all; },
+    remove: () => { within.splice(within.indexOf(within.find(({ own }) => own === children)!), 1); }, own: children,
+    get lastElementChild() { return children.at(-1) ?? anything(); }, set lastElementChild(_: Element) {},
     addEventListener: (kind: string, pressed: (e: object) => unknown) => { if (kind === "click") clicked.push(pressed); },
     click: async () => { for (const pressed of clicked) await pressed({ preventDefault() {}, isTrusted: true }); },
   });
 }
 const part = (id: string) => elements.get(id) ?? elements.set(id, element(id)).get(id)!;
 const text = (id: string) => part(id).textContent;
+/** The programs that they fill in, each with its most at once, its address and what takes it out. */
+const rows = () => part("programs").children.map(({ children: [, limit, agent, away] }) => ({ limit: limit!, agent: agent!, away: away! }));
+/** Has only one program, or has all of them run elsewhere. */
+const only = (limit: string) => { while (rows().length > 1) rows().at(-1)!.away.onclick(); rows()[0]!.limit.value = limit; };
+const outside = () => rows().forEach(({ agent }, i) => { agent.value = toBase58(address(20 + i)); });
 const works = (id: string) => !part(id).hidden && part(id).ariaDisabled !== "true";
 /** The tabs of this browser that spend. */
 const held = new Set<string>();
 Object.assign(globalThis, {
   document: anything({
     hidden: false, activeElement: null, getElementById: part, createElement: () => element(),
-    querySelectorAll: (of: string) => (of.startsWith(".") ? [part(of)] : BUTTONS.map(part)),
+    querySelectorAll: (of: string) => {
+      if (of.startsWith(".")) return [part(of)];
+      return BUTTONS.map((id) => {
+        const button = part(id);
+        // As the last drawing left it.
+        if (drawn.has(button) && works(id)) offered.add(id);
+        drawn.add(button);
+        return button;
+      });
+    },
   }),
   location: { origin: "https://budget.test" }, sessionStorage: new Store(), setInterval: () => 0, matchMedia: () => ({ matches: true }), requestAnimationFrame: () => 0,
 });
@@ -62,7 +85,8 @@ const [today, timer] = [Date.now(), performance.now()];
 Object.assign(Date, { now: () => today });
 performance.now = () => timer + passed;
 /** Hears what a budget is opened with. */
-let opens: ((terms: { total: bigint; perMinute: bigint }) => void) | undefined;
+type Terms = { total: bigint; programs: { perMinute: bigint; agent?: Uint8Array; to: Uint8Array }[] };
+let opens: ((terms: Terms) => void) | undefined;
 /** How far the clock is ahead until a price tells the time. */
 let ahead = 0;
 /** Apart from the others, which end with each test. */
@@ -87,6 +111,8 @@ let has = 100n * TOKEN;
 const who = { address: "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7", how: "wallet" };
 modules.module("../../join.ts", { namedExports: { join: async () => ({ flyby, contracts: { app, home: "home" } }) } });
 modules.module("../../trust.ts", { namedExports: { CONFIRM: "Confirm it", payable: async () => {}, tied: () => 0n, inTime: (answer: unknown) => answer } });
+// It has tests of its own.
+modules.module("./web.ts", { namedExports: { startWeb() {} } });
 modules.module("../../signin.ts", { namedExports: { NotSignedIn, startSignIn: () => ({ get who() { return isIn ? who : undefined; }, need: async () => { if (!isIn) await signsIn(); return who; }, moneyAgain: async () => {}, wanted: () => wanted, onChange: (told: () => void) => { changed = told; } }) } });
 /** What the money panel says on the page. */
 let sayOfMoney = (_text: string) => {};
@@ -108,30 +134,31 @@ modules.method(globalThis, "fetch", async (url: string) => {
 });
 
 const at = (seconds: number) => BigInt(Date.now() + seconds * 1000) * 1_000_000n;
-const running = () => ({ owner: toEngine(who.address), from: here, to: shop, per_minute: TOKEN, ends: at(200), full_at: at(0), left: 5n * TOKEN, spent: 0n, total: 5n * TOKEN, over: false, returned: 0n, over_in: 0n });
+const one = (more: { agent?: Uint8Array; to?: Uint8Array; per_minute?: bigint; full_at?: bigint; spent?: bigint } = {}) => ({ agent: address(1), to: shop, per_minute: TOKEN, full_at: at(0), spent: 0n, order: 0n, ...more });
+const running = () => ({ owner: toEngine(who.address), from: here, programs: [one()], ends: at(200), left: 5n * TOKEN, spent: 0n, total: 5n * TOKEN, over: false, returned: 0n, over_in: 0n });
 const waiting = () => ({ ...running(), left: 0n, ends: at(599) });
 const over = () => ({ ...running(), over: true, returned: 4n * TOKEN, left: 0n, spent: TOKEN, over_in: 9n });
-type Place = { id: bigint; session: bigint; key?: Uint8Array };
+type Place = { id: bigint; session: bigint; keys?: Uint8Array[] };
 /** What the session has, and what this browser kept. */
 let now: ReturnType<typeof running> | undefined;
 let place: Place | undefined;
-let does: Record<"open" | "find" | "end", () => Promise<void>> & { fund: (amount?: bigint) => Promise<void> };
+let does: Record<"open" | "find" | "end", () => Promise<void>> & { stop?: () => Promise<{ isNew?: boolean; how?: "refused" } | void>; fund: (amount?: bigint) => Promise<void> };
 /** Budgets of other browsers and people, by their number, and what the page asked for. */
 let others: Record<string, typeof now> = {};
 let programs: bigint[] = [];
 let ended: bigint[] = [];
-const mine = { id: 0n, session: 7n, key: new Uint8Array(32) };
+const mine = { id: 0n, session: 7n, keys: [new Uint8Array(32)] };
 const { isWaiting } = await import("./owner.ts");
 modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: class {
   address = here;
   get place() { return place; }
-  program = async (id: bigint) => (programs.push(id), new Program(flyby, address(1), address(3)));
+  programs = async (id: bigint) => (programs.push(id), (place?.keys ?? mine.keys).map(() => new Program(flyby, address(1), address(3))));
   changed() {}
   balance = async () => has;
   approved = async () => true;
   prepare = async () => {};
   look = async (id: bigint) => (String(id) in others ? others[String(id)] : now);
-  open = async (_who: unknown, terms: { total: bigint; perMinute: bigint }) => (opens?.(terms), await does.open(), place ?? mine);
+  open = async (_who: unknown, terms: Terms) => (opens?.(terms), await does.open(), place ?? mine);
   check = async () => { if (isOfAnother) throw new Told("Stellar gave your budget to another session"); };
   fund = (_: bigint, amount: bigint) => does.fund(amount);
   find = async () => {
@@ -142,6 +169,16 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
     ended.push(session);
     await does.end();
   };
+  stop = async (_: object, { session }: Place, agent: Uint8Array) => {
+    stops.push([session, agent]);
+    const { isNew = true, how } = (await does.stop?.()) ?? {};
+    fate = how;
+    return { arrival: 1n, isNew };
+  };
+  stopped = async (id: bigint, agent: Uint8Array) => {
+    waited = text("notice");
+    return fate ?? ((await this.look(id))?.programs.some((one) => !one.per_minute && String(one.agent) === String(agent)) ? "stopped" : undefined);
+  };
   close = async (id: bigint) => {
     closes.push(id);
     if (refuses) throw new Error(refuses);
@@ -150,29 +187,40 @@ modules.module("./owner.ts", { namedExports: { START: 100, isWaiting, Owner: cla
   returned = async () => isSeen;
   broke = async ({ session }: Place) => (compared.push(session), isBroken);
 } } });
+/** What the session did with the stop, if it didn't do it, and what the page said while it waited for that. */
+let fate: "refused" | undefined;
+let waited = "";
 /** Whether the page can see what Stellar pays back. */
-let isSeen = true;
+let isSeen: boolean | "too old" = true;
 /** Whether Stellar gave the budget to another session. */
 let isOfAnother = false;
 /** Whether Stellar says that more was spent than was signed. */
 let isBroken = false;
 /** The budgets that it was asked about. */
 const compared: bigint[] = [];
+/** The programs that it was asked to stop, and those that the contract refuses since, by their place in the budget. */
+const stops: unknown[] = [];
+let refused: number[] = [];
 let spending = 0;
 /** Whether the program that started last may pay now. */
 let mayPay = async () => false;
 /** Tells the page what became of its program's payment. */
 let sent: (id: bigint, order: bigint, isPaid: boolean | undefined) => void;
+/** Counts those that started since the page came. */
+let nth = 0;
 /** What the contract says once the budget is done. */
 let refuses = "";
 modules.method(Program.prototype, "spend", async (_id: bigint, _amount: bigint, { isOn, may, told }: { isOn: () => boolean; may: typeof mayPay; told: { sent: typeof sent } }) => {
   spending++;
   [mayPay, sent] = [may, told.sent];
-  while (isOn() && !refuses) await wait(2);
+  const which = nth++ % (now?.programs.length ?? 1);
+  while (isOn() && !refuses && !refused.includes(which)) await wait(2);
   spending--;
-  if (refuses) throw new Error(refuses);
+  if (refuses || refused.includes(which)) throw new Error(refuses || "Stopped");
 });
 
+// The last page stops asking the shop too, or the process never ends.
+after(() => { passed += 11_000; });
 let visits = 0;
 const again = async () => watch.show(await watch.read());
 const GOES_ON = `budget-running-${app}`;
@@ -183,12 +231,12 @@ async function visit(budget: typeof now, kept?: Place, more: Partial<typeof does
   passed += 11_000;
   if (goesOn) sessionStorage.setItem(GOES_ON, goesOn);
   else sessionStorage.removeItem(GOES_ON);
+  [refused, nth] = [[], 0];
   [now, place, refuses, elements, others, programs, ended, sold] = [budget, kept, "", new Map(), {}, [], [], {}];
   sign = () => ({ app, address: toBase58(shop), at: Date.now() + ahead });
   const nothing = async () => {};
   does = { open: nothing, fund: nothing, find: nothing, end: nothing, ...more };
   Object.assign(part("amount"), { value: "5" });
-  Object.assign(part("limit"), { value: "1" });
   Object.assign(part("time"), { value: "300" });
   part(".live").hidden = true;
   part("open").ariaDisabled = "true";
@@ -219,6 +267,13 @@ test("a budget without money that another browser opened can only be ended here"
   assert.deepEqual([part("add").hidden, part("there").hidden, works("end"), text("pace")], [true, true, true, ""]);
 });
 
+test("only the browser that opened a budget offers to add what is missing", async () => {
+  await visit({ ...running(), total: 9n * TOKEN }, mine);
+  assert.deepEqual([part("add").hidden, works("add")], [false, true]);
+  await visit({ ...running(), total: 9n * TOKEN, from: address(5) }, mine);
+  assert.deepEqual([part("add").hidden, works("add")], [true, false]);
+});
+
 test("while Stellar doesn't say if a budget runs, none can be opened, and it is asked again", async () => {
   let asked = 0;
   await visit(undefined, undefined, { find: async () => {
@@ -234,7 +289,7 @@ test("while Stellar doesn't say if a budget runs, none can be opened, and it is 
 
 test("what was said of a budget goes when it is over, whichever notice it was", async () => {
   await visit(undefined);
-  part("agent").value = toBase58(address(6));
+  outside();
   does.open = async () => { [now, place] = [running(), { id: 0n, session: 7n }]; };
   await part("open").click();
   assert.deepEqual([text("notice"), text("pace")], ["", "Waiting for your program to pay."]);
@@ -257,7 +312,7 @@ test("an outside program that pays nothing has spent it all, is at the limit, or
   const outside = { id: 0n, session: 7n };
   await visit(running(), outside);
   assert.equal(text("pace"), "Waiting for your program to pay.");
-  now = { ...running(), full_at: at(60) };
+  now = { ...running(), programs: [one({ full_at: at(60) })] };
   await again();
   assert.equal(text("pace"), "Your program is at the limit, which refills over a minute.");
   now = { ...running(), left: 0n, spent: 5n * TOKEN };
@@ -267,10 +322,10 @@ test("an outside program that pays nothing has spent it all, is at the limit, or
   await again();
   assert.equal(text("pace"), "Less is left than the 0.01 XLM that a purchase costs, so your program can't buy anything more.");
   // All of it can be spent now, and no less is shown than was signed.
-  now = { ...running(), left: 150_000n, per_minute: 150_000n };
+  now = { ...running(), left: 150_000n, programs: [one({ per_minute: 150_000n })] };
   await again();
   assert.deepEqual([text("left"), text("can"), text("now")], ["0.015", "0.015", "of 0.015 XLM it can spend now"]);
-  now = { ...running(), per_minute: 199_000n, full_at: at(1) };
+  now = { ...running(), programs: [one({ per_minute: 199_000n, full_at: at(1) })] };
   await again();
   assert.equal(text("can"), "0.01");
   // Its timer was late.
@@ -484,7 +539,7 @@ test("a budget that Stellar is late to tell of is looked for again once somethin
 });
 
 test("what was pressed before the sign-in is pressed again, also if the look takes a while and something happens meanwhile", async () => {
-  wanted = JSON.stringify(["3", "2", "60", ""]);
+  wanted = JSON.stringify({ amount: "3", time: "60", programs: [["2", ""]] });
   let opened = 0, looks = 0;
   void visit(undefined, undefined, { find: async () => { looks++; await wait(100); }, open: async () => { opened++; } });
   for (const at of [1, 2]) {
@@ -498,18 +553,18 @@ test("what was pressed before the sign-in is pressed again, also if the look tak
 });
 
 test("a comma in the amount or in the limit is a decimal comma or refused, and never left out", async () => {
-  const opened: { total: bigint; perMinute: bigint }[] = [];
+  const opened: Terms[] = [];
   const press = async (amount: string, limit: string) => {
     await visit(undefined, undefined, { open: async () => { throw new Error("far enough"); } });
     Object.assign(part("amount"), { value: amount });
-    Object.assign(part("limit"), { value: limit });
+    only(limit);
     await part("open").click();
     await wait(100);
     return text("notice");
   };
   opens = (terms) => opened.push(terms);
   await press("1,5", "0,5");
-  assert.deepEqual(opened.map(({ total, perMinute }) => [total, perMinute]), [[TOKEN * 3n / 2n, TOKEN / 2n]]);
+  assert.deepEqual(opened.map(({ total, programs }) => [total, programs]), [[TOKEN * 3n / 2n, [{ perMinute: TOKEN / 2n, agent: undefined, to: shop }]]]);
   assert.match(await press("1,500", "1"), /without a comma/);
   assert.match(await press("5", "1,000"), /without a comma/);
   assert.equal(opened.length, 1);
@@ -519,10 +574,9 @@ test("a comma in the amount or in the limit is a decimal comma or refused, and n
 test("what an older page kept of the fields is filled in, and the others stay as they are", async () => {
   wanted = JSON.stringify(["3", "2", "60"]);
   let opened = 0;
-  part("agent");
   await visit(undefined, undefined, { open: async () => { opened++; } });
   wanted = undefined;
-  assert.deepEqual(["amount", "limit", "time", "agent"].map((id) => part(id).value), ["3", "2", "60", ""]);
+  assert.deepEqual([part("amount").value, part("time").value, rows().map(({ limit, agent }) => [limit.value, agent.value])], ["3", "60", [["2", ""]]]);
   await until(() => opened === 1 && spending === 1);
   refuses = "NotHere";
   await until(() => spending === 0);
@@ -605,7 +659,7 @@ test("after a reload the program goes on, also if the clock here is fast", async
   await until(() => spending === 0);
 });
 
-const second = (order: number, at: number) => ({ order: String(order), second: at, low: at, high: at + 0.5 });
+const second = (order: number, at: number) => ({ by: toBase58(address(1)), order: String(order), second: at, low: at, high: at + 0.5 });
 const got = (count: number, paid = count) => ({ first: 60, last: 59 + count, low: 60, high: 60 + count, count, paid: String(BigInt(paid) * PRICE), block: String(count), bought: Array.from({ length: count }, (_, i) => second(i, 60 + i)) });
 
 test("the page shows what the shop has answered, each purchase once, and asks until it has all", async (t) => {
@@ -690,12 +744,12 @@ test("a shop whose clock is off is open from its second sign of life on, and clo
 });
 
 test("a budget that pays another shop is not spent, also after a reload, and says so", async () => {
-  await visit({ ...over(), to: address(5) }, mine);
+  await visit({ ...over(), programs: [one({ to: address(5) })] }, mine);
   await until(() => !part("there").hidden);
   asked = [];
   await again();
   assert.deepEqual([part("none").hidden, asked, text("there")], [true, [], "This budget paid a shop that isn't there any more. What it bought doesn't show here."]);
-  await visit({ ...running(), to: address(5) }, mine, {}, "7");
+  await visit({ ...running(), programs: [one(), one({ agent: address(2), to: address(5) })] }, mine, {}, "7");
   await until(() => !part("there").hidden);
   await wait(20);
   assert.deepEqual([spending, works("run"), works("add"), works("end")], [0, false, false, true]);
@@ -763,7 +817,7 @@ test("answers that never come are given up a minute after the budget is over", a
 
 test("no budget is opened while the shop is closed, and it is looked for once more first", async () => {
   await visit(undefined);
-  part("agent").value = toBase58(address(6));
+  outside();
   let opened = 0;
   does.open = async () => { opened++; [now, place] = [waiting(), mine]; };
   // The last sign that it gave.
@@ -789,6 +843,10 @@ test("if the page can't see the rest arrive, it says where to look", async () =>
   now = over();
   for (await again(); !/can't see/.test(text("state")); await again()) await wait(5);
   assert.match(text("state"), /The other 4 XLM goes back to your Stellar account\. This page can't see if it's there yet, so look at your account\.$/);
+  isSeen = "too old";
+  await visit(over(), { id: 0n, session: 7n });
+  for (await again(); !/longer ago/.test(text("state")); await again()) await wait(5);
+  assert.match(text("state"), /The other 4 XLM goes back to your Stellar account\. That was longer ago than this session keeps, so look at your account to see it there\.$/);
   isSeen = true;
 });
 
@@ -806,12 +864,12 @@ test("on a slow link a passkey is asked for on the second press, also if a look 
       // The look itself, or the pause after the one that failed.
       passed += 2100;
     };
-    part("agent").value = toBase58(address(6));
+    outside();
     await part("open").click();
     assert.deepEqual([opened, text("notice")], [0, "Ready. Press Approve, and your device asks for your passkey."]);
     const before = asked;
     // The button names what they are about to sign, to the last digit.
-    Object.assign(part("limit"), { value: "0.0190001" });
+    only("0.0190001");
     Object.assign(part("time"), { selectedOptions: [{ text: "5 minutes" }] });
     await again();
     assert.equal(text("open"), "Approve 5 XLM in all, 0.0190001 at once, for 5 minutes");
@@ -831,13 +889,13 @@ test("whoever makes a passkey and closes the view of their money goes on, also a
   Object.assign(does, slow);
   signsIn = async () => { isIn = true; throw new NotSignedIn("The dialog was closed"); };
   Object.assign(part("amount"), { value: "3" });
-  part("agent").value = toBase58(address(6));
+  outside();
   await part("open").click();
   assert.deepEqual([opened, text("notice")], [0, READY]);
   for (const _ of [1, 2]) {
     await visit(undefined, undefined, slow);
     await until(() => text("notice") === READY);
-    assert.deepEqual([opened, part("amount").value, part("agent").value], [0, "3", toBase58(address(6))]);
+    assert.deepEqual([opened, part("amount").value, rows()[0]!.agent.value], [0, "3", toBase58(address(20))]);
   }
   await part("open").click();
   assert.deepEqual([opened, sessionStorage.getItem(OPENING)], [1, null]);
@@ -866,12 +924,12 @@ test("a reload opens nothing for whoever didn't sign in, has a wallet, or has a 
     signsIn = async () => { isIn = how === "wallet"; throw new NotSignedIn("The dialog was closed"); };
     await part("open").click();
     assert.deepEqual([kept(), text("notice")], [null, ""], how);
-    sessionStorage.setItem(OPENING, JSON.stringify(["3", "2", "60", ""]));
+    sessionStorage.setItem(OPENING, JSON.stringify({ amount: "3", time: "60", programs: [["2", ""]] }));
     await visit(undefined, undefined, { open });
     assert.deepEqual([kept(), part("amount").value], [null, "5"], how);
   }
   [isIn, who.how] = [true, "passkey"];
-  sessionStorage.setItem(OPENING, JSON.stringify(["3", "2", "60", ""]));
+  sessionStorage.setItem(OPENING, JSON.stringify({ amount: "3", time: "60", programs: [["2", ""]] }));
   await visit(running(), { id: 0n, session: 7n }, { open });
   assert.deepEqual([kept(), text("notice"), opened], [null, "You already have an open budget.", 0]);
 });
@@ -940,7 +998,7 @@ test("amounts that can buy nothing, or that the contract refuses, are told befor
     ["5", "200000000", "Set \"Most at once\" to 112,589,990.68 XLM or less."],
   ] as const) {
     Object.assign(part("amount"), { value: amount });
-    Object.assign(part("limit"), { value: limit });
+    only(limit);
     await part("open").click();
     assert.equal(text("notice"), said);
   }
@@ -973,7 +1031,11 @@ test("a budget whose timer never comes is closed by the page, once it knows the 
   refuses = "NotOver";
   await beat();
   await beat();
-  assert.deepEqual([closes, works("close"), text("notice")], [[7n, 7n], true, ""], "then it takes a press");
+  assert.deepEqual([closes, works("close"), text("notice")], [[7n, 7n], true, ""], "then it also takes a press");
+  refuses = "";
+  passed += 5000;
+  await beat();
+  assert.deepEqual([closes, works("close")], [[7n, 7n, 7n], false], "and is tried again");
   [isTold, refuses] = [false, ""];
 });
 
@@ -1011,4 +1073,127 @@ test("if a budget whose answer was lost never shows, no money is sent and it say
   assert.ok(asked > 2, String(asked));
   assert.deepEqual([funded, spending, text("notice")], [0, 0, "No answer yet. It may still have gone through, so wait a few seconds and look before you try again."]);
   assert.ok(works("open"));
+});
+
+test("one budget is signed for several programs, each with its own limit, and those without an address run here", async () => {
+  await visit(undefined);
+  assert.deepEqual(rows().map(({ limit }) => limit.value), ["1", "0.5", "0.25"]);
+  const opened: Terms[] = [];
+  opens = (terms) => opened.push(terms);
+  rows()[1]!.agent.value = toBase58(address(21));
+  Object.assign(part("time"), { selectedOptions: [{ text: "5 minutes" }] });
+  await part("open").click();
+  assert.deepEqual(opened.map(({ total, programs }) => [total, programs]), [[5n * TOKEN, [
+    { perMinute: TOKEN, agent: undefined, to: shop }, { perMinute: TOKEN / 2n, agent: address(21), to: shop }, { perMinute: TOKEN / 4n, agent: undefined, to: shop },
+  ]]]);
+  opens = undefined;
+  await until(() => spending > 0);
+  refuses = "NotHere";
+  await until(() => spending === 0);
+});
+
+test("programs can be added up to eight and taken out down to one, and no two have one address", async () => {
+  await visit(undefined);
+  assert.ok(works("another"));
+  for (let i = 0; i < 6; i++) part("another").onclick();
+  await again();
+  assert.deepEqual([rows().length, part("another").hidden], [8, true]);
+  rows()[1]!.away.onclick();
+  await again();
+  assert.deepEqual([rows().map(({ limit }) => limit.value), part("another").hidden], [["1", "0.25", "0.25", "0.25", "0.25", "0.25", "0.25"], false]);
+  let opened = 0;
+  does.open = async () => { opened++; };
+  for (const { agent } of rows().slice(2, 4)) agent.value = toBase58(address(21));
+  await part("open").click();
+  assert.deepEqual([opened, text("notice")], [0, "Two of the programs have the same address. Give each its own."]);
+  only("1");
+  assert.equal(rows()[0]!.away.hidden, true);
+});
+
+/** Three programs that have spent 3 XLM of 5 together, the second of them at its limit. */
+const three = () => ({ ...running(), left: 2n * TOKEN, spent: 3n * TOKEN, programs: [
+  one({ spent: 2n * TOKEN }), one({ agent: address(2), per_minute: TOKEN / 2n, spent: TOKEN / 2n, full_at: at(60) }), one({ agent: address(3), per_minute: 3n * TOKEN, spent: TOKEN / 2n }),
+] });
+
+test("the page shows what each program of a budget spent and can spend, and never more than is left for all", async () => {
+  await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
+  await again();
+  const each = () => part("each").children.map(({ children }) => children.slice(1).map(({ textContent }) => textContent));
+  assert.deepEqual([part("each").hidden, each()], [false, [["Program 1", "2", "1.00 now", "Stop"], ["Program 2", "0.5", "0.00 now", "Stop"], ["Program 3", "0.5", "2.00 now", "Stop"]]]);
+  assert.deepEqual([text("left"), text("can"), text("now")], ["2", "2.00", "of 4.5 XLM they can spend now"]);
+  now = running();
+  await again();
+  assert.equal(part("each").hidden, true, "with one program the figures above say it");
+});
+
+test("all programs of a budget that run here start and stop together, also once one of them is refused", async () => {
+  await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
+  await part("run").click();
+  await until(() => spending === 3);
+  await again();
+  assert.deepEqual([text("run"), text("pace")], ["Stop the programs", "They run while this page is open."]);
+  await part("run").click();
+  await until(() => spending === 0);
+  await again();
+  await part("run").click();
+  await until(() => spending === 3);
+  refuses = "NotEnough";
+  await until(() => spending === 0);
+  assert.match(text("pace"), /^The programs stopped\. Less is left than a purchase costs/);
+});
+
+test("an owner stops one program for good, and the others go on with what's left", async () => {
+  const stopped = () => ({ ...three(), programs: three().programs.map((one, i) => (i === 1 ? { ...one, per_minute: 0n } : one)) });
+  await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
+  await part("run").click();
+  await until(() => spending === 3);
+  let asked = "";
+  does.stop = async () => {
+    asked = text("notice");
+    now = stopped();
+    refused = [1];
+  };
+  stops.length = 0;
+  await part("stop2").click();
+  assert.deepEqual([asked, stops], ["Stopping program 2 on Stellar: approve it in your wallet.", [[7n, address(2)]]]);
+  assert.equal(text("notice"), "Program 2 is stopped for good. What's left is for the others.");
+  await until(() => spending === 2);
+  await again();
+  const each = part("each").children.map(({ children }) => [children[3]!.textContent, children[4]!.hidden]);
+  assert.deepEqual(each, [["1.00 now", false], ["stopped", true], ["2.00 now", false]]);
+  assert.deepEqual([text("run"), text("can"), text("now")], ["Stop the programs", "2.00", "of 4 XLM they can spend now"]);
+  // It's not asked of them again, and once none is left nothing runs.
+  now = { ...three(), programs: three().programs.map((one) => ({ ...one, per_minute: 0n })) };
+  refused = [0, 1, 2];
+  await until(() => spending === 0);
+  await again();
+  assert.equal(text("run"), "Start the programs");
+  assert.match(text("pace"), /^You stopped them all\. End the budget/);
+  assert.ok(!works("run"));
+});
+
+test("a stop that the session didn't act on leaves the program running, and the page says so", async () => {
+  await visit(three(), { ...mine, keys: [1, 2, 3].map(address) });
+  does.stop = async () => ({ how: "refused" });
+  await part("stop2").click();
+  assert.match(waited, /^Stellar has your request\. Waiting/);
+  assert.match(text("notice"), /^Program 2 isn't stopped: .* Press Stop again in a minute\. .* program 2 can go on within its limit/);
+  assert.ok(!part("each").children[1]!.children[4]!.hidden);
+  // It may also be on its way still.
+  does.stop = async () => ({ isNew: false });
+  await part("stop2").click();
+  assert.match(waited, /^Your first request is still on its way\. Waiting/);
+  assert.match(text("notice"), /hasn't acted on it, and may still send it back\. .* program 2 can go on within its limit/);
+});
+
+test("a program that nobody confirmed the stop of goes on, and the page says so", async () => {
+  await visit(three(), { ...mine, keys: [1, 2, 3].map(address) }, { stop: async () => { throw new NotTaken("You did not confirm it, so nothing was signed"); } });
+  await part("stop1").click();
+  assert.match(text("notice"), /^You didn't approve it, so nothing was sent/);
+  assert.ok(!part("each").children[0]!.children[4]!.hidden);
+});
+
+test("the page lets them press each of its buttons at some time", () => {
+  assert.deepEqual(BUTTONS.filter((id) => !offered.has(id)), []);
+  assert.ok(BUTTONS.length >= 7, "they are read from the page");
 });

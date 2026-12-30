@@ -24,6 +24,8 @@ interface Open {
   /** What was spent when it was found, until the shop has answered all that, and how many payments of it are missing. */
   before?: bigint;
   missing: number;
+  /** Orders that were done with once this much was spent. When the shop has answered all that, their answers don't come any more. */
+  old?: { spent: bigint; orders: string[] };
   /** How many payments the shop has missed, as told. */
   missed: number;
 }
@@ -33,6 +35,8 @@ export class Buyer {
   #ask: (budget: bigint) => Promise<Sold | undefined>;
   #sign: () => Promise<Sign | undefined>;
   #spent: (budget: bigint) => Promise<bigint | undefined>;
+  /** The program's address: a budget can have others. */
+  #by: string;
   #say: (text: string) => void;
   #open = new Map<bigint, Open>();
   #life = new Life();
@@ -42,14 +46,19 @@ export class Buyer {
   /** Whom each budget pays. */
   #shops = new Map<bigint, string>();
 
-  /** `spent` is what the session says a budget has spent. */
+  /** `by` is the program's address, and `spent` what the session says that all programs of a budget have paid the shop. */
   constructor(
-    ask: (budget: bigint) => Promise<Sold | undefined>, sign: () => Promise<Sign | undefined>, spent: (budget: bigint) => Promise<bigint | undefined>, say: (text: string) => void,
+    by: string, ask: (budget: bigint) => Promise<Sold | undefined>, sign: () => Promise<Sign | undefined>, spent: (budget: bigint) => Promise<bigint | undefined>, say: (text: string) => void,
   ) {
-    [this.#ask, this.#sign, this.#spent, this.#say] = [ask, sign, spent, say];
+    [this.#by, this.#ask, this.#sign, this.#spent, this.#say] = [by, ask, sign, spent, say];
   }
 
-  /** The program has a budget that pays `shop`, and has spent this much of it, maybe before it was started again. */
+  /** The shop's address, once it has said it. */
+  get shop() {
+    return this.#seen.address;
+  }
+
+  /** The program has a budget that pays `shop`, which has got this much from it, maybe before the program was started again. */
   found(budget: bigint, shop: string, spent: bigint) {
     this.#shops.set(budget, shop);
     const one = this.#of(budget);
@@ -106,16 +115,21 @@ export class Buyer {
       const old = [...one.orders].filter(([, at]) => at !== undefined && Date.now() - at > LANDS_MS);
       // Before the shop's file, which then has all of this.
       const spent = old.length ? await tried(this.#spent(id)) : undefined;
+      // Other programs go on paying, so the shop may never have answered all that is spent by now. Less is spent only if the session lost blocks.
+      if (spent !== undefined && !(one.old && one.old.spent <= spent)) one.old = { spent, orders: old.map(([order]) => order) };
       const before = failed.length, sold = await tried(this.#ask(id)), isRead = failed.length === before;
       for (const got of sold?.bought ?? []) {
-        if (!one.orders.delete(got.order)) continue;
+        if (got.by !== this.#by || !one.orders.delete(got.order)) continue;
         [one.at, one.told] = [Date.now(), 0];
         this.#say(`Budget ${id}: got ${clockOf(got.second)} UTC, ${priceOf(got)}, for order ${got.order}`);
       }
       const paid = settled(sold), missed = missedOf(sold);
       if (missed > one.missed) this.#say(`Budget ${id}: ${missed} ${missed === 1 ? "payment was" : "payments were"} missed while the shop was away`);
       if (isRead) one.missed = missed;
-      if (spent !== undefined && isRead && paid >= spent) for (const [order] of old) one.orders.delete(order);
+      if (one.old && isRead && paid >= one.old.spent) {
+        for (const order of one.old.orders) one.orders.delete(order);
+        one.old = undefined;
+      }
       if (one.before !== undefined && isRead) {
         const missing = purchases(one.before - paid);
         if (missing < one.missing) [one.at, one.told] = [Date.now(), 0];

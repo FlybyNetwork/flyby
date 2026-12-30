@@ -24,9 +24,31 @@ test("no page's server hands out keys, and each is built with the licences of wh
   }
 });
 
+/** What Node has and a browser doesn't. */
+const NODES = ["Buffer", "process", "global", "setImmediate", "require", "__dirname", "__filename"];
+test("no page of ours, nor what the SDK gives a page, uses what only Node has", async () => {
+  const found: string[] = [];
+  const sdk = { configFile: false as const, input: { input: join(root, "sdk/src/index.ts"), preserveEntrySignatures: "strict" as const } };
+  for (const at of [...pages, "sdk"]) {
+    const { configFile, input } = at === "sdk" ? sdk : { configFile: join(root, at, "vite.config.ts"), input: undefined };
+    const { output } = (await build({
+      root: join(root, at), configFile, logLevel: "silent", build: { write: false, minify: false, rolldownOptions: input },
+      // Only where a file has nothing of its own by that name.
+      define: Object.fromEntries(NODES.flatMap((name) => [name, `globalThis.${name}`].map((it) => [it, `NODES_${name}`]))),
+    })) as Rolldown.RolldownOutput;
+    // A worker comes as one piece.
+    for (const file of output) for (const [id, code] of file.type === "chunk" ? Object.entries(file.modules).map(([id, { code }]) => [id, code] as const) : file.fileName.endsWith(".js") ? [[file.fileName, String(file.source)] as const] : []) {
+      // Packages look whether it's there first.
+      if (id.includes("/node_modules/")) continue;
+      for (const [name] of code?.matchAll(/NODES_\w+|__vite[-_]browser[-_]external\S*/g) ?? []) found.push(`${at}: ${id.replace(root, "")} ${name}`);
+    }
+  }
+  assert.deepEqual(found, []);
+});
+
 /** What our programs write that holds no key. A new name is either here or kept in. */
-const OPEN = `copied package tsconfig .package-lock package-lock index schema release match settings session accounts numbers names banned-names ways-out
-  app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
+const OPEN = `copied package tsconfig .package-lock package-lock index schema release match settings session accounts numbers numbers-commits names banned-names stopped-feeds ways-out usual-prices newest members differs change
+  alive -kept app house shop game market oracle counter ADDRESS`.split(/\s+/).map((name) => `${name}.json`);
 
 const noGit = spawnSync("git", ["--version"], { stdio: "ignore" }).status !== 0 && "git is not here";
 test("a file with keys stays out of git, the image and the dev server, wherever its folder is moved outside public/", { skip: noGit }, async (t) => {
@@ -39,8 +61,7 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
     for (const [, name] of text.matchAll(/["`/]([^"`/\s]+\.(?:json|key))["`]/g)) names.add(name!);
   }
   const held = [...names].filter((name) => !OPEN.includes(name));
-  // Tapline's is put together of two names.
-  for (const name of ["house", "opener", "host", "maker", "shop", "app", "agent", "oracle", "ADDRESS"]) assert(held.some((one) => one.startsWith(`${name}-ADDRESS`)), `${name}'s file is not found`);
+  for (const name of ["house", "opener", "host", "maker", "shop", "app", "agent", "oracle", "market"]) assert(held.some((one) => one.startsWith(`${name}-ADDRESS`)), `${name}'s file is not found`);
   assert(held.includes("keys.json") && held.includes("key.json"));
   // The shortest that an address can be. The last ones no program of ours writes any more, or yet.
   const files = [...held.map((name) => name.replaceAll("ADDRESS", "1".repeat(32))), "keeper.json", "host.json", "site.json", "owner.json", "groundhog-faucet.key", "server.pem", "server.crt"].flatMap((name) => (name.endsWith(".json") ? ["", ".new", ".ended"] : [""]).map((more) => `apps/budget/old/${name}${more}`));
@@ -54,6 +75,9 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   // A new project's keys are in data, and all else is its own.
   const kept = files.map((file) => file.replace("/old/", "/data/dev/"));
   assert.deepEqual(ignored(project, [...files, ...own, ...kept]), kept);
+  // Nor does it keep what its setup and its program write beside the page.
+  const beside = ["app.json", "app-kept.json", "alive.json"].map((name) => `apps/garden/public/${name}`);
+  assert.deepEqual(ignored(project, beside), beside);
   assert.deepEqual([...files, ...own].filter((file) => isKey(basename(file))), files);
   const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n");
   const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");

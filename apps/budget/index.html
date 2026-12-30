@@ -27,8 +27,8 @@
 
     <main>
       <div class="top">
-        <h2>Give a program a spending limit</h2>
-        <p class="plan">Set how much it can spend, how fast and for how long. It then buys by itself, and pays no fee for a purchase.</p>
+        <h2>One budget for several programs</h2>
+        <p class="plan">Set how much they can spend together, how fast each one can, and for how long. They then buy by themselves, and pay no fee for a purchase.</p>
       </div>
       <section class="terms">
         <dl class="live" hidden>
@@ -38,7 +38,6 @@
         </dl>
         <div class="fields">
           <label class="plan">Amount, in XLM <input id="amount" type="text" inputmode="decimal" autocomplete="off" value="5" /></label>
-          <label class="plan">Most at once <input id="limit" type="text" inputmode="decimal" autocomplete="off" value="1" /></label>
           <label class="plan">Time
             <select id="time">
               <option value="30">30 seconds</option>
@@ -46,10 +45,13 @@
               <option value="3600">1 hour</option>
             </select>
           </label>
-          <label class="plan wide"><span>Address of your own program (<a href="#own">how</a>)</span>
-            <input id="agent" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="If empty, this page runs one" />
-          </label>
         </div>
+        <div class="plan">
+          <p class="heads"><span>Most at once</span> <span>Address of your own (<a href="#own">how</a>)</span></p>
+          <ol id="programs" aria-label="Programs"></ol>
+          <button id="another" type="button">Add a program</button>
+        </div>
+        <ul id="each" aria-label="What each program spent, in XLM, and can spend now" hidden></ul>
         <div class="row">
           <button id="open" class="solid" disabled>Open the budget</button>
           <button id="add" disabled hidden>Add what you signed for</button>
@@ -59,24 +61,24 @@
         <p id="state" class="small"></p>
         <p id="there" class="small" hidden>This budget pays a shop that isn't there any more. End it to get the rest back.</p>
         <p id="links" class="small" hidden>On Stellar: <a id="contract" target="_blank" rel="noopener">the budgets</a> and <a id="yours" target="_blank" rel="noopener">your account</a></p>
-        <p class="small plan">"Most at once" is what it can spend in one go. That refills over a minute.</p>
+        <p class="small plan">"Most at once" is what one program can spend in one go. That refills over a minute.</p>
       </section>
 
-      <section class="works" aria-label="What the program can spend">
-        <p class="can"><b id="can">1.00</b> <span id="now">XLM it could spend at once</span></p>
+      <section class="works" aria-label="What the programs can spend">
+        <p class="can"><b id="can">1.00</b> <span id="now">XLM they could spend at once</span></p>
         <svg id="board" preserveAspectRatio="xMinYMin" aria-hidden="true"></svg>
         <p class="key"><span class="now">⬢ can go now</span> <span><i>⬢</i> waits for the limit</span> <span class="spent">⬡ spent</span></p>
         <div class="row live" hidden>
-          <button id="run" class="solid" disabled>Start the program</button>
+          <button id="run" class="solid" disabled>Start the programs</button>
           <p id="pace"></p>
         </div>
       </section>
 
       <section class="shop">
         <h2>Purchases</h2>
-        <p class="small">The program buys Bitcoin's price from a shop, one second for 0.01 XLM. No second comes twice. It pays only while the shop answers.</p>
+        <p class="small">The programs buy Bitcoin's price from a shop, one second for 0.01 XLM. No second comes twice. They pay only while the shop answers.</p>
         <p id="got" class="small"></p>
-        <p id="none" class="small">Nothing bought yet. The program starts by itself once a budget is open.</p>
+        <p id="none" class="small">Nothing bought yet. The programs start by themselves once a budget is open.</p>
         <ol id="orders" aria-label="Purchases, newest first"></ol>
       </section>
 
@@ -86,16 +88,46 @@
       </div>
     </main>
 
+    <form id="web" autocomplete="off">
+      <div>
+        <h2>For shops on the web</h2>
+        <p>A program can also pay a web address that asks for money by <a href="https://www.x402.org">x402</a>. This takes a separate budget, with its own money and limits: the one above can't pay web shops. It's a contract of its own on Stellar that holds the money, and Stellar checks your limits at every payment, which takes about 5 seconds. You can end it at any time, from any browser that you log in with.</p>
+      </div>
+      <div class="fields">
+        <label class="wide"><span>Address of your program (<code>node apps/budget/web/buy.ts</code> prints it)</span>
+          <input data-web="agent" autocapitalize="off" spellcheck="false" placeholder="G…" />
+        </label>
+        <label class="wide">Address that the shop is paid at
+          <input data-web="to" autocapitalize="off" spellcheck="false" placeholder="G…" />
+        </label>
+        <label>Amount, in XLM <input data-web="amount" type="text" inputmode="decimal" value="5" /></label>
+        <label>Most at once <input data-web="limit" type="text" inputmode="decimal" value="1" /></label>
+        <label>Time
+          <select data-web="days">
+            <option value="1" selected>1 day</option>
+            <option value="7">7 days</option>
+            <option value="30">30 days</option>
+          </select>
+        </label>
+        <button data-web="open" type="button" class="solid wide">Open it on Stellar</button>
+      </div>
+      <div>
+        <p data-web="notice" role="status"></p>
+        <ul data-web="list" aria-label="Your budgets for shops on the web" hidden></ul>
+      </div>
+    </form>
+
     <article role="region" aria-label="How it works">
       <section>
         <h2>The limits</h2>
-        <p>You sign them on Stellar: the amount, the most at once, the time and the shop. The contract on the session checks them at every payment, and takes no more money than the amount. At the start or after a pause, the program can spend "Most at once" right away, and again as it refills. So that minute can cost up to twice as much.</p>
-        <p>When the time is up, a timer sends what's left to your Stellar account. A budget can run for 3 days at most. If over a thousand budgets run at once, yours may get no timer. Then a button here sends the money back.</p>
-        <p>At the end the contract on Stellar compares what was spent with what you signed. If it was more than the amount, or more than the limit allows in that time, it notes that, and this page tells you.</p>
+        <p>You sign them on Stellar: the amount, the time, and for each program its most at once and the shop. The contract on the session checks them at every payment, and takes no more money than the amount. At the start or after a pause, a program can spend its "Most at once" right away, and again as it refills. So that minute can cost up to twice as much.</p>
+        <p>The amount is one for all of them. However many pay in the same moment, the contract takes their payments one after the other, so together they never spend more than that. While the budget runs, its record is lent to the session, and Stellar spends nothing from it. When it comes back, the rest is free again.</p>
+        <p>When the time is up, a timer sends what's left to your Stellar account. A budget can run for 3 days at most. One timer does that for all budgets, so if hundreds end at once, yours can take a little longer. If the timer doesn't come, this page sends the money back, also if you open it later.</p>
+        <p>At the end the contract on Stellar compares what each program spent with what you signed. If it was more than the amount, or more than a program's limit allows in that time, Stellar refuses it, and this page tells you.</p>
       </section>
       <section>
         <h2>A stolen key</h2>
-        <p>The program can only pay this page's shop, and only within your limits. So can whoever steals its key. The shop's address is part of what you sign. This page makes a new key for each budget.</p>
+        <p>A program can only pay this page's shop, and only within your limits. So can whoever steals its key, but then not beyond that one program's limit. With several programs, you can stop that one for good, from any browser that you log in with. What's left stays for the others. The shop's address is part of what you sign. This page makes new keys for each budget.</p>
       </section>
       <section id="own">
         <h2>Your own program</h2>
@@ -110,12 +142,12 @@
       <section>
         <h2>Session or Stellar</h2>
         <p>For a few payments a minute, a spending limit on a Stellar smart account is better: the money stays in your own account. To pay a single shop often, a <a href="https://developers.stellar.org/docs/build/agentic-payments/mpp/channel-guide">payment channel on Stellar</a> also needs no transaction for each payment, and no operator holds the money.</p>
-        <p>What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the operator holds the money until the budget ends.</p>
+        <p>What a budget adds is a contract that checks every payment, against a limit that refills and an end time. For that, the money is on a session until the budget ends, and it takes the operator's signature to get it back.</p>
       </section>
       <section>
         <h2>What you have to trust</h2>
         <ul>
-          <li>One operator runs the session and holds the money until the budget ends. If it goes silent, you can take the record back on Stellar, but not the money.</li>
+          <li>One operator runs the session. Stellar holds the tokens, and what's left at the end needs the operator's signature to come back. If it goes silent, you can take the record back on Stellar, and <a href="http://localhost:5172/security/#money">what's left of the money</a> about a day after asking. For that you need the file that “Your money” saves and the account that opened the budget. What was spent in the last few minutes may still count as yours.</li>
           <li>Stellar gets only the sum from the operator. It can't check the single payments, whom they went to, or that the sum is true.</li>
           <li>The shop is paid before it answers, and nothing makes it answer.</li>
           <li>Anyone can read these prices on the session for free. The shop stands in for one that sells data.</li>

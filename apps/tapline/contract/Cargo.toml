@@ -22,7 +22,7 @@ entrypoints = []
 dev = ["thruput-sdk/dev", "flyby-engine/dev"]
 
 [dependencies]
-flyby-engine = { workspace = true }
+flyby-engine = { workspace = true, features = ["moments"] }
 thruput-erc20-if = { workspace = true }
 
 [target.'cfg(target_arch = "riscv32")'.dependencies]

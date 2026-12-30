@@ -1,18 +1,22 @@
 // One way in for every app: the button in the header, the dialog that asks who plays, and the menu of whoever is signed in.
 // Its look is in signin.css, and its colours are the app's.
 
-import { type ContractSigner, FaucetEmpty, needsMemo, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
+import { type ContractSigner, needsMemo, NotTaken, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
 import { claim, hasKeys, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { pressBeside } from "./beside.ts";
+import { pageOf } from "./explorer.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
-import { patient, shareIsBack } from "./patient.ts";
+import { patient, whyNoGift } from "./patient.ts";
 import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type Wallet, WalletError } from "./wallet.ts";
 import { inTime } from "./trust.ts";
 import { brief, isKnown, know, offered, refuse, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
+import { whyNot as whyNotMoney } from "./why.ts";
+
+export { pageOf, txPage } from "./explorer.ts";
 
 export interface SignedIn {
   address: string;
@@ -79,11 +83,6 @@ export interface SignInOptions {
 
 /** The dialog was closed, or somebody signed in elsewhere: what was wanted is not to go on. */
 export class NotSignedIn extends Error {}
-
-export const EXPLORER = "https://testnet.steexp.com";
-/** Its page at an explorer. */
-export const pageOf = (address: string) => `${EXPLORER}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
-export const txPage = (tx: string) => `${EXPLORER}/tx/${tx}`;
 
 /** An account whose payments have to say who they are for, as at an exchange. */
 class NeedsMemo extends Error {}
@@ -658,8 +657,10 @@ export function startSignIn(options: SignInOptions): SignIn {
           isBack = true;
         } catch (e) {
           console.warn(e);
-          const wait = shareIsBack(e);
-          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : wait ? `Your network has had its share of test money. Try again in ${wait}.` : e instanceof FaucetEmpty ? "The test faucet is still empty." : navigator.onLine ? "It hasn't arrived yet." : "You're offline.");
+          const [why, again] = whyNoGift(e);
+          // Where the faucet gives none, it comes by a deposit, whose refusals have words of their own.
+          const refused = e instanceof NotTaken && (/deposit/.test(e.message) ? whyNotMoney(e) : `${why}. Try again ${again}.`);
+          if (isOpen()) isPressed = await dialog.trouble(e instanceof Told ? e.message : refused || (navigator.onLine ? "It hasn't arrived yet." : "You're offline."));
         }
       }
       stop();

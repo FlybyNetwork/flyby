@@ -6,8 +6,9 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { engineAddress, openFlyby } from "@flyby/sdk";
+import { signs } from "../../alive.ts";
 import { ORPHANED } from "../../orphaned.ts";
-import { topUp } from "../../saved.ts";
+import { tellBots, topUp } from "../../saved.ts";
 import { openArena } from "./arena.ts";
 import { startHost } from "./host.ts";
 
@@ -19,14 +20,18 @@ const { values } = parseArgs({
 });
 const log = (event: object) => console.log(new Date().toISOString(), JSON.stringify(event));
 
+const sign = signs(log);
 const flyby = await openFlyby(values.gateway, { background: true });
 const room = join(values.dir, `host-${flyby.status.port}.json`);
-const { stop, ...game } = await openArena(room, (report) => startHost(flyby, room, report), log);
+const { stop, ...game } = await openArena(room, (report) => startHost(flyby, room, report, false, sign), log);
+setInterval(sign.alive, 10_000);
 
 // The page reads this to find the game.
+const { hub, operator, network, tokens } = flyby.status;
 const page = new URL("../public/", import.meta.url);
 mkdirSync(page, { recursive: true });
-writeFileSync(new URL("game.json", page), JSON.stringify({ hub: flyby.status.hub, operator: flyby.status.operator, ...game }));
+writeFileSync(new URL("game.json", page), JSON.stringify({ hub, operator, network, tokens, ...game }));
+tellBots(values.dir, "holdfast", game.bots);
 log({ kind: "ready", ...game });
 const fill = () => void topUp(flyby, engineAddress(game.app)).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) }));
 fill();

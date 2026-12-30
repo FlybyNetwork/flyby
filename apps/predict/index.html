@@ -48,20 +48,21 @@
     <article id="how" role="region" aria-label="How it works">
       <section>
         <h2>The bet</h2>
-        <p>Press above the line for up, or below it for down. Your bet starts at the price of that moment and ends 10 seconds later. If you're right, you get twice your stake.</p>
-        <p>If the price is the same as at the start, your stake comes back. On past prices that was about one time in eight, and four times in ten on the quietest day.</p>
+        <p>Press above the line for up, or below it for down. The price to beat is the first one the contract reads 0.2 seconds after your press, and the bet ends 10 seconds after the press. If you're right, you get 1.95 times your stake: 5 XLM become 9.75.</p>
+        <p>The rest is the bank's share, 2.5% of a stake if both sides are as likely.</p>
+        <p>If the price is the same as at the start, your stake comes back, and also if no price came within a second of your press. On past prices that was about one time in eight, and four times in ten on the quietest day.</p>
         <p>You can have up to 20 bets open at once.</p>
       </section>
       <section id="why">
         <h2>Why a session</h2>
-        <p>The session has your bet within a moment, so it starts near the price you saw. The page draws your line at the price that counts.</p>
+        <p>The session has your bet within a moment, so it starts near the price you saw. The page draws your line at that price, and moves it to the one that counts.</p>
         <p>The contract reads Bitcoin's price itself, at the start and at the end. A timer ends each bet and pays it.</p>
         <p>On Stellar alone, a bet would start some seconds after your press. That's fine for longer bets, and a contract there could hold your money itself, so you wouldn't have to trust our operator with it. You'd still have to trust whoever sends the price.</p>
       </section>
       <section>
         <h2>The bank</h2>
         <p>You bet against our bank. It sets your possible win aside as you press, so the contract always holds enough to pay every open bet.</p>
-        <p>The bank puts at most a tenth of its free money on one bet, and a quarter of all it has on the open bets of one side. If yours is more than that, it isn't taken.</p>
+        <p>The bank puts at most a tenth of its free money on one bet, a tenth of all it has on one player, and a quarter on the open bets of one side. If yours is more than that, it isn't taken.</p>
       </section>
       <section>
         <h2>The end price</h2>
@@ -82,10 +83,10 @@
       </section>
       <section>
         <h2>What you have to trust</h2>
-        <p>One operator runs the session: it brings the price, <a href="http://localhost:5172/docs/prices/">Binance's BTC/USDT</a>, orders the calls, holds your money and signs your withdrawal. Of all this, Stellar checks only that the price isn't far off. If it goes silent or the session is cleared, your money is stuck.</p>
+        <p>One operator runs the session: it brings the price, <a href="http://localhost:5172/docs/prices/#sources">made from eleven exchanges</a>, orders the calls and signs your withdrawal. Stellar holds the tokens until then. Of the operator's work, Stellar checks only that the price isn't far off. If it goes silent or the session is cleared, you can <a href="http://localhost:5172/security/#money">get your money from Stellar yourself</a>, about a day after asking, with the file that “Your money” saves. An open bet counts as its stake then. What you won or lost in the last few minutes doesn't count.</p>
         <p>The bank is the operator's too, so it wins when you lose. With real money, that would be a conflict of interest: many bets are decided by a few cents, and the operator brings the price.</p>
         <p>The operator can take the market off the session at any time. Open bets still end and are paid, but no new ones are taken.</p>
-        <p>The price here is a fraction of a second behind the exchange. A program that watches the exchange directly would win about 6 of 10 bets.</p>
+        <p>The price here is a fraction of a second behind the exchanges. That's why a bet starts at a price that comes after your press. A program that watches them still knows a little of what comes next: on three days of past prices it would have been right in up to 62 of 100 bets, and without that wait in up to 76.</p>
         <p>This is an unaudited prototype on a test network. Use test money only.</p>
       </section>
       <section>

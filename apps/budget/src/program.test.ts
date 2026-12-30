@@ -1,11 +1,20 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { mock, test } from "node:test";
+import { ThruputError } from "@thruputchain/client";
 import { NoAnswer, NoTokens, NotTaken, TOKEN } from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
 import { address, session } from "../../pretend.ts";
 import { Budgets, budget } from "./budget.ts";
+import { Open } from "./open.ts";
 import { Program } from "./program.ts";
 
 const MINUTE = 60_000;
+const me = new Program(session().flyby, address(1), address(3)).address;
+/** A budget can have others, whose limits and numbers are theirs. */
+const another = { agent: address(8), per_minute: 1000n * TOKEN, full_at: 1n << 62n, order: 77n };
 
 /** A budget that keeps to its limit as the contract does, with a clock that only the program's own waiting moves. */
 function program({ left = 10n * TOKEN, perMinute = TOKEN, ahead = 0 } = {}) {
@@ -13,7 +22,7 @@ function program({ left = 10n * TOKEN, perMinute = TOKEN, ahead = 0 } = {}) {
   const at = { ms: 1_000_000, fullAt: 1_000_000, asked: 0, left };
   mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => { at.ms += ms; queueMicrotask(done); });
   mock.method(Budgets.v0_1.budget, "view", async ({ args }: { args: { id: bigint } }) => ({
-    value: args.id === 3n ? { over: true } : { over: false, left: at.left, per_minute: perMinute, full_at: BigInt(at.fullAt) * 1_000_000n, order: 0n },
+    value: args.id === 3n ? { over: true } : { over: false, left: at.left, programs: [{ ...another, per_minute: 1n }, { agent: me, to: address(2), per_minute: perMinute, full_at: BigInt(at.fullAt) * 1_000_000n, order: 0n }] },
   }));
   const it = new Program(flyby, address(1), address(3));
   const orders: number[] = [];
@@ -173,7 +182,7 @@ test("each order is higher than the last, whatever the clock says, and after ano
   /** As the contract keeps it, with what another program with the same key paid for far ahead of this clock. */
   let last = BigInt(Date.now()) + 1_000_000n;
   const told: unknown[] = [];
-  mock.method(Budgets.v0_1.budget, "view", async () => ({ value: { over: false, left: TOKEN, per_minute: TOKEN, full_at: 0n, order: last } }));
+  mock.method(Budgets.v0_1.budget, "view", async () => ({ value: { over: false, left: TOKEN, programs: [{ agent: me, to: address(2), per_minute: TOKEN, full_at: 0n, order: last }, { ...another, order: last + 9n }] } }));
   let calls = 0;
   mock.method(it, "pay", async (_id: bigint, _amount: bigint, order: bigint) => {
     // The other one pays between this one's look and its call.
@@ -204,14 +213,15 @@ test("once the money is spent it says so and stops", async () => {
 });
 
 /** A program elsewhere, on a session with these budgets, where a page of history is a thousand events of anybody's. */
-function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; over?: boolean; fails?: string }>, events: bigint[]) {
+function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; over?: boolean; isForAnother?: boolean; fails?: string; to?: number }>, events: bigint[]) {
   const { it, flyby } = program();
   const at = { ms: 1_000_000, paid: [] as [bigint, number][], asked: {} as Record<string, number>, fails: false, told: [] as [bigint, unknown][] };
   mock.method(globalThis, "setTimeout", (done: () => void, ms: number) => { at.ms += Math.max(ms, 1); queueMicrotask(done); });
-  const fullAt: Record<string, number> = {};
+  const fullAt: Record<string, number> = {}, looks: bigint[] = [];
   mock.method(Budgets.v0_1.budget, "view", async ({ args: { id } }: { args: { id: bigint } }) => {
     const one = budgets[String(id)];
-    return { value: one && { over: !!one.over, left: one.left, per_minute: one.perMinute ?? TOKEN, full_at: BigInt(fullAt[String(id)] ?? 0) * 1_000_000n, order: 0n } };
+    looks.push(id);
+    return { value: one && { over: !!one.over, left: one.left, programs: one.isForAnother ? [another] : [another, { agent: me, to: address(one.to ?? 2), per_minute: one.perMinute ?? TOKEN, full_at: BigInt(fullAt[String(id)] ?? 0) * 1_000_000n, order: 0n }] } };
   });
   mock.method(it, "pay", async (id: bigint, amount: bigint) => {
     const key = String(id), one = budgets[key]!, { perMinute = TOKEN } = one;
@@ -238,13 +248,13 @@ function elsewhere(budgets: Record<string, { left: bigint; perMinute?: bigint; o
     };
   } });
   const said: string[] = [];
-  const work = (ms: number, now = () => at.ms, may?: (id: bigint) => boolean) => {
+  const work = (ms: number, now = () => at.ms, may?: (id: bigint) => boolean, shop?: () => string | undefined, known?: bigint[]) => {
     const end = at.ms + ms;
     return it.work(TOKEN / 100n, {
       ready: () => said.push("ready"), found: (id) => said.push(`found ${id}`), paying: (_id, order) => void at.told.push([order, "paying"]), sent: (_id, order, isPaid) => void at.told.push([order, isPaid]), done: (id, why) => said.push(`done ${id} ${why}`), trouble: (e) => said.push((e as Error).message),
-    }, { now, may, isOn: () => at.ms < end });
+    }, { now, may, shop, known, isOn: () => at.ms < end });
   };
-  return { it, client: flyby.client, at, said, work, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
+  return { it, client: flyby.client, at, said, work, looks, paidOf: (id: bigint) => at.paid.filter(([one]) => one === id).length };
 }
 
 test("a program elsewhere finds its budget however much happened since, and goes on with it after calls that failed", async () => {
@@ -257,6 +267,17 @@ test("a program elsewhere finds its budget however much happened since, and goes
   assert.ok(paidOf(2n) > 150, String(paidOf(2n)));
 });
 
+test("a program elsewhere says so if the session no longer shows money that came long ago, and goes on with what it shows", async () => {
+  const { client, said, work } = elsewhere({ 2: { left: 10n * TOKEN } }, [0n, 0n, 0n, 2n]), { getEvents } = client;
+  type Asked = { start?: { order: string; anchor: { blockHeight: bigint } } };
+  Object.assign(client, { getEvents: async (asked: Asked) => {
+    if (asked.start?.order === "ascending" && asked.start.anchor.blockHeight < 3n) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 3n } } } as never);
+    return getEvents(asked as never);
+  } });
+  await work(5000);
+  assert.deepEqual(said, ["A budget that got its money before this session's oldest block can't be found any more. Open a new one if yours is missing", "ready", "found 2"]);
+});
+
 test("budgets that can buy nothing, or little, hold up no other", async () => {
   const { at, said, work, paidOf } = elsewhere({
     2: { left: 10n * TOKEN },
@@ -266,11 +287,13 @@ test("budgets that can buy nothing, or little, hold up no other", async () => {
     5: { left: TOKEN, fails: "TooLate" },
     6: { left: 0n, over: true },
     7: { left: TOKEN / 1000n },
-  }, [2n, 3n, 4n, 5n, 6n, 7n]);
+    // Of other programs only.
+    8: { left: TOKEN, isForAnother: true },
+  }, [2n, 3n, 4n, 5n, 6n, 7n, 8n]);
   await work(MINUTE);
   assert.ok(paidOf(2n) > 150, String(paidOf(2n)));
   assert.ok(paidOf(4n) >= 1 && paidOf(4n) <= 2);
-  assert.deepEqual([at.asked["3"], at.asked["5"], at.asked["6"], at.asked["7"]], [undefined, 1, undefined, undefined]);
+  assert.deepEqual([at.asked["3"], at.asked["5"], at.asked["6"], at.asked["7"], at.asked["8"]], [undefined, 1, undefined, undefined, undefined]);
   assert.deepEqual(said, ["ready", "found 2", "found 4", "found 5", "done 5 TooLate"]);
 });
 
@@ -315,4 +338,64 @@ test("it says that it is ready only once it has read all that came before", asyn
   // The newest block, and three pages of a thousand.
   assert.deepEqual(said.slice(0, 7), ["page", "page", "busy", "busy", "page", "page", "ready"]);
   assert.equal(said.filter((line) => line === "ready").length, 1);
+});
+
+test("a program that its owner stopped leaves that budget and goes on with the others", async () => {
+  const budgets: Parameters<typeof elsewhere>[0] = { 2: { left: 10n * TOKEN }, 3: { left: 10n * TOKEN }, 4: { left: TOKEN, perMinute: 0n } };
+  const { at, said, work, paidOf } = elsewhere(budgets, [2n, 3n]);
+  const start = at.ms;
+  // It pays from one, and waits with the other.
+  await work(MINUTE, () => {
+    if (at.ms > start + 5000) Object.assign(budgets[2]!, { fails: "Stopped" }), budgets[3]!.perMinute = 0n;
+    return at.ms;
+  }, (id) => id === 2n, undefined, [4n]);
+  assert.deepEqual(said.slice(1).sort(), ["done 2 Stopped", "done 3 Stopped", "done 4 Stopped", "found 2", "found 3"]);
+  assert.equal(paidOf(3n), 0);
+  mock.restoreAll();
+  const { it } = program({ perMinute: 0n });
+  await assert.rejects(it.spend(1n, TOKEN / 100n), /^Error: Stopped$/);
+});
+
+test("budgets that strangers open for it and that pay another shop cost it hardly any time", async () => {
+  const theirs = Array.from({ length: 2000 }, (_, i) => BigInt(i + 10));
+  const { at, said, work, paidOf, looks } = elsewhere({ 2: { left: 10n * TOKEN }, ...Object.fromEntries(theirs.map((id) => [String(id), { left: TOKEN, to: 9 }])) }, [...theirs, 2n]);
+  const start = at.ms, shop = toBase58(address(2));
+  // It hears a little later who the shop is.
+  await work(MINUTE, undefined, (id) => id === 2n, () => (at.ms < start + 3000 ? undefined : shop));
+  assert.deepEqual(said, ["ready", "found 2"]);
+  assert.ok(paidOf(2n) > 100, String(paidOf(2n)));
+  // Each once.
+  assert.equal(looks.length, 2001);
+});
+
+test("a budget is left alone once the shop is another one", async () => {
+  const { at, said, work, paidOf, looks } = elsewhere({ 2: { left: 10n * TOKEN } }, [2n, 0n]);
+  const half = at.ms + MINUTE / 2;
+  await work(MINUTE, undefined, () => at.ms < half, () => toBase58(address(at.ms < half ? 2 : 9)));
+  const [paid, looked] = [paidOf(2n), looks.length];
+  await work(5000, undefined, () => false, () => toBase58(address(9)));
+  assert.ok(paid > 100 && looked < 3, `${paid}, ${looked}`);
+  assert.deepEqual([paidOf(2n), said.filter((line) => line.startsWith("done"))], [paid, []]);
+});
+
+test("after a restart it finds the budgets it had, also when the session let go of their first money", async () => {
+  const file = join(mkdtempSync(join(tmpdir(), "flyby-")), "data", "open.json"), troubles: string[] = [];
+  const kept = () => new Open(file, (e) => troubles.push((e as Error).message));
+  const before = kept();
+  for (const id of [2n, 3n, 4n, 5n]) before.add(id);
+  before.done(5n, "TooLate");
+  // It ran dry, and its owner may add to it.
+  before.done(4n, "NotEnough");
+  assert.deepEqual(kept().ids, [2n, 3n, 4n]);
+  // One is over by now, and one the contract doesn't know. No event tells of any.
+  const { said, work, paidOf } = elsewhere({ 2: { left: 10n * TOKEN }, 3: { left: 0n, over: true } }, []);
+  await work(5000, undefined, undefined, undefined, kept().ids);
+  assert.deepEqual(said, ["ready", "found 2", "done 3 NotHere", "done 4 NotHere"]);
+  assert.ok(paidOf(2n) > 0 && paidOf(3n) === 0);
+  // A damaged file, and a folder that can't be written, stop nothing.
+  writeFileSync(file, "{");
+  assert.deepEqual(kept().ids, []);
+  const none = new Open(join(file, "open.json"), (e) => troubles.push((e as Error).message));
+  none.add(7n);
+  assert.deepEqual([none.ids, troubles.length], [[7n], 3]);
 });

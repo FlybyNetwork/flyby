@@ -3,13 +3,14 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, choices, guesses, whyNot } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
+import { txPage } from "../../explorer.ts";
 import { join } from "../../join.ts";
 import { lately } from "../../lately.ts";
 import { Told, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
-import { startSignIn } from "../../signin.ts";
+import { NotSignedIn, startSignIn } from "../../signin.ts";
 import { isSure } from "../../why.ts";
-import { away, type Bet, chip, forgotten, type Price, RUNS_MS, written } from "./bets.ts";
+import { away, type Bet, chip, forgotten, gain, lostSight, PAYS, type Price, RUNS_MS, written } from "./bets.ts";
 import { Board, isGone } from "./board.ts";
 import { ago, betsOf, readKept, rowsOf } from "./kept.ts";
 import { BetEvent, isFrom, LANDS_MS, Player, SettleEvent, START } from "./player.ts";
@@ -17,7 +18,7 @@ import { Practice } from "./practice.ts";
 import { startSounds } from "./sounds.ts";
 import { type Settled, Table } from "./table.ts";
 
-/** A bet starts at no price that is older, as in contract/src/lib.rs. */
+/** No bet is taken without a price that is newer, as in contract/src/lib.rs. */
 const STALE_MS = 700;
 /** Without a price for this long the page says so, and no bet is said to win. */
 const SILENT_MS = 3000;
@@ -45,7 +46,7 @@ const REFUSED = {
   NotHere: "The market takes no bets right now, so nothing was bet. Try again in a few seconds.",
   NoPrice: "The price was a moment late, so nothing was bet. Press again.",
   TooSmall: "That bet is too small, so nothing was bet.",
-  TooLarge: "That's more than our bank takes on one bet right now, so nothing was bet. Bet less.",
+  TooLarge: "That's more than our bank takes from one player right now, so nothing was bet. Bet less, or wait for a bet to end.",
   SideFull: "Our bank has as much on that side as it takes, so nothing was bet. Try again in ten seconds, or the other side.",
   TooMany: "You have as many bets open as there can be. Wait for one to end.",
 };
@@ -96,7 +97,7 @@ const { on, say, draw } = buttons(() => ["real", "out"], () => {
   $("out").hidden = !isIn();
   $("balance").hidden = false;
   $("unit").textContent = isIn() ? "test XLM" : "points";
-  countUp($("has"), isIn() ? balance : BigInt(practice.points) * TOKEN, TOKEN, xlm);
+  countUp($("has"), isIn() ? balance : (BigInt(Math.round(100 * practice.points)) * TOKEN) / 100n, TOKEN, xlm);
 }, REFUSED);
 
 let timer = 0;
@@ -118,7 +119,7 @@ $("chart").addEventListener("click", (e) => {
 $("chart").addEventListener("keydown", (e) => {
   const picked = board.keyed(e);
   if (picked?.isBet) press(picked.up);
-  else if (picked && e.key.startsWith("Arrow")) heard(`${picked.up ? "Up" : "Down"} pays double. Enter bets ${stake}.`);
+  else if (picked && e.key.startsWith("Arrow")) heard(`${picked.up ? "Up" : "Down"} pays ${PAYS} times your bet. Enter bets ${stake}.`);
 });
 
 function began(up: boolean, on = stake) {
@@ -221,7 +222,7 @@ function ended(bets: readonly (Bet | undefined)[]) {
       localStorage.setItem(ONCE, "1");
     }
     play(how);
-    heard(how === "won" ? `Won ${written(bet.stake)}.` : how === "lost" ? `Lost ${written(bet.stake)}.` : `${bet.why === "No price" ? "There was no price" : "The price is the same"}, so your ${written(bet.stake)} came back.`);
+    heard(how === "won" ? `Won ${written(gain(bet.stake))}.` : how === "lost" ? `Lost ${written(bet.stake)}.` : `${bet.why === "No price" ? "There was no price" : "The price is the same"}, so your ${written(bet.stake)} came back.`);
     latest(bet);
   }
   draw();
@@ -276,7 +277,7 @@ async function missed(ids: bigint[], times: number[]) {
     const isShown = (id: bigint) => table.running.some((bet) => bet.id === id);
     const left = ids.filter((id) => me.open.includes(id) || isShown(id)), sent = times.filter((at) => me.sent.includes(at));
     if (!left.length && !sent.length) return;
-    const { settled, isWhole } = await me.ended(left, sent), unseen: Bet[] = [];
+    const { settled, isWhole, unknown } = await me.ended(left, sent), unseen: Bet[] = [];
     me.sent = me.sent.filter((at) => !sent.includes(at));
     for (const one of settled) {
       if (table.isOver(one.bet.id)) continue;
@@ -291,7 +292,7 @@ async function missed(ids: bigint[], times: number[]) {
     me.open = me.open.filter((id) => !left.includes(id));
     if (unseen.length && me.sent.length) me.told = [...me.told, ...unseen.map(({ id }) => id!)];
     for (const bet of unseen.toReversed()) latest(bet);
-    const news = [unseen.length && away(unseen), undone.length && "The session started over and undid a bet. Its stake is back.", lost.length && forgotten(lost)].filter(Boolean);
+    const news = [unseen.length && away(unseen), undone.length && "The session started over and undid a bet. Its stake is back.", lost.length && forgotten(lost), unknown && lostSight(unknown)].filter(Boolean);
     if (news.length) notice(news.join(" "), AWAY_MS);
     draw();
   } catch (e) {
@@ -320,7 +321,9 @@ async function collectOld() {
 }
 
 on("real", "", async () => {
-  await signIn.need();
+  await signIn.need().catch((e) => {
+    if (!(e instanceof NotSignedIn)) throw e;
+  });
   return "";
 });
 const { open } = startMoney({
@@ -408,7 +411,7 @@ let commit: Awaited<ReturnType<typeof readKept>>["commit"];
 let last = -1n;
 async function followKept() {
   if (document.hidden) return;
-  const page = (kind: string, id: string) => (flyby.status.network.passphrase.startsWith("Test") ? `https://testnet.steexp.com/${kind}/${id}` : "");
+  const page = (tx: string) => (flyby.status.network.passphrase.startsWith("Test") ? txPage(tx) : "");
   const link = (text: string, href: string) => (href ? Object.assign(document.createElement("a"), { href, target: "_blank", textContent: text }) : text);
   try {
     const kept = await readKept(flyby, contracts.home), count = kept.market?.bets ?? 0n;
@@ -421,7 +424,7 @@ async function followKept() {
       $("rounds").replaceChildren(...betsOf(kept.market).map((text) => Object.assign(document.createElement("li"), { textContent: text })));
     }
     $("saved").replaceChildren(...(kept.market
-      ? commit ? [link("Saved", page("tx", commit.tx)), ` ${ago(Date.now() - commit.at.getTime())}`] : ["Saved"]
+      ? commit ? [link("Saved", page(commit.tx)), ` ${ago(Date.now() - commit.at.getTime())}`] : ["Saved"]
       : ["Nothing is saved yet. That comes seconds after a bet ends."]));
   } catch (e) {
     console.warn("Could not read Stellar:", e);

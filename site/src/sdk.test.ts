@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { isBuiltin } from "node:module";
 import type { AddressInfo } from "node:net";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { after, test } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { THRUPUT } from "../../gateway/src/version.ts";
@@ -47,7 +47,8 @@ const bindings = join(root, "sdk/src/bindings");
 const names = [
   "@flyby/sdk",
   ...readdirSync(bindings).filter((file) => file.endsWith(".ts")).map((file) => `@flyby/sdk/bindings/${file}`),
-  ...readdirSync(join(bindings, "stellar")).map((name) => `@flyby/sdk/bindings/stellar/${name}/index.js`),
+  // `offer` is for a reader of /docs/from-soroban/ to make.
+  ...readdirSync(join(bindings, "stellar")).filter((name) => name !== "offer").map((name) => `@flyby/sdk/bindings/stellar/${name}/index.js`),
 ];
 
 test("the packed SDK exports what the repository's does", async () => {
@@ -114,7 +115,9 @@ test("the project in it takes every crate of ours from one commit, and nothing p
 
 test("its page goes to the public session, built or not, unless told another", () => {
   const read = (file: string) => readFileSync(join(template, "apps/yourapp", file), "utf8");
-  assert.match(read("src/main.ts"), /VITE_GATEWAY \?\? "https:\/\/session\.flyby\.network"/);
+  assert.match(read("../gateway.ts"), /VITE_GATEWAY \?\? "https:\/\/session\.flyby\.network"/);
+  // So a counter from the repository can be copied into a project.
+  assert.equal(read("src/main.ts"), readFileSync(join(root, "apps/starter/src/main.ts"), "utf8"));
   for (const file of readdirSync(join(template, "apps/yourapp/src"))) assert.doesNotMatch(read(`src/${file}`), /127\.0\.0\.1/, file);
 });
 
@@ -255,10 +258,46 @@ test("setting up says what comes next, and an old stellar how to get a new one t
   cpSync(template, project, { recursive: true });
   assert.match(JSON.parse(readFileSync(join(project, "package.json"), "utf8")).scripts.setup, / && echo Done, and your PATH can stay as it is\. Next: npm run contracts$/);
   const own = join(project, ".tools/bin");
+  const early = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+  assert.deepEqual([early.status, early.stderr], [1, `This needs version ${THRUPUT} of the session engine: npm run setup\n`]);
   mkdirSync(own, { recursive: true });
+  writeFileSync(join(own, "thruput"), "#!/bin/sh\necho 'cannot open libssl.so.3' >&2; exit 127\n", { mode: 0o755 });
+  for (const FLYBY_ENGINE of ["", own]) {
+    const { status, stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin", FLYBY_ENGINE }, encoding: "utf8" });
+    const then = FLYBY_ENGINE ? "" : early.stderr;
+    assert.deepEqual([status, stderr], [1, `${join(realpathSync(own), "thruput")} doesn't start: cannot open libssl.so.3\n${then}`]);
+  }
+  chmodSync(join(own, "thruput"), 0o644);
+  for (const FLYBY_ENGINE of ["", own]) {
+    const { stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin", FLYBY_ENGINE }, encoding: "utf8" });
+    assert(stderr.startsWith(`${join(realpathSync(own), "thruput")} doesn't start: it isn't allowed to run. chmod +x changes that\n`), stderr);
+  }
+  const other = join(at, "other");
+  mkdirSync(other);
+  renameSync(join(own, "thruput"), join(other, "thruput"));
+  const { stderr: elsewhere } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: `${other}:/usr/bin:/bin` }, encoding: "utf8" });
+  assert(elsewhere.startsWith(`${join(other, "thruput")} doesn't start: it isn't allowed to run. chmod +x changes that\n`), elsewhere);
   writeFileSync(join(own, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`, { mode: 0o755 });
   tool("stellar", "echo stellar 28.1.0");
+  // The new one counts also with an engine from the folder of the old one, as cargo puts both into one.
+  tool("thruput", `[ "$1" = build ] && echo "$0" >> "${project}/built"; echo "thruput ${THRUPUT} (test)"`);
+  tool("cargo", `echo '{"target_directory":"${project}/target"}'`);
+  writeFileSync(join(own, "stellar"), "#!/bin/sh\n[ \"$1\" = contract ] || echo stellar 30.1.0\n", { mode: 0o755 });
+  // Its folder may be given from the project's own.
+  const both = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, CDPATH: ".", FLYBY_ENGINE: relative(realpathSync(project), realpathSync(tools)) }, encoding: "utf8" });
+  assert.doesNotMatch(both.stderr, /has to be version 30/);
+  // It has built nothing, so the script ends there.
+  assert.equal(readFileSync(join(project, "built"), "utf8"), `${realpathSync(tools)}/thruput\n`, both.stderr);
+  const wrong = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, FLYBY_ENGINE: "elsewhere" }, encoding: "utf8" });
+  assert.match(wrong.stderr, /^FLYBY_ENGINE names elsewhere, which has no thruput/);
+  rmSync(join(own, "stellar"));
+  for (const one of ["thruput", "cargo"]) rmSync(join(tools, one));
   const { status, stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" });
+  tool("stellar", "echo 'stellar: cannot open shared object file: libdbus-1.so.3' >&2; exit 127");
+  const stuck = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" });
+  assert.deepEqual([stuck.status, stuck.stderr], [1, `${join(tools, "stellar")} doesn't start: stellar: cannot open shared object file: libdbus-1.so.3\nIf that is libdbus, on Ubuntu or Debian: sudo apt install libdbus-1-3\n`]);
+  tool("stellar", "exit 3");
+  assert.match(spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: withTools, encoding: "utf8" }).stderr, /tools\/stellar doesn't start: it ended with 3\n/);
   rmSync(join(tools, "stellar"));
   assert.equal(status, 1);
   assert(stderr.includes(`this one is 28, at ${join(tools, "stellar")}. `) && stderr.trimEnd().endsWith(`| sh -s -- --dir="${realpathSync(project)}/.tools/bin"`), stderr);
@@ -319,9 +358,10 @@ test("nothing is made in a folder where its contracts couldn't build, nor from a
   }
   const empty = join(at, "empty");
   mkdirSync(empty);
-  chmodSync(empty, 0o555);
+  // Root can write in any folder, but nobody makes one where a link to nowhere is.
+  symlinkSync("nowhere", join(empty, "garden"));
   assert.equal(make(empty, "garden"), "You can't make a folder here. Go to one that is yours\n");
-  chmodSync(empty, 0o755);
+  unlinkSync(join(empty, "garden"));
   for (const words of [["is-odd"], ["--from", "dice"], ["flyby-sdk.tgz"], ["https://example.com/other.tgz"], ["https://flyby.network/flyby-sdk.tgz", "is-odd"]]) assert.match(make(empty, "garden", ...words), /^It takes only a name: npx /, words.join(" "));
   assert.deepEqual(readdirSync(empty), []);
 });

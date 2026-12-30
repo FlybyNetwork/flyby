@@ -12,21 +12,23 @@
 <section id="what-you-need">
 <h2>Requirements</h2>
 <p>Work in a project of your own, or in a copy of <a href="https://github.com/FlybyNetwork/flyby">our repository</a>, which also has the session and every app. Flyby isn't on npm or crates.io, so the commands below use our own addresses.</p>
+<p>It works on a Mac with an Apple chip, on Linux with an x86-64 processor, and on Windows inside Ubuntu, which <code>wsl --install</code> in PowerShell <a href="https://learn.microsoft.com/windows/wsl/install">puts there</a>. It doesn't work on a Mac with an Intel chip. We tried it with macOS 26 and Ubuntu 24.04, and nothing older. For a session of your own, an older macOS needs Rust, as <code>npm start</code> has to compile the engine there, or Docker.</p>
 <ul>
 <li>For your own project: Node 22.18 or newer. Its contracts need the tools in the last point.</li>
-<li>For a session: Node 22.18 or newer and Rust, or only Docker. All the apps together want 8&nbsp;GB of memory, but you can <a href="/docs/local/#three-ways">run fewer</a>.</li>
-<li>For your own contracts: also <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. On a Mac, <code>brew install stellar-cli</code>. <a href="/docs/first-app/">On Linux</a> it takes one command too.</li>
+<li>For a session: Node 22.18 or newer, or only Docker. On a system <a href="/docs/operator/#our-engine">without a build of the engine</a> also Rust. All the apps together want 8&nbsp;GB of memory, but you can <a href="/docs/local/#three-ways">run fewer</a>.</li>
+<li>For your own contracts: also <a href="https://rustup.rs">Rust</a>, <code>rustup target add wasm32v1-none</code>, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. <a href="/docs/first-app/#tools">A few lines</a> get all of that, with the C compiler it needs.</li>
 </ul>
 </section>
 
 <section id="your-own-project">
 <h2>In your own project</h2>
-<p>This makes a new project: a counter with both contracts, their tests and a page. It runs on our public session and Stellar testnet.</p>
-<pre data-name="An empty folder"><code>npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
+<p>This makes a new project: a counter with both contracts, their tests and a page. It runs on our public session and Stellar testnet, and a faucet pays for that.</p>
+<pre data-name="An empty folder"><code>npx --yes --allow-remote=root https://flyby.network/flyby-sdk.tgz garden
 cd garden
-npm run setup        # once: the session's compiler, which takes some minutes
-npm run contracts    # again after you change a contract
+npm run setup
+npm run contracts
 npm run dev</code></pre>
+<p><code>setup</code> gets the session's compiler, and you need it only once. Run <code>contracts</code> again after you change a contract. The first time takes about 5 to 20 minutes, mostly for compiling. After that a changed contract is built in under a minute.</p>
 <p>To add another app like it, with contracts of its own, run <code>npm run new -- orchard</code> in the project. <code>npm run contracts -- orchard</code> builds it, and <code>npm run dev -w @flyby/orchard</code> runs it.</p>
 <p>Some versions of npm warn that they don't know <code>allow-remote</code>. Leave it in the project's <code>.npmrc</code>, as npm 12 needs it.</p>
 <p>To add only the TypeScript SDK to a project you have:</p>
@@ -61,10 +63,13 @@ cargo add --git https://github.com/FlybyNetwork/flyby flyby-engine</code></pre>
 <h3 id="newer">Get a newer version</h3>
 <p>A project keeps the SDK, the crates and the engine it was made with. To get newer ones, make a new project of the same name in another folder, and copy all of <code>apps/garden</code> into it except <code>node_modules</code> and <code>package.json</code>. That takes along the page, <code>deploy.ts</code>, <code>vite.config.ts</code> and a hidden <code>.env</code>. Packages you added go into the new <code>package.json</code> with <code>npm install</code>. For each other app, run <code>npm run new</code> there with its name first, and copy it the same way.</p>
 <ul>
+<li>A counter that you began in a copy of our repository moves into a project of its own the same way, and then runs on our public session. An app made with <code>--from</code> stays in the repository. <a href="/docs/online/">Put it online</a> from there.</li>
 <li>Then build the contracts and run it. If they come out different, they are deployed anew, and what users left in the old ones stays there.</li>
 <li>If something can't find <code>@flyby/sdk/bindings/stellar/garden</code>, run <code>npm install</code>, which puts it there. <code>npm run dev</code> and <code>npm run build</code> do that themselves.</li>
 <li>Contracts run only on the engine they were built for. When we move the public session to a new engine, it starts empty, and an older project doesn't work there. The <a href="/docs/changelog/">changelog</a> says when that happens, and when Thruput's or Stellar's own SDK asks for changes in your code.</li>
 </ul>
+<h3 id="help">Get help</h3>
+<p>If you're stuck, <a href="https://github.com/FlybyNetwork/flyby/issues">open an issue</a> with the command and what it printed. Tell us there too what was hard or missing.</p>
 <p>The rest of this page is for a copy of the repository.</p>
 </section>
 
@@ -123,7 +128,7 @@ const address = engineAddress(app);
 for (let i = 0; i &lt; 10; i++) await run(player, increment.invocation(address, gas(), { delegation }));
 await run(player, commit.invocation(address, gas(), { delegation }));
 
-// Stellar has the new count a ledger or two later, or a few more while other apps commit too.
+// Stellar has the new count a ledger or two later, or a few more while many other apps commit too.
 const onStellar = async () => (await counter.count({ user: user.publicKey() })).result.unwrap();
 await until(async () => (await onStellar()) === 10n);
 console.log(await onStellar());
@@ -141,8 +146,8 @@ await (await counter.request_undelegation({ user: user.publicKey() })).signAndSe
 <section id="your-own-app">
 <h2>Create an app</h2>
 <pre data-name="Your own app"><code>npm run new -- garden
-npm run contracts -- garden      # again after you change a contract
-npm run dev -w @flyby/garden     # while npm start runs</code></pre>
-<p>It starts as a working counter. <a href="/docs/first-app/">Your first app</a> changes it step by step, and then you can <a href="/docs/online/">put it online</a>.</p>
+npm run contracts -- garden
+npm run dev -w @flyby/garden</code></pre>
+<p>Keep <code>npm start</code> running meanwhile, and run the second line again after you change a contract. It starts as a working counter. <a href="/docs/first-app/">Your first app</a> changes it step by step, and then you can <a href="/docs/online/">put it online</a>. If you have a Soroban contract already, <a href="/docs/from-soroban/">lend one of its records</a>.</p>
 </section>
 </article>

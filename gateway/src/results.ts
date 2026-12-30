@@ -1,13 +1,13 @@
 // What every account of a session won less what it lost, which the hub needs so that players can leave without the operator.
 //
-// It is added up from the tokens' events, up to one block for all. The operator and each council member keep their own. Losing the
-// file costs time and nothing else, as the engine keeps its events and the hub what was posted.
+// It is added up from the tokens' events, up to one block for all. The operator and each council member keep their own. Without
+// the file it's counted again from the first block. If the engine let old ones go, that can't be done, so none goes before it is in here.
 
-import { rmSync } from "node:fs";
+import { existsSync, renameSync, rmSync } from "node:fs";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parentPort, Worker, workerData } from "node:worker_threads";
-import { type ContractAddress, fromBase58, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, fromBase58, isThruputError, toBase58 } from "@thruputchain/client";
 import { flyby_engine as token_events, thruput_erc20_if } from "@flyby/sdk/bindings/flyby_token.ts";
 import { type Client, connect, engineAddress } from "@flyby/sdk";
 import { shares } from "./held.ts";
@@ -394,8 +394,13 @@ export class Books {
 export async function countTo(books: Books, client: Client, tokens: Token[], height: bigint, ms: number) {
   const topic0 = [MintEvent, TransferEvent, ExitEvent, HoldEvent, HoldTimesEvent].map((e) => e.signature);
   const wanted = allOf(tokens.map((t) => t.engine)).map((f) => ({ ...f, topics: { topic0 } }));
-  for (const end = Date.now() + ms; books.height < height && Date.now() < end; ) {
-    const read = await readEvents(client, wanted, books.height + 1n);
+  for (const end = performance.now() + ms; books.height < height && performance.now() < end; ) {
+    const read = await readEvents(client, wanted, books.height + 1n).catch(async (e) => {
+      if (!isThruputError(e, "nativeRpcError") || e.context.data?.kind !== "historyUnavailable") throw e;
+      // The engine doesn't say it in the error.
+      const { oldestIndexedBlockHeight } = await client.getEvents({ filters: wanted.slice(0, 1), limit: 1, start: { order: "descending", anchor: { kind: "atEnd" } } });
+      throw oldestIndexedBlockHeight > books.height + 1n ? new Error(COUNT_LOST) : e;
+    });
     const upTo = read.upTo < height ? read.upTo : height;
     if (upTo > books.height) books.add(read.events.filter((e) => e.blockHeight <= upTo), upTo);
     else await sleep(5);
@@ -403,6 +408,7 @@ export async function countTo(books: Books, client: Client, tokens: Token[], hei
   return books.height;
 }
 const COUNT_MS = 500;
+export const COUNT_LOST = "The count of what players won lacks blocks that are gone. It is in results-….db: put that file back from the newest backup, without the -wal and -shm files beside it";
 const SQLITE_CORRUPT = 11;
 const SQLITE_NOTADB = 26;
 
@@ -410,7 +416,7 @@ type Ask =
   | { what: "count"; height: bigint }
   | { what: "next"; how: Next }
   | { what: "told"; number: bigint; results: OnHub[]; everything?: boolean }
-  | { what: "wrong"; results: { token: string; player: string; result: bigint }[] }
+  | { what: "check"; height: bigint; results: { token: string; player: string; result: bigint }[] }
   | { what: "find"; id: string }
   | { what: "some"; after?: { token: string; player: string } }
   | { what: "sending"; players: { token: string; player: string }[] }
@@ -448,13 +454,15 @@ export function openBooks(url: string, file: string, tokens: Token[]) {
       waiting.set(id, { done, fail });
       (worker ??= start()).postMessage({ id, question });
     });
+  const count = (height: bigint) => ask<bigint>({ what: "count", height });
   return {
     /** Goes on for up to half a second, and returns the block it has come to. That can be a later one, if it was there before. */
-    count: (height: bigint) => ask<bigint>({ what: "count", height }),
+    count,
     /** As of the block it has come to, which goes with them: another question may have moved it on. */
     next: (how: Next) => ask<{ changes: Change[]; due: number; block: bigint }>({ what: "next", how }),
     told: (number: bigint, results: OnHub[], everything?: boolean) => ask<void>({ what: "told", number, results, everything }),
-    wrong: (results: { token: string; player: string; result: bigint }[]) => ask<{ token: string; player: string } | undefined>({ what: "wrong", results }),
+    /** Counts like `count`, and once it has come to that block and no further, names the first of these that isn't so. In one go, or another question could move it on in between. */
+    check: (height: bigint, results: { token: string; player: string; result: bigint }[]) => ask<{ at: bigint; wrong?: { token: string; player: string } }>({ what: "check", height, results }),
     find: (id: string) => ask<Change | undefined>({ what: "find", id }),
     /** The next few that it knows, after this one. None if there are no more. */
     some: (after?: { token: string; player: string }) => ask<Change[]>({ what: "some", after }),
@@ -479,23 +487,32 @@ if (workerData?.books && parentPort) {
   try {
     books = new Books(file, tokens);
   } catch (e) {
-    // Damaged. All that is in it can be counted again.
+    // Damaged. All that is in it can be counted again, unless the session has let blocks go. So the first one is put aside.
     if (![SQLITE_CORRUPT, SQLITE_NOTADB].includes((e as { errcode?: number }).errcode!)) throw e;
-    for (const end of ["", "-wal", "-shm"]) rmSync(file + end, { force: true });
+    const aside = `${file}.damaged`, isFirst = !existsSync(aside);
+    for (const end of ["-wal", "-shm", ""]) {
+      if (isFirst && existsSync(file + end)) renameSync(file + end, aside + end);
+      else rmSync(file + end, { force: true });
+    }
     books = new Books(file, tokens);
   }
   let client: Promise<Client> | undefined;
+  const count = async (height: bigint) => {
+    client ??= connect(url).catch((e) => {
+      client = undefined;
+      throw e;
+    });
+    return countTo(books, await client, tokens, height, COUNT_MS);
+  };
   const answer = async (question: Ask) => {
     switch (question.what) {
-      case "count":
-        client ??= connect(url).catch((e) => {
-          client = undefined;
-          throw e;
-        });
-        return countTo(books, await client, tokens, question.height, COUNT_MS);
+      case "count": return count(question.height);
       case "next": return { ...books.next(question.how), block: books.height };
       case "told": return books.told(question.number, question.results, question.everything);
-      case "wrong": return books.wrong(question.results);
+      case "check": {
+        const at = await count(question.height);
+        return { at, wrong: at === question.height ? books.wrong(question.results) : undefined };
+      }
       case "find": return books.find(question.id);
       case "some": return books.results(question.after, PAGE);
       case "sending": return books.sending(question.players.map(({ token, player }) => ({ token, player })));

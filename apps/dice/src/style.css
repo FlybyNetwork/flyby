@@ -44,7 +44,7 @@ button:hover { border-color: var(--soft); }
 .main { min-width: 11rem; color: var(--bg); background: var(--ink); border-color: var(--ink); }
 #bank { width: 8rem; color: var(--mine); border-color: var(--mine); }
 /* After a while only, or a quick answer makes them flicker. */
-#buttons button:is(:disabled, [aria-disabled="true"]) { color: var(--soft); background: none; border-color: var(--line); cursor: default; transition: 0.2s 0.2s; }
+#buttons button:is(:disabled, [aria-disabled="true"]) { color: var(--soft); background: none; border-color: var(--line); cursor: default; transition: color 0.2s 0.2s, background-color 0.2s 0.2s, border-color 0.2s 0.2s; }
 #home { width: 9.5rem; padding: 0; }
 #buttons #home, nav > button, #later { color: var(--soft); border-color: transparent; }
 

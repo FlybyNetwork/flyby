@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import type { Flyby } from "@flyby/sdk";
+import { type Flyby, oldestKept } from "@flyby/sdk";
+import { ThruputError, toBase58 } from "@thruputchain/client";
 import { address } from "../../pretend.ts";
 import { budget } from "./budget.ts";
 import { payments, PRICE } from "./shop.ts";
@@ -8,11 +9,12 @@ import { since } from "./since.ts";
 
 const { PayEvent } = budget.v0_1;
 type Paid = [block: bigint, budget: bigint, order: bigint];
+const agent = address(7);
 
 /** A session with these payments, which counts how many blocks of history were asked for. */
 function shop(paid: Paid[]) {
   const session = { height: 1000n, blocks: 0n };
-  mock.method(PayEvent, "decode", ([, budget, order]: Paid) => ({ topics: { budget }, fields: { order, amount: PRICE } }));
+  mock.method(PayEvent, "decode", ([, budget, order]: Paid) => ({ topics: { budget }, fields: { agent, order, amount: PRICE } }));
   const getEvents = async ({ start, limit = 100 }: { start: { order: string; anchor: { blockHeight?: bigint } }; limit?: number }) => {
     const from = start.anchor.blockHeight ?? 0n;
     if (limit > 1) session.blocks += session.height - from;
@@ -25,7 +27,10 @@ function shop(paid: Paid[]) {
     };
   };
   const look = payments({ getEvents } as unknown as Flyby["client"], address(1), address(2), 8);
-  return { session, look: async () => (await look()).map(({ budget, order, block }) => `${budget}/${order} in ${block}`) };
+  return { session, look: async () => (await look()).map((paid) => {
+    assert.equal(paid.agent, toBase58(agent));
+    return `${paid.budget}/${paid.order} in ${paid.block}`;
+  }) };
 }
 
 test("a shop that starts reads the newest few payments, each with its block", async () => {
@@ -108,4 +113,72 @@ test("if the session no longer knows the place in its history, the look starts o
   isDead = true;
   await assert.rejects(look(), /Invalid cursor/);
   assert.deepEqual(await look(), [1]);
+});
+
+test("a first look back starts over if the session let the block go that it had come to", async () => {
+  let isGone = false;
+  const getEvents = async ({ limit, cursor }: { limit: number; cursor?: string }) => {
+    if (limit === 1) return { events: [], nextCursor: null, latestIndexedBlockHeight: 2n };
+    if (cursor && isGone) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 2n } } } as never);
+    if (cursor) throw new Error("busy");
+    return { events: [{ event: 1 }], nextCursor: isGone ? null : "page 2", latestIndexedBlockHeight: 2n };
+  };
+  const look = since({ getEvents } as never, [], (event) => event as unknown as number, {});
+  await assert.rejects(look(), /busy/);
+  isGone = true;
+  await assert.rejects(look(), (e) => oldestKept(e) === 2n);
+  assert.deepEqual(await look(), [1]);
+});
+
+test("a place in the history that the session let go is named, and the look goes on from the oldest there is", async () => {
+  let oldest = 0n;
+  const getEvents = async ({ limit, start }: { limit: number; start?: { anchor: { blockHeight?: bigint } } }) => {
+    if (limit === 1) return { events: [], nextCursor: null, latestIndexedBlockHeight: 900n };
+    const from = start?.anchor.blockHeight ?? 0n;
+    if (from < oldest) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: oldest } } } as never);
+    return { events: [{ event: Number(from) }], nextCursor: null, latestIndexedBlockHeight: 900n };
+  };
+  const missed: bigint[][] = [];
+  const look = since({ getEvents } as never, [], (event) => event as unknown as number, { after: 100n, gone: (...range) => void missed.push(range) });
+  oldest = 500n;
+  await assert.rejects(look(), (e) => oldestKept(e) === 500n);
+  assert.deepEqual(missed, [[100n, 500n]]);
+  assert.deepEqual(await look(), [500]);
+});
+
+test("a look that goes on from the oldest block there is ends at the newest, so nothing is said to be gone or given twice", async () => {
+  let [oldest, latest] = [0n, 300n];
+  const getEvents = async ({ limit, start }: { limit: number; start?: { anchor: { blockHeight?: bigint } } }) => {
+    if (limit === 1) return { events: [], nextCursor: null, latestIndexedBlockHeight: latest };
+    const from = start?.anchor.blockHeight ?? 0n;
+    if (from < oldest) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: oldest } } } as never);
+    return { events: [100n, 600n, 800n].filter((block) => block >= from).map((block) => ({ event: Number(block) })), nextCursor: null, latestIndexedBlockHeight: latest };
+  };
+  const missed: bigint[][] = [];
+  const look = since({ getEvents: async (asked: never) => {
+    const answer = getEvents(asked);
+    // The session went on for long after it said how far it is.
+    [oldest, latest] = [500n, 900n];
+    return answer;
+  } } as never, [], (event) => event as unknown as number, { after: 100n, gone: (...range) => void missed.push(range) });
+  await assert.rejects(look(), (e) => oldestKept(e) === 500n);
+  assert.deepEqual([await look(), look.upTo], [[600, 800], 899n]);
+  assert.deepEqual([await look(), missed], [[], [[100n, 500n]]]);
+});
+
+test("what a look had read before the session let the rest go is given, and only the blocks after it are named as gone", async () => {
+  let oldest = 0n;
+  const getEvents = async ({ limit, start, cursor }: { limit: number; start?: { anchor: { blockHeight?: bigint } }; cursor?: string }) => {
+    if (limit === 1) return { events: [], nextCursor: null, latestIndexedBlockHeight: 900n };
+    const from = cursor ? 300n : start?.anchor.blockHeight ?? 0n;
+    if (from < oldest) throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: oldest } } } as never);
+    if (from > 100n) return { events: [{ event: Number(from), blockHeight: from }], nextCursor: null, latestIndexedBlockHeight: 900n };
+    // The rest goes while the first page is read.
+    oldest = 500n;
+    return { events: [{ event: 100, blockHeight: 100n }, { event: 200, blockHeight: 200n }], nextCursor: "page 2", latestIndexedBlockHeight: 900n };
+  };
+  const missed: bigint[][] = [];
+  const look = since({ getEvents } as never, [], (event) => event as unknown as number, { after: 100n, gone: (...range) => void missed.push(range) });
+  await assert.rejects(look(), (e) => oldestKept(e) === 500n);
+  assert.deepEqual([await look(), missed], [[100, 200, 500], [[200n, 500n]]]);
 });

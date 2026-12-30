@@ -33,5 +33,6 @@ thruput-sdk = { workspace = true, features = ["std"] }
 
 [dev-dependencies]
 exchange = { path = ".", features = ["dev"] }
+flyby-feed = { workspace = true, features = ["dev"] }
 flyby-port = { workspace = true, features = ["dev"] }
 flyby-token = { workspace = true, features = ["dev"] }

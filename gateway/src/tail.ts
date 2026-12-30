@@ -6,7 +6,7 @@ type Page = Awaited<ReturnType<Client["getEvents"]>>;
 export type EngineEvent = Page["events"][number];
 
 /** The engine's limits for one query: 5 filters of 5 contracts each. */
-const PER_FILTER = 5;
+export const PER_FILTER = 5;
 const FILTERS = 5;
 const PER_PAGE = 200;
 /** One read stops at the end of a block after this many, whoever makes more meanwhile. */
@@ -21,6 +21,23 @@ export function groups<T>(items: T[], size: number) {
 export type Filter = Parameters<Client["getEvents"]>[0]["filters"][number];
 export const allOf = (contracts: ContractAddress[]): Filter[] =>
   groups(contracts, PER_FILTER).map((addresses) => ({ addresses }));
+
+/** How many seconds ago the chain made the first block, of those looked at, that isn't in the engine's index of events.
+ * Until it is, nobody hears of a cash-out in it, so nothing else says that one waits. */
+export function indexLag(client: Pick<Client, "getEvents" | "getChainTip">) {
+  let missing: { height: bigint; at: number }[] = [];
+  return {
+    async look() {
+      const { blockHeight: height } = await client.getChainTip();
+      if (height > (missing.at(-1)?.height ?? -1n)) missing.push({ height, at: performance.now() });
+      const filters = allOf([new Uint8Array(32) as ContractAddress]);
+      const start = { order: "ascending", anchor: { kind: "atBeginning" } } as const;
+      const { latestIndexedBlockHeight } = await client.getEvents({ filters, start, limit: 1 });
+      missing = missing.filter((seen) => seen.height > latestIndexedBlockHeight);
+    },
+    seconds: () => (missing[0] ? Math.floor((performance.now() - missing[0].at) / 1000) : 0),
+  };
+}
 
 /** Every event that fits a filter, in whole blocks from `from` up to and including `upTo`,
  * which is before the newest one, `tip`, if there are very many. */

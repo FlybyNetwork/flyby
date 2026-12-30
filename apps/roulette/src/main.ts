@@ -10,6 +10,7 @@ import { crowdedOut } from "../../closing.ts";
 import { join } from "../../join.ts";
 import { startMoney } from "../../panel.ts";
 import { startSignIn } from "../../signin.ts";
+import { unanswered } from "../../why.ts";
 import { startWheel } from "./draw.ts";
 import { askingAgain, isShort, waiting } from "./gift.ts";
 import { layTable } from "./grid.ts";
@@ -17,7 +18,7 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { roundNow, seated, takes, tappedBefore, TRAVEL_MS } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { atTable, BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { atTable, BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, FIRM_MS, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** Stellar closes a ledger about every five seconds. A ball that runs for longer than this is said to wait for one. */
@@ -166,15 +167,15 @@ function draw() {
       : gift.waits
       ? waiting(gift.waits, money !== undefined && money >= LEAST)
       : isRunning
-      ? [slow ? "Waiting for Stellar" : "The ball is still running", `${slow ? "Its next ledger is late, and the ball needs it. " : ""}${riding ? `${dollars(riding)} of yours rides on it. ` : ""}Bets are open for the next one.`]
+      ? [slow ? "Waiting for Stellar" : "The ball is still running", slow ? `Its next ledger is late. ${riding ? `${dollars(riding)} is on this ball.` : "Bets are open."}` : riding ? `${dollars(riding)} of yours is on it. Bets are open.` : "Bets are open for the next one."]
       : before
       ? [called(before.number), `${before.brought}. Bets are open again.`]
-      : ["Tap the table to bet", "Undo takes your last chip back until bets close."]
+      : ["Tap the table to bet", "Undo works until the last 3 seconds."]
     : waits
     ? [hasLanded ? called(number) : "No more bets", `Still asking whether your ${dollars(waits)} was in time.`]
     : hasLanded
     ? [called(number), staked ? `${brought(staked, won)}.` : "The next round is about to open."]
-    : ["No more bets", staked ? `${dollars(staked)} of yours rides on this ball. Stellar's next ledger decides where it falls.` : rounds.has(round) && !seen.isThrown ? "Nobody bet, so there is no ball this time." : "Watch the ball, then join the next round."];
+    : ["No more bets", staked ? `Stellar's next ledger decides on your ${dollars(staked)}.` : rounds.has(round) && !seen.isThrown ? "Nobody bet, so there is no ball this time." : "Watch the ball, then join the next round."];
   put(state, head);
   put(detail, more);
   follow(isOpen, left);
@@ -186,7 +187,7 @@ function draw() {
   put($("result"), net === undefined ? "–" : signed(net));
   $("result").className = net && net > 0n ? "up" : "";
   put($("people"), atTable(seen, computers.length > 0));
-  drawUndo(round, isOpen && left > TRAVEL_MS, total(seen.asked) > 0n);
+  drawUndo(round, isOpen && left > FIRM_MS + TRAVEL_MS, total(seen.asked) > 0n);
   document.querySelector<HTMLElement>(".money")!.hidden = !signIn.who;
   $("cash").hidden = !signIn.who || !purse;
   // A chip can be down before the dollars it is paid with are here.
@@ -222,9 +223,9 @@ function drawUndo(round: number, isInTime: boolean, isAsked: boolean) {
 }
 
 $("undo").onclick = async () => {
-  const { round, isOpen } = roundAt(clock.now());
+  const { round, left } = roundAt(clock.now());
   const one = me?.chips.last(round);
-  if (!me || !one || !isOpen || isUndoing || total(rounds.get(round)?.asked ?? [])) return;
+  if (!me || !one || left <= FIRM_MS || isUndoing || total(rounds.get(round)?.asked ?? [])) return;
   isUndoing = true;
   say("");
   draw();
@@ -236,9 +237,9 @@ $("undo").onclick = async () => {
     play("refused");
     const sum = dollars(one.amount);
     say(isShort(e) ? `Your account needs a free top-up first, so your ${sum} stays down. Getting it now.`
-      : e instanceof Error && e.message.includes("Closed") ? `Bets closed first. Your ${sum} stays down.`
+      : e instanceof Error && e.message.includes("Closed") ? `In the last 3 seconds all chips stay down. Yours is ${sum}.`
       : crowdedOut(e) ? `Too many calls from your network just now, so your ${sum} stays down. Wait a few seconds, then press Undo again.`
-      : refusal(e) || e instanceof NotTaken ? `The table didn't give your ${sum} back, so it stays down.` : "No answer to that. What is down shows on the table.");
+      : refusal(e) || e instanceof NotTaken ? `The table didn't give your ${sum} back, so it stays down.` : unanswered(e, "No answer to that. What is down shows on the table."));
     if (isShort(e)) gift.ready().catch(console.warn);
   } finally {
     isUndoing = false;
@@ -508,7 +509,7 @@ function why(e: unknown, isReady: boolean, sum: string) {
   if (e instanceof NotTaken) return plainly(e);
   if (refusal(e)) return whyNot((e as Error).message, sum);
   if (crowdedOut(e)) return "Too many calls from your network just now, so nothing was bet. Wait a few seconds, then tap again.";
-  return isReady ? `No answer for your last ${sum}. What is down shows on the table.` : "The table didn't answer, so nothing was bet. Tap again.";
+  return isReady ? unanswered(e, `No answer for your last ${sum}. What is down shows on the table.`) : "The table didn't answer, so nothing was bet. Tap again.";
 }
 
 let current = -1;

@@ -22,10 +22,12 @@ COPY --chown=node:node apps/budget/package.json apps/budget/
 COPY --chown=node:node apps/stream/package.json apps/stream/
 COPY --chown=node:node apps/roulette/package.json apps/roulette/
 COPY --chown=node:node apps/coinflip/package.json apps/coinflip/
+COPY --chown=node:node apps/offer/package.json apps/offer/
 COPY --chown=node:node apps/holdfast/package.json apps/holdfast/
 COPY --chown=node:node site/package.json site/
 RUN npm ci
 COPY --chown=node:node . .
 # Or start.ts takes the packages for older than their list, and gets them all again at every start.
 RUN touch node_modules/.package-lock.json
-CMD ["node", "start.ts", "--host", "0.0.0.0"]
+# The engine is the one above.
+CMD ["node", "start.ts", "--host", "0.0.0.0", "--release"]

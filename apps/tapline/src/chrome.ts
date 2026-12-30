@@ -1,6 +1,7 @@
 // What every page of the site shares: the session, and its hub in the footer.
 
 import type { Status } from "@flyby/sdk";
+import { pageOf } from "../../explorer.ts";
 
 export const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
 
@@ -20,7 +21,7 @@ export function stellarLink({ network }: Status, contract: string) {
     return Object.assign(document.createElement("span"), { textContent: `${short}, on a private Stellar network` });
   }
   return Object.assign(document.createElement("a"), {
-    href: `https://testnet.steexp.com/contract/${contract}`,
+    href: pageOf(contract),
     target: "_blank",
     rel: "noreferrer",
     textContent: short,

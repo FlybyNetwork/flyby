@@ -1,6 +1,7 @@
 // Does what only an operator's owner may. The gateway may run meanwhile.
 // Usage: npm run operator -- <what> [--network testnet|local] [--dir data/testnet | --hub C… --operator 1] [--key owner.json]
-//   show                    who owns it, and its limits
+//        [--rpc https://…]
+//   show                    who owns it, its limits, and whether it is closed
 //   pause <hours>           no deposits and no cash-outs, for up to 72 hours. Nothing ends it early
 //   limit XLM=<a day>       the most of a token that is paid out in a day
 //   cap XLM=<most>          the most of a token that the hub may hold for the session. Zero takes no more deposits
@@ -10,14 +11,18 @@
 //   hand-over <G…>          offers the operator to a new owner
 //   accept --key <file>     takes it, as that owner
 //   sender <G…>             the only account that may send commits from now on
+//   rest XLM[=<some>] --from <contract> [--to <G…>]   once the operator is closed: what the hub still counts for a contract of the
+//                           session by the last results, and pays it out. A player with a key takes theirs at /leave/
+//   before-going-back       with the gateway stopped: lets an earlier version of it go on in this folder
 
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { Keypair, StrKey } from "@stellar/stellar-sdk";
-import { NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
+import { engineAddress, NETWORKS, openHub, openRpc, TOKEN } from "@flyby/sdk";
+import { goBack, ledgerOf } from "./backup.ts";
 import { asOwner } from "./operator.ts";
-import { lacksCall } from "./stellar.ts";
+import { hubCalls, lacksCall } from "./stellar.ts";
 import { load, save } from "./text.ts";
 
 const { values, positionals: [what, given] } = parseArgs({
@@ -25,9 +30,12 @@ const { values, positionals: [what, given] } = parseArgs({
   options: {
     network: { type: "string", default: "testnet" },
     dir: { type: "string" },
+    rpc: { type: "string" },
     hub: { type: "string" },
     operator: { type: "string" },
     key: { type: "string" },
+    from: { type: "string" },
+    to: { type: "string" },
   },
 });
 /** npm starts this in the gateway's folder, and a file is named from where the operator is. */
@@ -51,24 +59,29 @@ async function main() {
   }
   const { network } = values;
   if (network !== "local" && network !== "testnet") throw new Error(`Unknown network ${network}`);
-  const net = NETWORKS[network];
+  const net = { ...NETWORKS[network], ...(values.rpc && { rpcUrl: values.rpc }) };
   const dir = values.dir ? named(values.dir) : join("data", network);
+  if (what === "before-going-back") return `An earlier version can go on in ${dir} now. ${await goBack(dir, ledgerOf(openRpc(net)))} commits wait for Stellar in it`;
   const session = join(dir, "session.json");
-  const saved: { hub: string; operator: number; tokens: { symbol: string; stellar: string }[] } | undefined = existsSync(session) ? load(session) : undefined;
+  const saved: { hub: string; operator: number; tokens: { symbol: string; stellar: string }[]; council?: object } | undefined = existsSync(session) ? load(session) : undefined;
   const contractId = need(values.hub ?? saved?.hub, `There is no ${session}. Name the session's folder with --dir, or --hub and --operator`);
   const operator = values.operator ? whole(values.operator, "Give --operator its number") : need(saved?.operator, "Give the operator's number with --operator");
   const reader = openHub(net, contractId);
   const token = (symbol: string) => need(saved?.tokens.find((t) => t.symbol === symbol)?.stellar ?? (StrKey.isValidContract(symbol) && symbol), `This session has no ${symbol}`);
 
   if (what === "show") {
-    const [{ owner }, next, sender, paused, records, { sequence }] = await Promise.all([
+    const [{ owner }, next, sender, paused, records, { sequence }, standing] = await Promise.all([
       reader.operator({ operator }).then((r) => r.result.unwrap()),
       reader.next_owner({ operator }).then((r) => r.result),
       reader.sender({ operator }).then((r) => r.result.unwrap()),
       reader.paused({ operator }).then((r) => r.result),
       reader.app_records({ operator }).then((r) => r.result),
       openRpc(net).getLatestLedger(),
+      reader.standing({ operator }).then((r) => r.result).catch((e) => {
+        if (!lacksCall(e)) throw e;
+      }),
     ]);
+    if (standing?.closed) return `Owner: ${owner}\nClosed for good. Nobody can open it again, and its players leave by themselves`;
     const limits = await Promise.all((saved?.tokens ?? []).map(async ({ symbol, stellar }) => {
       const limit = (await reader.limit({ operator, token: stellar })).result;
       if (!limit) return `${symbol}: no limit a day`;
@@ -80,9 +93,28 @@ async function main() {
       `Owner: ${owner}${next ? `, offered to ${next}` : ""}`,
       `Commits are sent by: ${sender}`,
       paused && sequence < paused.until ? `Paused until ledger ${paused.until}, in about ${Math.ceil((paused.until - sequence) / LEDGERS_AN_HOUR)} hours` : "Not paused",
+      ...(standing?.close_from != null ? [`Somebody asked for a sign of life. Unless the gateway posts one, anyone can close it for good from ledger ${standing.close_from}`] : []),
       ...limits,
       `Records of each app: ${records === undefined ? "no limit a day" : `${records} a day`}`,
     ].join("\n");
+  }
+
+  if (what === "rest") {
+    const [, symbol, some] = need(/^([A-Z0-9]+)(?:=(\d{1,15}))?$/.exec(given ?? ""), `Write it as XLM or XLM=25, not ${given}`);
+    const player = Buffer.from(engineAddress(need(values.from, "Name the contract with --from")));
+    if (!(await reader.standing({ operator })).result.closed) throw new Error("The operator isn't closed, so its session pays by itself");
+    const { deposited, result, paid } = (await reader.account({ operator, token: token(symbol!), player })).result;
+    const due = deposited + result - paid;
+    const say = (n: bigint) => `${Number(n) / Number(TOKEN)} ${symbol}`;
+    if (!values.to) return `The hub counts ${say(due)} for it`;
+    if (saved?.council) throw new Error("A council signs only what its members saw in the session, so it can't pay this out");
+    const [to, amount] = [account(values.to), some ? BigInt(some) * TOKEN : due];
+    if (amount <= 0n || amount > due) throw new Error(`The hub counts only ${say(due)} for it`);
+    const [signer, payer] = (["signer", "payer"] as const).map((name) => Keypair.fromRawEd25519Seed(Buffer.from((load(join(dir, "keys.json")) as Record<string, string>)[name]!, "hex"))) as [Keypair, Keypair];
+    const calls = hubCalls({ stellar: openRpc(net), hub: reader, operator, owner: payer, payer, signer });
+    const before = (await reader.paid({ operator, token: token(symbol!), player, to })).result;
+    const done = await calls.cashOut({ token: token(symbol!), player, to, amount, total: before + amount });
+    return `${say(done.paid)} went to ${to}`;
   }
 
   const file = values.key ? named(values.key) : join(dir, "keys.json");
@@ -141,7 +173,7 @@ async function main() {
       return `Only ${sender} may send commits now`;
     }
     default:
-      throw new Error("Say what to do: show, pause, limit, cap, url, app-records, new-key, hand-over, accept or sender. The top of gateway/src/operator-main.ts explains each");
+      throw new Error("Say what to do: show, pause, limit, cap, url, app-records, new-key, hand-over, accept, sender, rest or before-going-back. The top of gateway/src/operator-main.ts explains each");
   }
 }
 

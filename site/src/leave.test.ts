@@ -70,6 +70,10 @@ test("money goes only to an account that can send it on, and to a passkey's only
 
   await choose("not one of ours");
   assert.equal(due.textContent, "This isn't a file that one of our apps saved.");
+  // Some browsers let go of the file when the next choice is called off.
+  file.files = [];
+  await file.onchange();
+  assert.deepEqual([due.textContent, go.disabled], ["The file stays in your browser.", true]);
   assert(go.disabled);
 
   // Paid, and then no answer: the sum from before doesn't stay, and the button only looks.
@@ -90,6 +94,11 @@ test("money goes only to an account that can send it on, and to a passkey's only
   await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32) }));
   assert.match(due.textContent, /counts nothing for you so far\. Enter your address/);
   assert(go.disabled);
+  // With nothing to press, only this can say that the address is wrong.
+  await enter("GABC");
+  assert.match(due.textContent, /^The hub counts nothing for you so far\. What you entered isn't a Stellar address\. It starts with G or C and has 56 characters\.$/);
+  assert(go.disabled);
+  await enter("");
   await choose(JSON.stringify({ network, hub, operator: 1, tokens: [xlm], key: "07".repeat(32), partial: true }));
   assert.match(due.textContent, /^The hub counts nothing for you so far\..* The file doesn't name all of that session's tokens, so there may be more\.$/);
   // What Stellar says late of the file before is nothing to the one chosen since.

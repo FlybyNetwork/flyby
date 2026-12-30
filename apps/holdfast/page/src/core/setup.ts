@@ -76,6 +76,9 @@ export const MIN_CHROME = 127;
 const NEEDS = (b: Browser): number | null =>
   b.chromium ? MIN_CHROME : b.name === "Firefox" ? (b.os === "mac" ? 147 : 141) : b.name === "Safari" ? 26 : null;
 
+/** The browsers of NEEDS, for whoever has none of them. */
+export const RUNS_IN = `Holdfast draws with WebGPU. Chrome and Edge have it from version ${MIN_CHROME}, Safari from 26, and Firefox from 141 on Windows and 147 on a Mac.`;
+
 type SetupId = "old-browser" | "software" | "power-saving" | "linux";
 /** Each warning in a few words, for the Graphics tab's line. */
 export const SETUP_SHORT: Record<SetupId, string> = {

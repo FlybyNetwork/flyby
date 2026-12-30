@@ -33,11 +33,7 @@ pub trait FlybyApp {
     let config = self.config.get();
     ensure(config.port == get_caller(), CounterError::NotAllowed);
     ensure(*app == config.home, CounterError::Stranger);
-    let count: [u8; 8] = state
-        .as_slice()
-        .try_into()
-        .ok()
-        .or_throw(CounterError::BadState);
+    let count = Count::from_state(&amp;state).or_throw(CounterError::BadState);
     let player: [u8; 32] = data
         .as_slice()
         .try_into()
@@ -46,9 +42,7 @@ pub trait FlybyApp {
     self.players
         .at_mut(&amp;delegation)
         .set(&amp;ContractAddress::new(player));
-    self.counts
-        .at_mut(&amp;delegation)
-        .increase(u64::from_be_bytes(count) as i128);
+    self.counts.at_mut(&amp;delegation).add(|sums| *sums = count);
 }
 
 fn flyby_release(&amp;mut self, delegation: u64) {
@@ -56,21 +50,29 @@ fn flyby_release(&amp;mut self, delegation: u64) {
     if get_caller() != port.client().operator() {
         self.only_player(delegation);
     }
-    let state = self.state(delegation);
+    let state = self.counts.at(&amp;delegation).get().to_state();
     // Exclusive, so an increment in this block is refused rather than lost.
     self.counts.at_mut(&amp;delegation).delete_exclusive();
     self.players.at_mut(&amp;delegation).delete_exclusive();
     port.client().release(delegation, state);
 }</code></pre>
+<p><code>Count</code> is the record. Both contracts <a href="/docs/stellar/#record">compile the same file</a> for it.</p>
 <section id="one-block">
 <h2>Calls in one block</h2>
 <p>Calls in a block all see the state from before it, so the wrong kind of write loses changes without an error.</p>
 <ul>
-<li>To count, use a <code>Balance</code> and <code>increase</code>. Any number fit in one block.</li>
-<li>To change a value you've read, use <code>set_exclusive</code>. Of two such calls, one waits for a later block and sees what the other did.</li>
+<li>Take a sum for what is only added to: a <code>Balance</code> and <code>increase</code>, or <code>Sums</code> for a whole <a href="/docs/stellar/#record">record</a> of <code>u32</code> and <code>u64</code>. Any number of calls fit in one block. In our test, ten people tapped one counter every 150 ms, and half of the taps were in after 0.11 seconds.</li>
+<li>Take a value with <code>set_exclusive</code> when the new state depends on the old one, such as a price or a game. Of two such calls, one waits for a later block and sees what the other did. Kept that way, half of the same taps took 3.9 seconds or longer, and the slowest 11.</li>
+<li>A <a href="/docs/commits/">commit</a> only reads. So take the record exclusively in it, or what is added in the same block isn't in it.</li>
 <li>Use <code>set</code> only if the old value doesn't matter. Two calls that <code>set</code> the same value both succeed, so if both read 4 and <code>set</code> 5, one is lost. If the values differ, one waits for a later block.</li>
 </ul>
-<p>From the dice game:</p>
+<p>The counter is a sum. The rule gets zeros, and what it adds to them is added to the record:</p>
+<pre data-src="engine/counter/src/lib.rs"><code>if player.is_some() {
+    self.counts
+        .at_mut(&amp;delegation)
+        .add(|count| count.add(amount));
+}</code></pre>
+<p>The dice game is a value:</p>
 <pre data-src="apps/dice/contract/src/lib.rs"><code>/// Exclusive, so a roll and a bank in one block cannot both count.
 fn put(&amp;mut self, delegation: u64, game: &amp;Game) {
     self.games.at_mut(&amp;delegation).set_exclusive(game);

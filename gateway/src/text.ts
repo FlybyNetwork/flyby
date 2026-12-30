@@ -1,4 +1,4 @@
-import { closeSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { open, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
@@ -27,6 +27,16 @@ export function load(file: string) {
     throw e instanceof SyntaxError ? new SyntaxError(`${file} is not complete: ${e.message}`, { cause: e }) : e;
   }
 }
+
+/** What a file holds, or nothing if it is missing or was cut short. */
+export function kept(file: string) {
+  try {
+    return existsSync(file) ? load(file) : undefined;
+  } catch (e) {
+    if (!(e instanceof SyntaxError)) throw e;
+  }
+}
+
 export const save = (file: string, value: unknown) => replace(file, toText(value));
 
 /** Replaces the file in one step, so a crash leaves the old one or the new one. */
@@ -45,4 +55,11 @@ export async function replaceAside(file: string, text: string) {
   await rename(`${file}.new`, file);
   const folder = await open(dirname(file), "r");
   await folder.sync().finally(() => folder.close());
+}
+
+/** What `--keep-hours` says. Nothing, or an empty text as from a compose file, keeps all blocks. */
+export function hours(given = "") {
+  const all = Number(given);
+  if (!(all >= 0 && all < 100_000)) throw new Error(`Give --keep-hours a number of hours, not ${given}`);
+  return all || undefined;
 }

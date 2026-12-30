@@ -1622,12 +1622,17 @@ const sheet = (
       v = (((y % cell) + 0.5) / cell) * 2 - 1;
     return at(Math.hypot(u, v), Math.floor(x / cell), Math.floor(y / cell), u, v);
   });
-// The left half is the mark, its right half the same cell's normals.
+// The left half is the mark, its right half the same cell's normals: a pock whose floor (the green) lies under the face at
+// its rim. The marks in metal, by their rows in range.ts, are drawn on a far smaller square.
+const METAL = [2, 7, 8];
 write(
   "textures/holes.webp",
-  sheet(8, HOLE_ROWS, HOLE, (r, column) =>
-    column < 4 ? [30, 30, 30, Math.round(255 * (1 - ease((r - 0.35) / 0.3)))] : [128, 128, 255, 255],
-  ),
+  sheet(8, HOLE_ROWS, HOLE, (r, column, row) => {
+    if (column > 3) return [128, 128, 255, 255];
+    const wide = METAL.includes(row) ? 0.45 : 0.14,
+      up = ease(r / wide);
+    return [Math.round(25 + 130 * up), Math.round(60 + 144 * up), 0, Math.round(255 * (1 - ease((r - wide) / 0.12)))];
+  }),
 );
 write(
   "textures/groundfx.webp",

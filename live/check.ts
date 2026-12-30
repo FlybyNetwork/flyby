@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
-import { moves } from "./moves.ts";
+import { lives, moves } from "./moves.ts";
 
 const { VITE_FLYBY, VITE_TAPLINE, VITE_GATEWAY } = process.env;
 const apps = ["OUTGROW", "EXCHANGE", "DICE", "AUCTION", "PREDICT", "BUDGET", "STREAM", "ROULETTE", "COINFLIP", "HOLDFAST"].map((name) => {
@@ -77,7 +77,7 @@ else {
   console.log("ok", file.url, `and ${released.length} that stay`);
 }
 
-type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number }; council?: { threshold: number; members: { url: string }[] } };
+type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number; read?: number; index?: number; results?: { failing?: number }; newKeys?: number }; council?: { threshold: number; members: { url: string }[] } };
 const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as Status;
 const first = await height();
 await sleep(3000);
@@ -85,10 +85,16 @@ const { block, hub, cashOuts, freeGb, memory = 0, link, council } = await height
 assert(block > first.block, "The session makes no blocks");
 assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
 assert(memory <= 0.35, `${Math.round(memory * 100)}% of the engine's memory is in use`);
-assert(link.seconds < 120 && link.heard < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
+assert(link.seconds < 120 && link.heard < 60 && (link.read ?? 0) < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
+assert(!link.index, `The engine's index of events is ${link.index} seconds behind, so nobody hears of new commits and cash-outs`);
+assert((link.results?.failing ?? 0) < 300, `No results have reached Stellar for ${link.results?.failing} seconds. If somebody asks for a sign of life, the operator can be closed after a day of that`);
+assert(link.newKeys === undefined, `Other keys were announced on the hub to sign for this operator, from ledger ${link.newKeys}`);
 assert(!cashOuts.held, "Payouts are held: the hub's books have less than the session owes");
 // Those that Stellar refuses wait for their player, who may have no trustline.
 assert(cashOuts.seconds < 300, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);
+const { failed, noTrustline = 0, tooLittle = 0, fullOrFrozen = 0 } = cashOuts;
+// The same ten as in live/room.sh.
+assert(failed - noTrustline - tooLittle - fullOrFrozen < 10, `Stellar refuses payouts for no known reason: ${JSON.stringify(cashOuts)}`);
 console.log("ok", VITE_GATEWAY, `hub ${hub},`, Math.round((block - first.block) / 3), "blocks a second,", freeGb, "GB free");
 // The gateway compares only the hub's books with what it owes.
 if (!existsSync(new URL("../node_modules/@flyby/sdk", import.meta.url))) console.log("no", "comparison of the hub's tokens with its books, without the repository's packages");
@@ -101,11 +107,26 @@ else {
   }
   if (!isAll) console.log("no", "comparison with the whole of the hub's books: it has over 100 operators, and only the first 100 were counted");
 }
-for (const { url } of council?.members ?? []) {
-  const { state, block: seen, signs } = (await (await get(url)).json()) as { state: string; block: number; signs?: boolean };
-  assert.equal(state, "watching", url);
-  assert(signs !== false, `The hub does not have the key of ${url}, or still has the one before it`);
-  console.log("ok", url, block - seen, "blocks behind");
+if (council) {
+  const { members } = (await (await get(`${VITE_GATEWAY}/council`)).json()) as { members: { key: string; said?: string; on: boolean }[] };
+  for (const { key, said, on } of members) {
+    assert(on && said, `The session doesn't hear council member ${key}`);
+    const { name = key, state, block: seen, signs, why = "" } = JSON.parse(said) as { name?: string; state: string; block: number; signs: boolean; why?: string };
+    assert.equal(state, "watching", `Council member ${name}: ${why}`);
+    assert(signs, `The hub does not have the key of council member ${name}, or still has the one before it`);
+    assert(block - seen < 1000, `Council member ${name} is ${block - seen} blocks behind`);
+    console.log("ok", "council member", name, block - seen, "blocks behind");
+  }
+}
+
+// Only our own session is the one that the README tells of. An image keeps the README of the moment it was built, which can be before the session.
+if (!existsSync(new URL("../.git", import.meta.url))) console.log("no", "comparison of the README's contracts, outside the repository");
+else {
+  const { at, now, written } = await import("./contracts.ts");
+  if (VITE_GATEWAY === at.gateway) {
+    assert.equal(written().rows, await now(), "The README names other contracts than the session: run node live/contracts.ts");
+    console.log("ok", "the contracts in README.md");
+  }
 }
 
 // A page plays in another region only if that one's own page lets it read this, the session there is the one it names,
@@ -128,11 +149,14 @@ const refused = async (app: string) => {
   const flyby = await openFlyby(VITE_GATEWAY!, { background: true });
   return (await isRefused(flyby, engineAddress(app))) ? "Stellar refused this board's latest totals, so it opens no squares until later ones are accepted" : undefined;
 };
+// Those that players' money waits for.
+for (const name of ["AUCTION", "BUDGET", "COINFLIP", "OUTGROW", "PREDICT", "ROULETTE"]) await lives(`The program of ${name}`, process.env[`VITE_${name}`]!, name === "BUDGET" ? "shop.json" : undefined);
 await moves(VITE_GATEWAY!, "Tapline's keeper", VITE_TAPLINE!, undefined, undefined, refused);
 // A session that is older than this board goes on without it.
 if ((await fetch(`${VITE_TAPLINE}/market-xlm.json`)).status === 404) console.log("no", "XLM board on this session");
 else await moves(VITE_GATEWAY!, "Tapline's keeper for XLM", VITE_TAPLINE!, "market-xlm.json", undefined, refused);
 await moves(VITE_GATEWAY!, "the exchange's market maker", process.env.VITE_EXCHANGE!);
 // Those of this code may not play at a table that was kept from before it.
-if (((await (await get(`${process.env.VITE_ROULETTE}/app.json`)).json()) as { old?: boolean }).old) console.log("no", "computer players at Roulette's older table");
+const table = (await (await get(`${process.env.VITE_ROULETTE}/app.json`)).json()) as { old?: boolean; stopped?: boolean };
+if (table.old || table.stopped) console.log("no", `computer players at Roulette's ${table.old ? "older" : "closed"} table`);
 else await moves(VITE_GATEWAY!, "Roulette's computer players", process.env.VITE_ROULETTE!, "app.json");

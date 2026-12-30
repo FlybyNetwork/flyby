@@ -9,7 +9,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import nacl from "tweetnacl";
 import { Auction, auction as names } from "../src/auction.ts";
 import { session as pretended } from "../../pretend.ts";
-import { Bidder } from "../src/bidder.ts";
+import { Bidder, OPENING_MS } from "../src/bidder.ts";
 import { copyFor, sealOf } from "../src/seal.ts";
 import { startOpener } from "./opener.ts";
 
@@ -29,14 +29,14 @@ function session(t: TestContext) {
   let ahead = 0;
   const height = () => BigInt(Date.now() + back + ahead - START + 1);
   const sales = new Map([4n, 5n].map((id) => [id, {
-    top: 10n * TOKEN, ends: BigInt(START + 10_000) * 1_000_000n, closes: BigInt(START + 25_000) * 1_000_000n, over: false,
+    least: TOKEN / 2n, top: 10n * TOKEN, ends: BigInt(START + 10_000) * 1_000_000n, closes: BigInt(START + 10_000 + OPENING_MS) * 1_000_000n, over: false,
     bidders: [] as ContractAddress[], sealed: new Map<string, { seal: Uint8Array; copy: Uint8Array }>(),
   }]));
   const events: { blockHeight: bigint; event?: { address: Uint8Array; topics: { auction: bigint }; fields: object } }[] = [];
   const calls: string[] = [];
   /** When it said that it is there, or that it stops. */
   const signs: [here: boolean, ms: number][] = [];
-  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, noPage: undefined as number | undefined, isAlone: false, isDeaf: false, isSilent: false, hearsNothing: false, behind: 0n, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
+  const now = { reader: undefined as Uint8Array | undefined, isBroken: false, noPage: undefined as number | undefined, isAlone: false, isDeaf: false, isSilent: false, hearsNothing: false, alives: 0, behind: 0n, lost: undefined as number | undefined, onOpened: undefined as (() => void) | undefined, most: 0, onSale: undefined as (() => void) | undefined, onBid: undefined as (() => void) | undefined, stuck: undefined as bigint | undefined, take: undefined as (() => void) | undefined, between: undefined as (() => void) | undefined };
   const { sale, bidders, bidOf, reader, readWith, open, openAll, settle } = Auction.v0_1;
   t.mock.method(names.v0_1.BidEvent, "filter", (of: object) => of);
   t.mock.method(names.v0_1.BidEvent, "decode", (event: unknown) => event);
@@ -120,8 +120,11 @@ function session(t: TestContext) {
   } as unknown as Flyby;
   const file = join(mkdtempSync(join(tmpdir(), "opener-")), "opener.json");
   const said: { kind: string; job?: string; unread?: number }[] = [];
+  /** Its jobs that go wrong. */
+  const wrong = new Set<string>();
+  const jobs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive: () => void now.alives++ };
   const start = async () => {
-    const stop = await startOpener(flyby, toBase58(APP), { account: {}, executeAndWait } as never, file, (event) => said.push(event as typeof said[0]), () => now.isAlone);
+    const stop = await startOpener(flyby, toBase58(APP), { account: {}, executeAndWait } as never, file, (event) => said.push(event as typeof said[0]), () => now.isAlone, jobs);
     t.after(stop);
     // It says for whom to seal, once it knows what there is.
     await twice(stop.act);
@@ -137,7 +140,7 @@ function session(t: TestContext) {
     events.push({ blockHeight: height(), event: { address: APP, topics: { auction }, fields: { bidder: address(bidder), seal, copy: given } } });
     if (!now.isSilent) now.take!();
   }
-  return { client: flyby.client, executeAndWait, start, bid, calls, signs, starts, reads, said, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), setAhead: (ms: number) => { ahead = ms; }, setBack: (ms: number) => { back += ms; t.mock.timers.setTime(Date.now() - ms); }, sales, file, saved: () => JSON.parse(readFileSync(file, "utf8")) };
+  return { client: flyby.client, executeAndWait, start, bid, calls, signs, starts, reads, said, wrong, events, height, looked, sale: sales.get(4n)!, now, to: (ms: number) => t.mock.timers.setTime(START + ms), setAhead: (ms: number) => { ahead = ms; }, setBack: (ms: number) => { back += ms; t.mock.timers.setTime(Date.now() - ms); }, sales, file, saved: () => JSON.parse(readFileSync(file, "utf8")) };
 }
 /** Finds the lots first, and then looks at them. */
 const twice = async (act: () => Promise<void>) => { await act(); await act(); };
@@ -171,7 +174,7 @@ test("bids are opened in the order they came, also if one is read late", async (
   assert.deepEqual(calls, ["openAll 4 23:10 21:10 22:10"]);
 });
 
-test("a full lot is opened in two calls, what goes back first, and the gateway is not asked too much at once", async (t) => {
+test("a full lot is opened in two calls, what goes back in one before, and the gateway is not asked too much at once", async (t) => {
   const { start, bid, calls, said, to, now } = session(t);
   const { act } = await start();
   for (let i = 0; i < 150; i++) await bid(21 + i, 1 + (i % 10), i === 140 ? new Uint8Array(96) : undefined);
@@ -185,9 +188,11 @@ test("a full lot is opened in two calls, what goes back first, and the gateway i
   now.isBroken = false;
   to(12_200);
   await act();
-  const [first, second] = calls.map((call) => call.split(" ").slice(2));
-  assert.deepEqual([first!.length, second!.length, first![0]], [75, 75, "161:0"]);
-  assert.equal(new Set([...first!, ...second!]).size, 150);
+  const [back, first, second] = calls.map((call) => call.split(" ").slice(2));
+  // On its own, or whoever sealed it could read the others beside it and open it first.
+  assert.deepEqual(back, ["161:0"]);
+  assert.deepEqual([first!.length, second!.length], [75, 74]);
+  assert.equal(new Set([...back!, ...first!, ...second!]).size, 150);
   assert.ok(now.most <= 50, `${now.most} questions at once`);
   assert.ok(said.every(({ job }) => job === "lot 4" || job === undefined));
 });
@@ -248,8 +253,8 @@ for (const [when, back, tick, opens] of [
   ["before the timer has run", 16_000, Infinity, 17_500],
   ["with the timer a moment behind", 16_000, 16_200, 17_500],
   ["with the timer seconds behind", 16_000, 20_000, 17_500],
-  ["with less than that left", 21_000, Infinity, 22_100],
-  ["with hardly any time left", 24_000, Infinity, 24_000],
+  ["with less than that left", 36_000, Infinity, 37_100],
+  ["with hardly any time left", 39_000, Infinity, 39_000],
 ] as const) {
   test(`after an outage a page has its moment to open a bid, ${when}`, async (t) => {
     const { start, bid, calls, to, sale } = session(t);
@@ -257,13 +262,13 @@ for (const [when, back, tick, opens] of [
     await bid(21, 5);
     await bid(22, 9, new Uint8Array(96));
     await twice(act);
-    for (let ms: number = back; ms < 25_000 && !sale.over; ms += 100) {
+    for (let ms: number = back; ms < 40_000 && !sale.over; ms += 100) {
       to(ms);
-      if (ms === tick) sale.closes = BigInt(START + tick + 15_000) * 1_000_000n;
+      if (ms === tick) sale.closes = BigInt(START + tick + OPENING_MS) * 1_000_000n;
       await act();
-      assert.equal(calls.length, ms < opens ? 0 : 1, `at ${ms}`);
+      assert.equal(calls.length, ms < opens ? 0 : 2, `at ${ms}`);
     }
-    assert.deepEqual(calls, ["openAll 4 22:0 21:5"]);
+    assert.deepEqual(calls, ["openAll 4 22:0", "openAll 4 21:5"]);
   });
 }
 
@@ -299,11 +304,11 @@ test("many pages have longer to open their bids, as a lot opens one a block for 
 });
 
 for (const [when, ends, back, closes, tick] of [
-  ["with the session there all the time", 10_000, 10_000, 25_000, Infinity],
-  ["with the session away from 40 minutes before the end", 2_410_000, 2_470_000, 2_485_000, Infinity],
-  ["with the session back and its timer gone", 10_000, 16_000, 25_000, Infinity],
-  ["with the timer a moment behind", 10_000, 16_000, 25_000, 16_200],
-  ["with the timer seconds behind", 10_000, 16_000, 25_000, 20_000],
+  ["with the session there all the time", 10_000, 10_000, 40_000, Infinity],
+  ["with the session away from 40 minutes before the end", 2_410_000, 2_470_000, 2_500_000, Infinity],
+  ["with the session back and its timer gone", 10_000, 16_000, 40_000, Infinity],
+  ["with the timer a moment behind", 10_000, 16_000, 40_000, 16_200],
+  ["with the timer seconds behind", 10_000, 16_000, 40_000, 20_000],
 ] as const) {
   test(`a page tells no bid while someone can still choose which of theirs to open, ${when}`, async (t) => {
     const { start, bid, calls, to, now, sale, client, executeAndWait } = session(t);
@@ -321,7 +326,7 @@ for (const [when, ends, back, closes, tick] of [
     let next: bigint | undefined = 0n;
     for (let ms: number = back; ms < back + 8_000 && !sale.over; ms += 100) {
       to(ms);
-      if (ms === tick) sale.closes = BigInt(START + tick + 15_000) * 1_000_000n;
+      if (ms === tick) sale.closes = BigInt(START + tick + OPENING_MS) * 1_000_000n;
       if (next !== undefined && BigInt(START + ms) * 1_000_000n >= next) next = await page.tend(4n);
       await act();
     }
@@ -361,7 +366,7 @@ for (const [when, isNew, tick] of [
     if (isNew) opener = await start();
     let first = 0;
     for (let ms = 16_000; ms < 26_000 && !sale.over; ms += 100) {
-      if (ms === tick) sale.closes = BigInt(START + tick + 15_000) * 1_000_000n;
+      if (ms === tick) sale.closes = BigInt(START + tick + OPENING_MS) * 1_000_000n;
       await both(ms);
       if (calls.length) first ||= ms;
     }
@@ -378,7 +383,7 @@ test("a bid that goes back does not wait for its page once time is short", async
   const { act } = await start();
   await bid(22, 9, new Uint8Array(96));
   await twice(act);
-  to(22_100);
+  to(37_100);
   await act();
   assert.deepEqual(calls, ["openAll 4 22:0"]);
 });
@@ -408,24 +413,27 @@ test("nothing is opened once the time for it is over, also if the reading took l
   const { act } = await start();
   await bid(21, 5);
   await twice(act);
-  to(24_990);
-  now.onBid = () => to(25_010);
+  to(39_990);
+  now.onBid = () => to(40_010);
   await act();
   now.onBid = undefined;
-  to(26_000);
+  to(41_000);
   await act();
   assert.deepEqual(calls, []);
   assert.ok(said.every(({ kind }) => kind !== "retrying"));
 });
 
-test("a bid that its copy does not open goes back in the same call, however often it is sealed again", async (t) => {
-  const { start, bid, calls, said, to, now } = session(t);
+test("a bid that its copy does not open goes back before any other opens, and so does one that is too low or too high", async (t) => {
+  const { start, bid, calls, said, sale, to, now } = session(t);
   const { act } = await start();
   await bid(21, 5);
   await bid(22, 9, new Uint8Array(96));
   await bid(23, 2, copyFor(now.reader!, { amount: 3n * TOKEN, salt }));
   await bid(24, 11);
   await bid(25, 1, new Uint8Array());
+  sale.least = 2n * TOKEN;
+  await bid(26, 2);
+  await bid(27, 1);
   await twice(act);
   // Its page may be the only one who can open it, so it has a moment before anyone sees the others.
   to(10_050);
@@ -433,11 +441,11 @@ test("a bid that its copy does not open goes back in the same call, however ofte
   to(11_400);
   await act();
   assert.deepEqual(calls, []);
-  to(11_700);
+  to(11_800);
   await act();
-  const [back, opened] = [String(calls[0]).split(" ").slice(2, 6), String(calls[0]).split(" ").slice(6)];
-  assert.deepEqual([calls.length, back.toSorted(), opened], [1, ["22:0", "23:0", "24:0", "25:0"], ["21:5"]]);
-  assert.equal(said.at(-1)!.unread, 4);
+  const [back, opened] = calls.map((call) => String(call).split(" ").slice(2));
+  assert.deepEqual([calls.length, back!.toSorted(), opened], [2, ["22:0", "23:0", "24:0", "25:0", "27:0"], ["21:5", "26:2"]]);
+  assert.deepEqual(said.slice(-2).map(({ unread }) => unread), [5, 0]);
 });
 
 test("a bid that a page opened first is left out, and a call that failed is made again", async (t) => {
@@ -524,7 +532,7 @@ test("with hundreds of open lots those that end come first", async (t) => {
   // They end in an hour, but for some that end just after the first.
   for (let id = 100n; id < 400n; id++) {
     const ends = sale.ends + (id < 200n ? 40_000_000n : 3_600_000_000_000n);
-    sales.set(id, { ...sale, ends, closes: ends + 15_000_000_000n, bidders: [], sealed: new Map() });
+    sales.set(id, { ...sale, ends, closes: ends + BigInt(OPENING_MS) * 1_000_000n, bidders: [], sealed: new Map() });
     await bid(22, 5, undefined, id);
   }
   for (let ms = 400; ms < 9_900; ms += 100) {
@@ -548,10 +556,10 @@ test("a sale that lost its timer is ended, once it can be", async (t) => {
   const { start, bid, calls, to } = session(t);
   const { act } = await start();
   await bid(21, 5);
-  to(29_000);
+  to(44_000);
   await twice(act);
   assert.deepEqual(calls, []);
-  to(31_000);
+  to(46_000);
   await twice(act);
   assert.deepEqual(calls, ["settle 4"]);
 });
@@ -582,7 +590,7 @@ test("it says every ten seconds that it is there while somebody is, and that it 
 
 test("a lot is found also if nothing comes over the stream, and without an answer it does not say that it is there", async (t) => {
   t.mock.timers.reset();
-  const { start, bid, calls, signs, said, to, now } = session(t);
+  const { start, bid, calls, signs, said, wrong, to, now } = session(t);
   const { act } = await start();
   now.isSilent = true;
   await bid(21, 5);
@@ -599,6 +607,7 @@ test("a lot is found also if nothing comes over the stream, and without an answe
     to(ms);
     await act();
   }
+  assert.deepEqual([...wrong], ["hear"]);
   assert.equal(said.at(-1)!.job, "hear", "an answer that takes too long is asked for again");
   signs.length = 0;
   for (const ms of [20_500, 25_000, 40_000]) {
@@ -615,6 +624,23 @@ test("a lot is found also if nothing comes over the stream, and without an answe
   to(50_000);
   await twice(act);
   assert.deepEqual(signs, [[true, 50_000]]);
+  assert.deepEqual([...wrong], []);
+});
+
+test("it isn't seen to be alive before it heard of the bids once", async (t) => {
+  const { start, now } = session(t);
+  now.hearsNothing = true;
+  const first = start();
+  for (let i = 0; i < 5; i++) {
+    for (let n = 0; n < 50; n++) await new Promise(setImmediate);
+    t.mock.timers.tick(100);
+  }
+  assert.equal(now.alives, 0);
+  now.hearsNothing = false;
+  t.mock.timers.tick(20_000);
+  const { act } = await first;
+  await twice(act);
+  assert(now.alives > 0);
 });
 
 test("after a page without an answer it reads on, and not from the start again", async (t) => {

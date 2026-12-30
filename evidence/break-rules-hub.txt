@@ -1,6 +1,38 @@
-28 December 2026, 23:59 UTC, to 00:01 on the 29th, commit 69ce9c7a, rustc 1.101.0. Run in a clone of the repository, on a PC with
-an AMD Ryzen 7 9850X3D, up to 4 of its 16 threads, Ubuntu under WSL2.
+30 December 2026, rustc 1.101.0, in clones of the repository on a PC with an AMD Ryzen 7 9850X3D, Ubuntu under WSL2. The hub is the same in both runs:
 
-$ python3 contracts/break-rules.py stellar/hub
-119 changes, 119 here
-109 caught, 0 not caught, 10 did not build
+$ shasum -a 256 stellar/hub/src/lib.rs
+9f139dbbb2d75f57bf8f295d0d7bf3dfe63713724c68ed2fb044aff28e4aa8f9  stellar/hub/src/lib.rs
+$ wc -l stellar/hub/src/lib.rs
+1630 stellar/hub/src/lib.rs
+
+
+1. Every rule, 00:40 to 02:29 UTC, in four parts at once, on up to 8 of the 16 threads
+
+$ python3 contracts/break-rules.py stellar/hub --part N/4
+
+The four parts together: 366 changes, 310 caught, 36 not caught, 20 did not build.
+
+232 of these changes were in the hub. The other 134 were in lines of its own tests, which the script leaves alone since then. We didn't
+count the caught ones and those that didn't build for the hub alone. In three of the caught ones the tests
+were still running after 25 minutes, and we stopped them by hand.
+
+30 of the 36 were in lines of the tests. These six were in the hub:
+
+NOT CAUGHT stellar/hub/src/lib.rs:711: } else if now < last.until + (last.until - last.from) {  ->  } else if now < last.until + (last.until + last.from) {
+NOT CAUGHT stellar/hub/src/lib.rs:790: limit.next_from = if most > limit.most { now + DAY } else { now };  ->  limit.next_from = if most >= limit.most { now + DAY } else { now };
+NOT CAUGHT stellar/hub/src/lib.rs:1142: if amount > pool.deposited - pool.paid {  ->  if amount > pool.deposited + pool.paid {
+NOT CAUGHT stellar/hub/src/lib.rs:1142: if amount > pool.deposited - pool.paid {  ->  if false && (amount > pool.deposited - pool.paid) {
+NOT CAUGHT stellar/hub/src/lib.rs:1364: if amount > pool.deposited - pool.paid {  ->  if amount > pool.deposited + pool.paid {
+NOT CAUGHT stellar/hub/src/lib.rs:1364: if amount > pool.deposited - pool.paid {  ->  if false && (amount > pool.deposited - pool.paid) {
+
+
+2. Those four lines again, 02:51 to 03:03 UTC, with more tests, on up to 4 threads
+
+$ (cd stellar && cargo test --locked -p flyby-hub)
+test result: ok. 93 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 54.02s
+
+$ python3 contracts/break-rules.py stellar/hub --at 711,790,1142,1364
+12 changes, 12 here
+12 caught, 0 of them as the tests never ended, 0 not caught, 0 did not build
+
+The 12 are all changes to these lines, the six among them. The other lines weren't broken again with the new tests.

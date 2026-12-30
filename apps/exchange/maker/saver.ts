@@ -6,6 +6,8 @@ import { clientOptions, type Flyby, gas, run, uploadCode } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/exchange/index.js";
 import type { Keypair } from "@stellar/stellar-sdk";
 import type { ContractAddress } from "@thruputchain/client";
+import { type Signs, silent } from "../../alive.ts";
+import { keepRenewed, renew } from "../../renew.ts";
 import { Exchange } from "../src/exchange.ts";
 
 export const WASM = new URL("../../../contracts/stellar/flyby_exchange.wasm", import.meta.url);
@@ -17,13 +19,10 @@ const LOOK_MS = 5000;
 /** The longest wait after a look that failed, and after a transaction on Stellar, which has a price. */
 const AGAIN_MS = 120_000;
 const DEAR_MS = 3_600_000;
-/** Stellar archives a contract that nobody calls for 30 days. */
-const RENEW_MS = 7 * 86_400_000;
 
-export async function makeHome({ status: { network, hub, tokens } }: Flyby, owner: Keypair) {
-  const [base, quote] = ["XLM", "TESTUSD"].map((symbol) => tokens.find((t) => t.symbol === symbol)!.stellar) as [string, string];
+export async function makeHome({ status: { network, hub } }: Flyby, owner: Keypair) {
   const wasmHash = await uploadCode(network, owner, readFileSync(WASM));
-  const made = await Home.deploy({ hub, owner: owner.publicKey(), base, quote }, { ...clientOptions(network, owner), wasmHash });
+  const made = await Home.deploy({ hub, owner: owner.publicKey() }, { ...clientOptions(network, owner), wasmHash });
   return (await made.signAndSend()).result.options.contractId;
 }
 
@@ -41,7 +40,11 @@ export const stellarOf = ({ url, status: { network, operator } }: Flyby, owner: 
   return {
     isClosing: async () => ((await (await fetch(`${url}/status`, { signal: AbortSignal.timeout(5000) })).json()) as { closing?: boolean }).closing === true,
     open: () => inTurn(async () => void (await (await home.open({ operator, engine_app: Buffer.from(app) })).signAndSend()).result),
-    renew: () => inTurn(async () => void (await (await home.market()).signAndSend({ force: true }))),
+    /** Not before a deposit of its owner that is signed and not through yet, as `isPaying` tells: that one's number would be taken. */
+    renew: (isPaying?: () => boolean) => inTurn(async () => {
+      if (isPaying?.()) throw new Error("A deposit of its owner is not through yet");
+      await renew(network, owner, [contractId]);
+    }),
   };
 };
 
@@ -58,12 +61,13 @@ export interface SaverOptions {
   /** Whether a deposit of its owner is signed and not through yet. Anything sent before it would take its number. */
   isPaying?: () => boolean;
   report: (event: Record<string, unknown>) => void;
+  signs?: Signs;
 }
 
-export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, came, isAlone, isPaying, report }: SaverOptions) {
+export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, came, isAlone, isPaying, report, signs = silent }: SaverOptions) {
   const { kept, save } = Exchange.v0_1;
-  // Not at once: its owner may have a deposit from before a restart to send, and a renewal would take that one's number.
-  let renewAt = Date.now() + DEAR_MS;
+  // On a clock of its own, whatever becomes of the record and of each save.
+  const endRenewals = keepRenewed(() => stellar.renew(isPaying), report, signs);
   let had = hadIt;
   /** Looks in a row that failed, and times in a row that the record was lent and did not come. */
   let [failed, lent] = [0, 0];
@@ -83,10 +87,6 @@ export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, ca
     if (!had) came();
     [had, lent] = [true, 0];
     if (isDue(value, Date.now() / 1000, isAlone?.())) await run(wallet, save.invocation(app, gas()), save);
-    if (Date.now() < renewAt || isPaying?.()) return LOOK_MS;
-    renewAt = Date.now() + DEAR_MS;
-    await stellar.renew();
-    renewAt = Date.now() + RENEW_MS;
     return LOOK_MS;
   };
   const failing = (e: unknown) => report({ kind: "retrying", job: "save to Stellar", why: e instanceof Error ? e.message : String(e) });
@@ -102,6 +102,7 @@ export function startSaver(flyby: Flyby, { wallet, app, home, stellar, hadIt, ca
   void turn();
   return () => {
     isOver = true;
+    endRenewals();
     clearTimeout(next);
   };
 }

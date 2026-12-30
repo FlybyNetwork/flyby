@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { looked } from "../../../src/game.ts";
+import { plan } from "../../../src/plan.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadWorld } from "../../rules/js/host.ts";
 import { loadSim } from "../../rules/js/sim-wasm.ts";
@@ -22,7 +24,7 @@ import {
 } from "./link.ts";
 import { net } from "./chip.ts";
 import { machines } from "./names.ts";
-import { type Block, dock, passes, type Point, struck } from "./solid.ts";
+import { type Block, dock, floor, passes, type Point, struck } from "./solid.ts";
 
 const START = [-61, -41, -120] as const;
 
@@ -1096,4 +1098,42 @@ it("one who got in again after a shot round a corner goes on from where they fir
   const [x, , z] = toWorld(hidden);
   expect([back.mv[0], back.mv[2]]).toEqual([expect.closeTo(x, 1), expect.closeTo(z, 1)]);
   expect(told).toContainEqual([hidden]);
+});
+
+it("what is solid to the page is what is solid to the contract", () => {
+  const source = readFileSync(new URL("../../../contract/src/dock.rs", import.meta.url), "utf8");
+  // It gives only what stops shots, unless it takes everything for that.
+  const theirs = plan(source.replace(/(BODY_ONLY: \w+ = )\d+/, "$199999"));
+  expect(theirs.length).toBeGreaterThan(1000);
+  // Not box by box, as the contract has those that touch as one.
+  const { blocks } = dock(),
+    differ: Point[] = [];
+  for (const { low, high } of [...blocks, ...theirs]) {
+    const [x, y, z] = [(low.x + high.x) >> 1, (low.y + high.y) >> 1, Math.max(low.z - 60, 0)];
+    for (const p of [at(x, y, high.z), at(x, y, z), at(low.x - 29, y, z), at(high.x + 29, y, z), at(x, low.y - 29, high.z), at(x, high.y + 29, high.z)])
+      if (passes(blocks, p, p) !== passes(theirs, p, p) || floor(blocks, p) !== floor(theirs, p)) differ.push(p);
+  }
+  expect(differ).toEqual([]);
+});
+
+it("nobody is put back who walks along the ledge over the warehouse's door, under its gutter", async () => {
+  const { open, news, fighters, calls } = await rig(),
+    t0 = performance.now(),
+    told: Point[] = [];
+  calls.step = async (path) => void told.push(...path);
+  const mine = fighters.get(0)!;
+  mine.trail = [{ time: 0, at: at(-3080, 2246, 570) }];
+  const { link, heard } = await open();
+  let next = 0;
+  for (let ms = 0; ms < 1600; ms += 20) {
+    const until = 1002 + Math.floor(((performance.now() - t0) * TICK_RATE) / 1000);
+    for (next ||= until; next <= until; next++) {
+      const input = packInput({ tick: next, stance: "stand", forward: 1, right: 0, yaw: ms < 200 ? Math.PI : -Math.PI / 2, pitch: 0, buttons: 0 });
+      link.send(encodeClient({ kind: "inputs", inputs: [input], drawn: [NaN] }));
+    }
+    await vi.advanceTimersByTimeAsync(20);
+    news.at = performance.now();
+  }
+  expect(heard.filter((m) => m.kind === "rescued")).toEqual([]);
+  expect(told.at(-1)!.x).toBeGreaterThan(-2700);
 });

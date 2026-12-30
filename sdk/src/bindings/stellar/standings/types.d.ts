@@ -11,6 +11,12 @@ export declare const Error: {
     2: {
         message: string;
     };
+    /**
+     * They are not best first, or a place has a lower score than before.
+     */
+    3: {
+        message: string;
+    };
 };
 /**
  * Struct: Winner

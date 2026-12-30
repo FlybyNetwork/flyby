@@ -4,6 +4,7 @@
 import { gas } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/auction/index.js";
 import { launch } from "../launch.ts";
+import { owes } from "./owes.ts";
 import { Auction } from "./src/auction.ts";
 
 if (process.argv.includes("--replace")) {
@@ -14,6 +15,8 @@ await launch({
   stellar: "flyby_auction",
   engine: "auction.rv32a",
   Home,
+  owes,
+  isPair: true,
   initialize: (at, { port, home, tasks, xlm }) =>
     Auction.v0_1.initialize.invocation(at, gas(), { config: { port, home, tasks, token: xlm } }),
   waysOut: [Auction.v0_1.open, Auction.v0_1.openAll, Auction.v0_1.settle],

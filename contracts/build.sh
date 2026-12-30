@@ -1,13 +1,40 @@
 #!/bin/sh
 # Builds every contract, or those of some apps, keeps the results here, and regenerates the bindings.
 # Usage: npm run contracts [-- <app>...]
-# Needs Rust, and the `stellar` and `thruput` command-line tools. For the same bytes: Rust 1.99.1, `stellar` 30.0.1.
+# What a full build writes is in built.sh.
+# Needs Rust, and the `stellar` and `thruput` command-line tools. For the same bytes: Rust 1.99.1, `stellar` 30.0.1, and a Mac with an Apple chip.
 set -eu
+# With it, cd prints the folder too.
+unset CDPATH
 cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
+# Why a tool that is there doesn't start.
+stuck() {
+  at=$(command -v "$1") || {
+    case $1 in */*) at=$1 ;; *) at=$(IFS=:; for dir in $PATH; do [ ! -f "$dir/$1" ] || { echo "$dir/$1"; break; }; done) ;; esac
+    [ ! -f "$at" ] || echo "$at doesn't start: it isn't allowed to run. chmod +x changes that"
+    return 0
+  }
+  why=$("$1" --version 2>&1) || {
+    why=${why:-it ended with $?}
+    # The shell's words for that are that the tool itself isn't there.
+    case $why in *"$1: not found" | *"$1: No such file or directory" | *"required file not found") why="its loader or a library is missing" ;; *"$1: Permission denied") why="it isn't allowed to run. chmod +x changes that" ;; esac
+    echo "$at doesn't start: $why"
+  }
+}
+# FLYBY_ENGINE is a folder with the engine to take before any other. Only its thruput: a stellar beside it may be an old one.
+thruput=thruput
+if [ -n "${FLYBY_ENGINE:-}" ]; then thruput=$(cd "$FLYBY_ENGINE" 2>/dev/null && pwd)/thruput || :; fi
 version=$(sed -n 's/^export const THRUPUT = "\(.*\)";/\1/p' gateway/src/version.ts)
-thruput --version 2>/dev/null | grep -qF " $version " || {
-  echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --root .tools" >&2
+"$thruput" --version 2>/dev/null | grep -qF " $version " || {
+  why=$(stuck "$thruput")
+  # `npm run contracts` has looked in more places, and said so already.
+  [ -z "$why" ] || [ -n "${FLYBY_ENGINE_SAID:-}" ] || echo "$why" >&2
+  if [ -n "${FLYBY_ENGINE:-}" ]; then
+    [ -n "$why" ] || echo "FLYBY_ENGINE names $FLYBY_ENGINE, which has no thruput $version. Name another folder, or none." >&2
+    exit 1
+  fi
+  echo "This needs version $version of the session engine: cargo install thruput --version $version --locked --force --root .tools" >&2
   exit 1
 }
 
@@ -17,7 +44,7 @@ if [ $# -gt 0 ]; then
 else
   engine="port token counter feed tasks random keys"
   apps=$(cd apps && ls -d */contract | cut -d/ -f1)
-  stellar="hub counter guard worth standings"
+  stellar="hub allowance counter guard worth standings"
 fi
 for app in $apps; do
   if [ -d "apps/$app/stellar" ]; then stellar="$stellar $app"; fi
@@ -26,6 +53,11 @@ done
 if [ -n "$stellar" ]; then
   major=$(stellar --version 2>/dev/null | sed -n '1s/^stellar \([0-9]*\).*/\1/p')
   [ "${major:-0}" -ge 30 ] || {
+    why=$(stuck stellar)
+    if [ -n "$why" ]; then
+      printf '%s\nIf that is libdbus, on Ubuntu or Debian: sudo apt install libdbus-1-3\n' "$why" >&2
+      exit 1
+    fi
     echo "The stellar command-line tool has to be version 30 or newer, and this one is ${major:-missing}${major:+, at $(command -v stellar)}. This puts a new one into the folder where we look first, beside any other: curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir=\"$PWD/.tools/bin\"" >&2
     exit 1
   }
@@ -46,7 +78,7 @@ elif [ -n "$stellar" ]; then
   (cd stellar && stellar contract build)
 fi
 for name in $engine; do
-  (cd engine && thruput build --package "flyby-$name" --bindings ts)
+  (cd engine && "$thruput" build --package "flyby-$name" --bindings ts)
   cp "$on_engine/thruput/flyby_$name.rv32a" contracts/engine/
   cp "$on_engine/thruput/flyby_$name.ts" sdk/src/bindings/
 done
@@ -55,7 +87,7 @@ for app in $apps; do
   # Others say so in their Cargo.toml, which `npm run new` copies.
   stack=$(sed -n 's/^stack = "\(.*\)"$/--stack-size \1/p' "apps/$app/contract/Cargo.toml")
   case $app in holdfast | outgrow) stack="--stack-size 12K" ;; esac
-  (cd engine && thruput build --package "$app" --bindings ts $stack)
+  (cd engine && "$thruput" build --package "$app" --bindings ts $stack)
   cp "$on_engine/thruput/$app.rv32a" contracts/engine/
   cp "$on_engine/thruput/$app.ts" "apps/$app/src/"
 done

@@ -10,7 +10,7 @@ import { comesTrue, findHub, isClosing, leastLimit, orderSize, raised, refillBel
 import { came, startStock, type StockOptions, Unsure } from "../src/stock.ts";
 import { land, Refused } from "../src/stellar.ts";
 import { Turns } from "../src/turns.ts";
-import { whole } from "../src/whole.ts";
+import { bothClocks } from "./clocks.ts";
 
 /** A stock whose orders arrive at once, unless told otherwise. */
 function stocked(t: { after: (f: () => void) => void }, given: Partial<StockOptions>) {
@@ -125,6 +125,19 @@ test("an order that takes long to fail is not made again at once", async (t) => 
   });
   await sleep(450);
   assert(gap >= 95, `${gap} ms`);
+});
+
+test("a clock that ran an hour ahead and is set right doesn't hold up the next order", async (t) => {
+  const now = Date.now;
+  let ahead = 3_600_000;
+  t.mock.method(Date, "now", () => now() + ahead);
+  let orders = 0;
+  stocked(t, { order: async () => { if (!orders++) throw new Error("no answer"); return 1n; }, due: async () => 1n, newest: async () => 0n, lostMs: 20 });
+  await sleep(5);
+  assert.equal(orders, 1);
+  ahead = 0;
+  await sleep(100);
+  assert.equal(orders, 2);
 });
 
 test("where no more may come, nobody waits for it, and it is asked about now and then", async (t) => {
@@ -265,24 +278,13 @@ test("a transaction that Stellar does not take, or that fails, frees the turn at
     // These say that the one before, which nobody answered, has not landed either.
     [{ sent: [lost, refusal("txMalformed")], found: [] }, Refused],
     [{ sent: [lost, { status: "TRY_AGAIN_LATER" }, refusal("txInsufficientBalance")], found: [] }, /txInsufficientBalance/],
-    [{ found: [{ status: "FAILED" }] }, Refused],
+    [{ found: [{ status: "FAILED", resultXdr: { feeCharged: "100" } }] }, Refused],
   ];
   for (const [answers, error] of cases) {
     const { server, tx } = stellar(answers);
     const start = Date.now();
     await assert.rejects(land(server, tx), error);
     assert(Date.now() - start < 3000);
-  }
-});
-
-test("a read that a new block interrupts is done again, and one that fails for another reason is not", async () => {
-  let reads = 0;
-  const torn = (times: number, why = "kSyscallErrorCodeInvalidSyscallInput (RPC -32602)") => () => (reads++ < times ? Promise.reject(new Error(why)) : Promise.resolve(7n));
-  assert.equal(await whole(torn(3)), 7n);
-  for (const [read, most] of [[torn(Infinity), 20], [torn(1, "no route"), 1]] as const) {
-    reads = 0;
-    await assert.rejects(whole(read));
-    assert.equal(reads, most);
   }
 });
 
@@ -296,9 +298,12 @@ test("a transaction that never lands is given up once it no longer can", async (
   const { server, tx } = stellar({ found: [] });
   const until = Number(tx.timeBounds!.maxTime) * 1000;
   t.mock.timers.enable({ apis: ["Date"], now: until - 1000 });
+  const set = bothClocks(t);
   const landing = assert.rejects(land(server, tx), /did not land/);
   await sleep(700);
-  t.mock.timers.setTime(until + 30_001);
+  // Set right meanwhile, which gives it no more time.
+  set(-3_600_000);
+  t.mock.timers.tick(31_001);
   await landing;
 });
 
@@ -399,6 +404,11 @@ test("a session is closing until a limit is set again, and one that never took d
   for (const caps of [undefined, new Map(), none]) assert.equal(isClosing({ caps }, { closing: true }), true);
   assert.equal(isClosing({ caps: some }, { closing: true }), false);
   for (const caps of [undefined, none, some]) assert.equal(isClosing({ caps }, {}), false);
+  // Its owner lets the hub hold something again. Before the hub was at zero, that is still the old limit.
+  assert.equal(isClosing({}, { closing: true, shut: true }, [0n, 5n]), false);
+  assert.equal(isClosing({}, { closing: true, shut: true }, [0n, 0n]), true);
+  assert.equal(isClosing({}, { closing: true }, [0n, 5n]), true);
+  assert.equal(isClosing({ closing: true }, { closing: true, shut: true }, [5n]), true);
 });
 
 test("a server that answers late and is then behind is asked again, and one that never comes round is given up", async () => {

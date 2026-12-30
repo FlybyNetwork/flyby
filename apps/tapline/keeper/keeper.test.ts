@@ -2,34 +2,46 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test, type TestContext } from "node:test";
+import { mock, test, type TestContext } from "node:test";
 import { type Flyby, gas, NETWORKS, NoAnswer } from "@flyby/sdk";
-import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { nativeToScVal, StrKey } from "@stellar/stellar-sdk";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
-import { sameCode } from "../../saved.ts";
-import { LEAD, PAIRS } from "../src/market.ts";
+import { load, sameCode, save } from "../../saved.ts";
+import { COLUMN, columnAt, DOLLAR, LEAD, type Pair, PAIRS, WAIT } from "../src/market.ts";
 import { Tapline, tapline } from "../src/tapline.ts";
-import { startKeeper } from "./keeper.ts";
+import { MOST_LANDED, startKeeper } from "./keeper.ts";
+import { olderMarket } from "./older.ts";
 import { verdictOf } from "../src/verdict.ts";
 import { onStellar } from "./stellar.ts";
 
 /** What the market says it was made with. */
-let rules = { row: PAIRS.btc.row, lead: BigInt(LEAD) };
+const made = ({ row, wildest, feed, name, mostLost, digits, file, ...share }: Pair) => ({ lead: BigInt(LEAD), row, wildest, share });
+const rules = made(PAIRS.btc);
 Object.assign(Tapline.v0_1.config, { view: async () => ({ value: rules }) });
 
 const address = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
 /** A tap or its result as the contract logs it. */
-function event(kind: "TapEvent" | "SettleEvent", player: number, column: bigint) {
+/** What the contract has of a square: `counts` or not, with so many taps that wait. */
+const square = (counts: boolean, waits: number, block: bigint) => ({ value: { stake: counts ? 10n : 0n, waits: Array.from({ length: waits }, () => ({ came: BigInt(Date.now()) * 1_000_000n })) }, stateBlockHeight: block });
+mock.method(Tapline.v0_1.tapOf, "view", (async () => square(false, 1, 7n)) as never);
+/** So many milliseconds before it came, what a price is made of was seen. */
+let age = 0;
+mock.method(FlybyMoments.v0_1.first, "view", (async ({ args: { at } }: { args: { at: bigint } }) => ({ value: { seen: at - BigInt(age) * 1_000_000n } })) as never);
+mock.method(FlybyMoments.v0_1.seenSince, "view", (async () => ({ value: undefined })) as never);
+
+function event(kind: "TapEvent" | "LandEvent" | "SettleEvent", player: number, column: bigint, height = PAIRS.btc.row, counted = true) {
   const { topics: wanted } = tapline.v0_1[kind].filter({ addresses: [address(1)], topics: { player: address(player) } });
   const topics = [wanted!.topic0![0]!, wanted!.topic1![0]!];
   const data = new CxsWriter();
   data.writeUint64(column);
   data.writeUint64(12_000n);
   data.writeInt128(10n);
-  data.writeInt128(30n);
+  if (kind !== "TapEvent") data.writeInt128(30n);
+  if (kind !== "LandEvent") data.writeUint64(height);
+  if (kind === "SettleEvent") data.writeBool(counted);
   return { event: { topics, data: data.finish() }, blockHeight: 7n };
 }
 
@@ -148,20 +160,79 @@ test("a keeper that starts late finds every open tap, page by page, after a fail
   assert.equal(keeper.openTaps(), 3, "players 2, 3 and 5 are still waiting");
 });
 
-test("a square is settled as soon as its own pair's price is in it, in the column's first second too", async (t) => {
+test("a keeper that catches up on many squares goes on when one of them ends meanwhile", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+  const far = BigInt(Math.floor(Date.now() / 5000) + 1000);
+  const events = Array.from({ length: 40 }, (_, i) => event("TapEvent", i + 1, far));
+  let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
+  let [reads, asked] = [0, 0];
+  t.mock.method(Tapline.v0_1.tapOf, "view", (async () => {
+    if (++reads === 1) stream.take([{ contract: app, ...event("SettleEvent", 40, far).event, block: 8, tx: "t" }]);
+    return square(true, 0, 7n);
+  }) as never);
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({ account: { address: address(7) } }),
+    client: { getEvents: async () => (asked++, { events, nextCursor: null }) },
+    follow: (options: typeof stream) => ((stream = options), () => {}),
+  } as unknown as Flyby;
+  const failed: unknown[] = [];
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: ({ job, why }) => job === "catch up" && failed.push(why) });
+  stream.connected!();
+  await new Promise((done) => setTimeout(done, 300));
+  await keeper.stop();
+  assert.deepEqual([failed, asked, reads, keeper.openTaps()], [[], 1, 39, 39]);
+});
+
+test("a keeper that starts again and hears only of a square's last tap keeps what counts there when that one goes back", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const app = toBase58(address(1));
+  const far = BigInt(Math.floor(Date.now() / 5000) + 1000);
+  let [has, isDown] = [square(true, 0, 0n), true];
+  // Mocked once: a second mock of it would outlast the test.
+  t.mock.method(Tapline.v0_1.tapOf, "view", (async () => {
+    if (isDown) return (isDown = false), Promise.reject(new Error("gone for a moment"));
+    return has;
+  }) as never);
+  for (const [had, many, left] of [[true, 1, 1], [false, 2, 1], [false, 1, 0]] as const) {
+    const file = join(dir, `${had}-${many}.json`);
+    writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+    let stream!: { connected: () => Promise<void>; take: (events: unknown[]) => void };
+    const flyby = {
+      status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+      wallet: () => ({ account: { address: address(7) } }),
+      client: { getEvents: async () => ({ events: [event("TapEvent", 1, far)], nextCursor: null }) },
+      follow: (options: typeof stream) => ((stream = options), () => {}),
+    } as unknown as Flyby;
+    [has, isDown] = [square(had, many, 20n), true];
+    const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
+    t.after(keeper.stop);
+    await stream.connected();
+    const goesBack = event("SettleEvent", 1, far, PAIRS.btc.row, false).event;
+    stream.take([{ contract: app, ...goesBack, block: 20, tx: "t" }]);
+    assert.equal(keeper.openTaps(), 1, "what was read already is not counted twice");
+    stream.take([{ contract: app, ...goesBack, block: 21, tx: "t" }]);
+    assert.equal(keeper.openTaps(), left);
+  }
+});
+
+test("a square is settled as soon as its own pair's price is in it, whatever its height, in the column's first second too", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const app = toBase58(address(1));
   const column = Math.floor(Date.now() / 5000) + 1000;
-  // A market keeps the height it was made with, whatever new ones get.
   for (const [pair, row] of [[PAIRS.btc, PAIRS.btc.row], [PAIRS.xlm, PAIRS.xlm.row], [PAIRS.btc, PAIRS.btc.row / 2n], [PAIRS.xlm, 1000n]] as const) {
-    rules = { ...rules, row };
     const file = join(dir, `${pair.name}-${row}.json`);
     writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
     let stream: { connected: () => void; take: (events: unknown[]) => void };
     const flyby = {
       status: { feeds: [{ name: pair.feed, engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
       wallet: () => ({ account: { address: address(7) }, executeAndWait: async () => { throw new Error("sent"); } }),
-      client: { getEvents: async () => ({ events: [event("TapEvent", 1, BigInt(column))], nextCursor: null }) },
+      client: { getEvents: async () => ({ events: [event("TapEvent", 1, BigInt(column), row)], nextCursor: null }) },
       follow: (options: typeof stream) => ((stream = options), () => {}),
     } as unknown as Flyby;
     const tried: string[] = [];
@@ -188,10 +259,6 @@ test("a square is settled as soon as its own pair's price is in it, in the colum
 
 for (const pair of [PAIRS.btc, PAIRS.xlm]) {
   test(`a rush of ended taps leaves room to open the columns that ${pair.name} sells, and a pool that loses fast is left to rest`, async (t) => {
-    // Ten past the hour, as no column is opened just after one.
-    const clock = Date.now;
-    const ahead = 600_000 - (clock() % 3_600_000);
-    t.mock.method(Date, "now", () => clock() + ahead);
     const dir = mkdtempSync(join(tmpdir(), "keeper-"));
     const file = join(dir, "keeper.json");
     const app = toBase58(address(1));
@@ -214,7 +281,7 @@ for (const pair of [PAIRS.btc, PAIRS.xlm]) {
         },
       }),
       client: {
-        getEvents: async () => ({ events: Array.from({ length: 200 }, (_, i) => event("TapEvent", i, ended)), nextCursor: null }),
+        getEvents: async () => ({ events: ["TapEvent", "LandEvent"].flatMap((kind) => Array.from({ length: 200 }, (_, i) => event(kind as "TapEvent", i, ended))), nextCursor: null }),
       },
       follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
     } as unknown as Flyby;
@@ -228,6 +295,226 @@ for (const pair of [PAIRS.btc, PAIRS.xlm]) {
     assert.ok(new Set(tried.filter((job) => job.startsWith("settle"))).size > 64, "all get their turn");
   });
 }
+
+/** A keeper of a market whose calls to decide taps go to `land`, each with the players that it names. */
+async function landing(t: TestContext, land: (players: number[], tell: (kind: "TapEvent" | "LandEvent", player: number, column?: bigint) => void) => unknown) {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const app = toBase58(address(1)), far = BigInt(columnAt(Date.now()) + 1000);
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+  const settled: number[] = [], closed: number[] = [];
+  let stream!: { connected: () => void; take: (events: unknown[]) => void };
+  const tell = (kind: "TapEvent" | "LandEvent", player: number, column = far) => stream.take([{ contract: app, ...event(kind, player, column).event, block: 8 }]);
+  const price = () => {
+    const data = new CxsWriter();
+    data.writeUint64(5n);
+    data.writeUint64(BigInt(Date.now()) * 1_000_000n);
+    stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8 }]);
+  };
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async ({ invocation }: { invocation: { entrypoint: Uint8Array; calldata: Uint8Array } }) => {
+        const name = toBase58(invocation.entrypoint);
+        if (name === toBase58(Tapline.v0_1.settle.entrypoint)) settled.push(invocation.calldata.at(-1)!);
+        if (name === toBase58(Tapline.v0_1.close.entrypoint)) closed.push(Date.now());
+        if (name !== toBase58(Tapline.v0_1.land.entrypoint)) throw new Error("LosingFast");
+        await land(Array.from({ length: 255 }, (_, i) => i + 1).filter((n) => Buffer.from(invocation.calldata).includes(address(n))), tell);
+        return { receipt: { blockHeight: 9n } };
+      },
+    }),
+    client: { getEvents: async () => ({ events: [], nextCursor: null }) },
+    follow: (options: typeof stream) => ((stream = options), () => {}),
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
+  t.after(keeper.stop);
+  stream.connected();
+  const open = (column: number) => stream.take([{ contract: app, ...change("OpenEvent", column).event, block: 8 }]);
+  return { tell, price, open, settled, closed };
+}
+
+for (const many of [MOST_LANDED + 1, 230]) {
+  test(`${many} taps that wait at once are each decided once, at most ${MOST_LANDED} in a call`, async (t) => {
+    const calls: number[][] = [];
+    let [underWay, most] = [0, 0];
+    const { tell, price } = await landing(t, async (players, tell) => {
+      calls.push(players);
+      most = Math.max(most, ++underWay);
+      await new Promise((done) => setTimeout(done, 20));
+      underWay--;
+      for (const player of players) tell("LandEvent", player);
+    });
+    const all = Array.from({ length: many }, (_, i) => i + 1);
+    for (const player of all) tell("TapEvent", player);
+    await new Promise((done) => setTimeout(done, WAIT + 10));
+    price();
+    await new Promise((done) => setTimeout(done, 900));
+    assert.deepEqual(calls.flat().sort((a, b) => a - b), all);
+    assert(calls.every(({ length }) => length <= MOST_LANDED) && most <= 8, `${calls.map(({ length }) => length)}, ${most} at once`);
+  });
+}
+
+test("a tap from the last second of sales is decided as soon as its second is over, though its column runs, which is closed only then", async (t) => {
+  const calls: number[] = [];
+  let ends = 0;
+  const { tell, open, settled, closed } = await landing(t, (players, tell) => {
+    calls.push(...players);
+    ends = Date.now();
+    for (const player of players) tell("LandEvent", player, BigInt(column));
+  });
+  const left = () => (columnAt(Date.now()) + 1) * COLUMN * 1000 - Date.now();
+  if (left() < 2000) await new Promise((done) => setTimeout(done, left() + 10));
+  const column = columnAt(Date.now());
+  tell("TapEvent", 5, BigInt(column));
+  open(column);
+  await new Promise((done) => setTimeout(done, 900));
+  assert.equal(calls.length, 0);
+  await new Promise((done) => setTimeout(done, 400));
+  assert.deepEqual([calls, settled], [[5], []]);
+  assert(closed.length && closed.every((at) => at >= ends), `closed at ${closed}, decided at ${ends}`);
+});
+
+test("taps are decided together once their price came, and one that this fails for holds up no other", async (t) => {
+  const calls: { players: number[]; at: number }[] = [];
+  const { tell, price, settled } = await landing(t, (players, tell) => {
+    calls.push({ players, at: Date.now() });
+    if (players.includes(2)) throw new Error("no");
+    // The news of one of them gets lost.
+    for (const player of players) if (player !== 4) tell("LandEvent", player);
+  });
+  const from = Date.now();
+  for (const player of [1, 2, 3]) tell("TapEvent", player);
+  price();
+  await new Promise((done) => setTimeout(done, 300));
+  assert.equal(calls.length, 0, "no price came for them yet");
+  price();
+  assert(Date.now() - from >= WAIT);
+  await new Promise((done) => setTimeout(done, 700));
+  const [first, ...rest] = calls;
+  assert.deepEqual(first!.players, [1, 2, 3]);
+  for (const player of [1, 3]) assert.equal(rest.filter(({ players }) => players.length === 1 && players[0] === player).length, 1);
+  assert(rest.filter(({ players }) => players[0] === 2).length > 1, "it is tried again");
+  let before = calls.length;
+  tell("TapEvent", 4);
+  await new Promise((done) => setTimeout(done, WAIT + 10));
+  price();
+  await new Promise((done) => setTimeout(done, 500));
+  assert(calls.slice(before).filter(({ players }) => players[0] === 4).length > 1, "without news it is asked again");
+  before = calls.length;
+  tell("TapEvent", 3);
+  await new Promise((done) => setTimeout(done, 1300));
+  assert(calls.slice(before).some(({ players }) => players.includes(3)), "after a second without a price its stake can go back");
+  assert.deepEqual(settled, []);
+});
+
+test("squares that fail each time hold up neither each other nor a new one", async (t) => {
+  const last = MOST_LANDED, tries = new Map<number, number>();
+  let hadNew = 0;
+  const { tell, price } = await landing(t, (players, tell) => {
+    if (players.length > 1) throw new Error("too much gas");
+    const [player] = players as [number];
+    tries.set(player, (tries.get(player) ?? 0) + 1);
+    if (player > last) hadNew = Date.now();
+    else if (player < last) throw new Error("no");
+    tell("LandEvent", player);
+  });
+  for (let player = 1; player <= last; player++) tell("TapEvent", player);
+  await new Promise((done) => setTimeout(done, WAIT + 10));
+  price();
+  await new Promise((done) => setTimeout(done, 1500));
+  assert.deepEqual([...tries.keys()].sort((a, b) => a - b), Array.from({ length: last }, (_, i) => i + 1), "each by itself");
+  assert.equal(tries.get(last), 1);
+  assert(Math.max(...tries.values()) - Math.min(...[...tries].filter(([player]) => player < last).map(([, times]) => times)) <= 1, `in turn: ${[...tries.values()]}`);
+  const from = Date.now();
+  tell("TapEvent", last + 1);
+  await new Promise((done) => setTimeout(done, WAIT + 10));
+  price();
+  await new Promise((done) => setTimeout(done, 600));
+  assert(hadNew - from < 500, `the new one had to wait for ${hadNew - from} ms`);
+});
+
+test("taps wait for a price of offers that are newer than they are", async (t) => {
+  const calls: number[] = [];
+  const { tell, price } = await landing(t, (players, tell) => {
+    calls.push(...players);
+    for (const player of players) tell("LandEvent", player);
+  });
+  t.after(() => (age = 0));
+  age = 300;
+  tell("TapEvent", 1);
+  for (let i = 0; i < 3; i++) {
+    await new Promise((done) => setTimeout(done, 80));
+    price();
+  }
+  await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual(calls, []);
+  await new Promise((done) => setTimeout(done, WAIT + age - 240));
+  price();
+  await new Promise((done) => setTimeout(done, 40));
+  assert.deepEqual(calls, [1]);
+});
+
+test("a square stays open when a tap on top of what counts there is given back, and goes when nothing counted", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const app = toBase58(address(1)), far = BigInt(columnAt(Date.now()) + 1000);
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+  let stream!: { connected: () => void; take: (events: unknown[]) => void };
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({ account: { address: address(7) }, executeAndWait: async () => { throw new Error("no"); } }),
+    client: { getEvents: async () => ({ events: [], nextCursor: null }) },
+    follow: (options: typeof stream) => ((stream = options), () => {}),
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
+  t.after(keeper.stop);
+  const tell = (kind: "TapEvent" | "LandEvent" | "SettleEvent", player: number, counted = true) =>
+    stream.take([{ contract: app, ...event(kind, player, far, PAIRS.btc.row, counted).event, block: 8 }]);
+  tell("TapEvent", 1);
+  tell("LandEvent", 1);
+  tell("TapEvent", 1);
+  tell("SettleEvent", 1, false);
+  assert.equal(keeper.openTaps(), 1);
+  // Of two that wait where nothing counts, one is still there.
+  for (const kind of ["TapEvent", "TapEvent", "SettleEvent"] as const) tell(kind, 3, false);
+  assert.equal(keeper.openTaps(), 2);
+  tell("SettleEvent", 3, false);
+  assert.equal(keeper.openTaps(), 1);
+  tell("TapEvent", 2);
+  tell("SettleEvent", 2, false);
+  assert.equal(keeper.openTaps(), 1);
+  tell("SettleEvent", 1);
+  assert.equal(keeper.openTaps(), 0);
+});
+
+test("on a session whose feed is too old no market is made or gone on with, and it says so", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const seen: string[] = [];
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => new Proxy({}, { get: (_, asked) => (seen.push(String(asked)), undefined) }),
+    client: {},
+  } as unknown as Flyby;
+  const said: Record<string, unknown>[] = [];
+  const start = (saved: object) => {
+    const file = join(dir, "keeper.json");
+    writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), ...saved }));
+    return startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: (e) => void said.push(e) });
+  };
+  let isDown = false;
+  t.mock.method(FlybyMoments.v0_1.seenSince, "view", (async () => Promise.reject(new Error("no such call"))) as never);
+  t.mock.method(FlybyFeed.v0_1.quote, "view", (async () => (isDown ? Promise.reject(new Error("no answer")) : { value: undefined })) as never);
+  await assert.rejects(start({}), /price feed is too old for Tapline/);
+  await assert.rejects(start({ app: toBase58(address(1)), funded: true }), /price feed is too old for Tapline/);
+  isDown = true;
+  await assert.rejects(start({}), /no answer/);
+  await assert.rejects(start({ app: toBase58(address(1)), funded: true }), /no answer/, "that says nothing of the feed");
+  assert.deepEqual([seen, said], [[], []], "nothing was sent");
+});
 
 test("the pool is stocked from the faucet, and a keeper stopped halfway asks only for the rest", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
@@ -269,7 +556,7 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   assert.equal(gifts, 7, "a pool that is there is not filled twice");
 });
 
-test("a market that is ending opens nothing, and is done once its last bet is settled", async (t) => {
+test("a market that is ending opens nothing, and is done once its last bet is settled, also with a feed that can't tell when a price was seen", async (t) => {
   const clock = Date.now;
   const ahead = 600_000 - (clock() % 3_600_000);
   t.mock.method(Date, "now", () => clock() + ahead);
@@ -279,7 +566,10 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   t.after(() => rmSync(dir, { recursive: true }));
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
   const ended = BigInt(Math.floor(Date.now() / 5000) - 10);
-  const calls: number[] = [];
+  const [calls, said]: [number[], Record<string, unknown>[]] = [[], []];
+  t.mock.method(FlybyMoments.v0_1.seenSince, "view", (async () => Promise.reject(new Error("no such call"))) as never);
+  t.mock.method(FlybyFeed.v0_1.quote, "view", (async () => ({ value: undefined })) as never);
+  t.mock.method(Tapline.v0_1.tapOf, "view", (async () => (calls.length ? { value: undefined, stateBlockHeight: 9n } : square(true, 0, 7n))) as never);
   let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
   const flyby = {
     // It was in XLM, so the session need not have dollars for it.
@@ -288,10 +578,10 @@ test("a market that is ending opens nothing, and is done once its last bet is se
       account: { address: address(7) },
       executeAndWait: async () => (calls.push(1), { receipt: { blockHeight: 9n } }),
     }),
-    client: { getEvents: async () => ({ events: [event("TapEvent", 1, ended)], nextCursor: null }) },
+    client: { getEvents: async () => ({ events: [event("TapEvent", 1, ended), event("LandEvent", 1, ended)], nextCursor: null }) },
     follow: (options: typeof stream) => ((stream = options), () => {}),
   } as unknown as Flyby;
-  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: () => {} });
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: (e) => void said.push(e) });
   await new Promise((done) => setTimeout(done, 600));
   assert(!keeper.isDone() && !calls.length, "it cannot know before it has read what is open");
   stream.connected!();
@@ -304,6 +594,180 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   await keeper.stop();
   assert(keeper.isDone());
   assert.equal(calls.length, 1, "the settlement alone");
+  assert.deepEqual(said.filter(({ kind }) => kind === "warning"), []);
+});
+
+test("a new market has its limit in dollars before it has a pool, as anyone may open a column from then on", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market-P.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const { fund, limit } = Tapline.v0_1;
+  const calls: string[] = [];
+  let tip = 0n;
+  t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: 0n }));
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      deployContractAndWait: async () => ({ address: address(1) }),
+      executeAndWait: async ({ invocation }: { invocation: { entrypoint: Uint8Array } }) => {
+        for (const [name, { entrypoint }] of Object.entries({ fund, limit })) if (toBase58(entrypoint) === toBase58(invocation.entrypoint)) calls.push(name);
+        return { receipt: { blockHeight: 1n } };
+      },
+    }),
+    balance: async () => 5000n,
+    approve: async () => {},
+    faucet: async () => {},
+    client: { getChainTip: async () => ({ blockHeight: tip++ }) },
+    follow: () => () => {},
+  } as unknown as Flyby;
+  await (await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 5000n, leastStake: 1n, report: () => {} })).stop();
+  assert.deepEqual(calls, ["limit", "fund"]);
+});
+
+test("a market that the keeper makes is one that it goes on with, also after an older version ran it", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market-P.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  let [made, tip] = [0, 0n];
+  t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: 5000n }));
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      deployContractAndWait: async () => (made++, { address: address(1) }),
+      executeAndWait: async () => ({ receipt: { blockHeight: 1n } }),
+    }),
+    faucet: async () => {},
+    client: { getChainTip: async () => ({ blockHeight: tip++ }) },
+    follow: () => () => {},
+  } as unknown as Flyby;
+  const start = async () => (await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 5000n, leastStake: 1n, report: () => {} })).stop();
+  await start();
+  assert.deepEqual([made, olderMarket(dir, "P")], [1, undefined]);
+  // Whatever version saves the file, it keeps what it doesn't know.
+  save(file, load(file, () => assert.fail()));
+  await start();
+  assert.deepEqual([made, olderMarket(dir, "P")], [1, undefined]);
+});
+
+test("a market with other numbers than this version's says once which, unless it is ending", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const flyby = {
+    status: { feeds: [{ name: "XLM/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({ account: { address: address(7) } }),
+    client: { getEvents: async () => ({ events: [], nextCursor: null }) },
+    follow: () => () => {},
+  } as unknown as Flyby;
+  const warns = async (its: Pair, ending = false) => {
+    writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app: toBase58(address(1)), funded: true }));
+    const said: string[] = [];
+    t.mock.method(Tapline.v0_1.config, "view", (async () => ({ value: made(its) })) as never);
+    const keeper = await startKeeper(flyby, { file, pair: PAIRS.xlm, pool: 0n, leastStake: 1n, ending, report: (e) => e.kind === "warning" && said.push(String(e.why)) });
+    await new Promise((done) => setTimeout(done, 300));
+    await keeper.stop();
+    return said;
+  };
+  const older = { ...PAIRS.xlm, lean: 100n, wildest: 900n };
+  assert.deepEqual(await warns(older), ["This market keeps the numbers that it was made with. A new one gets others: lean 50 instead of 100, wildest 990 instead of 900"]);
+  assert.deepEqual(await warns(older, true), []);
+  assert.deepEqual(await warns(PAIRS.xlm), []);
+});
+
+test("a keeper that was away longer than the session keeps its events says so, and settles what it can still see", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app: toBase58(address(1)), funded: true, block: 3 }));
+  const ended = BigInt(Math.floor(Date.now() / 5000) - 100);
+  const [asked, calls, said]: [bigint[], number[], object[]] = [[], [], []];
+  t.mock.method(Tapline.v0_1.tapOf, "view", (async () => (calls.length ? { value: undefined, stateBlockHeight: 9n } : square(true, 0, 9n))) as never);
+  let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected">;
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 6n } } } as never);
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async () => (calls.push(1), { receipt: { blockHeight: 9n } }),
+    }),
+    client: {
+      getEvents: async ({ start }: { start: { anchor: { blockHeight: bigint } } }) => {
+        asked.push(start.anchor.blockHeight);
+        if (start.anchor.blockHeight < 6n) throw gone;
+        return { events: [event("TapEvent", 1, ended)], nextCursor: null };
+      },
+    },
+    follow: (options: typeof stream) => ((stream = options), () => {}),
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: (e) => void said.push(e) });
+  stream.connected!();
+  for (let i = 0; !calls.length && i < 60; i++) await new Promise((done) => setTimeout(done, 50));
+  await keeper.stop();
+  assert.deepEqual(asked, [3n, 6n]);
+  assert.deepEqual(said.filter((e) => (e as { kind: string }).kind === "unseen"), [{ kind: "unseen", from: 3, until: 6 }]);
+  assert.equal(calls.length, 1);
+});
+
+test("what was open when a keeper went away is settled and closed after the session let go of its events", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  const app = toBase58(address(1));
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true, block: 3 }));
+  const ended = Math.floor(Date.now() / 5000) - 100;
+  const gone = new ThruputError("nativeRpcError", "gone", { context: { code: -32013, kind: "historyUnavailable", rpcMessage: "gone", data: { kind: "historyUnavailable", oldestIndexedBlockHeight: 60n } } } as never);
+  let isSettled = false;
+  t.mock.method(Tapline.v0_1.tapOf, "view", (async () => (isSettled ? { value: undefined, stateBlockHeight: 90n } : square(true, 0, 9n))) as never);
+  const start = async (events: object[], oldest: bigint, isOn: boolean) => {
+    const [done, tried]: [number[], Set<unknown>] = [[], new Set()];
+    let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
+    const flyby = {
+      status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [] },
+      wallet: () => ({
+        account: { address: address(7) },
+        executeAndWait: async ({ invocation }: { invocation: { entrypoint: Uint8Array } }) => {
+          if (!isOn) throw new Error("The session is going off");
+          isSettled ||= toBase58(invocation.entrypoint) === toBase58(Tapline.v0_1.settle.entrypoint);
+          return done.push(1), { receipt: { blockHeight: 90n } };
+        },
+      }),
+      client: {
+        getEvents: async ({ start }: { start: { anchor: { blockHeight: bigint } } }) => {
+          if (start.anchor.blockHeight < oldest) throw gone;
+          return { events, nextCursor: null };
+        },
+      },
+      follow: (options: typeof stream) => ((stream = options), () => {}),
+    } as unknown as Flyby;
+    const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: ({ job }) => tried.add(job) });
+    stream.connected!();
+    await new Promise((done) => setTimeout(done, 400));
+    const later = (block: number) => stream.take([{ contract: app, topics: [], data: new Uint8Array(), block, tx: "t" }]);
+    return { keeper, done, tried, later };
+  };
+  const first = await start([change("OpenEvent", ended), event("TapEvent", 1, BigInt(ended))], 1n, false);
+  first.later(10);
+  await new Promise((done) => setTimeout(done, 300));
+  first.later(11);
+  await new Promise((done) => setTimeout(done, 300));
+  await first.keeper.stop();
+  assert.equal(first.tried.size, 2, "it tried to close the column and to settle the tap");
+
+  const second = await start([], 60n, true);
+  await new Promise((done) => setTimeout(done, 1500));
+  second.later(91);
+  await new Promise((done) => setTimeout(done, 300));
+  second.later(92);
+  await new Promise((done) => setTimeout(done, 300));
+  await second.keeper.stop();
+  assert.equal(second.done.length, 2, "the column is closed and the tap settled");
+  assert(second.keeper.isDone());
+
+  const third = await start([], 60n, true);
+  await third.keeper.stop();
+  assert.equal(third.done.length, 0, "and neither is tried again");
 });
 
 /** The hub's log on Stellar, with its answers to the reports of any market. It gives two events a page. */
@@ -333,6 +797,71 @@ function hubLog() {
 }
 const LATEST = 100_000;
 const HUB = StrKey.encodeContract(Buffer.alloc(32, 5));
+
+test("a square from the keeper's file stays open while only a tap there goes back that this never heard of", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const far = BigInt(Math.floor(Date.now() / 5000) + 1000);
+  const kept = { column: String(far), row: "12000", player: toBase58(address(1)), height: String(PAIRS.btc.row), block: 5 };
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app: toBase58(address(1)), funded: true, block: 5, open: { taps: [kept], columns: [] } }));
+  let reads = 0;
+  t.mock.method(Tapline.v0_1.tapOf, "view", (async () => (reads++, square(false, 1, 9n))) as never);
+  let connected = () => {};
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [] },
+    wallet: () => ({ account: { address: address(7) } }),
+    client: { getEvents: async () => ({ events: [event("SettleEvent", 1, far, PAIRS.btc.row, false)], nextCursor: null }) },
+    follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 0n, ending: true, report: () => {} });
+  t.after(keeper.stop);
+  connected();
+  for (let i = 0; !reads && i < 100; i++) await new Promise((done) => setTimeout(done, 20));
+  assert.deepEqual([reads, keeper.openTaps()], [1, 1]);
+});
+
+test("a keeper that settles a square before it has read of the last tap there still settles what counts", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "keeper.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  const app = toBase58(address(1)), past = BigInt(columnAt(Date.now()) - 2);
+  writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
+  /** What the contract has there: a tap that counts, and one after it that nobody decided on. */
+  let [counts, waits] = [true, 1];
+  let connected = () => {};
+  t.mock.method(Tapline.v0_1.tapOf, "view", (async () => (counts ? square(true, waits, 9n) : { value: undefined, stateBlockHeight: 9n })) as never);
+  const until = async (done: () => boolean) => {
+    for (let i = 0; !done() && i < 40; i++) await new Promise((next) => setTimeout(next, 50));
+  };
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async ({ invocation }: { invocation: { entrypoint: Uint8Array } }) => {
+        if (toBase58(invocation.entrypoint) !== toBase58(Tapline.v0_1.settle.entrypoint)) throw new Error("no");
+        if (waits) waits--;
+        else if (counts) counts = false;
+        else throw new Error("NoTap");
+        return { receipt: { blockHeight: 9n } };
+      },
+    }),
+    client: {
+      getEvents: async ({ cursor }: { cursor?: string }) => {
+        if (!cursor) return { events: [event("TapEvent", 1, past), event("LandEvent", 1, past)], nextCursor: "1" };
+        await until(() => !waits);
+        await new Promise((next) => setTimeout(next, 20));
+        return { events: [event("TapEvent", 1, past), event("SettleEvent", 1, past, PAIRS.btc.row, false)], nextCursor: null };
+      },
+    },
+    follow: (options: { connected: () => void }) => ((connected = options.connected), () => {}),
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
+  t.after(keeper.stop);
+  connected();
+  await until(() => !counts);
+  assert(!counts, "what counts there was never settled");
+});
 
 /** A keeper of a market that is up, on a session and a Stellar that are made up here. */
 async function keeping(t: TestContext, saved: object) {
@@ -382,9 +911,15 @@ async function keeping(t: TestContext, saved: object) {
     looking++;
     return hub.verdict(home, last).finally(() => looking--);
   });
-  t.mock.method(onStellar, "renew", async () => void calls.push("renew"));
+  t.mock.method(onStellar, "renew", async () => {
+    calls.push("renew");
+    if (world.stellarIsDown) throw new Error("Stellar does not answer");
+  });
+  const wrong = new Set<string>();
+  const signs = { went: (job: string, well: boolean) => void (well ? wrong.delete(job) : wrong.add(job)), over: (job: string) => void wrong.delete(job), alive() {} };
   t.mock.method(Tapline.v0_1.isTold, "view", async () => ({ value: world.told }));
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: world.free }));
+  t.mock.method(Tapline.v0_1.tapOf, "view", (async () => (world.fails ? square(true, 0, 9n) : { value: undefined, stateBlockHeight: 9n })) as never);
   let tip = 0n;
   let stream!: Pick<Parameters<Flyby["follow"]>[0], "connected" | "take">;
   const names = new Map((["open", "close", "settle", "keep", "report", "withdraw"] as const).map((name) => [toBase58(Tapline.v0_1[name].entrypoint), name]));
@@ -427,7 +962,7 @@ async function keeping(t: TestContext, saved: object) {
     client: { getEvents: async () => ({ events: [], nextCursor: null }), getChainTip: async () => ({ blockHeight: tip++ }) },
     follow: (options: typeof stream) => ((stream = options), () => {}),
   } as unknown as Flyby;
-  const start = (ending: boolean) => startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, ending, report: (event) => said.push(event) });
+  const start = (ending: boolean) => startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, ending, signs, report: (event) => said.push(event) });
   const settled = () => {
     world.told = false;
     stream.take([{ contract: app, ...event("SettleEvent", 1, 5n).event, block: 8, tx: "t" }]);
@@ -438,12 +973,17 @@ async function keeping(t: TestContext, saved: object) {
     world.free += amount;
   };
   /** Someone bets on row 12,000 of a column, or its price comes to that row. */
-  const bets = (player: number, column: number) => stream.take([{ contract: app, ...event("TapEvent", player, BigInt(column)).event, block: 8, tx: "t" }]);
+  const bets = (player: number, column: number) => stream.take((["TapEvent", "LandEvent"] as const).map((kind) => ({ contract: app, ...event(kind, player, BigInt(column)).event, block: 8, tx: "t" })));
   const touches = (column: number) => {
     const data = new CxsWriter();
-    data.writeUint64(12_000n * rules.row + 1n);
+    data.writeUint64(12_000n * PAIRS.btc.row + 1n);
     data.writeUint64(BigInt(column * 5) * 1_000_000_000n);
     stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8, tx: "t" }]);
+  };
+  /** An hour later on the clock alone, and then a minute. */
+  const hourLater = async () => {
+    ahead += 3_600_000;
+    await minutes();
   };
   let running!: Awaited<ReturnType<typeof start>>;
   /** Until what is under way with Stellar is over, or for a moment if the test has it take long. */
@@ -482,7 +1022,7 @@ async function keeping(t: TestContext, saved: object) {
     await pause();
     return did("open") - before;
   };
-  return { calls, did, kept, said, hub, world, begin, settled, bets, touches, moves, minutes, opened, soon, pause, file };
+  return { calls, did, kept, said, hub, world, wrong, begin, settled, bets, touches, moves, minutes, hourLater, opened, soon, pause, file };
 }
 const HOME = StrKey.encodeContract(Buffer.alloc(32, 7));
 const OWNER = { owner: "33".repeat(32) };
@@ -490,11 +1030,11 @@ const OWNER = { owner: "33".repeat(32) };
 test("a market's contract on Stellar is made and its record lent once, and then it is told each minute if there is something new", async (t) => {
   const { calls, did, kept, world, begin, settled, moves, minutes, pause, file } = await keeping(t, OWNER);
   await begin();
-  assert.deepEqual(calls.filter((name) => !["open", "close"].includes(name)), ["faucet", "make", "keep", "lend", "report", "renew"]);
+  assert.deepEqual(calls.filter((name) => !["open", "close"].includes(name)), ["faucet", "make", "keep", "lend", "report"]);
   assert.equal(kept(), 1);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).home, HOME);
   await minutes(2);
-  assert.equal(did("report"), 1, "nothing is new");
+  assert.deepEqual([did("report"), did("renew")], [1, 1], "nothing is new, and its contract is looked at");
   settled();
   world.fails = true;
   await minutes();
@@ -612,6 +1152,25 @@ test("nothing is lent to a session without room", async (t) => {
   world.full = true;
   await begin();
   assert.deepEqual([did("keep"), did("lend")], [0, 0]);
+});
+
+test("its contract on Stellar is looked after once an hour while nothing can be told, and it's told if that fails", async (t) => {
+  const { did, wrong, world, begin, minutes, hourLater } = await keeping(t, { ...OWNER, home: HOME });
+  [world.full, world.stellarIsDown] = [true, true];
+  const keeper = await begin();
+  await minutes(3);
+  assert.deepEqual([did("renew"), did("keep"), wrong.size], [1, 0, 0]);
+  await hourLater();
+  assert.deepEqual([did("renew"), [...wrong]], [2, [`renew ${HOME}`]]);
+  world.stellarIsDown = false;
+  await hourLater();
+  assert.deepEqual([did("renew"), did("keep"), wrong.size], [3, 0, 0]);
+  world.stellarIsDown = true;
+  await hourLater();
+  await hourLater();
+  assert.equal(wrong.size, 1);
+  await keeper.stop();
+  assert.equal(wrong.size, 0, "a market that is over has nothing left to renew");
 });
 
 test("a market goes on while Stellar does not answer, and asks the faucet once", async (t) => {
@@ -886,7 +1445,7 @@ test("a market is made on its own pair's feed, with that pair's row and margin",
   } as unknown as Flyby;
   const file = join(dir, "market.json");
   await assert.rejects(startKeeper(flyby, { file, pair: PAIRS.xlm, pool: 0n, leastStake: 1n, report: () => {} }), stop);
-  const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, more: PAIRS.xlm.more, lead: BigInt(LEAD), leastStake: 1n };
+  const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, share: PAIRS.xlm, wildest: PAIRS.xlm.wildest, lead: BigInt(LEAD), leastStake: 1n, mostPayout: 500n * DOLLAR };
   assert.deepEqual(made, Tapline.v0_1.initialize.invocation(address(5), gas(), asked).calldata);
 });
 

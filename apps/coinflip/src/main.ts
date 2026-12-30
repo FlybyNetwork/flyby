@@ -452,12 +452,13 @@ const { again } = flyby.watch({
     // Neither of these, it may be over, and this page have missed it.
     const isThere = !!sent && (seats.some((one) => one.heads === sent.heads && one.stake === sent.stake) || (!!flip && me.hashIn(flip) === sent.hash));
     const ask = sent && !isThere && !isSending ? sent : flip ? undefined : air?.flip;
-    const done = ask && await me.landed(ask);
+    let isOld = false;
+    const done = ask && await me.landed(ask, undefined, () => { isOld = true; });
     // What it won may be newer than what was read before.
     const money = done ? await me.balance() : held;
-    return { found, all, held: money, approved, before, done, seat: seats[0] ?? old?.seat, old, lost: done ? undefined : ask };
+    return { found, all, held: money, approved, before, done, seat: seats[0] ?? old?.seat, old, lost: done ? undefined : ask, isOld };
   },
-  show: ({ found, all, held, approved, before, done, seat: mine, old, lost }) => {
+  show: ({ found, all, held, approved, before, done, seat: mine, old, lost, isOld }) => {
     [now, count, ready] = [found, all, approved && held >= TOKEN];
     if (before === turn) {
       seat = mine;
@@ -467,7 +468,7 @@ const { again } = flyby.watch({
     if (found.flip) up(found.flip);
     follow(old);
     if (done) void land(done);
-    if (lost) miss(lost);
+    if (lost) miss(lost, isOld);
     else gone = undefined;
     draw();
   },
@@ -491,6 +492,7 @@ function follow(old?: Older) {
   if (old?.flip && !behind) say(`Your ${xlm(old.flip.stake)} XLM are still in the air in an older version of this game. If that coin never lands, they come back.`);
   behind = old?.flip && { app: old.app, flip: old.flip };
   if (behind) reveal(behind.flip, behind.app);
+  if (old?.isOld) say("Your last flip in an older version of this game was longer ago than this session keeps, so we can't tell how it ended. Your balance is right either way.");
   if (!old?.landed) return;
   const { flip, heads } = old.landed;
   const won = me.hasWon(old.landed);
@@ -500,7 +502,7 @@ function follow(old?: Older) {
 }
 
 /** Gives a flip up whose end is not found, or the page would wait for it for ever. */
-function miss(lost: Sent | Flip) {
+function miss(lost: Sent | Flip, isOld: boolean) {
   const sent = "hash" in lost ? lost : undefined;
   const id = sent?.hash ?? idOf(lost as Flip);
   if (sending) return;
@@ -515,7 +517,9 @@ function miss(lost: Sent | Flip) {
     air = undefined;
     turn++;
   }
-  say(sent?.left ? `Your ${xlm(sent.stake)} XLM are back.` : "We can't find how your last flip ended, or whether it happened. Your balance is right either way.");
+  say(sent?.left ? `Your ${xlm(sent.stake)} XLM are back.`
+    : isOld ? "Your last flip is older than this session keeps, so we can't tell how it ended. Your balance is right either way."
+    : "We can't find how your last flip ended, or whether it happened. Your balance is right either way.");
   void again();
 }
 
@@ -545,10 +549,9 @@ function reveal(flip: Flip, app?: ContractAddress) {
   me.open(flip, app).catch((e) => {
     console.warn(e);
     if (landing && idOf(landing) === mine.id) return;
-    if (e instanceof Told) return say(e.message);
-    say("The session hasn't taken your secret yet, and the coin can't land without it. This page tries again.");
-    // The next look tries again.
-    if (opening === mine) opening = undefined;
+    say(e instanceof Told ? e.message : "The session hasn't taken your secret yet, and the coin can't land without it. This page tries again.");
+    // The next look tries again, unless this browser doesn't have the secret.
+    if (opening === mine && (!(e instanceof Told) || e.cause)) opening = undefined;
   });
 }
 setInterval(() => {
@@ -594,10 +597,13 @@ $("proof").addEventListener("beforetoggle", async (e) => {
     void compare(one, value, isShown);
   } catch (why) {
     console.warn(why);
-    if (isShown()) tell(why instanceof Told ? why.message : "The session doesn't answer, so it can't be checked right now.", "");
+    if (!isShown()) return;
+    tell(why instanceof Told ? why.message : "The session doesn't answer, so it can't be checked right now.", "");
+    if (why instanceof Told && onTestnet) $("verdict").replaceChildren(why.message, " Stellar keeps one hash of all flips. ", itsContract());
   }
 });
 
+const itsContract = () => Object.assign(document.createElement("a"), { href: pageOf(contracts.home), target: "_blank", rel: "noreferrer", textContent: "See its contract" });
 const onTestnet = flyby.status.network.passphrase.startsWith("Test");
 /** Tells whether Stellar has this flip, as soon as it does and while the proof is open. */
 async function compare(one: Done, value: string, isShown: () => boolean) {
@@ -622,8 +628,7 @@ async function compare(one: Done, value: string, isShown: () => boolean) {
       return e instanceof Told ? e.message : "Stellar doesn't answer right now, and this page looks again until it does.";
     });
     if (!isShown()) return;
-    const there = { href: pageOf(contracts.home), target: "_blank", rel: "noreferrer", textContent: "See its contract" };
-    $("stellar").replaceChildren(text, ...(hash ? [` ${hash} `, ...(onTestnet ? [Object.assign(document.createElement("a"), there)] : [])] : []));
+    $("stellar").replaceChildren(text, ...(hash ? [` ${hash} `, ...(onTestnet ? [itsContract()] : [])] : []));
     if (isDone) return;
     await new Promise((done) => setTimeout(done, 3000));
   }

@@ -4,7 +4,7 @@ import { FaucetEmpty, NoAnswer, NoTokens, NotTaken, TooFewTokens } from "@flyby/
 import { TooLittle } from "./account.ts";
 import { typed } from "./money.ts";
 import { WalletError } from "./wallet.ts";
-import { isSure, whyNot } from "./why.ts";
+import { isSure, unanswered, whyNot } from "./why.ts";
 
 mock.method(console, "warn", () => {});
 
@@ -33,14 +33,22 @@ test("whatever Stellar or its faucet did, it is said in words with something to 
     [new Error("Transaction failed! Cannot parse result."), /failed, so nothing changed\. Try again/],
     [new Error("The token refused: the balance is too low"), /too little for that. Try a smaller amount/],
     [new Error("The token refused: the account has no trustline for it"), /approve it in your wallet/],
+    [new NotTaken("Stellar doesn't say whether this address can be paid, so nothing was sent. Try again in a moment"), /Stellar didn't answer.*Nothing was sent. Try again/],
     // Of dollars as well as of XLM.
     [new Error("The hub refused: OverCap"), /^The session holds as much of this token as it may, so it can't take more/],
     [new Error("StillRolling"), /look at what you have/],
     [new TooLittle(), /too little XLM.*try again/],
     [new FaucetEmpty("Too many faucet requests from your network, which has had its share for now. Try again in 2 minutes"), /^Your network has had its share.* Try again in 2 minutes\.$/],
     [new FaucetEmpty("The faucet has no test dollars right now"), /^The test faucet is empty/],
+    [new FaucetEmpty("Too many calls"), /^Too many calls from your network, so nothing was sent/],
   ] as const;
   for (const [e, means] of said) assert.match(whyNot(e), means);
+});
+
+test("while the session waits for its computer's clock, it is said for how long", async () => {
+  const { setBack } = await import("../gateway/src/server.ts");
+  assert.equal(whyNot(new NotTaken(setBack(39_100))), "The clock of the session's computer was set back, so nothing was sent. You can still withdraw. Try the rest again in 40 seconds.");
+  assert.match(whyNot(new NotTaken(setBack(3_500_000))), /again in 59 minutes\.$/);
 });
 
 test("one who is offline hears that, and whether anything was sent", (t) => {
@@ -58,6 +66,11 @@ test("one who is offline hears that, and whether anything was sent", (t) => {
 
 test("only what may have gone through is said to have, and nothing that was not sent is", () => {
   assert.match(whyNot(new NoAnswer("Stellar may have taken the call")), /may still have gone through/);
+  const other = "Another session runs here now, and it takes no call that was signed for the one before";
+  assert.equal(whyNot(new NotTaken(other)), "A new session has started. Reload the page to join it.");
+  assert.match(whyNot(new NoAnswer(`No answer to the call: ${other}`)), /^A new session has started\. Your last press may still have counted in the one before\. Reload/);
+  assert.equal(unanswered(new NoAnswer(`No answer to the call: ${other}`), "It will show here"), whyNot(new NoAnswer(other)));
+  assert.equal(unanswered(new NoAnswer("No answer"), "It will show here"), "It will show here");
   assert.match(whyNot(new NoTokens("This account has no session tokens")), /Look before you try again/);
   for (const text of ["Nothing was sent: x", "Too many calls", "You did not confirm it, so nothing was signed"]) {
     assert.match(whyNot(new NotTaken(text)), /[Nn]othing was sent/);

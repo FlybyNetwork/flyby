@@ -22,16 +22,20 @@ test_snapshots/
 *.log
 apps/tapline/public/market.json
 apps/tapline/public/market-xlm.json
+apps/tapline/public/income.json
 apps/exchange/public/market.json
 apps/*/public/game.json
 # Bought models, moves and sounds, which may not be passed on as files.
 apps/holdfast/game/
 apps/*/public/app.json
 apps/*/public/house.json
+apps/*/public/alive.json
+apps/*/public/app-kept.json
 apps/*/public/shop.json
 apps/*/public/shop/
 site/public/counter.json
 site/public/oracle.json
+site/public/*-kept.json
 __pycache__/
 .DS_Store
 engine-bin/

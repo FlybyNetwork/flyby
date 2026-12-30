@@ -1,14 +1,15 @@
 <title>Gateway over HTTP</title>
-<meta name="description" content="The seven endpoints of a Flyby gateway, with the engine methods it lets through." />
+<meta name="description" content="The eight endpoints of a Flyby gateway, with the engine methods it lets through." />
 <article>
 <h1>Gateway over HTTP</h1>
-<p class="lede">These seven endpoints are all a client needs, in any language. The TypeScript SDK uses nothing else.</p>
+<p class="lede">These eight endpoints are all a client needs, in any language. The TypeScript SDK uses nothing else.</p>
 <p>Bodies are JSON, and any website may call. There's an <a href="/openapi.json">OpenAPI description</a> too.</p><section id="status">
 <h2><code>GET /status</code></h2>
-<p>Describes the session, without waking it. Two additions do more:</p>
+<p>Describes the session, without waking it. Three additions do more:</p>
 <ul>
 <li><code>/status?shown</code> keeps blocks coming for five more seconds. Use it if your page shows the block height and someone is there.</li>
 <li><code>/status?open</code> lets the session slow down, but not rest. Use it in a program that has something open for someone, such as a bet.</li>
+<li><code>/status?accounts</code> adds <code>accounts</code>: the session accounts of the operator's own programs and tests in <code>ours</code>, and of its bots in <code>bots</code>. <a href="/docs/operator/#accounts">Where the list comes from</a>.</li>
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/status</code></pre><pre data-name="Answer, shortened"><code>{
   "network": { "rpcUrl": "https://soroban-testnet.stellar.org", "passphrase": "Test SDF Network ; September 2015", … },
   "hub": "CAWRDNEASUDTKWKZ7RCJU46CFM5KRSSNT43YPOZK3REPEPKWVURSOKIR",
@@ -26,18 +27,27 @@
   "freeGb": 1717,
   "memory": 0.004,
   "cashOuts": { "waiting": 0, "seconds": 0, "failed": 0 },
-  "link": { "waiting": 2, "seconds": 3, "refused": 0, "heard": 1 }
+  "link": { "waiting": 2, "seconds": 3, "longest": 3, "refused": 0, "heard": 1, "read": 0 }
 }</code></pre><p>Addresses starting with C are on Stellar, the others on the session, in base58. <a href="/docs/reference/typescript/#Status">What each field means</a>. Some show up only when they apply:</p>
 <ul>
 <li><code>"held": true</code>, in <code>cashOuts</code>: nobody is paid, as the hub's books have less than the session owes.</li>
+<li><code>"noPrice": ["BTC/USD"]</code>: these price contracts have had no price in the last minute.</li>
+<li><code>"uncounted": true</code>, in <code>cashOuts</code>: the session has just started and has not yet counted the hub's books. Nobody is paid before that.</li>
 <li><code>"reset": true</code>, in <code>link</code>: Stellar's network has begun again, as a test network does now and then, and the session's hub is gone.</li>
-<li><code>"noTrustline": 1</code> and <code>"tooLittle": 1</code>, in <code>cashOuts</code>: how many of the <code>failed</code> go to an account without a trustline for the token, and how many would open an account with less than 1 XLM.</li>
+<li><code>"index": 400</code>, in <code>link</code>: for so many seconds the engine's index of events has been behind, so nobody hears of new commits and cash-outs. It shows up after five minutes.</li>
+<li><code>"noTrustline": 1</code>, <code>"tooLittle": 1</code> and <code>"fullOrFrozen": 1</code>, in <code>cashOuts</code>: how many of the <code>failed</code> go to an account without a trustline for the token, how many would open an account with less than 1 XLM, and how many go to one whose trustline is full or frozen.</li>
 <li><code>"closed": {"C…": {"why": "limit", "seconds": 40000}}</code>, in <code>cashOuts</code>: the tokens that the hub pays to nobody for now, and about how long. <code>limit</code> is the most that <a href="/docs/operator/#owner">the operator's owner</a> lets go in a day, and with <code>paused</code> they stopped all payouts for a while. What waits stays owed, and doesn't count in <code>seconds</code> meanwhile.</li>
 <li><code>"spaced": 3</code>, in <code>cashOuts</code>: how many more wait for their turn, as their player has had the operator's most for a day. They aren't in <code>waiting</code>.</li>
 <li><code>"over": 1</code>, in <code>link</code>: how many apps have commits that wait, as the app has cost its share of the day's fees.</li>
+<li><code>"putOff": 17000</code>, in <code>link.results</code>: in so many seconds the next <a href="/docs/operator/">results</a> are posted, later than usual as the last ones cost much. What a cash-out needs is posted at once.</li>
+<li><code>"newKeys": 5200000</code>, in <code>link</code>: other keys <a href="/docs/operator/#new-keys">were announced</a> to sign for the operator, and can take over from this ledger.</li>
+<li><code>"unsettled": true</code>, in <code>feeds</code>: <a href="/docs/prices/#sources">the exchanges disagree about the price</a>, or did within the last five seconds.</li>
+<li><code>"missing": {"why": "Too few exchanges are heard", "seconds": 12}</code>, in <code>feeds</code>: there's no price, why, and for how long. Show the reason if you like, but don't compare it: the words can change.</li>
+<li><code>"waits": 40</code>: the clock of the session's computer <a href="/docs/operator/#set-back">was set back</a>. It takes no calls for at least this many seconds, and up to two more if a price is away, but for those that bring money out.</li>
 <li><code>"onDemand": true</code>: blocks come as calls do, and <code>blockMs</code> is the least time between two.</li>
 <li><code>"resting": true</code>: nobody is there. If blocks come as calls do, it then posts prices once a second, unless something is open or a payout waits. The market maker's offers and Tapline's squares are gone meanwhile. The first call without <a href="#background"><code>background</code></a> brings all of it back, after fresh prices.</li>
 <li><code>"hoursLeft": 7</code>: how long the disk lasts, until the session takes only cash-outs, if it goes on filling as in the last hour.</li>
+<li><code>"oldestBlock": 48201</code>: the events and receipts of older blocks <a href="/docs/operator/#old-blocks">are gone</a>. A missing receipt doesn't tell then whether an older call ran.</li>
 <li><code>"full": true</code>: the session is short of room and takes only cash-outs.</li>
 </ul>
 </section>
@@ -48,7 +58,7 @@
 <tr><td><code>getBlockByHeight</code></td><td>One block</td><td><code>blockHeight</code></td></tr>
 <tr><td><code>getChainConfig</code></td><td>Gas, size limits and other rules</td><td>Nothing</td></tr>
 <tr><td><code>getServerLimits</code></td><td>What one request may ask for</td><td>Nothing</td></tr>
-<tr><td><code>getNetworkInfo</code></td><td>The network a transaction is signed for. It is <a href="/security/#one-key">the same on all our sessions</a></td><td>Nothing</td></tr>
+<tr><td><code>getNetworkInfo</code></td><td>What a transaction is signed for. <a href="/security/#one-key">Each session has its own</a>, unless it started before 29 December 2026</td><td>Nothing</td></tr>
 <tr><td><code>getVersionInfo</code></td><td>The engine's wire format and methods</td><td>Nothing</td></tr>
 <tr><td><code>sendTransaction</code></td><td>Takes a signed call, gives its hash. Refused with <code>-32602</code> if the account's Ed25519 key didn't sign it, or if the session takes only cash-outs</td><td><code>signedTransaction</code></td></tr>
 <tr><td><code>getTransactionStatus</code></td><td>Where a call has got to. Waits up to 500 ms for news, so ask again at once</td><td><code>transactionHash</code></td></tr>
@@ -81,7 +91,7 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </section>
 <section id="blocks">
 <h2><code>GET /blocks</code></h2>
-<p>Up to 100 blocks from the one you name, with every call as it was signed. The newest is left out, as a crash can still undo it. A very long block comes alone and in parts: <code>more</code> is the call to go on from, as in <code>/blocks?from=2&amp;call=40</code>.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
+<p>Up to 100 blocks from the one you name, with every call as it was signed. The newest is left out, as a crash can still undo it. The header <code>newest-block</code> says how far you can read now. A very long block comes alone and in parts: <code>more</code> is the call to go on from, as in <code>/blocks?from=2&amp;call=40</code>. Of a session that <a href="/docs/operator/#old-blocks">lets old blocks go</a> they come from packed files. If those are gone too, the answer is 410, with the oldest block there is. With <code>of=</code> and the session's hub, operator and port from <code>/status</code>, a dot between them, another session at this address answers 409.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/blocks?from=2"</code></pre><pre data-name="Answer, shortened"><code>[{
   "height": 2,
   "time": "1798072177437073000",
   "txsHash": "EwFP…t4jJE",
@@ -96,6 +106,25 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 </ol>
 <p>A <a href="/docs/council/">council member</a> does this for every block, and anyone can run one.</p>
 </section>
+<section id="calls">
+<h2><code>GET /calls</code></h2>
+<p>Who called the session in the last hour, or since the gateway started: the operator's own programs in <code>ours</code>, its bots in <code>bots</code>, and every account that isn't on <a href="/docs/operator/#accounts">the operator's list</a> in <code>others</code>.</p>
+<p>Each has how many <code>calls</code> were sent, from how many <code>accounts</code>, and the <code>newest</code> 25. <code>contracts</code> is empty if a call only deploys one. A call counts once it's in a block, also if the contract refused it there. Only an engine with <a href="/docs/operator/#our-engine">our patches</a> tells the gateway of that. With Thruput's release a call counts when it's sent.</p><pre data-name="Ask"><code>curl http://127.0.0.1:8787/calls</code></pre><pre data-name="Answer, shortened"><code>{
+  "since": 1798412700000,
+  "at": 1798416000000,
+  "ours": { "calls": 4120, "accounts": 9, "newest": […] },
+  "bots": { "calls": 880, "accounts": 14, "newest": […] },
+  "others": {
+    "calls": 37,
+    "accounts": 2,
+    "newest": [{ "account": "8uwD…uCmG", "at": 1798415998120, "tx": "ExfS…HdaP", "contracts": ["3nbG…QAYb"] }, …]
+  }
+}</code></pre>
+</section>
+<section id="state">
+<h2><code>GET /state</code></h2>
+<p>The newest state that the engine wrote down: one file with all that contracts store, from which another engine <a href="/docs/council/#recent">can go on</a>. 404 while there is none.</p>
+</section>
 <section id="faucet">
 <h2><code>POST /faucet</code></h2>
 <p>Test networks only.</p>
@@ -105,9 +134,24 @@ data: [{"contract":"5cejLWJH2Vp8JcxJzHKtFmucBMLMJjaJfz9sqtvPYpRB","topics":["cc8
 <li><code>tokens</code>, optional, asks for 1 to 20 instead of 20. A call needs more than 5 at hand and uses hardly any.</li>
 <li><code>xlm</code>, optional, asks for 1 to 1,000 test XLM on the session at once. An address may have 30,000 at once, and as much again over each hour, but at one moment at most a third of what the faucet has left. If the operator set a small limit, one address can still empty the faucet within an hour or two. Only what came counts.</li>
 <li>The answer's <code>xlm</code> says whether the XLM came. If it's <code>false</code>, the rest still came, and you can deposit XLM from Stellar. After a 502 it may have come, so look at the balance. After a 424 it didn't, but a new Stellar account may be there.</li>
-<li>An address may ask 30 times at once for each 2 GB that the engine has, and 30 times more over each hour, or as many as at once if that is fewer. A request for 6 tokens or fewer counts as six twentieths of one, so on the public session, with 4 GB, 200 new users can share an address at once, and 100 more each hour.</li>
+<li>An address gets tokens for a third of what can still be stored, at most 600 for each 2 GB that the engine has, and those 600 again over each day. A request for fewer than 6 tokens counts as one for 6, so on the public session, with 4 GB, up to 130 new users can share an address at once.</li>
 </ul><pre data-name="Ask"><code>curl http://127.0.0.1:8787/faucet \
   -d '{ "engine": "8uwDthWbWbDPyMxXCnNRDQDmNhJrsn4MfrBGgbjJuCmG", "stellar": "G…", "xlm": 100 }'</code></pre><pre data-name="Answer"><code>{ "xlm": true }</code></pre>
+</section>
+<section id="council">
+<h2><code>GET /council</code></h2>
+<p>Who signs with the operator, in the order the hub knows them. <code>joining</code> are those whom a change that the operator has proposed would bring in. They watch, and sign nothing yet. <code>time</code> is the session's clock.</p><pre data-name="Ask"><code>curl "http://127.0.0.1:8787/council"</code></pre><pre data-name="Answer, shortened"><code>{ "threshold": 4, "time": 1798570000000, "members": [{
+  "key": "GDTW…",
+  "said": "{\"name\":\"Attic\",\"by\":\"Ada\",\"state\":\"watching\",\"block\":2350114,\"signs\":true,…}",
+  "by": "5d01…9c.kZ0r…Bg==",
+  "on": true,
+  "ago": 0
+}, …], "joining": [] }</code></pre>
+<p><code>said</code> is a <a href="/docs/reference/typescript/#CouncilReport"><code>CouncilReport</code></a> that the member wrote. <code>by</code> is the SHA-256 of it in hex, a dot, and the signature of <code>flyby question &lt;hash&gt;</code> by its key, in base64. Check that, or the operator could have made it up. Whether it's <code>on</code> is the operator's word.</p>
+</section>
+<section id="council-line">
+<h2><code>POST /council</code></h2>
+<p>For members only, whose calls <code>npm run member</code> makes. The answer brings what the operator asks them, so they need no open port. Anybody else gets a 403.</p>
 </section>
 <section id="names">
 <h2><code>GET /names</code></h2>

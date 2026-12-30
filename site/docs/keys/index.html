@@ -23,7 +23,7 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32&gt;) -&gt; Result&
         .instance()
         .get(&amp;Key::Session)
         .ok_or(Error::NoSession)?;
-    let state = Bytes::from_array(&amp;env, &amp;stored(&amp;env, &amp;user).to_be_bytes());
+    let state = stored(&amp;env, &amp;user).to_state(&amp;env);
     Ok(hub(&amp;env).delegate_checked(
         &amp;env.current_contract_address(),
         &amp;user.to_xdr(&amp;env),
@@ -45,17 +45,16 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32&gt;) -&gt; Result&
     );
 }
 
-/// Any number of these fit in one block: a `Balance` adds them up.
 pub fn increment(&amp;mut self, delegation: u64) {
     self.only_player(delegation);
-    self.counts.at_mut(&amp;delegation).increase(1);
+    self.add(delegation, 1);
 }</code></pre>
 </section>
 <section id="limit-it">
 <h2>Limit the key</h2>
-<p>On the session the key is a full account. A thief can call any contract with it, and spend or cash out all it holds.</p>
+<p>On the session the key is a full account. A thief can call any contract with it, and spend or withdraw all it holds.</p>
 <ul>
-<li>Deposit what one sitting needs, and cash out after it.</li>
+<li>Deposit what one sitting needs, and withdraw after it.</li>
 <li>Have your contract take only what the user allowed with <code>flyby.approve</code>.</li>
 <li>To replace a key, release the record. The next lock names a new one.</li>
 <li>For a time limit, send an end time in <code>data</code> and refuse later moves. The <a href="/docs/templates/budget/">budget template</a> does this, and limits how fast the key spends.</li>

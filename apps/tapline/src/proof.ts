@@ -121,10 +121,10 @@ export async function commitsOf({ network }: Flyby["status"], home: string, from
 /** The ledger that a cursor of Stellar's is in. */
 export const sequenceOf = (cursor: string) => Number(BigInt(cursor.split("-")[0]!) >> 32n);
 
-/** `height` is a row's in the feed's units. */
+/** A bet's `height` is its row's, in the feed's units. */
 export async function check(
-  { client, status }: Pick<Flyby, "client" | "status">, { feed, home, height }: { feed: ContractAddress; home: string; height: bigint },
-  bet: { column: number; row: number }, server?: Server,
+  { client, status }: Pick<Flyby, "client" | "status">, { feed, home }: { feed: ContractAddress; home: string },
+  bet: { column: number; row: number; height: number }, server?: Server,
 ): Promise<Checked> {
   const from = bet.column * COLUMN;
   const until = from + COLUMN;
@@ -142,12 +142,23 @@ export async function check(
   const isKnown = (bars.some(({ high }) => high > 0n) && !mayLack) || (isWhole && compared.every(({ isSame }) => isSame));
   return {
     bars,
-    end: isKnown ? outcome(range, bet.column, bet.row * Number(height), Number(height)) : undefined,
+    end: isKnown ? outcome(range, bet.column, bet.row * bet.height, bet.height) : undefined,
     commits: compared,
     isWhole,
     isSoon: !isWhole && now < until + SOON_SECONDS,
     isPast: from < now - KEPT,
   };
+}
+
+const RESULT = { won: "touched", lost: "missed", back: "returned" };
+/** What the prices make of a square, beside what the board said of the bet there. */
+export function comparedOf(square: string, end: NonNullable<Checked["end"]>, told?: string) {
+  const by = `By these prices, ${square} was ${RESULT[end]}`;
+  if (!told || !(told in RESULT)) return `${by}.`;
+  if (told === end) return `${by}, as the board said.`;
+  // With too few prices the stake comes back too, but then these say so as well.
+  if (end === "won" && told === "back") return `${by}, and the board said that the stake came back. That's what a touch pays at 1x, which is what a tap counts at if nobody decides it before the feed has forgotten its price.`;
+  return `${by}, but the board said ${RESULT[told as keyof typeof RESULT]}.`;
 }
 
 /** What a check shows of the session's prices, in words. */

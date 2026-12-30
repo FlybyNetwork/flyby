@@ -3,6 +3,7 @@ import { Alone } from "../../alone.ts";
 import { $, whyNot } from "../../buttons.ts";
 import { CELL } from "../../cell.ts";
 import { silent, whenClosing } from "../../closing.ts";
+import { pageOf } from "../../explorer.ts";
 import { Told, xlm } from "../../money.ts";
 import { type Names, whenMoved } from "../../moved.ts";
 import { nameOf, nameTag } from "../../names.ts";
@@ -631,7 +632,7 @@ for (;;) {
     void me.approved().catch(console.warn);
     here({ flyby, contracts });
     game.follow(flyby, engineAddress(contracts.app));
-    $<HTMLAnchorElement>("contract").href = `https://testnet.steexp.com/contract/${contracts.home}`;
+    $<HTMLAnchorElement>("contract").href = pageOf(contracts.home);
     trouble = "";
     break;
   } catch (e) {

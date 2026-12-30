@@ -37,11 +37,13 @@ export namespace budget {
 
   export namespace v0_1 {
 
-    export interface Budget { "owner": __gh_codegen.flyby_engine$v0_1$StellarAddress; "agent": __gh_protocol.ContractAddress; "to": __gh_protocol.ContractAddress; "per_minute": bigint; "ends": bigint; "time": bigint; "total": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "spent": bigint; "full_at": bigint; "over": boolean; "returned": bigint; "over_in": bigint; "order": bigint; }
+    export interface Budget { "owner": __gh_codegen.flyby_engine$v0_1$StellarAddress; "programs": __gh_codegen.budget$v0_1$Program[]; "ends": bigint; "time": bigint; "total": bigint; "from": __gh_protocol.ContractAddress; "left": bigint; "spent": bigint; "over": boolean; "returned": bigint; "over_in": bigint; }
 
-    export type BudgetError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n;
+    export type BudgetError = 1n | 2n | 3n | 4n | 5n | 6n | 7n | 8n | 9n | 10n | 11n | 12n | 13n;
 
     export interface Config { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; "tasks": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; }
+
+    export interface Program { "agent": __gh_protocol.ContractAddress; "to": __gh_protocol.ContractAddress; "per_minute": bigint; "full_at": bigint; "spent": bigint; "order": bigint; }
 
     export interface FundEvent extends __gh_client_contract.DecodedContractEvent<
       "FundEvent",
@@ -67,12 +69,23 @@ export namespace budget {
     export interface PayEvent extends __gh_client_contract.DecodedContractEvent<
       "PayEvent",
       { "budget": bigint; "to": __gh_protocol.ContractAddress },
-      { "amount": bigint; "order": bigint }
+      { "agent": __gh_protocol.ContractAddress; "amount": bigint; "order": bigint }
     > {}
 
     export interface PayEventFilter {
       "budget"?: __gh_client_contract.ContractEventFilterValue<bigint>;
       "to"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
+    }
+
+    export interface StopEvent extends __gh_client_contract.DecodedContractEvent<
+      "StopEvent",
+      { "budget": bigint; "agent": __gh_protocol.ContractAddress },
+      {  }
+    > {}
+
+    export interface StopEventFilter {
+      "budget"?: __gh_client_contract.ContractEventFilterValue<bigint>;
+      "agent"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
     }
   }
 }
@@ -274,20 +287,16 @@ export const spec: __gh_client_contract.ContractSpec = {
         type_params: [],
         fields: [
           { name: __gh_s("owner"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
-          { name: __gh_s("agent"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-          { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
-          { name: __gh_s("per_minute"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("programs"), ty: { v: __gh_contract_spec.ContractTypeKind.Vector, vector: { element: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("budget"), major: __gh_s("0.1"), module_path: __gh_s("budget"), declared: __gh_s("Program") }, args: [] } }, max_len: 4294967295n } } },
           { name: __gh_s("ends"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("time"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("total"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("from"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("left"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("spent"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
-          { name: __gh_s("full_at"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("over"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
           { name: __gh_s("returned"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("over_in"), ty: { v: __gh_contract_spec.ContractTypeKind.I64 } },
-          { name: __gh_s("order"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -308,6 +317,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("NotOver"), value: 10n },
           { name: __gh_s("TooMuch"), value: 11n },
           { name: __gh_s("OrderPaid"), value: 12n },
+          { name: __gh_s("Stopped"), value: 13n },
         ],
       },
     },
@@ -321,6 +331,21 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("home"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("flyby-engine"), major: __gh_s("0.1"), module_path: __gh_s("flyby_engine"), declared: __gh_s("StellarAddress") }, args: [] } } },
           { name: __gh_s("tasks"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("budget"), major: __gh_s("0.1"), module_path: __gh_s("budget"), declared: __gh_s("Program") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("agent"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+          { name: __gh_s("per_minute"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("full_at"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("spent"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
+          { name: __gh_s("order"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -375,8 +400,19 @@ export const spec: __gh_client_contract.ContractSpec = {
         { name: __gh_s("to"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
       ],
       fields: [
+        { name: __gh_s("agent"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
         { name: __gh_s("amount"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
         { name: __gh_s("order"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+      ],
+    },
+    {
+      name: { crate_name: __gh_s("budget"), major: __gh_s("0.1"), module_path: __gh_s("budget"), declared: __gh_s("StopEvent") },
+      signature: __gh_protocol.topic(__gh_protocol_utils.fromHex("5d5b02c02605af6e7ed43fc85f843bd60d48a8d4f1d0ca1014596b571a0f79f8")),
+      topics: [
+        { name: __gh_s("budget"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+        { name: __gh_s("agent"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
+      ],
+      fields: [
       ],
     },
   ],
@@ -661,6 +697,7 @@ export const budget = {
       "NotOver": 10n,
       "TooMuch": 11n,
       "OrderPaid": 12n,
+      "Stopped": 13n,
     },
     FundEvent: __gh_client_contract.defineContractEvent<
       "FundEvent",
@@ -729,18 +766,43 @@ export const budget = {
         },
       ],
       fields: [
-        { name: "amount", type: spec.events[2]!.fields[0]!.ty },
-        { name: "order", type: spec.events[2]!.fields[1]!.ty },
+        { name: "agent", type: spec.events[2]!.fields[0]!.ty },
+        { name: "amount", type: spec.events[2]!.fields[1]!.ty },
+        { name: "order", type: spec.events[2]!.fields[2]!.ty },
+      ],
+      codecs: __gh_codecs,
+    }),
+    StopEvent: __gh_client_contract.defineContractEvent<
+      "StopEvent",
+      budget.v0_1.StopEvent["topics"],
+      budget.v0_1.StopEvent["fields"],
+      budget.v0_1.StopEventFilter
+    >({
+      name: "StopEvent",
+      signature: spec.events[3]!.signature,
+      topics: [
+        {
+          name: "budget",
+          type: spec.events[3]!.topics[0]!.ty,
+          representation: "u64",
+        },
+        {
+          name: "agent",
+          type: spec.events[3]!.topics[1]!.ty,
+          representation: "address",
+        },
+      ],
+      fields: [
       ],
       codecs: __gh_codecs,
     }),
   },
 } as const;
 
-export type BudgetsEvent = budget.v0_1.FundEvent | budget.v0_1.OverEvent | budget.v0_1.PayEvent;
+export type BudgetsEvent = budget.v0_1.FundEvent | budget.v0_1.OverEvent | budget.v0_1.PayEvent | budget.v0_1.StopEvent;
 
 export function decodeEvent(__gh_event: { topics: globalThis.Uint8Array[]; data: globalThis.Uint8Array }): BudgetsEvent | null {
-  return budget.v0_1.FundEvent.decode(__gh_event) ?? budget.v0_1.OverEvent.decode(__gh_event) ?? budget.v0_1.PayEvent.decode(__gh_event);
+  return budget.v0_1.FundEvent.decode(__gh_event) ?? budget.v0_1.OverEvent.decode(__gh_event) ?? budget.v0_1.PayEvent.decode(__gh_event) ?? budget.v0_1.StopEvent.decode(__gh_event);
 }
 
 // The types the namespaces above refer to, under names no declaration can capture.
@@ -748,5 +810,6 @@ export namespace __gh_codegen {
   export type budget$v0_1$Budget = budget.v0_1.Budget;
   export type budget$v0_1$BudgetError = budget.v0_1.BudgetError;
   export type budget$v0_1$Config = budget.v0_1.Config;
+  export type budget$v0_1$Program = budget.v0_1.Program;
   export type flyby_engine$v0_1$StellarAddress = flyby_engine.v0_1.StellarAddress;
 }

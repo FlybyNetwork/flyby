@@ -1,6 +1,8 @@
 // Fills in where the market is, which changes with each session.
 
-const GATEWAY = import.meta.env.VITE_GATEWAY ?? "http://127.0.0.1:8787";
+import { pageOf } from "../../explorer.ts";
+import { GATEWAY } from "../../gateway.ts";
+
 const $ = (id: string) => document.getElementById(id)!;
 const read = async <T>(url: string) => (await fetch(url)).json() as Promise<T>;
 
@@ -13,5 +15,5 @@ if (home) {
   $("home").title = home;
   $("there").hidden = $("record").hidden = false;
   const { network } = await read<{ network: { passphrase: string } }>(`${GATEWAY}/status`);
-  if (network.passphrase.startsWith("Test")) ($("home") as HTMLAnchorElement).href = `https://testnet.steexp.com/contract/${home}`;
+  if (network.passphrase.startsWith("Test")) ($("home") as HTMLAnchorElement).href = pageOf(home);
 }

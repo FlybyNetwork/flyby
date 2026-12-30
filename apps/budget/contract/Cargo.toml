@@ -5,6 +5,10 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+# For contracts/build.sh: a call that ends many budgets needs most of the 64K that a contract gets, and little stack.
+[package.metadata.flyby]
+stack = "12K"
+
 [lib]
 crate-type = ["rlib"]
 doctest = false
