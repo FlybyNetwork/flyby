@@ -366,7 +366,7 @@ test("a withdrawal asks for the trustline only if Stellar says that it isn't the
   assert.equal(seen.sent, 1);
 });
 
-test("while Stellar hangs, a withdrawal waits ten seconds to hear that the account isn't locked and needs no memo, and five for the rest", async (t) => {
+test("while Stellar hangs, a withdrawal waits ten seconds to hear that the account isn't locked, needs no memo and can take the coin, and five for the rest", async (t) => {
   const seen = stellar({ trusts: true, hasMemo: true }), owner = wallet(seen), who = { address: owner.address, how: "wallet" as const, signer: async () => owner };
   const XLM = Asset.native().contractId(net.passphrase), { getLedgerEntries } = rpc.Server.prototype;
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -395,15 +395,31 @@ test("while Stellar hangs, a withdrawal waits ten seconds to hear that the accou
   }
   only("account", "no memo");
   const goes = payable(net, who, token, () => {}, true);
-  assert.deepEqual([await after(4999, goes), await after(1, goes)], [false, true]);
+  assert.deepEqual([await after(9999, goes), await after(1, goes)], [false, true]);
   assert.equal(await goes, undefined);
   only("account", "data");
   const refused = assert.rejects(payable(net, who, token, () => {}, true), /needs a memo/);
-  await after(5000, refused);
+  await after(10_000, refused);
   await refused;
   only("account", "trustline", "no memo");
   const going = payable(net, who, token, () => {}, true);
   await after(5000, going);
   assert.equal(await going, 2n ** 63n - 1n - 990n);
   assert.deepEqual(seen, { made: 0, sent: 0, asked: 0 });
+
+  // A frozen account is found out by a slow server too, and only without an answer the withdrawal goes on.
+  stellar({ trusts: true, flags: 0 });
+  const { getLedgerEntries: answers } = rpc.Server.prototype;
+  for (const [ms, isFound] of [[9000, true], [11_000, false]] as const) {
+    mock.method(rpc.Server.prototype, "getLedgerEntries", async function (this: rpc.Server, key: xdr.LedgerKey) {
+      if (key.type === "data") return { entries: [] };
+      if (key.type === "trustline") await new Promise((done) => setTimeout(done, ms));
+      return answers.call(this, key);
+    });
+    const ends = payable(net, who, token, () => {}, true).then((room) => room, (e: Error) => e.message);
+    assert.equal(await after(9000, ends), isFound);
+    await after(1000, ends);
+    if (isFound) assert.match(String(await ends), /issuer .*frozen.*Nothing was sent/);
+    else assert.equal(await ends, undefined);
+  }
 });

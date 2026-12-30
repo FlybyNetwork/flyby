@@ -168,8 +168,9 @@ export function inTime<T>(question: Promise<T>, ms = ANSWER_MS): Promise<T> {
 export const CONFIRM = "Confirm it with your passkey. Each app now asks for that once, also if you've used it before, so it only pays the account that is really yours";
 
 /** Sees to it that whoever signed in can be paid a token, just before that. `step` is told what they wait for. A wallet's withdrawal goes on
- * without Stellar's answer about what the account can't take yet, which waits at the hub. Nothing goes to a wallet's account that may be locked or need a memo, or to a passkey's that may not be theirs alone, so that waits for the
- * answer. A passkey's account doesn't need the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
+ * without Stellar's answer about what the account can take, as a silent server mustn't hold up everybody. What it can't take waits at the hub,
+ * and if it's frozen, only the issuer can end that. Nothing goes to a wallet's account that may be locked or need a memo, or to a passkey's
+ * that may not be theirs alone, so that waits for the answer. A passkey's account doesn't need the XLM for fees that Friendbot gives. Returns how much more of the token a wallet's account can
  * take, if Stellar says so. */
 export async function payable(net: StellarNetwork, who: SignedIn, token: string, step: (text: string) => void, isWithdrawal = false): Promise<bigint | undefined> {
   if (who.how === "passkey") {
@@ -184,7 +185,7 @@ export async function payable(net: StellarNetwork, who: SignedIn, token: string,
     isWithdrawal ? needed(needsMemo(net, who.address)) : needsMemo(net, who.address),
     // Without an answer it goes on: what is sent to an account that isn't there yet waits for it.
     isCoin ? undefined : ask(entryOf(net, who.address)).then((entry) => !entry, unsaid("whether the account is there")),
-    isCoin && isWithdrawal ? ask(roomFor(net, who.address, token)).then((room) => ({ room }), unsaid("how much the account can take")) : undefined,
+    isCoin && isWithdrawal ? inTime(roomFor(net, who.address, token), NEEDED_MS).then((room) => ({ room }), unsaid("how much the account can take")) : undefined,
     isWithdrawal ? isStuckAt(net, who.address) : undefined,
   ]);
   if (hasMemo) throw new NotTaken("Your address needs a memo, which a withdrawal can't carry. Log in with an account of your own, not an exchange's");
