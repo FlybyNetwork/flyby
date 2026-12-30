@@ -7,9 +7,10 @@ import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type ContractAddress, deserializeSignedTransaction, Ed25519Signer, fromHex0x, hashTransaction, toBase58 } from "@thruputchain/client";
 import { Account, Address, Asset, contract as contracts, Keypair, MuxedAccount, nativeToScVal, Operation, rpc as stellar, SorobanDataBuilder, StrKey, type Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
-import { asOf, connect, deploy, gas, isLocked, leave, NETWORKS, NoAnswer, NotTaken, openFlyby, openHub, openWallet, run, until, type Wallet } from "@flyby/sdk";
+import { asOf, blockTime, connect, deploy, gas, isLocked, leave, NETWORKS, NoAnswer, NotTaken, openFlyby, openHub, openWallet, run, until, type Wallet } from "@flyby/sdk";
 import { ERC20, flyby_engine } from "@flyby/sdk/bindings/flyby_token.ts";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyKeys } from "@flyby/sdk/bindings/flyby_keys.ts";
 import { bringMore } from "../../apps/deposit.ts";
 import { Reach } from "../../sdk/src/reach.ts";
 import { engineCode } from "../src/artifacts.ts";
@@ -420,7 +421,7 @@ async function leftOpen(t: TestContext, at: string, tripMs = 0) {
   let isAway = false;
   /** A session with no room for streams, which answers all else. */
   let isFull = false;
-  let another = (_method: string, _id: number): Response | undefined => undefined;
+  let another = (_method: string, _id: number, _params: Record<string, string>): Response | undefined => undefined;
   t.mock.method(globalThis, "fetch", async (to: string, request?: RequestInit) => {
     asked.push({ at: performance.now(), to: String(to), method: /"method":"(\w+)/.exec(String(request?.body))?.[1] ?? "" });
     await sleep(tripMs);
@@ -432,7 +433,7 @@ async function leftOpen(t: TestContext, at: string, tripMs = 0) {
       return new Response(new ReadableStream({ start: (body) => body.enqueue(new TextEncoder().encode(": ready 1\n")) }));
     }
     const { id, method, params } = JSON.parse(String(request!.body));
-    const other = another(method, id);
+    const other = another(method, id, params);
     if (other) return other;
     if (method === "sendTransaction") {
       const transactionHash = toBase58(hashTransaction(deserializeSignedTransaction(fromHex0x(params.signedTransaction)).tx));
@@ -442,7 +443,7 @@ async function leftOpen(t: TestContext, at: string, tripMs = 0) {
     const says: Record<string, object | null> = {
       getTransactionStatus: { status: "unknown" },
       getTransactionReceipt: null,
-      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "getChainTip", "getBalance", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "simulateInvocation", "faucet_requestAirdrop"] },
+      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "getChainTip", "getBalance", "sendTransaction", "getTransactionReceipt", "getTransactionStatus", "getBlockByHeight", "simulateInvocation", "faucet_requestAirdrop"] },
       getNetworkInfo: { networkHash: "1".repeat(32) },
       getServerLimits: { maxSimulationGas: "25000000", maxSimulationCalldataBytes: "1000", maxEventsPerPage: 1, maxTransactionsPerPage: 1, maxCursorBytes: "1" },
       getChainTip: { blockHeight: "5", blockHash: "1".repeat(32) },
@@ -542,6 +543,35 @@ test("a page that stopped watching asks a session that is away no more", async (
   asked.length = 0;
   await sleep(3000);
   assert.deepEqual(asked, []);
+});
+
+test("a session key is signed for also if the session's list of blocks is behind its newest", async (t) => {
+  const { flyby, instead } = await leftOpen(t, "http://behind.test");
+  t.mock.method(FlybyKeys.v0_1.place, "view", async () => ({ value: new TextEncoder().encode("here") }));
+  const one = "1".repeat(32), heights: string[] = [];
+  instead((method, id, params) => {
+    if (method !== "getBlockByHeight") return;
+    heights.push(params.blockHeight!);
+    const block = { blockHash: one, protocol: 0, networkHash: one, proposer: one, blockTimepoint: "1800000000000000000", blockHeight: params.blockHeight, txsHash: one, storageHash: one, eventsHash: one, configHash: one, prevBlockHash: one, proposalTxsHash: one, upgrades: [] };
+    return Response.json({ jsonrpc: "2.0", id, result: heights.length > 2 ? block : null });
+  });
+  const texts: string[] = [];
+  const signMessage = async (text: string) => {
+    texts.push(text);
+    throw new Error("Not today");
+  };
+  await assert.rejects(flyby.allowKey(flyby.wallet(Keypair.random().rawSecretKey()), contract, { address: Keypair.random().publicKey(), signMessage }), /Not today/);
+  assert.match(texts.join(), /Signed: 2027-01-15 08:00:00 UTC/);
+  assert.deepEqual(heights, ["4", "4", "4"]);
+});
+
+test("a block that never comes ends in words for a person, after two seconds and few questions", async () => {
+  const from = performance.now();
+  let asked = 0;
+  await assert.rejects(blockTime(7n, async () => (asked++, null)), { message: "The session does not show block 7 yet" });
+  const took = performance.now() - from;
+  assert.ok(took >= 2000 && took < 4000, `${took} ms`);
+  assert.ok(asked > 2 && asked <= 42, `${asked} questions`);
 });
 
 const pay = ERC20.v0_1.transfer.invocation(contract, gas(), { receiver: contract, amount: 1n });

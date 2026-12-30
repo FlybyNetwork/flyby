@@ -20,7 +20,7 @@
 <source-entries src="engine/sdk/src/lib.rs" item="RandomError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="AlreadyAsked">A request with this tag is waiting for its answer.</p><p data-for="NoRequest">Nobody asked, or it has been answered.</p><p data-for="WrongKey">Only the operator sees this.</p></source-entries>
 </section><section id="keys">
 <h2>Session keys</h2>
-<source-entries src="engine/sdk/src/lib.rs" item="KeysError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="BadTime">Sign again. Without the SDK, take <code>issued</code> from the newest block's time.</p><p data-for="BadSignature">Another one did, or the wallet doesn't follow SEP-53.</p><p data-for="Replaced">The account signed in elsewhere. Sign again.</p><p data-for="NoPass">This key acts for nobody in this app.</p></source-entries>
+<source-entries src="engine/sdk/src/lib.rs" item="KeysError"><p data-for="AlreadyInitialized">Only the operator sees this.</p><p data-for="BadTime">Sign again. Without the SDK, take <code>issued</code> from the newest block's time. For a moment <code>getBlockByHeight</code> can answer <code>null</code> for that block: ask again then.</p><p data-for="BadSignature">Another one did, or the wallet doesn't follow SEP-53.</p><p data-for="Replaced">The account signed in elsewhere. Sign again.</p><p data-for="NoPass">This key acts for nobody in this app.</p></source-entries>
 </section>
 <section id="prices">
 <h2>Prices</h2>
