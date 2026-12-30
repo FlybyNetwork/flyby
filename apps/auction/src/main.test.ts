@@ -16,6 +16,7 @@ class Part {
   className = "";
   value = "";
   hidden = false;
+  inert = false;
   href = "";
   disabled = false;
   ariaDisabled = "false";
@@ -761,4 +762,86 @@ test("a listener hears how long is left to bid, once at first and once near the 
     assert.match(said(), says, "never more than there is");
   }
   sales["11"] = open();
+});
+
+/** Has two lots open, the second with a lower top price, until the test is over. */
+function twoLots(t: { after(run: () => void): void }) {
+  const before = lots.splice(0);
+  t.after(() => { [sending, refusal] = [undefined, undefined]; lots.splice(0, Infinity, ...before); });
+  Object.assign(location, { hash: "" });
+  for (const id of [1n, 2n]) lots.push({ ...before[0]!, id, auction: id + 10n, title: `Lot ${id}`, over: false, least: TOKEN / 2n, top: (id === 1n ? 50n : 8n) * TOKEN });
+  Object.assign(sales, { 11: open(), 12: open() });
+  for (const id of ["11", "12"]) delete mine[id];
+  [funded, secret, bids.length] = [true, undefined, 0];
+  part("#amount").value = "";
+}
+const locked = () => ["amount", "what", "lowest-price", "price", "time"].map((id) => part(`#${id}`).inert);
+const [FREE, BID, SALE] = [[false, false, false, false, false], [true, false, false, false, false], [false, true, true, true, true]];
+
+test("a form can't be changed from its press until that has ended, and the other one can", async (t) => {
+  twoLots(t);
+  await import("./main.ts?locks" as string);
+  await settled();
+  for (const [id, value] of [["amount", "7"], ["what", "My bike"], ["lowest-price", "1"], ["price", "10"]]) part(`#${id}`).value = value!;
+  let go = () => {};
+  sending = new Promise((done) => { go = done; });
+  assert.deepEqual(locked(), FREE);
+  const bidding = press(part("#bid"));
+  await settled();
+  assert.deepEqual(locked(), BID);
+  go();
+  await bidding;
+  assert.deepEqual([locked(), bids.map(([, amount]) => amount)], [FREE, [7n * TOKEN]]);
+  t.mock.method(signIn, "need", () => new Promise((_, fail) => { go = () => fail(new NotSignedIn()); }));
+  const selling = press(part("#sell"));
+  await settled();
+  assert.deepEqual(locked(), SALE);
+  go();
+  await selling;
+  assert.deepEqual(locked(), FREE);
+});
+
+test("money that is on its way, or older lots, lock no form", async (t) => {
+  twoLots(t);
+  funded = false;
+  await import("./main.ts?money" as string);
+  await settled();
+  arrive();
+  await settled();
+  funded = false;
+  await again();
+  const pressed = press(part("#start"));
+  await settled();
+  assert.deepEqual(locked(), FREE);
+  arrive();
+  await pressed;
+});
+
+test("the amount on the button for the next lot is in the form while it is sealed, and no longer for a lot after that", async (t) => {
+  twoLots(t);
+  for (const [typed, visit] of [["", 1], ["10", 2]] as const) {
+    part("#amount").value = "";
+    bids.length = 0;
+    await import(`./main.ts?next=${visit}`);
+    await settled();
+    assert.equal(part("#amount").value, "25");
+    if (typed) part("#amount").value = typed;
+    refusal = "The auction refused it: WrongTime";
+    await press(part("#bid"));
+    refusal = undefined;
+    await again();
+    assert.match(part("#next").textContent, /^Seal 8 XLM on Lot 2/);
+    let go = () => {};
+    sending = new Promise((done) => { go = done; });
+    const sealed = press(part("#next"));
+    for (let i = 0; i < 3; i++) {
+      assert.deepEqual([part("#title").textContent, part("#amount").value, locked()], ["Lot 2", "8", BID]);
+      await settled();
+    }
+    go();
+    await sealed;
+    assert.deepEqual([bids.map(([, amount]) => amount), locked()], [[8n * TOKEN], FREE]);
+    await choose("Lot 1");
+    assert.equal(part("#amount").value, "25");
+  }
 });
