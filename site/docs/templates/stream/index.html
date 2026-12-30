@@ -74,7 +74,7 @@ stream.paused = Some(now);</code></pre>
       <li>A stream is on the session for 3 days at most, as operators replace sessions now and then. End it before the session closes.</li>
       <li>Its time starts with the first money. It has to come within ten minutes. The same session account can add more later.</li>
       <li>The contract doesn't renew a payer's list of streams on Stellar, so the testnet archives it after a week. The next stream brings it back, for a small fee.</li>
-      <li>Stellar holds the tokens, and each payout needs the operator's signature. If it goes silent, the payer can take the record back on Stellar. Both can <a href="/security/#money">take out their part of the money</a> about a day after asking. The contract tells the token once a minute what is earned, and the operator posts results every five, so the pay of up to about six minutes counts for the payer.</li>
+      <li>Stellar holds the tokens, and each payout needs the operator's signature. If it goes silent, the payer can take the record back on Stellar. While no session answers, the payer's page has buttons for this: <code>end</code>, and about an hour later <code>rollback</code>. If another session runs by then, call <code>rollback</code> on your contract yourself. Both can <a href="/security/#money">take out their part of the money</a> about a day after asking. The contract tells the token once a minute what is earned, and the operator posts results every five, so the pay of up to about six minutes counts for the payer.</li>
     </ul>
   </section>
 </article>

@@ -54,7 +54,7 @@ const unkept = () => (mine?.account ? 0n : most(mine?.best ?? 0n, (now ?? leavin
 const KEYS = "dice-test-keys";
 const THEIRS = `${KEYS.replace("test-", "")}-`;
 let out: ReturnType<typeof waysOut> | undefined;
-const joined = join((contracts) => (out ??= waysOut(new Loan(contracts, contracts.home, keys(KEYS).stellar))).tell());
+const joined = join((contracts, isAway) => (out ??= waysOut(new Loan(contracts, contracts.home, keys(KEYS).stellar))).tell(isAway));
 /** They sign in to keep their best round, so this player becomes the account's. */
 let isKeeping = false;
 /** Before the player's keys are read. Its questions come before the session answers too, so they need nothing from below. */

@@ -71,6 +71,8 @@
       <div id="said">
         <p id="notice" role="status">Looking for the session</p>
         <button id="out" disabled hidden>Your money</button>
+        <button id="ask" disabled hidden>End your stream</button>
+        <button id="take" disabled hidden>Take back its record</button>
       </div>
     </main>
 
@@ -96,6 +98,7 @@
         <h2>What you have to trust</h2>
         <p>One operator runs the session. Stellar holds the tokens, and each payout needs the operator's signature. Stellar doesn't check its work.</p>
         <p>If the operator goes silent or the session is cleared, both of you can <a href="http://localhost:5172/security/#money">get your money from Stellar yourselves</a>, about a day after asking: the payer what isn't earned yet, the worker what is. For that you need the file that “Your money” saves, and the Stellar account that the stream names. Pay from the last few minutes, usually six at most, counts as the payer's.</p>
+        <p>While no session answers, the payer's page has a button for that file too, once they're logged in. The payer can also close the stream's record on Stellar: save the file first, then reload this page and end it here. If there's still no session about an hour later, a button takes the record back.</p>
         <p>Stellar shows the terms, but not whether the payer has put the money in. The worker's page shows that.</p>
         <p>This is an unaudited prototype on a test network. Use test money only.</p>
       </section>

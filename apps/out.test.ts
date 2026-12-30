@@ -1,0 +1,425 @@
+// The pages of Budget and Stream while no session answers: whoever opened one gets its record back with Stellar alone.
+
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { mock, test } from "node:test";
+import * as sdk from "@flyby/sdk";
+import { Keypair, scValToNative, xdr } from "@stellar/stellar-sdk";
+import { document, Element, page as pretended } from "./pretend.page.ts";
+import { signer } from "./pretend.ts";
+import { buttonsOf } from "./pretend.buttons.ts";
+
+// Only Vite fills in `import.meta.env`.
+registerHooks({ load(url, context, next) {
+  const file = next(url, context);
+  return /\/(join|budget\/src\/main)\.ts/.test(url) ? { ...file, source: Buffer.from(file.source as Uint8Array).toString().replace("import.meta.env", "({})") } : file;
+} });
+
+/** Time runs a hundred times as fast here. A page looks for a new session for ever, which must not keep the test from ending. */
+const { setTimeout: wait } = globalThis;
+const now = performance.now.bind(performance);
+Object.assign(globalThis, { setTimeout: (then: () => void, ms = 0) => wait(then, ms / 100).unref(), setInterval: () => 0 });
+performance.now = () => now() * 100;
+
+let app: "budget" | "stream" = "budget";
+let parts = new Map<string, Element>();
+const part = (id: string) => {
+  if (!parts.has(id)) parts.set(id, Object.assign(new Element(), { id, value: "", hidden: ["ask", "take"].includes(id), checkVisibility: () => true }));
+  return parts.get(id)!;
+};
+Object.assign(document, { getElementById: part, querySelector: part, querySelectorAll: (of: string) => (of.startsWith("button[id]") ? buttonsOf(app).map(part) : []) });
+
+const contracts = { network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test", friendbot: "" }, hub: "HUB", operator: 3, tokens: [{ stellar: "XLM" }], home: "HOME", app: "APP" };
+globalThis.fetch = async () => Response.json(contracts);
+const [me, other] = [Keypair.random().publicKey(), Keypair.random().publicKey()];
+
+/** What Stellar has: its newest ledger, how many each has had, and those that are lent. */
+let sequence = 100;
+const WAIT = 720;
+let had: Record<string, number> = {};
+let lent = new Map<string, { delegation: bigint; operator: number; rollback_from?: number }>();
+let tries = 0;
+const calls: string[] = [];
+/** Whether they don't agree to the next call, Stellar takes it and it fails there, its answer is lost, or Stellar's server is behind and doesn't show it. */
+let goes: "well" | "refused" | "wrong" | "lost" | "behind" = "well";
+type Its = { owner?: string; payer?: string; id: bigint };
+const call = (name: string, then: (at: string) => void) => async ({ owner, payer, id }: Its) => ({
+  send: async (from: { address: string }) => {
+    const at = `${owner ?? payer} ${id}`;
+    assert.equal(from.address, owner ?? payer, "whoever has the record signs");
+    if (goes === "refused") throw new sdk.NotTaken("You did not confirm it, so nothing was signed");
+    if (goes === "wrong") throw new Error("Transaction failed!");
+    assert(lent.has(at), "NotLent");
+    if (goes !== "behind") then(at);
+    calls.push(`${name} ${at}`);
+    if (goes === "lost") throw new sdk.NoAnswer("Stellar may have taken the call");
+    return { unwrap() {} };
+  },
+});
+const Client = class {
+  budgets = async ({ owner }: { owner: string }) => ({ result: BigInt(had[owner] ?? 0) });
+  streams = async ({ payer }: { payer: string }) => ({ result: BigInt(had[payer] ?? 0) });
+  end = call("end", (at) => { lent.get(at)!.rollback_from ??= sequence + WAIT; });
+  rollback = call("rollback", (at) => {
+    assert(lent.get(at)!.rollback_from! <= sequence, "TooEarly");
+    taken?.add(lent.get(at)!.delegation);
+    lent.delete(at);
+  });
+};
+/** Apart from the others, which end with each test. */
+const modules = new (mock.constructor as new () => typeof mock)();
+let answers = false;
+/** What the session says instead of letting the page in. */
+let word: Error | undefined;
+const CROWDED = new sdk.NotTaken("Too many calls from your network. Wait a few seconds and try again");
+/** What Stellar took back without the session, and whether the hub can say so. */
+let taken: Set<bigint> | undefined = new Set();
+/** What a look at Stellar waits for. */
+let slow: Promise<void> | undefined;
+/** The record that Stellar tells of after all others. */
+let last = "";
+/** Set to have a page that is done wait for ever, so that it doesn't write into the next one. */
+let isDone: (() => void) | undefined;
+const leaves = () => new Promise<void>((done) => { isDone = done; }).then(() => { isDone = undefined; });
+modules.module("@flyby/sdk", { namedExports: {
+  ...sdk,
+  openFlyby: async () => {
+    if (isDone) await new Promise(() => isDone!());
+    tries++;
+    if (word) throw word;
+    if (!answers) throw new Error("fetch failed");
+    return { status: contracts, onCrowded() {}, url: "http://127.0.0.1:1" };
+  },
+  openHub: () => ({ record: async ({ app, key }: { app: string; key: Uint8Array }) => {
+    assert.equal(app, "HOME");
+    const at = (scValToNative(xdr.ScVal.fromXdr(key)) as unknown[]).join(" ");
+    if (at === last) await new Promise((done) => wait(done, 5));
+    const held = slow, was = lent.get((scValToNative(xdr.ScVal.fromXdr(key)) as unknown[]).join(" "));
+    if (held) return held.then(() => ({ result: was }));
+    return { result: lent.get((scValToNative(xdr.ScVal.fromXdr(key)) as unknown[]).join(" ")) };
+  }, taken_back: async ({ operator, delegation }: { operator: number; delegation: bigint }) => {
+    if (!taken) throw new Error("MissingValue");
+    return { result: [3, 4].includes(operator) && taken.has(delegation) };
+  } }),
+  openRpc: () => ({ getLatestLedger: async () => ({ sequence }) }),
+} });
+for (const name of ["budget", "stream"]) modules.module(`@flyby/sdk/bindings/stellar/${name}/index.js`, { namedExports: { Client } });
+modules.module("./closing.ts", { namedExports: { ...await import("./closing.ts"), whenClosing() {} } });
+/** For which sessions and apps the page gave its file. */
+const files: string[] = [];
+const noted = (kind: string) => ({ status }: { status: typeof contracts }, name: string) => files.push(`${kind} ${name} ${status.operator} ${status.tokens.length}`);
+modules.module("./wayout.ts", { namedExports: { saveWayOut: noted("saved"), noteSaved: noted("noted") } });
+// With no third argument a call may move no money.
+modules.module("./agree.ts", { namedExports: { sendAs: async (...given: [{ send: (from: object) => unknown }, object]) => (assert.equal(given.length, 2), given[0].send(given[1])) } });
+modules.module("./budget/src/web.ts", { namedExports: { startWeb() {} } });
+let who: { address: string; how: "wallet"; signer: (asks?: () => void) => Promise<object> } | undefined;
+const logIn = (address: string) => { who = { address, how: "wallet", signer: async (asks) => {
+  // Without it a passkey that has to prove itself first never gets to.
+  assert.equal(typeof asks, "function");
+  return signer(address);
+} }; };
+let arrival: (() => Promise<unknown>) | undefined;
+modules.module("./signin.ts", { namedExports: {
+  ...await import("./signin.ts"),
+  startSignIn: (given: { arrival?: typeof arrival; network: () => Promise<object> }) => {
+    arrival = given.arrival;
+    void given.network().then((net) => { assert.deepEqual(net, contracts.network); networks++; });
+    return { get who() { return who; }, onChange() {}, wanted: () => undefined };
+  },
+} });
+let networks = 0;
+
+const says = () => part("notice").textContent;
+const until = async (met: () => boolean, what: string) => {
+  for (let i = 0; !met(); i++) {
+    assert(i < 300, `${what}: ${says()}`);
+    await new Promise((done) => wait(done, 10));
+  }
+};
+const some = () => new Promise((done) => wait(done, 150));
+const can = (id: string) => part(id).ariaDisabled === "false" && !part(id).hidden;
+const file = () => part("said").lastElementChild as Element | undefined;
+const press = (id: string) => part(id).dispatchEvent(new Event("click", { cancelable: true }));
+
+for (const name of ["budget", "stream"] as const) {
+  test(`${name}: its owner gets the record back with Stellar alone, once, and hears when that isn't open yet`, async () => {
+    [app, parts, who, networks, sequence, goes] = [name, new Map(), undefined, 0, 100, "well"];
+    calls.length = 0;
+    // More than are looked at in one go, and the one that is still lent is the oldest.
+    had = { [me]: 12, [other]: 1 };
+    lent = new Map([[`${me} 0`, { operator: 3, delegation: 7n }], [`${other} 0`, { operator: 3, delegation: 8n, rollback_from: 1 }]]);
+    // Somebody who logs in isn't kept waiting for money that can't come, also while the session only turns the network away.
+    word = CROWDED;
+    void import(`./${name}/src/main.ts`);
+    await until(() => says().startsWith("Too many calls"), "it's turned away");
+    await assert.rejects(arrival!, /doesn't answer/);
+    word = undefined;
+    await until(() => (name === "budget" ? /You can still log in/ : /log in to end it/).test(says()), "it says what works");
+    assert.deepEqual([can("ask"), can("take"), networks], [false, false, 1]);
+    await assert.rejects(arrival!, /doesn't answer/);
+
+    logIn(me);
+    await until(() => can("ask") && /End your (budget|stream) here, and take its record back in about an hour\. Its money comes separately/.test(says()), "it can be asked for");
+    assert.equal(can("take"), false);
+    // Its program was buying when the session went away.
+    sessionStorage.setItem("budget-running-APP", "7");
+    goes = "refused";
+    press("ask");
+    assert.match(says(), /Confirm it in your wallet or with your passkey\. If your wallet shows nothing, reload this page\.$/);
+    await until(() => /You didn't approve it/.test(says()) && can("ask"), "a no is told, and it can be tried again");
+    assert.equal(sessionStorage.getItem("budget-running-APP"), "7");
+    goes = "wrong";
+    press("ask");
+    await until(() => /it failed, so nothing changed/.test(says()) && can("ask"), "so is a failure");
+    assert.deepEqual(calls, []);
+    goes = "lost";
+    press("ask");
+    await until(() => /^Can't reach.* Stellar has your request\. If the session is still away in about 60 min, a button here takes back/.test(says()), "it says how long");
+    assert.deepEqual([calls, can("ask"), can("take")], [[`end ${me} 0`], false, false]);
+    assert.equal(sessionStorage.getItem("budget-running-APP"), name === "budget" ? null : "7", "it doesn't go on when the session is back");
+    sessionStorage.removeItem("budget-running-APP");
+
+    goes = "well";
+    sequence = 100 + WAIT - 1;
+    await until(() => /in about 1 min/.test(says()), "it counts down");
+    assert.equal(can("take"), false);
+    press("take");
+    await some();
+    assert.equal(calls.length, 1, "too early for it");
+    sequence++;
+    await until(() => can("take") && /^Can't reach the session\. Trying again\. You can take back your (budget|stream)'s record/.test(says()), "it can be taken back");
+    assert.equal(can("ask"), false);
+    // The keys to the money are in this browser only if it has played here.
+    assert.equal(file()!.hidden, true);
+    localStorage.setItem(`${name}-keys-${me}`, "{}");
+    await until(() => !file()!.hidden && says().endsWith("Keep the file to yourself: whoever has it can use your money here."), "the file can be saved");
+    file()!.press();
+    assert.deepEqual(files.splice(0), [`saved ${name} 3 1`, `noted ${name} 3 1`]);
+    press("take");
+    press("take");
+    await until(() => /record is back on Stellar\. Its money comes once the session is back\. If it never comes, see/.test(says()), "it is back, and the money isn't");
+    press("take");
+    await some();
+    assert.deepEqual([calls, [...lent.keys()], can("ask"), can("take")], [[`end ${me} 0`, `rollback ${me} 0`], [`${other} 0`], false, false]);
+    await leaves();
+  });
+}
+
+test("one that can be taken back comes first, then one that nobody asked for, however many there were", async () => {
+  const { lentBy } = await import("./out.ts"), { budgets } = await import("./budget/src/out.ts");
+  sequence = 1000;
+  had = { [me]: 12 };
+  lent = new Map([[`${me} 0`, { operator: 3, delegation: 1n }], [`${me} 5`, { operator: 3, delegation: 2n, rollback_from: 1000 }], [`${me} 11`, { operator: 3, delegation: 3n, rollback_from: 1500 }], [`${me} 2`, { operator: 3, delegation: 4n, rollback_from: 1400 }]]);
+  calls.length = 0;
+  logIn(me);
+  taken = new Set();
+  const loan = lentBy(() => who as never, contracts, budgets(contracts));
+  const first = await loan.loan();
+  assert.equal(first.late, true);
+  await loan.takeBack(first);
+  assert.equal((await lentBy(() => who as never, contracts, budgets(contracts)).loan()).asked, false);
+  const next = await loan.loan();
+  assert.deepEqual([next.away, next.asked], [true, false]);
+  await loan.ask(next);
+  const soonest = await loan.loan();
+  assert.deepEqual([soonest.asked, soonest.id, soonest.wait, calls], [true, 2n, 2000, [`rollback ${me} 5`, `end ${me} 0`]]);
+  sequence = 1400;
+  await loan.takeBack(soonest);
+  // The session itself gives this one back, and an older hub can't tell.
+  await loan.loan();
+  lent.clear();
+  assert.deepEqual((await loan.loan()).taken, [false, true, true, false]);
+  taken = undefined;
+  assert.deepEqual((await loan.loan()).taken, [undefined, undefined, undefined, undefined]);
+  // Whichever of those that nobody asked for Stellar tells of first.
+  lent = new Map([8, 10].map((id) => [`${me} ${id}`, { operator: 3, delegation: BigInt(id) }]));
+  for (last of [`${me} 8`, `${me} 10`]) assert.equal((await lentBy(() => who as never, contracts, budgets(contracts)).loan()).id, 10n);
+  last = "";
+  who = undefined;
+  assert.equal((await loan.loan()).away, false);
+});
+
+/** Opens the page anew, and says how to see that it goes on. */
+async function opened(says?: Error) {
+  const { joinOrLeave } = await import("./out.ts"), { budgets } = await import("./budget/src/out.ts");
+  [app, parts, sequence, goes, slow, tries] = ["budget", new Map(), 100, "well", undefined, 0];
+  [answers, word] = [false, says];
+  calls.length = 0;
+  taken = new Set();
+  let isIn = false;
+  const ended: string[] = [];
+  const { joined, network } = joinOrLeave({ name: "budget", who: () => who as never, records: budgets, what: "your record", lent: "It's there.", ask: "ask", take: "take", idle: (isAway) => (isAway ? "Nothing is lent." : ""), ended: ({ app }) => ended.push(app) });
+  void joined.then(() => { isIn = true; });
+  return { isIn: () => isIn, network, ended, async close() {
+    [answers, word] = [true, undefined];
+    await until(() => isIn, "it ends");
+  } };
+}
+
+for (const [what, error, said] of [
+  ["turns this network away", CROWDED, "Too many calls from your network"],
+  ["is another one than the page is for", new Error("http://here is operator 4 of the hub HUB on \"Test\", and not the session that was expected, or has other tokens"), "Can't reach the session"],
+  ["has just started", new Error("Another session has just started at http://here. Open it again"), "Can't reach the session"],
+] as const) test(`a session that ${what} is there, and one failed try doesn't mean that none is`, async () => {
+  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+  logIn(me);
+  localStorage.setItem(`budget-keys-${me}`, "{}");
+  const page = await opened(error), secret = " Keep the file to yourself: whoever has it can use your money here.";
+  // What is on Stellar alone works from the first try on.
+  assert.deepEqual(await page.network, contracts.network);
+  await until(() => tries > 6, "it tries again and again");
+  assert.deepEqual([says(), can("ask"), file()!.hidden], [`${said}. Trying again.`, false, true]);
+  // From a server in front of it.
+  word = new Error("No Flyby gateway at http://here: 502");
+  tries = 0;
+  await until(() => tries > 0, "it tries");
+  while (tries < 3) {
+    assert.equal(can("ask"), false);
+    await new Promise((done) => wait(done, 5));
+  }
+  await until(() => can("ask") && says() === `Can't reach the session. Trying again. It's there.${secret}`, "now it's away");
+  word = error;
+  await until(() => !can("ask") && part("ask").hidden === true, "the button goes");
+  assert.equal(file()!.hidden, true);
+  assert.equal(says(), `${said}. Trying again.`);
+  await page.close();
+  assert.equal(file(), undefined);
+});
+
+test("the page says that a press worked, also while another record is lent", async () => {
+  had = { [me]: 2 };
+  lent = new Map([[`${me} 0`, { operator: 3, delegation: 1n }], [`${me} 1`, { operator: 3, delegation: 2n }]]);
+  logIn(me);
+  const page = await opened();
+  await until(() => can("ask") && /It's there/.test(says()), "it can be asked for");
+  press("ask");
+  await until(() => can("ask") && says().endsWith("Trying again. Stellar has your request. There's one more. It's there."), "one is asked for");
+  press("ask");
+  await until(() => says().endsWith("Trying again. Stellar has your request. If the session is still away in about 60 min, a button here takes back your record."), "both are");
+  sequence += WAIT;
+  await until(() => can("take") && says().endsWith("Trying again. You can take back your record, as it last reached Stellar."), "one can be taken back");
+  press("take");
+  await until(() => can("take") && says().endsWith("Trying again. Your record is back on Stellar, and its money comes separately. There's one more. You can take back your record, as it last reached Stellar."), "one is back");
+  assert.deepEqual([calls, page.ended], [[`end ${me} 1`, `end ${me} 0`, `rollback ${me} 1`], ["APP", "APP"]]);
+  // The session itself gives the other back.
+  lent.clear();
+  await until(() => says().includes("Your record is back on Stellar. You had several. The session pays out those it ended, and those you took back once it's back. If it never comes, see"), "what became of each");
+  await page.close();
+});
+
+for (const [who, operator, ends, money] of [
+  ["the session", 3, false, "The session ended it and pays out what's left."],
+  ["Stellar", 3, true, "Its money comes once the session is back."],
+  // That one doesn't come back.
+  ["Stellar, from a session before", 4, true, "Its money comes separately."],
+] as const) test(`the page says where the money is after ${who} gave the record back, and its file is of that session`, async () => {
+  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator, delegation: 1n }]])];
+  logIn(me);
+  localStorage.setItem(`budget-keys-${me}`, "{}");
+  const page = await opened();
+  await until(() => can("ask"), "it can be asked for");
+  if (ends) taken!.add(1n);
+  lent.clear();
+  await until(() => says().includes(`Your record is back on Stellar. ${money} If it never comes, see`), "it's told");
+  file()!.press();
+  assert.deepEqual(files.splice(0), [`saved budget ${operator} 1`, `noted budget ${operator} 1`]);
+  await page.close();
+});
+
+test("the page keeps the keys that it plays with when it starts over for a new session", async () => {
+  who = undefined;
+  const page = await opened(), { keys } = await import("./account.ts");
+  const engine = [...keys("budget-test-keys").engine];
+  for (const place of Object.keys(localStorage)) localStorage.removeItem(place);
+  await page.close();
+  contracts.app = "NEXT";
+  await until(() => pretended.reloads > 0, "it starts over");
+  contracts.app = "APP";
+  assert(Object.values(localStorage).some((text) => JSON.stringify(JSON.parse(text as string).engine) === JSON.stringify(engine)));
+  pretended.reloads = 0;
+});
+
+test("while Stellar's server is behind, the page doesn't take the record for another one", async () => {
+  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+  logIn(me);
+  const page = await opened();
+  await until(() => can("ask"), "it can be asked for");
+  goes = "behind";
+  press("ask");
+  await until(() => calls.length === 1 && can("ask"), "it's asked for");
+  await some();
+  assert.equal(says(), "Can't reach the session. Trying again. It's there.");
+  await page.close();
+});
+
+test("a look at Stellar that took longer than the next one shows nothing", async () => {
+  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+  logIn(me);
+  const page = await opened();
+  await until(() => can("ask"), "it can be asked for");
+  let look = () => {};
+  slow = new Promise((done) => { look = done; });
+  await some();
+  slow = undefined;
+  press("ask");
+  await until(() => /Stellar has your request/.test(says()), "it's asked for");
+  lent.clear();
+  await until(() => /is back on Stellar/.test(says()), "it's back");
+  sequence = 1;
+  let isOld = false;
+  const watch = (async () => { for (let i = 0; i < 30; i++, await new Promise((done) => wait(done, 2))) isOld ||= can("ask") || !/is back on Stellar/.test(says()); })();
+  look();
+  await watch;
+  assert.equal(isOld, false);
+  await page.close();
+});
+
+test("once the session answers, a wallet that never does holds up the page for a moment only", async () => {
+  [had, lent] = [{ [me]: 1 }, new Map([[`${me} 0`, { operator: 3, delegation: 1n }]])];
+  let sign!: (from: object) => void;
+  who = { address: me, how: "wallet", signer: () => new Promise((then) => { sign = then; }) };
+  const page = await opened();
+  await until(() => can("ask"), "it can be asked for");
+  press("ask");
+  answers = true;
+  await until(() => /^The session is back\. .* If your wallet or passkey still asks, you can say no/.test(says()), "it says so");
+  assert.equal(page.isIn(), false);
+  await until(page.isIn, "the page goes on");
+  assert.deepEqual([part("ask").hidden, calls], [true, []]);
+  part("notice").textContent = "Opening your budget";
+  part("end").ariaDisabled = "false";
+  goes = "refused";
+  sign(signer(me));
+  await some();
+  assert.deepEqual([says(), part("end").ariaDisabled, part("ask").hidden], ["Opening your budget", "false", true]);
+});
+
+for (const [which, done] of [["no press", []], ["a press that they confirm", [`end ${me} 0`]], ["a press that they decline", []]] as const) {
+  test(`once the session answers, the page goes on without these buttons, after ${which}`, async () => {
+    const { joinOrLeave } = await import("./out.ts"), { budgets } = await import("./budget/src/out.ts");
+    const waits = which !== "no press";
+    [app, parts, sequence, goes, answers] = ["budget", new Map(), 100, which.endsWith("decline") ? "refused" : "well", false];
+    had = { [me]: 1 };
+    lent = new Map([[`${me} 0`, { operator: 3, delegation: 1n }]]);
+    calls.length = 0;
+    let sign!: (from: object) => void, isIn = false;
+    who = { address: me, how: "wallet", signer: () => new Promise((then) => { sign = then; }) };
+    void joinOrLeave({ name: "budget", who: () => who as never, records: budgets, what: "your record", lent: "It's there.", ask: "ask", take: "take", idle: () => "" }).joined.then(() => { isIn = true; });
+    await until(() => can("ask"), "it can be asked for");
+    let look = () => {};
+    if (waits) press("ask");
+    else slow = new Promise((then) => { look = then; });
+    await some();
+    answers = true;
+    await until(() => (waits ? /^The session is back/.test(says()) : isIn), "it's back");
+    assert.equal(isIn, !waits, "it waits for the press");
+    sign?.(signer(me));
+    await until(() => isIn, "the page goes on");
+    assert.equal(part("ask").hidden, true);
+    part("end").ariaDisabled = "false";
+    look();
+    await some();
+    assert.equal(part("end").ariaDisabled, "false", "the page's own buttons are left alone");
+    assert.deepEqual([calls, part("ask").hidden, part("take").hidden, pretended.reloads], [done, true, true, 0]);
+  });
+}

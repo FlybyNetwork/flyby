@@ -1,23 +1,35 @@
 import { type Flyby, openFlyby } from "@flyby/sdk";
-import { roomForKeys } from "./account.ts";
+import { roomForKeys, saveKeys } from "./account.ts";
 import { $ } from "./buttons.ts";
-import { noKey, silent, whenClosing } from "./closing.ts";
+import { crowdedOut, noKey, silent, whenClosing } from "./closing.ts";
 import { GATEWAY } from "./gateway.ts";
 import { startOver } from "./moved.ts";
 
-type Contracts = Pick<Flyby["status"], "network" | "hub" | "operator"> & { home: string; app: string };
+export type Contracts = Pick<Flyby["status"], "network" | "hub" | "operator" | "tokens"> & { home: string; app: string };
+
+/** After so many tries in a row without an answer from a session it counts as away. */
+const TRIES = 3;
+/** Whether one did answer all the same. An error of a server in front of it is none. */
+const isThere = (e: unknown) => crowdedOut(e) || /not the session that was expected|Another session/.test(String(e));
 
 /** The session, and what `deploy.ts` put there for this page: waits for them if they
  * are down, and starts the page over when there are new ones. While they are, `without` is told what the page is made for, and
- * says what to add to the notice. */
-export async function join(without?: (contracts: Contracts) => string) {
+ * says what to add to the notice. It hears too whether the session is away. With `name`, the app's own,
+ * the keys that this page plays with outlast that start. */
+export async function join(without?: (contracts: Contracts, isAway: boolean) => string, name?: string) {
   const looking = $("notice").textContent;
+  let missed = 0;
   for (let contracts: Contracts | undefined;;) {
+    let isAsked = false;
     try {
       contracts = await (await fetch("/app.json", { cache: "no-store" })).json() as Contracts;
-      startOver("/app.json", contracts.app);
+      startOver("/app.json", contracts.app, name === undefined ? undefined : () => {
+        saveKeys(name);
+        location.reload();
+      });
       // The page makes the player's keys right after this, and wouldn't get past that.
       roomForKeys();
+      isAsked = true;
       // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
       const flyby = await openFlyby(GATEWAY, { expect: contracts });
       whenClosing(flyby);
@@ -25,9 +37,11 @@ export async function join(without?: (contracts: Contracts) => string) {
       return { flyby, contracts };
     } catch (e) {
       console.warn(e);
+      // What failed before the session was asked says nothing of it.
+      if (isAsked) missed = isThere(e) ? 0 : missed + 1;
       let more: string | undefined;
       try {
-        more = contracts && without?.(contracts);
+        more = contracts && without?.(contracts, missed >= TRIES);
       } catch (e) {
         // It may need the key too, and must not end this.
         console.warn(e);

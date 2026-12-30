@@ -12,8 +12,9 @@ import { budget } from "./budget.ts";
 import { Program } from "./program.ts";
 import { PRICE } from "./shop.ts";
 
-/** The buttons that the page has from the start, without the one that logs in, which isn't its own. */
-const BUTTONS = [...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/<button\b[^>]*\bid="(\w+)"/g)].map(([, id]) => id!).filter((id) => id !== "account");
+/** The buttons that the page has from the start, without the one that logs in, which isn't its own, and the two for when no session answers, which
+ * `out.test.ts` presses. */
+const BUTTONS = [...readFileSync(new URL("../index.html", import.meta.url), "utf8").matchAll(/<button\b[^>]*\bid="(\w+)"/g)].map(([, id]) => id!).filter((id) => !["account", "ask", "take"].includes(id));
 /** Those that the page let them press at some time in these tests, and those that it has drawn. */
 const offered = new Set<string>(), drawn = new WeakSet<Element>();
 type Element = { id: string; textContent: string; value: string; hidden: boolean; inert: boolean; ariaDisabled: string; className: string; children: Element[]; own: Element[]; into: (all: Element[]) => void; onclick: () => void; click: () => Promise<void> };
