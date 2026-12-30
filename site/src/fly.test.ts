@@ -1,11 +1,24 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { afterEach, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import * as sdk from "@flyby/sdk";
 import { Keypair } from "@stellar/stellar-sdk";
 import { WalletError } from "../../apps/wallet.ts";
 import { keep } from "./kept.ts";
+
+const { setTimeout: later } = globalThis;
+const waits = new Set<ReturnType<typeof later>>();
+Object.assign(globalThis, { setTimeout: (...given: Parameters<typeof later>) => {
+  const wait = later(...given);
+  waits.add(wait);
+  return wait;
+} });
+// A page ends with its test. It would go on in the next one's, as they share the document and the storage.
+afterEach(() => {
+  waits.forEach(clearTimeout);
+  waits.clear();
+});
 
 const mocked = (t: { mock: { module: Function } }, path: string, namedExports: object) => t.mock.module(path, { namedExports });
 
@@ -233,9 +246,6 @@ test("a wallet that says no doesn't bring its button to the place of the practic
 });
 
 test("a reload while the counter is being locked goes on with the practice, and one after it does not", async (t) => {
-  // It looks for the lock for some seconds, which the test doesn't wait for.
-  const later = setTimeout;
-  t.mock.method(globalThis, "setTimeout", (...given: Parameters<typeof later>) => later(...given).unref());
   const store = new Map<string, string>();
   const before = await open(t, store);
   before.holdLock(new Promise(() => {}));
