@@ -496,6 +496,7 @@ test("what users have in the contract on the session before keeps it on the page
     if (what === "money") bets.set(saved(2).app, [now + 1e9]);
     else lentOut.set(`2 ${saved(2).home}`, 1);
     assert.equal(await run(1), false);
+    assert(said.at(-1)!.includes(`Until then nobody pays for what this session's own contracts store, ${home} on Stellar and ${app} on the session, and a restart doesn't start their program. An app's folder`));
     assert.match(said.at(-1)!, /An app's folder belongs to one session at a time, and one beside it needs a copy of the project\. To leave/);
     assert.deepEqual([page().app, saved(1).app], [saved(2).app, app]);
     assert(await run(2));
@@ -611,7 +612,7 @@ test("after a move back that the session's own old contract holds up, --go-on le
   assert.deepEqual([where(), page().stopped, wrong], [[1], undefined, []]);
 });
 
-test("a session whose page shows another one's contracts stops its bets with a page's file of its own", async (t) => {
+test("a session whose page shows another one's contracts stops its bets, and the page stays", async (t) => {
   const { run, where, page, saved, said, fileOf, wait } = world(t, 17);
   await run(1);
   const { app } = saved(1);
@@ -619,8 +620,35 @@ test("a session whose page shows another one's contracts stops its bets with a p
   bets.set(saved(2).app, [now + 1e9]);
   bets.set(app, []);
   assert.deepEqual(where().sort(), [1, 2]);
-  assert.equal(await run(1, "--stop"), false);
-  assert(await run(1, "--stop", "--out", `${dirname(fileOf(1))}/own/other.json`), said.at(-1));
+  assert(await run(1, "--stop"), said.at(-1));
   wait(600_000);
-  assert.deepEqual([where(), page().app, saved(1).app, wrong], [[2], saved(2).app, app, []]);
+  assert.deepEqual([where(), page().app, page().stopped, saved(1).app, saved(1).stopped], [[2], saved(2).app, undefined, app, true]);
+  assert(await run(1, "--go-on", "--out", `${dirname(fileOf(1))}/own/other.json`), said.at(-1));
+  assert.deepEqual([where().sort(), page().app, wrong], [[1, 2], saved(2).app, []]);
+});
+
+test("a move back that the session's own old contract holds up leaves the page with the other session", async (t) => {
+  for (const kind of [KINDS.budget, KINDS.stream]) {
+    const { run, dev, saved, page, said, change, move } = world(t, 16, ...kind);
+    await run(1);
+    const { home, app } = saved(1);
+    await move(2);
+    bets.set(app, [now + 1e9]);
+    change(1);
+    const stays = () => assert.deepEqual([page().operator, page().app, page().old], [2, saved(2).app, undefined]);
+    assert.equal(await run(1, "--keep-stellar"), false);
+    assert.match(said.at(-1)!, /^Not replacing .* 1 bets are open/);
+    stays();
+    // Without `join` nothing on Stellar says whose the app is.
+    if (kind === KINDS.stream) for (const setsUp of [run, dev]) {
+      assert(await setsUp(1));
+      stays();
+      assert.equal(told.get(home)!.operator, 2);
+    }
+    bets.clear();
+    assert(await run(1, "--keep-stellar"));
+    assert.notEqual(saved(1).app, app);
+    assert(await run(2));
+    assert.deepEqual([page().operator, page().app, saved(1).moved], [1, saved(1).app, undefined]);
+  }
 });

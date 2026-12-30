@@ -18,7 +18,7 @@
 //   --replace        both contracts are new, or only the one on the session if --keep-stellar was used before, or if the record is lent and
 //                    only its page can bring it home. With --leave-open both are, also then
 //   --keep-stellar   the one on Stellar stays, and another session's app comes here
-//   --stop, --go-on  for apps with bets. Open bets still end and are paid
+//   --stop, --go-on  for apps with bets. Open bets still end and are paid. --stop leaves a page alone that shows other contracts
 //
 // It ends with 3 if the app stays where it is and trying again changes nothing. `npm run dev` then opens the page that is there.
 
@@ -304,7 +304,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
         return void console.warn(`Nobody can tell all that users still have in ${one.home} on Stellar and ${one.app} on session ${one.operator}: ${e}`);
       }
     }
-    if (!(await ask(() => instanceOf(at, one.home!)))) return {};
+    if (await ask(async () => !(await instanceOf(at, one.home!)))) return {};
     const through = onPage?.hub ? await ask(() => onPage.hub!(at, one.home!)) : one.hub, lent: string[] = [];
     const count = (records = 0, operator = 0) => { if (records) lent.push(`${records === 1 ? "A record" : `${records} records`} of ${one.home} ${records === 1 ? "is" : "are"} still on session ${operator}`); };
     if (onPage && through) {
@@ -313,9 +313,9 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     } else if (!lends && through) {
       for (const operator of new Set(on)) if (operator !== undefined) count(await ask(async () => (await openHub(at, through).held({ operator, app: one.home! })).result.records), operator);
     }
-    const amount = Number((await ask(() => openRpc(at).getSACBalance(one.home!, Asset.native(), at.passphrase)))?.balanceEntry?.amount ?? 0);
+    const balance = await ask(() => openRpc(at).getSACBalance(one.home!, Asset.native(), at.passphrase)), amount = Number(balance?.balanceEntry?.amount ?? 0);
     return {
-      xlm: amount ? `${one.home} on Stellar holds ${(amount / 1e7).toLocaleString("en", { maximumFractionDigits: 7 })} XLM` : undefined,
+      xlm: !balance ? `Nobody can tell what ${one.home} on Stellar holds` : amount ? `${one.home} on Stellar holds ${(amount / 1e7).toLocaleString("en", { maximumFractionDigits: 7 })} XLM` : undefined,
       lent: lent.join(". ") || undefined,
       money: owes && one.app ? await ask(() => leftOn({ ...one, network: at })) : undefined,
     };
@@ -329,7 +329,8 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     const has = [xlm, money, lent].filter(Boolean).join(". ");
     // A session that has ended gives no answer later either.
     if (!leaves && ((money && money !== SILENT) || lent)) {
-      const why = owes ? `Not replacing ${page.home} on Stellar and ${page.app} on session ${page.operator}, which the page shows. ${has}. ${lends ? "It takes bets until deploy.ts is run with --stop for that session. Do that, and run this again once those have ended" : "Wait until nothing is left"}. ${ONE_EACH}. ${anyway()}` : `${has}, ${bringHomeFirst}. ${ONE_EACH}. ${anyway()}`;
+      const own = saved.app ? `Until then nobody pays for what this session's own contracts store, ${saved.home} on Stellar and ${saved.app} on the session, and a restart doesn't start their program. ` : "";
+      const why = owes ? `Not replacing ${page.home} on Stellar and ${page.app} on session ${page.operator}, which the page shows. ${has}. ${lends ? "It takes bets until deploy.ts is run with --stop for that session. Do that, and run this again once those have ended" : "Wait until nothing is left"}. ${own}${ONE_EACH}. ${anyway()}` : `${has}, ${bringHomeFirst}. ${own}${ONE_EACH}. ${anyway()}`;
       fail(owes || !values.replace ? why : `${why}. This is its page.`, takes || (owes && values.replace) ? 1 : NOT_HERE);
     }
     if (has) {
@@ -440,12 +441,13 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
   if (has && !takes) saved.moved = has.operator === operator ? undefined : saved.moved ?? Date.now();
   /** Whether another session has the app. Only --keep-stellar brings it back, and until then this one leaves the page's file alone. */
   const isElsewhere = !takes && !!saved.moved;
+  const onlyStops = values.stop && !values.replace && !takes;
   if (isElsewhere) {
     store();
     const isShown = existsSync(values.out);
     if (values.replace || !isShown || !saved.app) fail(theirs, values.replace && !isShown ? 1 : NOT_HERE);
     console.log(theirs);
-  } else if (!takes && !isSilent) await staysOnPage();
+  } else if (!takes && !isSilent && !onlyStops) await staysOnPage();
   const [oldApp, isLeft] = [saved.app, !!old && (isElsewhere || (!values.replace && !keeps))];
   const isOld = isLeft || (stays && there?.wasm !== ofWasm);
   if (isLeft && !isElsewhere) {
@@ -474,7 +476,8 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
       const isInside = !!has || isKept;
       has = [has, lentOnes].filter(Boolean).join(". ");
       if (isInside && !leaves) {
-        tell(true, !!lends && !left);
+        // Otherwise Stellar still names the other session.
+        if (!hasMoved || lends) tell(true, !!lends && !left);
         const next = left ? "" : ` ${lends ? "It takes no new bets now. Run this again once those have ended, or with --go-on instead of --replace to let new ones in again" : "Wait until nothing is left"}.`;
         fail(`Not replacing ${old}. ${has}.${next} ${anyway()}`);
       }
@@ -581,8 +584,8 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
   }
 
   store();
-  // While Stellar can't say whose the app is, a page that shows another contract stays as it is.
-  if (!isElsewhere && (!isSilent || [undefined, saved.app].includes(told(values.out).app))) tell(isLeft && (saved.code !== ofCode || !saved.kept || !!given.isPair), isShut);
+  // A page that shows another contract stays as it is after --stop, and while Stellar can't say whose the app is.
+  if (!isElsewhere && ((!isSilent && !onlyStops) || [undefined, saved.app].includes(told(values.out).app))) tell(isLeft && (saved.code !== ofCode || !saved.kept || !!given.isPair), isShut);
   // Those can't be closed, so somebody may have used the old one meanwhile.
   const since = old && !isLeft && owes && !lends ? await leftIn(flyby, owes, oldApp!) : undefined;
   if (since) console.log(`In ${oldApp}, which was just replaced: ${since}`);
