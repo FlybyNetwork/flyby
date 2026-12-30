@@ -808,3 +808,17 @@ test("with nobody there it bets on nothing, but still ends every round, and it i
   it.tick();
   await until(() => it.calls.includes(`bet ${ROUND + 3} by 2`));
 });
+
+test("a round that is stuck gets its ball or is given back, also if a clock that was a day ahead had passed over it", async (t) => {
+  const DAY = 86_400_000, balls = { [ROUND - 2]: ROLLING, [ROUND]: WAITING };
+  for (const isRestarted of [false, true]) {
+    const it = await house(t, isRestarted ? late : late + DAY, { next: ROUND + (isRestarted ? DAY / ROUND_MS : 0) }, { balls });
+    await it.house.act();
+    it.to(late);
+    await it.house.act();
+    assert.deepEqual(it.calls, [`spin ${ROUND}`], `restarted: ${isRestarted}`);
+    it.to(closes(ROUND) + LOST_MS + 100);
+    await it.house.act();
+    assert.deepEqual(it.calls.slice(1), [`void ${ROUND - 2} of 7`, `void ${ROUND} of 7`], `restarted: ${isRestarted}`);
+  }
+});
