@@ -375,7 +375,7 @@ async function address(t: TestContext) {
     const url = new URL(request.url!, "http://session");
     if (url.pathname === "/status") {
       await sleep(is.statusLagMs);
-      return void response.end(JSON.stringify({ network: NETWORKS.testnet, hub, operator: 1 + is.shown, block: 5000 }));
+      return void response.end(JSON.stringify({ network: NETWORKS.testnet, hub, operator: 1 + is.shown, port: NONE, block: 5000 }));
     }
     if (is.answered) is.pauses.push(performance.now() - is.answered);
     const from = Number(url.searchParams.get("from"));
