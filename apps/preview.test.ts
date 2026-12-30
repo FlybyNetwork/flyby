@@ -98,6 +98,20 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   assert.deepEqual([...files, ...own].filter((file) => !isFileServingAllowed(config, `/@fs${join(root, file)}`)), files);
 });
 
+test("the image takes along no log and nothing that a program wrote for this machine's session, and lacks no file that a page needs", { skip: noGit }, () => {
+  const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n").filter((line) => !line.startsWith("#"));
+  // Docker leaves out all that is in a folder too.
+  const leftOut = (file: string) => lines.some((line) => matchesGlob(file, line) || matchesGlob(file, `${line}/**`));
+  const git = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
+  const written = git.filter((line) => /^(apps|site)\/.*public\//.test(line)).map((line) => line.replace("apps/*", "apps/auction").replace("/*-", "/oracle-").replace(/\/$/, "/item.json"));
+  assert(written.length > 9);
+  assert.deepEqual([...written, "npm-debug.log", "gateway/run.log"].filter((file) => !leftOut(file)), []);
+  const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
+  assert.deepEqual(tracked.filter(leftOut), []);
+  // The build takes these where they are, and else makes plain shapes without a word on the page.
+  assert(!leftOut("apps/holdfast/game/page/packs/index.json"));
+});
+
 test("what lets people use a wallet or a passkey brings no GPL code along but for the one we name", async () => {
   const { output } = (await build({
     configFile: false,
