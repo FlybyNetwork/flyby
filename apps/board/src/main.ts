@@ -2,7 +2,7 @@ import { engineAddress, gas, needsTokens, readOptions, run, until } from "@flyby
 import { Client as Home } from "@flyby/sdk/bindings/stellar/board/index.js";
 import { $, whyNot } from "../../buttons.ts";
 import { join } from "../../join.ts";
-import { keysFor } from "../../lent.ts";
+import { keysFor, recordOf } from "../../lent.ts";
 import { fund } from "../../storage.ts";
 import { Board } from "./board.ts";
 
@@ -27,8 +27,9 @@ let view: View | null = null;
 let ends = 0;
 let sent = 0;
 let isLooking = false;
-/** Whether Stellar didn't answer when it was asked for the board. */
-let isSilent = false;
+const GONE = "The board isn't on the session now. This page goes on once it's back.";
+/** Why there is no board, as far as Stellar has said. */
+let why = GONE;
 /** How many rounds have ended here, and how many of them Stellar has. */
 let [rounds, saved] = [0, -1];
 let isSaving = false;
@@ -67,18 +68,23 @@ async function look(wait: number) {
   if (isLooking) return;
   isLooking = true;
   if (wait) {
-    say(isSilent ? "Stellar doesn't answer. This page keeps trying." : "The board isn't on the session now. This page goes on once it's back.");
+    say(why);
     await new Promise((done) => setTimeout(done, wait));
   }
-  isSilent = false;
-  const lock = await flyby.record(contracts.home, KEY).catch((e) => {
+  try {
+    const lock = view ? undefined : await recordOf(contracts, contracts.home, KEY);
+    const isHere = lock?.operator === flyby.status.operator;
+    why = lock && !isHere ? "Another session has the board now. This page goes on once it's back here." : GONE;
+    if (lock && isHere) delegation = lock.delegation;
+    // Once the lock is gone, no round of this session is on its way any more.
+    if (!view) void save(lock && isHere ? rounds : 0);
+  } catch (e) {
     console.warn(e);
-    isSilent = true;
-  });
-  delegation = lock?.delegation;
+    why = "Stellar doesn't answer. This page keeps trying.";
+  }
   isLooking = false;
-  // With the board at home, Stellar has all rounds that there are.
-  if (!lock && !isSilent) void save(0);
+  // It may have come while this waited.
+  if (view) return;
   if (delegation === undefined) void look(AGAIN_MS);
   else void watch.again();
 }
@@ -99,6 +105,8 @@ async function save(ended: number) {
   if (saved < rounds) void save(rounds);
 }
 
+/** What the last press that failed was told. */
+let trouble = "";
 let player: ReturnType<typeof flyby.wallet> | undefined;
 let funded: Promise<void> | undefined;
 /** Kept in this browser. Only who presses needs one, and the faucet's tokens for calls. */
@@ -114,15 +122,17 @@ async function ready() {
 
 async function press(blue: boolean) {
   if (!view || delegation === undefined || sent >= AT_ONCE) return;
-  // As they were when the button was pressed. A press for a round that has ended counts for nothing.
-  const args = { delegation, round: view.round, blue };
   sent++;
   try {
-    await run(await ready(), Board.v0_1.press.invocation(app, gas(), args));
+    const player = await ready();
+    // Only now, as the faucet may take a while the first time, and a press for a round that has ended counts for nothing.
+    if (!view) return;
+    await run(player, Board.v0_1.press.invocation(app, gas(), { delegation, round: view.round, blue }));
+    if ($("notice").textContent === trouble) say("");
   } catch (e) {
     // The next press gets more.
     if (needsTokens(e)) funded = undefined;
-    say(whyNot(e));
+    say(trouble = whyNot(e));
   } finally {
     sent--;
     void watch.again();

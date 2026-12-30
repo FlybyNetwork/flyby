@@ -25,12 +25,13 @@ mock.method(performance, "now", () => time);
 
 /** The locks that Stellar knows of, and what the session has, by the lock's number. */
 let locked: bigint | undefined;
-let [isDown, isMute] = [false, true];
+let [isDown, isMute, operator] = [false, true, 3];
 const here = new Map<bigint, object>();
 const asked: (bigint | undefined)[] = [];
 const calls: { delegation: bigint; round: bigint; blue: boolean }[] = [];
 let saved = { red: 1, blue: 1, even: 0 };
 let [funds, refuses] = [0, ""];
+let faucet: Promise<void> | undefined;
 let answers = Promise.withResolvers<void>();
 let shown: () => Promise<void> = async () => {};
 /** Of the wait for Stellar that is on: asks once more, or gives up. */
@@ -58,13 +59,8 @@ mock.module("@flyby/sdk", { namedExports: {
   }),
 } });
 mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { app: "APP", home: "HOME" }, flyby: {
-  status: {}, client: {},
+  status: { operator: 3 }, client: {},
   wallet: () => ({ account: { address: "ME" } }),
-  record: async () => {
-    asked.push(locked);
-    if (isDown) throw new Error("fetch failed");
-    return locked && { delegation: locked };
-  },
   watch: ({ read, show }: { read: () => Promise<unknown>; show: (state: unknown) => void }) => {
     shown = async () => show(await read());
     void shown();
@@ -77,8 +73,15 @@ mock.module("./board.ts", { namedExports: { Board: { v0_1: {
   press: { invocation: (_: unknown, __: unknown, args: object) => args },
 } } } });
 mock.module("../../buttons.ts", { namedExports: { $: part, whyNot: (e: Error) => e.message } });
-mock.module("../../lent.ts", { namedExports: { keysFor: () => ({ player: new Uint8Array(32) }) } });
-mock.module("../../storage.ts", { namedExports: { fund: async () => { funds++; if (refuses) throw new Error("The faucet is empty"); } } });
+mock.module("../../lent.ts", { namedExports: {
+  keysFor: () => ({ player: new Uint8Array(32) }),
+  recordOf: async () => {
+    asked.push(locked);
+    if (isDown) throw new Error("fetch failed");
+    return locked && { delegation: locked, operator };
+  },
+} });
+mock.module("../../storage.ts", { namedExports: { fund: async () => { funds++; await faucet; if (refuses) throw new Error("The faucet is empty"); } } });
 
 const text = (id: string) => part(id).textContent;
 const settle = async () => { for (let i = 0; i < 20; i++) await turn(); };
@@ -101,10 +104,11 @@ test("a page that opens before the board is there finds it once it is", async ()
   assert.equal(text("saved"), "Red 1, Blue 1");
   // Stellar has the lock some seconds before the session has the board.
   locked = 7n;
+  saved = { red: 2, blue: 1, even: 0 };
   await wait();
   assert.equal(part("red").disabled, true);
+  assert.equal(text("saved"), "Red 2, Blue 1", "also before the session has the board");
   here.set(7n, board({ red_rounds: 2n, blue_rounds: 1n, round: 4n }));
-  saved = { red: 2, blue: 1, even: 0 };
   await wait();
   assert.deepEqual(asked, [undefined, 7n, 7n]);
   assert.equal(part("red").disabled, false);
@@ -214,6 +218,45 @@ test("what the owner took back on Stellar isn't said to be on its way, and a sil
   assert.equal(part("blue").disabled, false);
 });
 
+test("a board that another session has is said to be there", async () => {
+  here.clear();
+  operator = 4;
+  locked = 10n;
+  await shown();
+  await wait();
+  assert.match(text("notice"), /^Another session has the board now/);
+  operator = 3;
+  here.set(10n, board({ red_rounds: 4n, blue_rounds: 3n, round: 9n }));
+  await wait();
+  assert.equal(part("red").disabled, false);
+});
+
+test("a look that is still under way takes no board off the page that came meanwhile", async () => {
+  const its = here.get(10n)!;
+  here.clear();
+  await shown();
+  // Somebody else's press tells the page.
+  here.set(10n, its);
+  await shown();
+  assert.equal(part("red").disabled, false);
+  const before = asked.length;
+  [isDown, locked] = [true, undefined];
+  await wait();
+  await shown();
+  assert.deepEqual([part("red").disabled, timers.length, asked.length], [false, 0, before]);
+  assert.match(text("notice"), /^Press for a side/);
+  // Nor one that had asked already.
+  isDown = false;
+  here.clear();
+  await shown();
+  timers.pop()!.then();
+  here.set(10n, its);
+  await shown();
+  await settle();
+  assert.deepEqual([part("red").disabled, timers.length], [false, 0]);
+  locked = 10n;
+});
+
 test("a press that fails says why, and the next one tries again", async () => {
   refuses = "No";
   answers = Promise.withResolvers<void>();
@@ -228,5 +271,21 @@ test("a press that fails says why, and the next one tries again", async () => {
   refuses = "";
   press("red");
   await settle();
-  assert.deepEqual([calls.length, funds], [10, 2]);
+  assert.deepEqual([calls.length, funds, text("notice")], [10, 2, ""]);
+});
+
+test("a press that waits for the faucet counts in the round that is on by then", async () => {
+  refuses = "Too few tokens";
+  press("red");
+  await settle();
+  refuses = "";
+  let gives = () => {};
+  faucet = new Promise((done) => { gives = done; });
+  press("blue");
+  await settle();
+  here.set(10n, board({ red_rounds: 5n, blue_rounds: 3n, round: 10n }));
+  await shown();
+  gives();
+  await settle();
+  assert.deepEqual(calls.at(-1), { delegation: 10n, round: 10n, blue: true });
 });
