@@ -494,7 +494,7 @@ function take(event: Event, live = false) {
     const mark = bets.land(event);
     if (!mark) return;
     const speed = speeds.get(`${column}/${row}`);
-    if (live && speed?.taken) $("speed").textContent = `Last tap in a block after ${Math.round(speed.taken - speed.sent)} ms, its odds fixed after ${Math.round(performance.now() - speed.sent)} ms`;
+    if (live && speed?.taken) $("speed").textContent = `Last tap in a block after ${Math.round(speed.taken - speed.sent)} ms,\nits odds fixed after ${Math.round(performance.now() - speed.sent)} ms`;
     say(`${named(mark.stake)} placed. It pays $${exactly(mark.payout)} if the line touches it in the next ${Math.max(1, (mark.column + 1) * COLUMN - Math.floor(engineNow() / 1000))} seconds.`);
     const { landed } = mark;
     if (live && landed?.pays === 1) notice("That tap was decided too late, when its price was no longer known. So it counts at 1x: a touch pays your stake back.");
