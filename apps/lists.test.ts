@@ -56,7 +56,7 @@ test("an app whose money live/owed.ts counts says so where it's set up, or --rep
   const setUp = readdirSync(new URL("./", import.meta.url)).filter((name) => existsSync(new URL(`${name}/deploy.ts`, import.meta.url)) && text(`apps/${name}/deploy.ts`).includes("await launch({"));
   const counted = found("live/owed.ts", /^import \{ owes as \w+ \} from "\.\.\/apps\/(\w+)\/owes\.ts";$/gm);
   assert.deepEqual(setUp.filter((name) => /^ {2}owes,$/m.test(text(`apps/${name}/deploy.ts`))).sort(), sorted(counted));
-  // The others take no tokens.
+  // The others hold none on the session. What the offer's contract on Stellar holds is asked there.
   assert.deepEqual(setUp.filter((name) => !counted.includes(name)).sort(), ["dice", "offer", "starter"]);
 });
 

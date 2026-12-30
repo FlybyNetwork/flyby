@@ -404,7 +404,7 @@ async function page(name: string, cwd: string, port: string, old: boolean, scrip
   const served = join(root, "dist", basename(cwd)), file = join(root, cwd, shown);
   const stays = old && live && existsSync(served);
   if (stays && existsSync(file) && !tell(served, file)) {
-    return say(`${name}: the page that is up is for another contract than the one in use now, and this code's page wouldn't fit that one either. So it stays as it was. Run node ${script} ${at.join(" ")} --replace in ${cwd}, or --keep-stellar instead of --replace, and start again.`);
+    return say(`${name}: the page that is up is for another contract than the one in use now, and this code's page wouldn't fit that one either. So it stays as it was. Run node ${script} --out ${shown} ${at.join(" ")} --replace in ${cwd}, or --keep-stellar instead of --replace, and start again.`);
   }
   if (old) {
     say(`${name}: its contracts are from before the ones in this code, and stay in use. ${
@@ -416,7 +416,7 @@ async function page(name: string, cwd: string, port: string, old: boolean, scrip
   await start(`${name} page`, cwd, [vite, "--host", host, "--port", port, "--strictPort"], "ready in");
 }
 /** Whether a setup left contracts in use that are older than this code. */
-const isOld = (file: string) => !!JSON.parse(readFileSync(join(root, file), "utf8")).old;
+const isOld = (file: string) => existsSync(join(root, file)) && !!JSON.parse(readFileSync(join(root, file), "utf8")).old;
 const at = ["--dir", `data/${network}`];
 // Only here, as it needs the packages, which this may have had to install.
 const titles = new Map(live ? [] : (await import("./apps/preview.ts")).APPS.map(([name, title]) => [name, title]));
@@ -480,7 +480,11 @@ const auctionUp = new Promise<void>((done) => { auctionRuns = done; });
 const programs: Record<string, string> = { auction: "house", predict: "house", roulette: "house", coinflip: "house", budget: "shop", dice: "table" };
 // The public gateway serves other apps too, so ours must not take it down, nor each other's pages.
 const parts = {
-  site: () => Promise.all([kept("site", setUpSite), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld(`site/${COUNTER[1]}`), ...COUNTER)),
+  site: () => Promise.all([kept("site", setUpSite).catch((e: Error) => {
+    // Only its counter is another session's then.
+    if (!(e instanceof NotHere)) throw e;
+    say(`The counter on the site is left out: ${e.message}`);
+  }), live ? keepOracle() : void keepOracle()]).then(() => page("flyby", "site", ports.site, isOld(`site/${COUNTER[1]}`), ...COUNTER)),
   // A larger pool lasts longer, but takes minutes to fill on a small machine.
   tapline: () => start("tapline", "apps/tapline", ["keeper/main.ts", ...at, ...(live ? ["--pool", "400000", "--served", "../../dist/tapline"] : [])], '"kind":"ready"', live)
     .then((old) => (["market", "market-xlm"].forEach((name) => letOut(`apps/tapline/public/${name}.json`, old)), page("tapline", "apps/tapline", ports.tapline, old))),
