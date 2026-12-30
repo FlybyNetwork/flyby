@@ -132,12 +132,18 @@ pub fn delegate(env: Env, user: Address, player: BytesN&lt;32>) -> Result&lt;u64
 }
 
 pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result&lt;(), Error> {
-    hub(&amp;env).address.require_auth();
+    only_hub(&amp;env);
     let user = Address::from_xdr(&amp;env, &amp;key).map_err(|_| Error::BadState)?;
     env.storage()
         .persistent()
         .set(&amp;Key::Count(user), &amp;decode(&amp;state)?);
     Ok(())
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &amp;Env) {
+    let hub: Address = env.storage().instance().get(&amp;Key::Hub).unwrap();
+    hub.require_auth();
 }</code></pre>
 <p>Don't call the hub from <code>flyby_undelegate</code>. Stellar doesn't let a contract be entered twice, so only <a href="#if-the-operator-goes-quiet"><code>rollback</code></a> could bring the record back.</p>
 </section>
