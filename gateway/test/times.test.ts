@@ -19,7 +19,7 @@ const RIGHT: Record<string, [times: number, what: string]> = {
   "member.ts": [13, "the times in blocks, which the operator's computer wrote there, its lists of what it refused, and what it shows"],
   "names.ts": [2, "the time that a player signed with a name, which is the player's own"],
   "plainly.ts": [2, "says the same thing once an hour"],
-  "prices.ts": [4, "the age of prices, their order in the feed, and the start of a second"],
+  "prices.ts": [3, "the age of prices, their order in the feed, and the start of a second"],
   "server.ts": [2, "told with names and with the council, for a page to compare with its own"],
   "services.ts": [4, "timers, which the engine sets by the time in its blocks"],
   "session.ts": [5, "how far this clock is off Stellar's"],

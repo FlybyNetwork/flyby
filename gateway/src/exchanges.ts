@@ -1,6 +1,7 @@
 // One price for a coin in dollars from many exchanges at once, so that a push on one of them can't take it past what the others say.
 
-import { type PriceSource, SILENT_MS, since } from "./prices.ts";
+import { watchClock } from "./watch-clock.ts";
+import { FRESH_MS, type PriceSource, SILENT_MS, since } from "./prices.ts";
 import { load, replaceAside, toText } from "./text.ts";
 
 /** Price and size, as the exchange writes them. */
@@ -130,8 +131,8 @@ const ANSWER_MS = 2000;
 const DEAD_MS = 10_000;
 /** A market counts as heard for this long, but its price only for `SILENT_MS`: if most lines stall, theirs are old ones. */
 const AWAY_MS = 3000;
-/** Two clocks part by less than this share of the time. */
-const DRIFT = 0.001;
+/** Two clocks part by less than this share of the time. What is late for longer stays late: with more, it would soon count as new. */
+const DRIFT = 0.00005;
 /** One message with a wrong time makes those after it seem this much later at most. */
 const FALL_MS = 100;
 /** A coin that a market hung up on is asked for again after this long. */
@@ -171,7 +172,7 @@ const median = (all: number[]) => {
   return sorted.length % 2 ? sorted[half]! : (sorted[half - 1]! + sorted[half]!) / 2;
 };
 
-function follow(market: Market, coins: string[], isOutage: (coin: string) => boolean) {
+function follow(market: Market, coins: string[], isOutage: (coin: string) => boolean, isAhead: (took: number) => boolean) {
   const offers = new Map<string, { said: string; price: number | undefined; changed: number }>();
   /** How often in a row the line ended right after it was asked for a coin, without a word on it. Some hang up on one they don't have. */
   const refused = new Map<string, number>();
@@ -180,11 +181,16 @@ function follow(market: Market, coins: string[], isOutage: (coin: string) => boo
   /** How long its offers take to get here at least, give or take what the two clocks differ. A new line keeps it, or it would take what
    * comes late from the start for the usual. */
   let least = Infinity, before = 0;
+  /** That when the clock was last looked at. */
+  let usual: number | undefined;
+  /** How much longer the last one took. */
+  let late = 0;
   let asked: { coin: string; at: number } | undefined;
   let socket: WebSocket | undefined;
   let retry: NodeJS.Timeout;
   let turn: NodeJS.Timeout;
   let again: NodeJS.Timeout | undefined;
+  const wanted = () => [...new Set([LOUD, ...coins])].filter((coin) => !isRefused(coin) || isOutage(coin));
   const reopen = (after: number) => {
     clearTimeout(retry);
     retry = setTimeout(open, after);
@@ -199,7 +205,9 @@ function follow(market: Market, coins: string[], isOutage: (coin: string) => boo
     let isFirst = true;
     reopen(DEAD_MS);
     const ask = ([coin, ...rest]: string[]) => {
-      if (mine !== socket || !coin) return;
+      if (mine !== socket) return;
+      // An exchange can end what it says of one coin alone.
+      if (!coin) return void (turn = setTimeout(() => ask(wanted().filter((one) => performance.now() - (offers.get(one)?.changed ?? -Infinity) >= STANDS_MS)), STANDS_MS));
       const at = performance.now(), hello = market.hello(coin);
       asked = { coin, at };
       if (hello) mine.send(JSON.stringify(hello));
@@ -211,20 +219,21 @@ function follow(market: Market, coins: string[], isOutage: (coin: string) => boo
     };
     mine.onopen = () => {
       if (market.first) mine.send(JSON.stringify(market.first));
-      ask([...new Set([LOUD, ...coins])].filter((coin) => !isRefused(coin) || isOutage(coin)));
+      ask(wanted());
     };
     mine.onmessage = ({ data }) => {
       if (mine !== socket) return;
       try {
         const message = JSON.parse(String(data)), now = performance.now();
         const [pair, bid, ask] = market.read(message) ?? [];
-        // A word that is no offer shows nothing of the market.
-        if (!pair) return;
-        reopen(DEAD_MS);
         const took = now - (market.when?.(message) || now);
+        // A word that is no offer shows nothing of the market. Nor does a time that is still to come: all after it would seem late.
+        if (!pair || isAhead(took)) return;
+        reopen(DEAD_MS);
         least = Math.max(Math.min(took, least + (now - before) * DRIFT), isFirst ? -Infinity : least - FALL_MS);
         [before, isFirst] = [now, false];
-        const at = Date.now() - (took - least);
+        late = took - least;
+        const at = Date.now() - late;
         heard = heard > Date.now() ? at : Math.max(heard, at);
         const said = JSON.stringify([bid, ask]);
         const coin = /^(.+?)(?:[-_/]?USDT?(?:-SWAP)?)?$/.exec(pair)![1]!;
@@ -232,7 +241,7 @@ function follow(market: Market, coins: string[], isOutage: (coin: string) => boo
         const [b, a] = [bid, ask].map((offer) => (Number(offer?.[1]) > 0 ? Number(offer![0]) : 0)) as [number, number];
         // Without offers on both sides there is no price. Sizes count for nothing else: a large offer that nobody takes costs nothing.
         offers.set(coin, { said, price: b > 0 && a >= b ? (b + a) / 2 : undefined, changed: performance.now() });
-        refused.delete(coin);
+        if (refused.delete(coin) && !refused.size) again = void clearTimeout(again);
       } catch {
         // No news of offers.
       }
@@ -259,6 +268,14 @@ function follow(market: Market, coins: string[], isOutage: (coin: string) => boo
   const pings = market.ping && setInterval(() => socket?.readyState === 1 && socket.send(typeof market.ping === "string" ? market.ping : JSON.stringify(market.ping)), PING_MS);
   return {
     isRefused,
+    isLate: () => late >= FRESH_MS,
+    /** This clock got ahead by so much since the last time, or behind, and its offers take as long as before. */
+    moved(by: number) {
+      if (!market.when) return;
+      // If it fell behind, the offers since then seemed quicker than any, which is no news of what is usual.
+      if (usual !== undefined) least = (by < 0 ? Math.max(least, usual) : least) + by;
+      if (least < Infinity) usual = least;
+    },
     said(coin: string, within: number) {
       const now = offers.get(coin);
       return now?.price && since(heard) < within && performance.now() - now.changed < STANDS_MS ? { price: now.price, at: heard } : undefined;
@@ -405,10 +422,10 @@ function readKept(file: string): Kept {
 }
 
 /** Follows some coins at all exchanges, over one line to each market. What it learns of them is kept in `file`. */
-export function exchanges(coins: string[], file?: string, onError: (error: unknown) => void = console.error) {
+export function exchanges(coins: string[], file?: string, onError: (error: unknown) => void = console.error, onJump: (ms: number) => void = () => {}) {
   // If fewer than make a price would be left, it is the network that ends the lines.
   const isOutage = (coin: string): boolean => all.filter(({ isRefused }) => !isRefused(coin)).length < ENOUGH;
-  const all = Object.entries(MARKETS).map(([name, market]) => ({ name, market, ...follow(market, coins, isOutage) }));
+  const all = Object.entries(MARKETS).map(([name, market]) => ({ name, market, ...follow(market, coins, isOutage, (took) => clock.isAhead(took)) }));
   const kept = file ? readKept(file) : {};
   const worthNow = worth();
   const usdt = () => {
@@ -423,10 +440,13 @@ export function exchanges(coins: string[], file?: string, onError: (error: unkno
     const latest = () => {
       const now = usdt();
       if (!now) return;
-      const made = price(new Map(all.flatMap(({ name, market, said }) => {
-        const one = said(coin, SILENT_MS);
+      const within = (ms: number) => all.flatMap(({ name, market, said }) => {
+        const one = said(coin, ms);
         return one ? [[name, { price: one.price * (market.inDollars ? 1 : now.rate), at: one.at }] as const] : [];
-      })));
+      });
+      // Who is late would leave a post too little time. But if all are, one that may land is better than none.
+      const fresh = within(FRESH_MS), isEnough = fresh.length >= ENOUGH && fresh.filter(([name]) => !MARKETS[name]!.isFuture).length >= ENOUGH_SPOT;
+      const made = price(new Map(isEnough ? fresh : within(SILENT_MS)));
       if (!made) return;
       learned.at = Date.now();
       const isUnsettled = made.isUnsettled || !now.isSure;
@@ -437,7 +457,11 @@ export function exchanges(coins: string[], file?: string, onError: (error: unkno
     return [coin, { shares, latest, learned }] as const;
   }));
   /** How many are heard for a coin. */
-  const heard = (coin: string) => all.filter(({ said }) => said(coin, AWAY_MS)).length;
+  const heard = (coin: string) => all.filter(({ said, isLate }) => said(coin, AWAY_MS) && !isLate()).length;
+  const clock = watchClock((by) => {
+    all.forEach((one) => one.moved(by));
+    if (Math.abs(by) >= FRESH_MS) onJump(by);
+  });
   const most = new Map<string, number>();
   // Also while nobody asks for a price.
   const learning = setInterval(() => {
@@ -459,6 +483,7 @@ export function exchanges(coins: string[], file?: string, onError: (error: unkno
     },
     of: (coin: string): PriceSource => ({ latest: each.get(coin)!.latest, stop: () => {} }),
     stop: () => {
+      clock.stop();
       clearInterval(learning);
       clearInterval(saving);
       all.forEach((one) => one.stop());

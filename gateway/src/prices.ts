@@ -10,9 +10,14 @@ export const PRICE = 100_000_000;
 const POST_MS = 100;
 /** At rest a price may take this long to land, as nothing is sold on it. */
 const REST_LAND_MS = 350;
-/** What was said longer ago is not posted, and a price that lands later than this is refused. A contract sees only when it landed. Tapline
- * sells on it for another half second, so both fit in the second before a column, in which it sells nothing. */
+/** A price that lands longer than this after it was said is refused. A contract sees only when it landed. Tapline sells on it for another
+ * half second, so both fit in the second before a column, in which it sells nothing. With blocks `SLOW_MS` apart or more they don't. */
 export const SILENT_MS = 500;
+/** With blocks this far apart, many prices would be too old in the next one. They have two blocks to land then. */
+const SLOW_MS = 200;
+/** So what is older than this is left out if there is enough without it. A post needs up to 73 ms to its block, as counted on a session of
+ * 105 blocks a second. */
+export const FRESH_MS = 400;
 
 /** At rest a price comes this long after each second began, so that no second goes without one. */
 const INTO_SECOND_MS = 100;
@@ -78,12 +83,13 @@ export function calm(source: PriceSource): CalmSource {
   };
 }
 
-/** A feed as /status has it, each time as its price is then. */
-export const shown = (name: string, engine: string, source: PriceSource | undefined) => ({
-  name,
-  engine,
-  get unsettled() { return (source?.latest()?.isUnsettled ?? true) || undefined; },
-});
+/** The feeds that have a source, as /status has them, each time as their price is then. */
+export const shown = (feeds: { name: string; engine: string }[], sources: Map<string, PriceSource>) =>
+  feeds.filter(({ name }) => sources.has(name)).map(({ name, engine }) => ({
+    name,
+    engine,
+    get unsettled() { return (sources.get(name)!.latest()?.isUnsettled ?? true) || undefined; },
+  }));
 
 type Push = ReturnType<typeof pushOf>;
 /** The call that posts a price, and says that it is unsettled if so: apps can pay less then. */
@@ -127,7 +133,7 @@ export function together(wallet: Pick<Wallet, "execute" | "executeCallsAndWait">
   };
 }
 
-/** Posts the source's price to the feed when it changes, at once unless it did so just before. `join` sends the prices of a
+/** Posts the source's price to the feed ten times a second. `join` sends the prices of a
  * session at rest, and the first one after it. */
 export function postPrices(
   wallet: Pick<Wallet, "execute"> & { join?: ReturnType<typeof together> },
@@ -148,14 +154,14 @@ export function postPrices(
     const next = !rests ? pace.blockMs() : now ? 1000 - (Date.now() % 1000) + INTO_SECOND_MS : INTO_SECOND_MS;
     timer = setTimeout(post, next);
     if (!now) return;
-    if (!wakes && performance.now() - at < POST_MS) return;
+    if (!wakes && !rests && performance.now() - at < POST_MS) return;
     at = performance.now();
-    // A price that a busy engine held up is worth nothing. But if blocks are as far apart as that, it waits for the next one. At rest it makes its own.
-    const blockMs = pace.blockMs(), waits = rests ? REST_LAND_MS : blockMs >= SILENT_MS ? 2 * blockMs : 0;
+    // A price that a busy engine held up is worth nothing. But if blocks are far apart, it waits for the next one. At rest it makes its own.
+    const blockMs = pace.blockMs(), waits = rests ? REST_LAND_MS : blockMs >= SLOW_MS ? 2 * blockMs : 0;
     const until = Math.max(now.at + SILENT_MS, waits && Date.now() + waits);
     // Each is newer than the last, or one that was overtaken could replace it: offers can change while the oldest one stands.
     const seen = nanoseconds(now.at);
-    told = seen <= told && told < nanoseconds(Date.now()) ? told + 1n : seen;
+    told = seen <= told ? told + 1n : seen;
     const price = BigInt(Math.round(now.price * PRICE));
     const push = pushOf(feed, marks && !!now.isUnsettled, { price, seen: told, until: nanoseconds(until) });
     // Only who wakes the session waits for it: the next block's price must not wait for this one's receipt.
