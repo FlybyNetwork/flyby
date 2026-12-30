@@ -37,7 +37,7 @@ The outputs were recorded in our working repository, where commits have other id
 | On the hub as it is now a deposit cost 0.033 XLM, a player's first 0.059, and locking our counter's record 0.079. The first deposit on the hub cost 0.091 and the first lock 0.115 | [fees.txt](fees.txt), last part, made by [fees.mjs](fees.mjs) | `node evidence/fees.mjs 15 <hub> --each`, within a week of the transactions | Eight transactions on Stellar testnet, 29 December 2026, 20:16 to 20:18 UTC |
 | With eight busy apps, eight accounts got 8 transactions of commits into each ledger, and one account got 1. An app's next commit came after 5 seconds instead of 40 | [commits.txt](commits.txt), made by [commits.ts](../gateway/scripts/commits.ts) | `node gateway/scripts/commits.ts 8 8 100 testnet`, and with `0` for the first `8` | A Mac at a home, on Stellar testnet, with a pretend engine, 29 December 2026 |
 | With nobody there a session keeps about 2 GB a day | [at-rest.txt](at-rest.txt), with the commands | They are in the file, for a session whose data has a disk of its own | Our US server, on Stellar testnet, 28 December 2026 |
-| A tap from a home was in a block after 67 ms at the median, 124 at worst, and 38 of 40 clicks were confirmed. A tap didn't wait for its odds then | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 28 December 2026 |
+| A tap from a home was in a block after 70 ms at the median, 86 at worst. Its odds were fixed after 483 ms at the median, 635 at worst. 39 of 40 clicks were confirmed | [taps.txt](taps.txt) | `node evidence/taps.mjs <page> 40` | Chrome on a Mac, 30 December 2026 |
 | From a home a turn in Outgrow came back in a step of the contract after 97 ms at the median, 226 at worst. A step comes every 50 ms | [steer.txt](steer.txt), made by [steer.ts](steer.ts) | `node evidence/steer.ts https://outgrow.flyby.network https://session.flyby.network` | Node on a busy Mac, over a home's line to our public session, 28 December 2026. 300 turns, nine of ten within 119 ms |
 | Locking a counter took 5.9 s at the median and 9.4 at worst, bringing it home 9.4 s and 17.2 | [trips.txt](trips.txt), made by [trips.ts](trips.ts) | `node evidence/trips.ts 30` | Node on a busy Mac, over a home's line to our public session, 28 December 2026 |
 | When 150 people bid at once on a lot of Sealed bids all get in. The last answer came after 6.3 seconds on a quiet PC, 2.6 with our patches to the engine, up to 10 with them when that PC was busy, and 5.5 to 18 on a busy Mac, where 3 or 4 had none in the slowest run. With our program down, all 150 heard from their own page that their bid was open in 17 of 23 runs, 146 or 147 in five, and 82 in the other | [bidders.txt](bidders.txt), 23 runs | `npm start -- --network local` once, then the command in the file | A quiet PC with an AMD Ryzen 7 9850X3D, Linux under WSL2, and a busy Apple M1 Max, 28 and 29 December 2026 |
@@ -183,9 +183,9 @@ With nobody there a session makes one or two.
 
 On the server that runs our apps, with our patches to the engine:
 
-- A tap on Tapline from a home was in a block after 67 ms at the median and 124 ms at worst ([28 December](taps.txt)). Of 40 clicks
-  38 were confirmed, and the page said why of the other two. Since then a tap's odds are fixed later, by the first price seen
-  after it. The page shows both times of your own last tap.
+- A tap on Tapline from a home was in a block after 70 ms at the median and 86 ms at worst. Its odds were fixed after 483 ms at
+  the median and 635 ms at worst, by the first price seen after it ([30 December](taps.txt)). 39 of 40 clicks were confirmed.
+  The page shows both times of your own last tap.
 - An offer on Exchange took 65 ms to place and 68 ms to cancel. In Stellar's own order book both took 3.2 seconds, sent
   at random moments between two ledgers (medians of 20, [28 December](offers.txt)).
 - A call from the server itself was signed, run and confirmed in 15 ms at the median, beside the nine apps we had then
@@ -259,8 +259,9 @@ public sessions in the table above, so it shows that the check works, and not th
   and it listens to the session as Exchange's page does. Every transaction is in the file. On the session `/blocks` shows the call as it
   was signed.
 - **The taps.** `taps.mjs` signs in with a passkey, clicks five places in turn, and prints what the page said of every click.
-  Of 40, one came as the odds moved and one was on a square that isn't sold. A second run a minute later had 38 of 40 too,
-  with a median of 69 ms.
+  Both times start as the page signs the tap. 39 of 40 taps counted, and only those have a time. The odds of the other one fell
+  further than its limit while it was on its way, so it wasn't taken and nothing was staked. The page
+  says the stake is back, but it had never left the player. The Mac was busy with other work.
 - **Tapline on Bitcoin.** The board's price was made from the trades of one exchange's spot market and its futures, as we have no recording of
   all 16 markets that long. So it can't show what happens when they are far apart. A plus or minus in the file is one standard error, counted by
   minutes. The runs of the odds before are below in `odds-bitcoin-replay.txt`. The last of them took the prices to be newer than they are.

@@ -70,16 +70,16 @@
         <div class="zoom">
           <label for="zoom">Zoom out</label>
           <input id="zoom" type="range" min="0" max="1000" value="0" />
-          <p><b id="span">80 ms</b> across, room for <b id="blocks">8</b> session blocks at the target speed</p>
+          <p><b id="span">90 ms</b> across, room for <b id="blocks">9</b> session blocks at the target speed</p>
         </div>
         <ol id="steps">
           <li><button type="button">Tap</button><p>Your browser signs it with a key it made for you. From then on nobody can change its stake, or the least odds you take.</p></li>
-          <li><button type="button">In a block</button><p>The contract has taken the stake and set your full payout aside. In our test from a home, with our own patches to the engine, that was 67&nbsp;ms after signing, at the median. On the server itself a simple call took 15&nbsp;ms. The tap has no odds yet.</p></li>
-          <li><button type="button">Odds fixed</button><p>The first price seen at least 50&nbsp;ms after your tap fixes its odds, and what is set aside is put right. If the odds fell too far, or no such price comes within a second, your stake comes back.</p></li>
+          <li><button type="button">In a block</button><p>The contract has taken the stake and set your full payout aside. In our test from a home, with our own patches to the engine, that was 70&nbsp;ms after signing, at the median. On the server itself a simple call took 15&nbsp;ms. The tap has no odds yet.</p></li>
+          <li><button type="button">Odds fixed</button><p>The first price seen at least 50&nbsp;ms after your tap fixes its odds, and what is set aside is put right. In the same test that was 483&nbsp;ms after signing, at the median. If the odds fell too far, or no such price comes within a second, your stake comes back.</p></li>
           <li><button type="button">Settled</button><p>Our own program pays a touched square at once. Anyone else can ask for the payment too.</p></li>
           <li><button type="button">Withdrawn</button><p>Your balance goes to your Stellar account in a real transaction. One withdrawal leaves per ledger, so a queue takes longer.</p></li>
         </ol>
-        <p class="note">An example tap. Only the 67&nbsp;ms is measured.</p>
+        <p class="note">An example tap. Only the 70 and 483&nbsp;ms are measured.</p>
       </section>
 
       <section class="anatomy">

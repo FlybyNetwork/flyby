@@ -1,3 +1,16 @@
+30 December 2026, 12:52 UTC. Chrome on a Mac at a home, https://tapline.trade/, signed in with a passkey. The Mac was busy with other work: its
+load was 13 at the start and 45 right after the end.
+
+$ node evidence/taps.mjs https://tapline.trade/ 40
+each confirmed one, in ms until it was in a block and until its odds were fixed: 76/519 69/550 72/465 73/569 79/404 75/439 67/569 64/475 83/587 60/535 70/635 68/570 71/614 75/616 85/327 68/356 71/391 70/316 83/425 66/465 68/482 72/513 70/527 65/540 68/544 79/601 86/415 68/525 69/514 82/400 73/335 68/355 72/392 82/520 64/458 70/559 65/483 68/293 68/330
+1 not: The odds fell while your tap was on its way, so it didn't count. You have your stake back. It pays some times now, so tap again if you want that.
+40 clicks, 39 confirmed
+in a block: median 70 ms, worst 86 ms
+odds fixed: median 483 ms, worst 635 ms
+
+
+Before that, when a tap got its odds in the same block:
+
 28 December 2026, 03:31 UTC. Chrome on a Mac at a home, https://tapline.trade/, signed in with a passkey.
 
 $ node evidence/taps.mjs https://tapline.trade/ 40
