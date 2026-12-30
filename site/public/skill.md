@@ -84,10 +84,10 @@ It starts as the counter only.
 
 Or start from a template, tests included, with `npm run new -- garden --from <name>`:
 
-- `predict`: bets on the price of bitcoin, up or down for ten seconds, against a bank in the contract
-- `stream`: pay by the second, to a Stellar account
 - `budget`: a program that spends money within a limit and an end time
+- `stream`: pay by the second, to a Stellar account
 - `auction`: anyone opens one, others bid in secret, a timer ends it, and Stellar keeps the result
+- `predict`: bets on the price of bitcoin, up or down for ten seconds, against a bank in the contract
 - `dice`: random values, with scores kept on Stellar
 
 [What each does](https://flyby.network/docs/templates/). The counter is in `stellar/counter/src/lib.rs`,

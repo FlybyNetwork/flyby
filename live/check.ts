@@ -119,6 +119,16 @@ if (council) {
   }
 }
 
+// Only our own session is the one that the README tells of. An image keeps the README of the moment it was built, which can be before the session.
+if (!existsSync(new URL("../.git", import.meta.url))) console.log("no", "comparison of the README's contracts, outside the repository");
+else {
+  const { at, now, written } = await import("./contracts.ts");
+  if (VITE_GATEWAY === at.gateway) {
+    assert.equal(written().rows, await now(), "The README names other contracts than the session: run node live/contracts.ts");
+    console.log("ok", "the contracts in README.md");
+  }
+}
+
 // A page plays in another region only if that one's own page lets it read this, the session there is the one it names,
 // and the contracts are those the page was made for.
 const codes = new Map<string | undefined, string>();

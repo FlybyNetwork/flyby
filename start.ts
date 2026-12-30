@@ -51,9 +51,9 @@ if (values.release && process.env.FLYBY_ENGINE) {
   process.exit(1);
 }
 /** The apps that a deploy.ts sets up. Their contracts run by themselves, so once they are deployed only their pages are left, and a computer to play with in some of them. */
-const templates = { dice: "5176", auction: "5177", predict: "5178", budget: "5179", stream: "5171", roulette: "5182", coinflip: "5183" };
-/** Where each page is while it is not `live`. */
-const ports = { site: "5172", tapline: "5173", outgrow: "5184", exchange: "5175", ...templates, holdfast: "5181" };
+const templates = ["budget", "stream", "auction", "predict", "roulette", "coinflip", "dice"] as const;
+/** Where each page is while it is not `live`, in the order people see them. */
+const ports = { site: "5172", tapline: "5173", holdfast: "5181", exchange: "5175", budget: "5179", stream: "5171", auction: "5177", predict: "5178", outgrow: "5184", roulette: "5182", coinflip: "5183", dice: "5176" };
 const wanted = values.apps?.split(",") ?? Object.keys(ports);
 for (const name of wanted) if (!(name in ports)) throw new Error(`There is no app ${name}. There are ${Object.keys(ports).join(", ")}`);
 const session = join(root, `gateway/data/${network}/session.json`);
@@ -501,13 +501,13 @@ const parts = {
     .then((old) => (letOut("apps/exchange/public/market.json", old), page("exchange", "apps/exchange", ports.exchange, old))),
   holdfast: () => start("holdfast", "apps/holdfast", ["host/main.ts", ...at], '"kind":"ready"', live)
     .then((old) => page("holdfast", "apps/holdfast", ports.holdfast, old)),
-  ...(Object.fromEntries(Object.entries(templates).map(([name, port]) => [name, () => bringUp(name, {
+  ...(Object.fromEntries(templates.map((name) => [name, () => bringUp(name, {
     setUp: () => kept(name, (isAgain) => setUp(name, isAgain)).then(() => letOut(`apps/${name}/public/app.json`, isOld(`apps/${name}/public/app.json`))),
     isOld: () => isOld(`apps/${name}/public/app.json`),
     program: name in programs
       ? (old) => start(name, `apps/${name}`, [`${programs[name]}/main.ts`, ...at], '"kind":"ready"', live, old).finally(name === "auction" ? auctionRuns : undefined) : undefined,
-    page: (old) => page(name, `apps/${name}`, port, old), say, network,
-  })])) as Record<keyof typeof templates, () => Promise<void>>),
+    page: (old) => page(name, `apps/${name}`, ports[name], old), say, network,
+  })])) as Record<(typeof templates)[number], () => Promise<void>>),
 };
 // A local network's friendbot pays from ten accounts, and hangs when more ask at once. Each app asks it, by itself or through the session.
 const inTurn = few(network === "local" ? 5 : Infinity);

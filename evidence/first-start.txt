@@ -25,3 +25,12 @@ Docker 29.2.1, a fresh clone and no build cache:
   90 s  docker compose build --no-cache --pull, 55 of them compiling the engine and 11 for npm ci
  111 s  docker compose up, until every page answered
  201 s  together
+
+With only Docker on a laptop from 2016: 29 December 2026. A MacBook with an Intel i7-6920HQ (4 cores, 8 threads) and 16 GB, macOS 12.7.6,
+with other jobs running. Docker had a virtual machine with 6 threads and 8 GB. From a fresh clone:
+
+ 480 s  building the image, 363 of them compiling the engine and 40 for npm ci
+ 147 s  from there until every page answered
+ 627 s  together
+
+Right after the start it used about 5.6 of the 6 threads and 4.1 GB of memory.
