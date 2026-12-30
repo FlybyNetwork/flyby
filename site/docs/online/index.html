@@ -12,8 +12,8 @@ cp data/online/app.json dist/                # where the page finds its contract
 <p>Upload <code>dist</code> to a host with HTTPS, as browsers don't make keys without it.</p>
 <ul>
 <li>It's in Europe, so calls from far away take longer. For users elsewhere, run <a href="/docs/client/#regions">a session near them</a>.</li>
-<li>It's a testnet prototype, and we clear it now and then. After that, run all three lines and upload the page again.</li>
-<li>If your app came from a template that holds money, <code>--replace</code> stops while players still have some in the old contract, or if it can't tell. <code>--leave-open</code> replaces it all the same. For an app of your own, <code>owes</code> in <code>deploy.ts</code> says what they have.</li>
+<li>It's a testnet prototype, and we clear it now and then. After that, run all three lines and upload the page again. The first one stops if people still have records on the old session, as your new page wouldn't show them. With <code>--leave-open</code> it goes on, and says where they are.</li>
+<li>If your app came from a template that holds money, <code>--replace</code> stops while players still have some in the old contract, or if it can't tell. A session that has ended doesn't hold it up. <code>--leave-open</code> replaces it all the same. For an app of your own, <code>owes</code> in <code>deploy.ts</code> says what they have.</li>
 <li>Your contract pays for what it stores. While people use it, run the first line without <code>--replace</code> every 20 minutes to top it up.</li>
 <li><code>data/online</code> holds the keys of both contracts. Keep it, and don't publish it.</li>
 <li>Each visitor has the same <a href="/docs/reference/limits/">limits</a> as on our own apps.</li>
