@@ -163,7 +163,7 @@ function draw(title: string, block?: number, its?: Council) {
     return made;
   };
   part.replaceChildren();
-  add(part, "h2", title ? `Council of the session in ${title === "Europe" ? title : `the ${title}`}` : "Council");
+  add(part, "h2", title ? `Council of the session in ${title}` : "Council");
   add(part, "p", block === undefined ? AWAY : its ? trustText(its, block) : UNREAD);
   const seats = its ? [...its.members, ...its.joining] : [];
   if (block !== undefined && its && seats.length) {

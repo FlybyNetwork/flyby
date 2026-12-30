@@ -62,6 +62,14 @@ for (const pre of document.querySelectorAll("pre")) {
   copy.type = "button";
   copy.textContent = "Copy";
   copy.setAttribute("aria-label", `Copy the code from ${bar.textContent || "this block"}`);
+  // The reader writes these two; the others are in the repository.
+  const [path] = /^[\w./-]+/.exec(pre.dataset.src ?? "") ?? [];
+  if (path && !/^(apps\/garden|examples\/first)/.test(path)) {
+    const link = document.createElement("a");
+    link.href = `https://github.com/FlybyNetwork/flyby/blob/main/${path}`;
+    link.textContent = bar.textContent;
+    bar.replaceChildren(link);
+  }
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(code.textContent ?? "");

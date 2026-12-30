@@ -19,8 +19,8 @@ flyby.status.operator;  // the operator your contract locks records for</code></
 <h2>Sign in</h2>
 <dl class="terms">
 <div><dt>A test account</dt><dd><code>Keypair.random()</code>, paid for by the faucet. Start here.</dd></div>
-<div><dt>A wallet</dt><dd>Anything with an <code>address</code> and a <code>signTransaction</code>. <code>apps/wallet.ts</code>, below, gets one from Stellar Wallets Kit.</dd></div>
-<div><dt>A passkey</dt><dd>A contract account that a fingerprint or face unlocks. <code>apps/passkey.ts</code> makes one with <code>smart-account-kit</code>.</dd></div>
+<div><dt>A wallet</dt><dd>Anything with an <code>address</code> and a <code>signTransaction</code>. <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/wallet.ts"><code>apps/wallet.ts</code></a>, below, gets one from Stellar Wallets Kit.</dd></div>
+<div><dt>A passkey</dt><dd>A contract account that a fingerprint or face unlocks. <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/passkey.ts"><code>apps/passkey.ts</code></a> makes one with <code>smart-account-kit</code>.</dd></div>
 </dl>
 <pre data-src="apps/wallet.ts"><code>/** Lets the player pick a wallet and an account in it. */
 export async function connect(theme: object): Promise&lt;StellarSigner> {
@@ -61,7 +61,7 @@ export async function stillThere(flyby: Pick&lt;Flyby, "arrived" | "status">, ap
   }
   return (await flyby.arrived(held.delegation, isHome)) ? held.delegation : undefined;
 }</code></pre>
-<p>Keep both keys in the browser, as <code>keysFor</code> in <code>apps/lent.ts</code> does, and call <code>resume</code> when the page opens, so a reload loses nothing. If a lock was sent just before, call it until that has landed.</p>
+<p>Keep both keys in the browser, as <code>keysFor</code> in <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/lent.ts"><code>apps/lent.ts</code></a> does, and call <code>resume</code> when the page opens, so a reload loses nothing. If a lock was sent just before, call it until that has landed.</p>
 </section>
 <section id="find-session">
 <h2>Find a session</h2>
@@ -86,7 +86,7 @@ const flyby = await openFlyby(region.gateway, { expect: contracts });</code></pr
 <li>A region you name in the second argument is taken without asking.</li>
 <li>Players in different regions don't meet, so put the region in shared links.</li>
 <li>Build the list into the page, each with a <code>name</code> and a <code>gateway</code>. In this example each also has a <code>site</code>, whose <code>app.json</code> lists its contracts. It has to let other origins read that file.</li>
-<li>A live example: <a data-app="holdfast">Holdfast</a> runs in Europe and in the US. Each session there has a hub of its own too, and the table of winners isn't shared. Its code is in <code>apps/holdfast/src/session.ts</code>, and <code>live/region.yaml</code> starts another region.</li>
+<li>A live example: <a data-app="holdfast">Holdfast</a> runs in Europe and in the US. Each session there has a hub of its own too, and the table of winners isn't shared. Its code is in <a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/holdfast/src/session.ts"><code>apps/holdfast/src/session.ts</code></a>, and <a href="https://github.com/FlybyNetwork/flyby/blob/main/live/region.yaml"><code>live/region.yaml</code></a> starts another region.</li>
 </ul>
 </section>
 <section id="call-and-read">

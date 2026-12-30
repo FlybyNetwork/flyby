@@ -44,7 +44,7 @@ await run(player, roll.invocation(app, gas(), { delegation, hash }));
 // Look until the operator's part is there. Only then may the secret go out.
 const { value } = await sealed.view({ client, address: random, args: { app, tag: delegation } });
 if (value?.answer) await run(player, open.invocation(random, gas(), { app, tag: delegation, place: 0n, secret }));</code></pre>
-<p><code>apps/secrets.ts</code> has all of it for a page: it keeps the secrets, opens them, also after a reload, and checks the number.</p>
+<p><a href="https://github.com/FlybyNetwork/flyby/blob/main/apps/secrets.ts"><code>apps/secrets.ts</code></a> has all of it for a page: it keeps the secrets, opens them, also after a reload, and checks the number.</p>
 </section>
 <section id="ledger">
 <h2>With a ledger</h2>

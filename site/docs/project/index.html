@@ -53,10 +53,10 @@
 <h2>The code</h2>
 <p>Read these four files first:</p>
 <ul>
-<li><code>stellar/hub/src/lib.rs</code>, the hub: locks records, checks commits, holds deposits.</li>
-<li><code>engine/port/src/lib.rs</code>, the port, the hub's other half on the session.</li>
-<li><code>gateway/src/bridge.ts</code>, the bridge: carries records, commits and tokens between the two. <a href="#bridge">How it sends</a></li>
-<li><code>gateway/src/member.ts</code>, a council member: runs every block again before it signs.</li>
+<li><a href="https://github.com/FlybyNetwork/flyby/blob/main/stellar/hub/src/lib.rs"><code>stellar/hub/src/lib.rs</code></a>, the hub: locks records, checks commits, holds deposits.</li>
+<li><a href="https://github.com/FlybyNetwork/flyby/blob/main/engine/port/src/lib.rs"><code>engine/port/src/lib.rs</code></a>, the port, the hub's other half on the session.</li>
+<li><a href="https://github.com/FlybyNetwork/flyby/blob/main/gateway/src/bridge.ts"><code>gateway/src/bridge.ts</code></a>, the bridge: carries records, commits and tokens between the two. <a href="#bridge">How it sends</a></li>
+<li><a href="https://github.com/FlybyNetwork/flyby/blob/main/gateway/src/member.ts"><code>gateway/src/member.ts</code></a>, a council member: runs every block again before it signs.</li>
 </ul>
 <p>In the folders:</p>
 <ul>
@@ -77,7 +77,7 @@
 <li><b>After a lost answer:</b> <code>land</code> in <code>stellar.ts</code> asks for the transaction and sends the same one again, until it has landed or can't any more. If that stays unclear, <code>look</code> asks the hub how far each record is and which action ran last, and <code>settle</code> drops what is there. A server that is behind isn't believed.</li>
 <li><b>After a restart:</b> <code>save</code> writes the queues each second, with the last block that was read, so what came after that is read again. <code>sendCommits</code> waits until all commits from before the stop have landed or can't any more, and goes on as after a lost answer.</li>
 </ul>
-<p>What always holds, with its test in <code>gateway/test/bridge.test.ts</code>:</p>
+<p>What always holds, with its test in <a href="https://github.com/FlybyNetwork/flyby/blob/main/gateway/test/bridge.test.ts"><code>gateway/test/bridge.test.ts</code></a>:</p>
 <ul>
 <li><b>A record's commits land in their order, and so do an app's actions.</b> Each commit names the one that the hub must have before it (<code>tryCommit</code>). Test: <i>as many apps commit at once as there are accounts, and each one after the other</i>.</li>
 <li><b>Nothing counts twice, and no release overtakes a commit</b> (<code>look</code>, <code>settle</code>). A withdrawal names all that was ever owed, and the hub pays what is missing (<code>pay</code>). Test: <i>lost replies and restarts repeat nothing and lose nothing</i>.</li>
@@ -98,7 +98,7 @@
 (cd engine &amp;&amp; cargo test)
 npm run check:templates</code></pre>
 <p><code>npm test</code> covers most of the TypeScript: what the apps share, each app, the gateway. <code>stellar</code> has the hub and the apps' Stellar contracts, <code>engine</code> the session contracts and the apps' rules. <code>check:templates</code> makes an app from every template, and needs what building contracts does.</p>
-<p><code>gateway/test/crash.test.ts</code> kills the gateway five times, then counts every token. In <code>gateway/test/council.test.ts</code> the operator lies.</p>
+<p><a href="https://github.com/FlybyNetwork/flyby/blob/main/gateway/test/crash.test.ts"><code>gateway/test/crash.test.ts</code></a> kills the gateway five times, then counts every token. In <a href="https://github.com/FlybyNetwork/flyby/blob/main/gateway/test/council.test.ts"><code>gateway/test/council.test.ts</code></a> the operator lies.</p>
 </section>
 <section id="take-part">
 <h2>Take part</h2>
