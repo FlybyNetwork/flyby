@@ -651,7 +651,10 @@ test("a page in the back opens its bids on news from the session, and at a time 
   assert.deepEqual(tended, [], "nothing is due before");
 });
 
-test("a lot whose call has no answer keeps no other of the player waiting", async () => {
+test("a lot whose call has no answer keeps no other of the player waiting, and isn't called for again", async (t) => {
+  // Each read of the clock is a moment later than the one before.
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now++);
   Object.assign(lots[0]!, { id: 21n, auction: 31n });
   Object.assign(lots[1]!, { id: 22n, auction: 32n });
   [stuck, dueAt, tended.length] = [31n, at(-1000), 0];
