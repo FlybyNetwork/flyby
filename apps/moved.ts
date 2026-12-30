@@ -20,10 +20,10 @@ export function whenMoved(file: string, moved: (now: Names) => void, app?: strin
 }
 
 const watched = new Set<string>();
-/** Has the page start over once `file` names another contract than `app`, the first that the page loaded from it. For each load,
- * also before the session answers: a page from before a new session must not go on with it. */
-export function startOver(file: string, app?: string) {
+/** Has the page start over, or do what `moved` does, once `file` names another contract than `app`, the first that the page
+ * loaded from it. For each load, also before the session answers: a page from before a new session must not go on with it. */
+export function startOver(file: string, app?: string, moved: (now: Names) => void = () => location.reload()) {
   if (watched.has(file)) return;
   watched.add(file);
-  whenMoved(file, () => location.reload(), app);
+  whenMoved(file, moved, app);
 }

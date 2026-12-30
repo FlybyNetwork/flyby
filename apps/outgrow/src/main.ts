@@ -5,7 +5,7 @@ import { CELL } from "../../cell.ts";
 import { silent, whenClosing } from "../../closing.ts";
 import { pageOf } from "../../explorer.ts";
 import { Told, xlm } from "../../money.ts";
-import { type Names, whenMoved } from "../../moved.ts";
+import { type Names, startOver, whenMoved } from "../../moved.ts";
 import { nameOf, nameTag } from "../../names.ts";
 import { startMoney } from "../../panel.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
@@ -611,17 +611,18 @@ sight.onBite = () => {
   play("dot", { row: bitten });
 };
 requestAnimationFrame(frame);
-whenMoved("/game.json", function moved(now) {
+function moved(now: Names) {
   newer = now;
   // While somebody plays on, the next session may come.
   whenMoved("/game.json", moved, now.app);
   if (seat() >= 0) notice("A new version is ready. It opens once you're out.", 8000);
   show();
   void moveOn();
-});
+}
 for (;;) {
   try {
     const contracts: Contracts = await (await fetch("/game.json", { cache: "no-store" })).json();
+    startOver("/game.json", contracts.app, moved);
     $("rounds").hidden = !contracts.rounds;
     const flyby = await openFlyby(GATEWAY, { expect: contracts });
     askOpen = whenClosing(flyby, (open) => { isOpen = open; show(); });

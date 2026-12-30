@@ -53,15 +53,17 @@ let answers: () => Promise<typeof flyby> = () => new Promise(() => {});
 modules.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: () => answers() } });
 modules.module(new URL("./signin.ts", import.meta.url).href, { namedExports: { ...signin, startSignIn: () => anything({ who: undefined, wanted: () => undefined }) } });
 
-const pages: [name: string, file: string, open: (visit: number) => unknown, search?: string][] = [
+const pages: [name: string, file: string, open: (visit: number) => unknown, search?: string, hasSeen?: () => boolean][] = [
   ["the templates", "/app.json", async (visit) => (await import(`./join.ts?${visit}`)).join()],
   ["Exchange", "/market.json", (visit) => import(`./exchange/src/main.ts?${visit}`)],
   ["Tapline", "/market.json", (visit) => import(`./tapline/src/main.ts?${visit}`)],
   ["Tapline's XLM", "/market-xlm.json", (visit) => import(`./tapline/src/main.ts?${visit}`), "?xlm"],
   // Bitcoin's is made anew with every session, XLM's may not be.
   ["Tapline's XLM, by Bitcoin's board", "/market.json", (visit) => import(`./tapline/src/main.ts?${visit}`), "?xlm"],
+  // It goes over once the session has said that nothing of the player is left in the old arena.
+  ["Outgrow", "/game.json", (visit) => import(`./outgrow/src/main.ts?${visit}`), "", () => part("play").textContent === "Opening the new version"],
 ];
-for (const [name, file, open, search = ""] of pages) test(`${name}: a page that loaded one version starts over with the next, also if its first look for that failed`, async () => {
+for (const [name, file, open, search = "", hasSeen = () => reloads === 1] of pages) test(`${name}: a page that loaded one version starts over with the next, also if its first look for that failed`, async () => {
   /** The reads that are sent as the page opens. Only the one that the page loads its app by gets an answer. */
   let first: ((answer: Response | Error) => void)[] | undefined = [];
   const caches: unknown[] = [];
@@ -82,7 +84,7 @@ for (const [name, file, open, search = ""] of pages) test(`${name}: a page that 
   load!(Response.json({ app: named(7), hub: "hub", operator: 1 }));
   for (const look of looks) look(new TypeError("fetch failed"));
   await sleep(600);
-  assert.equal(reloads, 1);
+  assert.ok(hasSeen());
   // Else a page that the browser has kept the old file for would start over again and again.
   assert.deepEqual(new Set(caches), new Set(["no-store"]));
 });
