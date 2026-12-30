@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { DatabaseSync } from "node:sqlite";
@@ -357,14 +357,15 @@ test("Ctrl-C before a new block came keeps what the engine has, on a slow line t
   assert.equal(await run(2), had);
 });
 
-test("an engine that was ended keeps its blocks for one more start, and for no other if no block came of that", { timeout: 120_000 }, async (t) => {
+test("an engine that was ended keeps its blocks for one more start, and for no other if no block came of that", { timeout: 280_000 }, async (t) => {
   const { chains: [first], is, options } = await address(t);
   await first!.make(Date.now() - 3_600_000, 500, 1000);
+  let dir = "";
   /** Runs a member until it is as far as `until` says. Gives the block that it went on from, and why it ended if its engine got a signal. */
   const run = async (until: () => boolean, end?: NodeJS.Signals) => {
     [is.asked, is.from] = [0, 0];
     let why = "";
-    const member = await startMember({ ...options, host: "127.0.0.1", isWitness: true, tip: () => 500, report: () => {}, onExit: (is) => (why ||= is) });
+    const member = await startMember({ ...options, dir, host: "127.0.0.1", isWitness: true, tip: () => 500, report: () => {}, onExit: (is) => (why ||= is) });
     const wait = async (isSo: () => unknown) => {
       for (let i = 0; !isSo(); i++) {
         assert(i < 3000, `it asked from ${is.from}`);
@@ -373,23 +374,57 @@ test("an engine that was ended keeps its blocks for one more start, and for no o
     };
     await wait(until);
     if (end) {
-      const pids = execFileSync("pgrep", ["-f", "--", `--data-dir ${options.dir}/engine/chain( |$)`], { encoding: "utf8" });
+      const pids = execFileSync("pgrep", ["-f", "--", `--data-dir ${dir}/engine/chain( |$)`], { encoding: "utf8" });
       for (const pid of pids.trim().split("\n")) process.kill(Number(pid), end);
       await wait(() => why);
     }
     await member.stop();
     return { from: is.first, why };
   };
-  // Ctrl-C can reach the engine first, in the middle of a block.
-  const { why } = await run(() => is.from > 200, "SIGINT");
-  const { from } = await run(() => is.from > 400);
+  // Ctrl-C can reach the engine first, in the middle of a block. At times it comes between two of them.
+  let why = "";
+  for (let tries = 1; !/did not make a block/.test(why); tries++) {
+    assert(tries < 10, `it always ended otherwise: ${why}`);
+    dir = `${options.dir}-${tries}`;
+    cpSync(options.dir, dir, { recursive: true });
+    ({ why } = await run(() => is.from > 200, "SIGINT"));
+  }
+  const { from } = await run(() => is.from > 400, "SIGKILL");
   assert(from > 100, `it goes on from ${from}, as ${why}`);
-  // It ends before its first block, twice in a row.
+  // It ends before its first block, with a start in between that nothing ended.
   is.lagMs = 2000;
   const { from: had } = await run(() => is.asked > 0, "SIGKILL");
   assert(had > 300, `it goes on from ${had}`);
+  assert.equal((await run(() => is.asked > 0)).from, had);
+  // And twice in a row.
+  assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, had);
   assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, had);
   assert.equal((await run(() => is.asked > 0)).from, 1);
+});
+
+test("a block that our engine left out is found by the times of those after it", async (t) => {
+  const { chains: [first, second] } = await address(t);
+  await first!.make(Date.now() - 3_600_000, 30, 1000);
+  const blocks = await first!.journal.blocks(2, 100), { url } = second!.engine, client = await connect(url);
+  let answer: object = { error: { code: -32050, message: "scheduler rejected", data: { kind: "backendUnavailable" } } };
+  const engine = createServer(async (request, response) => {
+    const asked = JSON.parse(await text(request));
+    const [{ id }] = asked.splice(4, 1);
+    const answers = await (await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asked) })).json() as object[];
+    response.end(JSON.stringify(answers.toSpliced(4, 0, { jsonrpc: "2.0", id, ...answer })));
+  }).listen(0, "127.0.0.1");
+  await once(engine, "listening");
+  t.after(() => void engine.close());
+  const proxy = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
+  await assert.rejects(runAgain(client, proxy, blocks.slice(0, 10)), (e: Error) => /did not make a block/.test(e.message) && e.constructor.name === "Broken");
+  const tip = Number((await client.getChainTip()).blockHeight);
+  assert.equal(tip, 10);
+  // The next start has them, all empty.
+  const isUnfit = (block: number) => (e: Error) => e.message.includes(`has block ${block} with another time`) && e.constructor.name === "Unfit";
+  await assert.rejects(runAgain(client, url, blocks.slice(0, 9), tip), isUnfit(6));
+  // Nor is the operator blamed if the engine says nothing of it.
+  answer = { result: {} };
+  await assert.rejects(runAgain(client, proxy, blocks.slice(9), tip), isUnfit(15));
 });
 
 /** Two chains without a hub, the first a day old, at one address. It shows the one that `shown` names. */

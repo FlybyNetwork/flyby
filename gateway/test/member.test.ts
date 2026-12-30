@@ -179,16 +179,20 @@ test("a call our own engine had no room for is not held against the operator", a
   }).listen(0, "127.0.0.1");
   await once(engine, "listening");
   t.after(() => void engine.close());
-  const client = { getBlockByHeight: async () => ({ txsHash: "other", eventsHash: "other" }) };
+  const client = { getBlockByHeight: async () => ({ blockTimepoint: "1", txsHash: "other", eventsHash: "other" }) };
   const block = { height: 2, time: "1", txsHash: "a", eventsHash: "b", storageHash: "c", calls: ["0x00"] };
   let again: (() => Promise<typeof block | undefined>) | undefined;
   const url = () => `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
   const run = () => runAgain(client as never, url(), [block], 1, again);
   for (kind of ["overloaded", "backendTimeout", "backendUnavailable", "something new"]) await assert.rejects(run, /Our engine did not take a call by block 2/);
   assert.deepEqual(taken, [], "the block isn't made without its calls");
+  // One that it had made before this start, or made at another time than it was told, says nothing about the operator.
+  const isUnfit = (why: RegExp) => (e: Error) => why.test(e.message) && e.constructor.name === "Unfit" && !("doubt" in e);
+  await assert.rejects(runAgain(client as never, url(), [block], 2), isUnfit(/Block 2 came out differently before we were stopped/));
+  await assert.rejects(runAgain(client as never, url(), [{ ...block, time: "2" }], 2), isUnfit(/Our engine has block 2 with another time/));
   // One that had room again a moment later makes the same block.
   busy = 2;
-  await runAgain({ getBlockByHeight: async () => block } as never, url(), [{ ...block, calls: ["0x01", "0x02", "0x03"] }], 1);
+  await runAgain({ getBlockByHeight: async () => ({ ...block, blockTimepoint: "1" }) } as never, url(), [{ ...block, calls: ["0x01", "0x02", "0x03"] }], 1);
   assert.deepEqual(taken.splice(0), ["0x03", "0x01", "0x02", "dev_produceBlock"]);
   // Nor is a block that it failed to make, whose calls are then in the next one.
   [kind, isStuck, busy] = ["backendTimeout", true, 0];

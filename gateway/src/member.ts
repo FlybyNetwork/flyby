@@ -367,14 +367,18 @@ export async function startMember(options: MemberOptions) {
   let isDropped = false;
   let state: "waiting" | "watching" | "stuck" | "stopped" = "waiting";
   let why: string | undefined;
-  /** Our engine has made a block since it started. */
-  let ran = false;
-  /** It ended without one, or in the middle of one. What ended it may have nothing to do with its folder: a Ctrl-C reaches the engine
-   * first at times. So the folder gets one more start, and goes if no block comes of that either. */
-  let hadFailed = false;
+  /** Our engine's height when it started. */
+  let began: number | undefined;
+  let hasFailed = false;
+  /** Our engine ended, or did not make a block. What ended it may have nothing to do with its folder: a Ctrl-C reaches the engine first
+   * at times. So the folder gets one more start, and goes if no block came of either. The next start sees that by the height. */
   const failed = () => {
-    if (hadFailed) seen.spoiled = true;
-    else seen.failed = true;
+    if (hasFailed) return;
+    hasFailed = true;
+    const times = (seen.failed?.times ?? 0) + 1;
+    // Then the next one may not get to the height either.
+    if (began === undefined && times > 1) seen.spoiled = true;
+    seen.failed = { times, height: began ?? Number.MAX_SAFE_INTEGER };
   };
   /** The last block it ran and compared, and when the session says it was made. */
   let at: { block: number; time: number } | undefined;
@@ -911,8 +915,6 @@ export async function startMember(options: MemberOptions) {
             doubted = undefined;
             return again;
           } : undefined);
-          ran = true;
-          if (seen.failed) seen.failed = hadFailed = false;
           height = some.at(-1)!.height;
           await take();
           // A witness compares that itself, and all of it.
@@ -1066,7 +1068,7 @@ export async function startMember(options: MemberOptions) {
 
   /** Our engine holds nothing that cannot be made again, so when it will not start, or
    * went wrong before, it begins from the first block. What we signed is not forgotten. */
-  async function startEngine(of: Session) {
+  async function startEngine(of: Session): Promise<{ client: Client; tip: number }> {
     const [own, given] = [join(dir, "engine"), join(dir, "state")];
     if (options.recent && !existsSync(given)) {
       if (existsSync(own) || seen.height > 1) throw new Error(`${dir} began with the session's first block, and goes on from there. Leave out --recent, or name an empty folder`);
@@ -1077,9 +1079,8 @@ export async function startMember(options: MemberOptions) {
       rmSync(own, { recursive: true, force: true });
       for (const end of ["", "-wal", "-shm"]) rmSync(resultsFile + end, { force: true });
       seen.forget();
-      seen.failed = false;
+      seen.failed = undefined;
     }
-    hadFailed = seen.failed;
     const start = async () => {
       mkdirSync(own, { recursive: true });
       const how: NodeOptions = {
@@ -1093,7 +1094,7 @@ export async function startMember(options: MemberOptions) {
           // Ctrl-C reaches the engine too.
           if (signal.aborted) return;
           // A crash can leave events of a block that never was, on which it stops each time.
-          if (!ran) failed();
+          failed();
           options.onExit(`The engine stopped: ${log}`);
         },
       };
@@ -1121,6 +1122,14 @@ export async function startMember(options: MemberOptions) {
     // An engine that hangs from here on ends this member, which is then started again.
     const client = await answered(connect(node.url), ANSWER_MS);
     const tip = Number((await answered(client.getChainTip(), ANSWER_MS)).blockHeight);
+    const last = seen.failed;
+    if (last && tip > last.height) seen.failed = undefined;
+    else if (last && last.times > 1) {
+      await node.stop();
+      seen.spoiled = true;
+      return startEngine(of);
+    }
+    began = tip;
     // Of a folder from an older version it isn't known, and its first block may be gone.
     if (tip === 1) seen.isAlike = hex(await stateAfter(client, 1n)) === hex(fromBase58((await blockOf(1)).state, 32));
     return { client, tip };
@@ -1190,6 +1199,7 @@ export async function startMember(options: MemberOptions) {
       }
       stop.abort();
       await done;
+      if (state === "watching" && !hasFailed) seen.failed = undefined;
       server.close();
       server.closeAllConnections();
       await newest?.stop();
@@ -1244,6 +1254,8 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
   await next();
   for (const block of blocks) {
     const head = await made(client, block.height);
+    // A block that our engine left out gives its height to the next one, and an empty one has the same hashes at any time.
+    if (head.time !== BigInt(block.time)) throw new Unfit(`Our engine has block ${block.height} with another time than we gave it`);
     if (head.txsHash !== block.txsHash || head.eventsHash !== block.eventsHash) {
       // It was stopped before it compared this one, and may have lost something as it was.
       if (block.height <= tip) throw new Unfit(`Block ${block.height} came out differently before we were stopped`);
@@ -1262,7 +1274,7 @@ export async function runAgain(client: Client, url: string, blocks: Block[], tip
 async function made(client: Client, height: number) {
   for (let tries = 0; tries < 2000; tries++) {
     const block = await client.getBlockByHeight({ blockHeight: BigInt(height) });
-    if (block) return { txsHash: text(block.txsHash), eventsHash: text(block.eventsHash) };
+    if (block) return { time: BigInt(block.blockTimepoint), txsHash: text(block.txsHash), eventsHash: text(block.eventsHash) };
     await sleep(2);
   }
   throw new Error(`Our engine did not make block ${height}`);
@@ -1705,13 +1717,13 @@ export class Seen {
     this.#write("spoiled", value ? "yes" : "no");
   }
 
-  /** No block has come of our engine since it failed. */
-  get failed() {
-    return this.#note("failed") === "yes";
+  /** How many starts in a row failed with no block made before the last of them, and our engine's height when that one began. */
+  get failed(): { times: number; height: number } | undefined {
+    return JSON.parse(this.#note("failed") ?? "null") ?? undefined;
   }
 
-  set failed(value: boolean) {
-    this.#write("failed", value ? "yes" : "no");
+  set failed(value: { times: number; height: number } | undefined) {
+    this.#write("failed", JSON.stringify(value ?? null));
   }
 
   /** The block that our engine began after, and when that was made. */
