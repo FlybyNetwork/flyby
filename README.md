@@ -11,7 +11,7 @@ It lets a Stellar contract change many times a second. On Stellar itself a chang
    Your contract on Stellar [can refuse it](https://flyby.network/docs/stellar/#check), even with the operator's signature.
 4. **Release.** Your contract on Stellar gets the record back, as the session left it.
 
-It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [send a counter](https://flyby.network/fly/) to our public session and back.
+It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [open one of the apps](https://flyby.network/apps/) on our public session.
 
 ## Who it's for
 
