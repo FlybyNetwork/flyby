@@ -169,7 +169,16 @@ test("150 people who bid at once all get in, and their bids open by themselves o
     const lot = await crowd(1n, 100);
     const page = pageOf(people.at(-1));
     Object.assign(page, { secret: async () => lot.secrets.at(-1) });
-    for (let next: bigint | undefined = 0n; next !== undefined; await sleep(50)) if (BigInt(Date.now()) * 1_000_000n >= next) next = await page.tend(lot.auction);
+    const now = () => BigInt(Date.now()) * 1_000_000n;
+    for (let next: bigint | undefined = 0n; next !== undefined; await sleep(50)) {
+      if (now() < next) continue;
+      // After an error it looks again a second later, as in main.ts, but not for ever.
+      next = await page.tend(lot.auction).catch((e: Error) => {
+        if (now() > lot.sale.closes) throw e;
+        t.diagnostic(`The page looks again: ${e.message}`);
+        return now() + 1_000_000_000n;
+      });
+    }
     await settled(lot);
   } finally {
     stop();

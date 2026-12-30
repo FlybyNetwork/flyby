@@ -5,9 +5,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
+import type { Flyby } from "@flyby/sdk";
+import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { Keypair } from "@stellar/stellar-sdk";
 import { Buyer } from "./buyer.ts";
 import { contractAt, memory, NET } from "./chain.ts";
+import { livePrice } from "./price.ts";
 
 /** A budget that sells, and that nobody can look at right after. */
 class Unseen extends Buyer {
@@ -60,4 +63,24 @@ test("a second program with the same payments buys nothing until the first has e
   first.child.kill("SIGKILL");
   await once(first.child, "exit");
   assert.equal(await program("").says, "alone");
+});
+
+test("the shop sells the live price also if the session doesn't list its newest block yet, but never an old one", async (t) => {
+  const at = 1_800_000_000_000_000_000n;
+  t.mock.method(FlybyFeed.v0_1.quote, "view", (async () => ({ value: { price: 6_000_000_000_000n, at } })) as never);
+  let clock = 0;
+  t.mock.method(performance, "now", () => clock);
+  /** Asks at a time so long after the price was made, by a block that comes so much later with the second answer. */
+  const ask = (age: number, late: number) => {
+    const heights: bigint[] = [];
+    const getBlockByHeight = async ({ blockHeight }: { blockHeight: bigint }) => {
+      if (heights.push(blockHeight) > 1) return { blockTimepoint: at + BigInt(age) * 1_000_000n };
+      clock += late;
+      return null;
+    };
+    const flyby = { client: { getChainTip: async () => ({ blockHeight: 5n }), getBlockByHeight }, status: { feeds: [{ engine: "1".repeat(32) }] } };
+    return livePrice(flyby as unknown as Flyby).finally(() => assert.deepEqual(heights, [4n, 4n]));
+  };
+  assert.deepEqual(JSON.parse(await ask(9_900, 100)), { pair: "BTC/USD", price: 60_000, at: "2027-01-15T08:00:00.000Z" });
+  for (const [age, late] of [[10_001, 0], [9_900, 1900]] as const) await assert.rejects(ask(age, late), { message: "The session has no live price" });
 });
