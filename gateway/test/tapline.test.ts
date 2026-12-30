@@ -15,6 +15,7 @@ import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
 import { onStellar } from "../../apps/tapline/keeper/stellar.ts";
 import { COLUMN, columnAt, DOLLAR, LEAD, PAIRS, WAIT } from "../../apps/tapline/src/market.ts";
+import { BARE } from "../../apps/tapline/src/odds.ts";
 import { check } from "../../apps/tapline/src/proof.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { isRefused, readTotals } from "../../apps/tapline/src/totals.ts";
@@ -63,7 +64,7 @@ test("a bet is taken, paid, and can be checked against the hash of its prices on
   const [owner, player] = [0, 1].map(() => openWallet(client, Ed25519Signer.fromSeed(randomBytes(32)))) as [ReturnType<typeof openWallet>, ReturnType<typeof openWallet>];
   const [me, them] = [owner.account.address, player.account.address];
   const app = await deploy(wallet, engineCode("tapline"), 50n * TOKEN, (at) =>
-    initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row: ROW, more: 0n, thin: 0n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart: 0n, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 500n * DOLLAR }));
+    initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row: ROW, share: BARE, wildest: BARE.wild, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 500n * DOLLAR }));
   const at = { client, address: app };
   const held = async (of: typeof me) => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: of } }))).value;
   for (const one of [owner, player]) {
@@ -147,7 +148,7 @@ async function marketOf(owner: ReturnType<typeof openWallet>, amount: bigint) {
   const { initialize, fund: fill } = Tapline.v0_1;
   const me = owner.account.address;
   const app = await deploy(wallet, engineCode("tapline"), 50n * TOKEN, (at) =>
-    initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row: ROW, more: 0n, thin: 0n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart: 0n, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 500n * DOLLAR }));
+    initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row: ROW, share: BARE, wildest: BARE.wild, lead: BigInt(LEAD), leastStake: DOLLAR / 10n, mostPayout: 500n * DOLLAR }));
   await fund(wallet, me, 20n * TOKEN);
   await until("dollars", async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: me } }))).value >= 2n * amount || (await session.giveDollars(me).catch(() => {}), false));
   await run(owner, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: app, difference: 2n * amount }));

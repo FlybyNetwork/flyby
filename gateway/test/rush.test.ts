@@ -71,10 +71,10 @@ test("when many tap at once on both boards, all taps are decided in time", async
   }
   const trouble: unknown[] = [];
   const boards = await Promise.all(names.map(async (name) => {
-    const { row, more, thin, likely, jumpy, most, wild, cut, wildest, apart } = PAIRS[name];
+    const { row, wildest } = PAIRS[name];
     const feed = session.feeds.find((feed) => feed.name === PAIRS[name].feed)!.engine;
     const app = await deploy(wallet, engineCode("tapline"), 150n * TOKEN, (at) =>
-      Tapline.v0_1.initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more, thin, likely, jumpy, most, wild, cut, wildest, apart, lead: BigInt(LEAD), leastStake: STAKE, mostPayout: 500n * DOLLAR }));
+      Tapline.v0_1.initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, share: PAIRS[name], wildest, lead: BigInt(LEAD), leastStake: STAKE, mostPayout: 500n * DOLLAR }));
     await run(owner, ERC20.v0_1.adjustAllowance.invocation(dollar, gas(), { spender: app, difference: POOL }));
     await run(owner, Tapline.v0_1.fund.invocation(app, gas(), { amount: POOL }), Tapline.v0_1.fund);
     const [seed, file] = [randomBytes(32), join(dir, `${name}.json`)];
@@ -125,7 +125,7 @@ test("when many tap at once on both boards, all taps are decided in time", async
   const squares = (await Promise.all(boards.map(onSale))).flat();
   const from = performance.now();
   const taps = await Promise.allSettled(players.flatMap((player) => squares.map(({ app, column, row }) =>
-    run(player, Tapline.v0_1.tap.invocation(app, gas(), { column, row, stake: STAKE, least: 100n }), Tapline.v0_1.tap))));
+    run(player, Tapline.v0_1.tap.invocation(app, gas(), { column, row, stake: STAKE, least: 0n }), Tapline.v0_1.tap))));
   const sent = performance.now() - from;
   await sleep(PATIENCE + LEAD * 1000);
 

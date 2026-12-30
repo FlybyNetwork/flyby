@@ -225,12 +225,12 @@ function play(file: string): Result {
         const behind = away * moved < 0, ahead = away * moved > 0;
         const ways = Object.entries({
           "behind the last second's move": behind,
-          "ahead of it": ahead,
+          "ahead of the last second's move": ahead,
           "behind a fast second": behind && isFast,
           "ahead of a fast second": ahead && isFast,
           "beside a second without a move": away !== 0 && !moved,
           "behind the last seconds' middle": away * five < 0,
-          "ahead of it as well": away * five > 0,
+          "ahead of the last seconds' middle": away * five > 0,
           "behind both": behind && away * five < 0,
           "above the price": away > 0,
           "below the price": away < 0,
