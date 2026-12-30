@@ -11,7 +11,7 @@
 
 <section id="what-you-need">
 <h2>Requirements</h2>
-<p>A Mac, Linux on x86-64, or Windows with Ubuntu inside it. 4&nbsp;GB of memory, 2 processor threads and 10&nbsp;GB of free disk are enough.</p>
+<p>A Mac, Linux on x86-64, or Windows with Ubuntu inside it. 2&nbsp;GB of free memory, 2 processor threads and 10&nbsp;GB of free disk are enough.</p>
 <p>You need Node 22.18 or newer, <a href="https://rustup.rs">Rust</a> 1.96 or newer, and the <a href="https://developers.stellar.org/docs/tools/cli/install-cli"><code>stellar</code> tool</a>, version 30 or newer. <a href="/docs/first-app/#tools">A few lines</a> get what's missing.</p>
 <details>
 <summary>Each system, and what we tried</summary>
@@ -33,7 +33,7 @@ cd garden
 npm run setup
 npm run contracts
 npm run dev</code></pre>
-<p>The first time takes about 4 to 7 minutes, mostly for compiling. It took us 4 minutes with 4 processor threads, 5½ with 2 threads and 4&nbsp;GB of memory, and 7 on a busy Mac. If there's too little memory, put <code>CARGO_BUILD_JOBS=1</code> before <code>npm run setup</code> and <code>npm run contracts</code>.</p>
+<p>The first time takes about 4 to 7 minutes, mostly for compiling. It took us 4 minutes with 4 processor threads, 5½ with 2 threads and 2&nbsp;GB of memory, and 7 on a busy Mac. More threads use more memory. If less than 4&nbsp;GB is free, put <code>CARGO_BUILD_JOBS=2</code> before <code>npm run setup</code> and <code>npm run contracts</code>.</p>
 <p>Then open the address it prints, usually <a href="http://127.0.0.1:5180">127.0.0.1:5180</a>, and press the buttons from left to right. <a href="/docs/first-app/">Your first app</a> goes on from here.</p>
 <details>
 <summary>What each command does, and a second app</summary>
