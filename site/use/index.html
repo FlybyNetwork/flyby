@@ -23,7 +23,7 @@
         <dl class="terms">
           <div id="markets"><dt>Trading</dt><dd>When the price moves, offers have to move too. Programs move theirs many times a second, and a contract matches the orders. Stellar holds the money. <a data-app="exchange">Try Exchange</a></dd></div>
           <div id="agents"><dt>Agents that pay</dt><dd>An agent buys data many times a minute, with a key of its own. A contract refuses what goes over the limits you signed. What's left comes back to you on Stellar. <a data-app="budget">Try Budget</a></dd></div>
-          <div id="payments"><dt>Pay by use</dt><dd>Parking, charging or an hour of help, paid by the second. A pause stops the pay at once. What was earned is paid out on Stellar, and the rest goes back. <a data-app="stream">Try Stream</a></dd></div>
+          <div id="payments"><dt>Pay by use</dt><dd>Parking, charging or an hour of help, paid by the second. Pause it and the pay stops. End it and what's left goes back to the payer. What was earned is paid out on Stellar. <a data-app="stream">Try Stream</a></dd></div>
           <div id="auctions"><dt>Live auctions</dt><dd>Other bidders can't see a bid until bidding is over. The call that opens the bids also pays back whoever was outbid. The buyer and the price go to Stellar. <a data-app="auction">Try Sealed bids</a></dd></div>
           <div id="games"><dt>Games and live events</dt><dd>Everybody plays in the same place at once. A contract checks every move, and Stellar gets the results. <a data-app="outgrow">Play %CELL%</a></dd></div>
           <div id="devices"><dt>Devices and meters</dt><dd>A session can add up a charger's readings and send Stellar the total. We haven't built an app for this. <a href="/docs/timers/">How timers work</a></dd></div>
@@ -33,8 +33,8 @@
 
       <section id="existing">
         <h2>A contract you already have</h2>
-        <p><strong>137 lines added, 1 removed, and its own test still passes.</strong> That's what it took to send the prices of <a href="https://github.com/stellar/soroban-examples/tree/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer">single_offer</a>, one of Stellar's example contracts, to a session and back. The tokens never leave Stellar. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/single-offer.diff">See the diff</a></p>
-        <p>You also write a contract for the session. Here it has 117 lines, and 38 of them are new. <a href="/docs/from-soroban/">Do the same with yours, step by step</a></p>
+        <p><strong>149 lines added, 1 removed, and its own test still passes.</strong> That's what the contract needed to send the prices of <a href="https://github.com/stellar/soroban-examples/tree/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer">single_offer</a>, one of Stellar's example contracts, to a session and back. The tokens never leave Stellar. It also has two more dependencies, one of them for tests. <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/single-offer.diff">See the diff</a></p>
+        <p>You also write a contract for the session, and the page. Here that contract has 120 lines, and 42 of them are new. <a href="/docs/from-soroban/">Do the same with yours, step by step</a></p>
       </section>
 
       <section id="compare">
@@ -48,14 +48,14 @@
             <tr><td>Transactions on Stellar</td><td data-in="Stellar">50</td><td data-in="Your server">1</td><td data-in="Flyby">2, and 2 more to bring the record home</td></tr>
             <tr><td>Who can check the changes</td><td data-in="Stellar">Stellar's validators check each one</td><td data-in="Your server">You</td><td data-in="Flyby">Anyone can <a href="/docs/council/#witness">run the blocks again</a>, in a session's first seven days</td></tr>
             <tr><td>Who holds the money</td><td data-in="Stellar">A contract</td><td data-in="Your server">You, or a contract that pays when you say so</td><td data-in="Flyby">A contract, and a payout needs the operator's signature</td></tr>
-            <tr><td>If it goes silent</td><td data-in="Stellar">Nothing changes, as there's no operator</td><td data-in="Your server">Your users depend on you</td><td data-in="Flyby"><a href="/security/#way-out">Records can be taken back</a> about an hour after asking and tokens about a day after, as last saved on Stellar</td></tr>
-            <tr><td>What you write</td><td data-in="Stellar">One contract</td><td data-in="Your server">The server, sign-in and payouts</td><td data-in="Flyby">Two contracts. The SDK has sign-in, deposits and withdrawals</td></tr>
+            <tr><td>If it goes silent</td><td data-in="Stellar">Nothing changes, as there's no operator</td><td data-in="Your server">Your users depend on you</td><td data-in="Flyby"><a href="/security/#way-out">Records can be taken back</a> about an hour after asking, if your contract is written for it. Whoever has their key can take out their tokens about a day after asking. Both are as last saved on Stellar</td></tr>
+            <tr><td>What you write</td><td data-in="Stellar">One contract and the page</td><td data-in="Your server">The server, the page, sign-in and payouts</td><td data-in="Flyby">Two contracts and the page. The SDK has deposits and withdrawals, and <a href="/docs/templates/">five templates</a> bring sign-in</td></tr>
             <tr><td>Real money</td><td data-in="Stellar">Yes</td><td data-in="Your server">Yes</td><td data-in="Flyby">Not yet: testnet only, and no outside audit so far</td></tr>
           </tbody>
         </table>
         </div>
         <p id="trust">You still have to trust the operator. It could <a href="/security/#operator">commit a wrong state or pay deposits out wrongly</a>.</p>
-        <p>Fees are low on Stellar already. What a session saves is time. An offer in Stellar's own order book <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">cost 0.00001 XLM</a>, and locking a small record for a session <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">0.079</a>, both on testnet.</p>
+        <p>Fees are low on Stellar already. What a session saves is time. An offer in Stellar's own order book <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">cost 0.00001 XLM</a>, and locking a small record for a session <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">0.08 to 0.11</a>, both on testnet.</p>
       </section>
 
       <section id="quoting">
@@ -73,7 +73,7 @@
 
       <section id="next">
         <h2>Your next app</h2>
-        <p>It can run on the same session, with the same SDK, sign-in, test money and hub contract. Our apps share them too. You write its two contracts and its page, or start from a template.</p>
+        <p>It can run on the same session, with the same SDK, test money and hub contract. Our apps share them too. You write its two contracts and its page, or start from a template.</p>
         <pre data-name="In the repository"><code>npm run new -- garden --from stream</code></pre>
         <p class="onward"><a href="/docs/templates/">See the templates</a> or <a href="/docs/quickstart/">start a session</a></p>
       </section>

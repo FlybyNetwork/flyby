@@ -20,8 +20,8 @@ It's an unaudited prototype on testnet, and [one operator has to be trusted](#tr
   would take about 4 minutes at one a ledger. Fees are low on Stellar already. What a session saves is time.
 - **Instead of your own server:** the rules are a public contract, [anyone can run a session's blocks again](https://flyby.network/docs/council/#witness)
   in its first seven days, and a contract on Stellar holds the money. You still have to trust the operator. [The three ways compared](https://flyby.network/use/#compare)
-- **With a contract you already have:** one of Stellar's examples sends its prices to a session with [137 lines added and 1 removed](evidence/single-offer.diff),
-  and its own test still passes. The contract for the session has 117 lines more. [Do the same with yours](https://flyby.network/docs/from-soroban/)
+- **With a contract you already have:** one of Stellar's examples sends its prices to a session with [149 lines added and 1 removed](evidence/single-offer.diff),
+  and its own test still passes. The contract for the session has 120 lines, and 42 of them are new. [Do the same with yours](https://flyby.network/docs/from-soroban/)
 
 **Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Say you move your offers four times a second.
 On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can, while few others trade. From a home an offer took

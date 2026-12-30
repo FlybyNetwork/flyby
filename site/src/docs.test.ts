@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { dress, PAGES, searchable, source } from "./manual.ts";
@@ -154,11 +156,30 @@ test("the search finds a page by its words, best first", () => {
   assert.deepEqual(search(all, "zebra crossing"), []);
 });
 
-test("the diff of Stellar's example contract is what the pages count, and what the contract has", () => {
-  const lines = readFileSync(join(root, "evidence/single-offer.diff"), "utf8").split("\n").filter((line) => /^[-+](?![-+]{2})/.test(line));
-  const added = lines.filter((line) => line.startsWith("+")).map((line) => line.slice(1));
-  assert.deepEqual([added.length, lines.length - added.length], [137, 1]);
-  const now = readFileSync(join(root, "apps/offer/stellar/src/lib.rs"), "utf8").split("\n");
-  assert.deepEqual(added.filter((line) => !now.includes(line)), []);
-  assert(readFileSync(join(site, "use/index.html"), "utf8").includes("137 lines added, 1 removed"));
+test("without the diff, the offer's contract is Stellar's example again", () => {
+  const at = mkdtempSync(join(tmpdir(), "flyby-offer-")), diff = join(root, "evidence/single-offer.diff");
+  try {
+    cpSync(join(root, "apps/offer/stellar"), at, { recursive: true, filter: (path) => !/\/(LICENSE|target|test_snapshots)$/.test(path) });
+    execFileSync("git", ["apply", "-R", diff], { cwd: at });
+    const files = readdirSync(at, { recursive: true, encoding: "utf8" }).filter((file) => statSync(join(at, file)).isFile()).sort();
+    // As in single_offer at 2c482d3e of github.com/stellar/soroban-examples.
+    assert.deepEqual(files.map((file) => [file, createHash("sha256").update(readFileSync(join(at, file))).digest("hex")]), [
+      ["Cargo.toml", "220562d83a38abe089e539430e349d99f263bce4a5511e80347c2b47946c1ac5"],
+      ["src/lib.rs", "ecef1c978201563c7ec95dbe6644695c7967e43fad9ae42fdec28232e4d93d92"],
+      ["src/test.rs", "b0e7dd030f8ab0cb60a6b270c65221527d9fa6fd7002a014a060dbbd9153fe0b"],
+    ]);
+  } finally {
+    rmSync(at, { recursive: true });
+  }
+  const count = new Map(execFileSync("git", ["apply", "--numstat", diff], { cwd: tmpdir(), encoding: "utf8" }).trim().split("\n").map((line) => {
+    const [added, removed, file] = line.split("\t");
+    return [file!, [Number(added), Number(removed)]] as const;
+  }));
+  const [lib, record] = [count.get("src/lib.rs")!, count.get("src/record.rs")!];
+  const [added, removed] = [lib[0]! + record[0]!, lib[1]! + record[1]!];
+  const has = (file: string, words: string) => assert(readFileSync(join(root, file), "utf8").includes(words), `${file}: ${words}`);
+  has("site/use/index.html", `${added} lines added, ${removed} removed`);
+  has("README.md", `${added} lines added and ${removed} removed`);
+  has("evidence/README.md", `${added} lines added to that contract and ${removed} taken out`);
+  has("site/docs/from-soroban/index.html", `<td>${lib[0]} added, ${lib[1]} taken out</td>`);
 });
