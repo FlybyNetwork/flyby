@@ -1,0 +1,41 @@
+name: Bug
+description: Something doesn't work, or not as the docs say
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "A hole that could cost somebody something doesn't belong here. [Report it privately](https://github.com/FlybyNetwork/flyby/security/advisories/new) instead. Please paste no keys either."
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - On flyby.network, or in one of the apps there
+        - In a session on my computer, with npm start or Docker
+        - In a project of my own, made with npx
+        - Running a session or a council member on a server
+        - In the docs
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The release, or the commit from `git rev-parse --short HEAD`. For our site, the address of the page
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did, and what happened
+      description: Each step, so that we can repeat it, and what you expected instead
+    validations: { required: true }
+  - type: input
+    id: machine
+    attributes:
+      label: Your computer
+      description: The system and its processor, the version of Node, and the browser if it's about a page
+  - type: textarea
+    id: output
+    attributes:
+      label: What it printed
+      description: The last lines in the terminal, or in the browser's console
+      render: text

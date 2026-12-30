@@ -203,8 +203,8 @@ page's link to the session and the program that runs the bots were made for Flyb
 Each version is a [release](https://github.com/FlybyNetwork/flyby/releases). Its `flyby-core` archive is the code without the apps, and installs,
 builds and tests by itself.
 
-To take part, open an issue or a pull request ([how](https://flyby.network/docs/project/#take-part)). A hole that could cost somebody something
-goes to [SECURITY.md](SECURITY.md). For a coding agent there's [skill.md](https://flyby.network/skill.md).
+To take part, open an issue or a pull request: [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up and which tests to run. A hole that could cost
+somebody something goes to [SECURITY.md](SECURITY.md). For a coding agent there's [skill.md](https://flyby.network/skill.md).
 
 ### Tests
 

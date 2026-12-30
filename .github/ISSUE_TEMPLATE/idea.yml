@@ -1,0 +1,14 @@
+name: Idea
+description: Something that Flyby could do, or do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do that you can't do now?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Leave this empty if you don't know. The question above matters more.
