@@ -10,11 +10,15 @@ cd "$(dirname "$0")/.."
 export PATH="$PWD/.tools/bin:$PATH"
 # Why a tool that is there doesn't start.
 stuck() {
-  at=$(command -v "$1") || return 0
+  at=$(command -v "$1") || {
+    case $1 in */*) at=$1 ;; *) at=$PWD/.tools/bin/$1 ;; esac
+    [ ! -f "$at" ] || echo "$at doesn't start: it isn't allowed to run. chmod +x changes that"
+    return 0
+  }
   why=$("$1" --version 2>&1) || {
     why=${why:-it ended with $?}
     # The shell's words for that are that the tool itself isn't there.
-    case $why in *"$1: not found" | *"$1: No such file or directory" | *"required file not found") why="its loader or a library is missing" ;; esac
+    case $why in *"$1: not found" | *"$1: No such file or directory" | *"required file not found") why="its loader or a library is missing" ;; *"$1: Permission denied") why="it isn't allowed to run. chmod +x changes that" ;; esac
     echo "$at doesn't start: $why"
   }
 }

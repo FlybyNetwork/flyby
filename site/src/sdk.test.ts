@@ -267,6 +267,12 @@ test("setting up says what comes next, and an old stellar how to get a new one t
     const then = FLYBY_ENGINE ? "" : early.stderr;
     assert.deepEqual([status, stderr], [1, `${join(realpathSync(own), "thruput")} doesn't start: cannot open libssl.so.3\n${then}`]);
   }
+  chmodSync(join(own, "thruput"), 0o644);
+  for (const FLYBY_ENGINE of ["", own]) {
+    const { stderr } = spawnSync("sh", ["contracts/build.sh"], { cwd: project, env: { ...withTools, PATH: "/usr/bin:/bin", FLYBY_ENGINE }, encoding: "utf8" });
+    assert(stderr.startsWith(`${join(realpathSync(own), "thruput")} doesn't start: it isn't allowed to run. chmod +x changes that\n`), stderr);
+  }
+  rmSync(join(own, "thruput"));
   writeFileSync(join(own, "thruput"), `#!/bin/sh\necho "thruput ${THRUPUT} (test)"\n`, { mode: 0o755 });
   tool("stellar", "echo stellar 28.1.0");
   // The new one counts also with an engine from the folder of the old one, as cargo puts both into one.

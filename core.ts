@@ -18,15 +18,18 @@ const LEFT_OUT = [
   "gateway/scripts/draws.ts", "gateway/scripts/memory.ts", "apps/launch.test.ts", "apps/owed.test.ts", "apps/preview.test.ts", "apps/stale.test.ts", "apps/why.test.ts",
 ];
 const OTHER = "FLYBY_ENGINE names another one.";
+/** There it takes any engine that it finds before it fetches one. */
+const STILL = "\\`npm start\\` fetches it again once there is no other one.";
 /** What goes out of a file that is needed: the wallets, and single tests that use an app. */
 const CUTS: Record<string, [from: string | RegExp, to: string][]> = {
   "apps/why.ts": WITHOUT_WALLET,
   // start.ts has that option, and it isn't here.
   "gateway/src/build.ts": [["\\`npm start -- --release\\` takes Thruput's own release.", OTHER], ["They're in engine-patches.", "They're in the repository's engine-patches."]],
-  "gateway/src/install.ts": [["`npm start -- --release` takes Thruput's own release.", OTHER], ["again from engine-patches,", "again from the repository's engine-patches,"]],
+  "gateway/src/install.ts": [["`npm start -- --release` takes Thruput's own release.", OTHER], ["again from engine-patches,", "again from the repository's engine-patches,"],
+    ["\\`npm start\\` alone fetches it again.", STILL]],
   "gateway/src/node.ts": [["`npm start` without --release fetches", "`npm start` fetches"]],
   "gateway/test/engines.test.ts": [["`npm start -- --release` first: it gets", "`npm run setup` first: it gets"]],
-  "gateway/test/install.test.ts": [["`npm start -- --release` takes Thruput's own release.", OTHER]],
+  "gateway/test/install.test.ts": [["`npm start -- --release` takes Thruput's own release.", OTHER], ["\\`npm start\\` alone fetches it again.", STILL]],
   "gateway/test/build.test.ts": [["`npm start -- --release` takes Thruput's own release\\.", OTHER], [/\ntest\("the page for operators [^]*?\n\}\);\n/, ""]],
   "gateway/test/client.test.ts": [
     [/import .* from "\.\.\/\.\.\/apps\/deposit\.ts";\n/, ""],
