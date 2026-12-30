@@ -137,7 +137,10 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
   No money is in it, and the budget itself can still be taken back.
 - Bets are settled by the session's prices. On Stellar, Up or down and Tapline only refuse a record whose prices are far from the [price guard's](https://flyby.network/docs/prices/#guard).
 - An operator sends up to [eight transactions of commits a ledger](evidence/commits.txt), each for another app, and one withdrawal.
-- Tapline's odds are [tested on recorded prices](https://tapline.trade/odds/) of Bitcoin, and on 12 hours of XLM's. A program that we trained beat them on Bitcoin, so they're for test money. XLM's price is cheaper to push.
+- On testnet [Tapline's odds](https://tapline.trade/odds/) are about even, on purpose. In our tests blind taps got back 102.3 of every 100 staked on
+  [26 days](evidence/odds-bitcoin-testnet.txt) of Bitcoin's prices, and 96.8 on 369 days. A program that we trained got back
+  [107.3](evidence/odds-bitcoin-program-testnet.txt) on the 36% of squares it picked, so the odds are for test money. XLM's are tested on
+  [12 hours](evidence/odds-xlm-testnet.txt) only, and its price is cheaper to push.
 - In Holdfast [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 - Private sessions, one session across regions and disputes aren't built.
 

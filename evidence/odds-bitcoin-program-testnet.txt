@@ -27,7 +27,6 @@ WHAT IT TAKES FROM A POOL OF $2,000,000, 13 DAYS (every 30th day from 28 Decembe
     many accounts                             on 4 of 13 days, 2% of the time
 From $400,000 one account takes $95,920 +- 29,076 a day and stops the board 3% of the time, and many accounts take $202,223 +- 34,800 and stop
 it 54% of the time.
-Our program puts back up to a quarter of the pool a day, $500,000. That run didn't have it.
 
 WHAT THIS CAN'T SAY
 - Nobody else plays in it.
