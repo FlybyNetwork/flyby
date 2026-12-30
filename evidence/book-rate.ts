@@ -59,25 +59,26 @@ const end = async () => {
 process.once("SIGINT", () => void end().then(() => process.exit(130)));
 
 const proc = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
-/** The disk under the folder so far: writes, the milliseconds they took, flushes, and theirs. Only Linux says. */
+/** The disk under the folder so far: writes, the milliseconds they took, flushes, and theirs. Only Linux says, and elsewhere they aren't numbers. */
 function disk() {
   const { dev } = statSync(dir), at = `${(dev >> 8) & 0xfff} ${(dev & 0xff) | ((dev >> 12) & 0xfff00)} `;
   const all = proc("/proc/diskstats").split("\n").map((line) => line.trim().replace(/ +/g, " ")).find((line) => line.startsWith(at))?.split(" ").map(Number) ?? [];
-  return [all[7] ?? 0, all[10] ?? 0, all[18] ?? 0, all[19] ?? 0] as const;
+  return [all[7] ?? NaN, all[10] ?? NaN, all[18] ?? NaN, all[19] ?? NaN] as const;
 }
+const each = (count: number, ms: number, digits: number) => (Number.isNaN(count) ? "unknown" : `${count.toFixed(0)}, ${(count ? ms / count : 0).toFixed(digits)}`);
 async function diskAlone() {
-  const file = openSync(join(dir, "write"), "w"), page = Buffer.alloc(4096, 1), began = performance.now();
+  const file = openSync(join(dir, "write"), "w"), page = Buffer.alloc(4096, 1), began = performance.now(), end = began + SECONDS * 1000;
   console.log(`${new Date().toISOString()} ${dir}\nuntil s | writes/s | ms at the median | flushes/s, ms each`);
-  for (let i = 1; performance.now() < began + SECONDS * 1000; i++) {
+  for (let i = 1; performance.now() < end; i++) {
     const from = performance.now(), before = disk(), took: number[] = [];
-    for (; performance.now() < began + i * 10_000; await turn()) {
+    for (; performance.now() < Math.min(end, began + i * 10_000); await turn()) {
       const start = performance.now();
       writeSync(file, page);
       fsyncSync(file);
       took.push(performance.now() - start);
     }
     const to = performance.now(), seconds = (to - from) / 1000, [flushes, ms] = disk().slice(2).map((n, k) => n - before[k + 2]!) as [number, number];
-    console.log([((to - began) / 1000).toFixed(0), (took.length / seconds).toFixed(0), took.sort((a, b) => a - b)[took.length >> 1]!.toFixed(2), `${(flushes / seconds).toFixed(0)}, ${(flushes ? ms / flushes : 0).toFixed(2)}`].join(" | "));
+    console.log([((to - began) / 1000).toFixed(0), (took.length / seconds).toFixed(0), took.sort((a, b) => a - b)[took.length >> 1]!.toFixed(2), each(flushes / seconds, ms / seconds, 2)].join(" | "));
   }
   closeSync(file);
 }
@@ -221,9 +222,8 @@ try {
       if (signal.aborted) return;
       // Files come and go under it, which it says as an error.
       const sizes = await Promise.all(["ramdb", "events", "indexer"].map((name) => promisify(execFile)("du", ["-sm", join(dir, "chain", name)]).catch((e: { stdout: string }) => e).then(({ stdout }) => parseInt(stdout))));
-      const each = (count: number, ms: number) => `${count.toFixed(0)}, ${(count ? ms / count : 0).toFixed(1)}`;
       console.log("  " + [((to - began) / 1000).toFixed(0), (some.length / seconds).toFixed(1), (some.filter((one) => one.isMaker).length / seconds).toFixed(1), ((tip - made) / seconds).toFixed(0),
-        writes.sort((x, y) => x - y)[writes.length >> 1]!.toFixed(2), `${(busy * 100).toFixed(0)}%`, a[0]!.toFixed(2), a[1]!.toFixed(1), each(a[2]!, a[3]!), each(a[4]!, a[5]!), sizes.join(", ")].join(" | "));
+        writes.sort((x, y) => x - y)[writes.length >> 1]!.toFixed(2), `${(busy * 100).toFixed(0)}%`, a[0]!.toFixed(2), a[1]!.toFixed(1), each(a[2]!, a[3]!, 1), each(a[4]!, a[5]!, 1), sizes.join(", ")].join(" | "));
       [before, made, loop] = [now, tip, performance.eventLoopUtilization()];
     }
   }
