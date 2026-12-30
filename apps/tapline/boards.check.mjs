@@ -24,8 +24,10 @@ const hex = (bytes) => `0x${Buffer.from(bytes).toString("hex")}`;
 const [BOARD, QUOTE] = [Tapline.v0_1.board, FlybyFeed.v0_1.quote].map(({ entrypoint }) => hex(entrypoint));
 
 /** What is made up at the moment. */
-const world = { isShut: false, isLate: false };
+const world = { isShut: false, isLate: false, isAlone: false };
 const served = { shut: 0, late: 0, answers: 0 };
+/** What the newest stream was asked for. */
+let streamed = "";
 /** Each feed's quote from when prices began to be late. */
 const quotes = new Map();
 
@@ -46,6 +48,7 @@ const server = createServer(async (req, res) => {
   try {
     const { pathname, search } = new URL(req.url, HERE);
     if (pathname.startsWith("/live/")) {
+      if (search.includes("contract=")) streamed = search;
       const body = req.method === "POST" ? Buffer.concat(await Array.fromAsync(req)) : undefined;
       const gone = new AbortController();
       res.on("close", () => gone.abort());
@@ -57,6 +60,7 @@ const server = createServer(async (req, res) => {
       }
       return void Readable.fromWeb(answer.body).on("error", () => res.destroy()).pipe(res);
     }
+    if (world.isAlone && pathname === "/market-xlm.json") return void res.writeHead(404).end();
     if (/^\/market(-xlm)?\.json$/.test(pathname)) {
       res.writeHead(200, { "content-type": "application/json" });
       return void res.end(await (await fetch(site + pathname)).text());
@@ -209,7 +213,31 @@ async function refusal() {
   await page.close();
 }
 
+/** Bitcoin's board while XLM's is not open yet, for one who had chosen a limit that isn't offered any more. */
+async function later() {
+  world.isAlone = true;
+  const page = await board();
+  await page.addInitScript(() => localStorage.setItem("tapline-drop", "10"));
+  await page.goto(`${HERE}/`);
+  await sleep(6000);
+  const seen = () => page.evaluate(() => ({ link: document.querySelector("#pairs").checkVisibility(), falls: document.getElementById("falls").textContent, pick: document.getElementById("drop").value, loads: globalThis.shown.length }));
+  const alone = await seen();
+  check("without XLM's board nothing leads there", !alone.link, alone);
+  check("a limit that isn't offered any more is named", alone.falls.startsWith("10% slippage is gone") && alone.pick === "", alone);
+  world.isAlone = false;
+  await sleep(16_000);
+  const both = await seen();
+  check("once it opens, the page that is up leads there", both.link && both.loads === 1, both);
+  const { app } = await (await fetch(`${site}/market-xlm.json`)).json();
+  check("and hears of what they win there", streamed.includes(app), streamed);
+  await go(page, "xlm");
+  const there = await points(page);
+  check("and its board is played on", there.at === "?xlm" && (await tap(page, 1)).open === 1, there);
+  await page.close();
+}
+
 try {
+  await later();
   await boards();
   await refusal();
   console.log(JSON.stringify(served));

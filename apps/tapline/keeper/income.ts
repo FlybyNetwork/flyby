@@ -85,7 +85,7 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   /** Whether this hour needs no more: it has a note of every market. One that did not answer twice can wait, but not one that took another's place,
    * and not while a note still stands for midnight. */
   function isNoted() {
-    const its = notes.filter(({ at }) => hourOf(at) >= hourOf(clock()));
+    const its = notes.filter(({ at }) => hourOf(at) === hourOf(clock()));
     return running.every(({ name, app }) => {
       const last = its.findLast(({ boards }) => boards[name])?.boards[name];
       return last ? last.app === app : its.length > 1 && clock() % DAY + AGAIN_MS > LATE;
@@ -122,8 +122,8 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   }
   await askOdds();
   publish();
-  // A market that opened after this hour's notes isn't one that didn't answer.
-  if (!isNoted() || (await ask(running.filter(({ app }) => !noted().has(app)))).length) await next();
+  // The page shows the newest note, which is without a market that opened after it.
+  if (!isNoted() || (await ask(running.filter(({ name, app }) => notes.at(-1)?.boards[name]?.app !== app))).length) await next();
   else timer = setTimeout(next, pause());
 
   return {

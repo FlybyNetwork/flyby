@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test } from "node:test";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
-import { type Board, days, HOUR, type Income, lastDay, sinceStart, TESTED } from "../src/income.ts";
+import { type Board, DAY, days, HOUR, type Income, lastDay, sinceStart, TESTED } from "../src/income.ts";
 import { DOLLAR, PAIRS, TIGHTER } from "../src/market.ts";
 import { Tapline } from "../src/tapline.ts";
 import { fileFor, startIncome } from "./income.ts";
@@ -20,7 +20,7 @@ function setUp(t: { after: (done: () => void) => void }) {
   const down = new Set<Board>();
   /** Contracts that never answer again. */
   const gone = new Set<number>();
-  const its = { down, gone, hidesOdds: false, warnings: [] as string[], file: join(dir, "notes.json") };
+  const its = { down, gone, hidesOdds: false, ahead: 0, warnings: [] as string[], file: join(dir, "notes.json") };
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: NOON });
   /** By the first byte of its address. Bitcoin's that runs is `btc`. */
   const all = new Map([[1, made()], [2, made()]]);
@@ -46,7 +46,7 @@ function setUp(t: { after: (done: () => void) => void }) {
     file: its.file, markets: ([["btc", btc], ["xlm", 2]] as const).map(([name, n]) => ({ name, app: new Uint8Array(32).fill(n) as ContractAddress })).filter(({ name }) => boards.includes(name)),
     pages: [dir, join(dir, "served"), join(dir, "not there")],
     report: ({ kind, market, why }) => kind === "warning" && market !== "xlm" && its.warnings.push(String(why)),
-  });
+  }, () => Date.now() + its.ahead);
   const pass = async (ms: number) => {
     mock.timers.tick(ms);
     for (let i = 0; i < 20; i++) await Promise.resolve();
@@ -255,6 +255,49 @@ test("a board that opens after the hour's notes is noted at once, and the page h
   assert.ok(lastDay(notes(), ["btc", "xlm"]));
 });
 
+test("so is one that comes back after a note without it in the same hour, but not at every start", async (t) => {
+  const { its, start, play, notes } = setUp(t);
+  await (await start()).stop();
+  const alone = await start(["btc"]);
+  play(10, 5);
+  await alone.stop();
+  its.down.add("xlm");
+  for (let i = 0; i < 3; i++) await (await start()).stop();
+  its.down.clear();
+  for (let i = 0; i < 3; i++) await (await start()).stop();
+  assert.deepEqual(notes().map(({ boards }) => Object.keys(boards)), [["btc", "xlm"], ["btc"], ["btc", "xlm"]]);
+});
+
+test("a note from when the clock was ahead counts for no hour but its own", async (t) => {
+  const { its, start, notes } = setUp(t);
+  its.ahead = DAY;
+  await (await start()).stop();
+  its.ahead = 0;
+  t.after((await start()).stop);
+  assert.deepEqual(notes().map(({ at }) => at - Date.now()), [DAY, 0], "or this hour would have none");
+});
+
+for (const off of [DAY, -DAY]) {
+  test(`what was staked since the start is right with a clock that is a day ${off > 0 ? "ahead" : "behind"} for three hours, and no note is lost`, async (t) => {
+    const { its, start, pass, play, notes, kept } = setUp(t);
+    let income = await start();
+    t.after(() => income.stop());
+    for (let hour = 1; hour <= 60; hour++) {
+      its.ahead = hour >= 30 && hour < 33 ? off : 0;
+      // The keeper starts anew with the wrong clock, and again once it is right.
+      if (hour === 31 || hour === 33) {
+        await income.stop();
+        income = await start();
+      }
+      const had = notes();
+      play(10, 3);
+      await pass(HOUR);
+      assert.deepEqual(notes().slice(0, had.length), had);
+      assert.deepEqual(kept(), [10 * hour, 3 * hour], `after ${hour} hours`);
+    }
+  });
+}
+
 test("the page goes by the markets that run or have notes", async (t) => {
   const { dir, start, pass } = setUp(t);
   const told = async (...names: string[]) => {
@@ -288,9 +331,10 @@ test("a broken file of notes, or a folder that can't be written, stops nothing",
     await pass(1000);
     assert.match(its.warnings.splice(0).join(), /^Could not read the notes, so they start again: /);
   }
-  writeFileSync(its.file, JSON.stringify({ notes: [null, notes()[0], { at: NOON + 2000, boards: { btc: {} } }] }));
+  const good = notes()[0];
+  writeFileSync(its.file, JSON.stringify({ notes: [null, good, { at: NOON + 2000, boards: { btc: {} } }] }));
   await (await start()).stop();
-  assert.equal(notes().filter(({ boards }) => boards.btc).length, 1, "a good note between bad ones stays");
+  assert.deepEqual(notes().find(({ boards }) => boards.btc), good, "a good note between bad ones stays");
   assert.match(its.warnings.splice(0).join(), /^Some notes can't be counted\. The file as it was is .*\.broken$/);
   // It can't be read, but moved. Root can read any file, but no folder in its place.
   const aside = `${its.file}.${Date.now()}.broken`;

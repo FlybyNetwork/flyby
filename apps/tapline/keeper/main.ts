@@ -48,13 +48,41 @@ setInterval(sign.alive, 10_000);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
 const markets: { name: Board; app: (typeof keepers)[number]["app"] }[] = [];
+let income: Awaited<ReturnType<typeof startIncome>> | undefined;
+/** Once this is told to end, nothing more begins, and a market that comes up all the same is stopped with the others. */
+let isEnding = false;
+const ends: Promise<void>[] = [];
+const never = new Promise<never>(() => {});
+// Before the first is open, as Bitcoin's bets are settled while XLM's pool still fills.
+endAfter(async () => {
+  isEnding = true;
+  ends.push(...[...(income ? [income] : []), ...keepers].map(async (one) => one.stop()));
+  let over: PromiseSettledResult<void>[];
+  do over = await Promise.allSettled(ends); while (over.length < ends.length);
+  const failed = over.flatMap((one) => (one.status === "rejected" ? [one.reason] : []));
+  if (failed.length) throw new AggregateError(failed);
+}, "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
 const rest = watchRest(values.gateway, () => keepers.some((keeper) => keeper.openTaps() > 0));
 /** Whether the page that is up stays, as Bitcoin's market is older than this code. */
 let isOld = false;
 /** Makes a market, or goes on with it. The page reads its file to find it. */
 async function open(name: string, pair: Pair) {
+  if (isEnding) return never;
   let keeper: Awaited<ReturnType<typeof startKeeper>> | undefined;
-  const tell = () => keeper && publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, network, tokens, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
+  let telling: Promise<void> | undefined;
+  /** Only this is tried again if it fails. The market plays meanwhile, but until its file is there first, all that comes after it waits, as the page is
+   * built with that. Each try writes what is known by then, so one at a time is enough. */
+  const tell = () => (telling ??= write().finally(() => { telling = undefined; }));
+  async function write() {
+    while (keeper) {
+      try {
+        return publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, network, tokens, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
+      } catch (e) {
+        log({ kind: "retrying", job: "publish the market", why: String(e) });
+        await new Promise((done) => setTimeout(done, 5000));
+      }
+    }
+  }
   keeper = await startKeeper(flyby, {
     file: fileOf(name),
     pool: BigInt(values.pool) * DOLLAR,
@@ -66,23 +94,19 @@ async function open(name: string, pair: Pair) {
       isOld ||= event.kind === "old contract";
       // Its contract on Stellar may be made after the market is open.
       // The contract is there from its first try on, also if the market never gets to it.
-      if (event.kind === "kept" || event.job === "tell Stellar") tell();
+      if (event.kind === "kept" || event.job === "tell Stellar") void tell();
       log({ ...event, market: name });
       // `start.ts` ends one that isn't ready in time, and gives the last line here as the reason.
       if (event.kind === "filling the pool" && event.why) console.error(`${pair.name}'s pool has ${event.has} of ${event.of} test dollars: ${event.why}`);
     },
   });
+  if (isEnding) {
+    ends.push(keeper.stop());
+    return never;
+  }
   keepers.push(keeper);
   markets.push({ name: name as Board, app: keeper.app });
-  // It's open now, so only this is tried again, and not the whole market.
-  for (;;) {
-    try {
-      return tell();
-    } catch (e) {
-      log({ kind: "retrying", job: "publish the market", why: String(e) });
-      await new Promise((done) => setTimeout(done, 5000));
-    }
-  }
+  await tell();
 }
 const { btc, ...others } = PAIRS;
 await open("btc", btc);
@@ -115,14 +139,14 @@ const noteAll = () => startIncome(flyby, {
 // A file of an earlier session would send players nowhere.
 for (const [name, pair] of Object.entries(others)) if (!markets.some((market) => market.name === name)) rmSync(new URL(pair.file, page), { force: true });
 let known = markets.length;
-let income = await noteAll();
+income = await noteAll();
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
 const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
 fill();
 setInterval(fill, 600_000);
-// The page was built without a board that opened later.
+// The page was built without a board that opened later. Also one from before this code, as it knows every board that was made then.
 if (values.served) setInterval(() => {
-  for (const { name } of isOld ? [] : markets) {
+  for (const { name } of markets) {
     const to = join(values.served!, PAIRS[name].file);
     // The next round tries again.
     if (existsSync(values.served!) && !existsSync(to)) try { put(fileURLToPath(new URL(PAIRS[name].file, page)), to); } catch (e) { log({ kind: "retrying", job: "add the board to the page", why: String(e) }); }
@@ -131,9 +155,9 @@ if (values.served) setInterval(() => {
 void all.then(async () => {
   if (markets.length === known) return;
   known = markets.length;
-  await income.stop();
-  income = await noteAll();
+  await income?.stop();
+  // A stop from now on is for these: one more note of those before would be saved over theirs, without the new board.
+  const both = noteAll();
+  income = { stop: async () => (await both).stop() };
   fill();
 });
-
-endAfter(() => [income, ...keepers].map(async (one) => one.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");

@@ -60,8 +60,8 @@ node apps/tapline/keeper/check.ts <column> <row> <height>
 node apps/tapline/keeper/check.ts <column> <row> <height> btc https://session.flyby.network <app>
 ```
 
-This tries the board in Chrome on a built page, with a running session: practice points through Back and Forward, and a refusal beside a
-late price. It needs `playwright-core`, which `PLAYWRIGHT=<a package.json beside it>` finds if it is installed elsewhere.
+This tries the board in Chrome on a built page, with a running session: practice points through Back and Forward, a refusal beside a
+late price, and XLM's board opening after Bitcoin's. It needs `playwright-core`, which `PLAYWRIGHT=<a package.json beside it>` finds if it is installed elsewhere.
 
 ```sh
 (cd apps/tapline && VITE_GATEWAY=http://localhost:5468/live npx vite build --outDir /tmp/board)
@@ -89,7 +89,9 @@ One operator runs the session and posts the prices. Read
   has started. Otherwise a player could wait for the touch and choose which of their taps gets it. The keeper asks as soon as the price is there, the player's page after 0.8 seconds, and anyone else may ask too.
 - **A tap can't hold out for its odds.** The contract refuses one that asks for more than 80% of the odds it comes at, so its player's
   limit always holds, except for a tap whose price the feed has forgotten: that one counts at 1x. In our
-  test a player who could ask for all of them got back more than they staked, by counting mainly when the odds rose.
+  test a player who could ask for all of them got back more than they staked, by counting mainly when the odds rose. So the board offers
+  no slippage of 20% or less. With 20% any fall on the way was enough, and 3 of 10 taps came back
+  [in our test](../../evidence/odds-bitcoin-testnet.txt).
 - **A column stays open while a tap on it isn't decided,** for up to an hour. Until then the pool can't use what is set aside for it.
 - **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew. If an
   earlier version made the market, only that one can settle its bets, so end the session with it first. Otherwise `npm start` and the keeper
@@ -98,6 +100,7 @@ One operator runs the session and posts the prices. Read
   new market.
 - **If the computer's clock is set back, taps wait.** The time of the blocks stands still until the clock has caught up, and so does a tap
   that waits for its price. After that it counts at a new price, or its stake goes back.
+- **If the computer's clock was wrong,** the income page can be wrong too, also for a time after the clock is right again.
 - **Both prices** are made from eleven exchanges, five of them with spot and futures, without the two highest and two lowest. Someone who
   pushes many at once can still move them. For XLM that's cheap: in our count it costs about $14 to move it by 0.027% for a moment, three
   of its smallest rows, with about $12,400 at hand ([output](../../evidence/push.txt)). That's enough to touch a square.

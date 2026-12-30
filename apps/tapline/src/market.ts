@@ -1,5 +1,6 @@
 import type { Status } from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { whenMoved } from "../../moved.ts";
 import type { tapline } from "./tapline.ts";
 
 /** Seconds a column lasts, and how many are on sale; see `contract/src/lib.rs`. */
@@ -8,8 +9,14 @@ export const COLUMNS = 8;
 /** Seconds before a column starts at which its sales end, on every board. More than a price can take from the exchange into
  * the feed's record, or somebody could tap on what is known already. */
 export const LEAD = 1;
-/** What a player can choose instead of the usual: how many hundredths under the odds shown a tap may still count. */
-export const SLIPS = [100];
+/** What a player can choose instead of the usual: how many hundredths under the odds shown a tap may still count. With 20
+ * or less any fall on its way would have the contract refuse it, see `KEPT`. */
+export const SLIPS = [30, 40, 50];
+/** What a choice from an earlier visit is now, and how many hundredths it was if it isn't offered any more. */
+export function chosen(stored: string | null) {
+  const slip = SLIPS.find((one) => String(one) === stored);
+  return { slip, gone: slip === undefined ? Number(stored) || 0 : 0 };
+}
 /** The contract refuses a tap that asks for more than so many hundredths of the odds at its arrival, `KEPT_ODDS` there. */
 export const KEPT = 80;
 export const mostAsked = (pays: number) => Math.floor((pays * KEPT) / 100);
@@ -193,6 +200,15 @@ export async function marketIn(file: string) {
   } catch {
     // A server may answer with a page of its own instead of 404. What `answer.json()` throws then differs by browser.
   }
+}
+
+/** Follows this page's board with the other one, `other`, which can also open later: `file` names it from then on. */
+export function followBoth(file: string, other: string | undefined, follow: (other?: string) => () => void) {
+  const unfollow = follow(other);
+  if (!other) whenMoved(`/${file}`, ({ app }) => {
+    unfollow();
+    follow(app);
+  }, "none yet");
 }
 
 /** The bet that a result on the board leads to, with the market it was made in: a later one has other prices. `height` is its row's, in the feed's units. */

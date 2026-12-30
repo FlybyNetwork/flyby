@@ -306,10 +306,10 @@ async function landing(t: TestContext, land: (players: number[], tell: (kind: "T
   const settled: number[] = [], closed: number[] = [];
   let stream!: { connected: () => void; take: (events: unknown[]) => void };
   const tell = (kind: "TapEvent" | "LandEvent", player: number, column = far) => stream.take([{ contract: app, ...event(kind, player, column).event, block: 8 }]);
-  const price = () => {
+  const price = (at = Date.now()) => {
     const data = new CxsWriter();
     data.writeUint64(5n);
-    data.writeUint64(BigInt(Date.now()) * 1_000_000n);
+    data.writeUint64(BigInt(at) * 1_000_000n);
     stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8 }]);
   };
   const flyby = {
@@ -407,6 +407,37 @@ test("taps are decided together once their price came, and one that this fails f
   await new Promise((done) => setTimeout(done, 1300));
   assert(calls.slice(before).some(({ players }) => players.includes(3)), "after a second without a price its stake can go back");
   assert.deepEqual(settled, []);
+});
+
+test("a tap from right before the computer's clock is set back is decided all the same, at the latest once the clock is there again", async (t) => {
+  const calls: number[] = [];
+  const { tell, price } = await landing(t, (players, tell) => {
+    calls.push(...players);
+    for (const player of players) tell("LandEvent", player);
+  });
+  const clock = Date.now, warned: string[] = [];
+  const hear = ({ name }: Error) => void warned.push(name);
+  process.on("warning", hear);
+  t.after(() => process.off("warning", hear));
+  let back = 0;
+  t.mock.method(Date, "now", () => clock() - back);
+  tell("TapEvent", 1);
+  back = 86_400_000;
+  await new Promise((done) => setTimeout(done, WAIT + 10));
+  price(clock());
+  await new Promise((done) => setTimeout(done, 200));
+  assert.deepEqual(calls, [1], "at once by the next price, if the session's own clock went on");
+  back = 0;
+  tell("TapEvent", 2);
+  back = 40 * 86_400_000;
+  await new Promise((done) => setTimeout(done, 1300));
+  price();
+  await new Promise((done) => setTimeout(done, 200));
+  assert.deepEqual(calls, [1], "the session's went back too, and it takes no calls now");
+  back = 0;
+  await new Promise((done) => setTimeout(done, 500));
+  assert.deepEqual(calls, [1, 2]);
+  assert.deepEqual(warned, [], "a timer can't wait for so many days");
 });
 
 test("squares that fail each time hold up neither each other nor a new one", async (t) => {
@@ -522,11 +553,11 @@ test("a pool waits for a faucet that waits for Stellar, says each minute how ful
   t.after(() => rmSync(dir, { recursive: true }));
   writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app: toBase58(address(1)) }));
   let now = Date.UTC(2030, 0, 1);
-  t.mock.method(Date, "now", () => now);
+  t.mock.method(performance, "now", () => now);
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: BigInt(free) }));
   t.mock.method(Tapline.v0_1.fund, "invocation", ((_app: unknown, _gas: unknown, { amount }: { amount: bigint }) => amount) as never);
   let [held, free, dry, most, asked, looks, tip] = [0, 0, 0, 0, 0, 0, 0n];
-  let [stock, short] = [116_000, 0];
+  let [stock, short, least] = [116_000, 0, Infinity];
   const said: Record<string, unknown>[] = [];
   const flyby = {
     status: { account: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
@@ -542,22 +573,23 @@ test("a pool waits for a faucet that waits for Stellar, says each minute how ful
       if (++looks === 5) throw new NoAnswer("busy");
       if (toBase58(who) === toBase58(address(7))) return BigInt(held) * DOLLAR;
       // After two looks at what is left for players, the faucet's next order is there.
-      if (stock < 100_000 && ++short === 3) stock = 1_000_000;
+      if (stock < 101_000 && ++short === 3) stock = 1_000_000;
       return BigInt(stock) * DOLLAR;
     },
     faucet: async () => {
       most = Math.max(most, ++asked);
       await null;
       asked--;
-      if (held === 17_000 && dry < 5) {
+      if (held === 18_000 && dry < 5) {
         // It answers without dollars, and once not at all.
         now += 30_000;
         if (++dry === 5) throw new NoAnswer("too late");
       } else {
-        assert.ok(stock >= 100_000, "nothing is asked of what is left for players");
         held += 1000;
-        // Players take some too.
-        if (held === 8000) stock = 99_000;
+        stock -= 1000;
+        least = Math.min(least, stock);
+        // Players take some too, so one more gift is there and eight are not.
+        if (held === 8000) stock = 102_500;
       }
     },
     approve: async () => {},
@@ -570,9 +602,10 @@ test("a pool waits for a faucet that waits for Stellar, says each minute how ful
   } });
   await keeper.stop();
   assert.deepEqual([free, held, most, short], [20_000, 0, 8, 3]);
+  assert.ok(least >= 100_000, `nothing is asked of what is left for players, but ${least} were left`);
   assert.deepEqual(said, [
-    { kind: "filling the pool", has: 17_000, of: 20_000, why: "Error: The faucet gives no TESTUSD" },
-    { kind: "filling the pool", has: 17_000, of: 20_000, why: said[1]!.why },
+    { kind: "filling the pool", has: 18_000, of: 20_000, why: "Error: The faucet gives no TESTUSD" },
+    { kind: "filling the pool", has: 18_000, of: 20_000, why: said[1]!.why },
     { kind: "stocked", pool: 20_000 },
   ]);
   assert.match(String(said[1]!.why), /too late/);
@@ -586,7 +619,7 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   let [held, free, gifts, tip] = [0n, 0n, 0, 0n];
   let broken = true;
   let now = Date.UTC(2030, 0, 1);
-  t.mock.method(Date, "now", () => now);
+  t.mock.method(performance, "now", () => now);
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: free }));
   const flyby = {
     status: { account: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "XLM", engine: toBase58(address(7)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
@@ -667,6 +700,44 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   assert(keeper.isDone());
   assert.equal(calls.length, 1, "the settlement alone");
   assert.deepEqual(said.filter(({ kind }) => kind === "warning"), []);
+});
+
+test("no pool is filled in a session that is about to end, and one that has no room for a moment or doesn't answer is asked again", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  let [held, tip, full, asked, status] = [0n, 0n, 0, 0, { closing: true } as object | undefined];
+  t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: 0n }));
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    assert.equal(url, "http://session/status");
+    if (!status) throw new Error("no answer");
+    if (full) full--;
+    return Response.json({ ...status, full: !!full });
+  });
+  const flyby = {
+    url: "http://session",
+    status: { account: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({ account: { address: address(7) }, executeAndWait: async () => ({ receipt: { blockHeight: 1n } }) }),
+    balance: async (_token: unknown, who: ContractAddress) => (toBase58(who) === toBase58(address(7)) ? held : 1_000_000n * DOLLAR),
+    faucet: async () => {
+      asked ||= full;
+      held += 1000n;
+    },
+    approve: async () => {},
+    client: { getChainTip: async () => ({ blockHeight: tip++ }) },
+    follow: () => () => {},
+  } as unknown as Flyby;
+  const start = () => {
+    writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app: toBase58(address(1)) }));
+    return startKeeper(flyby, { file, pair: PAIRS.btc, pool: 5000n, leastStake: 1n, ending: false, report: () => {} });
+  };
+  await assert.rejects(start(), /is about to end/);
+  assert.equal(held, 0n);
+  for ([status, full] of [[{}, 2], [undefined, 0]] as const) {
+    held = 0n;
+    await (await start()).stop();
+    assert.deepEqual([held, full, asked], [5000n, 0, 0], "and gives nothing meanwhile");
+  }
 });
 
 test("a new market has its limit in dollars before it has a pool, as anyone may open a column from then on", async (t) => {
@@ -956,7 +1027,7 @@ async function keeping(t: TestContext, saved: object) {
   const world = {
     /** What the hub holds, and what the market's contract on the session has. */
     lent: undefined as bigint | undefined, here: undefined as bigint | undefined,
-    refuses: false, full: false, stellarIsDown: false, fails: false,
+    refuses: false, full: false, stellarIsDown: false, fails: false, isLosing: false,
     /** What the market's contract says of itself: the pool that is free, and whether a report would send nothing. */
     free: 5n, told: false,
     /** Stellar's server does not know of a new record yet. */
@@ -1008,6 +1079,7 @@ async function keeping(t: TestContext, saved: object) {
         const name = names.get(toBase58(invocation.entrypoint))!;
         calls.push(name);
         if (world.fails) throw new Error("not now");
+        if (world.isLosing) throw new Error("LosingFast");
         if (name === "withdraw") world.told = false;
         if (name === "report") {
           await new Promise((done) => setTimeout(done, world.slow));
@@ -1393,6 +1465,24 @@ test("a refusal that came while no keeper ran is heard before a column opens, an
   await begin();
   assert.equal(await soon(), 0);
   assert(await opened() > 0, "a few seconds later");
+});
+
+test("a computer's clock that was a day ahead and is set right keeps no column from opening", async (t) => {
+  const { hub, world, begin, opened, soon } = await keeping(t, { ...OWNER, home: HOME });
+  hub.world.isDown = true;
+  world.isLosing = true;
+  await begin();
+  assert.equal(await soon(), 0, "no answer from Stellar yet");
+  const setBack = () => {
+    const ahead = Date.now;
+    t.mock.method(Date, "now", () => ahead() - 86_400_000);
+  };
+  setBack();
+  assert(await opened() > 0);
+  world.isLosing = false;
+  assert.equal(await soon(), 0, "a rest, as the market lost too much");
+  setBack();
+  assert(await opened() > 0);
 });
 
 test("a look that fails, or reaches a server that is behind, goes on from the same place later", async (t) => {

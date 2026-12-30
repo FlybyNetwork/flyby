@@ -14,7 +14,7 @@ import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, refusedFor, renewed, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, oddsOf, PAIRS, PATIENCE, playedOn, remember, SLIPS, STAKES, WAIT } from "./market.ts";
+import { chosen, COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, followBoth, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, oddsOf, PAIRS, PATIENCE, playedOn, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { Book } from "./feed.ts";
 import { isCut, LOOKS, type Market } from "./odds.ts";
@@ -88,21 +88,25 @@ readStake();
 /** How far the odds may fall until a tap lands, in hundredths, if the player chose that. */
 const DROP = "tapline-drop";
 let slip: number | undefined;
+/** A limit of theirs that isn't offered any more, until they were told. */
+let gone = 0;
 const readSlip = () => {
   try {
-    slip = SLIPS.find((one) => String(one) === localStorage.getItem(DROP));
+    ({ slip, gone } = chosen(localStorage.getItem(DROP)));
   } catch {}
 };
 readSlip();
 const drop = $<HTMLSelectElement>("drop");
-drop.append(...[undefined, ...SLIPS].map((one) => new Option(one === undefined ? "30%, half above 5x" : one === 100 ? "any drop" : `up to ${one}%`, String(one ?? ""), !one, one === slip)));
+drop.append(...[undefined, ...SLIPS].map((one) => new Option(one === undefined ? "Auto (30%, 50% above 5x)" : `${one}%`, String(one ?? ""), !one, one === slip)));
 const showFalls = () => {
   const least = leastFor(3000, slip) / 100;
-  $("falls").textContent = least ? `A 30x square may count at ${least}x or more. Under that, your whole stake comes back.` : "A tap counts at any odds. A 30x square may pay much less.";
+  // As short as the usual one, which a phone has just room for.
+  $("falls").textContent = gone ? `${gone === 100 ? "“Any drop”" : `${gone}% slippage`} is gone: a 30x square may count at ${least}x. Under that, your stake comes back.`
+    : `A 30x square may count at ${least}x or more. Under that, your whole stake comes back.`;
 };
 showFalls();
 drop.onchange = () => {
-  slip = drop.value ? Number(drop.value) : undefined;
+  ({ slip, gone } = chosen(drop.value));
   showFalls();
   try {
     localStorage.setItem(DROP, drop.value);
@@ -219,7 +223,7 @@ let isBack = false;
 const TOLD = "tapline-falls";
 let isTold = false;
 try {
-  isTold = !!localStorage.getItem(TOLD);
+  isTold = !!localStorage.getItem(TOLD) && !gone;
 } catch {}
 function tapped() {
   if ($("start").hidden) return;
@@ -227,6 +231,7 @@ function tapped() {
   isTold = true;
   try {
     localStorage.setItem(TOLD, "1");
+    if (gone) localStorage.removeItem(DROP);
   } catch {}
   player!.tapped();
 }
@@ -696,18 +701,15 @@ async function open() {
   const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
   // Bets on the other board go on, and are paid into the same balance.
-  const [other, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
+  const [elsewhere, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
   lead = Number(rules.lead);
   const played = playedOn(pair, rules);
   const coin = pair === PAIRS.xlm ? "xlm" : "btc", odds = oddsOf(coin, played);
   if (odds) $("keeps").textContent = KEEPS[odds][coin];
-  $("pairs").hidden = !other;
-  const elsewhere = signIn && other && new Player(flyby, engineAddress(other.app));
   /** What the stream missed of the other board, as each is a page of its own and a square may win while one makes way
    * for the other. Who never tapped has no bets there. */
-  const missed = async () => {
-    if (!elsewhere?.hasTapped) return;
-    wins!.add(otherPair.name, (await elsewhere.history()).settlements);
+  const missed = async (other?: string) => {
+    if (other && player?.hasTapped) wins!.add(otherPair.name, (await player.history(engineAddress(other))).settlements);
   };
   whenClosing(flyby);
   // Without site data there are no keys, and only practice.
@@ -749,10 +751,10 @@ async function open() {
     fillIn(prices, kept.flat());
   };
   let heard = performance.now();
-  flyby.follow({
-    contracts: [feed, app, ...(other ? [engineAddress(other.app)] : [])],
+  const follow = (other?: string) => flyby.follow({
+    contracts: [feed, app, ...(other ? [engineAddress(other)] : [])],
     // Also after a silence, in which the line may have touched something.
-    connected: () => Promise.all([resync(), missed(), catchUp(), ...(prices.length ? [recall().then(seeOthers), fill(engineNow())] : [])]),
+    connected: () => Promise.all([resync(), missed(other), catchUp(), ...(prices.length ? [recall().then(seeOthers), fill(engineNow())] : [])]),
     take: (events) => {
       let mine = false;
       const beside: Event[] = [];
@@ -782,7 +784,7 @@ async function open() {
           if (event && e.contract === market.app) seen(event);
           continue;
         }
-        if (e.contract === other?.app) {
+        if (e.contract === other) {
           if (event.name === "SettleEvent") {
             const { paid, stake } = event.fields;
             if (paid) play(paid > stake ? "won" : "back", { row: 0, times: Number(paid) / Number(stake) });
@@ -799,6 +801,10 @@ async function open() {
       if (beside.length) wins!.add(otherPair.name, beside);
       if (mine) void showBalance();
     },
+  });
+  followBoth(otherPair.file, elsewhere?.app, (other) => {
+    $("pairs").hidden = !other;
+    return follow(other);
   });
 
   let noneSince: number | undefined;
