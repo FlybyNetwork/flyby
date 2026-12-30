@@ -1,13 +1,13 @@
 // The gateway is killed without warning, again and again, while people use it.
 // Needs a local Stellar network; see NETWORKS.local in the SDK.
 // With TRIMS=20, and FLYBY_ENGINE for an engine that can, it also goes on until old blocks went that many times, with a kill
-// each time, and then checks the session as a witness does: its first blocks, and all since its newest state. The engine has
-// written one down after some 150,000 blocks.
+// and a count of all money each time, and then checks the session as a witness does: its first blocks, and all since its newest
+// state. After each of them it writes a line to flyby-trims.txt in the folder for temporary files.
 
 import assert from "node:assert/strict";
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -157,9 +157,17 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   let playing = true;
   t.after(() => (playing = false));
   const { increment, commit, count } = EngineCounter.v0_1;
+  let paused = false;
+  let [times, outs] = [0n, 0n];
   const deposits = (async () => {
-    for (let i = 1n; playing; i++) {
-      const args = { from: user, operator, token: token.stellar, player: me, amount: i * TOKEN };
+    while (playing) {
+      if (paused) {
+        await sleep(50);
+        continue;
+      }
+      // Each has an amount of its own, like each cash-out below, so one that's lost never makes up for one that comes twice. Alice's
+      // 10,000 last for hours.
+      const args = { from: user, operator, token: token.stellar, player: me, amount: TOKEN / 2n + ++times };
       (await (await hub.deposit(args)).signAndSend()).result.unwrap();
       deposited += args.amount;
     }
@@ -167,10 +175,11 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   const play = (async () => {
     // Calls fail while the gateway is away. What did land is read back at the end.
     while (playing) {
-      for (const call of [
+      if (paused) await sleep(50);
+      else for (const call of [
         increment.invocation(game, gas(), { delegation }),
         commit.invocation(game, gas(), { delegation }),
-        FlybyToken.v0_1.exit.invocation(tokenAt, gas(), { to: toEngine(user), amount: TOKEN }),
+        FlybyToken.v0_1.exit.invocation(tokenAt, gas(), { to: toEngine(user), amount: TOKEN / 10n + ++outs }),
       ]) {
         await run(wallet, call, undefined, 2000).catch(() => sleep(50));
       }
@@ -183,6 +192,13 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
     flyby = await start();
     wallet = flyby.wallet(seed);
   }
+  const balance = () => held(flyby, me);
+  const pool = async () => (await hub.pool({ operator, token: token.stellar })).result;
+  const allThere = () => until("every token accounted for", async () => {
+    const [{ deposited: into, paid }, stock] = [await pool(), await stocked(flyby.status, dir, since)];
+    // Nobody asked the faucet for any, so all that it brought is still there.
+    return into === deposited + stock.amount && (await inFaucet(flyby)) === stock.amount && (await balance()) + paid === deposited;
+  }, 180);
   const oldest = async () => (await (await fetch(`${URL}/status`)).json()).oldestBlock as number;
   for (let [i, last] = [0, 1]; i < TRIMS; i++) {
     let now = last;
@@ -196,6 +212,11 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
     await kill(i % 2 === 1);
     flyby = await start();
     wallet = flyby.wallet(seed);
+    paused = true;
+    await allThere();
+    const { paid } = await pool();
+    appendFileSync(join(tmpdir(), "flyby-trims.txt"), `${new Date().toISOString()} ${dir}: ${i + 1} of ${TRIMS}, the oldest block is ${now}. ${i % 2 ? "Engine and gateway" : "The gateway"} killed. Of ${deposited} in ${times} deposits ${paid} went out, and the player has the rest\n`);
+    paused = false;
   }
   const taps = async () =>
     (await count.view({ client: flyby.client, address: game, args: { delegation } })).value;
@@ -207,13 +228,7 @@ test("kills at any moment lose nothing and repeat nothing", async (t) => {
   const engineCount = await taps();
   await until("the last commit", async () => (await counter.count({ user })).result.unwrap() === engineCount);
 
-  const balance = () => held(flyby, me);
-  const pool = async () => (await hub.pool({ operator, token: token.stellar })).result;
-  await until("every token accounted for", async () => {
-    const [{ deposited: into, paid }, stock] = [await pool(), await stocked(flyby.status, dir, since)];
-    // Nobody asked the faucet for any, so all that it brought is still there.
-    return into === deposited + stock.amount && (await inFaucet(flyby)) === stock.amount && (await balance()) + paid === deposited;
-  });
+  await allThere();
   const { paid } = await pool();
   assert(paid > 0n);
   await sleep(3000);
