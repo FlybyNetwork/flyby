@@ -51,7 +51,8 @@ Asked to build something with Flyby? Read [skill.md](https://flyby.network/skill
 
 - [Showcase](https://flyby.network/apps/): eleven apps, and what each one uses
 - [Use cases](https://flyby.network/use/), and when Stellar alone or your own server is better
-- [Security](https://flyby.network/security/): what an operator could do, and what's unfinished
+- [Security](https://flyby.network/security/): the main points on one page
+- [Known limits](https://flyby.network/security/limits/): what an operator could do, and what's unfinished, in full
 - [Explorer](https://flyby.network/explorer/) and [status](https://flyby.network/status/)
 - [Run an operator](https://flyby.network/docs/operator/), [a council](https://flyby.network/docs/council/)
 - [Questions](https://flyby.network/docs/faq/), [changelog](https://flyby.network/docs/changelog/)

@@ -58,7 +58,7 @@
 <tr><td><code>getBlockByHeight</code></td><td>One block</td><td><code>blockHeight</code></td></tr>
 <tr><td><code>getChainConfig</code></td><td>Gas, size limits and other rules</td><td>Nothing</td></tr>
 <tr><td><code>getServerLimits</code></td><td>What one request may ask for</td><td>Nothing</td></tr>
-<tr><td><code>getNetworkInfo</code></td><td>What a transaction is signed for. <a href="/security/#one-key">Each session has its own</a>, unless it started before 29 December 2026</td><td>Nothing</td></tr>
+<tr><td><code>getNetworkInfo</code></td><td>What a transaction is signed for. <a href="/security/limits/#one-key">Each session has its own</a>, unless it started before 29 December 2026</td><td>Nothing</td></tr>
 <tr><td><code>getVersionInfo</code></td><td>The engine's wire format and methods</td><td>Nothing</td></tr>
 <tr><td><code>sendTransaction</code></td><td>Takes a signed call, gives its hash. Refused with <code>-32602</code> if the account's Ed25519 key didn't sign it, or if the session takes only cash-outs</td><td><code>signedTransaction</code></td></tr>
 <tr><td><code>getTransactionStatus</code></td><td>Where a call has got to. Waits up to 500 ms for news, so ask again at once</td><td><code>transactionHash</code></td></tr>

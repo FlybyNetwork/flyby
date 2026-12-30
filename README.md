@@ -136,7 +136,7 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 - Nobody outside our team sits on the public session's council yet.
 - A session keeps its whole history unless its operator says otherwise: [about 2 GB a day](evidence/at-rest.txt) idle, and far more in use.
   [`--keep-hours`](https://flyby.network/docs/operator/#old-blocks) lets old events and receipts go. It needs our build of the engine.
-- The operator learns the quick random values first, and could [use that](https://flyby.network/security/#operator). Nobody knows a
+- The operator learns the quick random values first, and could [use that](https://flyby.network/security/limits/#operator). Nobody knows a
   [sealed one](https://flyby.network/docs/random/sealed/) early.
 - A stop in Budget is a record of its own. If the session goes silent for good before it sends that back, it stays locked on the hub.
   No money is in it, and the budget itself can still be taken back.
