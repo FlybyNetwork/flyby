@@ -75,7 +75,7 @@ export const giftsFor = (given = ENGINE_MEMORY) => Math.floor((30 * Math.min(byt
 
 export interface Room {
   freeGb: number;
-  /** For how long it lasts if the disk goes on filling as in the last hour. Left out while that can't be told. */
+  /** For how long it lasts if the disk goes on filling as in the last hour. Left out while that can't be told, and where old blocks go. */
   hoursLeft?: number;
   /** The share of the engine's memory that is in use. Only Linux tells. */
   memory?: number;
@@ -99,14 +99,15 @@ const HOUR = 3_600_000;
 /** In less than this, what else the disk is used for counts for too much. */
 const TELLS_MS = HOUR / 6;
 
-/** Takes what is free on a disk now and then, and says for how many hours it lasts, until only cash-outs are taken. */
-export function lasting() {
+/** Takes what is free on a disk now and then, and says for how many hours it lasts, until only cash-outs are taken. Not where old
+ * blocks go: they make room again, so the disk fills only up to a point that its pace doesn't tell. */
+export function lasting(keepHours?: number) {
   let looks: { at: number; free: number }[] = [];
   return (free: number, at = performance.now()) => {
     looks = [...looks.filter((look) => at - look.at <= HOUR), { at, free }];
     const [first] = looks as [{ at: number; free: number }];
     const [took, filled] = [at - first.at, first.free - free];
-    if (took < TELLS_MS || filled <= 0) return;
+    if (keepHours || took < TELLS_MS || filled <= 0) return;
     return Math.max(0, Math.floor((free - FULL_GB * 1e9) / (filled / took) / HOUR));
   };
 }

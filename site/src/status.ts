@@ -55,13 +55,13 @@ onSession((s, crowded) => {
     const pace = `${paceText(s)} a second`;
     show("blocks", s.perSecond > 0, s.perSecond === 0 ? "No new blocks" : !isResting(s) ? pace : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `Idle, ${pace}. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
   }
-  const { freeGb, hoursLeft, memory, cashOuts, link } = s.status;
+  const { freeGb, hoursLeft, keepHours, memory, cashOuts, link } = s.status;
   // An older gateway does not say.
   if (!cashOuts) show("cashouts", null, "It doesn't say how many wait");
   else show("cashouts", ...cashOutsNow(cashOuts, link));
   if (!link) show("link", null, "It doesn't say");
   else show("link", ...linkNow(link));
-  show("disk", freeGb >= LOW_GB, `${freeGb >= LOW_GB ? "" : "Only "}${freeGb.toLocaleString("en")} GB free${lasts(freeGb, hoursLeft)}`);
+  show("disk", freeGb >= LOW_GB, `${freeGb >= LOW_GB ? "" : "Only "}${freeGb.toLocaleString("en")} GB free${lasts(freeGb, hoursLeft, keepHours)}`);
   if (memory === undefined) show("memory", null, "It doesn't say");
   else show("memory", memory <= LOW_MEMORY, `${memory <= LOW_MEMORY ? "" : "Little left. "}${memory < 0.01 ? "Under 1" : Math.round(memory * 100)}% of the engine's memory is in use`);
 });

@@ -32,4 +32,5 @@ test("the room on the disk is told in hours, then in days, and not at all in mon
   const say = (hours: number) => /enough for (.+) if it goes on as in the last hour/.exec(lasts(50, hours))?.[1];
   assert.deepEqual([0, 1, 7, 47, 48, 95, 1440].map(say), ["less than an hour", "about 1 hour", "about 7 hours", "about 47 hours", "about 2 days", "about 3 days", "about 60 days"]);
   assert.deepEqual([lasts(50, 1441), lasts(50), lasts(1, 0), lasts(1)], ["", "", ...Array(2).fill(", so the session takes only withdrawals")]);
+  assert.deepEqual([lasts(50, undefined, 24), lasts(50, undefined, 1), lasts(1, undefined, 24)], [". The last 24 hours are kept", ". The last hour is kept", ", so the session takes only withdrawals"]);
 });
