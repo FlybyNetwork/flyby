@@ -11,7 +11,7 @@ import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { after, before, test } from "node:test";
+import { after, before, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Address, contract, Keypair, rpc } from "@stellar/stellar-sdk";
 import { Ed25519Signer, toBase58 } from "@thruputchain/client";
@@ -28,6 +28,7 @@ import { ASKED_BY, askedBy, type Claim, askCouncil, hashOf, isCouncil, meetCounc
 import { type Block, MOST_BLOCKS } from "../src/journal.ts";
 import { type MemberOptions, Seen, startMember, unsignedIn } from "../src/member.ts";
 import { asOwner } from "../src/operator.ts";
+import { Posting } from "../src/posting.ts";
 import { startSession } from "../src/session.ts";
 import { openBooks, stateAfter } from "../src/results.ts";
 import { bundleMessage, cashOutMessage, Refused, resultsMessage, uploadCode } from "../src/stellar.ts";
@@ -127,6 +128,19 @@ after(async () => {
   server.close();
   rmSync(root, { recursive: true, force: true });
 });
+
+const { step } = Posting.prototype;
+let posts: Promise<unknown> | undefined;
+let isHeld = false;
+Posting.prototype.step = function (signal) {
+  return isHeld ? Promise.resolve(false) : (posts = step.call(this, signal)) as ReturnType<typeof step>;
+};
+/** The session's own results are due every five minutes, and would take the number that a test asks about. */
+async function holdResults(t: TestContext) {
+  isHeld = true;
+  t.after(() => void (isHeld = false));
+  await posts?.catch(() => {});
+}
 
 async function until<T>(what: string, read: () => T | Promise<T>, seconds = 500) {
   for (const end = Date.now() + seconds * 1000; ; await sleep(100)) {
@@ -230,7 +244,8 @@ test("a member that is behind raises no alarm, and one whose session's address l
   }
 });
 
-test("a member that runs its blocks again signs no results before it has come past all that it ever ran", async () => {
+test("a member that runs its blocks again signs no results before it has come past all that it ever ran", async (t) => {
+  await holdResults(t);
   const dir = join(root, "slow");
   /** As if it had come to block 60 before its engine was lost. */
   const restart = async (sql = "") => {
@@ -445,6 +460,7 @@ test("nothing is paid while a member is away, and it picks up where it stopped",
 });
 
 test("what a player won from another is on the hub, with the council's signatures, before it is paid", async (t) => {
+  await holdResults(t);
   const winner = openWallet(session.client, Ed25519Signer.fromSeed(randomBytes(32)));
   await fund(session.wallet, winner.account.address, 10n * TOKEN);
   await run(wallet, ERC20.v0_1.transfer.invocation(xlm().engine, gas(), { receiver: winner.account.address, amount: 3n * TOKEN }));
@@ -587,7 +603,8 @@ test("what a player won from another is on the hub, with the council's signature
   assert(["one", "two"].every((name) => unsignedIn(join(root, name)).some(({ is, why }) => is === "unknown" && /takes results/.test(why ?? ""))));
 });
 
-test("a member signs neither more than was cashed out nor another state", async () => {
+test("a member signs neither more than was cashed out nor another state", async (t) => {
+  await holdResults(t);
   const council = { threshold: 3, members: members.map(({ url, key }) => ({ url, key })) };
   const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 23n * TOKEN, amount: TOKEN };
   const keptBy = (name: string) => unsignedIn(join(root, name)).filter(({ is }) => is === "refused");

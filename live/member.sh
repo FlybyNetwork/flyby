@@ -1,7 +1,8 @@
 #!/bin/sh
 # Starts a member of a session's council on an Ubuntu server with an Intel or AMD processor, or updates the one that is there. As root:
 #   curl -fsSL https://raw.githubusercontent.com/FlybyNetwork/flyby/main/live/member.sh | sh -s -- --by "Your name"
-# What follows the -- goes to the member. With only --key it makes the disk and the key, prints the key and starts nothing. In front of sh:
+# What follows the -- goes to the member. It keeps the blocks of the last 24 hours unless --keep-hours says otherwise there, and all
+# with --keep-hours=. With only --key it makes the disk and the key, prints the key and starts nothing. In front of sh:
 #   GB=150         the size of its disk, which it never outgrows. Unless told, all that is free but 20 GB. A larger one makes the disk
 #                  that is there grow, with all that is on it
 #   SESSION=…      another session than the public one in Europe, for the first start. After that it stays with the one it watches
@@ -81,7 +82,7 @@ fi
 docker stop -t 60 "$NAME" > /dev/null 2>&1 || true
 docker rm "$NAME" > /dev/null 2>&1 || true
 # Beside a session, that goes first.
-docker run -d --name "$NAME" --init --restart unless-stopped --cpu-shares 512 --oom-score-adj 200 -v "$NAME:/data" "$IMAGE" ${SESSION:+--session "$SESSION"} "$@" > /dev/null
+docker run -d --name "$NAME" --init --restart unless-stopped --cpu-shares 512 --oom-score-adj 200 -v "$NAME:/data" "$IMAGE" ${SESSION:+--session "$SESSION"} --keep-hours 24 "$@" > /dev/null
 df -h --output=avail "$disk" | tail -1 | awk '{ print "Its disk has " $1 "B free" }'
 key=
 for _ in 1 2 3 4 5 6 7 8 9; do

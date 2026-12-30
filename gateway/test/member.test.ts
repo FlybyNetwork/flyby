@@ -758,6 +758,68 @@ const waits = (dir: string) => startMember({
   session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
 });
 
+test("a member and a witness start with the requests that an older version kept", async (t) => {
+  const first = "hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, why TEXT, header TEXT NOT NULL, body TEXT NOT NULL";
+  const second = first.replace("why TEXT", "state TEXT NOT NULL, why TEXT");
+  const rows = [["open", null], ["refused", "Wrong"], ["unknown", ""], ["refused", "False"]] as const;
+  // What it refused last: the one that was asked first, the one that was asked last, and the first once more, for a reason that isn't in its row.
+  for (const last of ["Wrong", "False", "Wrong again"]) for (const columns of [first, second]) for (const isWitness of [false, true]) {
+    const dir = mkdtempSync(join(tmpdir(), "flyby-requests-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const start = () => startMember({
+      session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, stellar: NETWORKS.local, isWitness, report: () => {}, onExit: () => {},
+    });
+    const { key, stop } = await start();
+    await stop();
+    const db = new DatabaseSync(join(dir, "seen.db"));
+    db.exec("DROP TABLE asked");
+    db.prepare("INSERT INTO note VALUES ('refused', ?)").run(JSON.stringify({ why: last, time: 5000 }));
+    const before = await start();
+    assert.deepEqual(before.report().refused, { why: last, time: 5000 }, "from before it kept requests");
+    await before.stop();
+    db.exec(`DROP TABLE asked; CREATE TABLE asked (${columns})`);
+    for (const [i, [state, why]] of rows.entries()) {
+      db.prepare(`INSERT INTO asked VALUES (${[...columns.matchAll(/,/g), 0].map(() => "?")})`)
+        .run(hashOf(`${i}`), 1000 + i, 5, 4, ...(columns === second ? [state] : []), why, "signed", `${i}`);
+    }
+    db.close();
+    const at = (ms: number) => new Date(ms).toISOString();
+    const kept = [["unknown", "This member was updated before it could tell"], ["refused", "Wrong"], ["unknown", ""], ["refused", "False"]] as const;
+    const shown = kept.map(([is, why], i) => ({ at: at(1000 + i), ...(is === "refused" && { refusedAt: at(why === last ? 5000 : 1000 + i) }), is, why, height: 5, header: "signed", body: `${i}` }));
+    assert.deepEqual(unsignedIn(dir), shown, "also before it's brought up to date");
+    assert.equal(await keyIn(dir), key);
+    for (let i = 0; i < 2; i++) {
+      const member = await start();
+      assert.equal(member.key, key);
+      const { open, left, refused } = member.report();
+      assert.deepEqual([open, left, refused], [undefined, 2, { why: last, time: 5000 }]);
+      await member.stop();
+      assert.deepEqual(unsignedIn(dir), shown);
+    }
+    const seen = new Seen(join(dir, "seen.db"));
+    seen.ask({ header: "signed", body: "new", block: 6 });
+    assert.deepEqual([seen.firstOpen, unsignedIn(dir).at(-1)!.body], [6, "new"]);
+    seen.end({ header: "signed", body: "new", block: 6 }, "refused", "New");
+    assert.equal(seen.unsigned.refused!.why, "New");
+    seen.close();
+  }
+});
+
+test("a note that is older than the request it's about doesn't change when that was refused, and a long reason is cut", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-note-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "seen.db"), long = "R".repeat(1500);
+  new Seen(file).close();
+  const db = new DatabaseSync(file);
+  db.exec(`DROP TABLE asked; CREATE TABLE asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, header TEXT NOT NULL, body TEXT NOT NULL);
+    INSERT INTO asked VALUES ('1', 5000, 5, NULL, 'refused', 'Other', 'h', 'other'), ('2', 9000, 5, NULL, 'refused', '${long}', 'h', 'r');
+    INSERT INTO note VALUES ('refused', '{"why":"${long.slice(0, 1000)}","time":1000}')`);
+  db.close();
+  const seen = new Seen(file);
+  t.after(() => seen.close());
+  assert.deepEqual(seen.unsigned.refused, { why: long.slice(0, 1000), time: 9000 });
+});
+
 test("what a member found wrong is said after a new start too, also on a full disk, and without the key of its Stellar server", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-differs-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
