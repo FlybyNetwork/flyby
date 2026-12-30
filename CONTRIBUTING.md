@@ -44,6 +44,53 @@ Run the lines for what you changed. GitHub runs all of them on your pull request
   [private Stellar network](https://flyby.network/docs/project/#tests) once before.
 - **A bug fix** comes with a test that fails without it.
 
+## The core, and where to start reading
+
+Four files are the core. Read them in this order. The lines were counted on 30 December 2026, with comments and empty ones:
+
+| | File | Lines | What it is | Tests |
+|---|---|---|---|---|
+| 1 | [`stellar/hub/src/lib.rs`](stellar/hub/src/lib.rs) | 1,630 | The hub on Stellar: locks records, checks commits, holds deposits | `src/test.rs` beside it |
+| 2 | [`engine/port/src/lib.rs`](engine/port/src/lib.rs) | 201 | The port, the hub's other half on the session | `tests/port.rs` in `engine/port` |
+| 3 | [`gateway/src/bridge.ts`](gateway/src/bridge.ts) | 1,393 | Carries records, commits and tokens between the two | [`bridge.test.ts`](gateway/test/bridge.test.ts) |
+| 4 | [`gateway/src/member.ts`](gateway/src/member.ts) | 2,067 | A council member: runs every block again before it signs | [`member.test.ts`](gateway/test/member.test.ts), [`council.test.ts`](gateway/test/council.test.ts) |
+
+After those come three more in `gateway/src`: `stellar.ts` (532 lines, sends to Stellar), `payments.ts` (350, who is
+owed a withdrawal) and `results.ts` (533, what each player won).
+
+To read without the apps, take the `flyby-core` archive of a [release](https://github.com/FlybyNetwork/flyby/releases). The session's engine is Thruput's with
+our patches, and [a table](https://flyby.network/docs/operator/#patches) says what each is for.
+
+The two long files, from top to bottom. The names are functions to search for, and the sentences in italics are the names of tests.
+
+**`bridge.ts`**, all tested in `bridge.test.ts`. [How it sends](https://flyby.network/docs/project/#bridge) has the rules in full.
+
+| Part | What it guards | A test to begin with |
+|---|---|---|
+| `startBridge` | Starts the loops. Each can stop at any point and be repeated | *after a restart nothing goes out that is older than what Stellar has* |
+| `bringIn` to `arrive` | Each record and deposit from Stellar is taken in once and in order | *more Stellar events than one read holds are all taken in, across a restart* |
+| `expect` to `letGo` | An app that doesn't answer holds up only itself | *an app that never answers holds up only itself* |
+| `wantBack` to `askRelease` | A record that is asked for goes home | *a hand-back asked for before a restart is still asked for after it* |
+| `collect` | Takes nothing from a block that the engine could still lose | *nothing is sent from a block that a kill could still undo* |
+| `nextToSend` to `health` | Every app gets its turn | *an app whose release Stellar refuses gets no more turns than others* |
+| `sendCommits` to `tryCommit` | Commits land in order, and a refused one holds up no other record | *a record Stellar will not take holds up nobody else* |
+| `look` to `dropActions` | After a lost answer it asks the hub, and repeats nothing | *a lost reply repeats no action while other records are held* |
+| `sendCashOuts` to `pay` | Each payout is made once, and what is missing stays owed | *whatever happens, a payout is made once, and payouts are held only while Stellar holds too little* |
+
+**`member.ts`**. The tests are in `member.test.ts`, and those with a C in `council.test.ts`, which needs the engine and a private Stellar network.
+
+| Part | What it guards | A test to begin with |
+|---|---|---|
+| `remember` to `takeKey` | A key signs only with its memory of what it signed | *a key signs only for the folder that remembers what it signed* |
+| `startMember`: `asked` to `signatureFor` | Only the operator may ask, and what isn't signed is written down | C: *a member looks into nothing that its operator did not ask* |
+| `agreeOn` to `checkSent` | Signs only what its own engine says too | C: *a member signs neither more than was cashed out nor another state* |
+| `follow` | The main loop: gets blocks, runs them, compares | C: *a member stops for good when a block is not what its calls make* |
+| `firstLook` to `startEngine` | Stays with one session, and begins again if its engine is spoiled | C: *a member that watches one session does not join another* |
+| `checkOrder`, `runAgain` | No block is left out, and each comes out the same | *blocks that skip one or go back in time are named* |
+| `checkCode` to `checkRests` | The contracts are ours, and tokens come only from Stellar | C: *a deposit the operator makes up is never paid out* |
+| `Arrivals` | Reads by itself what came in on Stellar | *a member finds arrivals on every page, after a restart, and when its place is too old* |
+| `Seen` | Its memory on disk: blocks, questions, signatures | *a block that was seen cannot come back as another one* |
+
 ## If you change a contract
 
 The built contracts are in the repository, in `contracts/engine` and `contracts/stellar`, with their TypeScript in `sdk/src/bindings` and in each app's
