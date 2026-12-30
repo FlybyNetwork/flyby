@@ -23,7 +23,7 @@ const flyby = {
   record: async () => lentTo.get(HOME),
   status: {
     network: { rpcUrl: "http://127.0.0.1:1", passphrase: "Test" }, hub: HOME, operator: 1, port: PORT,
-    tasks: toBase58(address(4)), random: toBase58(address(5)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
+    tasks: toBase58(address(4)), random: toBase58(address(5)), keys: toBase58(address(9)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
   },
   faucet: async () => {},
   client: { getBalance: async () => ({ rawBalance: 1000n * sdk.TOKEN }) },

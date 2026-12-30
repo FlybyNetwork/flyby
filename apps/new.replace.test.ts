@@ -21,7 +21,7 @@ let areLent = 0;
 /** The hash of the code that Stellar has. */
 let onStellar = "";
 const HOME = "CDD427BKSTWLHQEQ3UNRNBP2JNIP7UAWEYOEOKPB2A3F642LHZHRHGXI";
-Object.assign(flyby.status, { hub: HOME, account: toBase58(address(3)), feeds: [{ engine: toBase58(address(4)) }], tasks: toBase58(address(4)) });
+Object.assign(flyby.status, { hub: HOME, account: toBase58(address(3)), feeds: [{ engine: toBase58(address(4)) }], tasks: toBase58(address(4)), keys: toBase58(address(4)) });
 Object.assign(flyby, { faucet: async () => {} });
 Object.assign(flyby.client, {
   getBalance: async () => ({ rawBalance: 1000n * sdk.TOKEN }),

@@ -73,6 +73,8 @@ export interface Place {
   port: ContractAddress;
   tasks: ContractAddress;
   random: ContractAddress;
+  /** Knows which Stellar account a key acts for. */
+  keys: ContractAddress;
   /** XLM on the session, and its price. */
   xlm: ContractAddress;
   feed: ContractAddress;
@@ -213,7 +215,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     if ((e as { cause?: { code?: string } }).cause?.code !== "ECONNREFUSED") throw e;
     return fail(`No session answers at ${values.gateway}. Start one in another terminal and leave it running: npm start`);
   });
-  const { network, hub, operator, port, tasks, random, tokens, feeds } = flyby.status;
+  const { network, hub, operator, port, tasks, random, keys, tokens, feeds } = flyby.status;
   const file = join(values.dir, `app-${port}.json`);
   keep(await hold(file));
   const saved = load<Saved>(file, () => ({ stellar: seed(), engine: seed() }));
@@ -233,6 +235,7 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     port: engineAddress(port),
     tasks: engineAddress(tasks),
     random: engineAddress(random),
+    keys: engineAddress(keys),
     xlm: engineAddress(tokens[0]!.engine),
     feed: engineAddress(feeds[0]!.engine),
     token: (symbol: string) => {
