@@ -51,8 +51,8 @@ export function choices<T>(group: HTMLElement, all: readonly T[], first: T, name
 export interface Said { here: string; there: string }
 type Say = (what: string | Said) => void;
 /** For a page that may show another one by itself, as when another tab opened that. `now` is the one on show, and `back` says how
- * they get to see the other again, for a press that has to be made there. */
-export interface Shows { now(): { id: bigint; name: string } | undefined; back: string }
+ * they get to see the other again, for a press that has to be made there. A contract refuses what is for one that is over as "NotHere". */
+export interface Shows { now(): { id: bigint; name: string; over: boolean } | undefined; back: string }
 
 /** What a template's page does with its buttons: one at a time, and each only while
  * `works` says it makes sense. `drawn` is called after each change of that, and told whether one is at work. For `refused` see `whyNot`. */
@@ -79,7 +79,16 @@ export function buttons(works: () => string[], drawn: (busy: boolean) => void, r
     told = { of, what: both(what), text };
   };
 
+  /** The one on show, for as long as it runs. */
+  let runs: bigint | undefined;
   function draw() {
+    const shown = shows?.now();
+    // What was said of it while it ran is no longer so.
+    if (shown?.over && shown.id === runs && told?.of.id === runs) {
+      if (isTold()) say("");
+      told = undefined;
+    }
+    runs = shown?.over ? undefined : shown?.id;
     // The page may show another one since.
     if (told && isTold() && textOf(told.of, told.what) !== told.text) sayOf(told.of)(told.what);
     const now = works().filter(isFree);
@@ -117,7 +126,7 @@ export function buttons(works: () => string[], drawn: (busy: boolean) => void, r
         if (isFree || (of ? textOf(of, both(done)) : done)) say(done);
       } catch (e) {
         const why = whyNot(e, refused);
-        say(of ? { here: why, there: `${why} ${shows!.back}` } : why);
+        say(of ? { here: why, there: why === refused?.NotHere ? why : `${why} ${shows!.back}` } : why);
       } finally {
         busy.delete(id);
         draw();

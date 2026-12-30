@@ -5,20 +5,18 @@ import "./reading.css";
 import { txPage } from "../../explorer.ts";
 import { startOver } from "../../moved.ts";
 import { GATEWAY, hubLink, loadStatus, startChrome, stellarLink } from "./chrome.ts";
-import { askedIn, PAIRS } from "./market.ts";
+import { askedIn, marketIn, PAIRS } from "./market.ts";
 
 startChrome();
 
 const $ = (id: string) => document.getElementById(id)!;
 const short = (address: string) => `${address.slice(0, 8)}…${address.slice(-4)}`;
 
-const MARKETS = Promise.all([PAIRS.btc, PAIRS.xlm].map(({ file }) => {
-  startOver(`/${file}`);
-  return fetch(`/${file}`, { cache: "no-store" }).then((r) => r.json() as Promise<{ app: string }>).then((market) => {
-    startOver(`/${file}`, market.app);
-    return market;
-  }).catch(() => undefined);
-}));
+const MARKETS = Promise.all([PAIRS.btc, PAIRS.xlm].map(({ file }) => marketIn(file).then((market) => {
+  // One that isn't there would be asked for every second.
+  if (market) startOver(`/${file}`, market.app);
+  return market;
+}, () => startOver(`/${file}`) as undefined)));
 
 /** Fills the column of each board. The numbers come from Stellar, and only where to look from the session. */
 async function totals() {

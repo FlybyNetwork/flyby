@@ -380,6 +380,22 @@ test("the first account that signs in takes over the keys nobody had, and the pa
   assert.equal(playerKeys("app-test-keys", () => "another"), text);
 });
 
+for (const isCount of [true, false]) test(`keys that an account couldn't take over for want of room${isCount ? " for their count" : ""} go to whoever logs in next`, async () => {
+  const { claim, playerKeys } = await page();
+  playerKeys("app-test-keys", () => "one");
+  const full = mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", (key: string, value: string) => {
+    if (key.startsWith(isCount ? "app-claims" : "app-keys-")) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    Object.assign(localStorage, { [key]: value });
+  });
+  assert.throws(() => claim("app", first), { name: "QuotaExceededError" });
+  full.mock.restore();
+  assert.deepEqual([stored("app-test-keys"), stored(`app-keys-${first}`)], ["one", null]);
+  const next = await page();
+  assert.equal(next.playerKeys("app-test-keys", () => "another"), "one");
+  assert.equal(next.claim("app", second), true);
+  assert.deepEqual([stored("app-test-keys"), stored(`app-keys-${first}`), stored(`app-keys-${second}`)], [null, null, "one"]);
+});
+
 test("a second account never gets the first one's keys, also in a tab that still plays with them", async () => {
   const [one, other] = [await page(), await page()];
   for (const { playerKeys } of [one, other]) assert.equal(playerKeys("app-test-keys", () => "one"), "one");

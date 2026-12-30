@@ -6,3 +6,9 @@ export function keptAt(place: string, store: "localStorage" | "sessionStorage" =
     if (!(e instanceof DOMException && e.name === "SecurityError")) throw e;
   }
 }
+
+/** Throws what the browser says if it has no room for a player's keys, or blocks the site's data. */
+export function tryRoom() {
+  localStorage.setItem("room", "0".repeat(500));
+  localStorage.removeItem("room");
+}

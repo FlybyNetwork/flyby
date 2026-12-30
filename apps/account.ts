@@ -4,7 +4,7 @@ import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { ERC20, FlybyToken } from "@flyby/sdk/bindings/flyby_token.ts";
 import { blockHeight, type ContractAddress, isThruputError, toBase58 } from "@thruputchain/client";
 import { type Arrival, type Places, SHORT } from "./arrival.ts";
-import { keptAt } from "./kept.ts";
+import { keptAt, tryRoom } from "./kept.ts";
 import { Told, xlm } from "./money.ts";
 import { playAs } from "./names.ts";
 import { onlyTheirs } from "./passkey.ts";
@@ -619,17 +619,11 @@ export function playerKeys(free: string, fresh: () => string) {
   return text;
 }
 
-/** Throws if the player of this page has no keys yet and the browser no room to keep any. */
+/** Throws if the player of this page has no keys yet and the browser no room to keep any. An app has a browser's storage to itself. */
 export function roomForKeys() {
   settleClaim();
-  tryRoom();
-}
-/** The same, with a sign-in that waits for room left alone. An app has a browser's storage to itself. */
-export function tryRoom() {
   const isTheirs = (place: string) => (claimed ? place === placeOf(claimed.app, claimed.account) : FREE.some((end) => place.endsWith(end)));
-  if (Object.keys(localStorage).some(isTheirs)) return;
-  localStorage.setItem("room", "0".repeat(500));
-  localStorage.removeItem("room");
+  if (!Object.keys(localStorage).some(isTheirs)) tryRoom();
 }
 
 const isTaken = (app: string, text: string) => Object.keys(localStorage).some((key) => key.startsWith(placeOf(app, "")) && localStorage.getItem(key) === text);
@@ -684,13 +678,15 @@ export function claim(app: string, account: string, goesAlong = false) {
     if (text === null) continue;
     const taken = isTaken(app, text);
     const older = localStorage.getItem(theirs);
-    if (!taken && (older === null || (goesAlong && inUse.get(free) === text))) {
+    const moves = !taken && (older === null || (goesAlong && inUse.get(free) === text));
+    if (!taken && !moves && older !== text) continue;
+    // First: without room for it no copy may stay, or the next account to log in would be denied keys that are still nobody's.
+    localStorage.setItem(`${app}-claims`, String(Number(countOf(app)) + 1));
+    if (moves) {
       if (older !== null) putAside(app, older, account);
       localStorage.setItem(theirs, text);
     }
     // Written before it is removed, so a crash between the two leaves a copy, which nobody else may have.
-    if (!taken && localStorage.getItem(theirs) !== text) continue;
-    localStorage.setItem(`${app}-claims`, String(Number(countOf(app)) + 1));
     localStorage.removeItem(free);
   }
   const playing = FREE.map((end) => inUse.get(app + end)).find((text) => text !== undefined);

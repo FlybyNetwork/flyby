@@ -656,6 +656,19 @@ describe("who plays", () => {
     wonRound("guest");
     expect(isOffered(await at(signIn(), kept))).toBe(false);
   });
+  it("is offered none where the browser blocks the site's data, and the door is there all the same", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const kept = {
+      get "holdfast-first-win"(): string {
+        throw new DOMException("The operation is insecure.", "SecurityError");
+      },
+    };
+    const d = await at(signIn(), kept);
+    expect(isOffered(d)).toBe(false);
+    expect(warn).toHaveBeenCalledWith("Nobody can sign in:", expect.objectContaining({ name: "SecurityError" }));
+    expect(d.press()).toBe(undefined);
+    expect(d.moved).toHaveLength(1);
+  });
   it("is offered none with an account, nor for what the account won, and still what they won before as a guest", async () => {
     const address = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7",
       kept: Record<string, string> = {};

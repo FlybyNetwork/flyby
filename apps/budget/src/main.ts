@@ -214,7 +214,7 @@ const { on, onShown, say, draw, about } = buttons(() => [
   $("add").hidden = !secs || isTheirs() || !missing();
   $("add").textContent = `Add the ${exact(missing())} XLM you signed for`;
   $("close").hidden = !late();
-}, REFUSED, { now: () => now && { id: session!, name: `your budget of ${exact(now.total)} XLM` }, back: BACK });
+}, REFUSED, { now: () => now && { id: session!, name: `your budget of ${exact(now.total)} XLM`, over: now.over }, back: BACK });
 
 /** Whether a budget is open. */
 function isOpen() { return !!now && !now.over; }
@@ -467,10 +467,8 @@ function show({ mine, approved, found, place, before }: Awaited<ReturnType<typeo
   void collect();
   if (now?.over && now.returned && !returned.has(session!)) void follow(session!, now);
   if (now?.over && !checked.has(session!)) void compare(place!);
-  // What was said of it while it ran is no longer so.
-  const of = about();
-  // What was said of one of them names it once another is on show.
-  if (ran && isOfBudget && (of === undefined ? now?.over || session !== was : now?.over && of === session)) say("");
+  // What was said while it ran is no longer so. What names one of them goes by itself.
+  if (ran && isOfBudget && about() === undefined && (now?.over || session !== was)) say("");
   // An older one may still run that another browser opened.
   if (ran && now?.over) void lookFor();
   draw();

@@ -922,6 +922,27 @@ test("a guest whose login the storage had no room for still has their own keys a
   assert.deepEqual([next.signIn.who!.address, next.again(), cookies.has("flyby-signed-in")], [PASSKEY.address, first.keys, true]);
 });
 
+/** As a browser does: what is there may be written again, or shorter, and nothing may grow. */
+const grown = (t: TestContext) => {
+  const { setItem } = localStorage;
+  return t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", (key: string, value: string) => {
+    if (value.length > (localStorage.getItem(key)?.length ?? -1)) throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
+    setItem.call(localStorage, key, value);
+  });
+};
+const FULL = /^This browser's storage is full, so the site can't keep your key and you can't log in\. Free some space/;
+
+test("an account that has keys here is told of a full storage too when it logs in as a guest plays", async (t) => {
+  localStorage.setItem(`app-keys-${PASSKEY.address}`, "theirs");
+  const { signIn, keys, again } = await open();
+  grown(t);
+  const before = stored();
+  signIn.need().catch(() => {});
+  await press("Create New Passkey Wallet");
+  assert.ok(says(FULL));
+  assert.deepEqual([signIn.who, again(), stored(), page.reloads], [undefined, keys, before, 0]);
+});
+
 test("a dialog that is open when a sign-in that waited for room gets it closes", async (t) => {
   localStorage.setItem("app-test-keys", "keys of the guest");
   signedIn(PASSKEY);
@@ -962,22 +983,23 @@ test("the dialog names the storage when that keeps nothing, and asks no device f
   }
 });
 
-test("a page that waits for room, and so not for the session, says that in the dialog too", async (t) => {
-  const { signIn } = await open(() => new Promise(() => {}));
-  localStorage.removeItem("app-test-keys");
+for (const has of ["nothing", "keys of a guest", "a sign-in that waits"]) test(`a page that waits for room, and so not for the session, says that in the dialog too, and has ${has}`, async (t) => {
   mock.timers.enable({ apis: ["setTimeout"] });
+  const own = window.setTimeout;
   window.setTimeout = setTimeout as never;
-  t.after(() => {
-    mock.timers.reset();
-    window.setTimeout = setTimeout as never;
-  });
-  const full = t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); });
+  t.after(() => { window.setTimeout = own; });
+  if (has !== "nothing") localStorage.setItem("app-test-keys", "keys of the guest");
+  if (has === "a sign-in that waits") signedIn(PASSKEY);
+  const full = grown(t);
+  const { startSignIn } = await parts();
+  const signIn = startSignIn({ app: "app", name: "App", line: "", network: () => new Promise(() => {}), button: new Element() as never });
+  assert.equal(signIn.who, undefined);
   signIn.need().catch(() => {});
-  for (const why of [/^This browser's storage is full.* you can't log in\./, /^The session isn't answering\./]) {
+  for (const why of [FULL, /^The session isn't answering\./]) {
     await press("Create New Passkey Wallet");
     mock.timers.tick(10_000);
     await turns();
-    assert.ok(says(why));
+    assert.ok(says(why), String(why));
     full.mock.restore();
   }
 });

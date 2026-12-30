@@ -205,7 +205,7 @@ const { on, onShown, say, draw } = buttons(() => [
   $("end").hidden = !!watched || !now || now.over;
   $("collect").hidden = left() <= 0 || isDry;
   $("close").hidden = !late();
-}, REFUSED, { now: () => now && { id: now.id, name: `your stream of ${exact(now.per_second)} XLM a second` }, back: BACK });
+}, REFUSED, { now: () => now && { id: now.id, name: `your stream of ${exact(now.per_second)} XLM a second`, over: now.over }, back: BACK });
 
 /** Between two calls nothing reaches the page, and nothing has to: the rate is known. */
 function count() {

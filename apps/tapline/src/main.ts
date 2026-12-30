@@ -7,6 +7,7 @@ import { choices, whyNot } from "../../buttons.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { clockGap } from "../../clock.ts";
 import { crowdedOut, noKey, silent, stateNow, whenClosing } from "../../closing.ts";
+import { keptAt, tryRoom } from "../../kept.ts";
 import { startOver } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
 import { Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, UNSURE, whyPaused, whyShut, WILD } from "./breaks.ts";
@@ -41,6 +42,8 @@ const joined = new Promise<Player>((done) => (toldPlayer = done));
 let signIn: SignIn | undefined;
 let purse: ReturnType<typeof startMoney> | undefined;
 try {
+  // This throws there.
+  if (keptAt("") === undefined) tryRoom();
   signIn = startSignIn({
     app: "tapline", name: "Tapline",
     arrival: async () => (await joined).arrival($("balance"), () => !!purse?.coming()),

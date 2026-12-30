@@ -154,6 +154,46 @@ test("an answer that was on its way while the page opened on the next version ha
   assert.equal(reloads, 1);
 });
 
+test("Tapline opens for practice in a browser that blocks the site's data, and says why it's no more than that", async (t) => {
+  answers = async () => flyby;
+  t.mock.method(Tapline.v0_1.config, "view", (async () => ({ value: { lead: 5n, row: 10n ** 9n } })) as never);
+  const own = (["localStorage", "sessionStorage"] as const).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
+  // There the page can't even name it.
+  for (const [name] of own) Object.defineProperty(globalThis, name, { configurable: true, get() { throw new DOMException("The operation is insecure.", "SecurityError"); } });
+  t.after(() => { for (const [name, is] of own) Object.defineProperty(globalThis, name, is); });
+  for (const hostname of ["localhost", "tapline.flyby.network"]) {
+    let looks = 0;
+    globalThis.fetch = (async (path: string) => {
+      if (path.endsWith("/status")) looks++;
+      if (path.endsWith(".json")) return Response.json({ app: named(7), hub: "hub", operator: 1 });
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    Object.assign(place, { search: "", hostname });
+    parts.clear();
+    void import(`./tapline/src/main.ts?${++visits}`);
+    for (let i = 0; i < 100 && !looks; i++) await sleep(10);
+    assert.ok(looks, "it goes on beside the open session");
+    assert.doesNotMatch(part("closed").textContent, /This browser/);
+    (part("real") as unknown as { onclick(): void }).onclick();
+    assert.equal(part("notice").textContent, "Your browser blocks this site from storing your key, so you can only practise.");
+  }
+  Object.assign(place, { hostname: undefined });
+});
+
+test("Tapline's fair page asks once for a board that isn't there", async () => {
+  const asked: string[] = [];
+  globalThis.fetch = (async (path: string) => {
+    asked.push(path);
+    // A server may answer with a page of its own.
+    return path === "/market.json" ? Response.json({ app: named(7), hub: "hub", operator: 1 }) : new Response("<!doctype html>");
+  }) as typeof fetch;
+  place.search = "";
+  void import(`./tapline/src/fair-page.ts?${++visits}`);
+  await sleep(500);
+  assert.equal(asked.filter((path) => path === "/market-xlm.json").length, 1);
+  assert.ok(asked.filter((path) => path === "/market.json").length > 1);
+});
+
 test("Tapline's fair page follows a new session also if it couldn't read the first one's file", async () => {
   let app = "";
   globalThis.fetch = (async () => {
@@ -203,7 +243,7 @@ for (const [app, does, says] of FULL) test(`${app}: a first visit in a browser w
   answers = async () => flyby;
   t.mock.method(Tapline.v0_1.config, "view", (async () => ({ value: { lead: 5n, row: 10n ** 9n } })) as never);
   let isFull = "QuotaExceededError";
-  const { setItem } = localStorage;
+  const { getItem, setItem } = localStorage;
   t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", (key: string, value: string) => {
     if (isFull) throw new DOMException("The quota has been exceeded.", isFull);
     setItem.call(localStorage, key, value);
@@ -213,8 +253,12 @@ for (const [app, does, says] of FULL) test(`${app}: a first visit in a browser w
   draws = app === "outgrow";
   const notice = part(says);
   void import(`./${app}/src/main.ts?${++visits}`);
-  // Outgrow shows an example until then. Budget says nothing of the part that needs no session, as nobody can log in either.
-  const beside = (text: string) => `${draws ? "Example. " : ""}${text}`;
+  t.mock.method(localStorage as Pick<typeof localStorage, "getItem">, "getItem", (key: string) => {
+    if (isFull === "SecurityError") throw new DOMException("The operation is insecure.", isFull);
+    return getItem.call(localStorage, key);
+  });
+  // Outgrow shows an example until then, and the part of Budget for shops on the web needs no key, but a login.
+  const beside = (text: string) => `${draws ? "Example. " : ""}${text}${app === "budget" && isFull !== "SecurityError" ? " You can still log in, and open and end budgets for shops on the web below." : ""}`;
   const until = async (is: () => boolean) => { for (let i = 0; i < 100 && !is(); i++) await sleep(10); };
   const tells = async (text: string) => {
     await until(() => notice.textContent === beside(text));
