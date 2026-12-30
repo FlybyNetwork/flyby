@@ -358,11 +358,11 @@ async function tap(column: number, row: number, seen: number) {
   }
 }
 
-/** The odds fell by more than the player allows, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
+/** The odds fell by more than the player allows, or none could be told, so the stake is theirs: the square shows its new odds, and one more tap takes them. */
 function moved(column: number, row: number) {
   chart.flash(column, row);
   const now = payAt(board, column, row);
-  say(`The odds fell before that tap landed. You have your stake back.${now ? ` It pays ${(now / 100).toFixed(2)} times now.` : ""}`);
+  say(`That tap didn't count: the odds fell too far, or the price wasn't fresh or steady enough. You have your stake back.${now ? ` It pays ${(now / 100).toFixed(2)} times now.` : ""}`);
 }
 
 /** Whether a price came in time for a tap that the session was heard to have at `since`. */
@@ -493,7 +493,8 @@ function take(event: Event, live = false) {
     if (live && speed?.taken) $("speed").textContent = `Last tap in a block after ${Math.round(speed.taken - speed.sent)} ms, its odds fixed after ${Math.round(performance.now() - speed.sent)} ms`;
     say(`${named(mark.stake)} placed. It pays $${exactly(mark.payout)} if the line touches it in the next ${Math.max(1, (mark.column + 1) * COLUMN - Math.floor(engineNow() / 1000))} seconds.`);
     const { landed } = mark;
-    if (live && landed && landed.pays < landed.seen) notice(`Your tap counted at ${times(landed.pays)}. The square showed ${times(landed.seen)}.`);
+    if (live && landed?.pays === 1) notice("That tap was decided too late, when its price was no longer known. So it counts at 1x: a touch pays your stake back.");
+    else if (live && landed && landed.pays < landed.seen) notice(`Your tap counted at ${times(landed.pays)}. The square showed ${times(landed.seen)}.`);
     if (mark.state === "hit") showMoney();
     return showOpen();
   }
@@ -510,7 +511,8 @@ function take(event: Event, live = false) {
       showOpen();
       if (live) {
         play("refused");
-        wins!.shown(pair.name, event);
+        if (document.hidden) wins!.add(pair.name, [event]);
+        else wins!.shown(pair.name, event);
       }
       if (hadPrice(back.since)) return moved(mark.column, mark.row);
       return notice("No price came within a second of that tap, so it doesn't count. You have your stake back.");

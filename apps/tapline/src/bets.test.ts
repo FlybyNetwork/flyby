@@ -98,6 +98,16 @@ test("a jump over the whole square touches it, unless seconds are missing betwee
   assert.equal(over(2.2), 0, "nobody saw a price there");
 });
 
+test("a tap that was decided too late counts at 1x, and a touch pays its stake back", () => {
+  const { bets, state } = page();
+  bets.send(C, SQUARE, 1, 3);
+  bets.open(placed());
+  assert.deepEqual(bets.land(landed(SQUARE, me, DOLLAR))!.landed, { seen: 3, pays: 1 });
+  bets.price(LOW, into(0.5));
+  bets.settle(settled(DOLLAR));
+  assert.equal(state(), "won");
+});
+
 test("a void column takes a touched square back", () => {
   const { bets, state } = page();
   open(bets);

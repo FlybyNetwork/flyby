@@ -267,13 +267,13 @@ for (const pair of [PAIRS.btc, PAIRS.xlm]) {
 }
 
 /** A keeper of a market whose calls to decide taps go to `land`, each with the players that it names. */
-async function landing(t: TestContext, land: (players: number[], tell: (kind: "TapEvent" | "LandEvent", player: number) => void) => unknown) {
+async function landing(t: TestContext, land: (players: number[], tell: (kind: "TapEvent" | "LandEvent", player: number, column?: bigint) => void) => unknown) {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const file = join(dir, "keeper.json");
   t.after(() => rmSync(dir, { recursive: true }));
   const app = toBase58(address(1)), far = BigInt(columnAt(Date.now()) + 1000);
   writeFileSync(file, JSON.stringify({ stellar: "11".repeat(32), engine: "22".repeat(32), app, funded: true }));
-  const settled: number[] = [];
+  const settled: number[] = [], closed: number[] = [];
   let stream!: { connected: () => void; take: (events: unknown[]) => void };
   const tell = (kind: "TapEvent" | "LandEvent", player: number, column = far) => stream.take([{ contract: app, ...event(kind, player, column).event, block: 8 }]);
   const price = () => {
@@ -289,6 +289,7 @@ async function landing(t: TestContext, land: (players: number[], tell: (kind: "T
       executeAndWait: async ({ invocation }: { invocation: { entrypoint: Uint8Array; calldata: Uint8Array } }) => {
         const name = toBase58(invocation.entrypoint);
         if (name === toBase58(Tapline.v0_1.settle.entrypoint)) settled.push(invocation.calldata.at(-1)!);
+        if (name === toBase58(Tapline.v0_1.close.entrypoint)) closed.push(Date.now());
         if (name !== toBase58(Tapline.v0_1.land.entrypoint)) throw new Error("LosingFast");
         await land(Array.from({ length: 255 }, (_, i) => i + 1).filter((n) => Buffer.from(invocation.calldata).includes(address(n))), tell);
         return { receipt: { blockHeight: 9n } };
@@ -300,7 +301,8 @@ async function landing(t: TestContext, land: (players: number[], tell: (kind: "T
   const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
   t.after(keeper.stop);
   stream.connected();
-  return { tell, price, settled };
+  const open = (column: number) => stream.take([{ contract: app, ...change("OpenEvent", column).event, block: 8 }]);
+  return { tell, price, open, settled, closed };
 }
 
 for (const many of [MOST_LANDED + 1, 230]) {
@@ -324,16 +326,24 @@ for (const many of [MOST_LANDED + 1, 230]) {
   });
 }
 
-test("a tap from the last second of sales goes back as soon as its second is over, though its column runs", async (t) => {
+test("a tap from the last second of sales is decided as soon as its second is over, though its column runs, which is closed only then", async (t) => {
   const calls: number[] = [];
-  const { tell, settled } = await landing(t, (players) => calls.push(...players));
+  let ends = 0;
+  const { tell, open, settled, closed } = await landing(t, (players, tell) => {
+    calls.push(...players);
+    ends = Date.now();
+    for (const player of players) tell("LandEvent", player, BigInt(column));
+  });
   const left = () => (columnAt(Date.now()) + 1) * COLUMN * 1000 - Date.now();
   if (left() < 2000) await new Promise((done) => setTimeout(done, left() + 10));
-  tell("TapEvent", 5, BigInt(columnAt(Date.now())));
+  const column = columnAt(Date.now());
+  tell("TapEvent", 5, BigInt(column));
+  open(column);
   await new Promise((done) => setTimeout(done, 900));
   assert.equal(calls.length, 0);
   await new Promise((done) => setTimeout(done, 400));
-  assert.deepEqual([calls.includes(5), settled], [true, []]);
+  assert.deepEqual([calls, settled], [[5], []]);
+  assert(closed.length && closed.every((at) => at >= ends), `closed at ${closed}, decided at ${ends}`);
 });
 
 test("taps are decided together once their price came, and one that this fails for holds up no other", async (t) => {

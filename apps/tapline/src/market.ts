@@ -8,7 +8,9 @@ export const COLUMNS = 8;
  * the feed's record, or somebody could tap on what is known already. */
 export const LEAD = 1;
 /** What a player can choose instead of the usual: how many hundredths under the odds shown a tap may still count. */
-export const SLIPS = [10, 20, 100];
+export const SLIPS = [20, 100];
+/** The contract keeps no more than so many hundredths of the odds at a tap's arrival as the least it counts at, `KEPT_ODDS` there. */
+export const KEPT = 80;
 /** The least odds that a tap still counts at, by those shown. They count at the odds when they land. Usually that is 30% less
  * up to 5 times, and half above, but never less than at 5 times: a longer shot must not end up below a shorter one. */
 export const leastFor = (pays: number, slip?: number) =>

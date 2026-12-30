@@ -349,13 +349,15 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       });
       if (isFirst) break;
     }
-    for (const column of [...columns.keys()].filter((c) => c <= now)) {
+    land();
+    // The contract refuses to close a column with taps that wait. Of one that is over, this may have missed how they ended.
+    const waits = new Set([...taps.values()].filter((tap) => tap.waits.length && tap.column >= now).map((tap) => Number(tap.column)));
+    for (const column of [...columns.keys()].filter((c) => c <= now && !waits.has(c))) {
       const close = Tapline.v0_1.close.invocation(app, gas(), { column: BigInt(column) });
       void once(`close ${column}`, close, () => columns.delete(column)).then((failed) => {
         if (failed) void reconcile(column);
       });
     }
-    land();
     for (const tap of taps.values()) if (tap.column < now) settle(tap);
     if (caughtUp && heard) {
       if (next && heard > next.seen) {

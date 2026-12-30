@@ -605,6 +605,25 @@ fn money_that_the_owner_moves_is_told_without_another_tap() {
 }
 
 #[test]
+fn a_stake_that_goes_back_after_a_report_is_told() {
+    let g = Game::kept();
+    g.open(2);
+    let start = g.now.get();
+    g.tap("alice", 2, ROW_NOW + 2, 100, 0).assert_success();
+    g.next_block_alone();
+    // Nobody decides it before.
+    g.waiting.take();
+    assert_eq!(told(&g.report()), [[0, 0, 0, FUND + 100]]);
+    g.wait(start + PATIENCE);
+    assert!(g.is_told());
+    let back = events(&g.land(vec![place(&g, "alice", 2, ROW_NOW + 2)])).1;
+    assert_eq!(back, [(100, false)]);
+    g.next_block_alone();
+    assert!(!g.is_told());
+    assert_eq!(told(&g.report()), [[0, 0, 0, FUND]]);
+}
+
+#[test]
 fn a_withdrawal_beside_the_first_report_is_told_by_the_next() {
     let g = Game::kept();
     let first = g.run("anyone", || app().report());
@@ -2372,15 +2391,20 @@ fn a_tap_counts_at_the_odds_when_it_lands_if_they_are_no_less_than_asked() {
         if g.tap_of("alice", ahead, row).is_some() {
             continue;
         }
-        let least = [shown * 8 / 10, shown, 0][step as usize % 3];
+        let asks = [shown * 6 / 10, shown, 0][step as usize % 3];
+        // However much it asks for.
+        let least = asks.min(shown * KEPT_ODDS / 100);
         let before = g.balance("alice");
         g.tap("alice", ahead, row, stake, shown + 1)
             .fails(TaplineError::OddsMoved);
-        g.tap("alice", ahead, row, stake, least).assert_success();
+        g.tap("alice", ahead, row, stake, asks).assert_success();
         g.next_block_alone();
         assert_eq!(g.balance("alice"), before - stake);
-        // The price goes on before it lands.
+        // The price goes on before it lands, and now and then it jumps.
         price = price + roll(7) * 3 - 9;
+        if step % 4 == 0 {
+            price = price + roll(3) * ROW - ROW;
+        }
         g.push(price);
         g.next_block();
 
@@ -2553,6 +2577,40 @@ fn whoever_decides_a_tap_and_whenever_it_counts_the_same() {
     }
     assert_eq!((seen[0].0.len(), seen[0].1.len()), (1, 0));
     assert!(seen.iter().all(|one| *one == seen[0]), "{seen:?}");
+}
+
+/// What rises above the odds that they came at is all that depends on it, as they share what their column has left.
+#[test]
+fn taps_that_share_little_room_pay_no_less_than_they_came_at_whoever_is_decided_first() {
+    let row = ROW_NOW + 2;
+    let mut paid = vec![];
+    for order in [["alice", "bob"], ["bob", "alice"]] {
+        let g = Game::new();
+        g.open(2);
+        let pays = g.board(2)[8] as i128;
+        // Of what is left, each may win a quarter, so it takes some to use it up.
+        let stake = g.room(2).unwrap() / 14 * 100 / (pays - 100);
+        for name in g.crowd(5) {
+            g.tap(name, 2, row, stake, 0).assert_success();
+            g.next_block_alone();
+        }
+        for name in ["alice", "bob"] {
+            g.tap(name, 2, row, stake, 0).assert_success();
+            g.next_block_alone();
+        }
+        g.waiting.take();
+        g.wait(g.now.get() + WAIT);
+        g.push(PRICE - 2 * ROW);
+        g.wait(g.now.get() + 1);
+        for name in order {
+            let landed = events(&g.land(vec![place(&g, name, 2, row)])).0;
+            assert!(landed[0] >= stake * pays / 100, "{order:?}: {landed:?}");
+            paid.push(landed[0]);
+            g.next_block_alone();
+        }
+    }
+    assert!(paid[0] > paid[1], "there was room for both: {paid:?}");
+    assert_eq!(paid[..2], paid[2..]);
 }
 
 /// Who sees an exchange before the feed does gains nothing by a price that is posted after the tap, but made of offers from before it.
@@ -2899,11 +2957,21 @@ fn odds_are_cut_while_the_markets_are_apart() {
     assert!((ends[1] * 90 / 100).abs_diff(ends[0]) <= 4, "{ends:?}");
 }
 
-/// A feed keeps some thousands of prices. A tap that nobody decided before its own is gone comes back.
+/// So many prices that the feed forgets all from before.
+fn forget(g: &Game, price: u64) {
+    for _ in 0..64 {
+        let post = move || (0..65).for_each(|_| feed().push(price, u64::MAX, u64::MAX));
+        g.wait(g.now.get() + 2 * MS);
+        g.run("owner", post).assert_success();
+    }
+    g.wait(g.now.get() + 2 * MS);
+}
+
+/// A feed keeps some thousands of prices. Up to the last moment a tap counts at its own, and after that at its stake.
 #[test]
-fn a_tap_whose_price_is_gone_comes_back() {
+fn a_tap_whose_price_is_gone_counts_at_its_stake() {
     let row = ROW_NOW + 2;
-    for (more, counts) in [(4094, true), (4095, false)] {
+    for (more, is_known) in [(4093, true), (4094, false)] {
         let g = Game::new();
         g.open(2);
         let start = g.now.get();
@@ -2918,12 +2986,171 @@ fn a_tap_whose_price_is_gone_comes_back() {
             g.run("owner", post).assert_success();
         }
         g.wait(start + PATIENCE + 1);
+        g.push(PRICE + 1);
+        g.wait(start + PATIENCE + 2);
         let (landed, back) = events(&g.land(vec![place(&g, "alice", 2, row)]));
-        assert_eq!(
-            (landed.len(), back.len()),
-            (counts as usize, !counts as usize)
-        );
+        assert_eq!((landed.len(), back.len()), (1, 0));
+        assert_eq!(landed[0] > 100, is_known, "{landed:?}");
+        g.next_block_alone();
+        let totals = g.totals();
+        assert_eq!((totals.owed, totals.back), (landed[0], 0));
     }
+}
+
+/// Else a player would have the hits decided and wait with the others until the feed forgot them.
+#[test]
+fn a_tap_that_waits_never_brings_more_than_one_that_is_decided_at_once() {
+    let (mut hits, mut misses, mut returned) = (0, 0, 0);
+    // The odds after the tap: as before, risen and fallen, and with no price in time. Then the line stays, or goes up or down.
+    for (after, is_late, goes) in [(0, false, 5), (-1, false, -5), (1, false, 0), (0, true, 5)] {
+        let boxes: Vec<_> = {
+            let g = Game::new();
+            g.open(2);
+            let rows = (ROW_NOW - 6..).zip(g.board(2));
+            rows.filter(|(_, pays)| *pays > 0).collect()
+        };
+        let by = |rows: i64| PRICE.wrapping_add_signed(rows * ROW as i64);
+        let brought = [false, true].map(|waits| {
+            let g = Game::new();
+            g.open(2);
+            let start = g.now.get();
+            for (i, (row, pays)) in boxes.iter().enumerate() {
+                // Each asks for nearly what it saw, so that some stakes come back.
+                g.tap(PLAYERS[i % 3], 2, *row, 20, pays * 9 / 10)
+                    .assert_success();
+                g.next_block_alone();
+            }
+            g.waiting.take();
+            let all = boxes.iter().enumerate();
+            let all: Vec<_> = all
+                .map(|(i, (row, _))| place(&g, PLAYERS[i % 3], 2, *row))
+                .collect();
+            g.wait(start + if is_late { PATIENCE } else { WAIT });
+            g.push(by(after));
+            g.wait(start + PATIENCE + MS);
+            g.push(by(after));
+            g.wait(start + PATIENCE + 2 * MS);
+            if !waits {
+                g.land(all.clone()).assert_success();
+            }
+            g.hold(2, by(goes));
+            g.price(16_000, by(goes));
+            if waits {
+                forget(&g, by(goes));
+                g.land(all).assert_success();
+            }
+            g.next_block_alone();
+            let ends = boxes.iter().enumerate().map(|(i, (row, _))| {
+                let name = PLAYERS[i % 3];
+                let had = g.balance(name);
+                // One whose stake came back is no longer there.
+                if g.tap_of(name, 2, *row).is_none() {
+                    return 20;
+                }
+                g.settle(name, 2, *row).assert_success();
+                g.next_block_alone();
+                g.balance(name) - had
+            });
+            ends.collect::<Vec<_>>()
+        });
+        for (soon, late) in brought[0].iter().zip(&brought[1]) {
+            assert!(late <= soon, "{after} {is_late} {goes}: {brought:?}");
+            match (soon, late) {
+                (0, _) => misses += 1,
+                (20, _) => returned += 1,
+                _ => hits += 1,
+            }
+        }
+    }
+    assert!(
+        hits > 1 && misses > 5 && returned > 10,
+        "{hits} {misses} {returned}"
+    );
+}
+
+/// Its odds rose after sales had ended, and what it pays more comes from its column's room.
+#[test]
+fn a_tap_pays_the_same_in_whatever_order_all_is_called() {
+    let row = ROW_NOW + 2;
+    let orders = [
+        [0, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let mut paid = vec![];
+    for shares in [false, true] {
+        for order in orders {
+            let g = Game::new();
+            g.open(2);
+            for second in 1..=8 {
+                g.price(second * 1000, PRICE);
+            }
+            g.price(8700, PRICE);
+            g.wait(g.now.get() + 200 * MS);
+            let start = g.now.get();
+            let seen = g.board(2)[8] as i128;
+            g.tap("alice", 2, row, 100, 0).assert_success();
+            g.waiting.take();
+            g.wait(start + 900 * MS);
+            g.push(PRICE - 2 * ROW);
+            g.wait(start + PATIENCE + 200 * MS);
+            // Twice, as what comes too early can be called again.
+            for call in [order, order].concat() {
+                match call {
+                    0 => g.land(vec![place(&g, "alice", 2, row)]),
+                    1 => g.close(2),
+                    _ => g.settle("alice", 2, row),
+                };
+                if !shares {
+                    g.next_block_alone();
+                }
+            }
+            g.next_block_alone();
+            // In one block the close may not see yet that the tap was decided.
+            g.close(2);
+            g.next_block_alone();
+            assert_eq!(
+                g.room(2),
+                None,
+                "{order:?}: it closes once that tap is decided"
+            );
+            g.hold(2, row * ROW);
+            g.next_block_alone();
+            g.settle("alice", 2, row);
+            g.next_block_alone();
+            let won = g.balance("alice") - FUND + 100;
+            assert!(won > seen * 11 / 10, "{order:?}: {won}, seen at {seen}");
+            paid.push(won);
+        }
+    }
+    assert!(paid.iter().all(|won| *won == paid[0]), "{paid:?}");
+}
+
+/// If nobody decides a tap, the pool still has its room back after an hour. The tap counts then as well.
+#[test]
+fn a_column_is_held_open_for_an_hour_at_most() {
+    let row = ROW_NOW + 2;
+    let g = Game::new();
+    g.open(2);
+    g.tap("alice", 2, row, 100, 0).assert_success();
+    g.waiting.take();
+    let start = g.now.get();
+    g.wait(start + WAIT);
+    g.push(PRICE);
+    let ends = (g.column + 2) * COLUMN * SECOND + 3600 * SECOND;
+    g.wait(ends - 1);
+    g.close(2).fails(TaplineError::TooEarly);
+    g.wait(ends);
+    g.close(2).assert_success();
+    g.next_block_alone();
+    let (landed, back) = events(&g.land(vec![place(&g, "alice", 2, row)]));
+    assert_eq!((landed.len(), back.len()), (1, 0));
+    g.next_block_alone();
+    let owed = g.totals().owed;
+    assert_eq!((owed, g.free()), (landed[0], g.balance("tapline") - owed));
 }
 
 /// Each tap on a square counts at its own odds, and one that does not count leaves the others as they are.
@@ -3108,11 +3335,10 @@ fn a_tap_that_no_price_comes_for_gets_its_stake_back() {
         g.wait(start + PATIENCE);
         g.push(PRICE + 2 * ROW);
         g.wait(start + PATIENCE + 1);
-        // What is set aside for it goes back to the pool also when its column is closed first.
-        g.close(2).assert_success();
-        g.next_block_alone();
-        assert!(g.free() < FUND);
+        g.close(2).fails(TaplineError::TooEarly);
         assert_eq!(events(&decide()), (vec![], vec![(20, false)]));
+        g.next_block_alone();
+        g.close(2).assert_success();
         g.next_block_alone();
         assert_eq!(
             (g.tap_of("alice", 2, row), g.balance("alice")),
