@@ -2,10 +2,10 @@ import { engineAddress, type Flyby, openFlyby, refusal, TOKEN } from "@flyby/sdk
 import { Alone } from "../../alone.ts";
 import { $, whyNot } from "../../buttons.ts";
 import { CELL } from "../../cell.ts";
-import { silent, whenClosing } from "../../closing.ts";
+import { noKey, silent, whenClosing } from "../../closing.ts";
 import { pageOf } from "../../explorer.ts";
 import { Told, xlm } from "../../money.ts";
-import { type Names, whenMoved } from "../../moved.ts";
+import { hasLoaded, type Names, startOver, whenMoved } from "../../moved.ts";
 import { nameOf, nameTag } from "../../names.ts";
 import { startMoney } from "../../panel.ts";
 import { NotSignedIn, startSignIn } from "../../signin.ts";
@@ -231,6 +231,11 @@ async function moveOn() {
   isMoving = true;
   try {
     const { status } = (await joined).flyby;
+    // The page may have opened on it since.
+    if (hasLoaded("/game.json", newer)) {
+      newer = undefined;
+      return show();
+    }
     if (newer.hub === status.hub && newer.operator === status.operator) {
       // The payment comes a step or a few later, and how it went is to be read.
       if (!game.isRead || seat() >= 0 || performance.now() - outAt < 5000) return;
@@ -611,21 +616,23 @@ sight.onBite = () => {
   play("dot", { row: bitten });
 };
 requestAnimationFrame(frame);
-whenMoved("/game.json", function moved(now) {
+function moved(now: Names) {
   newer = now;
   // While somebody plays on, the next session may come.
   whenMoved("/game.json", moved, now.app);
   if (seat() >= 0) notice("A new version is ready. It opens once you're out.", 8000);
   show();
   void moveOn();
-});
+}
 for (;;) {
   try {
     const contracts: Contracts = await (await fetch("/game.json", { cache: "no-store" })).json();
+    startOver("/game.json", contracts.app, moved);
     $("rounds").hidden = !contracts.rounds;
     const flyby = await openFlyby(GATEWAY, { expect: contracts });
-    askOpen = whenClosing(flyby, (open) => { isOpen = open; show(); });
     me = new Player(flyby, contracts.app);
+    // Once it has the player's key: each try without it would leave another watch.
+    askOpen = whenClosing(flyby, (open) => { isOpen = open; show(); });
     me.isIn = () => seat() >= 0;
     bots = contracts.bots;
     // What it may take is brought back to the limit here, as they may never press play.
@@ -637,7 +644,7 @@ for (;;) {
     break;
   } catch (e) {
     console.warn(e);
-    trouble = silent(e, "The session isn't answering");
+    trouble = noKey(e, "play") ?? silent(e, "The session isn't answering");
     await new Promise((done) => setTimeout(done, 3000));
   }
 }

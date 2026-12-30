@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { nativeToScVal } from "@stellar/stellar-sdk";
 import { NETWORKS } from "@flyby/sdk";
-import { type Entry, readHub } from "./ledger.ts";
+import { BACK, type Entry, readHub } from "./ledger.ts";
 
 test("every event of one operator is taken once, over pages and a failed read", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -43,4 +44,10 @@ test("every event of one operator is taken once, over pages and a failed read", 
   });
   assert.equal(taken.length, 360);
   assert.equal(new Set(taken.map((e) => e.id)).size, 360);
+});
+
+test("the pages count what the explorer shows in ledgers, as an hour has more of them on a quicker network", () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+  for (const page of ["explorer.ts", "../explorer/index.html", "../status/index.html", "../docs/local/index.html"]) assert.doesNotMatch(read(page), /last hour/i, page);
+  for (const page of ["../explorer/index.html", "../status/index.html", "../docs/local/index.html"]) assert.match(read(page), new RegExp(`last ${BACK} ledgers`, "i"), page);
 });

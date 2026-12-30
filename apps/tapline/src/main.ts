@@ -6,8 +6,8 @@ import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby
 import { choices, whyNot } from "../../buttons.ts";
 import type { ContractAddress } from "@thruputchain/client";
 import { clockGap } from "../../clock.ts";
-import { crowdedOut, silent, stateNow, whenClosing } from "../../closing.ts";
-import { whenMoved } from "../../moved.ts";
+import { crowdedOut, noKey, silent, stateNow, whenClosing } from "../../closing.ts";
+import { startOver } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
 import { Breaks, LATE, NO_PRICE, Refusal, REFUSED, secondsLeft, UNSURE, whyPaused, whyShut, WILD } from "./breaks.ts";
 import { past } from "../../past.ts";
@@ -645,19 +645,15 @@ function closed(why: string) {
   $("meanwhile").hidden = why !== SILENT && why !== NO_PRICE && why !== REFUSED && !why.startsWith("Too many calls");
 }
 
-// From the start: a page from before a new session must not go on with it.
-// Bitcoin's is made anew with every session, XLM's may not be.
-for (const file of new Set([PAIRS.btc.file, pair.file])) whenMoved(`/${file}`, () => location.reload());
-
 /** What belongs to the player: their keys, their dollars and the way out. */
 function startPlayer(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
+  player = new Player(flyby, app);
   wins = missedWins(
     localStorage,
     ({ paid, squares }) => notice(`You got $${exactly(units(paid))} back from ${squares > 1 ? `${squares} squares` : "a square"} you were not looking at.`),
     () => !document.hidden,
   );
   document.addEventListener("visibilitychange", wins.show);
-  player = new Player(flyby, app);
   toldPlayer(player);
   isBack = player.hasTapped;
   purse = startMoney({
@@ -687,12 +683,15 @@ function startPlayer(flyby: Flyby, app: ContractAddress, signIn: SignIn) {
 }
 
 async function open() {
-  const market = await marketIn(pair.file);
+  const [market, elsewhere] = await Promise.all([marketIn(pair.file), marketIn(otherPair.file)]);
   if (!market) {
     // XLM has none here, and Bitcoin's goes on.
     if (pair === PAIRS.xlm) location.replace("/");
     throw new Error(`There is no market in ${pair.file}`);
   }
+  startOver(`/${pair.file}`, market.app);
+  // Bitcoin's is made anew with every session, XLM's may not be.
+  if (pair === PAIRS.xlm) startOver(`/${otherPair.file}`, elsewhere?.app);
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
   const flyby = await openFlyby(GATEWAY, { expect: market });
   toldNetwork(flyby.status.network);
@@ -700,20 +699,20 @@ async function open() {
   const app = engineAddress(market.app);
   const feed = engineAddress(flyby.status.feeds.find(({ name }) => name === pair.feed)!.engine);
   const { client } = flyby;
-  // Bets on the other board go on, and are paid into the same balance.
-  const [elsewhere, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
+  const { value: rules } = await Tapline.v0_1.config.view({ client, address: app, args: undefined });
   lead = Number(rules.lead);
   const played = playedOn(pair, rules);
   const coin = pair === PAIRS.xlm ? "xlm" : "btc", odds = oddsOf(coin, played);
   if (odds) $("keeps").textContent = KEEPS[odds][coin];
   /** What the stream missed of the other board, as each is a page of its own and a square may win while one makes way
-   * for the other. Who never tapped has no bets there. */
+   * for the other: those bets go on, and are paid into the same balance. Who never tapped has no bets there. */
   const missed = async (other?: string) => {
     if (other && player?.hasTapped) wins!.add(otherPair.name, (await player.history(engineAddress(other))).settlements);
   };
-  whenClosing(flyby);
   // Without site data there are no keys, and only practice.
   if (signIn) startPlayer(flyby, app, signIn);
+  // Once that has worked, as this is tried again every few seconds.
+  whenClosing(flyby);
   const me = player?.address.join();
   showWay();
   closed("");
@@ -930,8 +929,6 @@ async function open() {
 
 let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
-  closed(failure instanceof DOMException && failure.name === "SecurityError"
-    ? "Your browser blocks this site from storing your key, so you can't play. Allow site data and reload."
-    : silent(failure, DOWN));
+  closed(noKey(failure, "play") ?? silent(failure, DOWN));
   await new Promise((done) => setTimeout(done, 3000));
 }

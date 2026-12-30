@@ -1,7 +1,7 @@
 30 December 2026, 14:34 to 14:53 UTC. The quickstart's lines for a project of one's own, with the tools that
 https://flyby.network/docs/first-app/#tools names, as somebody new: an own home and empty caches of npm, cargo and rustup. Only Node 24.6
 was there already. The SDK's file came from https://flyby.network/flyby-sdk.tgz, the crates from GitHub, both of commit d679bde7. The
-project ran on our public session and Stellar testnet.
+project ran on our public session and Stellar testnet. `npm run setup` still built the compiler then, as it does today with --compile.
 
 On the PC, each time in a new container of Ubuntu 24.04 without swap, on Linux under WSL2, an AMD Ryzen 7 9850X3D with little else to do.
 "Memory" is the most that the programs had at once, looked at once a second, without the files that Linux keeps in memory while there's room.
@@ -38,3 +38,17 @@ The page's buttons after that, pressed by a script in Chrome on the Mac:
   commit                            3.9 s             4.2 s
   home                             10.8 s             9.8 s
   on Stellar at the end             1                 1
+
+
+The same evening, before 19:38 UTC: npm run setup fetches the compiler
+
+A new container of Ubuntu 24.04 on the same PC, with 4 threads, which are 2 of its cores, and 8 GB. The tools were installed already. The
+SDK's file and the crates came from the same computer, as their version wasn't out yet, and the compiler from GitHub. One run.
+
+  npx --yes --allow-remote=root … garden     18 s
+  npm run setup                              10 s, with the compiler (28 MB) and Rust's nightly
+  npm run contracts, the first time          34 s
+  cargo test, for the session's contract     18 s
+  npm run setup -- --compile                103 s, with the nightly there already
+
+garden.rv32a had the same SHA-256 as above. The page wasn't opened in this run, and smaller computers weren't timed again.

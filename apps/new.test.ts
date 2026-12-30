@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 
 const root = join(import.meta.dirname, "..");
+/** Without what a git hook or a shell may set, which would point git at another repository. */
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE)$/.test(name)));
 const at = mkdtempSync(join(tmpdir(), "flyby-new-"));
 after(() => rmSync(at, { recursive: true }));
 
@@ -35,17 +38,110 @@ test("on Windows the command says to go on inside Ubuntu, and makes nothing", ()
   assert(!existsSync(join(at, "garden")));
 });
 
-test("npm run new makes an app from the starter and from every template", () => {
-  const copy = join(at, "copy"), templates = ["dice", "auction", "predict", "budget", "stream"];
-  const parts = ["new.ts", "package.json", "apps/renamed.ts", "gateway/src/version.ts", "sdk/src", "stellar/counter", "engine/counter", "engine/Cargo.*", "stellar/Cargo.*", ...["starter", ...templates].map((app) => `apps/${app}`)];
-  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...parts], { cwd: root, encoding: "utf8" });
-  for (const file of files.split("\0").filter(Boolean)) cpSync(join(root, file), join(copy, file));
+const TEMPLATES = ["dice", "auction", "predict", "budget", "stream"];
+let copy = "";
+/** The files that new.ts needs, in a folder of their own. */
+const copied = () => {
+  if (copy) return copy;
+  const to = join(at, "copy");
+  const parts = ["new.ts", "package.json", "apps/renamed.ts", "gateway/src/version.ts", "sdk/src", "stellar/counter", "engine/counter", "engine/Cargo.*", "stellar/Cargo.*", ...["starter", ...TEMPLATES].map((app) => `apps/${app}`)];
+  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...parts], { cwd: root, env, encoding: "utf8" });
+  for (const file of files.split("\0").filter(Boolean)) cpSync(join(root, file), join(to, file));
   // An install takes a minute, and none of this needs it.
   mkdirSync(join(at, "bin"));
   writeFileSync(join(at, "bin/npm"), "#!/bin/sh\n", { mode: 0o755 });
-  for (const from of [undefined, ...templates]) {
-    make(copy, ...(from ? ["--from", from] : []));
-    has(copy);
-    rmSync(join(copy, "apps/trial"), { recursive: true });
+  return (copy = to);
+};
+
+test("npm run new makes an app from the starter and from every template", () => {
+  for (const from of [undefined, ...TEMPLATES]) {
+    make(copied(), ...(from ? ["--from", from] : []));
+    has(copied());
+    rmSync(join(copied(), "apps/trial"), { recursive: true });
+  }
+});
+
+test("the lines that the pages count are those that the offer and the counter have", () => {
+  const text = (file: string) => readFileSync(join(root, file), "utf8");
+  const lines = (...files: string[]) => files.reduce((sum, file) => sum + text(file).split("\n").length - 1, 0);
+  const offer = (...files: string[]) => lines(...files.map((file) => `apps/offer/${file}`));
+  make(copied());
+  const starter = join(copied(), "apps/trial");
+  /** Those that differ from what npm run new makes. */
+  const written = (...files: string[]) => files.reduce((sum, file) => {
+    const made = join(starter, file);
+    writeFileSync(made, readFileSync(made, "utf8").replaceAll("trial", "offer"));
+    // It ends with 1 when they differ.
+    const { status, stdout, stderr } = spawnSync("git", ["diff", "--no-index", "--no-ext-diff", "--diff-algorithm=myers", "--numstat", made, join(root, "apps/offer", file)], { env, encoding: "utf8" });
+    assert.equal(status, 1, `${file}: ${stderr}`);
+    assert.match(stdout, /^\d+\t/, file);
+    return sum + Number(stdout.split("\t")[0]);
+  }, 0);
+  const contract = "contract/src/lib.rs", tests = "contract/tests/session.rs", page = ["index.html", "src/main.ts", "src/trip.ts", "deploy.ts"];
+  const lent = offer("stellar/tests/lent.rs");
+  const said: [file: string, words: string[]][] = [
+    ["site/use/index.html", [`has ${offer(contract)} lines, and ${written(contract)} of them are new`]],
+    ["site/use/index.html", ["five templates</a> bring sign-in"]],
+    ["README.md", [`has ${offer(contract)} lines, and ${written(contract)} of them are new`]],
+    ["site/docs/from-soroban/index.html", [
+      `${offer("stellar/src/lib.rs")} after</td>`, `<td>${offer("stellar/src/record.rs")}</td><td>All</td>`, `<td>${offer(contract)}</td><td>${written(contract)}, and`,
+      `<td>${offer(...page)}</td><td>${written(...page)}, as`, `<td>${lent} on Stellar, ${offer(tests)} on the session</td><td>${lent + written(tests)}</td>`,
+    ]],
+    ["site/docs/if-thruput-changes/index.html", [
+      `<td>${lines("stellar/counter/src/lib.rs")}</td><td>${offer("stellar/src/lib.rs")}</td>`, `<td>${lines("stellar/counter/src/record.rs")}</td><td>${offer("stellar/src/record.rs")}</td>`,
+      `<td>${lines("stellar/counter/src/test.rs")}</td><td>${offer("stellar/src/test.rs") + lent}</td>`, `<td>${lines("engine/counter/src/lib.rs")}</td><td>${offer(contract)}</td>`,
+      `<td>${lines("engine/counter/tests/session.rs")}</td><td>${offer(tests)}</td>`,
+    ]],
+  ];
+  rmSync(starter, { recursive: true });
+  const signsIn = (app: string) => readdirSync(join(root, "apps", app, "src")).some((file) => !file.includes(".test.") && file.endsWith(".ts") && text(`apps/${app}/src/${file}`).includes('"../../signin.ts"'));
+  assert.equal(TEMPLATES.filter(signsIn).length, 5);
+  for (const [file, words] of said) for (const one of words) assert(text(file).includes(one), `${file}: ${one}`);
+});
+
+test("an app whose install failed is taken away again, and one that was there before never is", () => {
+  const copy = join(at, "copy"), app = join(copy, "apps/trial");
+  const run = () => spawnSync(process.execPath, ["new.ts", "trial"], { cwd: copy, encoding: "utf8", env: { ...process.env, PATH: `${join(at, "bin")}${delimiter}${process.env.PATH}` } });
+  writeFileSync(join(at, "bin/npm"), "#!/bin/sh\ntest -e apps/trial/package.json && echo no network >&2\nexit 1\n", { mode: 0o755 });
+  for (let i = 0; i < 2; i++) {
+    const { status, stderr } = run();
+    assert.equal(status, 1);
+    assert.equal(stderr, "no network\nnpm install failed, so apps/trial was taken away again. Run the same command once more when that's solved\n");
+    assert(!existsSync(app));
+  }
+  assert(existsSync(join(copy, "apps/starter/package.json")));
+  mkdirSync(app);
+  writeFileSync(join(app, "mine"), "");
+  const { status, stderr } = run();
+  assert.deepEqual([status, stderr], [1, "apps/trial is there already\n"]);
+  assert(existsSync(join(app, "mine")));
+});
+
+test("an app that couldn't be copied whole is taken away again", () => {
+  const copy = join(at, "copy"), app = join(copy, "apps/trial");
+  rmSync(app, { recursive: true, force: true });
+  rmSync(join(copy, "engine/counter"), { recursive: true });
+  const { status, stderr } = spawnSync(process.execPath, ["new.ts", "trial"], { cwd: copy, encoding: "utf8" });
+  cpSync(join(root, "engine/counter"), join(copy, "engine/counter"), { recursive: true });
+  assert.equal(status, 1);
+  assert.match(stderr, /ENOENT.*engine\/counter/);
+  assert(!existsSync(app));
+});
+
+test("an app whose install somebody stops is taken away again", async () => {
+  const copy = join(at, "copy"), app = join(copy, "apps/trial"), began = join(at, "began");
+  // The shell makes the file itself, as it goes on after a Ctrl-C that comes just when a program such as touch ends.
+  writeFileSync(join(at, "bin/npm"), `#!/bin/sh\n: > "${began}"\nexec sleep 20\n`, { mode: 0o755 });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    rmSync(app, { recursive: true, force: true });
+    rmSync(began, { force: true });
+    // Ctrl-C in a terminal reaches npm as well.
+    const child = spawn(process.execPath, ["new.ts", "trial"], { cwd: copy, detached: true, stdio: "ignore", env: { ...process.env, PATH: `${join(at, "bin")}${delimiter}${process.env.PATH}` } });
+    const ends = new Promise((done) => child.once("exit", (...how) => done(how)));
+    while (!existsSync(began)) await wait(20);
+    assert(existsSync(app));
+    process.kill(-child.pid!, signal);
+    assert.deepEqual(await ends, [1, null]);
+    assert(!existsSync(app));
   }
 });

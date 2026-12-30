@@ -90,7 +90,7 @@ npm run contracts
 npm run dev
 ```
 
-It starts as a working counter. All of it, with everything from step 2 but Node, took 4 minutes on a PC with 4 threads, 5½ on 2 threads with 2 GB of memory, and 7 on a busy Mac ([each step](https://github.com/FlybyNetwork/flyby/blob/main/evidence/new-computer.txt)). Run `setup` and `contracts` in the background with their output in a file,
+It starts as a working counter. On 4 threads (2 cores) of an AMD Ryzen 7 9850X3D with 8 GB of memory, `setup` took 10 seconds and `contracts` 34. Where our compiler doesn't run, `setup` builds Thruput's own. All of it, with everything from step 2 but Node, then took 4 minutes on 4 threads there, 5½ on 2 threads with 2 GB, and 7 on a busy Mac ([each step](https://github.com/FlybyNetwork/flyby/blob/main/evidence/new-computer.txt)). Run `setup` and `contracts` in the background with their output in a file,
 and look at it now and then. `dev` deploys the app and then goes on serving the page, so it stays in the background.
 
 It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` prints `Contracts: C…` and `Local: http://127.0.0.1:5180/`, or another port if that one is taken. Ignore npm's warnings about `allow-remote`.
@@ -147,7 +147,7 @@ It's ready when it prints `Ctrl-C stops everything.` Its address is http://127.0
 
 The counter's record is defined once, in `apps/garden/stellar/src/record.rs` (the five apps above have their own encoding). Both contracts compile that file, and `record!` gives it `to_state` and
 `from_state` with the same bytes on both sides. Fields: whole numbers from `u32` to `i128`, `bool`, `Address`, `BytesN<32>` or another record.
-768 bytes at most, or it doesn't build. Put rules that need no storage there too. To add a field, change this file only, then build the contracts.
+768 bytes at most, or it doesn't build. Put rules that need no storage there too. To add a field, change this file only, then build the contracts. On Stellar, the counter's `flyby_check` looks at `total` only, so a new field that may not go down needs its own rule there.
 A contract upgraded in place can't read rows stored with the old fields: give the new record a storage key of its own, and make it from the old one where missing.
 
 If the user has a Soroban contract, follow https://flyby.network/docs/from-soroban/ and `apps/offer`.
@@ -180,15 +180,15 @@ to pass, also the last one. Don't call the hub from it. It checks only the rules
 
 - Don't let your contract change a locked record.
 - If the operator goes quiet, call `request_undelegation`, wait 720 ledgers (about an hour), and `rollback` gives you the
-  last committed state. Users take out their tokens by themselves about a day after asking. In your session contract, call the
+  last committed state. Users with their key file take out their tokens about a day after asking. In your session contract, call the
   token's `hold_for` wherever a user's part of what it holds changes, or that part stays in the hub.
 - Stellar archives a contract nobody renews. Call `env.storage().instance().extend_ttl(…)` in the functions people use, as the
   counter does, and run `node deploy.ts` again every week, which renews it from outside. For an app that's online that is the first line of
   https://flyby.network/docs/online/ without `--replace`, as the plain command only renews the one in `data/dev`. Without either it's archived
   after 30 days, or after about 7 if it was never renewed, and commits wait until somebody pays for a call to it. Never call it in `flyby_check`, `flyby_action`,
-  `flyby_undelegate` or anything they call: the operator pays 1 XLM for a commit at most, a renewal costs more, and then no
-  commit of your app gets through. The templates auction, budget, predict and stream still have such a line there, and so do
-  apps started from the counter before it was changed. It costs nothing while it's renewed from outside. In your copy, keep the
+  `flyby_undelegate` or anything they call: the operator refuses a commit whose resources cost over 1 XLM (its bid of up to
+  0.1 XLM for a place in the ledger comes on top), a renewal costs more, and then no commit of your app gets through. The templates auction,
+  budget, predict and stream still have such a line there, and so do apps started from the counter before it was changed. It costs nothing while it's renewed from outside. In your copy, keep the
   line for what users call and split the helper as the counter does: its `only_hub` is for what the hub calls. What you store
   for each user isn't renewed by any of this: if those entries are large, call `extend_ttl` on them too when the user lends the
   record.

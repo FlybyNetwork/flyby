@@ -1,0 +1,445 @@
+diff --git a/Cargo.toml b/Cargo.toml
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -1,29 +1,18 @@
+ [package]
+-name = "soroban-single-offer-contract"
+-version = "0.0.0"
+-edition = "2021"
+-publish = false
+-rust-version = "1.92.0"
++name = "flyby-offer"
++version.workspace = true
++edition.workspace = true
++license.workspace = true
++publish.workspace = true
+ 
+ [lib]
+-crate-type = ["cdylib"]
++crate-type = ["cdylib", "rlib"]
++doctest = false
+ 
+ [dependencies]
+-soroban-sdk = { version = "30.0.0" }
++soroban-sdk = { workspace = true }
++flyby-stellar = { workspace = true }
+ 
+ [dev-dependencies]
+-soroban-sdk = { version = "30.0.0", features = ["testutils"] }
+-
+-[profile.release]
+-opt-level = "z"
+-overflow-checks = true
+-debug = 0
+-strip = "symbols"
+-debug-assertions = false
+-panic = "abort"
+-codegen-units = 1
+-lto = true
+-
+-[profile.release-with-logs]
+-inherits = "release"
+-debug-assertions = true
++soroban-sdk = { workspace = true, features = ["testutils"] }
++flyby-hub = { workspace = true, features = ["testutils"] }
+diff --git a/src/lib.rs b/src/lib.rs
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,16 +1,40 @@
++//! From Stellar's examples: https://github.com/stellar/soroban-examples/tree/2c482d3eafba836731fcde04569bf07aeac0aeaa/single_offer
++//! Copyright 2022 Stellar Development Foundation, Apache 2.0 (see LICENSE). Changed here: the prices can go to a session.
++//!
+ //! This contract implements trading of one token pair between one seller and
+ //! multiple buyer.
+ //! It demonstrates one of the ways of how trading might be implemented.
+ #![no_std]
+ 
++use flyby_stellar::{record, HubClient};
+ use soroban_sdk::{
+-    contract, contractimpl, contracttype, token, unwrap::UnwrapOptimized, Address, Env,
++    contract, contracterror, contractimpl, contracttype, panic_with_error, token,
++    unwrap::UnwrapOptimized, Address, Bytes, BytesN, Env,
+ };
+ 
++pub mod record;
++use record::{allowed, Prices};
++
++#[contracterror]
++#[derive(Copy, Clone, Debug, PartialEq)]
++pub enum Error {
++    // The session committed no valid price, or one under the floor. Trades wait for the next good one.
++    NoPrice = 1,
++}
++
++// While the prices are on a session: the hub that holds them, and the lowest price that counts.
++#[derive(Clone)]
++#[contracttype]
++pub struct Lent {
++    pub hub: Address,
++    pub floor: Prices,
++}
++
+ #[derive(Clone)]
+ #[contracttype]
+ pub enum DataKey {
+     Offer,
++    Lent,
+ }
+ 
+ // Represents an offer managed by the SingleOffer contract.
+@@ -88,6 +112,9 @@ impl SingleOffer {
+ 
+         // Load the offer and prepare the token clients to do the trade.
+         let offer = load_offer(&e);
++        if !allowed(offer.sell_price, offer.buy_price) {
++            panic_with_error!(&e, Error::NoPrice);
++        }
+         let sell_token_client = token::Client::new(&e, &offer.sell_token);
+         let buy_token_client = token::Client::new(&e, &offer.buy_token);
+ 
+@@ -144,11 +171,75 @@ impl SingleOffer {
+         }
+         let mut offer = load_offer(&e);
+         offer.seller.require_auth();
++        if lent(&e).is_some() {
++            panic!("prices are on a session");
++        }
+         offer.sell_price = sell_price;
+         offer.buy_price = buy_price;
+         write_offer(&e, &offer);
+     }
+ 
++    // Lends the prices to a session through the hub `to`, where the key `player` may change them.
++    // Trades go on here, at the last prices that the session committed. Whoever commits could
++    // sell all that this contract holds for next to nothing, so no trade goes under `floor`.
++    // Must be authorized by seller.
++    pub fn lend(
++        e: Env,
++        to: Address,
++        operator: u32,
++        engine_app: BytesN<32>,
++        player: BytesN<32>,
++        floor: Prices,
++    ) -> u64 {
++        let offer = load_offer(&e);
++        offer.seller.require_auth();
++        if lent(&e).is_some() {
++            panic!("prices are on a session");
++        }
++        let prices = Prices {
++            sell_price: offer.sell_price,
++            buy_price: offer.buy_price,
++        };
++        if !allowed(floor.sell_price, floor.buy_price) || !counts(&prices, &floor) {
++            panic!("the price is under the floor");
++        }
++        let hub = HubClient::new(&e, &to);
++        let id = hub.delegate(
++            &e.current_contract_address(),
++            &key(&e),
++            &prices.to_state(&e),
++            &operator,
++            &engine_app,
++            &player.into(),
++        );
++        let lent = Lent { hub: to, floor };
++        e.storage().instance().set(&DataKey::Lent, &lent);
++        id
++    }
++
++    // Asks for the prices back. If the session doesn't answer, `rollback` works
++    // from the ledger that this returns.
++    pub fn request_undelegation(e: Env) -> u32 {
++        load_offer(&e).seller.require_auth();
++        let hub = HubClient::new(&e, &lent(&e).unwrap().hub);
++        hub.request_undelegation(&e.current_contract_address(), &key(&e))
++    }
++
++    pub fn rollback(e: Env) {
++        load_offer(&e).seller.require_auth();
++        let lent = lent(&e).unwrap();
++        let hub = HubClient::new(&e, &lent.hub);
++        let state = hub.rollback(&e.current_contract_address(), &key(&e));
++        take_back(&e, &lent, &state);
++    }
++
++    // The hub calls this when the session releases the prices.
++    pub fn flyby_undelegate(e: Env, _key: Bytes, state: Bytes) {
++        let lent = lent(&e).unwrap();
++        lent.hub.require_auth();
++        take_back(&e, &lent, &state);
++    }
++
+     // Returns the current state of the offer.
+     pub fn get_offer(e: Env) -> Offer {
+         load_offer(&e)
+@@ -156,9 +247,54 @@ impl SingleOffer {
+ }
+ 
+ fn load_offer(e: &Env) -> Offer {
++    // Stellar archives a contract nobody renews: this gives it 30 more days.
++    e.storage().instance().extend_ttl(518_400 / 2, 518_400);
++    let offer = stored_offer(e);
++    let Some(lent) = lent(e) else {
++        return offer;
++    };
++    let record = HubClient::new(e, &lent.hub).record(&e.current_contract_address(), &key(e));
++    match record {
++        Some(record) => priced(offer, &lent, &record.state),
++        None => offer,
++    }
++}
++
++fn stored_offer(e: &Env) -> Offer {
+     e.storage().instance().get(&DataKey::Offer).unwrap()
+ }
+ 
++fn lent(e: &Env) -> Option<Lent> {
++    e.storage().instance().get(&DataKey::Lent)
++}
++
++fn key(e: &Env) -> Bytes {
++    Bytes::from_slice(e, b"prices")
++}
++
++// Whether trades may go by these prices: they are valid, and not under the floor.
++fn counts(prices: &Prices, floor: &Prices) -> bool {
++    allowed(prices.sell_price, prices.buy_price)
++        && prices.buy_price as u64 * floor.sell_price as u64
++            >= floor.buy_price as u64 * prices.sell_price as u64
++}
++
++// A session can commit anything. After prices that don't count come zeros, and nobody trades:
++// the ones before may be far from what the seller wants by now.
++fn priced(mut offer: Offer, lent: &Lent, state: &Bytes) -> Offer {
++    let prices = Prices::from_state(state).filter(|prices| counts(prices, &lent.floor));
++    (offer.sell_price, offer.buy_price) = match prices {
++        Some(prices) => (prices.sell_price, prices.buy_price),
++        None => (0, 0),
++    };
++    offer
++}
++
++fn take_back(e: &Env, lent: &Lent, state: &Bytes) {
++    write_offer(e, &priced(stored_offer(e), lent, state));
++    e.storage().instance().remove(&DataKey::Lent);
++}
++
+ fn write_offer(e: &Env, offer: &Offer) {
+     e.storage().instance().set(&DataKey::Offer, offer);
+ }
+diff --git a/src/record.rs b/src/record.rs
+new file mode 100644
+--- /dev/null
++++ b/src/record.rs
+@@ -0,0 +1,12 @@
++//! What goes to the session and back: the prices, and the rule they follow. Both contracts compile this file.
++
++super::record! {
++    pub struct Prices {
++        pub sell_price: u32,
++        pub buy_price: u32,
++    }
++}
++
++pub fn allowed(sell_price: u32, buy_price: u32) -> bool {
++    sell_price != 0 && buy_price != 0
++}
+diff --git a/tests/lent.rs b/tests/lent.rs
+new file mode 100644
+--- /dev/null
++++ b/tests/lent.rs
+@@ -0,0 +1,193 @@
++//! The offer while its prices are on a session.
++
++use flyby_hub::testutils::TestHub;
++use flyby_offer::{record::Prices, Error, SingleOffer, SingleOfferClient};
++use soroban_sdk::{
++    testutils::{storage::Instance, Address as _, Ledger},
++    token, Address, Bytes, BytesN, Env,
++};
++
++struct World {
++    chain: Env,
++    hub: TestHub,
++    offer: SingleOfferClient<'static>,
++    buyer: Address,
++    /// The number of the lock.
++    id: u64,
++}
++
++impl World {
++    /// Prices of 1 for 2, lent to a session, and somebody with money.
++    fn new() -> Self {
++        let chain = Env::default();
++        chain.mock_all_auths();
++        let hub = TestHub::new(&chain);
++        let [seller, admin, buyer] = [(); 3].map(|_| Address::generate(&chain));
++        let [sell, buy] = [(); 2].map(|_| {
++            let token = chain.register_stellar_asset_contract_v2(admin.clone());
++            token::StellarAssetClient::new(&chain, &token.address())
++        });
++        let offer = SingleOfferClient::new(&chain, &chain.register(SingleOffer, ()));
++        sell.mint(&offer.address, &1000);
++        buy.mint(&buyer, &1000);
++        offer.create(&seller, &sell.address, &buy.address, &1, &2);
++        let mut world = World {
++            chain,
++            hub,
++            offer,
++            buyer,
++            id: 0,
++        };
++        world.id = world.lend();
++        world
++    }
++
++    /// With a floor of 1 for 2.
++    fn lend(&self) -> u64 {
++        self.try_lend(1, 2).unwrap()
++    }
++
++    fn try_lend(&self, sell_price: u32, buy_price: u32) -> Option<u64> {
++        let floor = Prices {
++            sell_price,
++            buy_price,
++        };
++        let [app, player] = [8, 9].map(|n| BytesN::from_array(&self.chain, &[n; 32]));
++        let hub = &self.hub;
++        let to = &hub.hub.address;
++        let tried = self
++            .offer
++            .try_lend(to, &hub.operator, &app, &player, &floor);
++        tried.ok().map(|id| id.unwrap())
++    }
++
++    /// What the operator signs once the session has committed.
++    fn commit(&self, number: u64, sell_price: u32, buy_price: u32, release: bool) -> bool {
++        let prices = Prices {
++            sell_price,
++            buy_price,
++        };
++        self.commit_state(number, prices.to_state(&self.chain), release)
++    }
++
++    fn commit_state(&self, number: u64, state: Bytes, release: bool) -> bool {
++        let key = Bytes::from_slice(&self.chain, b"prices");
++        let offer = &self.offer.address;
++        self.hub
++            .commit(offer, &key, self.id, number, &state, release, None)
++    }
++
++    fn price(&self) -> (u32, u32) {
++        let offer = self.offer.get_offer();
++        (offer.sell_price, offer.buy_price)
++    }
++}
++
++#[test]
++fn trades_go_by_the_last_committed_price() {
++    let w = World::new();
++    w.offer.trade(&w.buyer, &20, &10);
++    assert!(w.commit(1, 1, 4, false));
++    assert!(w.offer.try_trade(&w.buyer, &20, &6).is_err());
++    w.offer.trade(&w.buyer, &20, &5);
++    assert!(w.offer.try_updt_price(&1, &3).is_err());
++    assert_eq!(w.try_lend(1, 2), None);
++
++    assert!(w.commit(2, 1, 5, true));
++    assert_eq!(w.price(), (1, 5));
++    w.offer.updt_price(&1, &3);
++    assert_eq!(w.price(), (1, 3));
++    w.lend();
++}
++
++#[test]
++fn nobody_trades_after_a_commit_without_a_valid_price() {
++    let w = World::new();
++    let no_price = |w: &World| {
++        let tried = w.offer.try_trade(&w.buyer, &20, &0);
++        assert_eq!(tried, Err(Ok(Error::NoPrice.into())));
++    };
++    assert!(w.commit(1, 1, 4, false));
++    for (number, sell_price, buy_price) in [(2, 1, 0), (3, 0, 1)] {
++        assert!(w.commit(number, sell_price, buy_price, false));
++        no_price(&w);
++    }
++    assert!(w.commit_state(4, Bytes::from_array(&w.chain, &[1; 7]), false));
++    no_price(&w);
++    assert!(w.commit(5, 1, 5, false));
++    w.offer.trade(&w.buyer, &20, &4);
++
++    assert!(w.commit(6, 1, 0, true));
++    no_price(&w);
++    w.offer.updt_price(&1, &2);
++    w.offer.trade(&w.buyer, &20, &10);
++}
++
++#[test]
++fn nobody_trades_under_the_floor_whoever_commits() {
++    let w = World::new();
++    let sold = |w: &World| {
++        let offer = w.offer.get_offer();
++        1000 - token::Client::new(&w.chain, &offer.sell_token).balance(&w.offer.address)
++    };
++    // All 1,000 for 1, and just under the floor of 1 for 2.
++    for (number, sell_price, buy_price) in [(1, 1000, 1), (2, 1000, 1999), (3, u32::MAX, 1)] {
++        assert!(w.commit(number, sell_price, buy_price, false));
++        let tried = w.offer.try_trade(&w.buyer, &20, &0);
++        assert_eq!(tried, Err(Ok(Error::NoPrice.into())));
++    }
++    assert_eq!(sold(&w), 0);
++    assert!(w.commit(4, 1000, 2000, false));
++    w.offer.trade(&w.buyer, &20, &10);
++    assert!(w.commit(5, 1, u32::MAX, true));
++    assert_eq!(w.price(), (1, u32::MAX));
++
++    // The floor is over once the prices are home, and can't begin over the price or at zero.
++    w.offer.updt_price(&2, &3);
++    assert_eq!(w.try_lend(1, 2), None);
++    assert_eq!(w.try_lend(1, 0), None);
++    assert_eq!(w.try_lend(0, 1), None);
++    assert!(w.try_lend(2, 3).is_some());
++}
++
++#[test]
++fn a_trade_keeps_the_offer_from_being_archived() {
++    let w = World::new();
++    let left = || {
++        w.chain
++            .as_contract(&w.offer.address, || w.chain.storage().instance().get_ttl())
++    };
++    w.chain.ledger().set_sequence_number(300_000);
++    assert!(left() < 518_400 / 2);
++    w.offer.trade(&w.buyer, &20, &10);
++    assert_eq!(left(), 518_400);
++}
++
++#[test]
++fn the_seller_takes_the_prices_back_from_a_silent_session() {
++    let w = World::new();
++    assert!(w.commit(1, 1, 4, false));
++    let from = w.offer.request_undelegation();
++    assert!(w.offer.try_rollback().is_err());
++    w.chain.ledger().set_sequence_number(from);
++    w.offer.rollback();
++    assert_eq!(w.price(), (1, 4));
++    w.offer.updt_price(&1, &3);
++}
++
++#[test]
++fn only_the_hub_brings_prices_home_and_only_the_seller_lends() {
++    let w = World::new();
++    // From here on, nobody has signed anything.
++    w.chain.set_auths(&[]);
++    let state = Prices {
++        sell_price: 1,
++        buy_price: 1,
++    };
++    let state = state.to_state(&w.chain);
++    let forged = w.offer.try_flyby_undelegate(&Bytes::new(&w.chain), &state);
++    assert!(forged.is_err());
++    assert!(w.offer.try_request_undelegation().is_err());
++    assert!(w.offer.try_rollback().is_err());
++    assert_eq!(w.price(), (1, 2));
++}

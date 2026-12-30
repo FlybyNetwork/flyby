@@ -372,7 +372,8 @@ test("a member takes the builds of a feed that it knew, and no other contract or
   assert.equal(await run(listed(feed), other("flyby_tasks")), "watching");
   // It says so again at each start, and has no reason to run all blocks again.
   for (let i = 0; i < 2; i++) {
-    assert.match(await run(listed(feed, game), engineCode), /is not our flyby_feed/);
+    // It has the first feed from before, so only its stop shows that it asked for the list again.
+    assert.match(await run(listed(feed, game), engineCode, () => false), /is not our flyby_feed/);
     assert.equal(note(), "no");
   }
   altered = {};

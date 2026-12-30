@@ -34,11 +34,11 @@ cd garden
 npm run setup
 npm run contracts
 npm run dev</code></pre>
-<p>The first time takes about 4 to 7 minutes, mostly for compiling. It took us 4 minutes with 4 processor threads, 5½ with 2 threads and 2&nbsp;GB of memory, and 7 on a busy Mac. More threads use more memory. If less than 4&nbsp;GB is free, put <code>CARGO_BUILD_JOBS=2</code> before <code>npm run setup</code> and <code>npm run contracts</code>.</p>
+<p>The first time takes a few minutes. <code>setup</code> fetches the session's compiler. On 4 threads, or 2 cores, of an AMD Ryzen 7 9850X3D with 8&nbsp;GB of memory that took 10 seconds, with the Rust it needs, and <code>contracts</code> 34. Where our compiler doesn't run, <code>setup</code> builds Thruput's own. All of it, with the tools, then took us 4 minutes on 4 threads, 5½ on 2 threads with 2&nbsp;GB, and 7 on a busy Mac. More threads use more memory. If less than 4&nbsp;GB is free, put <code>CARGO_BUILD_JOBS=2</code> before <code>npm run setup</code> and <code>npm run contracts</code>.</p>
 <p>Then open the address it prints, usually <a href="http://127.0.0.1:5180">127.0.0.1:5180</a>, and press the buttons from left to right. <a href="/docs/first-app/">Your first app</a> goes on from here.</p>
 <details>
 <summary>What each command does, and a second app</summary>
-<p><code>setup</code> gets the session's compiler, and you need it only once. It fetches ours, and builds Thruput's own with <code>npm run setup -- --compile</code> or where ours doesn't run. Run <code>contracts</code> again after you change a contract. A changed contract is built in under a minute.</p>
+<p><code>setup</code> gets the session's compiler, and you need it only once. <code>npm run setup -- --compile</code> builds Thruput's own instead of fetching ours. Run <code>contracts</code> again after you change a contract. A changed contract is built in under a minute.</p>
 <p>To add another app like it, with contracts of its own, run <code>npm run new -- orchard</code> in the project. <code>npm run contracts -- orchard</code> builds it, and <code>npm run dev -w @flyby/orchard</code> runs it.</p>
 <p>Some versions of npm warn that they don't know <code>allow-remote</code>. Leave it in the project's <code>.npmrc</code>, as npm 12 needs it.</p>
 </details>

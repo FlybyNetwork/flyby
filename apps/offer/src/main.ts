@@ -2,21 +2,20 @@ import { engineAddress, openFlyby, TOKEN } from "@flyby/sdk";
 import { able, toNotice, whyNot } from "../../buttons.ts";
 import { GATEWAY } from "../../gateway.ts";
 import { keysFor } from "../../lent.ts";
+import { startOver } from "../../moved.ts";
 import { FIRST, Loan, Trip } from "./trip.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const say = (text: string) => { $("notice").textContent = text; };
 const NO_SESSION = "Can't reach the session. Start it, then reload the page.";
 
-const contracts = await (await fetch("/app.json")).json();
+const contracts = await (await fetch("/app.json", { cache: "no-store" })).json();
+startOver("/app.json", contracts.app);
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
 const flyby = await openFlyby(GATEWAY, { expect: contracts }).catch((e) => void console.warn(e));
 
 /** The contract has one offer with one seller: a throwaway account of the browser that makes it. */
-const { owner, player } = await Promise.resolve(contracts.home).then(keysFor).catch((e) => {
-  say(whyNot(e));
-  throw e;
-});
+const { owner, player } = await keysFor(contracts.home, say);
 const trip = flyby ? new Trip(flyby, contracts, owner, player) : new Loan(contracts, owner);
 
 /** One button at a time. `next` are the ones that make sense once this one is done, or else Stellar says that. */

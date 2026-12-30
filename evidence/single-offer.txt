@@ -1,3 +1,7 @@
+Correction: the lines counted below are from before later changes to these files and to the counter that npm run new makes.
+On 30 December 2026 contract/src/lib.rs had 120 lines, 42 of them new, contract/tests/session.rs 213 and 112, src/trip.ts 205 and 165, src/main.ts 130 and 101,
+and deploy.ts 17 and 7. The others are as below, which is left as it was recorded.
+
 29 December 2026, 11:31 to 13:01 UTC. One record of a contract that isn't ours goes to a session: the prices of single_offer, from
 https://github.com/stellar/soroban-examples at 2c482d3e. The result is apps/offer. Apple M1 Max with 10 cores that had much else to do (a load of
 75 to 130), Node 24.6.0. Our own session on that machine with Thruput's release, and Stellar testnet. The times are the computer's, not the time

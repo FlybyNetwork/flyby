@@ -50,8 +50,8 @@ export function foresee({ buy, price, lots, rest }: { buy: boolean; price: numbe
 }
 
 /** The furthest an order that trades at once may go when the offers move before it
- * lands: 0.2% past the `worst` one shown. The page says so. */
-export const limit = (buy: boolean, worst: number) => (buy ? Math.ceil(worst * 1.002) : Math.floor(worst * 0.998));
+ * lands: 0.2% past the `worst` one shown, and never more. The page says so. */
+export const limit = (buy: boolean, worst: number) => (buy ? Math.floor((worst * 1002) / 1000) : Math.ceil((worst * 998) / 1000));
 
 /** The player's offers in the way of an order, which the exchange takes back. */
 export const inTheWay = (own: Offer[], { buy, price }: { buy: boolean; price: number }) =>

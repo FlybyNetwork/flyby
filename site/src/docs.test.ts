@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { dress, PAGES, searchable, source } from "./manual.ts";
@@ -9,6 +11,8 @@ import { snippets } from "./snippets.ts";
 
 const root = join(import.meta.dirname, "../..");
 const site = join(root, "site");
+/** Without what a git hook or a shell may set, which would point git at another repository. */
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_(DIR|WORK_TREE|INDEX_FILE)$/.test(name)));
 /** Without layout, attributes and the marks that make a comment. */
 const squeeze = (text: string) =>
   text.replace(/^\s*#\[.*\]$/gm, "").replace(/^\s*(\/\/[/!]?|\/\*\*?|\*(?!\/))|\*\/$/gm, "").replace(/\s+/g, " ").trim();
@@ -152,4 +156,37 @@ test("the search finds a page by its words, best first", () => {
   assert.equal(first("session keys")!.to.split("#")[0], "/docs/keys/");
   assert.match(first("AlreadyDelegated")!.around.join(""), /AlreadyDelegated/);
   assert.deepEqual(search(all, "zebra crossing"), []);
+});
+
+test("without the diff, the offer's contract is Stellar's example again", () => {
+  const at = mkdtempSync(join(tmpdir(), "flyby-offer-")), diff = join(root, "evidence/single-offer.diff");
+  try {
+    const from = join(root, "apps/offer/stellar");
+    const ours = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd: from, env, encoding: "utf8" }).split("\0");
+    for (const file of ours) if (file && file !== "LICENSE") cpSync(join(from, file), join(at, file));
+    execFileSync("git", ["-c", "core.autocrlf=false", "apply", "-R", diff], { cwd: at, env });
+    const files = readdirSync(at, { recursive: true, encoding: "utf8" }).filter((file) => statSync(join(at, file)).isFile()).sort();
+    // As in single_offer at 2c482d3e of github.com/stellar/soroban-examples.
+    assert.deepEqual(files.map((file) => [file, createHash("sha256").update(readFileSync(join(at, file))).digest("hex")]), [
+      ["Cargo.toml", "220562d83a38abe089e539430e349d99f263bce4a5511e80347c2b47946c1ac5"],
+      ["src/lib.rs", "ecef1c978201563c7ec95dbe6644695c7967e43fad9ae42fdec28232e4d93d92"],
+      ["src/test.rs", "b0e7dd030f8ab0cb60a6b270c65221527d9fa6fd7002a014a060dbbd9153fe0b"],
+    ]);
+    const needs = (folder: string) => [...readFileSync(join(folder, "Cargo.toml"), "utf8").matchAll(/^([\w-]+) = \{/gm)].map(([, name]) => name!);
+    assert.deepEqual(needs(from).filter((name) => !needs(at).includes(name)), ["flyby-stellar", "flyby-hub"]);
+    assert(readFileSync(join(site, "use/index.html"), "utf8").includes("two more dependencies, one of them for tests"));
+  } finally {
+    rmSync(at, { recursive: true });
+  }
+  const count = new Map(execFileSync("git", ["apply", "--numstat", diff], { cwd: tmpdir(), env, encoding: "utf8" }).trim().split("\n").map((line) => {
+    const [added, removed, file] = line.split("\t");
+    return [file!, [Number(added), Number(removed)]] as const;
+  }));
+  const [lib, record] = [count.get("src/lib.rs")!, count.get("src/record.rs")!];
+  const [added, removed] = [lib[0]! + record[0]!, lib[1]! + record[1]!];
+  const has = (file: string, words: string) => assert(readFileSync(join(root, file), "utf8").includes(words), `${file}: ${words}`);
+  has("site/use/index.html", `${added} lines added, ${removed} removed`);
+  has("README.md", `${added} lines added and ${removed} removed`);
+  has("evidence/README.md", `${added} lines added to that contract and ${removed} taken out`);
+  has("site/docs/from-soroban/index.html", `<td>${lib[0]} added, ${lib[1]} taken out</td>`);
 });

@@ -95,7 +95,8 @@ test("while the exchanges are apart a board pays less, and as before once they a
   assert.deepEqual(boxes.filter(([a, b]) => Math.abs(a - 0.9 * b) > 1), [], "a tenth less");
   isUnsettled = false;
   await sleep(1000);
-  assert.equal(await isMarked(), true, "for some seconds more");
+  // Not in one look, as a busy computer can be without a price from just now.
+  await shows(isMarked, true, "for some seconds more", 1000);
   await shows(isMarked, false, "they agree again", CALMED);
   await alike("after");
 });

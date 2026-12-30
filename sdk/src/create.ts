@@ -5,7 +5,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
-import { FILE, IGNORED, NAME, SDK, whyNotCalled } from "./project.ts";
+import { FILE, IGNORED, NAME, outlast, SDK, whyNotCalled } from "./project.ts";
 
 const CLIENTS = "node_modules/@flyby/sdk/dist/bindings/stellar";
 
@@ -144,11 +144,6 @@ function link() {
     }
     if (!lstatSync(path).isSymbolicLink()) fail(`apps/${name} needs another name, also in its contracts: the SDK has a contract called ${name}, and the app would get that one's client`);
   }
-}
-
-/** Stays to tidy up when somebody stops it while npm runs, which gets the signal too. */
-function outlast() {
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => {});
 }
 
 function install(folder: string, ...what: string[]) {

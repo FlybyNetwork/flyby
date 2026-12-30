@@ -35,12 +35,26 @@
         <p class="after">Your agent reads <a href="/skill.md">flyby.network/skill.md</a>, installs what's missing, starts from a working app and puts yours on testnet. You can also <a href="/docs/quickstart/">write it by hand</a>.</p>
       </section>
 
+      <section id="who">
+        <h2>Who it's for</h2>
+        <p class="after">Any app that can't wait for the next ledger. Stellar closes one about every 5&nbsp;seconds.</p>
+        <dl class="terms">
+          <div><dt>Trading</dt><dd>When the price moves, offers have to move too. A contract matches the orders, and Stellar holds the money. <a data-app="exchange">Try Exchange</a></dd></div>
+          <div><dt>Agents that pay</dt><dd>An agent buys data many times a minute. A contract checks each payment against limits you signed. <a data-app="budget">Try Budget</a></dd></div>
+          <div><dt>Pay by use</dt><dd>Parking, charging or an hour of help. Pause it and the pay stops. End it and what's left goes back to the payer. <a data-app="stream">Try Stream</a></dd></div>
+          <div><dt>Live auctions</dt><dd>Other bidders can't see a bid until bidding is over. The buyer and the price go to Stellar. <a data-app="auction">Try Sealed bids</a></dd></div>
+          <div><dt>Games and live events</dt><dd>Everybody plays in the same place at once. A contract checks every move, and Stellar gets the results. <a data-app="outgrow">Play %CELL%</a></dd></div>
+        </dl>
+        <p class="after">It suits anything where many people or programs act on the same thing at once.</p>
+        <p class="after">Why not your own server? With Flyby the rules are a public contract, and a contract on Stellar holds the money. If we're gone, whoever saved the <a href="/security/#way-out">key file</a> from the app can take out what the last posted results say is theirs, about a day after asking. <a href="/use/#compare">Compare the three ways</a>. <a href="/security/#operator">What you still trust the operator with</a></p>
+      </section>
+
       <section id="included">
         <h2>Built in</h2>
         <div class="kit">
           <a href="/docs/tokens/">
             <canvas class="art" data-art="tokens" aria-hidden="true"></canvas>
-            <h3>Tokens</h3><p>Deposit on Stellar, spend in any block, withdraw to any address.</p>
+            <h3>Tokens</h3><p>Deposit on Stellar, spend in any block, withdraw to any Stellar account that can receive the token.</p>
           </a>
           <a href="/docs/timers/">
             <canvas class="art" data-art="timers" aria-hidden="true"></canvas>
@@ -60,7 +74,7 @@
           </a>
           <a href="/security/#way-out">
             <canvas class="art" data-art="out" aria-hidden="true"></canvas>
-            <h3>Way out</h3><p>If the operator goes silent, your contract can take its record back about an hour after asking, and players their tokens after a day.</p>
+            <h3>Way out</h3><p>If the operator goes silent, your contract can take its record back about an hour after asking. Players with their key file can take out their tokens after a day.</p>
           </a>
         </div>
       </section>

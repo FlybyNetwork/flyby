@@ -11,8 +11,8 @@ import { able, choices, guesses, whyNot } from "../../buttons.ts";
 import { Told } from "../../money.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { clockGap } from "../../clock.ts";
-import { silent, whenClosing } from "../../closing.ts";
-import { whenMoved } from "../../moved.ts";
+import { noKey, silent, whenClosing } from "../../closing.ts";
+import { startOver } from "../../moved.ts";
 import { startMoney } from "../../panel.ts";
 import { TooLittle } from "../../account.ts";
 import { nameTag } from "../../names.ts";
@@ -1050,11 +1050,9 @@ function showSaved() {
   if (at.textContent !== text) at.textContent = text;
 }
 
-// From the start: a page from before a new session must not go on with it.
-whenMoved("/market.json", () => location.reload());
-
 async function open() {
-  const market = await fetch("/market.json").then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; maker: string; home?: string }>);
+  const market = await fetch("/market.json", { cache: "no-store" }).then((r) => r.json() as Promise<{ hub: string; operator: number; app: string; maker: string; home?: string }>);
+  startOver("/market.json", market.app);
   // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
   const flyby = await openFlyby(GATEWAY, { expect: market });
   opened(flyby);
@@ -1237,8 +1235,6 @@ async function open() {
 showForm();
 let failure: unknown;
 while (!(await open().then(() => true, (e) => (failure = e, console.warn(e))))) {
-  $("closed").textContent = failure instanceof DOMException && failure.name === "SecurityError"
-    ? "This browser doesn't let the site keep your key, so you can't trade. Allow site data and reload."
-    : silent(failure, "The session isn't answering");
+  $("closed").textContent = noKey(failure, "trade") ?? silent(failure, "The session isn't answering");
   await new Promise((done) => setTimeout(done, 3000));
 }

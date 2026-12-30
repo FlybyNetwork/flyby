@@ -1509,8 +1509,8 @@ test("what a press sent has the last word, whatever becomes of an earlier one of
     await presses(page, to);
     purse["note"](first!, { isPaid: true });
     assert.deepEqual([page.went.length, page.status()], [2, `The 5 XLM from before has arrived at ${whom}. 5 XLM is on its way to ${whom}.`]);
-    // Its own arrival takes the place of that.
-    purse["note"](purse.outs[0]!, { isPaid: true });
+    // Its own arrival takes the place of that. Both may have been sent in the same millisecond, so it is found by its name.
+    purse["note"](purse.outs.find(({ id }) => ![first!.id, "a"].includes(id))!, { isPaid: true });
     assert.equal(page.status(), `5 XLM has arrived at ${whom}.`);
     dialog()!.close();
     leave();
@@ -1681,10 +1681,11 @@ test("what an earlier session owes stays in the list until its own file is saved
   // The present session began anew, with test dollars of its own.
   const [then] = [now, status.operator = 1000 + now];
   status.tokens = [status.tokens[0]!, { ...status.tokens[1]!, stellar: other }];
-  const old = first.money.purse;
+  const old = first.money.purse, at = Date.now() - 1000;
   keep(old, lost({ id: "over", to: me, amount: String(7n * TOKEN), total: "1", isOver: true, isSaid: true, isUntold: false, at: Date.now() - 30 * 86_400_000 }));
-  keep(old, lost({ id: "open", to: me, amount: String(6n * TOKEN), total: "1", isUntold: false }));
-  keep(old, lost({ id: "unknown" }));
+  // The newest stands first.
+  keep(old, lost({ id: "open", to: me, amount: String(6n * TOKEN), total: "1", isUntold: false, at }));
+  keep(old, lost({ id: "unknown", at: at - 1 }));
   localStorage.setItem(old["deposit"](old.coins[0]!).place, `${20n * TOKEN} signed`);
   leave();
   stellar.isDown = true;

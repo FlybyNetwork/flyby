@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 
-const status = (hub: string) => ({ network: { rpcUrl: "" }, hub, operator: 1 });
+const status = (hub: string, operator = 1) => ({ network: { rpcUrl: "" }, hub, operator, tokens: [] });
 const announced = { number: 1n, signers: [Buffer.alloc(32, 2)], threshold: 1, from: 20_000 };
 const present = { signers: [Buffer.alloc(32, 1)], threshold: 1 };
 
@@ -18,7 +18,7 @@ test.mock.module("@flyby/sdk", {
   },
 });
 const { watchChange } = await import("./signers.ts");
-const { lastPlace } = await import("./last.ts");
+const { hasMoved, lastPlace } = await import("./last.ts");
 
 /** A page just opened, on a site whose own session is `own`. */
 async function open(t: TestContext, own?: object) {
@@ -34,7 +34,7 @@ async function open(t: TestContext, own?: object) {
     t.mock.timers.tick(ms);
     for (let i = 0; i < 5; i++) await new Promise((done) => setImmediate(done));
   };
-  return { line, hears: async (hub?: string) => (take(hub ? { status: status(hub) as never } : undefined), await passed(1000)), passed };
+  return { line, hears: async (hub?: string, operator?: number) => (take(hub ? { status: status(hub, operator) as never } : undefined), await passed(1000)), passed };
 }
 
 test("announced keys show while the session is stopped, on a first visit and on a reload", async (t) => {
@@ -56,6 +56,9 @@ test("announced keys show while the session is stopped, on a first visit and on 
   await again.hears();
   assert.deepEqual([asked, again.line.hidden], [["seen"], false]);
   assert.match(again.line.textContent, /from ledger 20,000/);
+  await again.hears("seen");
+  await again.hears("seen", 2);
+  assert.equal(JSON.parse(kept["flyby-session"]!).operator, 2, "another operator on the same hub is another session");
 });
 
 test("Stellar's silence is told of at once on opening, and after three failures later", async (t) => {
@@ -81,6 +84,29 @@ test("Stellar's silence is told of at once on opening, and after three failures 
   assert.match(line.textContent, /from ledger 20,000/);
 });
 
+test("an operator's announcement goes as another one takes over, also while Stellar is silent", async (t) => {
+  const good = answer;
+  t.after(() => (answer = good));
+  const { line, hears, passed } = await open(t);
+  await hears("seen", 1);
+  assert.match(line.textContent, /from ledger 20,000/);
+  answer = () => { throw new Error("Network Error"); };
+  await hears("seen", 2);
+  assert.deepEqual([line.textContent, line.hidden], ["", true]);
+  await passed(30_000);
+  assert.match(line.textContent, /can't tell/);
+
+  let late!: (says: object) => void;
+  answer = () => new Promise((done) => (late = done));
+  await passed(30_000);
+  const before = late;
+  answer = () => ({ result: undefined });
+  await hears("seen", 3);
+  before(good());
+  await passed();
+  assert.deepEqual([line.textContent, line.hidden], ["", true], "what was asked of the one before");
+});
+
 test("the site's own session goes before another that this browser saw, and brings the tokens it saw there", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(status("own"))));
   const tokens = [{ symbol: "XLM" }];
@@ -89,4 +115,12 @@ test("the site's own session goes before another that this browser saw, and brin
     const place = await lastPlace();
     assert.deepEqual([place?.hub, place?.network.rpcUrl, place?.tokens], ["own", "", known]);
   }
+});
+
+test("a session is another one with another hub, operator or list of tokens", () => {
+  const was = { ...status("own"), tokens: [{ symbol: "XLM" }] } as never as Parameters<typeof hasMoved>[0];
+  assert.deepEqual(
+    [{}, { hub: "another" }, { operator: 2 }, { tokens: [] }].map((now) => hasMoved(was, { ...was, ...now })),
+    [false, true, true, true],
+  );
 });

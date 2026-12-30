@@ -3,11 +3,11 @@ import { isCrowded, NotTaken, openHub, openRpc } from "@flyby/sdk";
 import type { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
 import { pageOf } from "../../apps/explorer.ts";
-import { whenMoved } from "../../apps/moved.ts";
+import { startOver } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnApps, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
 import { readCouncil, signersIn } from "./council.ts";
 import { BACK, type Entry, readHub } from "./ledger.ts";
-import { lastPlace, type Place } from "./last.ts";
+import { hasMoved, lastPlace, type Place } from "./last.ts";
 import { GATEWAY, onLedger, onSession } from "./pulse.ts";
 import { showCallers } from "./callers.ts";
 import { showDraws } from "./draws.ts";
@@ -17,6 +17,9 @@ import { markChanges, watchChange } from "./signers.ts";
 const BARS = 120;
 const PAGE = 25;
 const MOST_RECORDS = 20;
+const AGAIN_MS = 60_000;
+/** In ledgers, as an hour has more of them on a network of one's own. */
+const SPAN = `the last ${BACK} ledgers`;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const all: Entry[] = [];
@@ -27,6 +30,9 @@ let shown = PAGE;
 let ledger = 0;
 let status: Place | undefined;
 let hub: Hub | undefined;
+let hasCallers = false;
+/** Apps that haven't named this session yet, whether any named another one, and when they were asked. */
+let unnamed: Awaited<ReturnType<typeof learnApps>> & { at: number } = { left: {}, isBehind: false, at: 0 };
 
 const bars = Array.from({ length: BARS }, () => document.createElement("i"));
 $("bars").replaceChildren(...bars);
@@ -48,7 +54,7 @@ function draw() {
   for (const [name, b] of filters) b.setAttribute("aria-pressed", String(name === kind));
   const isHub = contract !== "" && contract === status?.hub;
   const found = all.filter((e) => (!kind || e.name === kind) && (!contract || isHub || e.about === contract));
-  $("events-title").textContent = `${found.length.toLocaleString("en")} event${found.length === 1 ? "" : "s"} in the last hour${contract && !isHub ? `, for ${known.get(contract) ?? short(contract)}` : ""}`;
+  $("events-title").textContent = `${found.length.toLocaleString("en")} event${found.length === 1 ? "" : "s"} in ${SPAN}${contract && !isHub ? `, for ${known.get(contract) ?? short(contract)}` : ""}`;
   const rows = found
     .slice(-shown)
     .reverse()
@@ -58,7 +64,7 @@ function draw() {
       make: () => row([nameOf(e), aboutLink(e), detail(e), e.ledger.toLocaleString("en"), e.at.toLocaleTimeString(), e.name === "committed" || e.name === "cashed_out" ? withSigners(e) : txLink(e.tx)]),
     }));
   if (rows.length === 0) {
-    const none = row(["None in the last hour. New ones appear by themselves."]);
+    const none = row([`None in ${SPAN}. New ones appear by themselves.`]);
     none.firstElementChild!.setAttribute("colspan", "6");
     rows.push({ id: "none", make: () => none });
   }
@@ -128,7 +134,7 @@ function facts(title: string, rows: [string, string][], note = "") {
   $("found").replaceChildren(h, ...(rows.length ? [dl] : []), ...(note ? [p] : []));
 }
 
-/** Asks the hub what it holds for a token, or for the records seen in the last hour. */
+/** Asks the hub what it holds for a token, or for the records seen in `SPAN`. */
 async function lookUp() {
   if (!contract || !hub || !status) return;
   const asked = contract;
@@ -162,8 +168,8 @@ async function lookUp() {
       `On operator ${r.operator}'s session, ${r.commits ? `last commit number ${r.commits}` : "no commit yet"}, ${r.state.length} bytes${r.rollback_from == null ? "" : `, release asked for, way out open from ledger ${r.rollback_from}`}`,
     ]),
     some.length === 0
-      ? `The hub has no events for this contract in the last hour.${status.tokens.length || known.has(asked) ? "" : " If it's a token, this page can show what the hub holds once the session is back."}`
-      : `${away.length} of the ${keys.size > some.length ? "latest " : ""}${some.length} record${some.length === 1 ? "" : "s"} it used in the last hour ${away.length === 1 ? "is" : "are"} on a session now.`,
+      ? `The hub has no events for this contract in ${SPAN}.${status.tokens.length || known.has(asked) ? "" : " If it's a token, this page can show what the hub holds once the session is back."}`
+      : `${away.length} of the ${keys.size > some.length ? "latest " : ""}${some.length} record${some.length === 1 ? "" : "s"} it used in ${SPAN} ${away.length === 1 ? "is" : "are"} on a session now.`,
   );
 }
 
@@ -224,6 +230,13 @@ function take(entries: Entry[], latest: number, done: boolean) {
   }
 }
 
+const missing = (e: unknown) => console.warn("Names are missing:", e);
+async function nameApps(apps?: Record<string, string>) {
+  const nobody = { left: {}, isBehind: false }, at = performance.now();
+  unnamed = { ...nobody, at };
+  unnamed = { ...await learnApps(status!, named, apps).catch((e) => (missing(e), nobody)), at };
+}
+
 showReadings(1000);
 const callers = showCallers();
 void watchChange($("keys"), onSession);
@@ -233,14 +246,21 @@ showDraws($("draws")).catch((e) => {
     ? "Too many calls from your network. Wait a few seconds, then reload the page."
     : "The session isn't answering. Reload the page to try again.";
 });
-whenMoved("/counter.json", () => location.reload());
 onLedger((l) => {
   if (!l) return;
   ledger = Math.max(ledger, l.sequence);
   drawBars();
+  // One that names another session is likely to change soon. Anything else, such as a board that isn't open, can take long.
+  const { left, isBehind, at } = unnamed;
+  if (Object.keys(left).length && (isBehind || performance.now() - at >= AGAIN_MS)) void nameApps(left);
 });
 onSession(async (s, crowded) => {
-  if (s && status && (s.status.hub !== status.hub || s.status.tokens.length !== status.tokens.length)) return location.reload();
+  if (s && status && hasMoved(status, s.status)) return location.reload();
+  // Also when it comes back after an outage.
+  if (s && !hasCallers) {
+    hasCallers = true;
+    callers.of(s.status);
+  }
   if (status) return;
   const found = s?.status ?? await lastPlace();
   if (status) return;
@@ -252,10 +272,8 @@ onSession(async (s, crowded) => {
   }
   status = found;
   hub = openHub(status.network, status.hub);
-  if (s) callers.of(s.status);
   $("hub").append("The hub contract: ", link(pageOf(status.hub), status.hub));
-  const missing = (e: unknown) => console.warn("Names are missing:", e);
-  learnNames(status).then(named, missing);
-  learnApps(status, named).catch(missing);
+  learnNames(status).then(({ app }) => (startOver("/counter.json", app), named()), (e) => (startOver("/counter.json"), missing(e)));
+  void nameApps();
   void readHub(status, take);
 });

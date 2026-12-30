@@ -32,7 +32,8 @@ test("the page passes each block that it reads on to the session it calls, with 
   mocked(t, "@flyby/sdk", { ...sdk, openFlyby: async (_: string, { background }: { background?: boolean }) => ({ status: { network: {} }, saw: (block: bigint, at?: number) => saw.push({ background, block, at }) }) });
   mocked(t, new URL("./shell.ts", import.meta.url).href, {});
   mocked(t, new URL("./hero.ts", import.meta.url).href, { hero: {} });
-  mocked(t, new URL("../../apps/moved.ts", import.meta.url).href, { whenMoved() {} });
+  const watched: string[][] = [];
+  mocked(t, new URL("../../apps/moved.ts", import.meta.url).href, { whenMoved: (...what: string[]) => watched.push(what), startOver: (...what: string[]) => watched.push(what) });
   mocked(t, new URL("./ledger.ts", import.meta.url).href, { BACK: 720, readHub() {} });
   mocked(t, new URL("./kept.ts", import.meta.url).href, { forget() {}, keep() {}, keepLast() {}, kept() {}, keptOf() {}, lastTrip() {}, leftBehind() {}, whereIs() {} });
   mocked(t, new URL("./entries.ts", import.meta.url).href, { learnNames: async () => contracts, ownContracts: async () => contracts, nameOf() {}, txLink() {} });
@@ -47,6 +48,7 @@ test("the page passes each block that it reads on to the session it calls, with 
     take(undefined, true);
   }
   assert.deepEqual(saw, [{ background: undefined, block: 1234n, at: 5000 }]);
+  assert.deepEqual(watched, [["/counter.json", "APP"]], "it starts over once there is another than the one it loaded");
 });
 
 class Part {
@@ -125,7 +127,7 @@ async function open(t: Parameters<typeof mocked>[0], store: Map<string, string> 
     ["@flyby/sdk", { ...sdk, openFlyby: async () => flyby }],
     [beside("./shell.ts"), {}],
     [beside("./hero.ts"), { hero: new Proxy({}, { get: () => () => {} }) }],
-    [beside("../../apps/moved.ts"), { whenMoved() {} }],
+    [beside("../../apps/moved.ts"), { startOver() {} }],
     [beside("../../apps/wallet.ts"), { WalletError, connect: async () => WALLET }],
     [beside("./practice.ts"), { Practice }],
     [beside("../../apps/starter/src/trip.ts"), { TIMER: {}, Trip }],

@@ -25,7 +25,7 @@ const ABREAST = 5;
 const later = (one: string, other: string) => (BigInt(JSON.parse(one).session) > BigInt(JSON.parse(other).session) ? one : other);
 
 /** A stream's number among its payer's on Stellar, and on the session. */
-interface Place {
+export interface Place {
   id: bigint;
   session: bigint;
   /** Who signed its terms. None before there was a sign-in: then this browser's own key did. */
@@ -189,9 +189,8 @@ export class Payer extends Account {
     await this.call(close.invocation(this.app, gas(), { id }), close);
   }
 
-  /** Ends the last one early. The session then pays what was earned and sends back the rest. */
-  async end(who: SignedIn, asks?: () => void) {
-    const { id, payer } = this.place!;
+  /** Ends one early. The session then pays what was earned and sends back the rest. */
+  async end(who: SignedIn, { id, payer }: Place, asks?: () => void) {
     const from = payer ? await who.signer(asks) : this.stellar;
     (await sendAs(await this.#home(from).end({ payer: payer ?? this.stellar.publicKey(), id }), from)).unwrap();
   }

@@ -2,8 +2,9 @@
 
 ![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
-Flyby is for teams that want an exchange, or payments, with an answer in a fraction of a second and the money held by a contract on Stellar.
-It lets a Stellar contract change many times a second. On Stellar itself a change takes effect with a ledger, about every five seconds.
+Flyby is for any app where many people or programs act on the same thing at once and can't wait for the next ledger: trading, agents that
+pay, pay by use, live auctions, games and live events. The app answers in a fraction of a second, and a contract on Stellar holds the money.
+Flyby lets a Stellar contract change many times a second. On Stellar itself a change takes effect with a ledger, about every five seconds.
 
 1. **Lock.** Your contract on Stellar locks one of its records, such as an order book or a budget.
 2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
@@ -13,7 +14,19 @@ It lets a Stellar contract change many times a second. On Stellar itself a chang
 
 It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [open one of the apps](https://flyby.network/apps/) on our public session.
 
+**A council checks the operator.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. Once it's on,
+a commit or a payout needs signatures of its members as well as the operator's. In our test the operator signed a theft of every deposit. The four members
+refused, and [so did Stellar](evidence/council.txt). Four members are joining our public session in Europe now, [two of them run by people outside our
+team](https://flyby.network/status/#councils). Until they sign with us, we sign alone. [Run a member](https://flyby.network/docs/council/#run) with one command.
+
 ## Who it's for
+
+- **Instead of a call to Stellar for each step:** 50 price changes, one after the other, took [5.3 seconds](evidence/single-offer.txt) on a session, and
+  would take about 4 minutes at one a ledger. Fees are low on Stellar already. What a session saves is time.
+- **Instead of your own server:** the rules are a public contract, [anyone can run a session's blocks again](https://flyby.network/docs/council/#witness)
+  in its first seven days, and a contract on Stellar holds the money. You still have to trust the operator. [The three ways compared](https://flyby.network/use/#compare)
+- **With a contract you already have:** one of Stellar's examples sends its prices to a session with 149 lines added and 1 removed in the contract,
+  and its own test still passes ([the diff](evidence/single-offer.diff), which also has the new tests and two dependencies). The contract for the session has 120 lines, and 42 of them are new. [Do the same with yours](https://flyby.network/docs/from-soroban/)
 
 **Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Say you move your offers four times a second.
 On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can, while few others trade. From a home an offer took
@@ -24,7 +37,7 @@ On Stellar 1 in 20 of those moves can take effect before the next one, and in a 
   At 0.005% and 0.01% they could cost more or less.
 - **Many at once:** each block of a session takes one call that changes Exchange's order book, and one such call can take back all of an account's
   offers and place up to 16 new ones. On a PC, sending straight to the engine and waiting for each answer, one maker alone got
-  [66 such calls a second](evidence/book-rate.txt). With 10 people who each moved an offer without a pause, 72 ran a second, 1 to 3 of them the
+  [66 such calls a second](evidence/book-rate.txt) on a quick disk. With 10 people who each moved an offer without a pause, 72 ran a second, 1 to 3 of them the
   maker's. When the PC's disk was slower, [44 ran in all](evidence/book-long.txt).
 - **Room in the book:** Exchange keeps up to 32 offers on each side. When a side is full, the offer that promises the least makes way, which is the
   smallest for its distance from the price. An account with more than 8 offers there loses one of its own. [Its other limits](apps/exchange/README.md)
@@ -91,7 +104,7 @@ Run the first two lines only once. They get the part of [Rust](https://rustup.rs
 They are the same on a Mac, on Linux and on Windows inside Ubuntu. On Ubuntu, first run `sudo apt install -y build-essential curl libdbus-1-3`.
 With `npm start` running in another terminal, the others make `apps/garden`, build its two contracts, deploy them and open the page on port 5180.
 
-The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need, and how to do it without this repository on our public session, in about 4 to 7 minutes.
+The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need, and how to do it without this repository on our public session, in a few minutes.
 [Your first app](https://flyby.network/docs/first-app/) goes on from there. If you have a Soroban contract, [lend one of its records](https://flyby.network/docs/from-soroban/).
 
 ## On testnet
@@ -133,16 +146,14 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 
 ## Trust
 
-- One operator runs a session. On the public one that's us. A [council](https://flyby.network/docs/council/) can sign with it: members run every
-  block again, and refuse if theirs comes out differently. The [status page](https://flyby.network/status/#councils) says who sits on it now, and
-  which members are our own. Without one, or with enough of our own, we can settle alone.
-- [Run a member](https://flyby.network/docs/council/#run) with one command. It needs no open port.
+- One operator runs a session. On the public one that's us. Without a [council](https://flyby.network/docs/council/), or with enough of our own members
+  on it, we can settle alone. The [status page](https://flyby.network/status/#councils) says who sits on it now, and which members are our own.
 - Stellar checks signatures, not the work. A bad operator could commit a wrong state or pay deposits out wrongly, but never more of a
   token than was deposited with it. An app's contract on Stellar can [refuse what breaks its rules](https://flyby.network/docs/stellar/#check).
 - If the operator signs alone, whoever steals its key can take every deposit, unless there's [a limit for each day](https://flyby.network/docs/operator/#owner).
   Our public session has none, [as a stranger could use it up](https://flyby.network/security/limits/#pause).
-- If it goes silent, players can take out their tokens [about a day after asking](https://flyby.network/leave/), as of the results that it
-  posts every five minutes. Our apps' contracts can take their records back about an hour after asking, as of the last commit. [Sealed
+- If it goes silent, players who saved the key file from the app can take out their tokens [about a day after asking](https://flyby.network/leave/),
+  as of the results that it posts every five minutes. Our apps' contracts can take their records back about an hour after asking, as of the last commit. [Sealed
   bids](https://flyby.network/docs/templates/auction/#limits) can only once the operator is closed. [We tried it](evidence/README.md#the-way-out).
 
 [The main points on one page](https://flyby.network/security/), [all known limits](https://flyby.network/security/limits/), and
@@ -150,7 +161,7 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 
 ### Unfinished
 
-- Nobody outside our team sits on the public session's council yet.
+- The public session's council doesn't sign yet. Two of the four members that are joining are our own, and our session in the US has no council.
 - The operator learns the quick random values first, and could [use that](https://flyby.network/security/limits/#operator). Nobody knows a
   [sealed one](https://flyby.network/docs/random/sealed/) early.
 - Bets are settled by the session's prices. On Stellar, Up or down and Tapline only refuse a record whose prices are far from the [price guard's](https://flyby.network/docs/prices/#guard).
@@ -233,3 +244,7 @@ Apache 2.0, like Thruput, which is installed separately. The patches in `engine-
 fonts from others keep their own licences: [credits.json](apps/holdfast/page/src/play/credits.json) names those that ask for credit.
 The contract in `apps/offer/stellar` is from [Stellar's examples](https://github.com/stellar/soroban-examples), copyright 2022 Stellar Development
 Foundation, under [the same licence](apps/offer/stellar/LICENSE).
+
+One package in the pages is under the AGPL 3.0: [xBull's connector](https://github.com/Creit-Tech/xbull-wallet-connect/tree/0.4.0), version 0.4.0,
+which we use unchanged for people with that wallet. Only that part is under [its own licence](apps/licences/xbull-wallet-connect.txt), and the rest of
+Flyby is under Apache 2.0. Each page's `licenses.txt` names all packages in it, with their licences.
