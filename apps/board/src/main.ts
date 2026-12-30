@@ -46,6 +46,7 @@ function show(now: View | null) {
   view = now;
   for (const side of SIDES) able($(side), !!now);
   ends = now?.ms_left ? performance.now() + Number(now.ms_left) : 0;
+  clock();
   if (!now) {
     for (const id of ["round", "reds", "blues", "won"]) $(id).textContent = "–";
     return void look(delegation === undefined && !before ? 0 : AGAIN_MS);
@@ -57,7 +58,7 @@ function show(now: View | null) {
   $("won").textContent = `Red ${now.red_rounds}, Blue ${now.blue_rounds}`;
   const ahead = Math.max(-1, Math.min(1, Number(now.blue - now.red) / Number(now.lead)));
   $("mark").style.left = `${50 + 50 * ahead}%`;
-  if (!before) say("Press for a side. The first press starts the round.");
+  if (!before) say("Press for a side. A round starts with its first press.");
   else if (now.round > before.round + 1n) say("");
   else if (now.round > before.round) say(`${now.red_rounds > before.red_rounds ? "Red won" : now.blue_rounds > before.blue_rounds ? "Blue won" : "Nobody won"} round ${now.round - 1n}.`);
   if (now.round !== before?.round) void save(Number(now.round) - 1);
@@ -141,7 +142,8 @@ async function press(blue: boolean) {
 }
 for (const side of SIDES) $(side).addEventListener("click", () => void press(side === "blue"));
 
-setInterval(() => {
+function clock() {
   const left = Math.ceil((ends - performance.now()) / 1000);
   $("time").textContent = left > 0 ? `ends in ${left} s` : "";
-}, 200);
+}
+setInterval(clock, 200);

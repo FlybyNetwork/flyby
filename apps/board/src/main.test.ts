@@ -137,11 +137,10 @@ test("presses go out at once, five at a time, and for the round that is shown", 
 test("a round that ended is called saved only once Stellar has it", async () => {
   here.set(7n, board({ red_rounds: 3n, blue_rounds: 1n, round: 5n }));
   await shown();
+  assert.equal(text("time"), "", "with the round that ended, not a moment later");
   await settle();
   assert.equal(text("notice"), "Red won round 4.");
   assert.equal(text("saved"), "Red 2, Blue 1. Round 4 isn't there yet");
-  tick();
-  assert.equal(text("time"), "");
   here.set(7n, board({ red_rounds: 3n, blue_rounds: 1n, round: 6n }));
   await shown();
   assert.equal(text("notice"), "Nobody won round 5.");
@@ -169,11 +168,9 @@ test("a page that missed some rounds names no winner", async () => {
 test("a board that went home and came back is found under its new number", async () => {
   here.set(7n, board({ red_rounds: 4n, blue_rounds: 2n, round: 8n, ms_left: 20_000n }));
   await shown();
-  tick();
   assert.equal(text("time"), "ends in 20 s");
   here.delete(7n);
   await shown();
-  tick();
   assert.equal(text("time"), "");
   await shown();
   assert.equal(part("blue").disabled, true);
