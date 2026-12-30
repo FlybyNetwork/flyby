@@ -615,6 +615,38 @@ test("while no server says what time it is, a clock that falls behind stops noth
   assert((await pass(60, 5)).every((age) => age <= 200));
 });
 
+test("a jump before two servers ever answered is made up for once they do", async (t) => {
+  for (const some of [[], URLS.slice(0, 1)]) await t.test(`${some.length} answered`, async (t) => {
+    const { it, pass, anew } = clocks(t);
+    it.gone = URLS.filter((url) => !some.includes(url));
+    await pass(15);
+    it.ahead += 2900;
+    assert((await pass(20, 1)).every((age) => Number.isNaN(age)));
+    it.gone = some;
+    assert((await pass(20, 3)).every((age) => age <= 200));
+    anew();
+    assert((await pass(20, 3)).every((age) => age <= 200));
+  });
+});
+
+test("other servers than before are no reason to take what is late for the usual", async (t) => {
+  const { it, pass } = clocks(t);
+  it.gone = URLS.slice(2);
+  await pass(15);
+  it.gone = URLS;
+  await pass(5);
+  [it.gone, it.one] = [URLS.slice(0, 2), Object.fromEntries(NAMES.map((name) => [name, 3000]))];
+  assert((await pass(30, 1)).every((age) => Number.isNaN(age) || age > 2900));
+});
+
+test("a clock that was slow and is right again stops no price while no server answers", async (t) => {
+  const { it, pass } = clocks(t);
+  await pass(15);
+  await pass(10, 0, () => void (it.ahead -= 1.5));
+  it.gone = URLS;
+  assert((await pass(600, 1)).every((age) => age < FRESH_MS));
+});
+
 test("of a question that is quicker and an answer that is slower, the clock is only taken to have moved by the smaller part", async (t) => {
   const { it, pass } = clocks(t);
   it.asks = 200;
@@ -966,4 +998,31 @@ test("a price is unsettled at a start, while those that count are unusually far 
   assert.equal(xlm.latest(), undefined);
   each(0, 0);
   assert(isUnsettled(), "after none");
+});
+
+test("if futures leave the coin, those that trade the coin itself are enough, also if some are a little late", (t) => {
+  const { all, rate, say } = lines(t);
+  const xlm = all.of("XLM"), futures = NAMES.filter((name) => name.endsWith(" futures")), spot = NAMES.filter((name) => !futures.includes(name));
+  let n = 0;
+  const each = (names: string[], price: string) => { n++; for (const name of names) say(name, price, `${n}`, price, "1"); };
+  for (let i = 0; i < 70; i++) rate(1), each(NAMES, "0.1"), xlm.latest(), t.mock.timers.tick(100);
+  each(spot, "0.1");
+  t.mock.timers.tick(450);
+  each(futures, "0.1002"), each(spot.slice(0, 3), "0.1");
+  near(xlm.latest()?.price, 0.1);
+});
+
+test("a source says why it has no price", (t) => {
+  const { all, say } = lines(t);
+  const xlm = all.of("XLM"), why = () => (xlm.latest(), xlm.why!());
+  assert.match(why()!, /USDT/);
+  for (const name of NAMES) say(name, "48000", "1", "48000", "1", "BTC");
+  assert.equal(why(), "Too few exchanges are heard");
+  let n = 0;
+  const spot = NAMES.filter((name) => !name.endsWith(" futures"));
+  const each = (off: number) => { n++; for (const name of NAMES) { const price = `${0.1 + (spot.indexOf(name) % 2 === 1 ? off : 0)}`; say(name, price, `${n}`, price, "1"); } };
+  each(0);
+  assert(xlm.latest());
+  each(0.005);
+  assert.equal(why(), "The exchanges are too far apart");
 });

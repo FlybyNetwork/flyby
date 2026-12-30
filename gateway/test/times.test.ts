@@ -8,6 +8,7 @@ import { test } from "node:test";
 const RIGHT: Record<string, [times: number, what: string]> = {
   "backup.ts": [1, "when a copy was made, only shown"],
   "callers.ts": [5, "when each was here, only in memory and told as it is"],
+  "catch-up.ts": [2, "how far the blocks, which have this clock's time, are ahead of it"],
   "change-main.ts": [1, "shows about when new keys count"],
   "clock.ts": [4, "the clock of tests and scripts, as whatever keeps a time has to be given one"],
   "council.ts": [1, "how long ago a member refused, by its own computer's word"],

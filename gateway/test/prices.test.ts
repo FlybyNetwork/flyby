@@ -128,27 +128,27 @@ test("of two prices from the same moment the later one is newer to the feed, so 
   assert.deepEqual(sent, [push(1, 999_900, 1_000_400), push(2, 999_900, 1_000_400, 1n), push(3, 999_900, 1_000_400, 2n), push(4, 999_950, 1_000_450)]);
 });
 
-test("the status says of each feed whether its price is unsettled now, and leaves out one that gets no more prices", () => {
+test("the status says of each feed whether its price is unsettled now, or why it has none and since when, and leaves out one that gets no more prices", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
   let now: { price: number; at: number; isUnsettled?: boolean } | undefined = { price: 1, at: 0, isUnsettled: true };
+  let isStopped = false;
+  const source = calm(unless(() => isStopped, { latest: () => now, why: () => "Too few are heard", stop: () => {} }));
   // The server copies it so, and writes it anew for each who asks.
-  const status = { feeds: shown([{ name: "XLM/USD", engine: "a" }, { name: "OLD/USD", engine: "b" }], new Map([["XLM/USD", { latest: () => now, stop: () => {} }]])) };
+  const status = { feeds: shown([{ name: "XLM/USD", engine: "a" }, { name: "OLD/USD", engine: "b" }], new Map([["XLM/USD", source]])) };
   const said = () => JSON.parse(JSON.stringify({ ...status })).feeds;
   assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a", unsettled: true }]);
-  now = { price: 1, at: 0, isUnsettled: false };
+  now = { price: 1, at: 0 };
+  t.mock.timers.tick(5000);
   assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a" }]);
   now = undefined;
-  assert.deepEqual(said()[0], { name: "XLM/USD", engine: "a", unsettled: true });
-});
-
-test("a clock that is set back holds up no price", (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
-  const set = bothClocks(t);
-  const { sent, wallet, feed, push } = posts();
-  t.after(postPrices(wallet, feed, { latest: () => ({ price: 1, at: Date.now() }), stop: () => {} }, { blockMs: () => 100 }, assert.ifError));
-  set(-30_100);
-  t.mock.timers.tick(100);
-  // The feed takes nothing from before its last, and what is from after its block as from then.
-  assert.deepEqual(sent.at(-1), push(1, 1_000_000, 970_500, 1n));
+  assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a", missing: { why: "Too few are heard", seconds: 0 } }]);
+  t.mock.timers.tick(7000);
+  assert.deepEqual(said()[0].missing, { why: "Too few are heard", seconds: 7 });
+  isStopped = true;
+  assert.deepEqual(said()[0].missing, { why: "The operator stopped it", seconds: 7 });
+  now = { price: 1, at: 0 }, isStopped = false;
+  assert.deepEqual(said(), [{ name: "XLM/USD", engine: "a", unsettled: true }]);
 });
 
 test("a price is unsettled at a start and for five seconds after it was or there was none, also if its source calls it settled", (t) => {

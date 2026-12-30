@@ -12,8 +12,10 @@ const EVERY_MS = 2000;
 const WAY_MS = 500;
 /** No exchange's clock is this far ahead of the servers' for long. */
 const AHEAD_MS = 200;
-/** Behind by more than this from one look to the next is a clock that is slow. */
+/** Behind by more than this from one look to the next is a clock that is slow. It is guessed on from there for so much in all, which stops no
+ * price by itself. */
 const SLOW_MS = 10;
+const GUESSED_MS = 300;
 /** Servers differ by less than this in what they see of a jump. Who is further off has set its own clock. */
 const APART_MS = 50;
 
@@ -21,13 +23,15 @@ const APART_MS = 50;
  * of a virtual machine can jump, or be fast by 20 ms a second. For whoever compares times with it, that looks like a network that is late.
  * But a late question or answer changes only one of two: how far the clock was ahead of the server's when it asked, and when the answer
  * came. What changed both is the clock. Two servers have to see it, as one can set its own. Without two, only a clock that was slow is taken to go
- * on so: what comes ever later would look new by it. */
-export function watchClock(moved: (ms: number) => void) {
+ * on so: what comes ever later would look new by it.
+ *
+ * `begun` is called with the first answers, as it may have jumped before them. */
+export function watchClock(moved: (ms: number) => void, begun: () => void) {
   /** How far this clock is ahead of each, when it was asked and when the answer came. */
   const known = new Map<string, [asked: number, came: number]>();
   let isBusy = false, isKnown = false;
   /** The last, and the smaller of the last two if it was behind both times: once alone can be a jump. */
-  let last = 0, slow = 0;
+  let last = 0, slow = 0, guessed = 0;
   const shift = (by: number) => {
     for (const [url, [a, b]] of known) known.set(url, [a + by, b + by]);
     moved(by);
@@ -50,7 +54,15 @@ export function watchClock(moved: (ms: number) => void) {
     const answers = (await Promise.all(Object.keys(CLOCKS).map(ask))).filter((one) => !!one);
     isBusy = false;
     isKnown = answers.length > 1;
-    if (!isKnown) return void (slow < -SLOW_MS && shift(slow));
+    if (!isKnown) {
+      if (slow < -SLOW_MS && guessed - slow <= GUESSED_MS) guessed -= slow, shift(slow);
+      return;
+    }
+    guessed = 0;
+    if (!known.size) {
+      for (const { url, now } of answers) known.set(url, now);
+      return begun();
+    }
     // The second most on either side: with too much, what is late would look new.
     const seen = answers.map(({ by }) => by).sort((a, b) => a - b);
     const by = Math.max(0, seen.at(-2)!) || Math.min(0, seen[1]!);

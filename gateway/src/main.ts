@@ -17,6 +17,7 @@ import { joiningIn } from "./change.ts";
 import { checkThreshold, leastThreshold, reachedBy, refusedLately } from "./council.ts";
 import { openLine } from "./line.ts";
 import { changes, startAlarm } from "./alarm.ts";
+import { catchUp } from "./catch-up.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
@@ -26,7 +27,7 @@ import { calm, type CalmSource, canMark, careful, postPrices, type PriceSource, 
 import { installUntil } from "./install.ts";
 import { reflector } from "./reflector.ts";
 import { endsEarly, lasting, type Room, roomIn, shortOf } from "./space.ts";
-import { GIFT, newAccount, startServer } from "./server.ts";
+import { GIFT, newAccount, setBack, startServer } from "./server.ts";
 import { checkCaps, clockFault, clockOff, FEEDS, startSession } from "./session.ts";
 import { NothingGiven } from "./stock.ts";
 import { indexLag } from "./tail.ts";
@@ -260,6 +261,20 @@ let clock = 0;
 const checkingClock = setInterval(() => void clockOff(stellar.rpcUrl).then((now) => (clock = now), () => {}), 60_000);
 parts.push(() => clearInterval(checkingClock));
 going(() => clockFault(clock), "This computer's clock is right again");
+const catching = await catchUp(async () => {
+  const { blockHeight } = await client.getChainTip();
+  const head = await client.getBlockByHeight({ blockHeight });
+  return head ? Number(BigInt(head.blockTimepoint) / 1_000_000n) : undefined;
+}, onError);
+parts.push(catching.stop);
+let waited = false;
+const tellingWait = setInterval(() => {
+  const ms = catching.ms(), waits = ms > 1000 || (waited && ms > 0);
+  if (waits !== waited) log(waits ? { kind: "warning", why: setBack(ms) } : { kind: "note", why: "This computer's clock is where the blocks are again, so the session takes calls" });
+  waited = waits;
+}, 1000);
+parts.push(() => clearInterval(tellingWait));
+going(() => (waited ? setBack(catching.ms()) : undefined), "The session takes calls again");
 const lag = indexLag(client);
 const looking = setInterval(() => void lag.look().catch(onError), 10_000);
 parts.push(() => clearInterval(looking));
@@ -333,7 +348,7 @@ const FAR = 0.1;
 const CHECK_MS = 60_000;
 const coins = ["BTC", "XLM", ...extra.map((name) => name.split("/")[0]!)];
 const markets = exchanges(coins, join(dir, "usual-prices.json"), onError, (ms) =>
-  log({ kind: "note", why: `This computer's clock jumped ${ms > 0 ? "ahead" : "back"} by ${(Math.abs(ms) / 1000).toFixed(1)} seconds. Prices stopped for a moment, and go on by the new time` }));
+  log({ kind: "note", why: `This computer's clock jumped ${ms > 0 ? "ahead" : "back"} by ${(Math.abs(ms) / 1000).toFixed(1)} seconds, so prices stopped for a moment` }));
 parts.push(markets.stop);
 going(() => {
   const few = coins.filter((coin) => markets.isFew(coin, FEEDS.includes(`${coin}/USD`)));
@@ -422,6 +437,7 @@ const stopServer = await startServer({
   names,
   callers,
   waysOut: () => waysOut(session.tokens.map(({ engine }) => toBase58(engine)), { ...listed, [toBase58(session.random)]: [toBase58(FlybyRandom.v0_1.open.entrypoint)] }),
+  waits: catching.ms,
   onError,
   status: {
     ...where,

@@ -101,6 +101,7 @@ before(async () => {
     link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
     isLow: () => false,
     isFull: () => false,
+    waits: () => 0,
     waysOut: () => new Map(),
     names: startNames(join(dir, "names.json"), (e) => errors.push(e)),
     callers: new Callers(),
@@ -1523,6 +1524,35 @@ test("a call that the engine never took is no better off once the session is ful
   assert.equal(engine.asked, 3);
 });
 
+test("while the blocks wait for the computer's clock, only what brings money out goes on, and what ran before", async (t) => {
+  let waits = 0;
+  const engine = await loud(t, 9738, { waits: () => waits });
+  const from = "8.9.8.3";
+  assert.equal(await engine.send(from, { hash: "before" }), 200);
+  const told = async (params: object, headers: Record<string, string> = { "x-forwarded-for": from }) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params });
+    const answer = await fetch("http://127.0.0.1:9738/rpc", { method: "POST", headers, body });
+    return (await answer.json()).error?.message;
+  };
+  waits = 40_000;
+  const { asked } = engine;
+  assert.match(await told({ hash: "tap" }), /clock .* set back.* 40 seconds/);
+  assert.equal(engine.asked, asked, "the engine never got it");
+  assert.equal(await told({ hash: "out", isExit: true }), undefined);
+  assert.equal(await told({ hash: "before" }), undefined);
+  // The operator's own programs come from this computer.
+  assert.equal(await told({ hash: "keeper" }, {}), undefined);
+  assert.equal(engine.asked, asked + 3);
+  waits = 300;
+  const from2 = performance.now();
+  assert.equal(await told({ hash: "soon" }), undefined);
+  assert(performance.now() - from2 >= 299);
+  waits = 0;
+  const from3 = performance.now();
+  for (let i = 0; i < 50; i++) assert.equal(await told({ hash: `usual${i}` }), undefined);
+  assert(performance.now() - from3 < 2500, `${performance.now() - from3} ms for 50 calls`);
+});
+
 test("whoever rents a range of addresses may log four callers' worth, whatever each of them logs", async (t) => {
   const engine = await loud(t, 9728);
   let sent = 0;
@@ -2533,4 +2563,15 @@ test("the status says that the session rests, without waking it, and hears that 
   rests = false;
   assert(!("resting" in (await ask("?open"))));
   assert.deepEqual([held, called], [1, 0]);
+});
+
+test("the status says for how many seconds the session takes no calls, if a call can't wait for that itself", async (t) => {
+  let waits = 0;
+  t.after(await startServer({ ...options, port: 9736, waits: () => waits }));
+  const said = async () => (await (await fetch("http://127.0.0.1:9736/status")).json()).waits;
+  assert.equal(await said(), undefined);
+  waits = 900;
+  assert.equal(await said(), undefined);
+  waits = 39_100;
+  assert.equal(await said(), 40);
 });

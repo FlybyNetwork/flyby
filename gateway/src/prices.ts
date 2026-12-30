@@ -30,6 +30,8 @@ const nanoseconds = (ms: number) => BigInt(Math.round(ms)) * 1_000_000n;
 export interface PriceSource {
   /** `at` is when the source said it, by this clock. */
   latest(): { price: number; at: number; /** The source itself warns of it. */ isDoubted?: boolean; /** What it is made from is unusually far apart. */ isUnsettled?: boolean } | undefined;
+  /** Why it has none, if it had none when it was last asked. */
+  why?(): string | undefined;
   stop(): void;
 }
 
@@ -37,7 +39,11 @@ export interface PriceSource {
 export const since = (time: number) => Math.abs(Date.now() - time);
 
 /** A source that says nothing for as long as it is `off`. */
-export const unless = (off: () => boolean, source: PriceSource): PriceSource => ({ latest: () => (off() ? undefined : source.latest()), stop: source.stop });
+export const unless = (off: () => boolean, source: PriceSource): PriceSource => ({
+  ...source,
+  latest: () => (off() ? undefined : source.latest()),
+  why: () => (off() ? "The operator stopped it" : source.why?.()),
+});
 
 /** Which of the prices `known` a list in JSON stops, and what else it names. */
 export function stoppedIn(text: string, known: string[]) {
@@ -67,28 +73,36 @@ export function careful(source: PriceSource, onError: (error: unknown) => void):
 /** What is posted and shown comes from one of these, so that no price goes out without its mark. */
 export interface CalmSource extends PriceSource {
   latest(): (NonNullable<ReturnType<PriceSource["latest"]>> & { isUnsettled: boolean }) | undefined;
+  /** Why there is no price, and for how many seconds. */
+  missing(): { why: string; seconds: number } | undefined;
 }
 
 const CALM_MS = 5000;
 /** A price is also unsettled at a start, and for five seconds after it was or there was none, whatever the cause. */
 export function calm(source: PriceSource): CalmSource {
   let stirred = performance.now();
+  /** When there was one last, if there is none. */
+  let gone: number | undefined;
+  const latest = () => {
+    const now = source.latest();
+    if (!now || now.isUnsettled) stirred = performance.now();
+    gone = now ? undefined : (gone ?? performance.now());
+    return now && { ...now, isUnsettled: performance.now() - stirred < CALM_MS };
+  };
   return {
     ...source,
-    latest: () => {
-      const now = source.latest();
-      if (!now || now.isUnsettled) stirred = performance.now();
-      return now && { ...now, isUnsettled: performance.now() - stirred < CALM_MS };
-    },
+    latest,
+    missing: () => (latest() || gone === undefined ? undefined : { why: source.why?.() ?? "The gateway can't tell why", seconds: Math.floor((performance.now() - gone) / 1000) }),
   };
 }
 
 /** The feeds that have a source, as /status has them, each time as their price is then. */
-export const shown = (feeds: { name: string; engine: string }[], sources: Map<string, PriceSource>) =>
+export const shown = (feeds: { name: string; engine: string }[], sources: Map<string, CalmSource>) =>
   feeds.filter(({ name }) => sources.has(name)).map(({ name, engine }) => ({
     name,
     engine,
-    get unsettled() { return (sources.get(name)!.latest()?.isUnsettled ?? true) || undefined; },
+    get unsettled() { return sources.get(name)!.latest()?.isUnsettled || undefined; },
+    get missing() { return sources.get(name)!.missing(); },
   }));
 
 type Push = ReturnType<typeof pushOf>;

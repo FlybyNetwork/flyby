@@ -101,6 +101,10 @@ const MAY_LOG = 100_000;
 const TOLD_MS = 10_000;
 const ASKED_MS = 1000;
 const FULL = "This session has nearly run out of room, so until its operator makes room it";
+/** What to tell while the blocks wait for this computer's clock. */
+export const setBack = (ms: number) => `The clock of this session's computer was set back, so it takes calls again in ${ms < 120_000 ? `${Math.ceil(ms / 1000)} seconds` : `${Math.ceil(ms / 60_000)} minutes`}. Withdrawals go on`;
+/** A call waits for so long itself, and is refused if it had to wait for longer. */
+const WAITED_MS = 1000;
 /** Cash-outs a second for each caller while nothing else is taken, how many at once (as many as fit one call), and how many times as much from all. */
 const EXITS = 0.5;
 const EXITS_BURST = 16;
@@ -189,6 +193,8 @@ export interface ServerOptions {
   isFull: () => boolean;
   /** What may still be called then. */
   waysOut: () => WaysOut;
+  /** For how many milliseconds the blocks' time stands still, as this computer's clock was set back. */
+  waits: () => number;
   names: Names;
   callers: Callers;
   /** Funds an engine account, and a Stellar one if given, and tells whether the XLM came.
@@ -466,7 +472,7 @@ export async function startServer(options: ServerOptions) {
         if (url.searchParams.has("shown")) pace.shown();
         if (url.searchParams.has("open")) pace.held();
         const { blockHeight } = await client.getChainTip({}, { signal: AbortSignal.timeout(ANSWER_MS) });
-        return json(who, response, { ...options.status, ...(options.status.council && options.line && { council: { ...options.status.council, ...atWork(options.line, its, Number(blockHeight), options.status) } }), ...(pace.alone() && { resting: true }), block: Number(blockHeight), ...(options.oldest() > 1 && { oldestBlock: options.oldest() }), ...options.room(), ...(url.searchParams.has("accounts") && { accounts: options.callers.accounts() }), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
+        return json(who, response, { ...options.status, ...(options.status.council && options.line && { council: { ...options.status.council, ...atWork(options.line, its, Number(blockHeight), options.status) } }), ...(pace.alone() && { resting: true }), ...(options.waits() > WAITED_MS && { waits: Math.ceil(options.waits() / 1000) }), block: Number(blockHeight), ...(options.oldest() > 1 && { oldestBlock: options.oldest() }), ...options.room(), ...(url.searchParams.has("accounts") && { accounts: options.callers.accounts() }), ...(options.isFull() && { full: true }), cashOuts: cashOuts(), link: options.link() });
       }
       case "POST /rpc": {
         if (!background) await pace.called();
@@ -649,6 +655,12 @@ export async function startServer(options: ServerOptions) {
     if (!waits && !asked.fits(who, MAX_ASKED_EACH)) throw new Refusal(429, "Too many questions at once");
     const mayLog = method === "sendTransaction" && news.isOn() ? MAY_LOG : 0;
     let settleLogs: ReturnType<typeof keeps>;
+    // The feeds take no price meanwhile, so whoever knows better could play at an old one. The operator's own programs have to go on.
+    const behind = method === "sendTransaction" && !own ? options.waits() : 0;
+    if (behind > WAITED_MS) {
+      const { count, before } = options.journal.exits(params, options.waysOut());
+      if (!count && !(before !== undefined && (await hasTaken(before)))) return refused(id, setBack(behind));
+    } else if (behind) await sleep(behind);
     if (method === "sendTransaction") {
       // The operator's own programs settle and pay out.
       const isFull = options.isFull() && !isOurs(who);

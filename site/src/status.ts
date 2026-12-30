@@ -49,8 +49,8 @@ onSession((s, crowded) => {
     for (const name of ["blocks", "btc", "xlm", "link", "cashouts", "money", "disk", "memory", "council"]) show(name, undefined, crowded ? "Unknown until then" : "Unknown while the session isn't answering");
     return;
   }
-  const { closing, full } = s.status;
-  show("session", !closing && !full, closing ? "It's about to end. Withdraw what you have in it" : full ? "Nearly out of room, so it takes only withdrawals" : "It answers");
+  const { closing, full, waits } = s.status;
+  show("session", !closing && !full && !waits, waits ? `Its computer's clock was set back, so it takes only withdrawals for ${waits < 120 ? `${waits} seconds` : `${Math.ceil(waits / 60)} minutes`}` : closing ? "It's about to end. Withdraw what you have in it" : full ? "Nearly out of room, so it takes only withdrawals" : "It answers");
   if (s.perSecond !== undefined) {
     const pace = `${paceText(s)} a second`;
     show("blocks", s.perSecond > 0, s.perSecond === 0 ? "No new blocks" : !isResting(s) ? pace : isLow(s.status) ? `Slowed down to save room, ${pace}` : s.status.onDemand ? `Idle, ${pace}. A call gets one at once` : `Resting, ${pace}. Any call wakes it`);
@@ -90,7 +90,8 @@ async function price(name: string, feed: string) {
       await new Promise((done) => setTimeout(done, 1500));
       return price(name, feed);
     }
-    if (now - last.seen > STUCK_MS) show(name, false, "It has stopped");
+    const missing = status.feeds.find((f) => f.name === feed)?.missing;
+    if (now - last.seen > STUCK_MS) show(name, false, `It has stopped${missing ? `. ${missing.why}` : ""}`);
   } catch (e) {
     if (status && !isCrowded(e)) show(name, false, "It can't be read");
   }
