@@ -67,7 +67,7 @@ const signIn = startSignIn({
   keeps: "Your XLM and your bets are kept by this browser. Withdraw before you clear its data.",
   stays: () => {
     const down = inBets();
-    return [balance ? `${xlm(balance)} XLM` : "", down ? `${written(down)} XLM in bets` : ""].filter(Boolean).join(" and ") || undefined;
+    return down ? `${written(down)} XLM in bets` : undefined;
   },
 });
 const { flyby, contracts } = await joined;

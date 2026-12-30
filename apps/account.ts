@@ -100,6 +100,8 @@ export class Account {
   /** The tokens that this page has seen the app allowed to take. */
   private wasLet = new Set<string>();
   protected since = 0n;
+  /** What keys that were put aside have here, until it's brought to those of now. */
+  readonly behind = new Map<string, { token: string; amount: bigint }>();
 
   constructor(flyby: Flyby, app: ContractAddress, options: AccountOptions) {
     const { name } = options;
@@ -129,8 +131,11 @@ export class Account {
         const wallet = this.flyby.wallet(seed), older = wallet.account.address;
         for (const { engine } of this.flyby.status.tokens) {
           const token = engineAddress(engine), amount = await this.flyby.balance(token, older);
-          if (!amount || older === this.address) continue;
+          if (!amount || toBase58(older) === toBase58(this.address)) continue;
+          const place = `${engine}-${toBase58(older)}`;
+          this.behind.set(place, { token: engine, amount });
           const { receipt } = await run(wallet, ERC20.v0_1.transfer.invocation(token, gas(), { receiver: this.address, amount }));
+          this.behind.delete(place);
           this.changed(receipt.blockHeight);
         }
       } catch (e) {

@@ -48,8 +48,7 @@ try {
     keeps: "Your dollars and your squares are kept by this browser. Withdraw before you clear its data.",
     stays: () => {
       const open = bets.running.length;
-      const parts = [money !== undefined && money >= DOLLAR / 100n ? dollars(money) : "", open ? `${open} open ${open === 1 ? "square" : "squares"}` : ""];
-      return parts.filter(Boolean).join(" and ") || undefined;
+      return open ? `${open} open ${open === 1 ? "square" : "squares"}` : undefined;
     },
   });
 } catch (e) {

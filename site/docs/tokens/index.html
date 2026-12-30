@@ -61,5 +61,14 @@ fn pay_out(&amp;mut self, to: &amp;StellarAddress, amount: i128);</code></pre>
 <ul>
 <li>What your contract holds for a user counts if it says so with <a href="#in-your-contract"><code>hold_for</code></a>.</li>
 </ul>
+<p>In our apps “Your money” also shows what earlier sessions still have for a user, each with its file. It has these limits:</p>
+<ul>
+<li>The hub counts what it holds for a Stellar address per address, not per app. So several apps may show the same sum, and it's paid once.</li>
+<li>If the browser doesn't know all tokens of an earlier session, the line says so. It then stays in the list, as there may be more.</li>
+<li>What an earlier session holds for a stream or a budget that was opened without a login isn't shown.</li>
+<li>If the browser's storage is full, a line may not be removable until there's room.</li>
+<li>If you take money out in another tab and come back within two minutes, you still see the old sum. Close “Your money” and open it again to see the new one.</li>
+<li>With many earlier sessions, what you're told at a log-out gets long.</li>
+</ul>
 </section>
 </article>

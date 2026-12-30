@@ -52,7 +52,7 @@ const signIn = startSignIn({
   button: $("account"),
   names: false,
   keeps: "Your XLM and your stream are kept by this browser. End the stream and withdraw before you clear its data.",
-  stays: () => [balance >= TOKEN ? `${xlm(balance)} XLM` : "", now && !now.over ? "a running stream" : ""].filter(Boolean).join(" and ") || undefined,
+  stays: () => (now && !now.over ? "a running stream" : undefined),
 });
 const { flyby, contracts } = await joined;
 const app = engineAddress(contracts.app);

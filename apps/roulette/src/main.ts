@@ -17,7 +17,7 @@ import { type Latest, startLook } from "./look.ts";
 import { Player, whyNot } from "./player.ts";
 import { roundNow, seated, takes, tappedBefore, TRAVEL_MS } from "./seat.ts";
 import { startSounds } from "./sounds.ts";
-import { atTable, BETS_MS, broughtBy, called, CENT, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
+import { atTable, BETS_MS, broughtBy, called, CHIPS, closes, DOLLAR, dollars, due, inUnits, type Laid, LEAST, most, roundAt, spoken, SPOTS, taken, toneOf, total } from "./table.ts";
 import { ballAt, clicks, LANDS_MS, type Run, runTo, wheelAt } from "./wheel.ts";
 
 /** Stellar closes a ledger about every five seconds. A ball that runs for longer than this is said to wait for one. */
@@ -61,10 +61,7 @@ const signIn = startSignIn({
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   keeps: "Your dollars and your bets are kept by this browser. Withdraw before you clear its data.",
-  stays: () => {
-    const parts = [money !== undefined && money >= CENT ? dollars(money) : "", ...atStake()];
-    return parts.filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1") || undefined;
-  },
+  stays: () => atStake().filter(Boolean).join(", ").replace(/, ([^,]*)$/, " and $1") || undefined,
 });
 const play = startSounds($<HTMLButtonElement>("mute"));
 const clock = sessionClock();
