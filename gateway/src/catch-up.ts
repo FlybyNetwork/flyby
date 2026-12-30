@@ -1,6 +1,6 @@
 import type { ContractAddress } from "@thruputchain/client";
 import type { Client } from "@flyby/sdk";
-import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
+import { FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 
 /** Blocks less far ahead of this clock are nothing to wait for. */
 const MOST_MS = 100;
@@ -21,6 +21,12 @@ export async function lastTime(client: Pick<Client, "getChainTip" | "getBlockByH
 export async function landed(client: Client, feed: ContractAddress) {
   const { value } = await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
   return value ? Number(value.at / 1_000_000n) : undefined;
+}
+
+/** When the first price from `at` or later landed, both in milliseconds. */
+export async function firstFrom(client: Client, feed: ContractAddress, at: number) {
+  const { value } = await FlybyMoments.v0_1.first.view({ client, address: feed, args: { at: BigInt(at) * 1_000_000n } });
+  return value ? Number(value.quote.at / 1_000_000n) : undefined;
 }
 
 /** Whether each of the feeds has a price from a block after `since`. */

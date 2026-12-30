@@ -17,6 +17,8 @@ import { columnAt, COLUMNS, DOLLAR, LEAD, PAIRS } from "../../apps/tapline/src/m
 import { BARE } from "../../apps/tapline/src/odds.ts";
 import { Tapline } from "../../apps/tapline/src/tapline.ts";
 import { engineCode } from "../src/artifacts.ts";
+import { firstFrom } from "../src/catch-up.ts";
+import { tellGaps } from "../src/gaps.ts";
 import { calm, canMark, PRICE as UNIT, postPrices, together } from "../src/prices.ts";
 import { startSession } from "../src/session.ts";
 import { whole } from "../src/whole.ts";
@@ -125,4 +127,31 @@ test("a session that began with an older feed starts again, and its unsettled pr
   await shows(() => isPosted(old), true, "the older feed has the price");
   await shows(() => isPosted(now), true, "and so has the other");
   assert.deepEqual(errors, []);
+});
+
+test("a source that is silent for a second leaves one line, which says how long the feed went without", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-"));
+  const session = await startSession({ dir, stellar: NETWORKS.local, port: 9797, blockMs: 10, report: () => {}, onError: console.error });
+  t.after(async () => {
+    await session.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const feed = session.feeds[0]!.engine, said: string[] = [];
+  let hears = true;
+  const source = { latest: () => (hears ? { price: 1, at: Date.now() } : undefined), why: () => (hears ? undefined : "Nobody is heard"), stop() {} };
+  const pace = { blockMs: () => 10, resting: () => false };
+  const gaps = tellGaps("BTC/USD", source, (at) => firstFrom(session.client, feed, at), pace, ({ why }) => said.push(why));
+  t.after(gaps.stop);
+  t.after(postPrices(session.wallet, feed, gaps.source, pace, (e) => console.warn("a price", e)));
+  await shows(async () => (await firstFrom(session.client, feed, Date.now() - 300)) !== undefined, true, "the feed has a price");
+  await sleep(2000);
+  // A busy computer can leave gaps of its own.
+  const ofSource = () => said.filter((why) => why.includes("Nobody is heard"));
+  assert.deepEqual(ofSource(), []);
+  hears = false;
+  await sleep(1000);
+  hears = true;
+  await shows(async () => ofSource().length, 1, "the gap is told");
+  const [, ms] = /^BTC\/USD got no price for (\d+) ms from /.exec(ofSource()[0]!)!;
+  assert(Number(ms) >= 1000 && Number(ms) < 2500, `${ms} ms`);
 });
