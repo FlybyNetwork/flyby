@@ -2,12 +2,14 @@ import { engineAddress, type Flyby, openFlyby } from "@flyby/sdk";
 import { able, whyNot } from "../../buttons.ts";
 import { GATEWAY } from "../../gateway.ts";
 import { keysFor } from "../../lent.ts";
+import { whenMoved } from "../../moved.ts";
 import { Trip } from "./trip.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
 const say = (text: string) => { $("notice").textContent = text; };
 
 const contracts = await (await fetch("/app.json")).json();
+whenMoved("/app.json", () => location.reload(), contracts.app);
 // Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
 const flyby = await openFlyby(GATEWAY, { expect: contracts }).catch((e) => void console.warn(e));
 const { owner, player } = await Promise.resolve(contracts.home).then(keysFor).catch((e) => {

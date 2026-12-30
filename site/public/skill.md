@@ -311,6 +311,7 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
 - Keep a page up to date with `flyby.watch({ contracts, read, show })`, which reads again after each event of your
   contracts. Call its `again()` after your own calls. An event comes seconds before Stellar has the commit. If the page also shows a number from Stellar, read that again until it has the new round.
 - Read addresses from `flyby.status`; never write them into the code.
+- After a new deploy, a page that's open would go on with the old contracts. So keep the starter's `whenMoved`, from [`apps/moved.ts`](https://github.com/FlybyNetwork/flyby/blob/main/apps/moved.ts), which reloads it once `/app.json` names another `app`.
 - If a record may be on another session, `await findSession(flyby.status, app, key)` opens the one that holds it.
 
 ## Mistakes to avoid
