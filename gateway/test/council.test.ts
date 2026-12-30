@@ -39,6 +39,7 @@ import { THRUPUT } from "../src/version.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
 import { witness } from "../src/witness.ts";
 import { whole } from "../src/whole.ts";
+import { underWay } from "./under-way.ts";
 
 const net = NETWORKS.local;
 const root = mkdtempSync(join(tmpdir(), "flyby-"));
@@ -142,8 +143,10 @@ async function stopAll() {
   // The session ends what it runs for apps and Stellar, then its workers, its journal, the copy of the engine's index and the engine.
   const stopped = Promise.all(members.map((m, i) => step(`member ${i + 1}`, m.stop()))).then(() => step("the session", session?.stop()));
   let limit: NodeJS.Timeout;
-  const late = new Promise((_, fail) => (limit = setTimeout(() => fail(new Error(
-    `After a minute this still hangs: ${[...open].join(", ")}. Done before: ${over.join(", ") || "nothing"}. It waits for: ${process.getActiveResourcesInfo().join(", ")}`)), 60_000)));
+  const late = new Promise((_, fail) => (limit = setTimeout(async () => {
+    const [handles, functions] = [process.getActiveResourcesInfo().join(", "), await underWay().catch((e) => [`Not known: ${e}`])];
+    fail(new Error(`After a minute this still hangs: ${[...open].join(", ")}. Done before: ${over.join(", ") || "nothing"}. It waits for: ${handles}. Under way:\n${functions.join("\n")}`));
+  }, 60_000)));
   await Promise.race([stopped, late]).finally(() => clearTimeout(limit));
 }
 after(async () => {
