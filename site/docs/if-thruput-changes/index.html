@@ -48,15 +48,14 @@
 <div class="wide" tabindex="0" role="region" aria-label="Lines that depend on Thruput"><table class="plain">
 <thead><tr><th></th><th>Counter</th><th>Single offer</th></tr></thead>
 <tbody>
-<tr><td><b>Stays</b>: contract on Stellar</td><td>173</td><td>302</td></tr>
+<tr><td><b>Stays</b>: contract on Stellar</td><td>179</td><td>302</td></tr>
 <tr><td><b>Stays</b>: the record and its rules</td><td>17</td><td>12</td></tr>
-<tr><td><b>Stays</b>: tests on Stellar</td><td>76</td><td>366</td></tr>
-<tr><td><b>Written again</b>: contract on the session</td><td>177</td><td>117</td></tr>
-<tr><td><b>Written again</b>: its tests</td><td>482</td><td>157</td></tr>
-<tr><td><b>To check</b>: lines of the page and <code>deploy.ts</code> that call that contract or name its types</td><td>19 of 254</td><td>14 of 351</td></tr>
+<tr><td><b>Stays</b>: tests on Stellar</td><td>101</td><td>366</td></tr>
+<tr><td><b>Written again</b>: contract on the session</td><td>181</td><td>120</td></tr>
+<tr><td><b>Written again</b>: its tests</td><td>528</td><td>213</td></tr>
 </tbody>
 </table></div>
-<p>The rules in <a href="/docs/stellar/#record"><code>record.rs</code></a> are plain Rust that both contracts compile, so what you put there isn't written again.</p>
+<p>The rules in <a href="/docs/stellar/#record"><code>record.rs</code></a> are plain Rust that both contracts compile, so what you put there isn't written again. On the page and in <code>deploy.ts</code>, check the lines that call the session's contract or name its types.</p>
 <p>We haven't moved an app to another engine, so we can't say how long that takes.</p>
 <p>The port, the session's tokens, timers, random values and prices, <code>flyby-engine</code>, and the parts of the gateway, of a council's member, of a witness and of the TypeScript SDK that talk to the engine are written for Thruput too. They're ours to change.</p>
 </section>
