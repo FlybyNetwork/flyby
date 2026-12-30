@@ -35,6 +35,8 @@ test("a program that did its jobs a moment ago passes, and one that fails, never
   await assert.rejects(lives("The house", url, undefined, 10), /^Error: The house: the last time that all its jobs went well was 20/);
   setTimeout(() => { at = Date.now(); }, 50);
   await lives("The house", url, undefined, 500);
+  at = Date.now() + 86_400_000;
+  await assert.rejects(lives("The house", url, undefined, 10), /is later than now, so a clock is or was wrong/);
   at = 0;
   await assert.rejects(lives("The house", url, undefined, 10), /before its start/);
   // It only just started, and did nothing yet.
