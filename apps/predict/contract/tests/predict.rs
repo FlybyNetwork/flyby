@@ -1029,6 +1029,43 @@ fn a_bet_that_ends_as_another_timer_sends_is_told_to_stellar_too() {
     }
 }
 
+/// One call ends all of a player's bets that are over, so their other timers find nothing to do. Those hold up nobody's end,
+/// also while another timer is about to send: else Bob's bet would go by the history, and lose.
+#[test]
+fn timers_with_nothing_left_to_end_hold_up_no_other_bet() {
+    for (bets, takes) in [(1, 2), (5, 2), (10, 2), (14, 3), (19, 3)] {
+        let g = Game::new();
+        let first = g.bet("carol", true, 1);
+        g.price(3000, 500);
+        let second = g.bet("carol", true, 1);
+        assert_eq!(told(&g.end(&first, 501))[0].counts[0], 1);
+        let mut all: Vec<Bet> = (0..bets).map(|_| g.place("alice", true, 1)).collect();
+        all.push(g.place("bob", true, 1));
+        let mut theirs = g.begin(&all);
+        let bob = theirs.pop().unwrap();
+        // This one's timer comes again to tell Stellar, and is late.
+        assert_eq!(told(&g.end(&second, 501)), []);
+        assert!(g.task(&second).is_some());
+
+        // Bob wins at the newest price. The middle of the second that he ends in is lower than where he began.
+        let over = g.end_of(&bob);
+        g.price(over - 5, 400);
+        g.price(over - 3, 502);
+        for block in 1.. {
+            g.at(over + (block - 1) * 10);
+            theirs.retain(|bet| !g.try_tick(bet).is_success());
+            let ran = g.try_tick(&bob);
+            if ran.is_success() {
+                assert_eq!((bets, block), (bets, takes));
+                assert_eq!(settled(&ran), [(502, 1.95)]);
+                break;
+            }
+        }
+        // All that had nothing left to end fit into that last block.
+        assert!(theirs.is_empty() || bets > 11);
+    }
+}
+
 #[test]
 fn a_late_bet_takes_its_place_among_the_newest_or_is_only_counted() {
     let g = Game::new();

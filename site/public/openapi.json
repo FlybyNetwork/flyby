@@ -1391,6 +1391,10 @@
               "held": {
                 "type": "boolean",
                 "description": "True while nobody is paid, because the hub's books have less than the session owes. Otherwise left out"
+              },
+              "uncounted": {
+                "type": "boolean",
+                "description": "True after a start until the hub's books are counted for the first time. Nobody is paid before that. Otherwise left out"
               }
             }
           },
@@ -1459,6 +1463,10 @@
                   "failing": {
                     "type": "integer",
                     "description": "For how many seconds none get to Stellar. Otherwise left out"
+                  },
+                  "putOff": {
+                    "type": "integer",
+                    "description": "In how many seconds the next are posted, while they wait for longer than usual as the last ones cost much. What a cash-out needs is posted at once. Otherwise left out"
                   },
                   "closeFrom": {
                     "type": "integer",

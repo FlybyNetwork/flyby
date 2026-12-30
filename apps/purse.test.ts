@@ -1775,6 +1775,7 @@ test("money left in a session that was replaced is found by the note of its toke
       stellar.looks = 0;
       for (const one of [purse, open()]) {
         localStorage.setItem(then!["empty"], `${Date.now() - minutes * 60_000} ${ms}`);
+        one.before[0]!["counted"] = undefined;
         one.lookBefore(why);
         await settled(() => !!one.before[0]!.due && !one.before[0]!["isAsking"]);
       }
@@ -1783,10 +1784,9 @@ test("money left in a session that was replaced is found by the note of its toke
     const HOUR = 3_600_000;
     assert.deepEqual([Date.now() - at < 60_000, note()[1]], [true, HOUR]);
     assert.deepEqual([await asks(1, HOUR, "opened"), await asks(59, HOUR), await asks(23 * 60, 24 * HOUR)], [0, 0, 0]);
-    // The first page knows it already, unless the player opens the panel.
     assert.deepEqual([await asks(3, HOUR, "opened"), note()[1]], [12, HOUR]);
-    assert.deepEqual([await asks(61, HOUR), note()[1]], [6, 24 * HOUR]);
-    assert.equal(await asks(25 * 60, 24 * HOUR), 6);
+    assert.deepEqual([await asks(61, HOUR), note()[1]], [12, 24 * HOUR]);
+    assert.equal(await asks(25 * 60, 24 * HOUR), 12);
     localStorage.removeItem(then!["empty"]);
   }
   localStorage.removeItem("app-older-guest-0");

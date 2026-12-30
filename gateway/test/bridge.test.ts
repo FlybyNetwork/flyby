@@ -1640,6 +1640,37 @@ test("an app's share from an earlier version whose clock ran ahead holds up its 
   await b.stop();
 });
 
+test("an app over its share waits for no more than a day, however many of its records go home, and a higher share frees it at the next start", async () => {
+  const [hub, engine, busy] = [new PretendHub(), new PretendEngine(), address(8)];
+  hub.fee = 40n;
+  const all = Array.from({ length: 13 }, (_, i) => BigInt(i + 1));
+  for (const d of all) hub.give(fromEngine(busy), d);
+  const last = () => hub.records.get(`${fromEngine(busy)}/13`)!.commits;
+  const start = (saved: Partial<Progress>, appFees: bigint) => open(hub, saved, engine, {}, undefined, undefined, undefined, undefined, undefined, appFees);
+  const b = start({}, 100n);
+  // One after the other, so that each costs a fee of its own.
+  for (const d of all.slice(0, 12)) {
+    engine.release(d, 1n, busy);
+    await until(`record ${d} at home`, () => !hub.records.has(`${fromEngine(busy)}/${d}`));
+  }
+  engine.commit([13n], 1n, ["a1"], undefined, undefined, busy);
+  await clock.sleep(1500);
+  assert.deepEqual([last(), b.health().over], [0n, 1]);
+  await b.stop();
+  const saved = structuredClone(b.saved.current!);
+  const same = start(structuredClone(saved), 100n);
+  await clock.sleep(1500);
+  assert.equal(last(), 0n);
+  clock.pass(86_400_000);
+  await until("the commit after a day", () => last() === 1n);
+  await same.stop();
+  hub.records.get(`${fromEngine(busy)}/13`)!.commits = 0n;
+  const more = start({ ...saved, costs: saved.costs!.map(([app]) => [app, clock.time() + 1.9 * 86_400_000]) }, 100_000n);
+  await until("the commit with a higher share", () => last() === 1n);
+  assert.equal(more.health().over, undefined);
+  await more.stop();
+});
+
 test("one app's commits wait once it has cost its share, and its records still go home", async () => {
   const hub = new PretendHub();
   hub.fee = 40n;
@@ -1691,6 +1722,8 @@ function taker(t: TestContext, most?: number) {
     next: () => payments.next(false),
     paid: (out: CashOut) => payments.paid(out),
     health: () => payments.health(),
+    owes: () => payments.owes(),
+    failed: (out: CashOut, refused: boolean, why?: number) => payments.failed(out, refused, why),
     unpaid: () => payments.unpaid().get("xlm"),
     /** How many of so many went at once. */
     take: (times: number, to = "greedy") => Array.from({ length: times }, () => (payments.owe([cashOut(to, ++total, 1n)]), drain().length)).reduce((a, b) => a + b, 0),
@@ -1806,6 +1839,48 @@ test("a lower number of payouts a day holds for what was asked while one was on 
   assert.deepEqual([drain(), health().spaced], [[], 1]);
   t.mock.timers.tick(12 * HOUR);
   assert.deepEqual([drain(), health().spaced], [["shop"], undefined]);
+});
+
+test("a payout whose turn has come waits like any other, however often a try gets no answer", (t) => {
+  const { owe, next, health, owes, failed } = taker(t, 1);
+  owe(cashOut("shop", 1n, 1n));
+  owe({ ...cashOut("shop", 1n, 1n), player: new Uint8Array(32).fill(7), payer: cashOut("shop", 1n).player });
+  failed(next()!, true, 13);
+  assert.deepEqual([owes(), health().waiting, health().spaced], [false, 0, 1]);
+  t.mock.timers.tick(24 * HOUR + 300_000);
+  // Before anyone tries.
+  assert.deepEqual([owes(), health().waiting, health().spaced], [true, 1, undefined]);
+  assert(Math.abs(health().seconds - 300) <= 1, `${health().seconds}`);
+  for (let i = 0; i < 20; i++) {
+    const out = next();
+    if (out) failed(out, false);
+    t.mock.timers.tick(60_000);
+  }
+  assert.deepEqual([health().waiting, health().spaced], [1, undefined]);
+  assert(Math.abs(health().seconds - 1500) <= 1, `${health().seconds}`);
+});
+
+test("payouts whose turn has come share the row with those who came since, and one payer's many hold up nobody", (t) => {
+  const { owe, next, paid, health } = taker(t, 1);
+  const [app, other] = [new Uint8Array(32), new Uint8Array(32).fill(1)];
+  const player = (n: number) => new Uint8Array(32).fill(n % 200 + 2).fill(n >> 8, 0, 1).fill(n & 255, 1, 2);
+  for (let n = 0; n < 1000; n++) owe({ ...cashOut("shop", 1n, 1n), player: player(n), payer: app });
+  owe({ ...cashOut("friend", 1n, 1n), player: player(2000), payer: other });
+  owe({ ...cashOut("friend", 1n, 1n), player: player(2001), payer: other });
+  for (let i = 0; i < 2; i++) paid(next()!);
+  assert.equal(health().spaced, 1000);
+  t.mock.timers.tick(24 * HOUR + 1);
+  // One more comes each time that one is paid.
+  const went: string[] = [];
+  for (let n = 0; n < 2000; n++) {
+    owe({ ...cashOut(`new${n}`, 1n, 1n), player: player(3000 + n), payer: player(3000 + n) });
+    const out = next()!;
+    went.push(out.to);
+    paid(out);
+  }
+  assert(went.slice(0, 20).includes("friend"), `${went.indexOf("friend")}`);
+  assert(went.slice(0, 200).filter((to) => to.startsWith("new")).length >= 40);
+  assert(went.filter((to) => to === "shop").length >= 900, `${went.filter((to) => to === "shop").length}`);
 });
 
 /** An account by its number, as the engine's events have real ones. */
@@ -2535,7 +2610,7 @@ test("a payments file of every older kind is read, and yesterday's payout goes b
     let payments = openPayments(file, most);
     const kind = `${columns}, ${mark}, ${most}`;
     const { waiting, seconds, failed, fullOrFrozen } = payments.health();
-    assert.deepEqual([waiting, failed, fullOrFrozen], [2, 1, hasWhy && !mark ? 1 : undefined], kind);
+    assert.deepEqual([waiting, failed, fullOrFrozen], [hasLanes ? 3 : 2, 1, hasWhy && !mark ? 1 : undefined], kind);
     assert(seconds >= 86_400 && seconds < 86_500, `${seconds} s, ${kind}`);
     const take = () => {
       const out = payments.next(false);
@@ -2555,7 +2630,7 @@ test("a payments file of every older kind is read, and yesterday's payout goes b
     assert.equal(take(), undefined, kind);
     payments.close();
     payments = openPayments(file, most);
-    assert.deepEqual([payments.health().waiting, payments.health().failed, payments.health().fullOrFrozen], [0, 1, undefined], kind);
+    assert.deepEqual([payments.health().waiting, payments.health().failed, payments.health().fullOrFrozen], [Number(hasLanes), 1, undefined], kind);
     payments.close();
   }
 });
@@ -3659,6 +3734,24 @@ test("after a long absence a request doesn't wait for what came after its record
   await until("the asking", () => at !== undefined, 200);
   await b.stop();
   assert(at! > 90n && at! < 500n, `${at}`);
+});
+
+test("the log tells once of a record that its app agrees to let go and keeps", async (t) => {
+  t.after(() => mock.restoreAll());
+  mock.method(FlybyPort.v0_1.delegation, "view", async () => ({ value: { engine_app: new Uint8Array(32).fill(9), app: APP } }));
+  const b = open(new PretendHub(), { releases: [7n] }, undefined, { executeAndWait: async () => {} });
+  const told = () => b.events.filter((e) => e.kind === "stuck" && e.what === "release of 7");
+  await clock.sleep(60_000);
+  assert.equal(told().length, 0);
+  await clock.sleep(300_000);
+  assert.equal(told().length, 1);
+  for (let i = 0; i < 3; i++) {
+    clock.pass(600_000);
+    await clock.sleep(2000);
+  }
+  await b.stop();
+  assert.equal(told().length, 1);
+  assert.match((told()[0] as { why: string }).why, /says yes each time that it's asked, and keeps the record/);
 });
 
 test("apps that were asked in vain do not take the places of those asked for the first time", async (t) => {

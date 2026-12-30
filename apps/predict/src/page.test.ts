@@ -480,7 +480,7 @@ test("a bet whose end is too long ago to find is over, and that is told once", a
   now += 3_600_000;
   await again();
   await wait(600);
-  assert.deepEqual([bets(), notice(), stays()], [[], "2 bets ended while you were away. Your balance is up to date.", "105 XLM"]);
+  assert.deepEqual([bets(), notice(), stays()], [[], "2 bets ended while you were away. Your balance is up to date.", undefined]);
   assert.equal(localStorage.getItem(key), null);
   const before = looked;
   await again();
@@ -543,10 +543,10 @@ test("an unchanged price is explained the first time, a missing one always, and 
 
 test("logging out says what is in the balance and in bets", async () => {
   await visit();
-  assert.equal(stays(), "100 XLM");
+  assert.equal(stays(), undefined);
   press(true);
   await wait(20);
-  assert.equal(stays(), "95 XLM and 5 XLM in bets");
+  assert.equal(stays(), "5 XLM in bets");
 });
 
 test("what old rounds owed is told once it has come", async () => {

@@ -114,8 +114,6 @@ const signIn = startSignIn({
   keeps: "Your money and your offers are kept by this browser. Cancel the offers and withdraw before you clear its data.",
   stays: () => {
     const parts = [
-      money.xlm >= TOKEN ? `${count(units(money.xlm), 2)} XLM` : "",
-      money.dollars >= TOKEN ? `${count(units(money.dollars), 2)} TESTUSD` : "",
       mine.length ? (mine.length > 1 ? `${mine.length} open offers` : "an open offer") : "",
       trader?.isComing ? "a deposit on its way" : "",
     ].filter(Boolean);

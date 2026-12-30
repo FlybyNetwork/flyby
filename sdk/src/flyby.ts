@@ -112,16 +112,17 @@ export interface Status {
    * of them has waited, and those that failed and are tried again. Of these, `noTrustline` go to an account without a
    * trustline, `tooLittle` would open one with less than 1 XLM, and `fullOrFrozen` go to one that takes no more of the token.
    * Those `spaced` are of holders who have had their share of today.
+   * After a start nobody is paid while the hub's books are `uncounted`, which takes a few seconds.
    * `closed` says of which tokens the hub pays nobody for now: its owner paused it, or the limit of the day is reached,
    * and about how long it stays so. That time isn't in `seconds`. */
-  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; spaced?: number; held?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
+  cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; spaced?: number; held?: boolean; uncounted?: boolean; closed?: Record<string, { why: "paused" | "limit"; seconds: number }> };
   /** The link to Stellar: for how many seconds commits wait without any landing, how many the app has that waits `longest` for one of its own,
    * how many records Stellar refuses, `againstRules` of them as they break a rule of their app, and how long ago its events and the session's
    * were `heard` and `read`. `over` counts the apps whose commits wait as they have cost their share of today's fees. With `reset`, Stellar's
    * network has begun again and the session's hub is gone. `newKeys` is the ledger from which other keys that were announced can sign in place
    * of the operator's and its council's. `index` is there once the engine's index of events is five minutes behind: for how many seconds, in
    * which nobody hears of new commits and cash-outs. Older gateways do not say. */
-  link?: { waiting: number; seconds: number; longest?: number; refused: number; againstRules?: number; heard: number; read?: number; over?: number; reset?: boolean; newKeys?: number; index?: number; results?: { seconds?: number; failing?: number; closeFrom?: number; closed?: boolean } };
+  link?: { waiting: number; seconds: number; longest?: number; refused: number; againstRules?: number; heard: number; read?: number; over?: number; reset?: boolean; newKeys?: number; index?: number; results?: { seconds?: number; failing?: number; putOff?: number; closeFrom?: number; closed?: boolean } };
 }
 
 /** An event as it comes off the stream; pass it to a contract binding's `decodeEvent`. */

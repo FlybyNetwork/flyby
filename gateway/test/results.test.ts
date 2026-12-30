@@ -573,18 +573,20 @@ test("results that are refused for their size go in smaller parts", async (t) =>
 test("results that cost much come less often, and new accounts are let in by time", async (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
   bothClocks(t);
-  const { add, hub, round } = start(t, 300_000);
+  const { add, hub, posting, round } = start(t, 300_000);
   add(mint(HOUSE, usd(5000)), ...crowd(700).map((p) => send(HOUSE, p, usd(2))));
   // 5 XLM of 500 a day are a hundredth of it, 864 seconds.
   hub.fee = 12_500_000n;
   assert.equal(await round(), 4);
   assert.equal(hub.said.size, 301);
+  assert.equal(posting.health().putOff, 864);
   t.mock.timers.tick(863_000);
   assert.equal(await round(), 0);
   t.mock.timers.tick(1000);
   hub.fee = 0n;
   await round();
   assert.equal(hub.said.size, 601);
+  assert.equal(posting.health().putOff, undefined);
   t.mock.timers.tick(299_000);
   assert.equal(await round(), 0);
   t.mock.timers.tick(1000);

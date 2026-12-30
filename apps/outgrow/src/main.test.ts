@@ -276,7 +276,7 @@ test("a stake that comes back opens the way for the next, and counts until then"
   await reconnect([]);
   await press();
   assert.equal(part("play").textContent, "You are in the next round");
-  assert.equal(signedIn.stays(), "105 XLM");
+  assert.equal(signedIn.stays(), "5 XLM in the arena");
   game.sitters[0] = undefined;
   on.out!({ seat: 0, name: ME, why: "back", by: 0, worth: STAKE });
   assert.ok(isOver());

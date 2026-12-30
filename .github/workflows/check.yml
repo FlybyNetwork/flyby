@@ -38,7 +38,7 @@ jobs:
           BUILT=1 cargo test --locked -p roulette gas_to_spare
           BUILT=1 cargo test --locked -p budget full_turn
           BUILT=1 cargo test --locked -p coinflip fits_into_its_gas
-          BUILT=1 cargo test --locked -p predict far_from_the_gas
+          BUILT=1 cargo test --locked -p predict -- far_from_the_gas nothing_left
           BUILT=1 cargo test --locked -p exchange far_from_the_gas
           BUILT=1 cargo test --locked -p stream gas_that_it_gets
         working-directory: engine
@@ -80,7 +80,7 @@ jobs:
           arg() { sed -n "s/^ARG $1=//p" ../live/member.Dockerfile; }
           URL=$(arg ENGINE) SHA256=$(arg ENGINE_SHA256)
           mkdir ~/ours && curl -sfL "$URL" -o ~/ours.tgz && echo "$SHA256  $HOME/ours.tgz" | sha256sum -c && tar -xzf ~/ours.tgz -C ~/ours
-          FLYBY_ENGINE=~/ours node --test --test-force-exit --test-concurrency=1 --test-shard=${{ matrix.half }}/2 test/server.test.ts test/node.test.ts test/journal.test.ts test/crash.test.ts test/roulette.test.ts test/council.test.ts test/engines.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts test/memory.test.ts test/unsettled.test.ts
+          FLYBY_ENGINE=~/ours node --test --test-force-exit --test-concurrency=1 --test-shard=${{ matrix.half }}/2 test/server.test.ts test/node.test.ts test/journal.test.ts test/crash.test.ts test/roulette.test.ts test/council.test.ts test/engines.test.ts test/limits.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts test/memory.test.ts test/unsettled.test.ts
         working-directory: gateway
       # All of it at once, the way the README says. An app or an oracle that cannot start is left out, and the rest goes on.
       # Also after a test that failed, so that one run tells of both.

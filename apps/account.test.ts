@@ -327,17 +327,19 @@ for (const isLate of [false, true]) test(`what keys that were put aside still ha
   const { flyby } = session(), key = (n: number) => JSON.stringify({ stellar: Array(32).fill(n), engine: Array(32).fill(n) });
   const mine = keys("app-test-keys").engine[0]!;
   const held = new Map([[mine, 5n], [101, 7n], [102, 0n], [103, 9n], [104, 11n]]);
-  const older = { "app-older-guest-0": key(101), [`app-older-${first}-0`]: key(102), [`app-older-${first}-1`]: key(104), [`app-older-${second}-0`]: key(103), "app-older-guest-1": "broken" };
+  const older = { "app-older-guest-0": key(101), [`app-older-${first}-0`]: key(102), [`app-older-${first}-1`]: key(104), [`app-older-${second}-0`]: key(103), "app-older-guest-1": "broken", "app-older-guest-2": key(105) };
   Object.assign(localStorage, older);
   const sent: [from: number, amount: bigint, to: string][] = [];
   flyby.status.tokens.pop();
   flyby.balance = async (_token, of) => held.get(of[0]!) ?? 0n;
   flyby.wallet = ((engine: Uint8Array) => ({
     account: { address: address(engine[0]!) },
-    executeAndWait: async ({ invocation }: { invocation: { amount: bigint; receiver: Uint8Array } }) => (sent.push([engine[0]!, invocation.amount, toBase58(invocation.receiver as never)]), { receipt: { blockHeight: 1n } }),
+    executeAndWait: async ({ invocation }: { invocation: { amount: bigint; receiver: Uint8Array } }) => (engine[0] === 105 ? assert.fail("no session tokens to pay for it") : sent.push([engine[0]!, invocation.amount, toBase58(invocation.receiver as never)]), { receipt: { blockHeight: 1n } }),
   })) as never;
   mock.method(ERC20.v0_1.transfer, "invocation", (_token: unknown, _gas: unknown, args: object) => args);
   const player = new Signed(flyby, address(1), { name: "app", start: 100n * TOKEN, spends: [] });
+  // What can't be brought is known to be there.
+  held.set(105, 13n);
   if (isLate) {
     await new Promise((done) => setTimeout(done, 20));
     held.set(101, 0n);
@@ -346,6 +348,7 @@ for (const isLate of [false, true]) test(`what keys that were put aside still ha
   await new Promise((done) => setTimeout(done, 20));
   mock.restoreAll();
   assert.deepEqual(sent.sort(([a], [b]) => a - b), [[101, 7n, toBase58(player.address)], [104, 11n, toBase58(player.address)]]);
+  assert.deepEqual([...player.behind.values()], [{ token: flyby.status.tokens[0]!.engine, amount: 13n }]);
   for (const place in older) {
     assert(localStorage.getItem(place), "kept all the same");
     localStorage.removeItem(place);

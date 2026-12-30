@@ -182,10 +182,11 @@ test("a record and tokens come home with the council's signatures", async () => 
   await until("the wait", () => session.cashOuts().waiting === 1);
   await sleep(3000);
   assert.equal(await paid(user), 0n);
-  assert.equal(session.cashOuts().held, undefined);
+  assert.deepEqual([session.cashOuts().held, session.cashOuts().uncounted], [undefined, true]);
   session.hold(true);
   assert.match(whyLate({ cashOuts: session.cashOuts(), link: session.link() }, xlm().stellar)!.text, /^Payouts are on hold.*goes out by itself/);
   session.hold(false);
+  assert.equal(session.cashOuts().uncounted, undefined);
   assert.equal(whyLate({ cashOuts: session.cashOuts(), link: session.link() }, xlm().stellar), undefined);
   await until("the cash-out", async () => (await paid(user)) === 20n * TOKEN);
 });

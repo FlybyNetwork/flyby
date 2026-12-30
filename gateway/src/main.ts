@@ -257,8 +257,13 @@ going(() => {
 going(() => (session.link().read >= SLOW ? "What the session sends to Stellar was not read for five minutes, so no commit, record or cash-out goes out" : undefined), "What the session sends to Stellar is read again");
 going(() => (session.link().heard >= SLOW ? "Nothing was heard from Stellar for five minutes" : undefined), "Stellar is heard again");
 let clock = 0;
+let isTold = false;
 // Whether Stellar can be reached is told of above.
-const checkingClock = setInterval(() => void clockOff(stellar.rpcUrl).then((now) => (clock = now), () => {}), 60_000);
+const checkingClock = setInterval(() => void clockOff(stellar.rpcUrl).then((now) => {
+  if (!Number.isNaN(now)) clock = now;
+  else if (!isTold) log({ kind: "warning", why: "The Stellar server doesn't tell the time, so nobody can say whether this computer's clock is right" });
+  isTold ||= Number.isNaN(now);
+}, () => {}), 60_000);
 parts.push(() => clearInterval(checkingClock));
 going(() => clockFault(clock), "This computer's clock is right again");
 const catching = await catchUp(async () => {
