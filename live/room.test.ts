@@ -61,6 +61,22 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   assert.match(await says(30, [[12, 30]]), /^ok: 30 GB free/);
   assert.match(await says(29, [[12, 29]]), /^now: 29 GB free/);
   assert.match(await says(8, [[12, 20]]), /^now: 8 GB free, 0\.0 days/);
+  // A session that lets old blocks go fills its disk by 3 GB and gets them back, each hour, so only what is free counts.
+  const upAndDown = Array.from({ length: 138 }, (_, i): [number, number] => [(138 - i) / 6, 191 - Math.round((i % 6) / 2)]);
+  assert.match(await says(188, upAndDown), /^now: 188 GB free, \d\.\d days/, "it would never end, and is told as if it did");
+  const kept = async (note: object, env?: string) => {
+    more = note;
+    if (env) process.env.KEEP_HOURS = env;
+    const all = [await says(188, upAndDown)];
+    // It fills by five an hour.
+    for (const free of [30, 29, 9, 1]) all.push(await says(free, Array.from({ length: 10 }, (_, i) => [10 - i, free + 50 - i * 5])));
+    delete process.env.KEEP_HOURS;
+    more = {};
+    return all.map((said) => said.split(", an unknown")[0]);
+  };
+  const byRoom = [["ok", 188], ["ok", 30], ["now", 29], ["now", 9], ["now", 1]].map(([word, free]) => `${word}: ${free} GB free, the blocks of the last 24 hours are kept`);
+  assert.deepEqual(await kept({ keepHours: 24 }), byRoom);
+  assert.deepEqual(await kept({}, "24"), byRoom,"an older gateway doesn't tell, so whoever runs this does");
   assert.match(await says(100, [], 0.3), /^ok: /);
   more = { link: { waiting: 0, seconds: 0, refused: 0, heard: 1, index: 300 } };
   assert.match(await says(100, []), /^now: .*, the engine's index of events is five minutes behind$/);
