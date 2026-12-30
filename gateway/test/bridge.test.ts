@@ -349,10 +349,10 @@ function open(
     settled: () => hub.settled(),
     appFees,
     missed,
-    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) },
-    client: engine,
+    stellar: { getEvents: hub.getEvents, getHealth: async () => ({ latestLedger: hub.ledger }), getLedgerEntries: async () => ({ latestLedger: hub.ledger, entries: hub.lacks-- > 0 ? [] : [{}] }) } as never,
+    client: engine as never,
     calls: hub.calls,
-    wallet,
+    wallet: wallet as never,
     port: new Uint8Array(32) as ContractAddress,
     tokens,
     progress,
@@ -366,7 +366,7 @@ function open(
     },
     report: (e: BridgeEvent) => events.push(e),
     onClosed: () => events.push({ kind: "note", why: "closed" }),
-  } as unknown as BridgeOptions);
+  });
   const stop = async () => {
     await bridge.stop();
     payments.close();
@@ -1652,6 +1652,7 @@ test("one app's commits wait once it has cost its share, and its records still g
   const again = open(hub, b.saved.current!, engine, {}, undefined, undefined, undefined, undefined, undefined, 100n);
   await clock.sleep(500);
   assert.equal(at(greedy, 1n), 3n);
+  assert.deepEqual(again.events.flatMap((e) => (e.kind === "stuck" ? e.what : [])), [`commits of ${fromEngine(greedy)}`]);
   engine.release(1n, 5n, greedy);
   await until("the way home", () => at(greedy, 1n) === undefined);
   await again.stop();
@@ -1776,6 +1777,21 @@ test("a lower number of payouts a day lets none of those who wait go before thei
   assert.deepEqual([drain(), health().spaced], [[], 6]);
   t.mock.timers.tick(24 * HOUR + 1);
   assert.equal(drain().length, 6);
+});
+
+test("a lower number of payouts a day holds for what was asked while one was on its way, too", (t) => {
+  const { drain, owe, next, paid, health, again } = taker(t, 2);
+  owe(cashOut("shop", 1n, 1n));
+  assert.equal(drain().length, 1);
+  owe(cashOut("shop", 2n, 1n));
+  const sent = next()!;
+  owe(cashOut("shop", 3n, 1n));
+  again(1);
+  paid(sent);
+  t.mock.timers.tick(12 * HOUR + 1);
+  assert.deepEqual([drain(), health().spaced], [[], 1]);
+  t.mock.timers.tick(12 * HOUR);
+  assert.deepEqual([drain(), health().spaced], [["shop"], undefined]);
 });
 
 /** An account by its number, as the engine's events have real ones. */

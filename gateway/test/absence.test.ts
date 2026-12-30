@@ -11,7 +11,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { toEngine } from "@flyby/sdk";
 import { FlybyPort } from "@flyby/sdk/bindings/flyby_port.ts";
 import { type Missed, Unknown, whatCame } from "../src/absence.ts";
-import { type BridgeOptions, type Progress, startBridge } from "../src/bridge.ts";
+import { type Progress, startBridge } from "../src/bridge.ts";
 import { realClock } from "../src/clock.ts";
 import { Payments } from "../src/payments.ts";
 
@@ -174,12 +174,13 @@ test("each arrival is taken in once and in order, though it stops in the middle"
     const missed = await look(saved);
     const payments = new Payments(join(dir, "payments.db"), undefined, realClock);
     const bridge = startBridge({
-      stellar: { getEvents: async (query: object) => (asked.push(query), { events: [], cursor: "430000000000-1" }) },
-      calls: { operator: 1, hub: { spec: { eventTopicFilter: () => [] }, options: { contractId: "hub" } } },
-      client: { getEvents: async () => ({ events: [], latestIndexedBlockHeight: 1n, nextCursor: null }), getChainTip: async () => ({}) },
-      wallet, port: new Uint8Array(32), tokens: [{ stellar: xlm, engine: new Uint8Array(32).fill(3) }], progress: saved, missed, payments,
+      clock: realClock,
+      stellar: { getEvents: async (query: object) => (asked.push(query), { events: [], cursor: "430000000000-1" }) } as never,
+      calls: { operator: 1, hub: { spec: { eventTopicFilter: () => [] }, options: { contractId: "hub" } } } as never,
+      client: { getEvents: async () => ({ events: [], latestIndexedBlockHeight: 1n, nextCursor: null }), getChainTip: async () => ({}) } as never,
+      wallet: wallet as never, port: new Uint8Array(32) as never, tokens: [{ stellar: xlm, engine: new Uint8Array(32).fill(3) as never }], progress: saved, missed, payments,
       save: (p: Progress) => (saved = structuredClone(p)), report: () => {},
-    } as unknown as BridgeOptions);
+    });
     for (const end = Date.now() + 5000; !until() && Date.now() < end; ) await sleep(10);
     await bridge.stop();
     payments.close();
