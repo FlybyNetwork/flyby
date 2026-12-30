@@ -14,7 +14,7 @@ import { address, toldOf } from "./pretend.ts";
 
 const LEDGER_MS = 5000, HOUR = 720;
 const HUB = StrKey.encodeContract(Buffer.alloc(32, 99));
-interface Lent { operator: number; engine_app: Uint8Array; rollback_from?: number; goes?: number }
+interface Lent { delegation?: bigint; operator: number; engine_app: Uint8Array; rollback_from?: number; goes?: number }
 interface Session { runs: boolean; closing: boolean; /** How long it takes to let go of a record. */ takes: number; tells: boolean }
 type Flag = "--stop" | "--go-on" | "--replace" | "--keep-stellar" | "--leave-open";
 
@@ -55,6 +55,8 @@ let made = 0;
 /** The session that each contract without a shared record was told of. */
 let told = new Map<string, { operator: number; engine_app: Uint8Array }>();
 const WASM = createHash("sha256").update(readFileSync(new URL("../contracts/stellar/flyby_dice.wasm", import.meta.url))).digest("hex");
+/** How many records users have lent from a contract to a session. */
+let lentOut = new Map<string, number>();
 /** What somebody did that they may not. */
 let wrong: string[] = [];
 const held = (home: string) => {
@@ -76,7 +78,7 @@ function play() {
 const answers = async () => { await pause(random() * 4000); play(); };
 const hub = {
   record: async ({ app }: { app: string }) => (await answers(), { result: structuredClone(held(app)) }),
-  held: async () => (await answers(), { result: { records: 0 } }),
+  held: async ({ operator, app }: { operator: number; app: string }) => (await answers(), { result: { records: lentOut.get(`${operator} ${app}`) ?? 0 } }),
   url: async ({ operator }: { operator: number }) => (await answers(), { result: sessions[operator]!.tells ? `http://session-${operator}` : undefined }),
 };
 const flybyOf = (operator: number) => ({
@@ -86,6 +88,8 @@ const flybyOf = (operator: number) => ({
     tasks: toBase58(address(4)), random: toBase58(address(5)), tokens: [{ engine: toBase58(address(6)) }], feeds: [{ engine: toBase58(address(7)) }],
   },
   faucet: answers,
+  hasRoom: answers,
+  arrived: async () => (await answers(), true),
   client: { getBalance: async () => (await answers(), { rawBalance: random() < 0.2 ? 0n : 1000n * sdk.TOKEN }) },
   wallet: () => ({ operator, account: { address: address(2) } }),
 });
@@ -122,9 +126,10 @@ mock.module("@flyby/sdk", { namedExports: {
 const { launch } = await import("./launch.ts");
 
 /** One computer with the files of both sessions. Without `shares`, each user of the app has a record, as in the counter. */
-function world(t: TestContext, seed: number, shares = true, holds = shares) {
+function world(t: TestContext, seed: number, shares = true, holds = shares, joins = true) {
   random = dice(seed);
   [now, pauses, made, fails, isDown] = [1e12, [], 0, 0, false];
+  lentOut = new Map();
   [told, records, bets, places, closed, wrong] = [new Map(), new Map(), new Map(), new Map(), new Set(), []];
   sessions = Object.fromEntries([1, 2, 3].map((operator) => [operator, { runs: true, closing: false, takes: 5000, tells: true }]));
   const dir = mkdtempSync(join(tmpdir(), "launch-order-")), out = join(dir, "page/app.json");
@@ -135,7 +140,9 @@ function world(t: TestContext, seed: number, shares = true, holds = shares) {
   t.mock.method(console, "error", (text: string) => void said.push(text));
   t.mock.method(process, "exit", () => { throw new Error("exit"); });
   const read = (file: string) => existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  const running = new Map<number, number>();
   async function setUp(operator: number, ...flags: Flag[]) {
+    running.set(operator, (running.get(operator) ?? 0) + 1);
     const takes = flags.includes("--keep-stellar"), before = read(fileOf(operator)).app, elsewhere = read(fileOf(3 - operator)), isMove = !before || read(fileOf(operator)).moved || !elsewhere.moved;
     // It may go on with the one it has.
     if (takes) closed.delete(before);
@@ -158,7 +165,7 @@ function world(t: TestContext, seed: number, shares = true, holds = shares) {
       });
       open = async (to: Lent) => this.call(() => {
         if (held(this.id)) throw new Error("AlreadyLent");
-        records.set(this.id, { ...to });
+        records.set(this.id, { ...to, delegation: BigInt(++made) });
       });
       set_session = async (to: Lent) => this.call(() => void told.set(this.id, to));
       rollback = async () => this.call(() => {
@@ -174,14 +181,16 @@ function world(t: TestContext, seed: number, shares = true, holds = shares) {
     const going = launch({
       stellar: "flyby_dice", engine: "dice.rv32a", Home, initialize: () => ({}), owes: holds ? async () => ({ parts: [] }) : undefined,
       deploy: async () => ({ signAndSend: async () => (await answers(), { result: { options: { contractId: StrKey.encodeContract(Buffer.alloc(32, 200 + ++made % 50)) } } }) }),
-      join: (home: Home, to: Lent) => shares ? home.open(to) : home.set_session(to),
+      join: !joins ? undefined : (home: Home, to: Lent) => shares ? home.open(to) : home.set_session(to),
       lends: shares ? { key: "table", close: (home: Home) => home.close(), rollback: (home: Home) => home.rollback() } : undefined,
     } as unknown as App<Home>);
     process.argv = args;
     const isDone = await going.then(() => true, (e: Error) => (e.message === "exit" || said.push(String(e)), false));
+    running.set(operator, running.get(operator)! - 1);
     const [saved, page] = [read(fileOf(operator)), read(out)];
     const its = saved.home && held(saved.home);
-    if (page.stopped && its && its.operator === page.operator && toBase58(its.engine_app) === page.app) wrong.push(`the page of ${page.operator} says stopped, and it takes bets`);
+    // One that has just lent it tells the page once the session has it.
+    if (page.stopped && !running.get(page.operator) && its && its.operator === page.operator && toBase58(its.engine_app) === page.app) wrong.push(`the page of ${page.operator} says stopped, and it takes bets`);
     if (isDone && flags.includes("--stop") && its?.operator === operator) wrong.push(`${operator} said that it stopped, and it takes bets`);
     if (isDone && !flags.includes("--leave-open")) {
       // Those that it replaced, not the setup that it waited for, and the one on the session that it moved from.
@@ -409,7 +418,12 @@ test("in any order, and with setups at the same time, nobody bets where they may
     fails = 0;
     wait(600_000);
     for (let i = 0; i < 3 && saved(at).replacing; i++) await run(at, "--replace"), wait(600_000);
-    for (let i = 0; i < 3 && isRefused; i++) isRefused = !(await run(at, "--keep-stellar")), wait(600_000);
+    for (let i = 0; i < 3 && isRefused; i++) {
+      isRefused = !(await run(at, "--keep-stellar"));
+      // Another contract there goes on taking bets until it's told not to.
+      if (isRefused && said.at(-1)!.includes("which the page shows")) await run(3 - at, "--stop");
+      wait(600_000);
+    }
     for (const operator of [1, 2, 1, 2]) if (saved(operator).app) await run(operator), wait(600_000);
     const its = saved(at);
     const now = its.home && held(its.home);
@@ -450,4 +464,106 @@ test("while Stellar doesn't answer, the session before leaves the page's file as
     await run(2);
     assert.deepEqual([page().operator, page().app, page().stopped], [2, saved(2).app, undefined]);
   }
+});
+
+/** The counter, a budget, and one like it that is told of its session. */
+const KINDS = { counter: [false, false], budget: [false, true, false], stream: [false, true] } as const;
+
+test("what users have in the contract on the session before keeps it on the page, unless told to leave it there, and then it's told where", async (t) => {
+  for (const [name, kind] of Object.entries(KINDS)) for (const what of ["records", "money"] as const) {
+    if (what === "money" && !kind[1]) continue;
+    const { run, saved, page, said, change } = world(t, 11, ...kind);
+    await run(1);
+    const { home, app } = saved(1);
+    if (what === "records") lentOut.set(`1 ${home}`, 3);
+    else bets.set(app, [now + 1e9]);
+    const says = what === "records" ? new RegExp(`3 records of ${home} are still on a session`) : /1 bets are open/;
+    // npm run dev opens the page of the counter, to bring them home.
+    assert.equal(await run(2, "--replace"), !kind[1], name);
+    assert.match(said.at(-1)!, says);
+    assert.match(said.at(-1)!, /--replace --leave-open(\. This is its page\.)?$/);
+    assert.equal(await run(2), false, "start.ts goes on without it");
+    assert.deepEqual([page().app, saved(2).app, saved(2).home], [app, undefined, undefined]);
+    said.length = 0;
+    assert(await run(2, "--replace", "--leave-open"));
+    assert(said.some((line) => says.test(line) && line.endsWith(`It stays there, in ${home} on Stellar and ${app} on session 1.`)), said.join("\n"));
+    assert.deepEqual([page().app, saved(2).before], [saved(2).app, [{ home, app, operator: 1 }]]);
+    // The same the other way round, with a setup that has its contracts already.
+    if (what === "money") bets.set(saved(2).app, [now + 1e9]);
+    else lentOut.set(`2 ${saved(2).home}`, 1);
+    assert.equal(await run(1), false);
+    assert.equal(page().app, saved(2).app);
+    assert(await run(2));
+    // What another session has says nothing of the contract that is replaced on this one.
+    bets.clear();
+    lentOut.delete(`2 ${saved(2).home}`);
+    change(2);
+    const before = saved(2).app;
+    assert(await run(2, "--replace"));
+    assert.notEqual(page().app, before);
+  }
+});
+
+test("a new session takes one step where nobody has anything left, also if the one before has ended", async (t) => {
+  for (const [name, kind] of Object.entries(KINDS)) for (const runs of [true, false]) {
+    const { run, saved, page, said } = world(t, 12, ...kind);
+    await run(1);
+    sessions[1]!.runs = runs;
+    assert(await run(2, "--replace"), `${name}\n${said.join("\n")}`);
+    assert.deepEqual([page().operator, page().app], [2, saved(2).app]);
+    // Whether there was money in it nobody can tell any more.
+    assert.equal(said.some((line) => /its session doesn't answer\. It stays there, in/.test(line)), !runs && kind[1]);
+    assert.equal(saved(2).before?.length, !runs && kind[1] ? 1 : undefined);
+  }
+});
+
+test("an app that has moved leaves the page's file to the session it's on, whatever is run on the one before, until it's moved back", async (t) => {
+  for (const [name, kind] of Object.entries(KINDS)) {
+    const { run, saved, page, said, change, move } = world(t, 13, ...kind);
+    await run(1);
+    await move(2);
+    const home = saved(1).home, leaves = async () => {
+      for (const flags of [[], ["--replace"], ["--replace", "--leave-open"]] as Flag[][]) {
+        const { app } = saved(1);
+        assert(await run(1, ...flags));
+        assert.deepEqual([page().operator, page().app, saved(1).app, saved(1).home], [2, saved(2).app, app, home], `${name} ${flags}`);
+      }
+    };
+    await leaves();
+    change(1);
+    // Those on the session that it left don't count here, nor the other way round.
+    lentOut.set(`1 ${home}`, 3);
+    await leaves();
+    // Both contracts are new there.
+    change(2);
+    assert(await run(2, "--replace", "--leave-open"));
+    assert.notEqual(page().home, home);
+    await leaves();
+    if (kind[1]) {
+      bets.set(saved(2).app, [now + 1e9]);
+      assert.equal(await run(1, "--keep-stellar"), false);
+      assert.match(said.at(-1)!, /which the page shows\. 1 bets are open/);
+      assert.equal(page().app, saved(2).app);
+    }
+    assert(await run(1, "--keep-stellar", "--leave-open"));
+    assert(said.some((line) => line.includes(`3 records of ${home} are still on a session`)));
+    assert.deepEqual([page().operator, page().app, page().home], [1, saved(1).app, home]);
+    assert(await run(1));
+  }
+});
+
+test("npm run dev replaces no contract on the session while records are lent to it, also if the one on Stellar was kept, and --keep-stellar tells of them", async (t) => {
+  const { run, saved, page, said, change } = world(t, 14, false);
+  await run(1);
+  await run(1, "--keep-stellar");
+  const { home, app } = saved(1);
+  lentOut.set(`1 ${home}`, 3);
+  change(1);
+  assert(await run(1, "--replace"));
+  assert.deepEqual([page().app, saved(1).app], [app, app]);
+  assert.match(said.at(-1)!, /3 records of .* This is its page\.$/);
+  said.length = 0;
+  assert(await run(1, "--keep-stellar"));
+  assert.notEqual(page().app, app);
+  assert(said.some((line) => line.includes(`3 records of ${home}`)));
 });

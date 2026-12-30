@@ -574,3 +574,18 @@ test("a start beside a session names it before anything else", { timeout: 60_000
   assert.match(said(), /^Flyby runs already, with a session on testnet whose hub is CHUB\. Stop it first/);
   assert.ok(!existsSync(join(dir, "gateway/gateway.pid")));
 });
+
+test("an app that its setup leaves on another session is left out at once, also on a server", { timeout: 60_000 }, async () => {
+  for (const [args, up] of [[[], "Ctrl-C stops everything"], [["--live"], "Live: the pages are in dist/"]] as [string[], string][]) {
+    const dir = await folder({
+      "apps/dice/deploy.ts": 'import { appendFileSync } from "node:fs"; appendFileSync("runs", "."); console.error("Another session has dice now"); process.exit(3);',
+      ...(args.length && { "node_modules/vite/bin/vite.js": 'import { cpSync, mkdirSync, writeFileSync } from "node:fs"; const to = process.argv[process.argv.indexOf("--outDir") + 1]; mkdirSync(`${to}/assets`, { recursive: true }); cpSync("public", to, { recursive: true }); writeFileSync(`${to}/index.html`, "new");' }),
+    });
+    const { child, over, until, said } = run(dir, ...args, "--apps", "site,dice,budget");
+    await until(up);
+    assert.match(said(), /Another session has dice now[^]*Dice is left out, and everything else goes on: dice setup left the app where it is, for the reason above/i);
+    assert.equal(readFileSync(join(dir, "apps/dice/runs"), "utf8"), ".");
+    child.kill("SIGTERM");
+    assert.equal(await over, 0);
+  }
+});
