@@ -36,6 +36,7 @@ test("after a trade the market is saved within about a minute, and in ten withou
 /** Runs a saver on a clock of its own. */
 function start(t: TestContext, lent: () => boolean, more: { isAlone?: () => boolean; hadIt?: boolean; isClosing?: () => boolean; renews?: () => boolean; isPaying?: () => boolean } = {}) {
   mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.UTC(2027, 0, 1) });
+  t.mock.method(performance, "now", () => Date.now());
   const asked = { opened: 0, renewed: 0, came: 0 };
   const said: string[] = [];
   const wrong = new Set<string>();
