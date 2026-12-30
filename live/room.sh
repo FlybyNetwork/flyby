@@ -31,6 +31,8 @@ late link seconds && stuck="$stuck, no commit has landed on Stellar for five min
 late link index && stuck="$stuck, the engine's index of events is five minutes behind"
 late link read && stuck="$stuck, what the session sends to Stellar was not read for five minutes"
 late link heard && stuck="$stuck, nothing was heard from Stellar for five minutes"
+late results failing && stuck="$stuck, no results have reached Stellar for five minutes (if somebody asks for a sign of life, the operator can be closed after a day of that)"
+[ "$(of link newKeys)" != 0 ] && stuck="$stuck, other keys were announced on the hub to sign for this operator"
 seen=$({ cat "$2" 2>/dev/null || true; echo "$now $gb"; } | awk -v day=$((now - 86400)) '$1 >= day')
 lost=
 { [ ! -d "$2" ] && echo "$seen" > "$2.new" && mv "$2.new" "$2"; } 2>/dev/null || lost=", but $2 can't be written"

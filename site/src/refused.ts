@@ -7,10 +7,11 @@ const MANY = 10;
 
 /** What the status page says of cash-outs, and whether that is good. `null` is neither. */
 export function cashOutsNow(cashOuts: Status["cashOuts"], link?: Status["link"]): [good: boolean | null, text: string] {
-  const { waiting, seconds, held, failed, noTrustline = 0, tooLittle = 0, fullOrFrozen = 0, spaced = 0, closed = {} } = cashOuts;
+  const { waiting, seconds, held, uncounted, failed, noTrustline = 0, tooLittle = 0, fullOrFrozen = 0, spaced = 0, closed = {} } = cashOuts;
   const turns = spaced && `${spaced.toLocaleString("en")}${waiting ? " more" : ""} ${spaced === 1 ? "waits for up to a day, as its owner has" : "wait for up to a day, as their owners have"} had today's share`;
   const wait = `${waiting.toLocaleString("en")} waiting`, again = `${turns ? `. ${turns}` : ""}${refusedText(cashOuts)}`;
   if (held) return [false, `Paused, as the hub's books have less than the session owes. ${wait}${again}`];
+  if (uncounted) return [seconds >= SLOW_S ? false : null, `Waiting for the first count of the hub's books. ${wait}${again}`];
   const shut = (why: "paused" | "limit") => Object.values(closed).filter((c) => c.why === why).map((c) => c.seconds);
   const goOn = (all: number[]) => `They go on by themselves ${inAbout(Math.max(...all))}. ${wait}${again}`;
   if (shut("paused").length) return [false, `Paused by the operator. ${goOn(shut("paused"))}`];
@@ -37,8 +38,9 @@ export function linkNow(link: NonNullable<Status["link"]>): [good: boolean | nul
     waiting && `On its way: ${waiting.toLocaleString("en")}`,
     isLate && `One app has waited ${longest} s, while others go on`,
     over && `The commits of ${over === 1 ? "1 app" : `${over.toLocaleString("en")} apps`} wait for up to a day, as ${over === 1 ? "it has" : "they have"} cost today's share of fees`,
+    results?.putOff && `The next results are posted ${inAbout(results.putOff)}, as the last ones cost much`,
   ].filter(Boolean).join(". ");
-  return [isLate || over ? null : true, (text || "All saved") + own];
+  return [isLate || over || results?.putOff ? null : true, (text || "All saved") + own];
 }
 
 function inAbout(seconds: number) {

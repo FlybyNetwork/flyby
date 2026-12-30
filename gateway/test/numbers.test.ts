@@ -642,7 +642,9 @@ test("a session doesn't start while its clock is far ahead, and does while Stell
   assert.match((await running())!, /clock is (89|90) seconds behind Stellar/);
   date = () => Date.now() - 90_000;
   assert.match((await running())!, /clock is 9[01] seconds ahead of the Stellar server/);
-  // Nobody can tell.
+  // Its answers have no time, or there are none.
+  t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+  assert.equal(await clockOff("http://127.0.0.1:1"), NaN);
   isUp = false;
   await assert.rejects(check(() => now() - 6 * 3600), /start again later/);
 });

@@ -75,7 +75,7 @@ else {
   console.log("ok", file.url, `and ${released.length} that stay`);
 }
 
-type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number; read?: number; index?: number }; council?: { threshold: number; members: { url: string }[] } };
+type Status = { block: number; cashOuts: { waiting: number; seconds: number; failed: number; noTrustline?: number; tooLittle?: number; fullOrFrozen?: number; held?: boolean }; hub: string; freeGb: number; memory?: number; link: { seconds: number; heard: number; read?: number; index?: number; results?: { failing?: number }; newKeys?: number }; council?: { threshold: number; members: { url: string }[] } };
 const height = async () => (await (await get(`${VITE_GATEWAY}/status`)).json()) as Status;
 const first = await height();
 await sleep(3000);
@@ -85,6 +85,8 @@ assert(freeGb >= 10, `Only ${freeGb} GB of disk left`);
 assert(memory <= 0.35, `${Math.round(memory * 100)}% of the engine's memory is in use`);
 assert(link.seconds < 120 && link.heard < 60 && (link.read ?? 0) < 60, `The link to Stellar is stuck: ${JSON.stringify(link)}`);
 assert(!link.index, `The engine's index of events is ${link.index} seconds behind, so nobody hears of new commits and cash-outs`);
+assert((link.results?.failing ?? 0) < 300, `No results have reached Stellar for ${link.results?.failing} seconds. If somebody asks for a sign of life, the operator can be closed after a day of that`);
+assert(link.newKeys === undefined, `Other keys were announced on the hub to sign for this operator, from ledger ${link.newKeys}`);
 assert(!cashOuts.held, "Payouts are held: the hub's books have less than the session owes");
 // Those that Stellar refuses wait for their player, who may have no trustline.
 assert(cashOuts.seconds < 300, `Payouts are stuck: ${JSON.stringify(cashOuts)}`);

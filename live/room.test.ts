@@ -75,8 +75,12 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   more = { cashOuts, link: { ...link, longest: 3600, read: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, what the session sends to Stellar was not read for five minutes$/);
   // The results have seconds of their own, and nothing in them hides what comes after.
-  more = { cashOuts, link: { seconds: 0, results: { seconds: 400, failing: 400 }, heard: 1 } };
+  more = { cashOuts, link: { seconds: 0, results: { seconds: 400, failing: 299 }, heard: 1 } };
   assert.match(await says(100, [], 0), /^ok: /);
+  more = { cashOuts, link: { seconds: 0, results: { seconds: 400, failing: 300 }, heard: 1 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, no results have reached Stellar for five minutes \(if somebody asks for a sign of life, the operator can be closed after a day of that\)$/);
+  more = { cashOuts, link: { ...link, newKeys: 5_000_000 } };
+  assert.match(await says(100, [], 0), /^now: .* in use, other keys were announced on the hub to sign for this operator$/);
   more = { cashOuts, link: { heard: 1, results: { seconds: 3 }, index: 900 } };
   assert.match(await says(100, [], 0), /^now: .* in use, the engine's index of events is five minutes behind$/);
   more = { cashOuts, link: { seconds: 900, results: { seconds: 3 }, heard: 1 } };
@@ -84,15 +88,17 @@ test("the alarm goes by the pace of the last day, and by what is left", async (t
   more = { cashOuts, link: { seconds: 0, results: { seconds: 0 }, heard: 300 } };
   assert.match(await says(100, [], 0), /^now: .* in use, nothing was heard from Stellar for five minutes$/);
   // All that a session can tell, in its order.
-  const whole = (seconds: number, heard: number) => ({
+  const whole = (seconds: number, heard: number, failing = 2, newKeys?: number) => ({
     council: { threshold: 2, members: [{ url: "https://a.example", key: "7Qhn" }] }, tokens: [{ symbol: "XLM", stellar: "CDLZ", engine: "8uwD" }],
     cashOuts: { waiting: 1, seconds, failed: 1, held: false, closed },
-    link: { waiting: 1, seconds: 2, longest: 2, refused: 1, againstRules: 1, heard, read: 1, over: 900, reset: false, results: { seconds: 900, failing: 900, closeFrom: 900, closed: false }, newKeys: 900 },
+    link: { waiting: 1, seconds: 2, longest: 2, refused: 1, againstRules: 1, heard, read: 1, over: 900, reset: false, results: { seconds: 900, failing, closeFrom: 900, closed: false }, newKeys },
   });
   more = whole(2, 1);
   assert.match(await says(100, [], 0), /^ok: /);
   more = whole(300, 300);
   assert.match(await says(100, [], 0), /^now: .* in use, someone has waited five minutes for a payout, nothing was heard from Stellar for five minutes$/);
+  more = whole(2, 1, 900, 900);
+  assert.match(await says(100, [], 0), /^now: .* in use, no results have .* after a day of that\), other keys were announced [^,]*$/);
   more = {};
   // It still tells what it can when it can't write.
   mkdirSync(file.replace("seen", "folder"));
