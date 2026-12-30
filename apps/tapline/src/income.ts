@@ -13,8 +13,8 @@ export const LATE = 600_000;
 const KEPT = 200;
 
 export type Board = keyof typeof PAIRS;
-/** What the pool kept of every $100 in our tests, see `evidence/odds-bitcoin-replay.txt`. XLM's odds aren't tested on its new price yet. */
-export const TESTED: Partial<Record<Board, number>> = { btc: 15 };
+/** What the pool kept of every $100 in our tests, see `evidence/odds-bitcoin-replay.txt` and `odds-xlm-replay.txt`. */
+export const TESTED: Partial<Record<Board, number>> = { btc: 15, xlm: 16 };
 
 /** A market's totals since it was made, in the token's smallest unit. */
 export interface Count {

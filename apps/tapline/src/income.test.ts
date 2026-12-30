@@ -186,9 +186,11 @@ test("what a pool was given has the stakes of open taps, and what was taken out 
 });
 
 test("the share of our tests is the one in the evidence", () => {
-  const read = (file: string) => readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
-  const [, , , all] = /^all +(.*)$/m.exec(read("odds-bitcoin-replay.txt"))![1]!.match(/[\d.]+(?= ±)/g)!;
-  assert.deepEqual({ btc: Math.round(100 - Number(all)) }, published);
+  const kept = (file: string) => {
+    const text = readFileSync(new URL(`../../../evidence/${file}`, import.meta.url), "utf8");
+    return Math.round(100 - Number(/^all +(.*)$/m.exec(text)![1]!.match(/[\d.]+(?= ±)/g)![3]));
+  };
+  assert.deepEqual({ btc: kept("odds-bitcoin-replay.txt"), xlm: kept("odds-xlm-replay.txt") }, published);
 });
 
 test("a market that takes the place of another goes on from its sums, and leaves the other board alone", () => {
