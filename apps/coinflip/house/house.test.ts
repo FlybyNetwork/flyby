@@ -612,3 +612,29 @@ test("a clock that was a day ahead and is set right puts off no stake that comes
   for (let i = 0; i < 16; i++) await turn();
   assert.ok(sent && old.calls.length > sent, `${sent} and ${old.calls.length}`);
 });
+
+test("a coin that was in the air while the clock was ahead is still given back once the clock is set right, also after a restart", async (t) => {
+  const HOUR = 3_600_000, turn = clock(t), name = toBase58(address(3));
+  const inAir = (ms: number): World => ({ ...calm, tossed: [{ player: { address: address(3) }, at: ago(ms) }], up: [3], runs: true });
+  /** The coin is not given back before it's lost, then is, and is left once it has landed. */
+  const ends = async (it: Awaited<ReturnType<typeof house>>, world: World) => {
+    await turn();
+    assert.deepEqual(it.saved().down.up, [name]);
+    const early = it.calls.length;
+    for (let ms = 0; ms < LOST_MS + 10_000; ms += 5000) await turn();
+    assert.ok(it.calls.length > early && it.calls.every((call) => call === "give back 3"), `${early} and ${it.calls.join()}`);
+    world.up = [];
+    for (let i = 0; i < 3; i++) await turn();
+    assert.deepEqual(it.saved().down.up, []);
+  };
+  turn.set(HOUR);
+  const world = { ...inAir(HOUR + 5000), behind: HOUR };
+  const it = await house(t, {}, world);
+  await turn();
+  const { down } = it.saved();
+  turn.set(-HOUR);
+  world.behind = 0;
+  await ends(it, world);
+  const again = inAir(5000);
+  await ends(await house(t, { down: { ...down, at: Date.now() } }, again), again);
+});

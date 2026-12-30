@@ -260,8 +260,9 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       for (const name of [...waiting]) {
         try {
           const { flip } = (await look.view({ ...at, args: { player: engineAddress(name), stakes: [] } })).value;
+          // One that isn't due may be in the list from before the clock was set right, and the list of events no longer has it.
+          if (!flip) waiting.delete(name);
           if (!flip || began(flip) >= late) {
-            waiting.delete(name);
             refused.delete(name);
             // It stays there after the call too, as that may only begin the hour in which somebody can open their secret.
           } else if (isDue(name) && Date.now() >= (await lostAt(flyby, at.address, flip)) + SPARE_MS) await end(name);
