@@ -1,19 +1,26 @@
 // How many calls a second change one book of Exchange, on an engine of its own: a maker who moves all of 16 offers in each call, 10 and 50
-// people who each move one, and the maker beside 10 people. Everyone waits for the answer before the next call, and the calls go straight
-// to the engine, with no gateway or network between. The maker's offers are made by our market maker's own rule, for a price that goes up
-// and down by 0.04%.
+// people who each move one, and the maker beside 10 people. Everyone waits for the answer before the next call, looks for it every 5 ms, and
+// sends a call again that lost its turn, as the SDK's `run` does. The calls go straight to the engine, with no gateway or network between.
+// The maker's offers are made by our market maker's own rule, for a price that goes up and down by 0.04%.
 // The engine waits until its folder has each block, so it matters where that is. TMPDIR names the place, and the output says it.
-// Usage: FLYBY_ENGINE=<folder of the engine> node evidence/book-rate.ts [seconds] [port] [share]
-// With the word share it measures only which part of the calls the maker gets beside 10 people: with 2 to 16 offers in each call, and with
-// 16 whose amounts change so that a call moves both tokens, one or none. Each case comes twice, in this order and back.
+// Usage: FLYBY_ENGINE=<folder of the engine> node evidence/book-rate.ts [seconds] [port] [share | long | trimmed]
+// With the word share it measures only which part of the calls the maker gets beside 10 people: with 2 to 16 offers in each call, with
+// 16 whose amounts change so that a call moves both tokens or one, and with the same 16 again, which moves none. Each case comes twice, in
+// this order and back.
+// With the word long it measures only the maker beside 10 people, and says every 10 s how it goes, and what the engine and the disk did.
+// With trimmed it does the same while old blocks go after three minutes, as a session lets them go after hours or days.
 // It needs no Stellar network, and everything it makes is gone when it ends.
 
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, rmSync, statfsSync, writeSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statfsSync, statSync } from "node:fs";
+import { open as openFile } from "node:fs/promises";
 import { cpus, loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
+import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 import { connect, deploy, fund, gas, NoAnswer, openWallet, run, TOKEN, toEngine, type Wallet } from "@flyby/sdk";
 import { FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -25,12 +32,13 @@ import { LEAST, LOT } from "../apps/exchange/src/market.ts";
 import { DEFAULTS, quotes as quoted } from "../apps/exchange/maker/quotes.ts";
 import { engineCode } from "../gateway/src/artifacts.ts";
 import { findEngine } from "../gateway/src/install.ts";
+import { startNewest } from "../gateway/src/newest.ts";
 import { startNode } from "../gateway/src/node.ts";
 import { GAP_MS } from "../gateway/src/pace.ts";
 
 const [SECONDS = 20, PORT = 9940] = process.argv.slice(2, 4).map(Number);
-const isShare = process.argv[4] === "share";
-assert(SECONDS > 0 && PORT > 0 && (isShare || !process.argv[4]), "Usage: node evidence/book-rate.ts [seconds] [port] [share]");
+const only = process.argv[4], isShare = only === "share";
+assert(SECONDS > 0 && PORT > 0 && [undefined, "share", "long", "trimmed"].includes(only), "Usage: node evidence/book-rate.ts [seconds] [port] [share | long | trimmed]");
 /** What a lot costs, in the dollar's smallest unit: $0.25 for one XLM. */
 const PRICE = 25_000;
 const OFFERS = 16;
@@ -116,23 +124,26 @@ try {
   };
   const person = (wallet: Wallet, i: number) => moves(wallet, [[offer(i % 2 === 0, 20 + i, 500n)], [offer(i % 2 === 0, 30 + i, 501n)]]);
 
-  async function measure(what: string, callers: Caller[], offers = OFFERS) {
-    const all: Sent[] = [], first = await height(), end = performance.now() + SECONDS * 1000, before = performance.eventLoopUtilization();
+  async function measure(what: string, callers: Caller[], offers = OFFERS, all: Sent[] = []) {
+    const first = await height(), end = performance.now() + SECONDS * 1000, before = performance.eventLoopUtilization(), disk = used();
     await Promise.all(callers.map((call) => call((one) => all.push(one), () => performance.now() > end)));
     // The rate leaves out what was answered later, when fewer compete. How long a call took counts those too, as they are often the slow ones.
     const inTime = all.filter((one) => one.block && one.at <= end), late = all.filter((one) => one.at > end), blocks = new Map<number, number>();
     for (const { block } of inTime) blocks.set(block!, (blocks.get(block!) ?? 0) + 1);
-    const made = Math.max(...blocks.keys()) - first, a = (n: number) => (n / SECONDS).toFixed(0);
+    // One by one: a call takes no more than about 120,000 arguments.
+    const most = (some: Iterable<number>) => [...some].reduce((a, b) => Math.max(a, b), 0);
+    const made = most(blocks.keys()) - first, a = (n: number) => (n / SECONDS).toFixed(0);
     const took = (some: Sent[]) => {
       const ms = some.map((one) => one.ms).sort((a, b) => a - b);
       return `${ms[Math.floor(ms.length / 2)]!.toFixed(0)} ms at the median, and ${ms[Math.floor(ms.length * 0.95)]!.toFixed(0)} ms at most for 95 of 100; ${some.filter((one) => !one.block).length} of ${some.length} had no answer`;
     };
-    const busy = performance.eventLoopUtilization(before).utilization;
+    const busy = performance.eventLoopUtilization(before).utilization, [flushes, flushMs] = used().slice(4).map((n, i) => n - disk[i + 4]!) as [number, number];
     console.log(`${what}: ${a(inTime.length)} calls a second, with this script itself busy ${(busy * 100).toFixed(0)}% of the time`);
-    console.log(`  ${a(made)} blocks a second, ${blocks.size} of ${made} with a call, at most ${Math.max(...blocks.values())} in one`);
+    console.log(`  ${a(made)} blocks a second, ${blocks.size} of ${made} with a call, at most ${most(blocks.values())} in one`);
     console.log(`  a call took ${took(all)}. ${late.length} ended after the ${SECONDS} s, and count only here`);
+    if (flushes) console.log(`  the disk took ${(flushMs / flushes).toFixed(1)} ms for a flush, and made ${(flushes / made).toFixed(1)} for each block`);
     const own = all.filter((one) => one.isMaker), ownInTime = inTime.filter((one) => one.isMaker).length;
-    if (own.length) console.log(`  the maker: ${(ownInTime / SECONDS).toFixed(1)} calls a second, ${a(ownInTime * offers)} offers moved a second; a call took ${took(own)}`);
+    if (own.length) console.log(`  the maker: ${(ownInTime / SECONDS).toFixed(1)} calls a second, ${a(ownInTime * offers)} offers placed a second; a call took ${took(own)}`);
     if (!isShare) return;
     const gas = (some: Sent[]) => {
       const used = some.flatMap((one) => one.gas ?? []).sort((a, b) => Number(a - b));
@@ -141,17 +152,52 @@ try {
     console.log(`  the maker had ${((100 * ownInTime) / inTime.length).toFixed(1)}% of the calls, where an equal share is ${(100 / callers.length).toFixed(1)}%. A call used ${gas(own)} gas at the median, and one of the people's ${gas(all.filter((one) => !one.isMaker))}`);
   }
 
-  /** How long a small write takes until this folder has it, in the middle of 200. */
-  function writeMs() {
-    const file = openSync(join(dir, "write"), "w"), page = Buffer.alloc(4096, 1);
-    const ms = Array.from({ length: 200 }, () => {
-      const from = performance.now();
-      writeSync(file, page);
-      fsyncSync(file);
-      return performance.now() - from;
-    });
-    closeSync(file);
-    return ms.sort((a, b) => a - b)[100]!;
+  /** How long a small write takes until this folder has it. */
+  async function writeMs() {
+    const file = await openFile(join(dir, "write"), "w"), from = performance.now();
+    await file.write(Buffer.alloc(4096, 1));
+    await file.sync();
+    const ms = performance.now() - from;
+    await file.close();
+    return ms;
+  }
+
+  const proc = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
+  /** What the engine's processes have used so far, and the disk under its folder. Only Linux says. */
+  function used() {
+    let [cpu, mb] = [0, 0];
+    for (const pid of existsSync("/proc/self") ? readdirSync("/proc").filter((name) => /^\d+$/.test(name)) : []) {
+      if (!proc(`/proc/${pid}/cmdline`).includes("thruput") && !proc(`/proc/${pid}/comm`).startsWith("hog")) continue;
+      const stat = proc(`/proc/${pid}/stat`).split(") ")[1]?.split(" ");
+      cpu += (Number(stat?.[11] ?? 0) + Number(stat?.[12] ?? 0)) / 100;
+      mb += Number(/^write_bytes: (\d+)/m.exec(proc(`/proc/${pid}/io`))?.[1] ?? 0) / 1e6;
+    }
+    const { dev } = statSync(dir), at = `${(dev >> 8) & 0xfff} ${(dev & 0xff) | ((dev >> 12) & 0xfff00)} `;
+    const disk = proc("/proc/diskstats").split("\n").map((line) => line.trim().replace(/ +/g, " ")).find((line) => line.startsWith(at))?.split(" ").map(Number) ?? [];
+    // Writes, the milliseconds they took, flushes, and theirs.
+    return [cpu, mb, disk[7] ?? 0, disk[10] ?? 0, disk[18] ?? 0, disk[19] ?? 0] as const;
+  }
+  /** Says every 10 s what happened in them. */
+  async function watch(all: Sent[], signal: AbortSignal) {
+    const began = performance.now();
+    console.log("  until s | calls/s | maker's | blocks/s | write ms | script busy | engine CPUs | its MB/s | disk writes/s, ms each | flushes/s, ms each | MB of its database, blocks and index");
+    for (let i = 1, before = used(), made = await height(), loop = performance.eventLoopUtilization(); !signal.aborted; i++) {
+      const [from, writes] = [performance.now(), [] as number[]];
+      while (performance.now() < began + i * 10_000 && !signal.aborted) {
+        await sleep(500);
+        writes.push(await writeMs());
+      }
+      const [to, tip, now] = [performance.now(), await height(), used()], seconds = (to - from) / 1000;
+      const some = all.filter((one) => one.block && one.at > from && one.at <= to), a = now.map((n, k) => (n - before[k]!) / seconds);
+      const busy = performance.eventLoopUtilization(loop).utilization;
+      if (signal.aborted) return;
+      // Files come and go under it, which it says as an error.
+      const sizes = await Promise.all(["ramdb", "events", "indexer"].map((name) => promisify(execFile)("du", ["-sm", join(dir, "chain", name)]).catch((e: { stdout: string }) => e).then(({ stdout }) => parseInt(stdout))));
+      const each = (count: number, ms: number) => `${count.toFixed(0)}, ${(count ? ms / count : 0).toFixed(1)}`;
+      console.log("  " + [((to - began) / 1000).toFixed(0), (some.length / seconds).toFixed(1), (some.filter((one) => one.isMaker).length / seconds).toFixed(1), ((tip - made) / seconds).toFixed(0),
+        writes.sort((x, y) => x - y)[writes.length >> 1]!.toFixed(2), `${(busy * 100).toFixed(0)}%`, a[0]!.toFixed(2), a[1]!.toFixed(1), each(a[2]!, a[3]!), each(a[4]!, a[5]!), sizes.join(", ")].join(" | "));
+      [before, made, loop] = [now, tip, performance.eventLoopUtilization()];
+    }
   }
 
   const TMPFS = 0x01021994;
@@ -161,13 +207,30 @@ try {
     const file = join(engine.folder, name);
     if (existsSync(file)) console.log(`${name} SHA-256 ${createHash("sha256").update(readFileSync(file)).digest("hex")}`);
   }
-  console.log(`The engine waits after each block until its folder has it. That is ${dir}, ${statfsSync(dir).type === TMPFS ? "in memory" : "on a disk"}, where a write of 4 KiB took ${writeMs().toFixed(2)} ms`);
+  const writes: number[] = [];
+  while (writes.length < 200) writes.push(await writeMs());
+  console.log(`The engine waits after each block until its folder has it. That is ${dir}, ${statfsSync(dir).type === TMPFS ? "in memory" : "on a disk"}, where a write of 4 KiB took ${writes.sort((a, b) => a - b)[100]!.toFixed(2)} ms`);
   const ten = people.slice(0, 10).map(person);
   if (isShare) {
     const cases = [[2, 2], [4, 2], [8, 2], [16, 2], [16, 1], [16, 0]] as const;
     for (const [offers, tokens] of [...cases, ...cases.toReversed()]) {
-      await measure(`The maker beside 10 people, with ${offers} offers and ${["no token", "one token", "both tokens"][tokens]} moved in each call`, [quotes(offers, tokens), ...ten], offers);
+      await measure(`The maker beside 10 people, ${tokens ? `with ${offers} offers and ${tokens === 2 ? "both tokens" : "one token"} moved in each call` : `placing the same ${offers} offers again, which moves no token`}`, [quotes(offers, tokens), ...ten], offers);
     }
+  } else if (only) {
+    // The session itself, which would first put these blocks elsewhere, isn't here.
+    const newest = only === "trimmed" && startNewest({
+      dir, hours: 0.05, tip: height, unread: () => Infinity, copied: node.copied, count: async (at) => at, pack: async () => {}, forget: async () => {}, onError: console.error,
+    });
+    const all: Sent[] = [], over = new AbortController(), watching = watch(all, over.signal);
+    // Both end before the engine does, also after an error.
+    await measure("The maker beside 10 people", [quotes(), ...ten], OFFERS, all).finally(async () => {
+      over.abort();
+      await watching;
+      if (newest) await newest.stop();
+    });
+    if (newest) console.log(`The first block that is still there: ${newest.oldest()}`);
+    const log = readFileSync(join(dir, "chain/indexer/indexer-db/LOG"), "utf8").split("\n");
+    console.log(`From the log of the engine's index:\n${log.filter((line) => /flush_started|flush_finished|compaction_started|compaction_finished|[Ss]tall(ing|ed)|Creating new/.test(line)).map((line) => line.slice(0, 220)).join("\n")}`);
   } else {
     await measure("A maker with 16 offers", [quotes()]);
     for (const many of [10, 50]) await measure(`${many} people who each move one offer`, people.slice(0, many).map(person));

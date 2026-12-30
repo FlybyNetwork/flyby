@@ -3,140 +3,156 @@ How many calls a second change one book of Exchange, by evidence/book-rate.ts, 3
 A PC with an AMD Ryzen 7 9850X3D, Linux under WSL2: a container of node:24-trixie with 4 of its 16 threads, on 2 cores, and 8 GB of memory.
 Node is 24.24.0, and nothing else of ours was running. The contract is contracts/engine/exchange.rv32a, SHA-256
 67925ce885c9ccac7418da02e242a8dc47729ac9016d18dc46fb4f6a7f7226ee. The engine is our own build of Thruput's with our patches, flyby.3,
-and not Thruput's release. The calls go straight to the engine, and everyone waits for the answer before the next call. A call has as long
-to run as in a session. The script runs on the same threads as the engine.
+and not Thruput's release. The calls go straight to the engine, and everyone waits for the answer before the next call. The SDK looks for
+it every 5 ms, which is part of the time that a call takes, and sends a call again that lost its turn. A call has as long to run as in a
+session. The script runs on the same threads as the engine.
 
 Six runs in a row of `node evidence/book-rate.ts 20 9940`, each with a new engine, in turn with its folder on the PC's disk and in memory.
 In memory everything is lost when the computer stops. The maker replaces all 16 of its offers in one call, and each of the people moves one
 offer in one call, without a pause. With 50 people the script is busy nearly all the time, so there it may be the script that sets the limit.
 In memory it is busy most of the time with 10 people too. Our public session, which has a gateway, a network and other apps, was not measured.
 
+In these runs the disk was quick, at about 1.9 ms for a flush. At other times it takes 3.3 ms, and then all calls together come to about 44 a
+second instead of 72: see book-long.txt.
+
 What follows is the log of the six runs. Left out is only what came before it: Node's version, the room in memory and the
 list of containers, which had this one alone.
 
-== run 1, disk, starts 2026-12-30T16:29:32Z,  16:29:32 up 18:30,  2 users,  load average: 1.50, 3.71, 4.69
-2026-12-30T16:29:37.891Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 1.5 3.7 4.7
+== run 1, disk, starts 2026-12-30T19:39:44Z,  19:39:44 up 21:40,  2 users,  load average: 0.81, 1.62, 3.06
+2026-12-30T19:39:49.295Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 0.8 1.6 3.0
 thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
 thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
 hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
-The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-rate/tmp/flyby-book-pzWUq8, on a disk, where a write of 4 KiB took 4.37 ms
+The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-rate/tmp/flyby-book-hFYdTM, on a disk, where a write of 4 KiB took 4.46 ms
 A maker with 16 offers: 66 calls a second, with this script itself busy 20% of the time
-  66 blocks a second, 1311 of 1311 with a call, at most 1 in one
-  a call took 15 ms at the median, and 17 ms at most for 95 of 100; 0 of 1312 had no answer. 1 ended after the 20 s, and count only here
-  the maker: 65.5 calls a second, 1049 offers moved a second; a call took 15 ms at the median, and 17 ms at most for 95 of 100; 0 of 1312 had no answer
+  66 blocks a second, 1315 of 1315 with a call, at most 1 in one
+  a call took 15 ms at the median, and 16 ms at most for 95 of 100; 0 of 1316 had no answer. 1 ended after the 20 s, and count only here
+  the disk took 1.8 ms for a flush, and made 6.0 for each block
+  the maker: 65.8 calls a second, 1052 offers placed a second; a call took 15 ms at the median, and 16 ms at most for 95 of 100; 0 of 1316 had no answer
+10 people who each move one offer: 72 calls a second, with this script itself busy 69% of the time
+  72 blocks a second, 1443 of 1443 with a call, at most 1 in one
+  a call took 81 ms at the median, and 446 ms at most for 95 of 100; 0 of 1453 had no answer. 10 ended after the 20 s, and count only here
+  the disk took 1.9 ms for a flush, and made 6.1 for each block
+50 people who each move one offer: 60 calls a second, with this script itself busy 98% of the time
+  60 blocks a second, 1206 of 1206 with a call, at most 1 in one
+  a call took 420 ms at the median, and 2938 ms at most for 95 of 100; 0 of 1256 had no answer. 50 ended after the 20 s, and count only here
+  the disk took 2.2 ms for a flush, and made 6.5 for each block
+The maker beside 10 people: 72 calls a second, with this script itself busy 71% of the time
+  72 blocks a second, 1444 of 1444 with a call, at most 1 in one
+  a call took 89 ms at the median, and 490 ms at most for 95 of 100; 0 of 1455 had no answer. 11 ended after the 20 s, and count only here
+  the disk took 1.9 ms for a flush, and made 6.1 for each block
+  the maker: 2.4 calls a second, 38 offers placed a second; a call took 221 ms at the median, and 1457 ms at most for 95 of 100; 0 of 49 had no answer
+== run 1 ended 2026-12-30T19:41:12Z, exit 0, most in /dev/shm 0 kB,  19:41:12 up 21:41,  2 users,  load average: 3.83, 2.29, 3.16
+== run 2, memory, starts 2026-12-30T19:41:12Z,  19:41:12 up 21:41,  2 users,  load average: 3.83, 2.29, 3.16
+2026-12-30T19:41:16.037Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 3.8 2.3 3.2
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /dev/shm/flyby-book-aest2n, in memory, where a write of 4 KiB took 0.14 ms
+A maker with 16 offers: 115 calls a second, with this script itself busy 26% of the time
+  115 blocks a second, 2302 of 2302 with a call, at most 1 in one
+  a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2303 had no answer. 1 ended after the 20 s, and count only here
+  the maker: 115.1 calls a second, 1842 offers placed a second; a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2303 had no answer
+10 people who each move one offer: 372 calls a second, with this script itself busy 85% of the time
+  372 blocks a second, 7434 of 7434 with a call, at most 1 in one
+  a call took 11 ms at the median, and 101 ms at most for 95 of 100; 0 of 7444 had no answer. 10 ended after the 20 s, and count only here
+50 people who each move one offer: 341 calls a second, with this script itself busy 99% of the time
+  341 blocks a second, 6819 of 6819 with a call, at most 1 in one
+  a call took 75 ms at the median, and 522 ms at most for 95 of 100; 0 of 6869 had no answer. 50 ended after the 20 s, and count only here
+The maker beside 10 people: 377 calls a second, with this script itself busy 86% of the time
+  377 blocks a second, 7540 of 7540 with a call, at most 1 in one
+  a call took 12 ms at the median, and 107 ms at most for 95 of 100; 0 of 7551 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 13.8 calls a second, 220 offers placed a second; a call took 41 ms at the median, and 260 ms at most for 95 of 100; 0 of 276 had no answer
+== run 2 ended 2026-12-30T19:42:36Z, exit 0, most in /dev/shm 572356 kB,  19:42:36 up 21:43,  2 users,  load average: 3.46, 2.52, 3.17
+== run 3, disk, starts 2026-12-30T19:42:36Z,  19:42:36 up 21:43,  2 users,  load average: 3.46, 2.52, 3.17
+2026-12-30T19:42:41.820Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 3.3 2.5 3.1
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-rate/tmp/flyby-book-FkGIit, on a disk, where a write of 4 KiB took 4.46 ms
+A maker with 16 offers: 66 calls a second, with this script itself busy 20% of the time
+  66 blocks a second, 1312 of 1312 with a call, at most 1 in one
+  a call took 15 ms at the median, and 16 ms at most for 95 of 100; 0 of 1313 had no answer. 1 ended after the 20 s, and count only here
+  the disk took 1.9 ms for a flush, and made 6.0 for each block
+  the maker: 65.6 calls a second, 1050 offers placed a second; a call took 15 ms at the median, and 16 ms at most for 95 of 100; 0 of 1313 had no answer
 10 people who each move one offer: 72 calls a second, with this script itself busy 69% of the time
   72 blocks a second, 1447 of 1447 with a call, at most 1 in one
-  a call took 91 ms at the median, and 415 ms at most for 95 of 100; 0 of 1457 had no answer. 10 ended after the 20 s, and count only here
+  a call took 85 ms at the median, and 437 ms at most for 95 of 100; 0 of 1457 had no answer. 10 ended after the 20 s, and count only here
+  the disk took 1.9 ms for a flush, and made 6.1 for each block
 50 people who each move one offer: 65 calls a second, with this script itself busy 98% of the time
-  65 blocks a second, 1293 of 1293 with a call, at most 1 in one
-  a call took 410 ms at the median, and 2783 ms at most for 95 of 100; 0 of 1343 had no answer. 50 ended after the 20 s, and count only here
+  65 blocks a second, 1297 of 1297 with a call, at most 1 in one
+  a call took 369 ms at the median, and 2732 ms at most for 95 of 100; 0 of 1347 had no answer. 50 ended after the 20 s, and count only here
+  the disk took 2.1 ms for a flush, and made 6.5 for each block
 The maker beside 10 people: 72 calls a second, with this script itself busy 71% of the time
-  72 blocks a second, 1445 of 1445 with a call, at most 1 in one
-  a call took 90 ms at the median, and 495 ms at most for 95 of 100; 0 of 1456 had no answer. 11 ended after the 20 s, and count only here
-  the maker: 2.3 calls a second, 37 offers moved a second; a call took 143 ms at the median, and 1222 ms at most for 95 of 100; 0 of 47 had no answer
-== run 1 ended 2026-12-30T16:31:01Z, exit 0, most in /dev/shm 0 kB,  16:31:01 up 18:31,  2 users,  load average: 3.45, 3.72, 4.60
-== run 2, memory, starts 2026-12-30T16:31:01Z,  16:31:01 up 18:31,  2 users,  load average: 3.45, 3.72, 4.60
-2026-12-30T16:31:04.384Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 3.2 3.7 4.6
+  72 blocks a second, 1441 of 1441 with a call, at most 1 in one
+  a call took 93 ms at the median, and 494 ms at most for 95 of 100; 0 of 1452 had no answer. 11 ended after the 20 s, and count only here
+  the disk took 1.9 ms for a flush, and made 6.1 for each block
+  the maker: 2.6 calls a second, 42 offers placed a second; a call took 228 ms at the median, and 1624 ms at most for 95 of 100; 0 of 54 had no answer
+== run 3 ended 2026-12-30T19:44:05Z, exit 0, most in /dev/shm 0 kB,  19:44:05 up 21:44,  2 users,  load average: 4.48, 2.99, 3.26
+== run 4, memory, starts 2026-12-30T19:44:05Z,  19:44:05 up 21:44,  2 users,  load average: 4.48, 2.99, 3.26
+2026-12-30T19:44:08.198Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 4.1 2.9 3.3
 thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
 thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
 hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
-The engine waits after each block until its folder has it. That is /dev/shm/flyby-book-qOMRCT, in memory, where a write of 4 KiB took 0.00 ms
+The engine waits after each block until its folder has it. That is /dev/shm/flyby-book-zchm6J, in memory, where a write of 4 KiB took 0.13 ms
 A maker with 16 offers: 115 calls a second, with this script itself busy 26% of the time
-  115 blocks a second, 2309 of 2309 with a call, at most 1 in one
-  a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2310 had no answer. 1 ended after the 20 s, and count only here
-  the maker: 115.5 calls a second, 1847 offers moved a second; a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2310 had no answer
-10 people who each move one offer: 373 calls a second, with this script itself busy 86% of the time
-  373 blocks a second, 7455 of 7455 with a call, at most 1 in one
-  a call took 11 ms at the median, and 98 ms at most for 95 of 100; 0 of 7465 had no answer. 10 ended after the 20 s, and count only here
-50 people who each move one offer: 342 calls a second, with this script itself busy 100% of the time
-  342 blocks a second, 6841 of 6842 with a call, at most 1 in one
-  a call took 76 ms at the median, and 506 ms at most for 95 of 100; 0 of 6891 had no answer. 50 ended after the 20 s, and count only here
-The maker beside 10 people: 375 calls a second, with this script itself busy 87% of the time
-  375 blocks a second, 7496 of 7496 with a call, at most 1 in one
-  a call took 11 ms at the median, and 110 ms at most for 95 of 100; 0 of 7507 had no answer. 11 ended after the 20 s, and count only here
-  the maker: 13.8 calls a second, 220 offers moved a second; a call took 32 ms at the median, and 288 ms at most for 95 of 100; 0 of 276 had no answer
-== run 2 ended 2026-12-30T16:32:25Z, exit 0, most in /dev/shm 574528 kB,  16:32:25 up 18:33,  2 users,  load average: 3.96, 3.75, 4.52
-== run 3, disk, starts 2026-12-30T16:32:25Z,  16:32:25 up 18:33,  2 users,  load average: 3.96, 3.75, 4.52
-2026-12-30T16:32:30.161Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 3.9 3.7 4.5
-thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
-thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
-hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
-The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-rate/tmp/flyby-book-OkQVvt, on a disk, where a write of 4 KiB took 4.35 ms
-A maker with 16 offers: 66 calls a second, with this script itself busy 20% of the time
-  66 blocks a second, 1313 of 1313 with a call, at most 1 in one
-  a call took 15 ms at the median, and 17 ms at most for 95 of 100; 0 of 1314 had no answer. 1 ended after the 20 s, and count only here
-  the maker: 65.7 calls a second, 1050 offers moved a second; a call took 15 ms at the median, and 17 ms at most for 95 of 100; 0 of 1314 had no answer
-10 people who each move one offer: 72 calls a second, with this script itself busy 69% of the time
-  72 blocks a second, 1444 of 1444 with a call, at most 1 in one
-  a call took 85 ms at the median, and 430 ms at most for 95 of 100; 0 of 1454 had no answer. 10 ended after the 20 s, and count only here
-50 people who each move one offer: 66 calls a second, with this script itself busy 98% of the time
-  66 blocks a second, 1318 of 1318 with a call, at most 1 in one
-  a call took 371 ms at the median, and 2803 ms at most for 95 of 100; 0 of 1368 had no answer. 50 ended after the 20 s, and count only here
-The maker beside 10 people: 72 calls a second, with this script itself busy 70% of the time
-  72 blocks a second, 1431 of 1431 with a call, at most 1 in one
-  a call took 93 ms at the median, and 480 ms at most for 95 of 100; 0 of 1442 had no answer. 11 ended after the 20 s, and count only here
-  the maker: 2.0 calls a second, 33 offers moved a second; a call took 275 ms at the median, and 1707 ms at most for 95 of 100; 0 of 42 had no answer
-== run 3 ended 2026-12-30T16:33:53Z, exit 0, most in /dev/shm 0 kB,  16:33:53 up 18:34,  2 users,  load average: 4.14, 3.87, 4.49
-== run 4, memory, starts 2026-12-30T16:33:53Z,  16:33:53 up 18:34,  2 users,  load average: 4.14, 3.87, 4.49
-2026-12-30T16:33:56.717Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 4.1 3.9 4.5
-thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
-thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
-hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
-The engine waits after each block until its folder has it. That is /dev/shm/flyby-book-6SIKdc, in memory, where a write of 4 KiB took 0.00 ms
-A maker with 16 offers: 115 calls a second, with this script itself busy 26% of the time
-  115 blocks a second, 2300 of 2300 with a call, at most 1 in one
-  a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2301 had no answer. 1 ended after the 20 s, and count only here
-  the maker: 115.0 calls a second, 1840 offers moved a second; a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2301 had no answer
-10 people who each move one offer: 374 calls a second, with this script itself busy 85% of the time
-  374 blocks a second, 7477 of 7477 with a call, at most 1 in one
-  a call took 11 ms at the median, and 97 ms at most for 95 of 100; 0 of 7487 had no answer. 10 ended after the 20 s, and count only here
-50 people who each move one offer: 334 calls a second, with this script itself busy 99% of the time
-  334 blocks a second, 6684 of 6684 with a call, at most 1 in one
-  a call took 78 ms at the median, and 520 ms at most for 95 of 100; 0 of 6734 had no answer. 50 ended after the 20 s, and count only here
-The maker beside 10 people: 375 calls a second, with this script itself busy 86% of the time
-  375 blocks a second, 7498 of 7499 with a call, at most 1 in one
-  a call took 12 ms at the median, and 107 ms at most for 95 of 100; 0 of 7509 had no answer. 11 ended after the 20 s, and count only here
-  the maker: 12.7 calls a second, 203 offers moved a second; a call took 44 ms at the median, and 332 ms at most for 95 of 100; 0 of 255 had no answer
-== run 4 ended 2026-12-30T16:35:17Z, exit 0, most in /dev/shm 571772 kB,  16:35:17 up 18:35,  2 users,  load average: 4.59, 3.98, 4.48
-== run 5, disk, starts 2026-12-30T16:35:17Z,  16:35:17 up 18:35,  2 users,  load average: 4.59, 3.98, 4.48
-2026-12-30T16:35:22.537Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 4.5 4.0 4.5
-thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
-thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
-hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
-The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-rate/tmp/flyby-book-4AqC3R, on a disk, where a write of 4 KiB took 4.37 ms
-A maker with 16 offers: 66 calls a second, with this script itself busy 20% of the time
-  66 blocks a second, 1321 of 1321 with a call, at most 1 in one
-  a call took 15 ms at the median, and 16 ms at most for 95 of 100; 0 of 1322 had no answer. 1 ended after the 20 s, and count only here
-  the maker: 66.0 calls a second, 1057 offers moved a second; a call took 15 ms at the median, and 16 ms at most for 95 of 100; 0 of 1322 had no answer
-10 people who each move one offer: 72 calls a second, with this script itself busy 68% of the time
-  72 blocks a second, 1436 of 1436 with a call, at most 1 in one
-  a call took 84 ms at the median, and 458 ms at most for 95 of 100; 0 of 1446 had no answer. 10 ended after the 20 s, and count only here
-50 people who each move one offer: 65 calls a second, with this script itself busy 99% of the time
-  65 blocks a second, 1294 of 1294 with a call, at most 1 in one
-  a call took 393 ms at the median, and 2672 ms at most for 95 of 100; 0 of 1344 had no answer. 50 ended after the 20 s, and count only here
-The maker beside 10 people: 72 calls a second, with this script itself busy 70% of the time
-  72 blocks a second, 1439 of 1439 with a call, at most 1 in one
-  a call took 87 ms at the median, and 481 ms at most for 95 of 100; 0 of 1450 had no answer. 11 ended after the 20 s, and count only here
-  the maker: 2.0 calls a second, 32 offers moved a second; a call took 247 ms at the median, and 1917 ms at most for 95 of 100; 0 of 41 had no answer
-== run 5 ended 2026-12-30T16:36:45Z, exit 0, most in /dev/shm 0 kB,  16:36:45 up 18:37,  2 users,  load average: 4.60, 4.12, 4.47
-== run 6, memory, starts 2026-12-30T16:36:45Z,  16:36:45 up 18:37,  2 users,  load average: 4.60, 4.12, 4.47
-2026-12-30T16:36:48.969Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 4.2 4.0 4.5
-thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
-thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
-hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
-The engine waits after each block until its folder has it. That is /dev/shm/flyby-book-tT7L6C, in memory, where a write of 4 KiB took 0.00 ms
-A maker with 16 offers: 116 calls a second, with this script itself busy 26% of the time
-  116 blocks a second, 2311 of 2311 with a call, at most 1 in one
-  a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2312 had no answer. 1 ended after the 20 s, and count only here
-  the maker: 115.5 calls a second, 1849 offers moved a second; a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2312 had no answer
+  115 blocks a second, 2308 of 2308 with a call, at most 1 in one
+  a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2309 had no answer. 1 ended after the 20 s, and count only here
+  the maker: 115.4 calls a second, 1846 offers placed a second; a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2309 had no answer
 10 people who each move one offer: 372 calls a second, with this script itself busy 85% of the time
-  372 blocks a second, 7433 of 7433 with a call, at most 1 in one
-  a call took 11 ms at the median, and 99 ms at most for 95 of 100; 0 of 7443 had no answer. 10 ended after the 20 s, and count only here
-50 people who each move one offer: 346 calls a second, with this script itself busy 99% of the time
-  346 blocks a second, 6910 of 6910 with a call, at most 1 in one
-  a call took 76 ms at the median, and 496 ms at most for 95 of 100; 0 of 6960 had no answer. 50 ended after the 20 s, and count only here
-The maker beside 10 people: 374 calls a second, with this script itself busy 87% of the time
-  374 blocks a second, 7478 of 7478 with a call, at most 1 in one
-  a call took 12 ms at the median, and 105 ms at most for 95 of 100; 0 of 7489 had no answer. 11 ended after the 20 s, and count only here
-  the maker: 14.2 calls a second, 226 offers moved a second; a call took 24 ms at the median, and 259 ms at most for 95 of 100; 0 of 284 had no answer
-== run 6 ended 2026-12-30T16:38:09Z, exit 0, most in /dev/shm 574700 kB,  16:38:09 up 18:38,  2 users,  load average: 4.26, 4.08, 4.42
+  372 blocks a second, 7446 of 7446 with a call, at most 1 in one
+  a call took 11 ms at the median, and 96 ms at most for 95 of 100; 0 of 7456 had no answer. 10 ended after the 20 s, and count only here
+50 people who each move one offer: 342 calls a second, with this script itself busy 100% of the time
+  342 blocks a second, 6843 of 6844 with a call, at most 1 in one
+  a call took 73 ms at the median, and 509 ms at most for 95 of 100; 0 of 6893 had no answer. 50 ended after the 20 s, and count only here
+The maker beside 10 people: 376 calls a second, with this script itself busy 87% of the time
+  376 blocks a second, 7520 of 7520 with a call, at most 1 in one
+  a call took 11 ms at the median, and 105 ms at most for 95 of 100; 0 of 7531 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 12.8 calls a second, 205 offers placed a second; a call took 34 ms at the median, and 277 ms at most for 95 of 100; 0 of 257 had no answer
+== run 4 ended 2026-12-30T19:45:28Z, exit 0, most in /dev/shm 573188 kB,  19:45:28 up 21:46,  2 users,  load average: 3.72, 3.04, 3.25
+== run 5, disk, starts 2026-12-30T19:45:28Z,  19:45:28 up 21:46,  2 users,  load average: 3.72, 3.04, 3.25
+2026-12-30T19:45:33.967Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 3.6 3.0 3.3
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /home/user/flyby-work/runs/book-rate/tmp/flyby-book-YGSLdG, on a disk, where a write of 4 KiB took 4.42 ms
+A maker with 16 offers: 66 calls a second, with this script itself busy 20% of the time
+  66 blocks a second, 1316 of 1316 with a call, at most 1 in one
+  a call took 15 ms at the median, and 16 ms at most for 95 of 100; 0 of 1317 had no answer. 1 ended after the 20 s, and count only here
+  the disk took 1.8 ms for a flush, and made 6.0 for each block
+  the maker: 65.8 calls a second, 1053 offers placed a second; a call took 15 ms at the median, and 16 ms at most for 95 of 100; 0 of 1317 had no answer
+10 people who each move one offer: 72 calls a second, with this script itself busy 69% of the time
+  72 blocks a second, 1442 of 1442 with a call, at most 1 in one
+  a call took 85 ms at the median, and 427 ms at most for 95 of 100; 0 of 1452 had no answer. 10 ended after the 20 s, and count only here
+  the disk took 1.9 ms for a flush, and made 6.1 for each block
+50 people who each move one offer: 67 calls a second, with this script itself busy 99% of the time
+  67 blocks a second, 1345 of 1345 with a call, at most 1 in one
+  a call took 387 ms at the median, and 2641 ms at most for 95 of 100; 0 of 1395 had no answer. 50 ended after the 20 s, and count only here
+  the disk took 2.0 ms for a flush, and made 6.5 for each block
+The maker beside 10 people: 72 calls a second, with this script itself busy 71% of the time
+  72 blocks a second, 1438 of 1438 with a call, at most 1 in one
+  a call took 86 ms at the median, and 458 ms at most for 95 of 100; 0 of 1449 had no answer. 11 ended after the 20 s, and count only here
+  the disk took 1.9 ms for a flush, and made 6.1 for each block
+  the maker: 2.3 calls a second, 36 offers placed a second; a call took 266 ms at the median, and 961 ms at most for 95 of 100; 0 of 46 had no answer
+== run 5 ended 2026-12-30T19:46:57Z, exit 0, most in /dev/shm 0 kB,  19:46:57 up 21:47,  2 users,  load average: 4.04, 3.28, 3.31
+== run 6, memory, starts 2026-12-30T19:46:57Z,  19:46:57 up 21:47,  2 users,  load average: 4.04, 3.28, 3.31
+2026-12-30T19:47:00.502Z, AMD Ryzen 7 9850X3D 8-Core Processor, load 4.0 3.3 3.3
+thruput 0.49.1 (commit e68283df) flyby.3 with hog-devnode 0.1.38-rc.2
+thruput SHA-256 13069a0fe09e4b0df1c8d9030a0713d317f6887f70ff8333d85614cc68831dcc
+hog-devnode SHA-256 f32014aec28e54623ac984e903d9407bdbf1d66c7fa59c55e388e28a145248a1
+The engine waits after each block until its folder has it. That is /dev/shm/flyby-book-y6b3Yy, in memory, where a write of 4 KiB took 0.14 ms
+A maker with 16 offers: 115 calls a second, with this script itself busy 26% of the time
+  115 blocks a second, 2305 of 2305 with a call, at most 1 in one
+  a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2306 had no answer. 1 ended after the 20 s, and count only here
+  the maker: 115.3 calls a second, 1844 offers placed a second; a call took 9 ms at the median, and 9 ms at most for 95 of 100; 0 of 2306 had no answer
+10 people who each move one offer: 372 calls a second, with this script itself busy 85% of the time
+  372 blocks a second, 7431 of 7431 with a call, at most 1 in one
+  a call took 11 ms at the median, and 98 ms at most for 95 of 100; 0 of 7441 had no answer. 10 ended after the 20 s, and count only here
+50 people who each move one offer: 340 calls a second, with this script itself busy 99% of the time
+  340 blocks a second, 6791 of 6792 with a call, at most 1 in one
+  a call took 74 ms at the median, and 512 ms at most for 95 of 100; 0 of 6841 had no answer. 50 ended after the 20 s, and count only here
+The maker beside 10 people: 375 calls a second, with this script itself busy 86% of the time
+  375 blocks a second, 7504 of 7504 with a call, at most 1 in one
+  a call took 12 ms at the median, and 109 ms at most for 95 of 100; 0 of 7515 had no answer. 11 ended after the 20 s, and count only here
+  the maker: 13.0 calls a second, 208 offers placed a second; a call took 39 ms at the median, and 264 ms at most for 95 of 100; 0 of 261 had no answer
+== run 6 ended 2026-12-30T19:48:21Z, exit 0, most in /dev/shm 571528 kB,  19:48:21 up 21:49,  2 users,  load average: 4.18, 3.40, 3.35
