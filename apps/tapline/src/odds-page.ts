@@ -130,7 +130,7 @@ function path(offset: number, size: number) {
 }
 
 /** So many of the setting make a percent. */
-const SET = { lean: 1, near: 10 };
+const SET = { lean: 1, near: 10, likely: 1 };
 for (const at of document.querySelectorAll<HTMLElement>("[data-set]")) {
   const [coin, key] = at.dataset.set!.split(" ") as [keyof typeof PAIRS, keyof typeof SET];
   at.textContent = String(Number(PAIRS[coin][key]) / SET[key]);

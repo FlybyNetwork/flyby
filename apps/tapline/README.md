@@ -69,7 +69,9 @@ DIST=/tmp/board node apps/tapline/boards.check.mjs
 One operator runs the session and posts the prices. Read
 [fair play](https://tapline.trade/fair-play/) and [odds](https://tapline.trade/odds/).
 
-- **XLM's odds are for test money.** They're Bitcoin's with more taken off, and tested on [7 hours of its price](../../evidence/odds-xlm-replay.txt)
+- **Bitcoin's odds can be beaten.** A program that we trained on past prices got back 107.3 for every 100 staked on the 5 of 100 squares it
+  picked, over [369 days](../../evidence/odds-bitcoin-program.txt). Real money needs tighter limits for each player and a brake that lasts a day.
+- **XLM's odds are for test money.** They're Bitcoin's with more taken off, and tested on [12 hours of its price](../../evidence/odds-xlm-replay.txt)
   only. That price is also cheaper to push, by [our count](../../evidence/push.txt).
 - **What waits is decided late only if the feed still knows its price.** The feed keeps its last 4,096, which is 40 seconds at the least. At the
   most that ours posts, that's about seven minutes. A tap that nobody had decided by then counts at 1x: a hit pays its stake back, and a miss

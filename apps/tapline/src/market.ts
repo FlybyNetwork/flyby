@@ -60,7 +60,7 @@ export const PAIRS = {
   /** The odds were fitted on this one, in rows of $5, and tested on these. */
   btc: { feed: "BTC/USD", name: "Bitcoin", row: 2n * 100_000_000n, more: 140n, thin: 1n, lean: 50n, near: 150n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1021n, cut: 5n, wildest: 1540n, apart: 10n, mostLost: 2_500, digits: 2, file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 150n, thin: 60n, lean: 100n, near: 0n, likely: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 150n, thin: 60n, lean: 50n, near: 80n, likely: 3n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A pair as this market has it: one keeps the numbers that it was made with, whatever new ones get. */
 export const playedOn = (pair: Pair, { row, share, wildest }: Pick<tapline.v0_1.Config, "row" | "share" | "wildest">): Pair => ({ ...pair, ...share, row, wildest });
