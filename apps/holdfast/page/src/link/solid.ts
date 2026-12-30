@@ -1,6 +1,8 @@
 // The contract's idea of what is solid and where a body can go, in its whole
 // centimetres, so that the page sends only what will be taken.
-import { dockBoxes, dockSolids } from "../sim/dock.ts";
+import { DOCK_AT, dockBoxes, dockSolids } from "../sim/dock.ts";
+import { DOCK_LEVEL } from "../sim/island.ts";
+import type { Box, World } from "../sim/types.ts";
 import { enters } from "../../bots/rules.ts";
 
 export interface Point {
@@ -35,6 +37,29 @@ export function dock(): { blocks: Block[] } {
     high: { x: down(x1), y: down(z1), z: down(y1) },
   }));
   return { blocks };
+}
+
+/** `world` with walls to the sky and a bed under the water where the contract lets nobody go further, for the rules
+ *  that move the page's own player. Nothing is drawn there, and shots pass. */
+export function edged(world: World): World {
+  const box = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Box => ({
+    min: [DOCK_AT[0] + x0 / 100, DOCK_LEVEL + z0 / 100, DOCK_AT[1] + y0 / 100],
+    max: [DOCK_AT[0] + x1 / 100, DOCK_LEVEL + z1 / 100, DOCK_AT[1] + y1 / 100],
+    mat: "earth",
+  });
+  const [far, low, sky] = [200, -2000, 10_000],
+    added = [
+      box(WEST - far, WEST, -SIDE - far, SIDE + far, low, sky),
+      box(EAST, EAST + far, -SIDE - far, SIDE + far, low, sky),
+      box(WEST - far, EAST + far, -SIDE - far, -SIDE, low, sky),
+      box(WEST - far, EAST + far, SIDE, SIDE + far, low, sky),
+      box(QUAY, EAST, -SIDE, SIDE, BED - far, BED),
+    ];
+  return {
+    ...world,
+    boxes: [...world.boxes, ...added],
+    bodyOnly: [...(world.bodyOnly ?? []), ...added.map((_, i) => world.boxes.length + i)],
+  };
 }
 
 const grids = new WeakMap<Block[], Map<number, Block[]>>();

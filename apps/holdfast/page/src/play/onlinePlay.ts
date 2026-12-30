@@ -19,11 +19,13 @@ import { NetClient, type Ask, type Link, type MatchEvent, type Seen } from "../n
 import { workerEvery } from "../net/beat.ts";
 import { net } from "../link/chip.ts";
 import { contractLink } from "../link/open.ts";
+import { edged } from "../link/solid.ts";
 import { CLOSE, FLAGS } from "../net/protocol.ts";
 import type { OtherPlayer } from "../net/others.ts";
 import { TRAVERSAL_CLIPS, eyePoint } from "../sim/numbers.ts";
 import { BLENDED_LAND, Feet, onBareLand, type Fall } from "../audio/steps.ts";
 import { paved } from "../sim/dock.ts";
+import { SEA } from "../sim/island.ts";
 import { terrainSlope } from "../sim/terrain.ts";
 import {
   DELAY_TICKS,
@@ -367,7 +369,8 @@ export function online(host: Host, deathCamOn: () => boolean = () => true): Onli
         : host.sample(t, takes);
       askedTick[t % ASKED] = t;
       moving[t % ASKED] = a.forward || a.right ? 1 : 0;
-      return a;
+      // The contract lets nobody dive. An idle swimmer's crouch is no dive to the rules.
+      return a.stance === "crouch" && own && own[1] < SEA ? { ...a, buttons: a.buttons | IDLE } : a;
     },
     // Read before this frame draws: the frame on screen when the input was made.
     drawn: () => playout.tick,
@@ -2166,9 +2169,10 @@ export async function startOnline(
   >,
   quit: AbortSignal,
 ): Promise<OnlineGame> {
+  const bounded = edged(world);
   const instance = async () => {
     const sim = await make();
-    loadChecked(sim, world);
+    loadChecked(sim, bounded);
     return sim;
   };
   // Chosen again on every rejoin; a session keeps the link it started with.
