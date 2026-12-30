@@ -19,7 +19,7 @@ const CLOCK = `data:text/javascript,${encodeURIComponent(`
     return timer;
   };
   globalThis.clearTimeout = (timer) => (running.delete(timer), clear(timer));
-  process.on("SIGUSR2", () => running.forEach((run) => run()));
+  process.on("SIGUSR2", () => [...running.values()].forEach((run) => run()));
 `)}`;
 
 function open(t: TestContext) {
