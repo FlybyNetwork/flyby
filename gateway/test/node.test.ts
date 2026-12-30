@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import fs, { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import fs, { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -77,10 +77,12 @@ test("a session that let blocks go is not started by an engine that needs them a
   const outbox = join(dir, "chain/events/indexer-outbox");
   mkdirSync(outbox, { recursive: true });
   for (let n = 5000; n <= 5005; n++) writeFileSync(join(outbox, `committed-${String(n).padStart(20, "0")}.outbox`), "");
-  dropOrphan(dir);
-  assert.equal(records(dir).count, 5);
+  // The state is behind the newest record or ahead of it.
+  for (const block of [5004n, 5006n]) assert.equal(dropOrphan(dir, block), false);
+  assert.equal(records(dir).count, 6);
+  assert.equal(dropOrphan(dir, 5005n), true);
   // It made no other one in its place.
-  dropOrphan(dir);
+  assert.equal(dropOrphan(dir, 5005n), false);
   assert.equal(records(dir).count, 5);
 
   if (await checkForRecent().then(() => true, () => false)) return t.skip("This engine can start it");
@@ -207,13 +209,22 @@ test("a call signed for one session is refused by another, and a page that is st
   assert.equal(toBase58((await connect(second)).network.networkHash), other);
 });
 
-for (const [copied, how, isDamaged, isCut] of [
+/** So that the engine can't open it. */
+const damage = (index: string) => {
+  const db = join(index, "indexer-db");
+  for (const file of readdirSync(db).filter((f) => f.startsWith("MANIFEST"))) writeFileSync(join(db, file), "");
+};
+
+for (const [copied, how, damaged = [], isCut] of [
   ["index-before", ""],
   ["index-old", ", while its copies changed places"],
   ["", ", with no copy of its index"],
-  ["index-before", ", with its index damaged too", true],
-  ["index-before", ", with its index damaged too and the start killed right after the repair", true, true],
-] as const)
+  ["index-before", ", with the start killed right after the repair", [], true],
+  ["index-before", ", with its index damaged too", ["chain/indexer"]],
+  ["index-before", ", with its index damaged too and the start killed right after the repair", ["chain/indexer"], true],
+  ["index-before", ", with its index and the copy damaged too", ["chain/indexer", "index-before"]],
+  ["", ", with its index damaged too and no copy of it", ["chain/indexer"]],
+] as [string, string, string[]?, boolean?][])
   test(`an engine killed between saving a block's events and its state runs again${how}`, async (t) => {
   const root = mkdtempSync(join(tmpdir(), "flyby-node-"));
   const first = join(root, "first");
@@ -260,28 +271,31 @@ for (const [copied, how, isDamaged, isCut] of [
   const index = "chain/indexer";
   const identity = () => readFileSync(join(killed, index, "indexer-db/IDENTITY"), "utf8");
   const old = identity();
-  // The engine stops at the index first then, and says nothing of the record.
-  const db = join(killed, index, "indexer-db");
-  if (isDamaged) for (const file of readdirSync(db).filter((f) => f.startsWith("MANIFEST"))) writeFileSync(join(db, file), "");
+  for (const name of damaged) damage(join(killed, name));
   const bytes = (name: string) => readFileSync(join(killed, events, "indexer-outbox", name));
   const final = records(killed).filter((name) => name < orphan).map((name) => [name, bytes(name)] as const), stray = bytes(orphan);
 
   if (isCut) {
     const move = fs.renameSync;
-    t.mock.method(fs, "renameSync", (from: string, to: string) => {
+    const cut = t.mock.method(fs, "renameSync", (from: string, to: string) => {
       move(from, to);
       if (to.includes("/orphan-") && !readdirSync(join(killed, events, "indexer-outbox")).some((f) => f.startsWith(orphan))) throw new Error("Killed");
     });
     syncBuiltinESMExports();
     await assert.rejects(start(killed), /Killed/);
-    t.mock.restoreAll();
+    cut.mock.restore();
     syncBuiltinESMExports();
   }
+  const said = t.mock.method(console, "warn");
   await start(killed);
   // Making the index again takes hours on a long history.
-  assert.equal(identity() === old, copied !== "");
+  const hasCopy = copied !== "" && !damaged.includes(copied);
+  assert.equal(identity() === old, hasCopy);
+  assert.equal(said.mock.calls.some((call) => /can take hours/.test(String(call.arguments[0]))), !hasCopy);
+  assert(!existsSync(join(killed, "index-aside")));
   // One record went, that of the block that never was, and the block that took its place has its own.
   assert.deepEqual(readdirSync(killed).filter((f) => /^orphan-.*\.outbox$/.test(f)), [`orphan-${orphan}`]);
+  assert.deepEqual(readFileSync(join(killed, `orphan-${orphan}`)), stray);
   assert.notDeepEqual(bytes(orphan), stray);
   for (const [name, was] of final) assert.deepEqual(bytes(name), was, name);
   await sleep(1000);
@@ -290,6 +304,47 @@ for (const [copied, how, isDamaged, isCut] of [
   const before = records(killed).length;
   await sleep(1000);
   assert(records(killed).length > before && existsSync(join(killed, `orphan-${orphan}`)));
+});
+
+test("a start takes no record of a finished block away, whichever of them is damaged or missing", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "flyby-kept-"));
+  const [first, dir] = [join(root, "first"), join(root, "second")];
+  const operator = toBase58(Ed25519Signer.fromSeed(Buffer.alloc(32, 7)).publicKey.ed25519);
+  let node: Awaited<ReturnType<typeof startNode>> | undefined;
+  t.after(async () => {
+    await node?.stop();
+    rmSync(root, { recursive: true, force: true });
+  });
+  mkdirSync(first);
+  node = await startNode({ dir: first, operator, port: 9650, blockMs: 50 });
+  for (let i = 0; i < 2; i++) {
+    await sleep(1000);
+    for (let n = 0; !existsSync(join(first, "chain/indexer/indexer-db")) && n < 300; n++) await sleep(100);
+    await keepIndex(first);
+  }
+  await node.stop();
+
+  const outbox = join(dir, "chain/events/indexer-outbox");
+  const all = () => readdirSync(outbox).filter((f) => /^committed-\d+\.outbox$/.test(f)).sort().map((name) => [name, readFileSync(join(outbox, name))] as const);
+  const paths = (from: number, to?: number) => all().slice(from, to).map(([name]) => join(outbox, name));
+  const faults = {
+    "one is cut": () => paths(-6, -5).forEach((path) => truncateSync(path, statSync(path).size >> 1)),
+    "one is missing": () => paths(-6, -5).forEach((path) => rmSync(path)),
+    // The kill may have left the newest one, so the state is one ahead of the rest at least.
+    "the last ones are missing": () => paths(-3).forEach((path) => rmSync(path)),
+  };
+  for (const [what, spoil] of Object.entries(faults)) {
+    for (const isDamaged of [false, true]) {
+      rmSync(dir, { recursive: true, force: true });
+      execFileSync("cp", ["-Rp", first, dir]);
+      spoil();
+      if (isDamaged) damage(join(dir, "chain/indexer"));
+      const had = all();
+      await assert.rejects(startNode({ dir, operator, port: 9650, blockMs: 50 }), /did not start/, what);
+      assert.deepEqual(all(), had, what);
+      assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith("orphan-")), [], what);
+    }
+  }
 });
 
 test("a start on saved blocks says that they are read back first, and a first start does not", { timeout: 60_000 }, async (t) => {
@@ -351,10 +406,7 @@ test("an engine with a damaged index starts from a copy of it, and without one i
     rmSync(dir, { recursive: true, force: true });
   });
   const start = async () => void (node = await startNode({ dir, operator, port: 9650, blockMs: 50 }));
-  const [index, before] = [join(dir, "chain/indexer/indexer-db"), join(dir, "index-before/indexer-db")];
-  const damage = (db: string) => {
-    for (const file of readdirSync(db).filter((f) => f.startsWith("MANIFEST"))) writeFileSync(join(db, file), "");
-  };
+  const index = join(dir, "chain/indexer/indexer-db");
   const identity = () => readFileSync(join(index, "IDENTITY"), "utf8");
   await start();
   for (let i = 0; i < 2; i++) {
@@ -365,12 +417,12 @@ test("an engine with a damaged index starts from a copy of it, and without one i
   const old = identity();
   await node!.stop();
 
-  damage(index);
+  damage(join(dir, "chain/indexer"));
   await start();
   assert.equal(identity(), old);
   await node!.stop();
 
-  for (const db of [index, before]) damage(db);
+  for (const name of ["chain/indexer", "index-before"]) damage(join(dir, name));
   await start();
   for (let n = 0; !existsSync(join(index, "IDENTITY")) && n < 300; n++) await sleep(100);
   assert.notEqual(identity(), old);
