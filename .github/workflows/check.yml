@@ -79,8 +79,10 @@ jobs:
       - run: npm run test:engine
         env: { SHARD: "${{ matrix.half }}/2" }
         working-directory: gateway
-      # Our own build of the engine, the one that a council's members run. A council depends on what only this one does, so it's never skipped.
-      - run: |
+      # Our own build of the engine, the one that a council's members run. A council depends on what only this one does, so it's never skipped,
+      # also not after a red one above.
+      - if: "!cancelled()"
+        run: |
           arg() { sed -n "s/^ARG $1=//p" ../live/member.Dockerfile; }
           URL=$(arg ENGINE) SHA256=$(arg ENGINE_SHA256)
           mkdir ~/ours && curl -sfL "$URL" -o ~/ours.tgz && echo "$SHA256  $HOME/ours.tgz" | sha256sum -c && tar -xzf ~/ours.tgz -C ~/ours
