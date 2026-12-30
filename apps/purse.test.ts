@@ -27,6 +27,7 @@ const stellar = { paid: 0n, offered: 0n, asked: [] as number[], tokens: [] as st
   closed: false, due: 0n,
   /** The same for one player alone, by their address in hex. */
   dues: {} as Record<string, bigint>,
+  wait: undefined as undefined | (() => Promise<void>),
   /** Whether its hub can be left, and how often an account there was looked at. */
   canLeave: false, lacks: "HostError: Error(WasmVm, MissingValue)", looks: 0 };
 const openHub = () => ({ paid: async ({ operator, token }: { operator: number; token: string }) => {
@@ -34,7 +35,7 @@ const openHub = () => ({ paid: async ({ operator, token }: { operator: number; t
   stellar.tokens.push(token);
   if (stellar.isDown) throw new Error("no answer");
   return { result: stellar.paid };
-}, standing: async () => { if (stellar.isDown) throw new Error("no answer"); return { simulation: stellar.canLeave ? {} : { error: stellar.lacks }, result: { closed: stellar.closed } }; },
+}, standing: async () => { await stellar.wait?.(); if (stellar.isDown) throw new Error("no answer"); return { simulation: stellar.canLeave ? {} : { error: stellar.lacks }, result: { closed: stellar.closed } }; },
 account: async ({ player }: { player: Uint8Array }) => (stellar.looks++, { result: { deposited: 90n * TOKEN + (stellar.dues[Buffer.from(player).toString("hex")] ?? stellar.due), result: -80n * TOKEN, paid: 10n * TOKEN } }) });
 /** What leaving counts, over the same hub. */
 mock.module("../sdk/src/stellar.ts", { namedExports: { ...await import("../sdk/src/stellar.ts"), openHub } });
@@ -1741,7 +1742,7 @@ test("money left in a session that was replaced is found by the note of its toke
   void old.resume(who);
   await rest(30);
   assert.deepEqual([old.before.length, old.before[0]!.due], [1, undefined], "nobody is asked before somebody looks");
-  old.lookBefore(true);
+  old.lookBefore("opened");
   await settled(() => !!old.before[0]!.due);
   assert.deepEqual([old.before[0]!.canLeave, old.before[0]!.due, stellar.looks], [false, [], 0]);
   localStorage.removeItem(old.before[0]!["empty"]);
@@ -1751,7 +1752,7 @@ test("money left in a session that was replaced is found by the note of its toke
   localStorage.setItem("app-older-guest-1", "{");
   Object.assign(stellar, { canLeave: true, dues: { [Buffer.from(sdk.standIn(me) as Uint8Array).toString("hex")]: 90n, [mine()]: 7n, [mine(aside)]: 3n } });
   const purse = open(), [then] = purse.before, both = (sum: bigint) => [{ symbol: "XLM", sum }, { symbol: "TESTUSD", sum }];
-  purse.lookBefore(true);
+  purse.lookBefore("opened");
   await settled(() => !!then!.due);
   assert.deepEqual([then!.session.status.operator, then!.due, then!.older], [1000 + operator, both(97n), [{ seed: aside, sums: both(3n) }]]);
   // Once something of it has arrived, or is taken off the list, what was counted before is old.
@@ -1768,10 +1769,24 @@ test("money left in a session that was replaced is found by the note of its toke
     purse.lookBefore();
     await settled(() => !!then!.due);
     assert.deepEqual([then!.due, stellar.looks], [[], 6]);
-    // One with nothing left isn't asked again by the next opening, nor by the next page.
-    for (const one of [purse, open()]) one.lookBefore(true);
-    await rest(30);
-    assert.equal(stellar.looks, 6);
+    // One with nothing left isn't asked again for an hour at a log-out, and as the panel opens not for two minutes. If it still has nothing after an hour, it's a day.
+    const note = () => localStorage.getItem(then!["empty"])!.split(" ").map(Number) as [number, number], [at] = note();
+    const asks = async (minutes: number, ms: number, why?: "opened") => {
+      stellar.looks = 0;
+      for (const one of [purse, open()]) {
+        localStorage.setItem(then!["empty"], `${Date.now() - minutes * 60_000} ${ms}`);
+        one.lookBefore(why);
+        await settled(() => !!one.before[0]!.due && !one.before[0]!["isAsking"]);
+      }
+      return stellar.looks;
+    };
+    const HOUR = 3_600_000;
+    assert.deepEqual([Date.now() - at < 60_000, note()[1]], [true, HOUR]);
+    assert.deepEqual([await asks(1, HOUR, "opened"), await asks(59, HOUR), await asks(23 * 60, 24 * HOUR)], [0, 0, 0]);
+    // The first page knows it already, unless the player opens the panel.
+    assert.deepEqual([await asks(3, HOUR, "opened"), note()[1]], [12, HOUR]);
+    assert.deepEqual([await asks(61, HOUR), note()[1]], [6, 24 * HOUR]);
+    assert.equal(await asks(25 * 60, 24 * HOUR), 6);
     localStorage.removeItem(then!["empty"]);
   }
   localStorage.removeItem("app-older-guest-0");
@@ -1781,20 +1796,60 @@ test("money left in a session that was replaced is found by the note of its toke
 test("only a hub without the call has no way out, and any other word of Stellar is asked for again", async (t) => {
   t.mock.method(console, "warn", () => {});
   const { open, flyby } = playing(), { hub, operator } = flyby.status, { lacks } = stellar;
+  // The pause before the next try is as long as it is.
+  t.mock.method(globalThis, "setTimeout", (work: () => void, ms = 0) => (ms < 10_000 ? really(work, ms) : really(work, ms).unref()));
   localStorage.setItem(`app-tokens-${hub}-${1000 + operator}`, `${XLM} ${DOLLARS}`);
   const purse = open(), [then] = purse.before;
   for (const trouble of [{ isDown: true }, { isDown: false, lacks: "HostError: Error(Budget, ExceededLimit)" }]) {
     Object.assign(stellar, trouble);
-    purse.lookBefore(true);
+    purse.lookBefore("opened");
     await rest(30);
     assert.deepEqual([then!.canLeave, then!.due], [undefined, undefined]);
   }
+  // Whoever opens the panel doesn't wait for the pause to end.
   stellar.lacks = lacks;
+  await rest(30);
+  assert.equal(then!.due, undefined);
+  purse.lookBefore("opened");
   await settled(() => !!then!.due);
   assert.equal(then!.canLeave, false);
 });
 
-test("a session is known by the mark of its test money, and still is once its last withdrawal is dropped", () => {
+test("no more than three hubs of earlier sessions are asked at a time", async (t) => {
+  const { open, flyby } = playing(), { hub, operator } = flyby.status;
+  for (let n = 1; n < 9; n++) localStorage.setItem(`app-tokens-${hub}-${n * 1000 + operator}`, `${XLM} ${DOLLARS}`);
+  const answers: (() => void)[] = [], purse = open();
+  stellar.wait = () => new Promise<void>((done) => answers.push(done));
+  t.after(() => { stellar.wait = undefined; });
+  purse.lookBefore("opened");
+  for (let asked = 3; asked < 9; asked++) {
+    await rest(5);
+    assert.equal(answers.length, asked);
+    answers[asked - 3]!();
+  }
+  for (const answer of answers) answer();
+  await settled(() => purse.before.every(({ due }) => due));
+});
+
+test("a record that the player removes leaves the session and its token known, also one of keys that were put aside", () => {
+  const { open, flyby, account } = playing(), { hub, operator, network } = flyby.status, theirs = StrKey.encodeContract(Buffer.alloc(32, 77)), aside = new Uint8Array(32).fill(5);
+  const call = new Contract(StrKey.encodeContract(Buffer.alloc(32, 1))).call("deposit",
+    nativeToScVal(me, { type: "address" }), nativeToScVal(9000, { type: "u32" }), nativeToScVal(theirs, { type: "address" }), nativeToScVal(Buffer.alloc(32, 2)), nativeToScVal(FIFTY, { type: "i128" }));
+  const xdr = new TransactionBuilder(new Source(me, "1"), { fee: "100", networkPassphrase: network.passphrase }).addOperation(call).setTimeout(60).build().toXdr();
+  const known = () => open().before.map(({ session: { status } }) => [status.operator - operator, status.tokens.map(({ stellar }) => stellar)]);
+  localStorage.setItem(`app-in-${hub}-${1000 + operator}-${toBase58(account.address)}-${me}-TESTUSD`, `${FIFTY} ${xdr}`);
+  open().forget(open().lost[0]!.place);
+  assert.deepEqual([open().lost, known()], [[], [[1000, [XLM, theirs]]]]);
+  localStorage.setItem(`app-outs-${hub}-${2000 + operator}-${toBase58(account.address)}-a`, JSON.stringify({ id: "a", symbol: "TESTUSD", token: DOLLARS, to: me, amount: "5", total: "5", calls: called(), at: Date.now() }));
+  open().dismiss("a");
+  assert.deepEqual([open().all, known()], [[], [[1000, [XLM, theirs]], [2000, [XLM, DOLLARS]]]]);
+  localStorage.setItem("app-older-guest-0", JSON.stringify({ engine: [...aside] }));
+  localStorage.setItem(`app-given-${hub}-${3000 + operator}-${toBase58(Buffer.from(mine(aside), "hex"))}`, "yes");
+  assert.deepEqual(known().map(([n]) => n).sort(), [1000, 2000, 3000]);
+  localStorage.removeItem("app-older-guest-0");
+});
+
+test("a session is known by the mark of its test money, and still is once its last withdrawal is dropped", async () => {
   const it = playing(), { status } = it.flyby, now = status.operator, player = toBase58(it.account.address);
   localStorage.setItem(`app-given-${status.hub}-${3000 + now}-${player}`, "yes");
   localStorage.setItem(`app-given-${status.hub}-${4000 + now}-${toBase58(address(3))}`, "yes");
@@ -1809,8 +1864,12 @@ test("a session is known by the mark of its test money, and still is once its la
   assert.deepEqual(known(), [[1000, 3000], 1]);
   localStorage.setItem = setItem;
   for (const _ of [1, 2]) assert.deepEqual(known(), [[1000, 3000], 0]);
-  // XLM is all that this browser knows of them, and the note doesn't make that more.
-  assert.deepEqual(it.open().before.map(({ isWhole }) => isWhole), [false, false]);
+  // XLM is all that this browser knows of them, and the note doesn't make that more. So nothing found there isn't noted as nothing.
+  const { before } = it.open();
+  assert.deepEqual(before.map(({ isWhole }) => isWhole), [false, false]);
+  Object.assign(stellar, { canLeave: true, dues: { [mine()]: 0n, [Buffer.from(sdk.standIn(me) as Uint8Array).toString("hex")]: 0n } });
+  await Promise.all(before.map((old) => old["asksHub"]()));
+  assert.deepEqual(before.map((old) => [old.due, localStorage.getItem(old["empty"])]), [[[], null], [[], null]]);
 });
 
 test("Stellar isn't asked any more about a withdrawal that the player took off the list", async () => {
