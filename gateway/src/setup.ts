@@ -46,13 +46,15 @@ async function ready() {
   try {
     await ask("tar", ["-xzf", "-"], { cwd: part, input: await fetched(build, { signal }), signal });
     const version = await versionOf(join(part, "thruput"), undefined, signal).catch((e: Error) => {
-      throw new Error(e.message.replace(`${part}/`, ""));
+      throw new Error(e.message.replaceAll(`${part}/`, ""));
     });
     if (!isRight(version)) throw new Error(`it's ${version.trim()}`);
     renameSync(join(part, "thruput"), thruput);
     for (const file of ["LICENSE", "THIRD-PARTY.txt"]) renameSync(join(part, file), join(tools, file));
   } finally {
     rmSync(part, { recursive: true, force: true });
+    // One that came meanwhile is heard only now.
+    await new Promise(setImmediate);
     if (signal.aborted) process.exit(1);
     // From here on a stop ends this program at once, also while it waits for cargo or rustup.
     for (const one of SIGNALS) process.off(one, end);

@@ -277,8 +277,8 @@ async function toSetUp(t: TestContext, name: string, says: string, { sha256 = ""
   for (const file of ["LICENSE", "THIRD-PARTY.txt"]) writeFileSync(join(packed, file), "");
   writeFileSync(join(packed, "thruput"), `#!/bin/sh\n${says}\n`, { mode: 0o755 });
   const archive = execFileSync("tar", ["-czf", "-", "-C", packed, "."]);
-  let asked = 0;
-  const server = createServer((_, res) => (asked++, res.end(archive))).listen(0, "127.0.0.1");
+  let asked = 0, isStalled = false;
+  const server = createServer((_, res) => (asked++, isStalled ? res.write("x") : res.end(archive))).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.close());
   const file = join(project, "contracts/setup/build.ts"), code = readFileSync(file, "utf8");
@@ -302,7 +302,7 @@ chmod +x .tools/bin/thruput
     const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
     return { status, stdout, stderr };
   };
-  return { project, tools, src, setUp, asked: () => asked };
+  return { project, tools, src, setUp, asked: () => asked, stall: (on = true) => { isStalled = on; } };
 }
 const DONE = "Done, and your PATH can stay as it is. Next: npm run contracts\n";
 
@@ -324,7 +324,7 @@ test("a compiler that can't be fetched, isn't the right file or doesn't run here
   const right = `echo "thruput ${THRUPUT} (test) flyby.3"`;
   for (const [name, says, options, why] of [
     ["strange", `touch ran; ${right}`, { sha256: "0".repeat(64) }, "it isn't the file that this repository names: its SHA-256 is [0-9a-f]{64}"],
-    ["too-new", "echo \"thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found\" >&2; exit 1", {}, "thruput doesn't start: thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found"],
+    ["too-new", "echo \"$0: /lib/libc.so.6: version 'GLIBC_2.39' not found\" >&2; exit 1", {}, "thruput doesn't start: thruput: /lib/libc.so.6: version 'GLIBC_2.39' not found"],
     ["hollow", right, { tar: "exit 0" }, "spawn thruput ENOENT"],
     ["unlike", "echo thruput 0.48.0 flyby.1", {}, "it's thruput 0.48.0 flyby.1"],
     ["nowhere", right, { hasBuild: false }, "there's none for this system"],
@@ -340,13 +340,13 @@ test("a compiler that can't be fetched, isn't the right file or doesn't run here
 });
 
 test("setting up twice at once fetches the compiler for both, and a stop leaves nothing", async (t) => {
-  const { project, tools, setUp } = await toSetUp(t, "twice", `sleep 0.5; echo "thruput ${THRUPUT} (test) flyby.3"`);
+  const { project, tools, setUp, asked, stall } = await toSetUp(t, "twice", `sleep 0.5; echo "thruput ${THRUPUT} (test) flyby.3"`);
   for (const { status, stdout } of await Promise.all([setUp(), setUp()])) {
     assert.equal(status, 0);
     assert.doesNotMatch(stdout, /cargo/);
   }
   assert.deepEqual(readdirSync(join(project, ".tools")).sort(), ["LICENSE", "THIRD-PARTY.txt", "bin"]);
-  const start = () => spawn(process.execPath, ["contracts/setup/setup.ts"], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin` } });
+  const start = (...options: string[]) => spawn(process.execPath, [...options, "contracts/setup/setup.ts"], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin` } });
   // It writes for as long as nobody stops it, within reason.
   writeFileSync(join(tools, "tar"), "#!/bin/sh\nwhile [ \"$n\" != 50000 ]; do n=$((n + 1)); : > $n; done\n", { mode: 0o755 });
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
@@ -357,8 +357,30 @@ test("setting up twice at once fetches the compiler for both, and a stop leaves 
     assert.deepEqual(await ended, [1, null]);
     assert.deepEqual(readdirSync(join(project, ".tools")), ["bin"], signal);
   }
-  // While rustup fetches the nightly, a stop is just that.
   rmSync(join(tools, "tar"));
+  // One that comes while the folder is cleared.
+  const late = `import fs from "node:fs"; import { syncBuiltinESMExports } from "node:module";
+    const { rmSync } = fs; fs.rmSync = (...all) => { process.kill(process.pid, "SIGINT"); rmSync(...all); }; syncBuiltinESMExports();`;
+  const last = start("--import", `data:text/javascript,${encodeURIComponent(late)}`);
+  assert.deepEqual(await once(last, "close"), [1, null]);
+  // One during the download, and one while the compiler is asked for its version.
+  writeFileSync(join(tools, "slow"), '#!/bin/sh\n: > "$0.asked"\nexec sleep 60\n', { mode: 0o755 });
+  writeFileSync(join(tools, "tar"), `#!/bin/sh\nexec cp "${tools}/slow" thruput\n`, { mode: 0o755 });
+  const files = () => existsSync(join(project, ".tools")) ? readdirSync(join(project, ".tools"), { recursive: true, encoding: "utf8" }) : [];
+  for (const isDownloading of [false, true]) {
+    if (isDownloading) stall();
+    rmSync(join(project, ".tools"), { recursive: true });
+    const before = asked(), child = start(), ended = once(child, "close");
+    await until(20, async () => isDownloading ? asked() > before : files().some((file) => file.endsWith(".asked")));
+    const at = Date.now();
+    child.kill("SIGINT");
+    assert.deepEqual(await ended, [1, null]);
+    assert.ok(Date.now() - at < 10_000, "it waited");
+    assert.deepEqual(readdirSync(join(project, ".tools")), ["bin"]);
+  }
+  rmSync(join(tools, "tar"));
+  stall(false);
+  // While rustup fetches the nightly, a stop is just that.
   writeFileSync(join(tools, "rustc"), "#!/bin/sh\nkill -INT $PPID\n", { mode: 0o755 });
   const child = start(), said = text(child.stderr);
   assert.deepEqual([await once(child, "close"), await said], [[null, "SIGINT"], ""]);

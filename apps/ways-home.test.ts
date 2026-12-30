@@ -37,6 +37,8 @@ const modules = new (mock.constructor as new () => typeof mock)();
 let offer: { seller: string; sell_price: number; buy_price: number } | undefined = { seller: seller.publicKey(), sell_price: 1000, buy_price: 500 };
 /** Whether Stellar gives no answer about it. */
 let isDown = false;
+/** Whether the faucet has nothing, and how often it was asked. */
+let [isEmpty, asked] = [false, 0];
 let record: { delegation: bigint; operator: number; rollback_from?: number } | undefined;
 let sequence = 100;
 /** The hub that has it. */
@@ -59,13 +61,14 @@ class Offer {
   create = call("create", () => { offer = { seller: seller.publicKey(), sell_price: 1000, buy_price: 250 }; });
   updt_price = call("price", (to: { sell_price: number; buy_price: number }) => { offer = { ...offer!, ...to }; });
   lend = call("lend", () => { record = { delegation: 9n, operator: 3 }; held = isSlow ? undefined : 9n; return 9n; });
+  trade = call("trade", () => {});
   request_undelegation = call("ask", () => { if (lets) record = held = undefined; else record!.rollback_from = sequence + 720; });
   rollback = call("rollback", () => { record = undefined; offer = { ...offer!, sell_price: 0, buy_price: 0 }; });
 }
-/** Its owners, one for each client that was made. */
+/** Its owners, one for each client that signs. */
 const owners: string[] = [];
 class Counter {
-  constructor({ publicKey }: { publicKey: string }) { owners.push(publicKey); }
+  constructor({ publicKey }: { publicKey?: string }) { if (publicKey) owners.push(publicKey); }
   count = async () => ({ result: { unwrap: () => 5n } });
   delegate = call("lend", () => { record = { delegation: 9n, operator: 3 }; held = 9n; return { unwrap: () => 9n }; });
   request_undelegation = call("ask", () => { if (lets) record = held = undefined; else record!.rollback_from = sequence + 720; });
@@ -91,7 +94,7 @@ modules.module("@flyby/sdk", { namedExports: {
 modules.module("@flyby/sdk/bindings/stellar/offer/index.js", { namedExports: { Client: Offer } });
 modules.module("@flyby/sdk/bindings/stellar/counter/index.js", { namedExports: { Client: Counter } });
 modules.module("@flyby/sdk/bindings/flyby_counter.ts", { namedExports: { Counter: { v0_1: { count: { view: async () => ({ value: 6n }) } } } } });
-modules.module("./storage.ts", { namedExports: { STORAGE: 0n, fund: async () => {} } });
+modules.module("./storage.ts", { namedExports: { STORAGE: 0n, fund: async () => { asked++; if (isEmpty) throw new Told("The test faucet is empty"); } } });
 modules.module("./offer/src/offer.ts", { namedExports: { Offer: { v0_1: { prices: { view: async () => ({ value: { sell_price: 1000n, buy_price: 500n } }) }, updtPrice: {}, commit: {} } } } });
 modules.method(console, "warn", () => {});
 /** What the offer has to sell. */
@@ -266,6 +269,30 @@ test("an offer is made once, with something to sell, and no answer is not taken 
   await open();
   await has("over", "buy");
   assert.deepEqual([calls, stock], [["transfer"], 1000n * sdk.TOKEN]);
+});
+
+test("whoever the faucet had nothing for is asked for again, by the page and by a press", async () => {
+  [answers, record, held] = [true, undefined, undefined];
+  offer = { seller: Keypair.random().publicKey(), sell_price: 1000, buy_price: 500 };
+  for (const presses of [false, true]) {
+    isEmpty = true;
+    await open();
+    await has("buy");
+    assert.match(says(), /faucet is empty/);
+    if (presses) {
+      press("buy");
+      await has("buy");
+      assert.match(says(), /faucet is empty/);
+    }
+    isEmpty = false;
+    if (presses) press("buy");
+    await hears(presses ? /^Bought 2\.00 XLM/ : /^Another browser made this offer/);
+    await has("buy");
+    const before = asked;
+    await new Promise((done) => wait(done, 400));
+    assert.equal(asked, before, "not once it has what it needs");
+  }
+  assert.deepEqual(calls, ["trade"]);
 });
 
 test("a counter's owner is the same after a reload, and gets it home with a session or without", async () => {

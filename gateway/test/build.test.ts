@@ -9,7 +9,7 @@ import os, { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BUILDS, folderIn, hasBuild, ourBuild } from "../src/build.ts";
+import { ask, BUILDS, folderIn, hasBuild, ourBuild } from "../src/build.ts";
 import { THRUPUT } from "../src/version.ts";
 
 /** A server with an archive whose thruput says this version, and a folder to put it in. */
@@ -166,6 +166,17 @@ test("a system without a build is told so, and an older macOS fetches nothing", 
   const said: string[] = [];
   assert.equal(await ourBuild("nowhere", (text) => said.push(text)), undefined);
   assert.deepEqual(said, ["There's no build of the engine with our patches for this system. Going on with Thruput's release."]);
+});
+
+test("a command that is stopped has ended by the time that is told", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-ask-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stop = new AbortController();
+  const asked = ask("sh", ["-c", "echo $$ > pid.new; mv pid.new pid; exec sleep 60"], { cwd: dir, signal: stop.signal });
+  while (!existsSync(join(dir, "pid"))) await new Promise((done) => setTimeout(done, 20));
+  stop.abort();
+  await assert.rejects(asked, { name: "AbortError" });
+  assert.throws(() => process.kill(Number(readFileSync(join(dir, "pid"), "utf8")), 0), { code: "ESRCH" });
 });
 
 test("the page for operators names the same files and hashes", () => {

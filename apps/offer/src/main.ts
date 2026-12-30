@@ -23,6 +23,7 @@ const trip = flyby ? new Trip(flyby, contracts, owner, player) : new Loan(contra
 function on(id: string, doing: string, work: () => Promise<unknown>, next?: string[]) {
   $(id).addEventListener("click", async () => {
     if ($(id).ariaDisabled === "true") return;
+    clearTimeout(again);
     enable([]);
     say(doing);
     try {
@@ -46,18 +47,25 @@ const price = (p: { sell_price: number | bigint; buy_price: number | bigint } | 
 const showHere = async (on: Trip) => { $("here").textContent = price(await on.here()); };
 const away = ["raise", "move", "commit", "buy", "home"];
 
+/** Not sooner, as the faucet counts who asks. */
+let again: ReturnType<typeof setTimeout> | undefined;
+const later = () => {
+  clearTimeout(again);
+  again = setTimeout(start, 30_000);
+};
+
 /** Asks Stellar where the prices are, and has the buttons for that. `said` is what the last press came to. */
 async function look(said = ""): Promise<void> {
   const [offer, now] = await Promise.all([trip.there(), trip.loan()]).catch((e) => void console.warn(e)) ?? [];
   if (!offer || !now) {
     say(said || (flyby ? "Stellar doesn't answer. Trying again." : NO_SESSION));
-    // Not sooner, as the faucet counts who asks.
-    return void setTimeout(start, 30_000);
+    return later();
   }
   $("there").textContent = price(offer);
   if (!trip.isMine(offer)) {
     say(said || `Another browser made this offer, so only that one can change its price.${flyby ? "" : ` ${NO_SESSION}`}`);
-    return enable(flyby && isValid(offer) ? ["buy"] : []);
+    enable(flyby && isValid(offer) ? ["buy"] : []);
+    return trip instanceof Trip && !trip.isReady ? later() : undefined;
   }
   for (const [id, isNeeded] of [["back", now.late], ["price", !now.away && !isValid(offer)]] as const) {
     if (!isNeeded && $(id) === document.activeElement) toNotice();
@@ -90,6 +98,7 @@ async function look(said = ""): Promise<void> {
 }
 
 async function start() {
+  enable([]);
   await look(trip instanceof Trip ? await trip.prepare().then(() => "", whyNot) : "");
 }
 
