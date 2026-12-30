@@ -4,11 +4,10 @@
 import { randomBytes, randomInt } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { engineAddress, type Flyby, gas, lasting, NoAnswer, refusal, run } from "@flyby/sdk";
-import { type ContractAddress, derivePubkeyAccountAddress, pubkeyAccountPreimage, toBase58 } from "@thruputchain/client";
-import { CryptographicScheme, ed25519PublicKey } from "@thruputchain/protocol";
+import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { whole } from "../../../gateway/src/whole.ts";
 import { type Signs, silent } from "../../alive.ts";
-import { load, save } from "../../saved.ts";
+import { faucetOf, load, save } from "../../saved.ts";
 import { fund as supply, isEnding, STORAGE } from "../../storage.ts";
 import { beganAt, past } from "../../past.ts";
 import { dollarOf } from "../../tapline/src/market.ts";
@@ -118,8 +117,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const [owner, ...players] = [saved.bank, ...saved.players].map((key) => flyby.wallet(Buffer.from(key, "hex"))) as [Wallet, ...Wallet[]];
   const at = { client, address: engineAddress(app) };
   const coin = engineAddress(dollarOf(flyby).engine);
-  /** The status has the operator's key, and the faucet gives from its account. */
-  const faucet = derivePubkeyAccountAddress(pubkeyAccountPreimage({ scheme: CryptographicScheme.Ed25519, ed25519: ed25519PublicKey(engineAddress(flyby.status.account)) }));
+  const faucet = faucetOf(flyby);
   let failures = 0;
   function failed(job: string, e: unknown) {
     failures++;

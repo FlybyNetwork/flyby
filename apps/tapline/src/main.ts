@@ -14,7 +14,7 @@ import { past } from "../../past.ts";
 import { type SignIn, startSignIn } from "../../signin.ts";
 import { Bets } from "./bets.ts";
 import { type Board, Chart, firstOnSale, isSelling, type Mark, PAST, payAt, refusedFor, renewed, ROWS } from "./chart.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, PAIRS, PATIENCE, playedOn, remember, SLIPS, STAKES, WAIT } from "./market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollars, exactly, fillIn, Heights, inUnits, LEAD, leastFor, linkTo, marketIn, MOST_PAYOUT, oddsOf, PAIRS, PATIENCE, playedOn, remember, SLIPS, STAKES, WAIT } from "./market.ts";
 import { cameBack, logInFirst } from "./enter.ts";
 import { Book } from "./feed.ts";
 import { isCut, LOOKS, type Market } from "./odds.ts";
@@ -185,7 +185,6 @@ for (const link of $("pairs").querySelectorAll("a")) if (link.search === (pair =
 if (pair !== PAIRS.btc) {
   document.title = document.title.replace("Tapline", `Tapline ${pair.name}`);
   $("chart").ariaLabel = $("chart").ariaLabel!.replace("Bitcoin", pair.name);
-  $("keeps").textContent = "In our test on only 12 hours of prices the pool kept about 20 of every 100 staked.";
 }
 const showStake = choices($("stakes"), STAKES, stake, named, (dollars) => {
   stake = dollars;
@@ -628,6 +627,11 @@ const DOWN = "The session isn't answering";
 const SILENT = silent(undefined, DOWN);
 const OFFLINE = "You are offline. The board comes back with your connection.";
 const WAKING_MS = 5000;
+/** What a test of a market's odds gave back. */
+const KEEPS = {
+  testnet: { btc: "About 100 of every 100 staked came back in our test.", xlm: "About 100 of every 100 staked came back in a short test." },
+  tighter: { btc: "The pool kept about 20 of every 100 staked in our test.", xlm: "The pool kept about 20 of every 100 staked in a short test." },
+};
 const ASLEEP = "Asleep, as nobody has played for a while. Move or tap to wake it";
 /** Why nobody can tap, if so. */
 function closed(why: string) {
@@ -695,6 +699,8 @@ async function open() {
   const [other, { value: rules }] = await Promise.all([marketIn(otherPair.file), Tapline.v0_1.config.view({ client, address: app, args: undefined })]);
   lead = Number(rules.lead);
   const played = playedOn(pair, rules);
+  const coin = pair === PAIRS.xlm ? "xlm" : "btc", odds = oddsOf(coin, played);
+  if (odds) $("keeps").textContent = KEEPS[odds][coin];
   $("pairs").hidden = !other;
   const elsewhere = signIn && other && new Player(flyby, engineAddress(other.app));
   /** What the stream missed of the other board, as each is a page of its own and a square may win while one makes way

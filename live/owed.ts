@@ -94,6 +94,11 @@ if (!asked.length) {
     assert(page, `VITE_${name.toUpperCase()} is not set`);
     for (const file of all) {
       const market: Response = await fetch(`${page}/${file}.json`, { signal: AbortSignal.timeout(20_000) });
+      // It opens only once its pool is full.
+      if (file === "market-xlm" && market.status === 404) {
+        console.log("no", "XLM board on this session");
+        continue;
+      }
       assert.equal(market.status, 200, `${page}/${file}.json`);
       asked.push([name, ((await market.json()) as { app: string }).app]);
     }

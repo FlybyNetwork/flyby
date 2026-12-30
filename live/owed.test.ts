@@ -230,3 +230,26 @@ test("what Tapline owes is its pool, both sides of each open column, and all tha
   await assert.rejects(run("short"));
   assert.match(said[0]!, /tapline .* owes 947\.0000000.* 0\.0000001 MISSING/);
 });
+
+test("without a file of Tapline's XLM board the others are checked all the same, and another file has to be there", async (t) => {
+  const { flyby } = session();
+  Object.assign(flyby.status, { account: toBase58(address(3)) });
+  Object.assign(flyby.client, { getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }), getEvents: async () => { throw new Error("busy"); }, readViews: async () => { throw new Error("busy"); } });
+  t.mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
+  const said: string[] = [];
+  t.mock.method(console, "log", (...words: unknown[]) => void said.push(words.join(" ")));
+  let missing = "market-xlm";
+  t.mock.method(globalThis, "fetch", async (url: string) => (url.endsWith(`tapline/${missing}.json`) ? new Response("", { status: 404 }) : Response.json({ app: toBase58(address(2)) })));
+  const { argv } = process;
+  process.argv = ["node", "owed.ts"];
+  const apps = ["exchange", "auction", "predict", "budget", "stream", "roulette", "coinflip", "outgrow", "tapline"];
+  for (const app of apps) process.env[`VITE_${app.toUpperCase()}`] = `http://127.0.0.1:1/${app}`;
+  t.after(() => {
+    process.argv = argv;
+    for (const app of apps) delete process.env[`VITE_${app.toUpperCase()}`];
+  });
+  await assert.rejects(import(`./owed.ts?${"xlm"}`), { message: "9 could not be read" });
+  assert.equal(said[0], "no XLM board on this session");
+  missing = "market";
+  await assert.rejects(import(`./owed.ts?${"btc"}`), /tapline\/market\.json/);
+});

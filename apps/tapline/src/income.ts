@@ -13,8 +13,9 @@ export const LATE = 600_000;
 const KEPT = 200;
 
 export type Board = keyof typeof PAIRS;
-/** What the pool kept of every $100 in our tests, see `evidence/odds-bitcoin-replay.txt` and `odds-xlm-replay.txt`. */
-export const TESTED: Partial<Record<Board, number>> = { btc: 20, xlm: 20 };
+/** What the pool kept of every $100 in our tests, below zero if it lost: see `evidence/odds-bitcoin-testnet.txt` and `odds-xlm-testnet.txt`,
+ * and for the tighter odds `odds-bitcoin-replay.txt` and `odds-xlm-replay.txt`. */
+export const TESTED = { testnet: { btc: -2.3, xlm: -3.5 }, tighter: { btc: 19.6, xlm: 20.1 } };
 
 /** A market's totals since it was made, in the token's smallest unit. */
 export interface Count {
@@ -39,6 +40,8 @@ export interface Income {
   /** Those with a market that runs, or with notes. */
   boards: Board[];
   notes: Note[];
+  /** What `TESTED` has for the odds of each market that runs, by its address. */
+  tested?: Record<string, number>;
 }
 
 export interface Flow {
@@ -51,6 +54,8 @@ export interface Flow {
   kept: number;
   /** What was staked on each of the boards. */
   stakes: number[];
+  /** The market of each board that it was staked in, unless there were several. */
+  apps: (string | undefined)[];
 }
 
 /** The notes in a file, without what can't be counted: such a board is missing there, and the others stay. */
@@ -85,15 +90,19 @@ export function flow(notes: Note[], from: Note | undefined, until: Note, names: 
   const all = names.map((name) => {
     const sum = { taps: 0n, staked: 0n, paid: 0n };
     /** The last of each market. One that took the place of another began at nothing, and the other may come back. */
-    const last = new Map<string, Count>();
+    const last = new Map<string, Count>(), played = new Set<string>();
     for (const note of notes) for (const one of note.at > until.at ? [] : countsOf(note, name)) {
-      if (note.at > (from?.at ?? 0)) for (const part of ["taps", "staked", "paid"] as const) sum[part] += BigInt(one[part]) - BigInt(last.get(one.app)?.[part] ?? 0);
+      if (note.at > (from?.at ?? 0)) for (const part of ["taps", "staked", "paid"] as const) {
+        const more = BigInt(one[part]) - BigInt(last.get(one.app)?.[part] ?? 0);
+        sum[part] += more;
+        if (more) played.add(one.app);
+      }
       last.set(one.app, one);
     }
-    return sum;
+    return { ...sum, app: played.size > 1 ? undefined : [...played][0] ?? until.boards[name]?.app };
   });
   const [taps, staked, paid] = (["taps", "staked", "paid"] as const).map((part) => all.reduce((sum, one) => sum + one[part], 0n)) as [bigint, bigint, bigint];
-  return { from: from?.at ?? startOf(notes, names), until: until.at, taps: Number(taps), staked: inDollars(staked), paid: inDollars(paid), kept: inDollars(staked - paid), stakes: all.map((one) => inDollars(one.staked)) };
+  return { from: from?.at ?? startOf(notes, names), until: until.at, taps: Number(taps), staked: inDollars(staked), paid: inDollars(paid), kept: inDollars(staked - paid), stakes: all.map((one) => inDollars(one.staked)), apps: all.map(({ app }) => app) };
 }
 
 const dayOf = (at: number) => Math.floor(at / DAY);

@@ -17,7 +17,7 @@ counted by minutes, and in brackets are the taps.
 
 Settings: row 200000000, more 140, thin 1, lean 50, near 150, likely 0, jumpy 0, most 10000, wild 1021, cut 5, wildest 1540, apart 10
 
-$ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz
+$ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz --tighter
 
 Bitcoin, 598.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -318,7 +318,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.15%, 
 
 The same for the seven days with the crash, 28 November to 4 December 2026:
 
-$ node apps/tapline/backtest/replay.ts btc btc-2026-11-28.csv.gz … btc-2026-12-04.csv.gz
+$ node apps/tapline/backtest/replay.ts btc btc-2026-11-28.csv.gz … btc-2026-12-04.csv.gz --tighter
 
 Bitcoin, 161.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -619,7 +619,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.16%, 
 
 On the board's own price, the average of up to 16 markets, on 29 December 2026 from 16:44 UTC to 00:38, and from there to 06:30 on 30 December:
 
-$ node apps/tapline/backtest/replay.ts btc BTC-evening.csv.gz BTC-night.csv.gz
+$ node apps/tapline/backtest/replay.ts btc BTC-evening.csv.gz BTC-night.csv.gz --tighter
 
 Bitcoin, 11.8 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -906,7 +906,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.25%
 
 The evening alone:
 
-$ node apps/tapline/backtest/replay.ts btc BTC-evening.csv.gz
+$ node apps/tapline/backtest/replay.ts btc BTC-evening.csv.gz --tighter
 
 Bitcoin, 6.9 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -1193,7 +1193,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.22%
 
 The night alone:
 
-$ node apps/tapline/backtest/replay.ts btc BTC-night.csv.gz
+$ node apps/tapline/backtest/replay.ts btc BTC-night.csv.gz --tighter
 
 Bitcoin, 4.9 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -1470,6 +1470,8 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.31%
 Correction. What follows are the runs of the odds before. They ran on a PC with an AMD Ryzen 7 9850X3D. There 80% of the odds a tap came at was enough for it to count, however little its player let them fall.
 Those odds counted all of a price's last move. One exchange's price goes on after a move more often than the board's average does, so squares
 behind the move paid too much.
+
+Its replay.ts is the one of commit 99ec2f21e. Today's has other odds and doesn't give these figures.
 
 $ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz
 
@@ -1762,6 +1764,8 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.16%, 
 Correction. What follows is the run before, without that 80%: a tap's own limit held at the price that decides it too. With a tight one it counted
 mainly when its odds had risen, and the best guesser got back more than they staked at 2x to 6x: 100.6 with 10% as below, and 102.5 ±0.8 with 2%.
 
+Its replay.ts is the one of commit c8a2691e4. Today's has other odds and doesn't give these figures.
+
 $ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz
 
 Bitcoin, 598.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
@@ -1959,6 +1963,8 @@ markets that long, and the test can't show what happens while they are far apart
 "saw it first" has those two prices 20 ms before the session does, and taps where they are going. "best guesser" weighs both to say where the
 price will be. A person's tap takes 120 ms. "nearest squares" are those of the column that closes next. A plus or minus is one standard error,
 counted by minutes, and in brackets are the taps.
+
+Its replay.ts is the one of commit cc4783551. Today's has other odds and doesn't give these figures.
 
 $ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz
 

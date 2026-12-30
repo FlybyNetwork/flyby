@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock, test, type TestContext } from "node:test";
-import { type Flyby, gas, NETWORKS, NoAnswer } from "@flyby/sdk";
+import { type Flyby, gas, NETWORKS, NoAnswer, NotTaken } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { nativeToScVal, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
@@ -516,6 +516,68 @@ test("on a session whose feed is too old no market is made or gone on with, and 
   assert.deepEqual([seen, said], [[], []], "nothing was sent");
 });
 
+test("a pool waits for a faucet that waits for Stellar, says each minute how full it is, and opens nothing before", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app: toBase58(address(1)) }));
+  let now = Date.UTC(2030, 0, 1);
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: BigInt(free) }));
+  t.mock.method(Tapline.v0_1.fund, "invocation", ((_app: unknown, _gas: unknown, { amount }: { amount: bigint }) => amount) as never);
+  let [held, free, dry, most, asked, looks, tip] = [0, 0, 0, 0, 0, 0, 0n];
+  let [stock, short] = [116_000, 0];
+  const said: Record<string, unknown>[] = [];
+  const flyby = {
+    status: { account: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      executeAndWait: async ({ invocation }: { invocation: unknown }) => {
+        if (typeof invocation === "bigint") [free, held] = [Number(invocation / DOLLAR), held - Number(invocation / DOLLAR)];
+        return { receipt: { blockHeight: 1n } };
+      },
+    }),
+    balance: async (_token: unknown, who: ContractAddress) => {
+      // One look at the balance fails too.
+      if (++looks === 5) throw new NoAnswer("busy");
+      if (toBase58(who) === toBase58(address(7))) return BigInt(held) * DOLLAR;
+      // After two looks at what is left for players, the faucet's next order is there.
+      if (stock < 100_000 && ++short === 3) stock = 1_000_000;
+      return BigInt(stock) * DOLLAR;
+    },
+    faucet: async () => {
+      most = Math.max(most, ++asked);
+      await null;
+      asked--;
+      if (held === 17_000 && dry < 5) {
+        // It answers without dollars, and once not at all.
+        now += 30_000;
+        if (++dry === 5) throw new NoAnswer("too late");
+      } else {
+        assert.ok(stock >= 100_000, "nothing is asked of what is left for players");
+        held += 1000;
+        // Players take some too.
+        if (held === 8000) stock = 99_000;
+      }
+    },
+    approve: async () => {},
+    client: { getChainTip: async () => ({ blockHeight: tip++ }) },
+    follow: () => () => {},
+  } as unknown as Flyby;
+  const keeper = await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 20_000n * DOLLAR, leastStake: 1n, ending: false, report: (event) => {
+    if (event.kind === "filling the pool") assert.equal(free, 0);
+    if (["filling the pool", "stocked"].includes(String(event.kind))) said.push(event);
+  } });
+  await keeper.stop();
+  assert.deepEqual([free, held, most, short], [20_000, 0, 8, 3]);
+  assert.deepEqual(said, [
+    { kind: "filling the pool", has: 17_000, of: 20_000, why: "Error: The faucet gives no TESTUSD" },
+    { kind: "filling the pool", has: 17_000, of: 20_000, why: said[1]!.why },
+    { kind: "stocked", pool: 20_000 },
+  ]);
+  assert.match(String(said[1]!.why), /too late/);
+});
+
 test("the pool is stocked from the faucet, and a keeper stopped halfway asks only for the rest", async (t) => {
   const dir = mkdtempSync(join(tmpdir(), "keeper-"));
   const file = join(dir, "market.json");
@@ -523,9 +585,11 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   writeFileSync(file, JSON.stringify({ engine: "22".repeat(32), app: toBase58(address(1)) }));
   let [held, free, gifts, tip] = [0n, 0n, 0, 0n];
   let broken = true;
+  let now = Date.UTC(2030, 0, 1);
+  t.mock.method(Date, "now", () => now);
   t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: free }));
   const flyby = {
-    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "XLM", engine: toBase58(address(7)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    status: { account: toBase58(address(5)), feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "XLM", engine: toBase58(address(7)) }, { symbol: "TESTUSD", engine: toBase58(address(8)) }] },
     wallet: () => ({
       account: { address: address(7) },
       executeAndWait: async () => {
@@ -534,9 +598,13 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
         return { receipt: { blockHeight: 1n } };
       },
     }),
-    balance: async (token: ContractAddress) => (toBase58(token) === toBase58(address(8)) ? held : 0n),
+    balance: async (_token: unknown, who: ContractAddress) => (toBase58(who) === toBase58(address(7)) ? held : 1_000_000n * DOLLAR),
     faucet: async () => {
-      if (++gifts === 3 && broken) throw new NoAnswer("the gateway stopped");
+      if (broken && gifts === 2) {
+        now += 45 * 60_000;
+        throw new NoAnswer("the gateway stopped");
+      }
+      gifts++;
       // Once it has no dollars itself.
       if (gifts !== 5) held += 1000n;
     },
@@ -549,11 +617,15 @@ test("the pool is stocked from the faucet, and a keeper stopped halfway asks onl
   assert.equal(held, 2000n);
   broken = false;
   await (await start()).stop();
-  assert.deepEqual([held, gifts], [0n, 7]);
+  assert.deepEqual([held, gifts], [0n, 6]);
   assert(free >= 5000n);
   assert.equal(JSON.parse(readFileSync(file, "utf8")).funded, true);
   await (await start()).stop();
-  assert.equal(gifts, 7, "a pool that is there is not filled twice");
+  assert.equal(gifts, 6, "a pool that is there is not filled twice");
+  const { funded: _, ...unsaid } = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify(unsaid));
+  await (await start()).stop();
+  assert.deepEqual([gifts, JSON.parse(readFileSync(file, "utf8")).funded], [6, true], "nor if that was not written down, which it is then");
 });
 
 test("a market that is ending opens nothing, and is done once its last bet is settled, also with a feed that can't tell when a price was seen", async (t) => {

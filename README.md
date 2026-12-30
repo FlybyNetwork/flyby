@@ -137,7 +137,10 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
   No money is in it, and the budget itself can still be taken back.
 - Bets are settled by the session's prices. On Stellar, Up or down and Tapline only refuse a record whose prices are far from the [price guard's](https://flyby.network/docs/prices/#guard).
 - An operator sends up to [eight transactions of commits a ledger](evidence/commits.txt), each for another app, and one withdrawal.
-- Tapline's odds are [tested on recorded prices](https://tapline.trade/odds/) of Bitcoin, and on 12 hours of XLM's. A program that we trained beat them on Bitcoin, so they're for test money. XLM's price is cheaper to push.
+- On testnet [Tapline's odds](https://tapline.trade/odds/) are about even, on purpose. In our tests blind taps got back 102.3 of every 100 staked on
+  [26 days](evidence/odds-bitcoin-testnet.txt) of Bitcoin's prices, and 96.8 on 369 days. [A program that we trained](https://tapline.trade/odds/#beaten) got back
+  [107.3](evidence/odds-bitcoin-program-testnet.txt) on the 36% of squares it picked, counted with squares above 100x, which the board doesn't
+  sell. So the odds are for test money. XLM's are tested on [12 hours](evidence/odds-xlm-testnet.txt) only, and its price is cheaper to push.
 - In Holdfast [a changed page can aim by machine](https://holdfast.flyby.network/about/#cannot).
 - Private sessions, one session across regions and disputes aren't built.
 
@@ -191,6 +194,10 @@ We found no other project that borrows a record from a contract on Stellar and g
 The core is about 5,000 lines in four files: [the hub](stellar/hub/src/lib.rs), [the port](engine/port/src/lib.rs),
 [the bridge](gateway/src/bridge.ts) and [a council member](gateway/src/member.ts).
 [Where the rest is](https://flyby.network/docs/project/#source)
+
+Holdfast began on 3 December 2026 as a game without a blockchain, and we have adapted it to run on Flyby. By 13 December it had its dock, guns,
+bots and matches on a server of its own, and the port starts from the game of 25 December. The contract that checks every step and shot, the
+page's link to the session and the program that runs the bots were made for Flyby. Most of the page's code comes from the game.
 
 Each version is a [release](https://github.com/FlybyNetwork/flyby/releases). Its `flyby-core` archive is the code without the apps, and installs,
 builds and tests by itself.

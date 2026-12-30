@@ -3,7 +3,8 @@
 # and after a change to a Caddyfile: docker compose -f live/compose.yaml up -d --force-recreate web
 # With CLOSING=--closing in front, the session takes no more deposits until CAP sets a limit again. Each token needs its own.
 # With CAP=--cap=XLM=5000000 in front, the hub holds no more than that for the session, until another is given. For two
-# tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=5000000".
+# tokens: CAP="--cap=XLM=5000000 --cap=TESTUSD=50000000". The faucet stops at half of it, and Tapline's two pools alone take 4,000,000
+# TESTUSD, so 10,000,000 is the least for that one.
 # With TAKE_OVER=--take-over=<number> in front, it goes on after its owner's key was used outside: see /docs/operator/#take-over.
 # With KEEP_HOURS=72 in front, the session keeps the blocks of its last 72 hours, and its disk doesn't fill: see /docs/operator/#old-blocks.
 # With ONLY_FROM="1.2.3.4/32" in front, only that address gets in, until it is opened. Without it, the server is open to everybody at once.

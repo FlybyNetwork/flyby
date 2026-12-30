@@ -9,7 +9,7 @@ import { toBase58 } from "@thruputchain/client";
 import { Tapline } from "../src/tapline.ts";
 import { DOLLAR, inUnits, type Pair, PAIRS, STAKES } from "../src/market.ts";
 import { signs } from "../../alive.ts";
-import { publish } from "../../bring.ts";
+import { publish, put } from "../../bring.ts";
 import { endAfter } from "../../ending.ts";
 import { watchRest } from "../../rest.ts";
 import { topUp } from "../../saved.ts";
@@ -39,6 +39,8 @@ if (why) {
 const fileOf = (name: string) => join(values.dir, `market-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`);
 /** A file is there from before its contract is. */
 const isMade = (file: string) => existsSync(file) && !!JSON.parse(readFileSync(file, "utf8")).app;
+/** The page waits for the other boards until the program has run for so long. At home `start.ts` gives it ten minutes in all. */
+const PAGE_S = 480;
 
 const page = new URL("../public/", import.meta.url);
 const sign = signs(log);
@@ -66,46 +68,72 @@ async function open(name: string, pair: Pair) {
       // The contract is there from its first try on, also if the market never gets to it.
       if (event.kind === "kept" || event.job === "tell Stellar") tell();
       log({ ...event, market: name });
+      // `start.ts` ends one that isn't ready in time, and gives the last line here as the reason.
+      if (event.kind === "filling the pool" && event.why) console.error(`${pair.name}'s pool has ${event.has} of ${event.of} test dollars: ${event.why}`);
     },
   });
   keepers.push(keeper);
   markets.push({ name: name as Board, app: keeper.app });
-  tell();
-}
-const { btc, ...others } = PAIRS;
-await open("btc", btc);
-// One after the other, as all pools come from the same faucet. Bitcoin's bets are settled meanwhile.
-for (const [name, pair] of Object.entries(others)) {
-  // Nobody could reach one that the page does not know, and it would take a pool all the same.
-  if (isOld && !isMade(fileOf(name))) {
-    rmSync(new URL(pair.file, page), { force: true });
-    continue;
-  }
-  // Each try goes on where the last one stopped. One call that fails must not cost the market.
-  for (let tries = 1; ; tries++) {
+  // It's open now, so only this is tried again, and not the whole market.
+  for (;;) {
     try {
-      await open(name, pair);
-      break;
+      return tell();
     } catch (e) {
-      log({ kind: "warning", why: `No market for ${pair.name} yet: ${e}` });
-      if (tries === 2) {
-        // One of an earlier session would send players nowhere.
-        rmSync(new URL(pair.file, page), { force: true });
-        break;
-      }
+      log({ kind: "retrying", job: "publish the market", why: String(e) });
       await new Promise((done) => setTimeout(done, 5000));
     }
   }
 }
-const income = await startIncome(flyby, {
+const { btc, ...others } = PAIRS;
+await open("btc", btc);
+// One after the other, as all pools come from the same faucet. Bitcoin's bets are settled meanwhile.
+const tried: Promise<void>[] = [];
+const all = Promise.all(Object.entries(others).map(async ([name, pair]) => {
+  // Nobody could reach one that the page does not know, and it would take a pool all the same.
+  if (isOld && !isMade(fileOf(name))) return;
+  let enough = () => {};
+  tried.push(new Promise((done) => { enough = done; }));
+  // Each try goes on where the last one stopped. What keeps failing doesn't hold up the page.
+  for (let tries = 1; ; tries++) {
+    try {
+      await open(name, pair);
+      return enough();
+    } catch (e) {
+      log({ kind: "warning", why: `No market for ${pair.name} yet: ${e}` });
+      if (tries === 2) enough();
+      await new Promise((done) => setTimeout(done, tries === 1 ? 5000 : 180_000));
+    }
+  }
+}));
+await Promise.race([Promise.all(tried), new Promise((done) => setTimeout(done, Math.max(0, PAGE_S - process.uptime()) * 1000))]);
+const noteAll = () => startIncome(flyby, {
   file: fileFor(values.dir, flyby.status.port),
-  markets,
+  markets: [...markets],
   pages: [fileURLToPath(page), ...(values.served ? [values.served] : [])],
   report: log,
 });
+// A file of an earlier session would send players nowhere.
+for (const [name, pair] of Object.entries(others)) if (!markets.some((market) => market.name === name)) rmSync(new URL(pair.file, page), { force: true });
+let known = markets.length;
+let income = await noteAll();
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
 const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
 fill();
 setInterval(fill, 600_000);
+// The page was built without a board that opened later.
+if (values.served) setInterval(() => {
+  for (const { name } of isOld ? [] : markets) {
+    const to = join(values.served!, PAIRS[name].file);
+    // The next round tries again.
+    if (existsSync(values.served!) && !existsSync(to)) try { put(fileURLToPath(new URL(PAIRS[name].file, page)), to); } catch (e) { log({ kind: "retrying", job: "add the board to the page", why: String(e) }); }
+  }
+}, 10_000);
+void all.then(async () => {
+  if (markets.length === known) return;
+  known = markets.length;
+  await income.stop();
+  income = await noteAll();
+  fill();
+});
 
 endAfter(() => [income, ...keepers].map(async (one) => one.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");

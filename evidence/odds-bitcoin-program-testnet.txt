@@ -1,0 +1,36 @@
+30 December 2026, 09:40 to 09:49 UTC. An M1 Max Mac busy with other work. All of it is worked out from recorded prices, on test money.
+
+The program of odds-bitcoin-program.txt, with nothing learnt anew, on the odds of the public board: more 0, thin 1, lean 50, near 0, likely 0.
+That file says how it was made, what it sees and by which rules it plays. The recorded prices and the program aren't in the project.
+Those odds are made to give back about as much as is staked, so whoever picks squares well gains on average, and the pool pays for it.
+
+In this run a square above the most, 100x, was sold at the most. The board and the contract's odds have a dash there, so what is said of every
+square is of those below the most. What the program picked was counted with the others among them.
+
+WHAT COMES BACK PER 100 STAKED, 369 DAYS (the range is two standard errors, by day)
+  every square that pays less than the most   96.8 +-  0.6
+  squares sold at the most                    43.7 +-  1.3
+  squares the program hopes to gain on       107.3 +-  0.8
+    how many of those offered they are       36.16%
+  those it hopes 1.05 times its stake for    112.5 +-  1.2
+    how many of those offered they are       20.78%
+
+WHAT IT TAKES FROM A POOL OF $2,000,000, 13 DAYS (every 30th day from 28 December 2025, each begun with a full pool)
+"Many accounts" is 20. It taps what it hopes 1.05 times its stake for.
+  one account, a day                          $107,320 +- 39,397
+  many accounts, a day                        $491,909 +- 151,023
+  days until a tenth of the pool is left, if nothing is put back:
+    one account                               about 17
+    many accounts                             about 4
+  no new columns, as the pool lost a tenth in two hours:
+    one account                               never
+    many accounts                             on 4 of 13 days, 2% of the time
+From $400,000 one account takes $95,920 +- 29,076 a day and stops the board 3% of the time, and many accounts take $202,223 +- 34,800 and stop
+it 54% of the time.
+
+WHAT THIS CAN'T SAY
+- Nobody else plays in it.
+- The program learnt on the trades of one exchange. The game's price is an average of up to 16 markets. Whether what it learnt holds there is
+  not known yet: that takes weeks of the game's own price.
+- The dollars come from 13 days and their ranges are wide. The days until the pool is nearly empty are rough.
+- Another program may do better or worse. This one looks only every 5 seconds and uses nothing but the price.
