@@ -6,7 +6,7 @@ import { ownRules } from "../net/rules.ts";
 import { type OnlineGame, startOnline } from "../play/onlinePlay.ts";
 import { DOCK_AT, dockBodyOnly, dockBoxes } from "../sim/dock.ts";
 import { DOCK_LEVEL, islandGrid } from "../sim/island.ts";
-import { type Button, buttons, packInput } from "../sim/input.ts";
+import { buttons, packInput } from "../sim/input.ts";
 import { TEST_HILLS, terrainHeight } from "../sim/terrain.ts";
 import type { Box } from "../sim/types.ts";
 import { ContractLink, type Field, type Fighter, type Player } from "./link.ts";
@@ -54,7 +54,7 @@ interface Ask {
   crouch?: boolean;
   pitch?: number;
   still?: boolean;
-  on?: Partial<Record<Button, boolean>>;
+  on?: Parameters<typeof buttons>[0];
 }
 const opened: OnlineGame[] = [];
 beforeEach(() => {
@@ -94,7 +94,7 @@ async function walk(at: Point, ms: number, ask: (ms: number) => Ask) {
       const { yaw, crouch, pitch = 0, still, on = {} } = ask(performance.now() - t0);
       return { stance: crouch ? "crouch" : "stand", forward: still ? 0 : 1, right: 0, yaw, pitch, buttons: buttons(on) } as const;
     };
-  const game = await startOnline(loadSim, world, { sample, tick() {}, start() {}, body: () => assert.fail() }, new AbortController().signal);
+  const game = await startOnline(loadSim, world, { sample, tick() {}, start() {}, rejoined() {}, body: () => assert.fail() }, new AbortController().signal);
   opened.push(game);
   const places: Point[] = [];
   while (performance.now() - t0 < ms) {
