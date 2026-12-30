@@ -56,10 +56,7 @@ const signIn = startSignIn({
   network: async () => (await joined).flyby.status.network,
   button: $("account"),
   keeps: "Your test XLM and your bids are kept by this browser. Withdraw before you clear its data.",
-  stays: () => {
-    const parts = [balance >= TOKEN / 100n ? `${xlm(balance)} test XLM` : "", seen.bid ? "a sealed bid" : ""];
-    return parts.filter(Boolean).join(" and ") || undefined;
-  },
+  stays: () => (seen.bid ? "a sealed bid" : undefined),
 });
 const { flyby, contracts } = await joined;
 /** Our own program that keeps something for sale, and its bots, if it runs. */

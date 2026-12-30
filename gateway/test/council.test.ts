@@ -182,10 +182,11 @@ test("a record and tokens come home with the council's signatures", async () => 
   await until("the wait", () => session.cashOuts().waiting === 1);
   await sleep(3000);
   assert.equal(await paid(user), 0n);
-  assert.equal(session.cashOuts().held, undefined);
+  assert.deepEqual([session.cashOuts().held, session.cashOuts().uncounted], [undefined, true]);
   session.hold(true);
   assert.match(whyLate({ cashOuts: session.cashOuts(), link: session.link() }, xlm().stellar)!.text, /^Payouts are on hold.*goes out by itself/);
   session.hold(false);
+  assert.equal(session.cashOuts().uncounted, undefined);
   assert.equal(whyLate({ cashOuts: session.cashOuts(), link: session.link() }, xlm().stellar), undefined);
   await until("the cash-out", async () => (await paid(user)) === 20n * TOKEN);
 });
@@ -451,9 +452,21 @@ test("what a player won from another is on the hub, with the council's signature
   await assert.rejects(post(3n * TOKEN, Buffer.alloc(32, 1)), /another state after block/);
   assert.equal((await post(3n * TOKEN)).length, 2);
   assert.equal((await post(3n * TOKEN, await stateAfter(session.client, block))).length, 2);
+  // Its count can begin again and the hub takes older ones too, so it remembers what it signed last.
+  const dbs = ["one", "two"].map((name) => new DatabaseSync(join(root, name, "seen.db"), { timeout: 5000 }));
+  t.after(() => dbs.forEach((db) => db.close()));
+  const last = "SELECT value FROM note WHERE name = 'resultsAt'";
+  assert.deepEqual(dbs.map((db) => db.prepare(last).get()!.value), [String(block), String(block)]);
+  dbs.forEach((db) => db.exec(`UPDATE note SET value = '${block + 1n}' WHERE name = 'resultsAt'`));
+  await assert.rejects(post(3n * TOKEN), new RegExp(`signed results of block ${block + 1n} already`));
+  dbs.forEach((db) => db.exec(`UPDATE note SET value = '${block}' WHERE name = 'resultsAt'`));
   // Signed ahead, they could answer for the operator when its members no longer do.
+  const since = performance.now();
   await assert.rejects(post(3n * TOKEN, undefined, 2n), new RegExp(`The hub takes results ${number + 1n} next, not ${number + 2n}`));
+  assert(performance.now() - since > 9000, "its server may only be a ledger behind, so it asks again for a while");
   await assert.rejects(post(3n * TOKEN, undefined, 0n), /are on Stellar already/);
+  // Its engine says the same of these. Whatever else kept it from signing says nothing against them, so none is kept.
+  await until("they are settled", () => ["one", "two"].every((name) => !unsignedIn(join(root, name)).some(({ body, is }) => is !== "refused" && body.includes(`"${block}"`))));
   // One about a block that is counted already can't be told any more, and is kept all the same.
   const past = { results: { number: number + 1n, tokens: [{ token: xlm().stellar, players: [{ player: Buffer.from(winner.account.address), result: 99n * TOKEN }] }], block: block - 1n } };
   await assert.rejects(askCouncil(council, operator(), past, Buffer.alloc(1)), /are counted up to block \d+ already/);
@@ -512,6 +525,10 @@ test("a member signs neither more than was cashed out nor another state", async 
   assert.equal(await whatIsAsked(header, operator().rawPublicKey(), members[0]!.key), hashOf(body));
   assert.match(members[0]!.report().refused!.why, /which the session hadn't made/);
   assert.equal(members[0]!.report().open, undefined);
+  // The hub's client takes a player as text too, so a signature for this would count.
+  const asText = { number: number + 1n, tokens: [{ token: xlm().stellar, players: [{ player: Buffer.from(wallet.account.address).toString("base64"), result: 9n * TOKEN }] }], block: block - 1_000_000n };
+  await assert.rejects(askCouncil(council, operator(), { results: asText } as never, Buffer.alloc(1)), /text where bytes belong/);
+  await until("this one too", () => /text where bytes belong/.test(keptBy("one").at(-1)!.why!));
 });
 
 test("members sign nothing more of a contract that refused a secret, and go on with the others and with cash-outs", async (t) => {
