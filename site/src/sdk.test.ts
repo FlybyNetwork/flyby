@@ -290,9 +290,10 @@ async function toSetUp(t: TestContext, name: string, says: string, { sha256 = ""
   writeFileSync(join(tools, "cargo"), `#!/bin/sh
 [ "$1" = --version ] && exit
 echo "cargo $*"
-mkdir -p .tools/bin
-printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > .tools/bin/thruput
-chmod +x .tools/bin/thruput
+while [ "$1" != --root ]; do shift; done
+mkdir -p "$2/bin"
+printf '#!/bin/sh\\necho "thruput ${THRUPUT} (test)"\\n' > "$2/bin/thruput"
+chmod +x "$2/bin/thruput"
 `, { mode: 0o755 });
   // As with rustup, the folder's file decides which Rust it is.
   writeFileSync(join(tools, "rustc"), `#!/bin/sh\n[ -f rust-toolchain.toml ] && echo "${tools}"\n`, { mode: 0o755 });
@@ -314,7 +315,8 @@ test("setting up fetches the compiler once, and builds it instead if asked to", 
   assert.match(execFileSync(join(project, ".tools/bin/thruput"), { encoding: "utf8" }), /flyby\.3/);
   assert.deepEqual(await setUp(), { status: 0, stdout: DONE, stderr: "" });
   assert.equal(asked(), 1);
-  assert.deepEqual((await setUp("--compile")).stdout, `cargo install thruput --version ${THRUPUT} --locked --force --root ${realpathSync(project)}/.tools\n${DONE}`);
+  const part = `${realpathSync(project)}/.tools/part-\\w{6}`;
+  assert.match((await setUp("--compile")).stdout, new RegExp(`^cargo install thruput --version ${THRUPUT} --locked --root ${part} --target-dir ${part}/target\n${DONE}$`));
   // That one is Thruput's own, and stays.
   for (const args of [[], ["--compile"]]) assert.equal((await setUp(...args)).stdout, DONE);
   assert.equal(asked(), 1);
@@ -369,6 +371,10 @@ test("setting up twice at once fetches the compiler for both, and a stop leaves 
   rmSync(join(project, ".tools"), { recursive: true });
   const none = lateStart();
   assert.deepEqual([await once(none, "close"), existsSync(join(project, ".tools/bin/thruput"))], [[1, null], false]);
+  // Nor if the folder can't be cleared.
+  const stuck = start("--import", `data:text/javascript,${encodeURIComponent(late.replace("rmSync(...all)", 'throw new Error("EBUSY")'))}`);
+  assert.deepEqual(await once(stuck, "close"), [1, null]);
+  assert(!existsSync(join(project, ".tools/bin/thruput")));
   rmSync(join(tools, "tar"));
   // One during the download, and one while the compiler is asked for its version.
   writeFileSync(join(tools, "slow"), '#!/bin/sh\n: > "$0.asked"\nexec sleep 60\n', { mode: 0o755 });
@@ -393,9 +399,33 @@ test("setting up twice at once fetches the compiler for both, and a stop leaves 
   assert.deepEqual([await once(child, "close"), await said], [[1, null], ""]);
 });
 
+const cargo = spawnSync("sh", ["-c", "command -v cargo"], { encoding: "utf8" }).stdout.trim();
+test("a stop while cargo builds ends what it started too, and leaves nothing of the build", { skip: !cargo && "needs Rust" }, async (t) => {
+  const { project, tools } = await toSetUp(t, "halted", "", { hasBuild: false });
+  const [crate, temporary, ticks] = ["crate", "temporary", "ticks"].map((name) => join(project, name)) as [string, string, string];
+  for (const dir of [join(crate, "src"), temporary]) mkdirSync(dir, { recursive: true });
+  writeFileSync(join(crate, "Cargo.toml"), '[package]\nname = "thruput"\nversion = "1.0.0"\nedition = "2021"\n[workspace]\n');
+  writeFileSync(join(crate, "Cargo.lock"), 'version = 4\n[[package]]\nname = "thruput"\nversion = "1.0.0"\n');
+  writeFileSync(join(crate, "src/main.rs"), "fn main() {}\n");
+  writeFileSync(join(crate, "build.rs"), `fn main() { for n in 0..600 { std::fs::write(${JSON.stringify(ticks)}, format!("{} {n}", std::process::id())).unwrap(); std::thread::sleep(std::time::Duration::from_millis(100)); } }\n`);
+  // The real one, for a crate that takes a minute.
+  writeFileSync(join(tools, "cargo"), `#!/bin/sh\n[ "$1" = --version ] && exit\nshift 4\nPATH="${dirname(cargo)}:/usr/bin:/bin" exec "${cargo}" install --path "${crate}" "$@"\n`, { mode: 0o755 });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) {
+    const child = spawn(process.execPath, ["contracts/setup/setup.ts", "--compile"], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin`, HOME: process.env.HOME, TMPDIR: temporary } });
+    const ended = once(child, "close"), said = text(child.stderr);
+    await Promise.race([until(50, async () => existsSync(ticks)), ended.then(async () => assert.fail(await said))]);
+    child.kill(signal);
+    assert.deepEqual(await ended, [1, null]);
+    const pid = Number(readFileSync(ticks, "utf8").split(" ")[0]);
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    assert.deepEqual([readdirSync(join(project, ".tools")), readdirSync(temporary)], [["bin"], []], signal);
+    rmSync(ticks);
+  }
+});
+
 test("setting up is done only once the compiler runs", async (t) => {
   const { tools, setUp } = await toSetUp(t, "undone", "", { hasBuild: false });
-  for (const [makes, why] of [["", ""], ["mkdir -p .tools/bin; printf '#!/bin/sh\\necho no library >&2; exit 1\\n' > .tools/bin/thruput; chmod +x .tools/bin/thruput", ": .+/thruput doesn't start: no library"]]) {
+  for (const [makes, why] of [["", ""], ["while [ \"$1\" != --root ]; do shift; done; mkdir -p \"$2/bin\"; printf '#!/bin/sh\\necho no library >&2; exit 1\\n' > \"$2/bin/thruput\"; chmod +x \"$2/bin/thruput\"", ": .+/thruput doesn't start: no library"]]) {
     writeFileSync(join(tools, "cargo"), `#!/bin/sh\n[ "$1" = --version ] && exit\n${makes}\nexit 0\n`, { mode: 0o755 });
     const { status, stdout, stderr } = await setUp();
     assert.equal(status, 1);
