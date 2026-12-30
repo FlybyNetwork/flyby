@@ -5,6 +5,7 @@ import { FaucetEmpty, NETWORKS, NoAnswer, NoTokens, NotTaken, openFlyby } from "
 import type { ContractAddress } from "@thruputchain/client";
 import "../../errors.ts";
 import { Told } from "../../money.ts";
+import { buttonsOf } from "../../pretend.buttons.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
@@ -59,7 +60,7 @@ Object.assign(globalThis, {
     activeElement: null,
     getElementById: (id: string) => part(`#${id}`),
     querySelector: part,
-    querySelectorAll: (of: string) => (of === ".ring text" ? sides : ["roll", "bank", "home", "back"].map((id) => Object.assign(part(`#${id}`), { id }))),
+    querySelectorAll: (of: string) => (of === ".ring text" ? sides : buttonsOf("dice").map((id) => Object.assign(part(`#${id}`), { id }))),
     createElement: () => new Part(),
   },
   matchMedia: () => ({ matches: false }), setTimeout: (then: () => void, ms: number) => (timers.push({ then, ms }), timers.length), clearTimeout() {},

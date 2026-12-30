@@ -3,6 +3,7 @@ import { mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 import "../../errors.ts";
 import { Told } from "../../money.ts";
+import { buttonsOf } from "../../pretend.buttons.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
@@ -24,7 +25,7 @@ class Part {
 }
 const parts = new Map<string, Part>();
 const part = (name: string) => parts.get(name) ?? parts.set(name, new Part()).get(name)!;
-const pressable = ["flip", "ride", "take", "wait", "join", "leave", "out"].map((id) => Object.assign(part(`#${id}`), { id }));
+const pressable = buttonsOf("coinflip").map((id) => Object.assign(part(`#${id}`), { id }));
 /** A side and a stake that can be picked. */
 const row = [new Part(), new Part()];
 /** Whether they could not be, at each look. */

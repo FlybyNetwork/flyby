@@ -192,8 +192,9 @@ function choose(address: string) {
 $("search").onsubmit = (e) => {
   e.preventDefault();
   const address = $<HTMLInputElement>("address").value.trim();
-  if (address && !StrKey.isValidContract(address)) {
-    $("found").textContent = "That isn't a contract address. They start with C and have 56 characters.";
+  // Emptied after a look-up, it shows everything again.
+  if (address ? !StrKey.isValidContract(address) : !contract) {
+    $("found").textContent = `${address ? "That isn't a contract address." : "Enter a contract address."} They start with C and have 56 characters.`;
     return;
   }
   choose(address);

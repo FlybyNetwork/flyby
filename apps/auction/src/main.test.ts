@@ -6,6 +6,7 @@ import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import "../../errors.ts";
 import { Told } from "../../money.ts";
+import { buttonsOf } from "../../pretend.buttons.ts";
 
 const player = (n: number) => new Uint8Array(32).fill(n) as ContractAddress;
 
@@ -62,7 +63,7 @@ Object.assign(globalThis, {
     title: "", hidden: false, body: new Part(), activeElement: null, addEventListener: (kind: string, heard: () => void) => { on[kind] = heard; },
     getElementById: (id: string) => part(`#${id}`),
     querySelector: part,
-    querySelectorAll: (of: string) => (of.startsWith("button[id]") ? ["bid", "next", "sell"].map((id) => Object.assign(part(`#${id}`), { id })) : []),
+    querySelectorAll: (of: string) => (of.startsWith("button[id]") ? buttonsOf("auction").map((id) => Object.assign(part(`#${id}`), { id })) : []),
     createElement: () => (made.push(new Part()), made.at(-1)),
   },
   location: { hash: "" }, history: { replaceState() {} }, addEventListener() {}, setInterval: (tick: () => void) => void ticks.push(tick),
