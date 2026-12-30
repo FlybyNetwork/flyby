@@ -139,6 +139,12 @@ Moving a contract's state to a faster chain and back isn't our idea:
 - [Caravel](https://github.com/wmendes/caravel), Stellar testnet: app chains that run Soroban code. Validators run every block again and sign checkpoints.
 - [SoroDOOM](https://github.com/kalepail/sorodoom), Stellar testnet: a game whose Soroban contract runs off the ledger. The replay and a hash of the final state are on Stellar.
 
+In what we read of these five, no contract of the app's own checks each commit on the chain, as
+[`flyby_check`](https://flyby.network/docs/stellar/#check) can here. State channels come closest: in
+[Nitro](https://github.com/statechannels/go-nitro/blob/main/docs/protocol-tutorial/0020-execution-rules.md) and
+[Perun](https://github.com/hyperledger-labs/perun-eth-contracts/blob/main/contracts/App.sol), on Ethereum, an app's contract can refuse a
+signed state that a member brings to the chain in a dispute.
+
 We found no other project that borrows a record from a contract on Stellar and gives it back. Two things had to be different from MagicBlock:
 
 - **Two contracts.** On Solana the fast chain runs the same program. Thruput's engine
