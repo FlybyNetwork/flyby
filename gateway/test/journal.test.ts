@@ -386,10 +386,10 @@ test("an engine that was ended keeps its blocks for one more start, and for no o
   assert(from > 100, `it goes on from ${from}, as ${why}`);
   // It ends before its first block, twice in a row.
   is.lagMs = 2000;
-  const { from: had } = await run(() => is.asked, "SIGKILL");
+  const { from: had } = await run(() => is.asked > 0, "SIGKILL");
   assert(had > 300, `it goes on from ${had}`);
-  assert.equal((await run(() => is.asked, "SIGKILL")).from, had);
-  assert.equal((await run(() => is.asked)).from, 1);
+  assert.equal((await run(() => is.asked > 0, "SIGKILL")).from, had);
+  assert.equal((await run(() => is.asked > 0)).from, 1);
 });
 
 /** Two chains without a hub, the first a day old, at one address. It shows the one that `shown` names. */
