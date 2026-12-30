@@ -46,7 +46,7 @@ pub trait FlybyRandomApp {
 <ol>
 <li>Take bets.</li>
 <li>Close them, then call <code>request</code> in the same call or a later one.</li>
-<li>Settle in <code>flyby_random</code>.</li>
+<li>Settle in <code>flyby_random</code>. If the record is released before that, first put the open stake back into it, or it's lost.</li>
 </ol>
 </section>
 <section id="trust">
