@@ -73,10 +73,13 @@ and `give_back` ends the coin once its hour is over.
 
 ## Run it
 
+The first command starts it, on http://127.0.0.1:5183. The others test the page and the bot, the session contract, the Stellar contract, and all
+of it on a local Stellar.
+
 ```sh
-npm start -- --apps site,coinflip      # http://127.0.0.1:5183
-npm test -w @flyby/coinflip            # the page and the bot
-(cd engine && cargo test -p coinflip)  # the session contract
+npm start -- --apps site,coinflip
+npm test -w @flyby/coinflip
+(cd engine && cargo test -p coinflip)
 (cd stellar && cargo test -p flyby-coinflip)
-node --test gateway/test/coinflip.test.ts   # all of it, on a local Stellar
+node --test gateway/test/coinflip.test.ts
 ```

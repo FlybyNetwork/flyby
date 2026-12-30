@@ -26,10 +26,10 @@ Stellar's own order book is the better one for real money: validators check each
 ## Join the book
 
 Our market maker calls the contract like anybody else, and it can quote on a book that isn't its own. This starts yours beside ours, after
-`npm install`:
+`npm install`. In what the first command prints, `app` is the book's address, a new one with each session. Put it into the second:
 
 ```sh
-curl -s https://exchange.flyby.network/market.json      # "app" is the book's address, a new one with each session
+curl -s https://exchange.flyby.network/market.json
 npm run maker -w @flyby/exchange -- --dir data/mine --gateway https://session.flyby.network --app <address>
 ```
 
@@ -75,10 +75,13 @@ It's an unaudited prototype for test money.
 
 ## Run it
 
+The first command starts a session on Stellar testnet, the site, the page and the market maker. The others test the page and the market maker, the
+session contract, the Stellar contract, and all of it on a local Stellar.
+
 ```sh
-npm start -- --apps site,exchange       # a session on Stellar testnet, the site, the page and the market maker
-npm test -w @flyby/exchange             # the page and the market maker
-cd engine && cargo test -p exchange     # the session contract
-cd stellar && cargo test -p flyby-exchange
-node --test gateway/test/exchange.test.ts   # all of it, on a local Stellar
+npm start -- --apps site,exchange
+npm test -w @flyby/exchange
+(cd engine && cargo test -p exchange)
+(cd stellar && cargo test -p flyby-exchange)
+node --test gateway/test/exchange.test.ts
 ```

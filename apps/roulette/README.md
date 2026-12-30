@@ -61,10 +61,13 @@ This is an unaudited prototype on a test network. Use test money only.
 
 ## Run it
 
+The first command starts it, on http://127.0.0.1:5182. The others test the page and the bots, the session contract, the Stellar contract, and all
+of it on a local Stellar.
+
 ```sh
-npm start -- --apps site,roulette      # http://127.0.0.1:5182
-npm test -w @flyby/roulette            # the page and the bots
-cd engine && cargo test -p roulette    # the session contract
-cd stellar && cargo test -p flyby-roulette
-node --test gateway/test/roulette.test.ts   # all of it, on a local Stellar
+npm start -- --apps site,roulette
+npm test -w @flyby/roulette
+(cd engine && cargo test -p roulette)
+(cd stellar && cargo test -p flyby-roulette)
+node --test gateway/test/roulette.test.ts
 ```

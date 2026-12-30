@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { dress, PAGES, searchable, source } from "./manual.ts";
@@ -40,8 +40,10 @@ test("the tutorial uses only fields that the counter's page has", () => {
 test("no command to paste has a comment, which the Mac's shell takes for words of the command", () => {
   const blocks = [...pages, { path: "/security/", html: readFileSync(join(site, "security/index.html"), "utf8") }]
     .flatMap(({ path, html }) => snippets(html).map(({ code }) => ({ path, code })));
-  for (const path of ["README.md", "AGENTS.md"]) for (const [, code] of readFileSync(join(root, path), "utf8").matchAll(/```sh\n(.*?)```/gs)) blocks.push({ path, code: code! });
-  const commands = blocks.flatMap(({ path, code }) => code.split("\n").filter((line) => /^\(?([A-Z_]+=\S+ |cd |np[mx] |cargo |curl |node |cp |git |docker |brew |rustup )/.test(line)).map((line) => `${path} ${line}`));
+  const readmes = ["apps", "contracts"].flatMap((at) => [at, ...readdirSync(join(root, at)).map((name) => `${at}/${name}`)]).map((at) => `${at}/README.md`).filter((path) => existsSync(join(root, path)));
+  assert(readmes.length >= 5);
+  for (const path of ["README.md", "AGENTS.md", "evidence/README.md", "site/public/skill.md", ...readmes]) for (const [, code] of readFileSync(join(root, path), "utf8").matchAll(/```sh\n(.*?)```/gs)) blocks.push({ path, code: code! });
+  const commands = blocks.flatMap(({ path, code }) => code.split("\n").filter((line) => /^\(?(# |[A-Z_]+=\S+ |cd |np[mx] |cargo |curl |node |cp |git |docker |brew |rustup )/.test(line)).map((line) => `${path} ${line}`));
   assert(commands.length > 50);
   assert.deepEqual(commands.filter((line) => /\s#/.test(line)), []);
 });

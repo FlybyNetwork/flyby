@@ -63,10 +63,11 @@ The outputs were recorded in our working repository, where commits have other id
 
 To time a session of your own, stop `npm start` and run these in two terminals. They use the build with our patches, if
 it's there. For Thruput's release, start `npm start -- --release` once: it says the release's folder. Then put `FLYBY_ENGINE=<that folder>` before both.
+The three numbers at the end are the players, the calls of each, and the programs that make them.
 
 ```sh
 npm start --workspace gateway -- --network testnet --behind-proxy
-node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6   # players, calls each, programs that make them
+node gateway/scripts/crowd.ts http://127.0.0.1:8787 200 60 6
 ```
 
 For the players behind one address, Holdfast's bots have to run too: `node host/main.ts --gateway http://127.0.0.1:8787` in

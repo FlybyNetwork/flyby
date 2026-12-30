@@ -21,13 +21,19 @@ what Flyby uses: `thruput-sdk` 0.67.0 (https://docs.rs/thruput-sdk/0.67.0) and `
 
 ## Start
 
-Needs Node 22.18 or newer. To build contracts, and to start a session where there's no finished build of the engine (Linux on x86-64 with glibc 2.39, Macs with an Apple chip and macOS 26), also Rust with `rustup`. Work in a clone of the Flyby repository:
+Needs Node 22.18 or newer. To build contracts, and to start a session where there's no finished build of the engine (Linux on x86-64 with glibc 2.39, Macs with an Apple chip and macOS 26), also Rust with `rustup`. Work in a clone of the Flyby repository.
+`npm start` runs a session on Stellar testnet, its page and eleven apps, until you stop it:
 
 ```sh
 git clone https://github.com/FlybyNetwork/flyby
 cd flyby
-npm start          # a session on Stellar testnet, its page and eleven apps, until you stop it
-npm run example    # in a second terminal: one record and one token, all the way through
+npm start
+```
+
+In a second terminal, this takes one record and one token all the way through:
+
+```sh
+npm run example
 ```
 
 - It's ready when it prints `Ctrl-C stops everything.` The gateway listens on `http://127.0.0.1:8787`.
@@ -36,25 +42,40 @@ npm run example    # in a second terminal: one record and one token, all the way
 - All the apps want 8 GB of memory. For your own you need none of them: `npm start -- --apps site`.
 - Ignore price source warnings.
 
-To build contracts:
+To build contracts you need `stellar` 30 or newer. Check `stellar --version`, and `brew upgrade stellar-cli` an old one. On a Mac:
 
 ```sh
 rustup target add wasm32v1-none
-brew install stellar-cli         # 30 or newer: check `stellar --version`, and `brew upgrade stellar-cli` an old one
-# on Linux, in the repository's folder: Stellar's ready-made one, without sudo. Ignore its hint about PATH
+brew install stellar-cli
+```
+
+On Linux, in the repository's folder, take Stellar's ready-made one, without sudo. Ignore its hint about PATH:
+
+```sh
+rustup target add wasm32v1-none
 curl -fsSL https://github.com/stellar/stellar-cli/raw/main/install.sh | sh -s -- --dir="$PWD/.tools/bin"
 ```
 
 Don't compile the Stellar tool with cargo unless you must: it takes over ten minutes.
 
-Make an app. It starts as a working counter with a page:
+Make an app. It starts as a working counter with a page. Run the second command again after you change a contract:
 
 ```sh
 npm run new -- garden
-npm run contracts -- garden      # again after you change a contract
-npm run dev -w @flyby/garden     # while `npm start` runs: deploys it, serves http://127.0.0.1:5180 and goes on
-(cd engine && cargo test -p garden)            # tests of its session contract: apps/garden/contract/tests
-(cd stellar && cargo test -p flyby-garden)     # and of the Stellar one: apps/garden/stellar/src/test.rs
+npm run contracts -- garden
+```
+
+While `npm start` runs, this deploys it, serves http://127.0.0.1:5180 and goes on:
+
+```sh
+npm run dev -w @flyby/garden
+```
+
+The tests of its session contract are in `apps/garden/contract/tests`, and those of the Stellar one in `apps/garden/stellar/src/test.rs`:
+
+```sh
+(cd engine && cargo test -p garden)
+(cd stellar && cargo test -p flyby-garden)
 ```
 
 Without the repository, on our public session instead of `npm start`: `npx --allow-remote=root https://flyby.network/flyby-sdk.tgz garden` makes a
