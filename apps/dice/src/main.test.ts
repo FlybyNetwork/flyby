@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
-import { FaucetEmpty, NETWORKS, NoAnswer, NoTokens, NotTaken, openFlyby } from "@flyby/sdk";
+import { FaucetEmpty, NoAnswer, NoTokens, NotTaken } from "@flyby/sdk";
 import type { ContractAddress } from "@thruputchain/client";
 import "../../errors.ts";
 import { Told } from "../../money.ts";
 import { buttonsOf } from "../../pretend.buttons.ts";
+import { answering } from "../../pretend.faucet.ts";
 
 /** As much of an element as the page asks of one. */
 class Part {
@@ -1161,18 +1162,7 @@ test("before anything is kept the page says so, and the link to what brought a b
 
 /** What the SDK throws when a gateway's faucet answers this, or nothing at all. */
 async function faucetSaid(t: TestContext, status?: number, text?: string) {
-  t.mock.method(globalThis, "fetch", async (at: string, request?: RequestInit) => {
-    if (String(at).endsWith("/faucet")) return status ? new Response(text, { status }) : Promise.reject(new TypeError("Failed to fetch"));
-    if (String(at).endsWith("/status")) return Response.json({ network: NETWORKS.local, hub: "HUB", operator: 3, block: 1, blockMs: 10 });
-    const { id, method } = JSON.parse(String(request!.body));
-    const says: Record<string, object> = {
-      getVersionInfo: { implementation: "test", wireFormat: "14.0.0", supportedMethods: ["getVersionInfo", "getNetworkInfo", "getServerLimits", "faucet_requestAirdrop"] },
-      getNetworkInfo: { networkHash: "1".repeat(32) },
-      getServerLimits: { maxSimulationGas: "25000000", maxSimulationCalldataBytes: "1000", maxEventsPerPage: 1, maxTransactionsPerPage: 1, maxCursorBytes: "1" },
-    };
-    return Response.json({ jsonrpc: "2.0", id, result: says[method] });
-  });
-  const flyby = await openFlyby("http://faucet.test", { background: true });
+  const flyby = await answering(t, status, text);
   return flyby.faucet(new Uint8Array(32) as ContractAddress).then(() => assert.fail("It gave something"), (e: unknown) => e);
 }
 

@@ -28,7 +28,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
-import { clientOptions, deploy, engineAddress, FaucetEmpty, type Flyby, lasting, openFlyby, openHub, openRpc, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
+import { clientOptions, deploy, engineAddress, type Flyby, lasting, NotTaken, openFlyby, openHub, openRpc, type run, type StellarNetwork, toEngine, TOKEN, uploadCode } from "@flyby/sdk";
 import { Asset, type contract, Keypair, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { instanceOf, recordOf } from "./lent.ts";
@@ -37,7 +37,6 @@ import { leftIn, type Owing } from "./owed.ts";
 import { renew, renewed } from "./renew.ts";
 import { load, save, topUp } from "./saved.ts";
 import { isStale } from "./stale.ts";
-import { ENOUGH } from "./storage.ts";
 
 interface Saved {
   stellar: string;
@@ -554,10 +553,10 @@ async function setUp<Home, More>(given: App<Home, More>, keep: (free: () => void
     store();
   }
   // One caller can make a contract store about 300 tokens' worth in an hour.
-  // On a session of others its players need the faucet too, behind the same address.
-  const isOwn = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(values.gateway);
-  await topUp(flyby, engineAddress(saved.app), isOwn ? 400n * TOKEN : ENOUGH).catch((e) => {
-    if (!(e instanceof FaucetEmpty)) throw e;
+  // On a session of others its players need the faucet too, behind the same address, and a new contract has a little under 10.
+  const isOwn = /^(localhost|.+\.localhost|127\.[\d.]+|\[::1\])$/.test(new URL(values.gateway).hostname);
+  await topUp(flyby, engineAddress(saved.app), (isOwn ? 400n : 9n) * TOKEN).catch((e) => {
+    if (!(e instanceof NotTaken)) throw e;
     console.log(`${name} got no more tokens for what its players store. ${e.message}`);
   });
   const session = { operator, engine_app: Buffer.from(engineAddress(saved.app)) };

@@ -7,6 +7,7 @@ import { mock, test, type TestContext } from "node:test";
 import * as sdk from "@flyby/sdk";
 import { toBase58 } from "@thruputchain/client";
 import type { App } from "./launch.ts";
+import { answering } from "./pretend.faucet.ts";
 import { address, toldOf } from "./pretend.ts";
 
 const code = (path: string) => readFileSync(new URL(`../contracts/${path}`, import.meta.url));
@@ -253,7 +254,7 @@ test("what a setup says to run for a contract that was kept keeps it, and what r
 });
 
 test("a start asks the faucet for its key only to deploy, and goes on without a gift that it can do without", async (t) => {
-  const { said } = heard(t);
+  heard(t);
   const was = { faucet: flyby.faucet, client: flyby.client };
   t.after(() => { Object.assign(flyby, was); canDeploy = false; });
   const [KEY, APP] = [toBase58(address(2)), toBase58(address(1))];
@@ -266,14 +267,20 @@ test("a start asks the faucet for its key only to deploy, and goes on without a 
   holds = { [KEY]: 0n, [APP]: 9n * sdk.TOKEN };
   await again({ hash: built }, undefined, ...PUBLIC);
   assert.deepEqual(asked, []);
-  const lines = () => said.splice(0).filter((line) => /Try again in 24 minutes/.test(line)).length;
-  holds = { [KEY]: 0n, [APP]: 5n * sdk.TOKEN };
+  holds = { [KEY]: 0n, [APP]: 8n * sdk.TOKEN };
   await again({ hash: built }, undefined, ...PUBLIC);
-  assert.deepEqual([asked, lines()], [[APP], 1]);
+  assert.deepEqual(asked, [APP]);
   // One's own session has no other users, and gives an app what many players need.
-  [holds, asked] = [{ [KEY]: 0n, [APP]: 399n * sdk.TOKEN }, []];
-  await again({ hash: built });
-  assert.deepEqual([asked, lines()], [[APP], 1]);
+  for (const own of ["http://127.0.0.1:8787", "http://127.0.0.2", "http://localhost:8787", "http://flyby.localhost:8787/", "http://[::1]:8787"]) {
+    [holds, asked] = [{ [KEY]: 0n, [APP]: 399n * sdk.TOKEN }, []];
+    await again({ hash: built }, undefined, "--gateway", own);
+    assert.deepEqual(asked, [APP], own);
+  }
+  for (const other of ["https://localhost.example.com", "http://127.example.com"]) {
+    asked = [];
+    await again({ hash: built }, undefined, "--gateway", other);
+    assert.deepEqual(asked, [], other);
+  }
 
   canDeploy = true;
   [holds, asked] = [{ [KEY]: 19n * sdk.TOKEN }, []];
@@ -288,4 +295,24 @@ test("a start asks the faucet for its key only to deploy, and goes on without a 
   flyby.faucet = async (...[who]: unknown[]) => { asked.push(toBase58(who as never)); holds[KEY] = (199_998n * sdk.TOKEN) / 10_000n; };
   await again({ funded: undefined, home: undefined, app: undefined }, undefined, ...PUBLIC);
   assert.deepEqual(asked, [KEY]);
+});
+
+test("a faucet that refuses holds up neither a start nor a stop, and one that doesn't answer does", async (t) => {
+  const { said } = heard(t);
+  hasBets = true;
+  const was = { faucet: flyby.faucet, client: flyby.client };
+  t.after(() => Object.assign(flyby, was));
+  flyby.client = { getBalance: async () => ({ rawBalance: 8n * sdk.TOKEN }) };
+  const isOpen = () => ({ operator: 1, engine_app: address(1) });
+  for (const [status, text] of [[429, "Too many faucet requests"], [507, "It gives nothing away"], [424, "The session gave nothing"]] as const) for (const flags of [[], ["--stop"]]) {
+    Object.assign(flyby, { faucet: (await answering(t, status, text)).faucet });
+    [record, sent] = [isOpen(), []];
+    const page = await again({ hash: built, lent: true }, undefined, "--gateway", "https://session.example.com", ...flags);
+    assert.deepEqual([sent, page.stopped, !record], flags.length ? [["close"], true, true] : [[], undefined, false], `${status} ${flags}`);
+    assert.equal(said.splice(0).filter((line) => line.includes(text)).length, 1, `${status} ${flags}`);
+  }
+  Object.assign(flyby, { faucet: (await answering(t)).faucet });
+  [record, sent] = [isOpen(), []];
+  await assert.rejects(again({ hash: built, lent: true }, undefined, "--stop"), sdk.NoAnswer);
+  assert.deepEqual(sent, []);
 });
