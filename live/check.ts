@@ -19,7 +19,7 @@ const get = async (url: string) => {
 };
 
 const pages = [
-  ...["/", "/docs/", "/docs/first-app/", "/docs/council/", "/apps/", "/use/", "/status/", "/explorer/", "/security/", "/leave/", "/skill.md"].map((p) => VITE_FLYBY + p),
+  ...["/", "/docs/", "/docs/first-app/", "/docs/council/", "/apps/", "/use/", "/use/exchange/", "/status/", "/explorer/", "/security/", "/leave/", "/skill.md"].map((p) => VITE_FLYBY + p),
   ...["/", "/about/", "/odds/", "/fair-play/"].map((p) => VITE_TAPLINE + p),
   ...apps,
   ...["OUTGROW", "EXCHANGE", "HOLDFAST"].map((name) => `${process.env[`VITE_${name}`]}/about/`),

@@ -7,7 +7,7 @@ import { FOOTER, HEADER, PREVIEW } from "./src/frame.ts";
 import { dress, PAGES, searchable } from "./src/manual.ts";
 
 const page = (path: string) => new URL(path, import.meta.url).pathname;
-const MAIN = ["", "fly/", "use/", "apps/", "explorer/", "status/", "security/", "leave/", "prices/"];
+const MAIN = ["", "fly/", "use/", "use/exchange/", "apps/", "explorer/", "status/", "security/", "leave/", "prices/"];
 const SEARCH = "virtual:search";
 
 export default defineConfig(({ mode }) => ({

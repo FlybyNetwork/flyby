@@ -4,6 +4,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./prompt.ts";
 import { FOOTER, HEADER } from "./frame.ts";
+import { MOVED } from "./moved.ts";
 import { isTestnet, onBlock, onSession } from "./pulse.ts";
 
 export const APPS: Record<string, string> = {
@@ -84,6 +85,9 @@ for (const pre of document.querySelectorAll("pre")) {
   pre.replaceWith(box);
   box.append(bar, pre);
 }
+
+const moved = MOVED[location.pathname]?.[location.hash.slice(1)];
+if (moved) location.replace(moved + location.hash);
 
 // The blocks above push the page down after the browser has jumped to its anchor.
 if (location.hash) document.getElementById(location.hash.slice(1))?.scrollIntoView();

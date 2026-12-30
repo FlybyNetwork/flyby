@@ -19,12 +19,12 @@ It's an unaudited prototype on testnet, and [one operator has to be trusted](#tr
 On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can. From a home an offer took
 [65 to 69 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
 
-- **What that's worth** to a market maker depends on how close to the price it quotes. [In our model](https://flyby.network/use/#how-often) of two
+- **What that's worth** to a market maker depends on how close to the price it quotes. [In our model](https://flyby.network/use/exchange/#how-often) of two
   days of XLM's prices, those moves saved it money at 0.02% from the price and further out. At 0.005% and 0.01% they could cost more or less.
 - **Many at once:** each block of a session takes one call that changes Exchange's order book, and one such call can take back all of an account's
   offers and place up to 16 new ones. The 37 calls a second in [our engine's test](evidence/engine-limits.txt) aren't from Exchange, but from
   500 calls that waited at once to write one record, on four threads of a PC.
-- **An ordinary exchange** has more traders and coins, and is ready for real money. [What each does better](https://flyby.network/use/#ordinary)
+- **An ordinary exchange** has more traders and coins, and is ready for real money. [What each does better](https://flyby.network/use/exchange/#ordinary)
 - **Payments:** in [Budget](https://budget.flyby.network) programs buy data, one payment after another, and a contract refuses each one that goes over
   the limits that the owner signed.
 
