@@ -24,7 +24,7 @@ On Stellar 1 in 20 of those moves can take effect before the next one, and in a 
   At 0.005% and 0.01% they could cost more or less.
 - **Many at once:** each block of a session takes one call that changes Exchange's order book, and one such call can take back all of an account's
   offers and place up to 16 new ones. On a PC, sending straight to the engine and waiting for each answer, one maker alone got
-  [66 such calls a second](evidence/book-rate.txt). With 10 people who each moved an offer without a pause, 72 ran a second, 1 to 3 of them the
+  [66 such calls a second](evidence/book-rate.txt) on a quick disk. With 10 people who each moved an offer without a pause, 72 ran a second, 1 to 3 of them the
   maker's. When the PC's disk was slower, [44 ran in all](evidence/book-long.txt).
 - **Room in the book:** Exchange keeps up to 32 offers on each side. When a side is full, the offer that promises the least makes way, which is the
   smallest for its distance from the price. An account with more than 8 offers there loses one of its own. [Its other limits](apps/exchange/README.md)
@@ -91,7 +91,7 @@ Run the first two lines only once. They get the part of [Rust](https://rustup.rs
 They are the same on a Mac, on Linux and on Windows inside Ubuntu. On Ubuntu, first run `sudo apt install -y build-essential curl libdbus-1-3`.
 With `npm start` running in another terminal, the others make `apps/garden`, build its two contracts, deploy them and open the page on port 5180.
 
-The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need, and how to do it without this repository on our public session, in about 4 to 7 minutes.
+The [quickstart](https://flyby.network/docs/quickstart/) has the tools you need, and how to do it without this repository on our public session, in a few minutes.
 [Your first app](https://flyby.network/docs/first-app/) goes on from there. If you have a Soroban contract, [lend one of its records](https://flyby.network/docs/from-soroban/).
 
 ## On testnet
@@ -233,3 +233,7 @@ Apache 2.0, like Thruput, which is installed separately. The patches in `engine-
 fonts from others keep their own licences: [credits.json](apps/holdfast/page/src/play/credits.json) names those that ask for credit.
 The contract in `apps/offer/stellar` is from [Stellar's examples](https://github.com/stellar/soroban-examples), copyright 2022 Stellar Development
 Foundation, under [the same licence](apps/offer/stellar/LICENSE).
+
+One package in the pages is under the AGPL 3.0: [xBull's connector](https://github.com/Creit-Tech/xbull-wallet-connect/tree/0.4.0), version 0.4.0,
+which we use unchanged for people with that wallet. Only that part is under [its own licence](apps/licences/xbull-wallet-connect.txt), and the rest of
+Flyby is under Apache 2.0. Each page's `licenses.txt` names all packages in it, with their licences.

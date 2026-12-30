@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { GAP_MS } from "../../gateway/src/pace.ts";
+import { blocksIn } from "../../sdk/src/engine.ts";
 
 const text = (path: string) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const range = (all: number[]) => [...new Set([Math.min(...all), Math.max(...all)].map((n) => n.toFixed(0)))].join(" to ");
@@ -23,15 +25,15 @@ const some = (of: Case[], name: RegExp, where = "") => {
 };
 const rate = (name: RegExp, where: string) => range(some(rates, name, where).map((one) => one.all));
 const share = (name: RegExp) => range(some(shares, name).map((one) => one.share));
-/** All calls a second in the long runs, the maker's, and the time of a flush, over each 10 s, run by run. */
+/** All calls a second in the long runs, the maker's, the flushes for each block, and the time of one, over each 10 s, run by run. */
 const runs = text("evidence/book-long.txt").split("\n== ").map((run) =>
-  [...run.matchAll(/^  \d+ \| ([\d.]+) \| ([\d.]+) \|(?:[^|]+\|){6} [\d.]+, ([\d.]+) \|/gm)].map(([, all, maker, ms]) => ({ all: Number(all), maker: Number(maker), ms: Number(ms) }))).filter((run) => run.length);
+  [...run.matchAll(/^  \d+ \| ([\d.]+) \| ([\d.]+) \| (\d+) \|(?:[^|]+\|){5} (\d+), ([\d.]+) \|/gm)].map(([, all, maker, blocks, flushes, ms]) => ({ all: Number(all), maker: Number(maker), each: Number(flushes) / Number(blocks), ms: Number(ms) }))).filter((run) => run.length);
 const spells = runs.flat();
 const mean = (all: number[]) => all.reduce((sum, one) => sum + one, 0) / all.length;
 const speed = (at: (ms: number) => boolean) => {
   const found = spells.filter(({ ms }) => at(ms));
   return {
-    all: mean(found.map((one) => one.all)).toFixed(0), ms: mean(found.map((one) => one.ms)).toFixed(1), count: found.length,
+    all: mean(found.map((one) => one.all)).toFixed(0), ms: mean(found.map((one) => one.ms)).toFixed(1), each: range(found.map((one) => one.each)), count: found.length,
     makers: runs.map((run) => mean(run.filter(({ ms }) => at(ms)).map((one) => one.maker))),
   };
 };
@@ -51,30 +53,44 @@ test("the long runs have both speeds of the disk, and the short ones only the qu
   assert.equal(spells.length, 108);
   assert.ok(quick.count > 40 && slow.count > 40);
   assert.equal(rate(beside, "disk"), quick.all);
+  assert.equal(quick.each, slow.each);
+});
+
+test("each call of the runs had an answer, as the list of the evidence says", () => {
+  assert.ok(line("evidence/README.md", "(book-rate.txt)").includes("Every call got one"));
+  const unanswered = ["rate", "share", "long"].flatMap((name) => [...text(`evidence/book-${name}.txt`).matchAll(/(\d+) of \d+ had no answer/g)].map(([, none]) => none));
+  assert.ok(unanswered.length > 80 && unanswered.every((none) => none === "0"));
 });
 
 test("each figure about calls that change the book is the recorded one", () => {
   const mixed = (calls = "") => `With 10 people who each moved an offer without a pause, ${quick.all} ${calls}ran a second, ${onDisk} of them the maker's. When the PC's disk was slower, ${slow.all} ran in all`;
+  const [, offers] = /^A maker with (\d+) offers/m.exec(text("evidence/book-rate.txt"))!, [, looks] = /pollingIntervalMs = (\d+)/.exec(text("sdk/src/engine.ts"))!;
+  const limits = text("evidence/engine-limits.txt"), [, atOnce, aSecond] = /^(\d+) calls at once that write one record: (\d+) a second/m.exec(limits)!, [, ran] = /SDK gives them, (\d+) ran/.exec(limits)!;
+  const equal = range([...text("evidence/book-share.txt").matchAll(/equal share is ([\d.]+)%/g)].map(([, n]) => Number(n)));
   const said: [where: string, words: string, sentences: string[]][] = [
-    ["README.md", flat("README.md"), [`one maker alone got ${rate(alone, "disk")} such calls a second. ${mixed()}.`]],
+    ["README.md", flat("README.md"), [`one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}.`]],
     ["Exchange's README", flat("apps/exchange/README.md"), [
-      `one maker alone got ${rate(alone, "disk")} calls a second, each with all 16 offers. ${mixed()}.`, `placed the same offers again got ${none} of 100 calls`,
+      `one maker alone got ${rate(alone, "disk")} calls a second on a quick disk, each with all ${offers} offers. ${mixed()}.`, `placed the same offers again got ${none} of 100 calls`,
     ]],
-    ["Limits", flat("site/docs/reference/limits/index.html"), [`one maker alone changed Exchange's book ${rate(alone, "disk")} times a second. ${mixed("calls ")}, as`]],
+    ["Limits", flat("site/docs/reference/limits/index.html"), [
+      `one maker alone changed Exchange's book ${rate(alone, "disk")} times a second on a quick disk. ${mixed("calls ")}, as`,
+      `When ${atOnce} came at once, about ${aSecond} a second ran`, `${ran} of ${atOnce} got a turn`, `gives a call ${Number(blocksIn(300n, GAP_MS)).toLocaleString("en")} blocks`,
+    ]],
     ["Exchange's page", flat("site/use/exchange/index.html"), [
-      `one maker alone got ${rate(alone, "disk")} such calls a second. ${mixed()}`,
+      `one maker alone got ${rate(alone, "disk")} such calls a second on a quick disk. ${mixed()}`,
       `a maker with 16 offers got ${none} of 100 calls when it placed the same offers again, which moves no tokens. It got ${both} when its calls moved both tokens.`,
     ]],
     ["evidence, book-rate", line("evidence/README.md", "(book-rate.txt)"), [
-      `book ${rate(alone, "disk")} times a second on a PC`, `get ${rate(ten, "disk")} calls a second through`, `it is ${rate(beside, "disk")} in all, and ${onDisk} of them are the maker's`,
+      `book ${rate(alone, "disk")} times a second on a PC, replacing all ${offers} of its offers`, `answer every ${looks} ms`, `get ${rate(ten, "disk")} calls a second through`, `it is ${rate(beside, "disk")} in all, and ${onDisk} of them are the maker's`,
       `it is ${rate(alone, "memory")} for the maker, ${rate(ten, "memory")} for the ten, and ${range(memory.map((it) => it.all))} with ${range(memory.map((it) => it.maker))} of the maker's`,
       `50 people get ${rate(fifty, "disk")}, and ${rate(fifty, "memory")} in memory`,
     ]],
     ["evidence, book-long", line("evidence/README.md", "(book-long.txt)"), [
       `get ${quick.all} calls a second in all while that PC's disk takes ${quick.ms} ms for a flush, and ${slow.all} while it takes ${slow.ms}. ${range([...quick.makers, ...slow.makers])} of them are the maker's`,
+      `asks for ${quick.each} flushes a block at both speeds`,
     ]],
     ["evidence, book-share", line("evidence/README.md", "(book-share.txt)"), [
-      `${none} of 100 calls are a maker's if it places the same 16 offers again`, `it's ${one} if they move one, and ${both} if they move both`, `instead of 16 it gets ${two}`,
+      `${none} of 100 calls are a maker's if it places the same 16 offers again`, `it's ${one} if they move one, and ${both} if they move both`, `An equal share is ${equal}.`, `instead of 16 it gets ${two}`,
     ]],
   ];
   for (const [where, words, sentences] of said) for (const sentence of sentences) assert.ok(words.includes(sentence), `${where}: ${sentence}`);

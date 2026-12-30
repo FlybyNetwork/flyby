@@ -80,9 +80,15 @@ export async function startNode(given: NodeOptions) {
   if (existsSync(old) && !existsSync(before)) renameSync(old, before);
   // Killed in the middle of the repair below.
   if (existsSync(before) && !existsSync(index)) await copyIndex(before, index);
+  const aside = join(dir, INDEX_ASIDE);
+  const start = async () => {
+    const node = await launchOwn(options);
+    rmSync(aside, { recursive: true, force: true });
+    return node;
+  };
   let why: unknown;
   try {
-    return await launchOwn(options);
+    return await start();
   } catch (e) {
     if (!died(e) || options.signal?.aborted) throw e;
     why = e;
@@ -98,31 +104,47 @@ export async function startNode(given: NodeOptions) {
       // The first start on the events of a block that never was dies without saying why.
       console.warn("The engine stopped while starting, trying once more:", e);
       try {
-        return await launchOwn(options);
+        return await start();
       } catch (again) {
         if (!died(again) || options.signal?.aborted) throw again;
         why = again;
       }
     }
   }
-  if (strayed(why)) dropOrphan(dir);
+  const stray = await strayBlock(options, why);
   // The index is made from the engine's records, so a damaged one is no loss.
-  const aside = join(dir, INDEX_ASIDE);
   rmSync(aside, { recursive: true, force: true });
   if (existsSync(index)) renameSync(index, aside);
-  for (const from of existsSync(before) ? [before, undefined] : [undefined]) {
+  // Only now, as a start after a kill in between would go on with an index of that block.
+  let isRepaired = stray !== undefined && dropOrphan(dir, stray);
+  const tries = existsSync(before) ? [before, undefined] : [undefined];
+  for (let i = 0, isAgain = false; i < tries.length; ) {
+    const from = tries[i];
     try {
       rmSync(index, { recursive: true, force: true });
       if (from) await copyIndex(from, index);
       else console.warn("The event index has to be made again, which can take hours:", why);
-      const node = await launchOwn(options);
-      for (const old of from ? [aside] : [aside, before]) rmSync(old, { recursive: true, force: true });
+      const node = await start();
+      if (!from) rmSync(before, { recursive: true, force: true });
       return node;
     } catch (e) {
       if (options.signal?.aborted) break;
       if (from) console.warn("The engine does not start with the copy of its index either:", e);
       else console.warn("Nor does it without one:", e);
       if (wasLate(e)) break;
+      // A damaged index hides such a block until here.
+      const stray = isRepaired ? undefined : await strayBlock(options, e);
+      if (stray !== undefined) {
+        rmSync(index, { recursive: true, force: true });
+        isRepaired = dropOrphan(dir, stray);
+        if (isRepaired) {
+          [i, isAgain] = [0, false];
+          continue;
+        }
+      }
+      // As above, the first start on that block dies without a reason.
+      isAgain = !isAgain && !hasReason(e);
+      if (!isAgain) i++;
     }
   }
   // Something else is wrong, and the index may be good.
@@ -198,6 +220,21 @@ const wasLate = (e: unknown) => String(e).includes(LATE);
 export const died = (e: unknown) => String(e).includes(NOT_STARTED);
 /** How the engine says that its index and its records disagree. */
 const strayed = (e: unknown) => /event outbox does not reconcile|conflicts with retained outbox/.test(String(e));
+const hasReason = (e: unknown) => /^ *ERROR /m.test(String(e));
+/** All its records are in order, but the block of its state is in none of them. */
+const isUnrecorded = (e: unknown) => /recovered events file does not append to validated outbox history/.test(String(e));
+
+/** The block of the engine's state, if it was refused because its records don't have that one. If the newest record is of the same
+ * height, it is of a block that never was. Only the engine's full log has the height, which is too much of it for a session. */
+async function strayBlock(options: Parameters<typeof launch>[0], why: unknown) {
+  if (!isUnrecorded(why)) return;
+  try {
+    await (await launchOwn({ ...options, isLoud: true })).stop();
+  } catch (e) {
+    const at = /recovered hog-devnode database at committed height (\d+)/.exec(String(e))?.[1];
+    if (at && isUnrecorded(e)) return BigInt(at);
+  }
+}
 
 const OUTBOX = "chain/events/indexer-outbox";
 /** The engine's index of all events. It keeps up with the blocks, but made anew from its records it gets only about 80 a second. */
@@ -235,18 +272,16 @@ export function records(dir: string) {
 /** The engine saves a block's events and its state side by side. A stop between the two
  * leaves events of a block that never was. The next start indexes them, makes another
  * block in their place and stops, and later starts are refused. The engine writes the
- * right record from the state once this one is gone. */
-export function dropOrphan(dir: string) {
+ * right record from the state, which is at `block`, once this one is gone. */
+export function dropOrphan(dir: string, block: bigint) {
   const outbox = join(dir, OUTBOX);
   const { last } = records(dir);
-  if (!last) return;
-  // The last one went, and the engine made none in its place: it wasn't an orphan that it stopped at.
-  const next = `orphan-committed-${String(BigInt(/\d+/.exec(last)![0]) + 1n).padStart(20, "0")}.outbox`;
-  if (existsSync(join(dir, next))) return;
+  if (!last || BigInt(/\d+/.exec(last)![0]) !== block) return false;
   // The engine writes a record under a second name first, which a kill can leave too.
   for (const file of readdirSync(outbox).filter((f) => f.startsWith(last))) {
     renameSync(join(outbox, file), join(dir, `orphan-${file}`));
   }
+  return true;
 }
 
 export async function keepIndex(dir: string) {
@@ -351,7 +386,7 @@ export async function clearPort(dir: string, port: number, signal?: AbortSignal)
   if (isTaken) throw new Error(`Port ${port} is taken`);
 }
 
-async function launch({ engine, dir, operator, port, networkHash, blockMs, onDemand, forgets, stuckMs = 60_000, signal, onExit }: NodeOptions & { engine: Engine; onDemand: boolean; forgets: boolean }) {
+async function launch({ engine, dir, operator, port, networkHash, blockMs, onDemand, forgets, stuckMs = 60_000, signal, onExit, isLoud }: NodeOptions & { engine: Engine; onDemand: boolean; forgets: boolean; isLoud?: boolean }) {
   signal?.throwIfAborted();
   const url = `http://127.0.0.1:${port}`;
   await clearPort(dir, port, signal);
@@ -405,6 +440,7 @@ async function launch({ engine, dir, operator, port, networkHash, blockMs, onDem
       // The node refuses to share its cache folder with another one.
       env: {
         ...process.env,
+        ...(isLoud ? { RUST_LOG: "thruput_node_supervisor=warn,hogd_dev=info" } : {}),
         PATH: `${engine.folder}${delimiter}${process.env.PATH}`,
         XDG_CACHE_HOME: join(dir, "cache"),
       },

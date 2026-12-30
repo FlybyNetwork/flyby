@@ -24,10 +24,13 @@ test("no page's server hands out keys, and each is built with the licences of wh
   }
 });
 
+/** The one package under the AGPL that our pages carry, for people with an xBull wallet. We use it unchanged, and the list says so, with its source
+ * and its licence. Another version needs another link there. */
+const XBULL = "@creit.tech/xbull-wallet-connect", OURS_TO_NAME = [`${XBULL} - 0.4.0 (AGPL-3.0-or-later)`];
 /** What Node has and a browser doesn't. */
 const NODES = ["Buffer", "process", "global", "setImmediate", "require", "__dirname", "__filename"];
-test("no page of ours, nor what the SDK gives a page, uses what only Node has", async () => {
-  const found: string[] = [];
+test("no page of ours, nor what the SDK gives a page, uses what only Node has, or brings along GPL code or code without a licence but for the one we name", async () => {
+  const found: string[] = [], unclear: string[] = [];
   const sdk = { configFile: false as const, input: { input: join(root, "sdk/src/index.ts"), preserveEntrySignatures: "strict" as const } };
   for (const at of [...pages, "sdk"]) {
     const { configFile, input } = at === "sdk" ? sdk : { configFile: join(root, at, "vite.config.ts"), input: undefined };
@@ -36,6 +39,11 @@ test("no page of ours, nor what the SDK gives a page, uses what only Node has", 
       // Only where a file has nothing of its own by that name.
       define: Object.fromEntries(NODES.flatMap((name) => [name, `globalThis.${name}`].map((it) => [it, `NODES_${name}`]))),
     })) as Rolldown.RolldownOutput;
+    const list = output.find((file) => file.fileName === license.fileName) as Rolldown.OutputAsset | undefined;
+    if (at !== "sdk") assert(list, `${at} has no ${license.fileName}`);
+    const listed = String(list?.source ?? "");
+    for (const [, named] of listed.matchAll(/^## (\S+ - \d.*)$/gm)) if (!OURS_TO_NAME.includes(named!) && !/\((?!.*GPL).+\)$/.test(named!)) unclear.push(`${at}: ${named}`);
+    if (listed.includes(XBULL)) assert.match(listed, /^## @creit\.tech\/xbull-wallet-connect - 0\.4\.0 \(AGPL-3\.0-or-later\)\n\nCopyright \(C\) 2021 Creit Tech[^]*connect\/tree\/0\.4\.0\n[^]*?GNU AFFERO GENERAL PUBLIC LICENSE\n +Version 3/m, at);
     // A worker comes as one piece.
     for (const file of output) for (const [id, code] of file.type === "chunk" ? Object.entries(file.modules).map(([id, { code }]) => [id, code] as const) : file.fileName.endsWith(".js") ? [[file.fileName, String(file.source)] as const] : []) {
       // Packages look whether it's there first.
@@ -44,6 +52,7 @@ test("no page of ours, nor what the SDK gives a page, uses what only Node has", 
     }
   }
   assert.deepEqual(found, []);
+  assert.deepEqual(unclear, []);
 });
 
 /** What our programs write that holds no key. A new name is either here or kept in. */
@@ -89,7 +98,7 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   assert.deepEqual([...files, ...own].filter((file) => !isFileServingAllowed(config, `/@fs${join(root, file)}`)), files);
 });
 
-test("what lets people use a wallet or a passkey brings no GPL code along", async () => {
+test("what lets people use a wallet or a passkey brings no GPL code along but for the one we name", async () => {
   const { output } = (await build({
     configFile: false,
     logLevel: "silent",
@@ -98,5 +107,5 @@ test("what lets people use a wallet or a passkey brings no GPL code along", asyn
   const list = output.find((file) => file.fileName === "all.json") as Rolldown.OutputAsset;
   const licenses: { name: string; identifier?: string }[] = JSON.parse(String(list.source));
   assert(licenses.some(({ name }) => name === "@creit.tech/stellar-wallets-kit") && licenses.some(({ name }) => name === "smart-account-kit"));
-  assert.deepEqual(licenses.filter(({ identifier }) => identifier?.includes("GPL")), []);
+  assert.deepEqual(licenses.filter(({ name, identifier }) => name !== XBULL && (!identifier || identifier.includes("GPL"))), []);
 });

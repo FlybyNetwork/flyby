@@ -69,7 +69,7 @@ After a change to `contract/`, run `npm run contracts -- exchange`.
   someone who sends very many can hold up everyone's.
 - **Turns:** when several calls wait for the book, the engine's code gives the block to the one that finishes first. The others have to be sent
   again, which the SDK's `run` does. On a PC, sending straight to the engine and waiting for each answer, one maker alone got
-  [66 calls a second](../../evidence/book-rate.txt), each with all 16 offers. With 10 people who each moved an offer without a pause, 72 ran a
+  [66 calls a second](../../evidence/book-rate.txt) on a quick disk, each with all 16 offers. With 10 people who each moved an offer without a pause, 72 ran a
   second, 1 to 3 of them the maker's. When the PC's disk was slower, [44 ran in all](../../evidence/book-long.txt).
 - **Better odds:** a call that moves no tokens is usually done sooner. A maker who placed the same offers again got
   [23 to 31 of 100 calls](../../evidence/book-share.txt). The contract holds the dollars of your bids (price times amount) and the coins of
