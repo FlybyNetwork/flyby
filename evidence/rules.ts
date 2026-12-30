@@ -1,20 +1,21 @@
-// What Stellar refuses although the operator signed it, as it breaks a rule of the app: on testnet, with an operator of its own.
+// What Stellar refuses although the operator signed it, as it breaks a rule of the app or the hub: on testnet, with an operator of its own.
 // Usage: node evidence/rules.ts
-// It takes a few minutes. No session runs: this script has the operator's key, and signs right and wrong commits with it.
+// It takes a few minutes. No session runs: this script has the operator's key, and signs what is right and what is wrong with it.
 
 import { randomBytes } from "node:crypto";
-import { Address, Keypair, nativeToScVal, rpc, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, Keypair, nativeToScVal, rpc, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { clientOptions, friendbot, openHub, TOKEN } from "@flyby/sdk";
 import { Client as Budget } from "@flyby/sdk/bindings/stellar/budget/index.js";
 import { Client as Coinflip } from "@flyby/sdk/bindings/stellar/coinflip/index.js";
 import { Client as Counter } from "@flyby/sdk/bindings/stellar/counter/index.js";
 import { Client as Dice } from "@flyby/sdk/bindings/stellar/dice/index.js";
+import { Client as Exchange } from "@flyby/sdk/bindings/stellar/exchange/index.js";
 import { Client as Hub, type Commit } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { Client as Roulette } from "@flyby/sdk/bindings/stellar/roulette/index.js";
 import { Client as Standings } from "@flyby/sdk/bindings/stellar/standings/index.js";
 import { paid } from "../apps/budget/src/owner.ts";
 import { CELL } from "../apps/cell.ts";
-import { bundleMessage, runsOurs, uploadCode } from "../gateway/src/stellar.ts";
+import { bundleMessage, resultsMessage, runsOurs, uploadCode } from "../gateway/src/stellar.ts";
 import { callOf, check, landed, link, net, operationOf, refused, say, server } from "./testnet.ts";
 
 const [operatorKey, owner] = [Keypair.random(), Keypair.random()];
@@ -29,7 +30,7 @@ const operator = (await (await hub.register_operator({
   owner: operatorKey.publicKey(), signers: [operatorKey.rawPublicKey()], threshold: 1,
 })).signAndSend()).result.unwrap();
 say(`${new Date().toISOString()}  Stellar testnet`);
-say(`Hub ${hubId}, new, and byte for byte contracts/stellar/flyby_hub.wasm\nOperator ${operator}, whose key signs every commit below`);
+say(`Hub ${hubId}, new, and byte for byte contracts/stellar/flyby_hub.wasm\nOperator ${operator}, whose key signs all commits and results below`);
 
 const count = (n: bigint) => {
   const state = Buffer.alloc(8);
@@ -175,4 +176,38 @@ await takes(`The end, with ${xlm(perMinute)} paid to the shop by each`, spending
 const { over, spent } = await terms();
 check(over && spent === 2n * perMinute, "the budget is over, with what was spent");
 say(`  The budget is over, and its contract says that ${xlm(spent!)} were spent`);
+
+say("\nExchange, whose rules include that its open offers never owe more than the market holds, and that its trades don't get fewer");
+const exchange = (await (await Exchange.deploy({ hub: hubId, owner: operatorKey.publicKey() }, { ...by, wasmHash: await uploadCode(net, operatorKey, "flyby_exchange") })).signAndSend()).result;
+const market = await lend(exchange, "market");
+const now = Math.floor(Date.now() / 1000);
+/** The market with 1,000 XLM and 200 dollars in it, and offers to buy for 150 of them, at about 20 cents. */
+const book = ({ trades = 12, held = 1000n, owed = 400n } = {}) =>
+  bytes([now, 8], [now - 3600, 8], [trades, 8], [now, 8], ...[TOKEN / 5n, TOKEN / 5n, TOKEN / 5n, 60n * TOKEN, TOKEN / 5n - 1n, TOKEN / 5n + 1n, held * TOKEN, owed * TOKEN, 200n * TOKEN, 150n * TOKEN]
+    .map((n): [bigint, number] => [n, 16]));
+const traded = await takes("12 trades, with 1,000 XLM in the market and 400 of them owed to open offers", market, { state: book() });
+await refuses("The same, but with 1,001 XLM owed", market, { state: book({ owed: 1001n }) }, traded);
+await refuses("11 trades", market, { state: book({ trades: 11 }) }, traded);
+check(await wouldPass(callOf(hub, "commit", await signed(market, { state: book({ held: 1_000_000n }) }))), "wrong amounts that break no rule pass");
+say("The same with 1,000,000 XLM in the market, in a dry run only: the hub would take it, as the amounts are the operator's word");
+await takes("13 trades, as the market goes home", market, { state: book({ trades: 13 }), release: true });
+
+say("\nWhat players won and lost, where the hub's own rule is that all of them together never win more than they lose");
+const token = Asset.native().contractId(net.passphrase);
+await (await hub.set_cap({ operator, token, cap: 100n * TOKEN })).signAndSend();
+const pair = [randomBytes(32), randomBytes(32)] as const;
+for (const player of pair) await (await openHub(net, hubId, owner).deposit({ from: owner.publicKey(), operator, token, player, amount: 20n * TOKEN })).signAndSend();
+/** The next results, signed by the operator. */
+async function results(first: bigint, second: bigint) {
+  const { number } = (await hub.standing({ operator })).result;
+  const next = { number: number + 1n, block: 100n, state: randomBytes(32), tokens: [{ token, players: [{ player: pair[0], result: first * TOKEN }, { player: pair[1], result: second * TOKEN }] }] };
+  return { operator, ...next, signatures: [{ signer: 0, signature: Buffer.from(operatorKey.sign(resultsMessage(hub, operator, next))) }] };
+}
+const won = () => Promise.all(pair.map(async (player) => (await hub.account({ operator, token, player })).result.result));
+const posted = (await (await hub.post_results(await results(5n, -5n))).signAndSend()).getTransactionResponse!.txHash;
+say(`Two players brought 20 XLM each. The first won 5 of the second's\n  accepted\n${link(posted)}`);
+await refused("The first won 6, and the second lost 5", "Unbalanced", operatorKey, callOf(hub, "post_results", await results(6n, -5n)), (await landed(posted)).touches);
+check((await won()).join() === [5n * TOKEN, -5n * TOKEN].join(), "the results are as before");
+check(await wouldPass(callOf(hub, "post_results", await results(-5n, 5n))), "wrong results that add up pass");
+say("The second won 5 of the first's, in a dry run only: the hub would take it, as who won is the operator's word");
 process.exit(0);
