@@ -23,8 +23,8 @@ On Stellar 1 in 20 of those moves can take effect before the next one, and in a 
   days of XLM's prices, those moves saved it money at 0.02% from the price and further out, against takers who are only as quick as the maker.
   At 0.005% and 0.01% they could cost more or less.
 - **Many at once:** each block of a session takes one call that changes Exchange's order book, and one such call can take back all of an account's
-  offers and place up to 16 new ones. The 37 calls a second in [our engine's test](evidence/engine-limits.txt) aren't from Exchange, but from
-  500 calls that waited at once to write one record, on four threads of a PC.
+  offers and place up to 16 new ones. On a PC, straight to the engine and with everyone waiting for each answer, a maker alone got
+  [66 such calls a second](evidence/book-rate.txt). Beside 10 people who kept moving an offer without a pause it got about 2, of 72 to 73 in all.
 - **Room in the book:** Exchange keeps up to 32 offers on each side. When a side is full, the offer that promises the least makes way, which is the
   smallest for its distance from the price. An account with more than 8 offers there loses one of its own. [Its other limits](apps/exchange/README.md)
 - **An ordinary exchange** has more traders and coins, and is ready for real money. [What each does better](https://flyby.network/use/exchange/#ordinary)
