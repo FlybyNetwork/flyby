@@ -81,6 +81,9 @@ export interface AccountOptions {
   spends: ContractAddress[];
 }
 
+type Older = ReturnType<Flyby["wallet"]>;
+const behindOf = ({ account }: Older, engine: string) => `${engine}-${toBase58(account.address)}`;
+
 /** A player with a session key and a throwaway Stellar account, both kept in this
  * browser. A wallet's account can take the place of the throwaway one. */
 export class Account {
@@ -100,8 +103,8 @@ export class Account {
   /** The tokens that this page has seen the app allowed to take. */
   private wasLet = new Set<string>();
   protected since = 0n;
-  /** What keys that were put aside have here, until it's brought to those of now. */
-  readonly behind = new Map<string, { token: string; amount: bigint }>();
+  /** What each key that was put aside had here at the last reading, for each token. Without an amount the session hasn't told it yet. */
+  readonly behind = new Map<string, { token: string; amount?: bigint }>();
 
   constructor(flyby: Flyby, app: ContractAddress, options: AccountOptions) {
     const { name } = options;
@@ -126,21 +129,37 @@ export class Account {
   /** Brings here what keys that were put aside in this browser still have, as nobody plays with them any more. They are kept all the same: a
    * bet of theirs may still pay. */
   private async gather() {
-    for (const seed of olderKeys(this.options.name)) {
+    for (const { wallet, engine } of this.putAside()) {
+      const amount = await this.readBehind(wallet, engine);
+      if (!amount) continue;
       try {
-        const wallet = this.flyby.wallet(seed), older = wallet.account.address;
-        for (const { engine } of this.flyby.status.tokens) {
-          const token = engineAddress(engine), amount = await this.flyby.balance(token, older);
-          if (!amount || toBase58(older) === toBase58(this.address)) continue;
-          const place = `${engine}-${toBase58(older)}`;
-          this.behind.set(place, { token: engine, amount });
-          const { receipt } = await run(wallet, ERC20.v0_1.transfer.invocation(token, gas(), { receiver: this.address, amount }));
-          this.behind.delete(place);
-          this.changed(receipt.blockHeight);
-        }
+        const { receipt } = await run(wallet, ERC20.v0_1.transfer.invocation(engineAddress(engine), gas(), { receiver: this.address, amount }));
+        this.behind.delete(behindOf(wallet, engine));
+        this.changed(receipt.blockHeight);
       } catch (e) {
-        console.warn("What older keys have stays with them for now:", e);
+        console.warn("What an older key has stays with it for now:", e);
+        // Another tab may have brought it, and one without an answer may have come all the same.
+        await this.readBehind(wallet, engine);
       }
+    }
+  }
+  /** Each key that was put aside, with each token. */
+  private putAside() {
+    return olderKeys(this.options.name).map((seed) => this.flyby.wallet(seed)).filter(({ account }) => toBase58(account.address) !== toBase58(this.address))
+      .flatMap((wallet) => this.flyby.status.tokens.map(({ engine }) => ({ wallet, engine })));
+  }
+  /** Reads anew what they have, and forgets what they had. */
+  async askBehind() {
+    this.behind.clear();
+    await Promise.all(this.putAside().map(({ wallet, engine }) => this.readBehind(wallet, engine)));
+  }
+  private async readBehind(wallet: Older, engine: string) {
+    const place = behindOf(wallet, engine), now: { token: string; amount?: bigint } = { ...this.behind.get(place), token: engine };
+    this.behind.set(place, now);
+    try {
+      return (now.amount = await this.flyby.balance(engineAddress(engine), wallet.account.address));
+    } catch (e) {
+      console.warn("The session doesn't say what an older key has:", e);
     }
   }
 

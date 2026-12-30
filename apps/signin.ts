@@ -47,8 +47,9 @@ export interface SignIn {
   openName(by: HTMLButtonElement): void;
   /** Told when somebody has signed in, and again when their first money has come. */
   onChange(told: (who: SignedIn | undefined) => void): void;
-  /** Asked for what else would stay behind, beside what `stays` says. */
-  alsoStays(more: () => string | undefined): void;
+  /** Asked for what else would stay behind, beside what `stays` says. As the account's menu opens and at "Log out", `asks` reads that anew first, for
+   * three seconds at most. */
+  alsoStays(more: () => string | undefined, asks?: () => Promise<unknown>): void;
   /** Signs out, here and on every app that shares the sign-in, and starts the page over. */
   out(): void;
 }
@@ -93,6 +94,8 @@ class NoSession extends Error {}
 const PATIENCE_MS = 10_000;
 /** After this long nobody waits for what they pressed. */
 const WANTED_MS = 30_000;
+/** So long a log-out waits for what would stay behind. */
+const LEAVES_MS = 3000;
 
 const isTestnet = (net: StellarNetwork) => net.passphrase.startsWith("Test");
 const fineFor = (net?: StellarNetwork) => `${net && isTestnet(net) ? "Everything runs on Stellar's test network." : "Everything here is for testing."} The money is test money.`;
@@ -381,7 +384,7 @@ function whyRefused(address: string) {
 }
 
 /** The address, and the way out. Gives what opens it at the name. */
-function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, isPublic: () => boolean, asksName: () => boolean, draw: () => void, keeps = "") {
+function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, stays: () => string | undefined, asks: () => Promise<unknown>, isPublic: () => boolean, asksName: () => boolean, draw: () => void, keeps = "") {
   const name = nameField(() => {
     // It was opened for the name before the session had told any.
     if (toName && name.form.hidden) {
@@ -391,7 +394,13 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
     draw();
   });
   const copy = copyButton(address);
-  const leave = el("button", { type: "button", onclick: () => {
+  /** The "Log out" that was pressed last, while the menu is open. */
+  let pressed = {};
+  const leave = el("button", { type: "button", onclick: async () => {
+    const now = pressed = {};
+    leave.disabled = true;
+    await asks();
+    if (now !== pressed) return;
     const left = answerOf(stays);
     if (!left) return out();
     actions.hidden = true;
@@ -415,11 +424,15 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   document.body.append(menu);
   menu.onbeforetoggle = (e) => {
     if ((e as ToggleEvent).newState !== "open") return;
+    pressed = {};
+    leave.disabled = false;
     actions.hidden = false;
     sure.hidden = true;
     const no = whyRefused(address);
     keep.textContent = no ?? `${keeps} Safari may clear it by itself if you don't come back for a week.`;
-    keep.hidden = !no && (!keeps || !answerOf(stays));
+    const judge = () => { keep.hidden = !no && (!keeps || !answerOf(stays)); };
+    judge();
+    void asks().then(judge);
     look.hidden = !isPublic();
     name.show();
     // Below the button, and on the page also where that is narrow.
@@ -430,7 +443,10 @@ function menuOf(button: HTMLElement, { address }: SignedIn, out: () => void, sta
   menu.ontoggle = (e) => {
     const isOpen = (e as ToggleEvent).newState === "open";
     button.ariaExpanded = String(isOpen);
-    if (!isOpen) return void (toName = false);
+    if (!isOpen) {
+      pressed = {};
+      return void (toName = false);
+    }
     const isHere = !name.form.hidden;
     if (isHere && (toName || asksName())) atName();
     else {
@@ -474,6 +490,8 @@ export function startSignIn(options: SignInOptions): SignIn {
 
   // Until the app's session is there, nobody knows what they have in it.
   let more = (): string | undefined => (options.keeps ? "whatever you have here, which the session hasn't told us yet," : undefined);
+  let asks = async (): Promise<unknown> => undefined;
+  const asked = () => inTime(asks(), LEAVES_MS).catch((e) => console.warn("Not all has told what would stay behind:", e));
   /** All that would stay behind. */
   const stays = () => [options.stays?.(), more()].filter(Boolean).join(", and ") || undefined;
 
@@ -491,7 +509,7 @@ export function startSignIn(options: SignInOptions): SignIn {
       who.takesPayment = async (asks) => takesPayment(await network(), name, kept, asks);
       who.seenLately = async (asks) => seenLately(await network(), name, kept, asks);
     }
-    openName = menuOf(button, who, out, stays, () => !!net && isTestnet(net), asksName, draw, options.keeps);
+    openName = menuOf(button, who, out, stays, asked, () => !!net && isTestnet(net), asksName, draw, options.keeps);
     draw();
     // After a turn, as `network` may use what the app's page sets up below this call.
     setTimeout(async () => {
@@ -746,5 +764,5 @@ export function startSignIn(options: SignInOptions): SignIn {
   button.onclick = () => { if (!who) need().catch(() => {}); };
   document.addEventListener("visibilitychange", () => document.hidden || look());
   for (const event of ["focus", "pageshow", "storage"]) addEventListener(event, look);
-  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, openName: (by) => openName(by), onChange: (tell) => void told.push(tell), alsoStays: (one) => { more = one; }, out };
+  return { get who() { return who; }, need, money: firstMoney, moneyAgain: (say) => money(true, say), wanted, left, openName: (by) => openName(by), onChange: (tell) => void told.push(tell), alsoStays: (one, how = asks) => { [more, asks] = [one, how]; }, out };
 }

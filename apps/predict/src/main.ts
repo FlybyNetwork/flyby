@@ -56,6 +56,8 @@ const table = new Table();
 const practice = new Practice();
 const inBets = () => table.running.reduce((all, { stake }) => all + stake, 0);
 let balance = 0n;
+/** What they have to know of earlier rounds before they clear this browser's data, and what of that stays at a log-out. */
+let [onEarlier, staysEarlier] = ["", ""];
 /** Before the player's keys are read. */
 const signIn = startSignIn({
   app: "predict",
@@ -67,7 +69,7 @@ const signIn = startSignIn({
   keeps: "Your XLM and your bets are kept by this browser. Withdraw before you clear its data.",
   stays: () => {
     const down = inBets();
-    return down ? `${written(down)} XLM in bets` : undefined;
+    return [down && `${written(down)} XLM in bets`, staysEarlier].filter(Boolean).join(" and ") || undefined;
   },
 });
 const { flyby, contracts } = await joined;
@@ -302,8 +304,6 @@ async function missed(ids: bigint[], times: number[]) {
 }
 
 let [collects, pause] = [0, ROUND_MS / 2];
-/** What they have to know of earlier rounds before they clear this browser's data. */
-let onEarlier = "";
 /** What earlier contracts of this page still owe comes by itself. */
 async function collectOld() {
   const { came, left, isWaiting, isFailed } = await me.collect();
@@ -316,6 +316,7 @@ async function collectOld() {
   }
   onEarlier = left ? `${xlm(left)} XLM are still on earlier rounds. If you clear this browser's data, they are lost.`
     : isFailed ? "What you may have on earlier rounds couldn't be read. Don't clear this browser's data yet." : "";
+  staysEarlier = left ? `${xlm(left)} XLM on earlier rounds` : isFailed ? "what you may have on earlier rounds, which couldn't be read," : "";
 }
 
 on("real", "", async () => {
