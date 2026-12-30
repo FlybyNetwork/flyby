@@ -26,21 +26,25 @@ export async function past<T>(
   /** Told if there was more to look through. */
   cut = () => {},
   from?: bigint,
+  /** Told if it looked through all that is left, and the session has let go of what was before `oldest`. */
+  gone: (oldest: bigint) => void = () => {},
 ) {
   const start = from === undefined ? { order: "descending", anchor: { kind: "atEnd" } } as const
     : { order: "ascending", anchor: { kind: "atHeight", blockHeight: from } } as const;
   const seen: T[] = [];
-  let cursor: string | null = null;
+  let cursor: string | null = null, oldest = 0n;
   do {
     const page: Answer = await client.getEvents(cursor ? { filters, limit: PER_PAGE, cursor } : { filters, limit: PER_PAGE, start });
     for (const { event, blockHeight } of page.events) {
       const one = read(event, blockHeight);
       if (one) seen.push(one);
     }
-    cursor = page.nextCursor;
+    [cursor, oldest] = [page.nextCursor, page.oldestIndexedBlockHeight];
     // A page can be empty and not the last.
     if (seen.length && enough(seen)) return seen;
   } while (cursor && --most > 0);
   if (cursor) cut();
+  // The first block is 1.
+  else if (from === undefined && oldest > 1n) gone(oldest);
   return seen;
 }

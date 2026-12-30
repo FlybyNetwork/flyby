@@ -37,6 +37,8 @@ interface World {
   isOlder?: boolean;
   /** Why the contract refuses every call. */
   why?: string;
+  /** Whose coin can't be read. */
+  unread?: number;
   /** Whose coin can't be given back. */
   stuck?: number;
   /** Whether a deposit never comes to an end. */
@@ -47,8 +49,12 @@ interface World {
   isOpen?: boolean;
   /** By how much the session's list of events is behind, in milliseconds. */
   behind?: number;
+  /** Whether that list doesn't answer. */
+  isMute?: boolean;
   /** Empty pages before the coins. */
   pages?: number;
+  /** When the session's oldest block began, if it let older ones go. */
+  oldest?: number;
   /** Whether what is above is at a contract that this one replaced, and nothing is here. */
   isOld?: boolean;
   /** What it answers, or the bytes of that. */
@@ -76,6 +82,7 @@ async function house(t: TestContext, left: object, world: World) {
   t.mock.method(look, "view", async (asked: Parameters<typeof lookAt>[0]) => {
     if (isElsewhere(asked.address)) return { value: { is_open: true, most: 0n, seats: [], flip: null } } as never;
     const { player, stakes } = asked.args, tossed = world.tossed?.find((flip) => flip.player.address[0] === player[0] && world.up?.includes(player[0]!));
+    if (player[0] === world.unread) throw new Error("no such method");
     const seen = {
       is_open: world.isOpen ?? true, most: 0n, seats: (world.seats ?? []).filter(({ stake }) => stakes.includes(stake)),
       flip: tossed ? { ...tossed, player: { ...tossed.player, hash: address(1) }, rival: null, stake: TOKEN, heads: true, tag: BigInt(player[0]!) } : null,
@@ -113,13 +120,14 @@ async function house(t: TestContext, left: object, world: World) {
       getBalance: async () => ({ rawBalance: 100n * TOKEN }),
       // The newest page has nothing of this coin's, and is not the last.
       getEvents: async ({ cursor, filters: [{ seats, at }] }: { cursor?: string; filters: [{ seats?: true; at: Uint8Array }] }) => {
-        if (isElsewhere(at)) return { events: [], nextCursor: null, latestIndexedBlockHeight: 9n };
-        if (seats) return { events: (world.sat ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null };
+        if (world.isMute) throw new Error("no list");
+        if (isElsewhere(at)) return { events: [], nextCursor: null, oldestIndexedBlockHeight: 1n, latestIndexedBlockHeight: 9n };
+        if (seats) return { events: (world.sat ?? []).map((event) => ({ event, blockHeight: 1n })), nextCursor: null, oldestIndexedBlockHeight: world.oldest ? 5n : 1n };
         const page = Number(cursor ?? 0), last = world.pages ?? 1;
         const events = page < last ? [] : (world.isForgotten ? [] : world.tossed ?? []).filter((flip) => Number(flip.at / 1_000_000n) <= Date.now() - (world.behind ?? 0)).map((event) => ({ event, blockHeight: 1n }));
-        return { events, nextCursor: page < last ? String(page + 1) : null, latestIndexedBlockHeight: 9n };
+        return { events, nextCursor: page < last ? String(page + 1) : null, oldestIndexedBlockHeight: world.oldest ? 5n : 1n, latestIndexedBlockHeight: 9n };
       },
-      getBlockByHeight: async () => ({ blockTimepoint: BigInt(Date.now() - (world.behind ?? 0)) * 1_000_000n }),
+      getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => ({ blockTimepoint: BigInt(blockHeight === 5n ? world.oldest! : Date.now() - (world.behind ?? 0)) * 1_000_000n }),
     },
     status: { random: toBase58(address(5)), tasks: toBase58(address(4)), tokens: [{ stellar: "C", engine: toBase58(address(8)) }], network: {} },
     // What it sends is seen above.
@@ -258,6 +266,41 @@ test("a house that was away for long looks back to where it was, and a new one o
   assert.deepEqual((await house(t, { down: { app: OLD, at: Date.now() } }, { ...world, pages: 1 })).calls, ["give back 3", "give back 4"]);
 });
 
+test("a house that was away for longer than the session keeps says from when on it saw no coins", async (t) => {
+  const down = Date.now() - 9_000_000, oldest = Date.now() - 5_000_000;
+  const away = { down: { app: APP, at: down } };
+  const { calls, reports, saved } = await house(t, away, { ...calm, oldest });
+  assert.deepEqual([calls, reports], [[], [{ kind: "unseen", job: "lost", from: down, until: oldest }]]);
+  assert.ok(saved().down.at > oldest);
+  // It was back in time, or was never there before.
+  assert.deepEqual((await house(t, away, { ...calm, oldest: down })).reports, []);
+  assert.deepEqual((await house(t, {}, { ...calm, oldest })).reports, []);
+});
+
+test("a contract that was replaced is kept if the session no longer has all that happened there, and that is said once", async (t) => {
+  const turn = clock(t);
+  const oldest = Date.now() - 5_000_000, gone: World = { ...calm, isOld: true, isOpen: false, sat: [], runs: true };
+  const at = Date.now() - LOST_MS;
+  for (const [left, world, said] of [
+    // A coin from while the house was away, and somebody who waited with a stake that the page doesn't have.
+    [{ down: { app: OLD, at: oldest - 4_000_000 } }, { ...gone, oldest }, [{ job: `lost of ${OLD}`, from: oldest - 4_000_000, until: oldest }, { job: `seats of ${OLD}` }]],
+    [{ down: { app: OLD, at } }, { ...gone, oldest }, [{ job: `seats of ${OLD}` }]],
+    [{ app: OLD }, { ...gone, oldest }, [{ job: `lost of ${OLD}`, from: 1, until: oldest }, { job: `seats of ${OLD}` }]],
+    [{ down: { app: OLD, at } }, gone, []],
+  ] as const) {
+    const it = await house(t, left, world as World);
+    await turn(LOST_MS);
+    for (let i = 0; i < 30; i++) await turn();
+    assert.deepEqual([it.reports, it.saved().old.length], [said.map((one) => ({ kind: "unseen", ...one })), said.length ? 1 : 0]);
+  }
+});
+
+test("a coin that can't be read holds up no other, and is looked at again", async (t) => {
+  const tossed = [3, 4].map((player) => ({ player: { address: address(player) }, at: ago(LOST_MS + 5000) }));
+  const it = await house(t, {}, { ...calm, tossed, up: [3, 4], unread: 3, runs: true });
+  assert.deepEqual([it.calls, it.reports.map(({ job, why }) => [job, why]), it.saved().down.up], [["give back 4"], [["lost", "no such method"]], names(3, 4)]);
+});
+
 test("a coin that stays in the air is given back also once the session has let go of its events", async (t) => {
   const tossed = [{ player: { address: address(3) }, at: ago(9_000_000) }, { player: { address: address(4) }, at: ago(9_000_000) }];
   // The hour of the first runs, and the second has landed.
@@ -306,6 +349,65 @@ test("a contract that gives no stakes back is asked ever less often, and then le
   const away = await house(t, { app: OLD }, { ...world, isOlder: false, why: "crowded" });
   for (let i = 0; i < 12; i++) await turn();
   assert.equal(away.calls.length, 13);
+});
+
+test("a contract that takes a stake back and refuses the next one is asked again soon", async (t) => {
+  const turn = clock(t);
+  const seats = [{ player: address(2), heads: true, stake: 5n * TOKEN }];
+  // As long as the list is behind, somebody may still show up there.
+  const world: World = { ...calm, isOpen: false, isOlder: true, seats, behind: 3_600_000 };
+  const it = await house(t, {}, world);
+  for (let i = 0; i < 7; i++) await turn();
+  Object.assign(world, { isOlder: false, seats: [] });
+  for (let i = 0; i < 9; i++) await turn();
+  assert.equal(it.calls.length, 4);
+  Object.assign(world, { isOlder: true, seats });
+  await turn(LOST_MS);
+  assert.equal(it.calls.length, 5);
+  await turn();
+  assert.equal(it.calls.length, 6);
+});
+
+test("a stake of any size comes back from a contract that went home while the session's list of events was behind", async (t) => {
+  const turn = clock(t);
+  for (const [first, behind] of [[2 * LOST_MS, 2 * LOST_MS], [2 * LOST_MS, LOST_MS - 1000]] as const) {
+    const world: World = { ...calm, isOld: true, isOpen: false, seats: [{ player: address(2), heads: false, stake: 7n * TOKEN }], sat: [], behind: first, runs: true };
+    const it = await house(t, { down: { app: OLD, at: Date.now() - LOST_MS } }, world);
+    // The clocks may differ, so a list that goes until just after it went home may lack somebody.
+    world.behind = behind;
+    await turn(LOST_MS);
+    assert.deepEqual([it.calls, it.saved().old.length], [[], 1]);
+    Object.assign(world, { behind: 0, sat: [7n * TOKEN] });
+    await turn(LOST_MS);
+    assert.deepEqual(it.calls, ["leave tails 7 of the old one"]);
+  }
+});
+
+test("a coin that went up just before its contract went home is not forgotten", async (t) => {
+  const turn = clock(t);
+  // By the session's clock, which may be ahead.
+  const tossed = [{ player: { address: address(3) }, at: ago(-1500) }];
+  const it = await house(t, { down: { app: OLD, at: Date.now() - LOST_MS } }, { ...calm, isOld: true, isOpen: false, tossed, up: [3], runs: true });
+  await turn(LOST_MS - 2000);
+  await turn();
+  assert.deepEqual([it.calls, it.saved().old.length], [[], 1]);
+  await turn();
+  assert.deepEqual(it.calls, ["give back 3 of the old one"]);
+});
+
+test("coins and stakes that the house knows of don't wait for the session's list of events", async (t) => {
+  const down = { app: APP, at: Date.now() - LOST_MS - 60_000, up: names(3) };
+  const tossed = [{ player: { address: address(3) }, at: ago(LOST_MS + 9000) }], seats = [{ player: address(2), heads: true, stake: 5n * TOKEN }];
+  const it = await house(t, { down }, { ...calm, tossed, up: [3], seats, isOpen: false, isMute: true, runs: true });
+  assert.deepEqual([it.calls.sort(), it.saved().down], [["give back 3", "leave heads 5"], down]);
+  assert.deepEqual(it.reports.map(({ job, why }) => [job, why]).sort(), [["lost", "no list"], ["seats", "no list"]]);
+});
+
+test("a coin at a contract that the file names only as the last one is given back, however long ago it went up", async (t) => {
+  const tossed = [{ player: { address: address(3) }, at: ago(9_000_000) }];
+  const it = await house(t, { app: OLD }, { ...calm, tossed, up: [3], pages: 30, isOld: true, runs: true });
+  assert.ok(it.calls.includes("give back 3 of the old one"), String(it.calls));
+  assert.deepEqual([it.reports, it.saved().old.map((one: { app: string }) => one.app)], [[], [OLD]]);
 });
 
 test("while a contract that was replaced is still open, it is played on as before", async (t) => {
