@@ -120,11 +120,28 @@ test("one offer that fails is tried again, later only now and then, and holds up
   assert.deepEqual(offers, [two, one]);
   // After a minute it's offered all the same, also by a program that was started again.
   stop();
-  const again = await start(t, dir), now = Date.now();
-  t.mock.method(Date, "now", () => now + 61_000);
+  const again = await start(t, dir), now = performance.now();
+  t.mock.method(performance, "now", () => now + 61_000);
   await again.look();
   assert.deepEqual(offers, [two, one, one]);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).later, []);
+});
+
+test("an offer that failed while the clock was a day ahead is tried again a minute later, not a day", async (t) => {
+  begin();
+  const right = Date.now, real = performance.now.bind(performance);
+  const clock = t.mock.method(Date, "now", () => right() + 86_400_000);
+  const { look } = await start(t);
+  fails = one;
+  banks(one, 20);
+  for (let i = 0; i < 10; i++) await look();
+  fails = undefined;
+  clock.mock.restore();
+  await look();
+  assert.deepEqual(offers, []);
+  t.mock.method(performance, "now", () => real() + 61_000);
+  await look();
+  assert.deepEqual(offers, [one]);
 });
 
 test("an offer's tries are spread over as many looks, and an idle program keeps its place", async (t) => {
@@ -141,12 +158,12 @@ test("an offer's tries are spread over as many looks, and an idle program keeps 
   await look();
   assert.deepEqual(offers, [one]);
   await look();
-  const now = Date.now(), place = () => JSON.parse(readFileSync(file, "utf8")).cursor, before = place();
+  const now = performance.now(), place = () => JSON.parse(readFileSync(file, "utf8")).cursor, before = place();
   newest += 50_000;
   await look();
   await look();
   assert.equal(place(), before);
-  t.mock.method(Date, "now", () => now + 61_000);
+  t.mock.method(performance, "now", () => now + 61_000);
   await look();
   assert(Number(place()) > Number(before) + 49_000);
 });

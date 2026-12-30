@@ -1,7 +1,7 @@
 // Keeps contracts on Stellar, which archives one after 30 days without that. The operator can't pay for it with an app's commit, which may
 // cost 1 XLM at most, so each app's own account does.
 
-import { existsSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { checkFee, lateBy, openRpc, sendSurely, type StellarNetwork } from "@flyby/sdk";
 import { Address, Contract, type Keypair, Operation, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { type Signs, silent } from "./alive.ts";
@@ -60,8 +60,9 @@ const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function renewer(work: () => Promise<void>, report: (event: Record<string, unknown>) => void) {
   let next = 0, missed = 0;
   return async () => {
-    if (Date.now() >= next) {
-      next = Date.now() + HOUR_MS;
+    // By a clock that nobody sets: one that was weeks ahead and is set right would put it off for as long.
+    if (performance.now() >= next) {
+      next = performance.now() + HOUR_MS;
       // Counted until it went well, as one that never ends is a miss too.
       missed++;
       await work().then(() => { missed = 0; }, (e) => report({ kind: "retrying", job: "renew", why: reasonOf(e) }));
@@ -79,6 +80,14 @@ export function keepRenewed(work: () => Promise<void>, report: (event: Record<st
   return () => clearInterval(timer);
 }
 
+function isPast(note: string) {
+  try {
+    return JSON.parse(readFileSync(note, "utf8")).at <= Date.now();
+  } catch {
+    return false;
+  }
+}
+
 /** For a setup that runs again and again: renews them, and notes beside each of a page's `files` when that last went well. live/room.sh reads
  * it, and that nothing else is to be looked after if the page `isAlone`, without a program. The app goes on without it for weeks, so it
  * doesn't throw. */
@@ -89,7 +98,8 @@ export async function renewed(work: () => Promise<void>, files: string[], isAlon
   });
   for (const file of files.filter(existsSync)) {
     const note = file.replace(/\.json$/, "-kept.json");
-    if (!isDone && existsSync(note)) continue;
+    // One from later than now was noted by a clock that was wrong, and would hide that it fails for as long.
+    if (!isDone && isPast(note)) continue;
     writeFileSync(`${note}.new`, JSON.stringify({ at: Date.now(), alone: isAlone }));
     renameSync(`${note}.new`, note);
   }

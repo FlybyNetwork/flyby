@@ -1403,6 +1403,7 @@ async function loud(t: TestContext, port: number, given: Partial<ServerOptions> 
     if (method.startsWith("simulate")) {
       it.computed++;
       await sleep(params.ms ?? 0);
+      if (params.isFailed) return response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32050, message: "simulation batch failed" } }));
       if (params.isTorn) return response.end(JSON.stringify({ jsonrpc: "2.0", id, error: { code: -32602, message: "retry the view" } }));
       return answer({ gasUsed: String(params.gas), events: [] });
     }
@@ -1607,12 +1608,29 @@ test("calls that never run pay for the questions about them", async (t) => {
   assert.deepEqual([await engine.ask("8.9.8.5", "getChainTip", {}), await engine.ask("8.9.8.6", "getChainTip", {})], [429, 200]);
 });
 
-test("a batch that blocks keep breaking off counts for all that is in it", async (t) => {
-  const engine = await loud(t, 9722, { limits: { callsPerSecond: 40, faucet: 1 } });
+test("a batch that blocks keep breaking off, or at which the engine keeps failing, counts for all that is in it", async (t) => {
+  const engine = await loud(t, 9722, { limits: { callsPerSecond: 40, faucet: 1 }, onError: () => {} });
   assert.equal(await engine.ask("8.9.9.1", "simulateInvocations", { invocations: Array(16).fill({}), isTorn: true }), 200);
   assert.equal(await engine.ask("8.9.9.1", "getChainTip", {}), 429);
+  assert.equal(await engine.ask("8.9.9.3", "simulateInvocations", { invocations: Array(16).fill({}), isFailed: true }), 200);
+  assert.equal(await engine.ask("8.9.9.3", "getChainTip", {}), 429);
   assert.equal(await engine.ask("8.9.9.2", "simulateInvocation", { isTorn: true }), 200);
   assert.equal(await engine.ask("8.9.9.2", "getChainTip", {}), 200);
+});
+
+test("a read at which the engine fails slowly is asked again for five seconds at most, and its caller hears what the engine says", { timeout: 30_000 }, async (t) => {
+  const node = createServer(async (request, response) => {
+    let text = "";
+    for await (const part of request) text += part;
+    if (text.includes('"method":"simulate')) await sleep(1200);
+    response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32050, message: "simulation batch failed" } }));
+  }).listen(9753);
+  t.after(() => node.close());
+  const told: string[] = [];
+  t.after(await startServer({ ...options, port: 9752, node: "http://127.0.0.1:9753", onError: (e) => void (/at a read/.test(String(e)) && told.push(String(e))) }));
+  const answer = await fetch("http://127.0.0.1:9752/rpc", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateInvocations", params: { invocations: [{}] } }) });
+  assert.match((await answer.json()).error.message, /simulation batch failed/);
+  assert.match(told.join(), /failed at a read [2-5] times in [56]\.\d seconds/);
 });
 
 test("setting a clock right that ran ahead keeps nobody waiting", async (t) => {
@@ -2386,6 +2404,56 @@ test("a read that blocks keep breaking off goes on for seconds, but leaves half 
   now += 5000;
   await until("the last is answered", () => answers.length === 82);
   assert.deepEqual(count(), [30, 50, 1, 1]);
+});
+
+test("reads at which the engine fails are asked again, a call is not, and it's told once a minute if they fail to the end", { timeout: 60_000 }, async (t) => {
+  const from = Number((await options.client.getChainTip()).blockHeight);
+  await run(operator, push(await feedOf(operator), 7n));
+  await sleep(100);
+  const [signedTransaction] = (await options.journal.blocks(from, 100)).flatMap((b) => b.calls);
+  assert(signedTransaction);
+  let [fails, asked] = [3, 0];
+  const node = createServer(async (request, response) => {
+    let text = "";
+    for await (const part of request) text += part;
+    // The gateway has questions of its own.
+    if (!/"method":"(simulate|send)/.test(text)) return response.writeHead(404).end();
+    asked++;
+    const failed = { error: { code: -32050, message: "backend unavailable: simulation batch failed" } };
+    response.end(JSON.stringify({ jsonrpc: "2.0", id: 1, ...(asked <= fails ? failed : { result: "read" }) }));
+  }).listen(9753);
+  t.after(() => node.close());
+  const told: string[] = [];
+  // The others' would take the clock of this test for theirs, and the engine would stay awake.
+  const pace = { called: async () => {}, shown: () => {}, alone: () => false } as unknown as ServerOptions["pace"];
+  t.after(await startServer({ ...options, pace, port: 9752, node: "http://127.0.0.1:9753", onError: (e) => void (/at a read/.test(String(e)) && told.push(String(e))) }));
+  const ask = async (method: string, params: object) => {
+    asked = 0;
+    const answer = await fetch("http://127.0.0.1:9752/rpc", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    return { said: await answer.json(), asked };
+  };
+  const batch = { invocations: [{}] };
+  assert.deepEqual([await ask("simulateInvocations", batch), told], [{ said: { jsonrpc: "2.0", id: 1, result: "read" }, asked: 4 }, []]);
+  fails = Infinity;
+  assert.equal((await ask("sendTransaction", { signedTransaction })).asked, 1);
+  assert.deepEqual(told, []);
+  let now = performance.now();
+  t.mock.method(performance, "now", () => now);
+  /** One that fails for as long as it is asked. */
+  const lasts = async () => {
+    const read = ask("simulateInvocations", batch);
+    while (asked < 25) await sleep(5);
+    now += 5000;
+    assert.match((await read).said.error.message, /simulation batch failed/);
+  };
+  await lasts();
+  assert.equal(told.length, 1, told.join());
+  assert.match(told[0]!, /The engine failed at a read \d+ times in 5\.0 seconds/);
+  await lasts();
+  assert.equal(told.length, 1, "within the minute");
+  now += 60_000;
+  await lasts();
+  assert.equal(told.length, 2);
 });
 
 test("calls that clash in one block all land, each of them once", async (t) => {

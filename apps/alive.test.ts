@@ -3,16 +3,18 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { bothClocks } from "../gateway/test/clocks.ts";
 import { signs } from "./alive.ts";
 
 const START = 1_000_000;
 function program(t: TestContext, before?: (page: string) => void) {
   t.mock.timers.enable({ apis: ["Date"], now: START });
+  const set = bothClocks(t);
   const root = mkdtempSync(join(tmpdir(), "alive-"));
   before?.(join(root, "public"));
   const [page, served, said] = [join(root, "public"), join(root, "dist"), [] as object[]];
   const at = (folder = page) => existsSync(join(folder, "alive.json")) && JSON.parse(readFileSync(join(folder, "alive.json"), "utf8")).at;
-  return { ...signs((event) => said.push(event), page, served), page, served, said, at };
+  return { set, ...signs((event) => said.push(event), page, served), page, served, said, at };
 }
 
 test("a program is seen to be alive for as long as its jobs go well, also on the page that is up", (t) => {
@@ -97,4 +99,25 @@ test("a file that can't be written stops no program, and is tried again", (t) =>
   alive();
   assert.deepEqual(said.map((event) => (event as { job: string }).job), ["alive", "alive"]);
   assert.equal(at(), false);
+});
+
+test("a clock that was a day ahead and is set right hides neither a program that works nor a job that fails", (t) => {
+  const DAY = 86_400_000, { set, went, alive, at } = program(t);
+  set(DAY);
+  went("settle", true);
+  alive();
+  assert.equal(at(), START + DAY);
+  went("settle", false);
+  set(-DAY);
+  t.mock.timers.tick(10_000);
+  alive();
+  assert.equal(at(), START);
+  t.mock.timers.tick(400_000);
+  alive();
+  assert.equal(at(), START, "since when it fails, by the clock that is right");
+  went("settle", true);
+  alive();
+  t.mock.timers.tick(10_000);
+  alive();
+  assert.equal(at(), START + 420_000);
 });

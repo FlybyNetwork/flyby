@@ -17,7 +17,7 @@ export const silent: Signs = { went() {}, over() {}, alive() {} };
 /** For a program that players' money waits for: `alive.json` beside its page says since when a job of it goes wrong, or that none does now.
  * live/room.sh reads that. */
 export function signs(log: (event: object) => void, page = "public", served = join("../../dist", basename(process.cwd()))): Signs {
-  /** Since when each goes wrong. */
+  /** Since when each goes wrong, by a clock that nobody sets. */
   const wrong = new Map<string, number>();
   let wrote = -Infinity;
   function write(said: object) {
@@ -39,14 +39,14 @@ export function signs(log: (event: object) => void, page = "public", served = jo
     went(job, well) {
       if (well) wrong.set(job, Infinity);
       // One that never went well since the start may go wrong for longer than that. The file then stays as it was.
-      else if ((wrong.get(job) ?? Infinity) === Infinity) wrong.set(job, wrong.has(job) ? Date.now() : 0);
+      else if ((wrong.get(job) ?? Infinity) === Infinity) wrong.set(job, wrong.has(job) ? performance.now() : -Infinity);
     },
     over: (job) => void wrong.delete(job),
     alive() {
-      const now = Date.now(), at = Math.min(now, ...wrong.values());
-      if (!at || now - wrote < EVERY_MS) return;
+      const now = performance.now(), since = Math.min(now, ...wrong.values());
+      if (since === -Infinity || now - wrote < EVERY_MS) return;
       wrote = now;
-      write({ at });
+      write({ at: Math.round(Date.now() - (now - since)) });
     },
   };
 }

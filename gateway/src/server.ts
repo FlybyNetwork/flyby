@@ -20,7 +20,7 @@ import type { Pace } from "./pace.ts";
 import { giftsFor, type Room, shortOf, storable } from "./space.ts";
 import { NothingGiven, Unsure } from "./stock.ts";
 import { allOf, byBlock, type EngineEvent, tail, UNWANTED_MS } from "./tail.ts";
-import { isTorn, VIEW_MS, VIEW_TRIES } from "./whole.ts";
+import { isFailed, isTorn, VIEW_MS, VIEW_TRIES } from "./whole.ts";
 import { within } from "./within.ts";
 
 /** The node also answers calls that move its clock and mint tokens, so only
@@ -788,6 +788,14 @@ export async function startServer(options: ServerOptions) {
     settle(logs);
   }
 
+  let failedAt = -Infinity;
+  /** Once a minute at most, however many reads fail. */
+  function tellFailed(tries: number, ms: number) {
+    if (performance.now() - failedAt < 60_000) return;
+    failedAt = performance.now();
+    options.onError(new Error(`The engine failed at a read ${tries} times in ${(ms / 1000).toFixed(1)} seconds, and its caller was told so: simulation batch failed`));
+  }
+
   async function answer(id: unknown, method: string, params: unknown, holdMs: number, signal: AbortSignal, heard?: (bytes: number) => void, hasRoom = () => false, retried = () => {}, own = false) {
     const began = performance.now();
     const ask = async (method: string, params: unknown, by = own) => {
@@ -811,13 +819,16 @@ export async function startServer(options: ServerOptions) {
       const isStatus = method === "getTransactionStatus";
       const again = isStatus
         ? UNFINISHED.test(text) && waited < holdMs
-        : method.startsWith("simulate") && isTorn(text) && (tries < VIEW_TRIES || (waited < VIEW_MS && hasRoom()));
+        : method.startsWith("simulate") && isTorn(text) && (waited < VIEW_MS ? tries < VIEW_TRIES || hasRoom() : tries < VIEW_TRIES && !isFailed(text));
       if (!again && options.oldest() > 1 && GONE.test(text)) {
         const said = JSON.parse(text);
         if (said.error?.data) said.error.data.oldestIndexedBlockHeight = String(options.oldest());
         return JSON.stringify(said);
       }
-      if (!again) return text;
+      if (!again) {
+        if (method.startsWith("simulate") && isFailed(text)) tellFailed(tries, waited);
+        return text;
+      }
       if (!isStatus) retried();
       // One whose block was told of already is about to show it.
       const waits = isStatus && news.isOn() && !(await news.receipt(String((params as { transactionHash?: string }).transactionHash), RESEND_MS));

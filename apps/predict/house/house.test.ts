@@ -35,6 +35,8 @@ interface World {
   isDeaf?: boolean;
   /** Stellar never answers to a deposit. */
   isStuck?: boolean;
+  /** A deposit that Stellar took doesn't arrive. */
+  isLost?: boolean;
   /** What becomes of the call that fills the bank. */
   fundFails?: Error;
   /** Friendbot or the faucet gives nothing. */
@@ -79,7 +81,7 @@ async function house(t: TestContext, left: object, world: World) {
   t.mock.method(Rounds.v0_1.claim, "invocation", (at: Uint8Array, _gas: unknown, { round }: { round: bigint }) => calls.push(`claim ${round} of ${toBase58(at as ContractAddress) === BEFORE ? "before" : "now"}`));
   t.mock.method(Predict.v0_1.settle, "invocation", (_at: unknown, _gas: unknown, { id }: { id: bigint }) => {
     calls.push(`settle ${id}`);
-    if (world.secondsEach) t.mock.timers.setTime(Date.now() + 1000 * world.secondsEach);
+    if (world.secondsEach) t.mock.timers.tick(1000 * world.secondsEach);
     return world.refuses?.[String(id)];
   });
   const { BetEvent, SettleEvent } = predict.v0_1;
@@ -127,7 +129,7 @@ async function house(t: TestContext, left: object, world: World) {
   const stop = await startHouse(flyby, APP, file, (event) => reports.push(event as (typeof reports)[number]), signs);
   t.after(stop);
   const turns = async () => { for (let i = 0; i < 100; i++) await new Promise(setImmediate); };
-  await (world.isStuck ? turns() : stop.opened);
+  await (world.isStuck || world.isLost ? turns() : stop.opened);
   /** Its next looks. */
   const looks = async (times: number) => {
     for (let i = 0; i < times; i++) {
@@ -219,7 +221,15 @@ test("a round of a market that is gone is forgotten if there is no stake on it, 
 });
 
 const full = { banked: LOW, held: 0n };
-const clock = (t: TestContext) => t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: START });
+/** Both clocks go by the mocked time: the computer's, and the one that nobody sets. Gives back what sets the first alone. */
+function clock(t: TestContext) {
+  let off = 0;
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: START });
+  const now = Date.now;
+  t.mock.method(performance, "now", () => now() - START + 1);
+  t.mock.method(Date, "now", () => now() + off);
+  return (ms: number) => void (off = ms);
+}
 
 test("it settles a bet that is still open long after its end, and no other", async (t) => {
   clock(t);
@@ -307,6 +317,66 @@ test("a bet that can't be settled holds up no other, and is tried again a minute
   assert.deepEqual(calls.slice(3), ["settle 1"]);
 });
 
+test("a clock that was a day ahead and is set right holds up no bet that is overdue, nor the bank", async (t) => {
+  const set = clock(t);
+  set(86_400_000);
+  const world: World = { ...full, events: [1n, 2n].map((id) => ({ block: id, bet: [id, 60_000] as const })), refuses: { 1: "NotOver" } };
+  const { calls, looks } = await house(t, {}, world);
+  assert.deepEqual(calls, ["settle 1", "settle 2"]);
+  Object.assign(world, { refuses: {}, banked: 0n, held: PURSE, fundFails: new NotTaken("full") });
+  await looks(1);
+  assert.deepEqual(calls.slice(2), ["fund 1000"]);
+  set(0);
+  await looks(10);
+  assert.deepEqual(calls.slice(3), [], "within the minute");
+  await looks(1);
+  assert.deepEqual(calls.slice(3), ["settle 1"]);
+  await looks(1);
+  assert.deepEqual(calls.slice(4), ["fund 1000"]);
+});
+
+test("a clock that is set right a day back neither lengthens the wait for a deposit nor keeps the house from noting how far it read", async (t) => {
+  const set = clock(t);
+  set(86_400_000);
+  const owner = Keypair.fromRawEd25519Seed(Buffer.from("11".repeat(32), "hex"));
+  const world: World = { banked: 0n, held: 0n, isLost: true, events: [{ block: 1n, bet: [1n, -86_400_000] }, { block: 2n, settled: 1n }] };
+  const { reports, looks, kept } = await house(t, { deposit: depositOf(owner.publicKey(), PURSE) }, world);
+  assert.equal(kept().since.block, "2");
+  world.events!.push({ block: 9n, settled: 1n });
+  set(0);
+  await looks(13);
+  assert.equal(kept().since.block, "9");
+  assert.equal(reports.length, 0);
+  await looks(6);
+  assert.match(String(reports[0]?.why), /did not arrive/);
+});
+
+test("fillings from a clock that was a day ahead hold none back once that is set right, also after a restart", async (t) => {
+  const set = clock(t);
+  set(86_400_000);
+  const world: World = { banked: 0n, held: PURSE };
+  const ahead = await house(t, {}, world);
+  await ahead.looks(12 * MOST + 12);
+  assert.deepEqual([ahead.calls.length, ahead.reports.at(-1)!.kind], [MOST, "holding back"]);
+  ahead.stop();
+  set(0);
+  const { calls, kept } = await house(t, { fills: ahead.kept().fills }, world);
+  assert.deepEqual([calls, kept().fills.length], [["fund 1000"], 1]);
+});
+
+test("a clock that is ahead or behind has no bet settled twice within a minute, and none before it is overdue by that clock", async (t) => {
+  const set = clock(t);
+  const world: World = { ...full, events: [{ block: 1n, bet: [1n, 60_000] }, { block: 2n, bet: [2n, -600_000] }], refuses: { 1: "NotOver", 2: "NotOver" } };
+  const { calls, looks } = await house(t, {}, world);
+  assert.deepEqual(calls, ["settle 1"]);
+  set(-86_400_000);
+  await looks(3);
+  assert.equal(calls.length, 1);
+  set(86_400_000);
+  await looks(8);
+  assert.deepEqual(calls.slice(1), ["settle 2"], "the first had its try less than a minute ago");
+});
+
 test("however many bets are overdue, it looks after the bank in between", async (t) => {
   clock(t);
   const world: World = { ...full, events: Array.from({ length: 12 }, (_, i) => ({ block: BigInt(i), bet: [BigInt(i + 1), 60_000] as const })), secondsEach: 2 };
@@ -346,7 +416,7 @@ test("a filling without an answer counts in the hour, as it may have landed, and
 });
 
 test("after a filling that failed it asks for nothing for a minute", async (t) => {
-  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  clock(t);
   const { calls, looks } = await house(t, { app: BEFORE }, { banked: 0n, held: 0n, isDry: true });
   await looks(11);
   assert.deepEqual(calls, ["faucet"]);

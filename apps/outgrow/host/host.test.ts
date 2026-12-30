@@ -27,9 +27,11 @@ mock.module("../src/outgrow.ts", { namedExports: { ...made, Outgrow: { v0_1: Obj
 mock.module("../../room.ts", { namedExports: { ...room, openRoom: async (...all: Parameters<typeof room.openRoom>) => ((begins = all[4].start), { app: "1".repeat(32), home: "C1" }), closeRoom: async () => calls.push("close") } });
 /** Whom the bots leave alone, as of their last look. */
 let spared: ReadonlySet<number> | undefined;
+/** Whether a bot was on its way out, as of its last move. */
+let leaves = false;
 mock.module("../src/minds.ts", { namedExports: { ...minds, think: (_seat: number, sight: minds.Sight) => ((spared = sight.spared), STILL) } });
 mock.module("../src/game.ts", { namedExports: { ...real, keptOf: async () => ({ life: 1, call: 0, wish: STILL }), Cell: class extends real.Cell {
-  override steer = async () => ({}) as never;
+  override steer = async (...[, , wish]: Parameters<real.Cell["steer"]>) => { leaves = !!wish.leaves; return {} as never; };
   override enter = async () => { calls.push("enter"); return {} as never; };
 }, Game: class extends real.Game {
   constructor() {
@@ -65,11 +67,30 @@ test("the hourly limit holds over a new start of the host, and what was refused 
   assert.ok(spend(again, "given", 40n, 100n, 3_600_000), "the first is an hour old");
 });
 
+test("a limit that was spent while the clock was a day ahead holds nothing back once that is set right", () => {
+  const saved = {}, day = 86_400_000;
+  assert.ok(spend(saved, "given", 100n, 100n, day));
+  assert.equal(spend(saved, "given", 1n, 100n, day + 1000), undefined, "within the hour");
+  assert.ok(spend(saved, "given", 60n, 100n, 2000));
+  assert.equal(spend(saved, "given", 41n, 100n, 3000), undefined, "what it gave since counts");
+  assert.deepEqual(JSON.parse(JSON.stringify(saved)), { given: [{ at: 2000, amount: "60" }] });
+});
+
+/** Both clocks go by the mocked time: the computer's, and the one that nobody sets. Gives back what ends that. */
+function mockClocks(apis: ("setInterval" | "setTimeout")[]) {
+  mock.timers.enable({ apis: [...apis, "Date"], now: 1_000_000_000 });
+  const time = Date.now, began = time(), passing = mock.method(performance, "now", () => time() - began + 1);
+  return () => {
+    passing.mock.restore();
+    mock.timers.reset();
+  };
+}
+
 /** A host with an empty arena, a purse and a Stellar that takes each deposit once, however often it is asked. */
 async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[]; wrong: Set<string>; well: string[] }) => Promise<void>, bots: string[] = [], rounds?: string) {
   const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json"), key = "11".repeat(32);
   writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit, rounds }));
-  mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
+  const endClocks = mockClocks(["setInterval", "setTimeout"]);
   mock.method(globalThis, "fetch", async () => ({ json: async () => status }));
   const at = {
     purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[], wrong: new Set<string>(), well: [] as string[],
@@ -106,7 +127,7 @@ async function withPurse(purse: number, deposit: string | undefined, work: (at: 
     await work(at);
   } finally {
     (await starts).stop();
-    mock.timers.reset();
+    endClocks();
     rmSync(dir, { recursive: true });
   }
 }
@@ -149,8 +170,8 @@ test("the standings and the rounds on Stellar are looked at once an hour, also w
     // One try that failed is no trouble yet, as they last for weeks.
     assert(!at.wrong.has("renew"));
     // Only the clock moves on, or every timer would run through the hour.
-    const now = Date.now;
-    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    const now = performance.now.bind(performance);
+    const clock = mock.method(performance, "now", () => now() + 3_600_000);
     await at.after(6000);
     assert.deepEqual(renewed, ["C1", "C2"]);
     clock.mock.restore();
@@ -164,8 +185,8 @@ test("they aren't renewed before a deposit that is signed and not through, but a
   await withPurse(480, "the earlier", async (at) => {
     await at.after(6000);
     assert.deepEqual([at.kept(), renewed, at.told], [undefined, [], ["renew"]]);
-    const now = Date.now;
-    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    const now = performance.now.bind(performance);
+    const clock = mock.method(performance, "now", () => now() + 3_600_000);
     await at.after(6000);
     clock.mock.restore();
     assert.deepEqual(renewed, ["C1", "C2"]);
@@ -178,8 +199,8 @@ test("so are they in a session that is full or ends, and it's told if that fails
     renewed.length = 0;
     await withPurse(480, undefined, async (at) => {
       let hours = 0;
-      const now = Date.now;
-      const clock = mock.method(Date, "now", () => now() + hours * 3_600_000);
+      const now = performance.now.bind(performance);
+      const clock = mock.method(performance, "now", () => now() + hours * 3_600_000);
       try {
         await at.after(11_000);
         assert(!at.wrong.has("renew"));
@@ -206,6 +227,41 @@ test("a bot without the stake stays out until it has it", async () => {
     at.has = 25;
     await at.after(9000);
     assert.ok(calls.includes("enter"));
+  }, ["22".repeat(32)]);
+});
+
+test("the bots and the gifts go on when a clock that was a day ahead is set right, and a newcomer is left alone for no longer", async () => {
+  await withPurse(480, undefined, async (at) => {
+    at.has = 25;
+    game.frames.push({ time: 0, players: new Map(), pieces: new Map(), lunges: new Map(), viruses: [], shots: [], dots: [] });
+    game.sitters[1] = { name: toBase58(new Uint8Array(32).fill(0x22) as ContractAddress), life: 1, isIn: true };
+    fails = new sdk.NotTaken("no");
+    const now = Date.now, clock = mock.method(Date, "now", () => now() + 86_400_000);
+    assert.deepEqual(await at.after(5000), ["give"]);
+    assert.ok(spared!.has(0));
+    fails = undefined;
+    clock.mock.restore();
+    spared = undefined;
+    assert.deepEqual(await at.after(9000), ["give"]);
+    assert.ok(spared!.has(0), "the bot goes on");
+    await at.after(78_000);
+    assert.ok(!spared!.has(0));
+  }, ["22".repeat(32)]);
+});
+
+test("the bots go a minute after the last person, also if a clock that was a day ahead is set right meanwhile", async () => {
+  await withPurse(480, undefined, async (at) => {
+    game.sitters[1] = { name: toBase58(new Uint8Array(32).fill(0x22) as ContractAddress), life: 1, isIn: true };
+    game.frames.push({ time: 0, players: new Map(), pieces: new Map(), lunges: new Map(), viruses: [], shots: [], dots: [] });
+    const now = Date.now, clock = mock.method(Date, "now", () => now() + 86_400_000);
+    await at.after(5000);
+    game.sitters[0] = undefined;
+    await at.after(1000);
+    clock.mock.restore();
+    await at.after(50_000);
+    assert.ok(!leaves);
+    await at.after(12_000);
+    assert.ok(leaves);
   }, ["22".repeat(32)]);
 });
 
@@ -282,7 +338,7 @@ test("a gift that fails goes wrong until one goes through, however often it's tr
 
 test("the house and the timer: a gift is tried again after a pause and counts only if it may have gone, and a session that ends is left", async () => {
   const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json");
-  mock.timers.enable({ apis: ["setInterval", "Date"], now: 1_000_000_000 });
+  const endClocks = mockClocks(["setInterval"]);
   mock.method(globalThis, "fetch", async () => ({ json: async () => status }));
   const wallet = () => ({ account: { address: new Uint8Array(32) } });
   const flyby = { url: "", client: {}, wallet, approve: async () => {}, balance: async () => 1000n * sdk.TOKEN, follow: () => () => {}, status: { port: "1".repeat(32), tasks: "1".repeat(32), tokens: [{ engine: "1".repeat(32) }] } };
@@ -317,7 +373,7 @@ test("the house and the timer: a gift is tried again after a pause and counts on
     assert.ok((await after(20_000)).every((call) => call === "close") && calls.length);
   } finally {
     stop();
-    mock.timers.reset();
+    endClocks();
     rmSync(dir, { recursive: true });
   }
 });

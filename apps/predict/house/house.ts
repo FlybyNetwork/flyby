@@ -78,16 +78,18 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         store();
       },
     });
-    for (const end = Date.now() + 90_000; (await flyby.balance(coin, me)) < PURSE; await new Promise((done) => setTimeout(done, 500))) {
-      if (Date.now() > end) throw new Error("The deposit did not arrive");
+    for (const end = performance.now() + 90_000; (await flyby.balance(coin, me)) < PURSE; await new Promise((done) => setTimeout(done, 500))) {
+      if (performance.now() > end) throw new Error("The deposit did not arrive");
     }
     await lasting(flyby);
     saved.deposit = undefined;
     store();
   }
 
+  // The waits between tries go by a clock that nobody sets, or one that was ahead and is set right would hold them up for as long.
   let [told, next] = [0, 0], filling: Promise<void> | undefined;
-  const lately = () => (saved.fills ?? []).filter((time) => time > Date.now() - HOUR_MS);
+  // One from later than now was noted by a clock that was wrong, and would count for as long.
+  const lately = (now = Date.now()) => (saved.fills ?? []).filter((time) => time <= now && time > now - HOUR_MS);
   const isOpen = async () => (await look.view({ ...at, args: { player: me, after: 0n } })).value.is_open;
   async function fill() {
     await approve();
@@ -121,8 +123,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
       if (told !== fills[0]) report({ kind: "holding back", why: `It filled the bank ${MOST} times in an hour`, until: new Date((told = fills[0]!) + HOUR_MS).toISOString() });
       return false;
     }
-    if (Date.now() < next) return false;
-    next = Date.now() + AGAIN_MS;
+    if (performance.now() < next) return false;
+    next = performance.now() + AGAIN_MS;
     // Beside the other jobs, as Stellar can take minutes.
     filling = fill().catch(retrying("bank")).finally(() => { filling = undefined; });
     return false;
@@ -156,9 +158,9 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     return isWell;
   }
 
-  /** The open bets by id, with the block each is from, when it's tried next and whether that failed before, and up to where the market's events were read. */
-  const open = new Map<bigint, { block: bigint; next: number; isStuck?: boolean }>();
-  let read = saved.since?.app === app ? BigInt(saved.since.block) - 1n : -1n, wroteAt = 0;
+  /** The open bets by id, with the block each is from, when it is overdue, when it's tried next and whether that failed before, and up to where the market's events were read. */
+  const open = new Map<bigint, { block: bigint; due: number; next: number; isStuck?: boolean }>();
+  let read = saved.since?.app === app ? BigInt(saved.since.block) - 1n : -1n, wroteAt = -Infinity;
   /** When it last read all there was. */
   let looked = saved.since?.at ?? 0;
 
@@ -173,14 +175,14 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     // In a quiet market the block that it was to go on from can be gone, and nothing missed.
     if (read >= 0n && oldest !== undefined && oldest > read + 1n && (await beganAt(client, oldest)) > looked) report({ kind: "unseen", from: Number(read + 1n), until: Number(oldest) });
     for (const { block, begun, ended } of news.filter((one) => one.block > read).reverse()) {
-      if (begun) open.set(begun.id, { block, next: Number(begun.ends) + OVERDUE_MS });
+      if (begun) open.set(begun.id, { block, due: Number(begun.ends) + OVERDUE_MS, next: 0 });
       if (ended) open.delete(ended.id);
     }
     if (news[0] && news[0].block > read) read = news[0].block;
     looked = now;
     // An older one only makes the next start read more.
-    if (read < 0n || Date.now() - wroteAt < AGAIN_MS) return;
-    wroteAt = Date.now();
+    if (read < 0n || performance.now() - wroteAt < AGAIN_MS) return;
+    wroteAt = performance.now();
     // With a bet open, the next start has to read more than what came since.
     saved.since = { app, block: String([...open.values()].reduce((first, one) => (one.block < first ? one.block : first), read)), at: open.size ? undefined : looked };
     store();
@@ -189,11 +191,13 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   /** Settles what is overdue. A player whose bet had no timer would else settle only what they won. */
   async function end() {
     await follow();
-    const began = Date.now(), due = [...open].filter(([, one]) => one.next <= began).sort(([, a], [, b]) => a.next - b.next);
+    // A bet's end is a time of day, so this has to be one.
+    const now = Date.now(), began = performance.now();
+    const due = [...open].filter(([, one]) => one.due <= now && one.next <= began).sort(([, a], [, b]) => a.next - b.next || a.due - b.due);
     for (const [id, one] of due) {
       // The bank is looked after in between, however many there are.
-      if (Date.now() - began >= LOOK_MS) break;
-      one.next = Date.now() + AGAIN_MS;
+      if (performance.now() - began >= LOOK_MS) break;
+      one.next = performance.now() + AGAIN_MS;
       await run(wallet, settle.invocation(at.address, gas(), { id }), settle).then(
         () => {
           open.delete(id);

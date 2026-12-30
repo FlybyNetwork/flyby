@@ -14,7 +14,7 @@ const REST_LAND_MS = 350;
  * half second, so both fit in the second before a column, in which it sells nothing. With blocks `SLOW_MS` apart or more they don't. */
 export const SILENT_MS = 500;
 /** With blocks this far apart, many prices would be too old in the next one. They have two blocks to land then. */
-const SLOW_MS = 200;
+export const SLOW_MS = 200;
 /** So what is older than this is left out if there is enough without it. A post needs up to 73 ms to its block, as counted on a session of
  * 105 blocks a second. */
 export const FRESH_MS = 400;

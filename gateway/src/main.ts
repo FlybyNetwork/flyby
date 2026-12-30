@@ -16,8 +16,9 @@ import { joiningIn } from "./change.ts";
 import { checkThreshold, leastThreshold, reachedBy, refusedLately } from "./council.ts";
 import { openLine } from "./line.ts";
 import { changes, startAlarm } from "./alarm.ts";
-import { allTook, catchUp, landed, lastTime } from "./catch-up.ts";
+import { allTook, catchUp, firstFrom, landed, lastTime } from "./catch-up.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
+import { tellGaps } from "./gaps.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
 import { startNames } from "./names.ts";
@@ -338,7 +339,10 @@ const post = (name: string, from: PriceSource) => {
   const source = calm(careful(unless(() => off.includes(name), from), onError));
   posted.set(name, source);
   noticed(name, source, "not posted, as it is in stopped-feeds.json, its source is silent or no sound second source agrees with it", "posted again");
-  parts.push(source.stop, postPrices(poster, feed, source, pace, onError, !old.includes(name)));
+  // An older feed doesn't keep when its prices landed.
+  const marks = !old.includes(name), gaps = marks ? tellGaps(name, source, (at) => firstFrom(client, feed, at), pace, log) : undefined;
+  if (gaps) parts.push(gaps.stop);
+  parts.push(source.stop, postPrices(poster, feed, gaps?.source ?? source, pace, onError, marks));
   taken(name, source, () => landed(client, feed), () => off.includes(name));
 };
 // Reflector is minutes old, so an honest price can be some way from it.
