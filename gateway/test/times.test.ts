@@ -35,3 +35,9 @@ test("the computer's time of day is read only where it does no harm if somebody 
   });
   assert.deepEqual(Object.fromEntries(found), Object.fromEntries(Object.entries(RIGHT).map(([file, [times]]) => [file, times])));
 });
+
+test("no wait ends by the time of day, as whoever made its end may have gone by the other clock", () => {
+  const src = join(import.meta.dirname, "../src");
+  const byDay = /\b(end|deadline) = Date\.now\(\)|Date\.now\(\)[^;\n]*[<>]=? (end|until|deadline)\b/;
+  assert.deepEqual(readdirSync(src).filter((file) => byDay.test(readFileSync(join(src, file), "utf8"))), []);
+});
