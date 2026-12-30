@@ -19,16 +19,19 @@ const trip = new Trip(flyby ?? ({ status: contracts, wallet() {} } as unknown as
 // Its events reach the page this way. It also says which block is the newest, so a call after a pause needs no trip to ask.
 flyby?.follow({ contracts: [engineAddress(contracts.app)], take() {} });
 
+const AT_HOME = "A counter kept on Stellar. Hand it over to the session to change it fast.";
+const LENT = "On the session each press counts at once. Commit writes the total to Stellar.";
+
 /** One button at a time. `next` are the ones that make sense once this one is done. */
 function on(id: string, doing: string, work: () => Promise<unknown>, next: string[]) {
   $(id).addEventListener("click", async () => {
     if ($(id).ariaDisabled === "true") return;
     const before = [...document.querySelectorAll('[aria-disabled="false"]')].map((b) => b.id);
     enable([]);
-    say(doing);
+    if (doing) say(doing);
     try {
       await work();
-      say("");
+      say(next === away ? LENT : next.length ? AT_HOME : "");
       enable(next);
     } catch (e) {
       say(whyNot(e));
@@ -70,13 +73,13 @@ try {
   await trip.there().then((count) => { $("there").textContent = String(count); }, console.warn);
   if (flyby && isLent && !asked && await trip.resume().catch(console.warn)) {
     await show();
-    say("");
+    say(LENT);
     enable(away);
   } else if (isLent) {
     say(`${flyby ? "The session doesn't have your counter ready" : "Can't reach the session"}. Bring your counter home, which takes about an hour if the session doesn't answer.`);
     enable(["home"]);
   } else if (flyby) {
-    say("A counter kept on Stellar. Hand it over to change it fast.");
+    say(AT_HOME);
     enable(["over"]);
   } else say("Can't reach the session. Start it, then reload the page.");
 } catch (e) {

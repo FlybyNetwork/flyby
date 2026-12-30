@@ -21,7 +21,8 @@ try {
   // A button that works again, or the next one, means that this one is done.
   const press = (id, next) => async () => {
     await page.locator(`#${id}`).click();
-    await page.waitForFunction((next) => document.getElementById("notice").textContent === "" && document.getElementById(next).ariaDisabled === "false", next, { timeout: 120_000 });
+    // Not after a failure, which the page tells in other words.
+    await page.waitForFunction((next) => /^($|On the session|A counter kept)/.test(document.getElementById("notice").textContent) && document.getElementById(next).ariaDisabled === "false", next, { timeout: 120_000 });
   };
   await timed("Open the page", async () => {
     await page.goto(url);
