@@ -257,8 +257,9 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     try {
       gone();
     } catch (e) {
-      if (!(e instanceof Told)) throw e;
-      tell(e.message);
+      const why = e instanceof Told ? e.message : undefined;
+      if (!why) throw e;
+      tell(why);
     }
     title.focus();
   } }, "Remove");
