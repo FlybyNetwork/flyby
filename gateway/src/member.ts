@@ -1616,12 +1616,14 @@ export class Arrivals {
 const ASKED = "CREATE TABLE IF NOT EXISTS asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, ended INTEGER, header TEXT NOT NULL, body TEXT NOT NULL)";
 
 /** Reads an older version's `asked` as a table of today, or `undefined` if it's one. The first kept no state: a reason meant refused. What was open
- * then is `unknown`, as nobody waits for it any more. */
+ * then is `unknown`, as nobody waits for it any more. When it refused last is only in a note. */
 function olderAsked(db: DatabaseSync) {
   const has = db.prepare("SELECT name FROM pragma_table_info('asked')").all().map(({ name }) => name);
   if (!has.length || has.includes("ended")) return;
-  const isRefused = has.includes("state") ? "state = 'refused'" : "why > ''";
-  return `SELECT hash, time, height, block, IIF(${isRefused}, 'refused', 'unknown') AS state, why, time AS ended, header, body FROM asked ORDER BY rowid`;
+  const [isRefused, isOpen] = has.includes("state") ? ["state = 'refused'", "state = 'open'"] : ["why > ''", "why IS NULL"];
+  const last = `(SELECT MAX(rowid) FROM asked, note WHERE name = 'refused' AND ${isRefused} AND substr(why, 1, 1000) = value ->> 'why')`;
+  return `SELECT hash, time, height, block, IIF(${isRefused}, 'refused', 'unknown') AS state, IIF(${isOpen}, 'This member was updated before it could tell', why) AS why,
+    IIF(rowid = ${last}, (SELECT value ->> 'time' FROM note WHERE name = 'refused'), time) AS ended, header, body FROM asked ORDER BY rowid`;
 }
 
 /** Everything that may be signed, and what it rests on. */
@@ -1822,7 +1824,10 @@ export class Seen {
   get unsigned(): Pick<CouncilReport, "refused" | "open" | "left"> {
     const { open, unknown } = this.#db.prepare("SELECT COUNT(*) FILTER (WHERE state = 'open' AND why IS NOT NULL) AS open, COUNT(*) FILTER (WHERE state = 'unknown') AS unknown FROM asked").get() as { open: number; unknown: number };
     const refused = this.#db.prepare("SELECT why, ended AS time FROM asked WHERE state = 'refused' ORDER BY ended DESC, rowid DESC LIMIT 1").get() as CouncilReport["refused"];
-    return { refused: refused && { ...refused }, open: open || undefined, left: unknown + Number(this.#note("left") ?? 0) || undefined };
+    // Where an older version kept the last one. That can have another reason than its request has here.
+    const older = JSON.parse(this.#note("refused") ?? "null") as CouncilReport["refused"] | null;
+    const last = older && older.time > (refused?.time ?? 0) ? older : refused;
+    return { refused: last && { ...last }, open: open || undefined, left: unknown + Number(this.#note("left") ?? 0) || undefined };
   }
 
   /** A digest of everything up to a block that our engine has already run. */
