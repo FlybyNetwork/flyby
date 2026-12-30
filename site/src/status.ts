@@ -34,7 +34,7 @@ function show(name: string, good: Good, text: string) {
 
 /** What is said of the money was asked for in the last half minute. A reading takes a second or so, every five seconds. */
 const OLD_MS = 30_000;
-/** By the clock on the wall, as the other one can stand still while the computer sleeps. Set back, it makes everything old. */
+/** By the clock on the wall, as the other one can stand still while the computer sleeps. Set back by a few seconds, it keeps a figure for as much longer. */
 const isFresh = (at: number) => Math.abs(Date.now() - at) < OLD_MS;
 /** The last reading of the money, and when it began. */
 let books: { of: Status; at: number; good: boolean; text: string; sums: Backing[] } | undefined;
@@ -45,7 +45,7 @@ const cell = (units?: bigint | string) => (units === undefined ? "Unknown" : `${
 /** Only here it is decided what stands there of the money, by the time of the last reading and of the session's last answer, whyever there is no newer one. */
 function drawMoney() {
   const last = status && books && isSession(status, books.of) && isFresh(books.at) ? books : undefined;
-  const unpaid = last && isFresh(heard) ? status!.cashOuts?.unpaid : undefined;
+  const unpaid = status && isFresh(heard) ? status.cashOuts?.unpaid : undefined;
   const heads = [...table.tHead!.rows[0]!.cells].map(({ textContent }) => textContent!);
   // The engine has let go of what waits, and only the operator knows how much that is.
   const lines = ((status ?? books?.of)?.tokens ?? []).map(({ symbol, stellar }, i) => [symbol, cell(last?.sums[i]?.held), cell(last?.sums[i]?.owed), cell(unpaid?.[stellar]?.amount)]);
@@ -68,7 +68,7 @@ function drawMoney() {
 }
 
 let status: Status | undefined;
-/** When the session was asked for its last answer, and since when it is this one. */
+/** When the session had last read its own events, which is how it hears of withdrawals, and since when it is this one. */
 let [heard, since] = [0, 0];
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
@@ -76,7 +76,7 @@ const begun = new Promise<void>((done) => (begin = done));
 onSession((s, crowded) => {
   const isOther = !isSession(status ?? {}, s?.status ?? {});
   status = s?.status;
-  heard = s?.asked ?? 0;
+  heard = s && !s.status.link?.index ? s.asked - (s.status.link?.read ?? 0) * 1000 : 0;
   if (isOther) since = Date.now();
   // What an app was on the session before says nothing of it on this one.
   if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");

@@ -1,36 +1,6 @@
-# Of this folder and of the gateway's only what is in git: `npm run backup -- save <copy>` puts a session's folder in one of them.
-*
-!.dockerignore
-!.github
-!.gitignore
-!AGENTS.md
-!CONTRIBUTING.md
-!Dockerfile
-!LICENSE
-!README.md
-!SECURITY.md
-!apps
-!compose.yaml
-!contracts
-!copy.ts
-!core.ts
-!engine
-!engine-patches
-!evidence
-!examples
-!gateway
-!live
-!new.ts
-!old-node.cjs
-!package-lock.json
-!package.json
-!release.ts
-!sdk
-!site
-!start.ts
-!stellar
-!templates.check.ts
-!tsconfig.json
+# `npm run backup -- save <copy>` can put a session's folder here, so of the gateway's own only what is in git.
+.git
+.tools
 gateway/*
 !gateway/package.json
 !gateway/scripts
@@ -40,7 +10,7 @@ gateway/*
 **/target
 **/dist
 **/data
-# Of a copy elsewhere, whatever a session writes.
+# Of a copy anywhere, whatever a session writes.
 **/session.json*
 **/*.db*
 **/chain
@@ -65,8 +35,11 @@ gateway/*
 **/chain.next
 **/index-aside
 **/index-before
-**/index-next
+**/index-next*
 **/index-old
+**/state
+**/settings.json*
+**/*.given
 **/*-[A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9][A-Za-z0-9]*.json*
 **/key.json*
 **/keys.json*

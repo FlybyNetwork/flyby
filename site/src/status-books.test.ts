@@ -69,6 +69,8 @@ test("what the status page says of the money is never older than half a minute",
   const BESIDE = "What waits to be paid out comes on top and stands in its own column. The hub is HUB";
   const good = ["good", `The hub's books have all that the accounts in the session have. ${BESIDE}`, "XLM 0.0000100 0.0000090 0.0000010"];
   const none = "XLM Unknown Unknown Unknown", unknown = ["", "Unknown, as it can't be read now", none];
+  /** Stellar doesn't answer, and the session does. */
+  const unread = [...unknown.slice(0, 2), "XLM Unknown Unknown 0.0000010"];
   await import("./status.ts");
 
   await after(6);
@@ -81,9 +83,9 @@ test("what the status page says of the money is never older than half a minute",
     await after(20);
     assert.deepEqual(shown(), good);
     await after(16);
-    assert.deepEqual(shown(), unknown, `${ms} ms`);
+    assert.deepEqual(shown(), unread, `${ms} ms`);
     await after(600);
-    assert.deepEqual([verdict, ...shown()], ["unread", ...unknown], `${ms} ms, for long`);
+    assert.deepEqual([verdict, ...shown()], ["unread", ...unread], `${ms} ms, for long`);
     [takes, fails] = [0, false];
     await after(55);
     assert.deepEqual(shown(), good);
@@ -93,7 +95,7 @@ test("what the status page says of the money is never older than half a minute",
   await after(26);
   [takes, fails] = [0, true];
   await after(24);
-  assert.deepEqual(shown(), unknown);
+  assert.deepEqual(shown(), unread);
   fails = false;
   await after(6);
   // Nobody loses what they have selected in the row while nothing changes.
@@ -124,7 +126,7 @@ test("what the status page says of the money is never older than half a minute",
   // The tab is hidden for an hour, in which it reads nothing.
   (globalThis.document as { hidden: boolean }).hidden = true;
   await after(3600);
-  assert.deepEqual(shown(), unknown);
+  assert.deepEqual(shown(), unread);
   (globalThis.document as { hidden: boolean }).hidden = false;
   await after(6);
   assert.deepEqual(shown(), good);
@@ -141,6 +143,17 @@ test("what the status page says of the money is never older than half a minute",
   await after(6);
   assert.deepEqual(shown(), good);
 
+  // It answers, but hasn't read its own events: it doesn't know what was withdrawn since, so what it says isn't nothing.
+  const blind = [...good.slice(0, 2), "XLM 0.0000100 0.0000090 Unknown"];
+  await after(6, { ...status, link: { read: 20 } });
+  assert.deepEqual(shown(), good);
+  for (const link of [{ read: 31 }, { read: 0, index: 300 }]) {
+    await after(6, { ...status, link });
+    assert.deepEqual(shown(), blind, JSON.stringify(link));
+  }
+  await after(6);
+  assert.deepEqual(shown(), good);
+
   // One count can be a server that is behind. A second one isn't, also if the session didn't answer in between.
   held = 80n;
   await after(5);
@@ -152,10 +165,10 @@ test("what the status page says of the money is never older than half a minute",
   // Nor does it say anything of another operator.
   const other = { ...status, operator: 2 };
   await after(1, other);
-  assert.deepEqual([verdict, ...shown()], [undefined, "", "Asking", none]);
+  assert.deepEqual([verdict, ...shown()], [undefined, "", "Asking", unread[2]]);
   // Within five seconds there is one reading.
   await after(4, other);
-  assert.deepEqual(shown(), ["", "Asking", none]);
+  assert.deepEqual(shown(), ["", "Asking", unread[2]]);
   await after(6, other);
   assert.equal(shown()[0], "bad");
 
