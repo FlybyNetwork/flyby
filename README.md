@@ -35,6 +35,11 @@ The rest of our [eleven apps](https://flyby.network/apps/) are reference apps. T
 [some of their players are our bots](https://flyby.network/docs/project/#real). [Stellar by itself is better](https://flyby.network/use/#choose)
 for single payments, votes and most trading of real assets.
 
+Others have built on Flyby too: [TUG](https://flyby-tug.vercel.app) by emarc99 ([code](https://github.com/emarc99/flyby-tug)),
+[Pulse](https://pulse-flyby.pages.dev) by henrysammarfo ([code](https://github.com/henrysammarfo/pulse)) and
+[Plinko](https://flyby-plinko.vercel.app) by craddy89 ([code](https://github.com/craddy89/flyby-plinko)). These are their own projects, on our public
+session. We don't check them or run their pages.
+
 ## How to run
 
 ```sh
