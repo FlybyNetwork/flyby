@@ -89,7 +89,7 @@ npm run contracts
 npm run dev
 ```
 
-It starts as a working counter. All of it, with everything from step 2 but Node, took 4 minutes on a PC with 4 threads, 5½ on 2 threads with 2 GB of memory, and 7 on a busy Mac. Run `setup` and `contracts` in the background with their output in a file,
+It starts as a working counter. All of it, with everything from step 2 but Node, took 4 minutes on a PC with 4 threads, 5½ on 2 threads with 2 GB of memory, and 7 on a busy Mac ([each step](https://github.com/FlybyNetwork/flyby/blob/main/evidence/new-computer.txt)). Run `setup` and `contracts` in the background with their output in a file,
 and look at it now and then. `dev` deploys the app and then goes on serving the page, so it stays in the background.
 
 It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` prints `Contracts: C…` and `Local: http://127.0.0.1:5180/`, or another port if that one is taken. Ignore npm's warnings about `allow-remote`.

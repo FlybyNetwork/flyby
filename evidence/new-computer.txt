@@ -1,0 +1,40 @@
+30 December 2026, 14:34 to 14:53 UTC. The quickstart's lines for a project of one's own, with the tools that
+https://flyby.network/docs/first-app/#tools names, as somebody new: an own home and empty caches of npm, cargo and rustup. Only Node 24.6
+was there already. The SDK's file came from https://flyby.network/flyby-sdk.tgz, the crates from GitHub, both of commit d679bde7. The
+project ran on our public session and Stellar testnet.
+
+On the PC, each time in a new container of Ubuntu 24.04 without swap, on Linux under WSL2, an AMD Ryzen 7 9850X3D with little else to do.
+"Memory" is the most that the programs had at once, looked at once a second, without the files that Linux keeps in memory while there's room.
+
+                                                    4 threads, 8 GB   2 threads, 4 GB      2 threads, 2 GB
+                                                         time         time      memory     time      memory
+  npx --yes --allow-remote=root … garden                 18 s         21 s      453 MB     23 s      382 MB
+  a C compiler, curl, git and libdbus, with apt          31 s         32 s       93 MB     32 s       93 MB
+  Rust, its target and the stellar tool                  14 s         14 s      472 MB     14 s      488 MB
+  npm run setup                                         105 s        183 s     1402 MB    187 s     1444 MB
+  npm run contracts, the first time                      44 s         57 s     1213 MB     52 s     1247 MB
+  npm run dev, until its page was up                     19 s         23 s                 21 s
+  together                                              231 s        330 s                329 s
+
+The memory wasn't looked at in the first run. Nothing was killed for want of it in the other two.
+Disk after each: 5145 MB, of which the project 818, Rust 4107 and npm's cache 220. Rust 1.101.0, stellar 30.1.0.
+
+On a Mac with an Apple M1 Max, macOS 26, which had much else to do (a load of 16 to 39). Its C compiler was there.
+
+  npx … 17 s, Rust 18 s, its target 2 s, stellar 4 s, npm run setup 241 s, npm run contracts 122 s, npm run dev 22 s, together 426 s
+  Disk: 4810 MB, of which the project 786, Rust 3706 and npm's cache 252
+
+SHA-256 of what npm run contracts built:
+
+  garden.rv32a       6888a2d5513e9472fa338eb7453bcd4f620180bafc2eeb119367bffe5113370a, all four times
+  flyby_garden.wasm  988b3cebedfba0d19910f6a61c280239f31db4250836af5c57850c3a78c60068 on Linux, all three times
+                     a956311e59d3e41bf206e5e16f8a91623b148a4a0fd3cdea2734456efd6460c1 on the Mac
+
+The page's buttons after that, pressed by a script in Chrome on the Mac:
+
+                             first run on the PC   on the Mac
+  over to the session              10.9 s             8.5 s
+  add one                           0.2 s             0.2 s
+  commit                            3.9 s             4.2 s
+  home                             10.8 s             9.8 s
+  on Stellar at the end             1                 1
