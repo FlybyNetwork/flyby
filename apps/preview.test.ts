@@ -6,7 +6,7 @@ import { basename, join, matchesGlob } from "node:path";
 import { test } from "node:test";
 import { build, isFileServingAllowed, resolveConfig, type Rolldown } from "vite";
 import { IGNORED, isKey } from "../sdk/src/project.ts";
-import { license } from "./preview.ts";
+import { BLANK, license } from "./preview.ts";
 
 const root = join(import.meta.dirname, "..");
 const pages = ["site", ...readdirSync(join(root, "apps")).map((name) => `apps/${name}`)].filter((at) => existsSync(join(root, at, "index.html")));
@@ -44,6 +44,7 @@ test("no page of ours, nor what the SDK gives a page, uses what only Node has, o
     const listed = String(list?.source ?? "");
     for (const [, named] of listed.matchAll(/^## (\S+ - \d.*)$/gm)) if (!OURS_TO_NAME.includes(named!) && !/\((?!.*GPL).+\)$/.test(named!)) unclear.push(`${at}: ${named}`);
     if (listed.includes(XBULL)) assert.match(listed, /^## @creit\.tech\/xbull-wallet-connect - 0\.4\.0 \(AGPL-3\.0-or-later\)\n\nCopyright \(C\) 2021 Creit Tech[^]*connect\/tree\/0\.4\.0\n[^]*?GNU AFFERO GENERAL PUBLIC LICENSE\n +Version 3/m, at);
+    assert.deepEqual([...listed.matchAll(BLANK)].map(([, name]) => name), [], `${at} doesn't have the licence's text of these`);
     // A worker comes as one piece.
     for (const file of output) for (const [id, code] of file.type === "chunk" ? Object.entries(file.modules).map(([id, { code }]) => [id, code] as const) : file.fileName.endsWith(".js") ? [[file.fileName, String(file.source)] as const] : []) {
       // Packages look whether it's there first.
