@@ -69,4 +69,5 @@ jobs:
       - run: npm run setup
       - run: npm run stellar
       - run: curl -sf --retry 60 --retry-delay 3 --retry-all-errors "http://127.0.0.1:8400/friendbot?addr=GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7"
+      - run: npm run test:council -w @flyby/gateway
       - run: npm run test:engine -w @flyby/gateway

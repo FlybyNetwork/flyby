@@ -129,7 +129,7 @@ npm test                       # the gateway, its council and witness. Needs the
 \`\`\`
 
 The repository's CI runs the types and the two \`cargo test\` from this archive for every change, and \`npm test\` from it once a night, as that
-takes about an hour. Most of the hour are the tests that start an engine: \`npm run test:engine -w @flyby/gateway\`. For every change they run in the repository.
+takes about an hour. Most of the hour are the tests that start an engine: \`npm run test:council -w @flyby/gateway\`, and the same with \`test:engine\`. For every change they run in the repository.
 
 \`npm run contracts\` builds the contracts again. They come out byte for byte the same on a Mac with an Apple chip, Rust 1.99.1 and \`stellar\` 30.0.1. It also needs \`stellar\`, Stellar's command-line tool, version 30 or newer, and
 \`rustup target add wasm32v1-none\`.

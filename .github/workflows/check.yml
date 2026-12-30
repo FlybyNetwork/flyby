@@ -79,10 +79,16 @@ jobs:
   # What needs the session's engine and a Stellar network of its own.
   session:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    # Each takes about 40 minutes. The council's tests are the longest file by far.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix: { half: [1, 2] }
+      matrix:
+        include:
+          - { tests: council }
+          - { tests: engine, shard: 1/3 }
+          - { tests: engine, shard: 2/3 }
+          - { tests: engine, shard: 3/3 }
     env: { THRUPUT: 0.49.1 }
     steps:
       - uses: actions/checkout@v4
@@ -97,8 +103,8 @@ jobs:
       - run: >
           curl -sf --retry 60 --retry-delay 3 --retry-all-errors
           "http://127.0.0.1:8400/friendbot?addr=GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7"
-      - run: npm run test:engine
-        env: { SHARD: "${{ matrix.half }}/2" }
+      - run: npm run test:${{ matrix.tests }}
+        env: { SHARD: "${{ matrix.shard }}" }
         working-directory: gateway
       # Our own build of the engine, the one that a council's members run, also after a red one above. Only in a public repository:
       # nobody gets a private one's release files without a login. A run that is started again keeps what it knew, so start a new one.
@@ -109,11 +115,13 @@ jobs:
           echo "$(arg ENGINE_SHA256)  $HOME/ours.tgz" | sha256sum -c
           mkdir ~/ours
           tar -xzf ~/ours.tgz -C ~/ours
-          FLYBY_ENGINE=~/ours node --test --test-force-exit --test-concurrency=1 --test-shard=${{ matrix.half }}/2 test/server.test.ts test/node.test.ts test/journal.test.ts test/crash.test.ts test/roulette.test.ts test/council.test.ts test/engines.test.ts test/limits.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts test/memory.test.ts test/unsettled.test.ts
+          tests="test/server.test.ts test/node.test.ts test/journal.test.ts test/crash.test.ts test/roulette.test.ts test/engines.test.ts test/limits.test.ts test/predict.test.ts test/coinflip.test.ts test/auction.test.ts test/rest.test.ts test/memory.test.ts test/unsettled.test.ts"
+          if [ ${{ matrix.tests }} = council ]; then tests=test/council.test.ts; fi
+          FLYBY_ENGINE=~/ours node --test --test-force-exit --test-concurrency=1 --test-shard=${{ matrix.shard || '1/1' }} $tests
         working-directory: gateway
       # All of it at once, the way the README says. An app or an oracle that cannot start is left out, and the rest goes on.
       # Also after a test that failed, so that one run tells of both.
-      - if: "!cancelled() && matrix.half == 2"
+      - if: "!cancelled() && matrix.shard == '3/3'"
         run: |
           npm start -- --network local > start.log 2>&1 &
           timeout 900 sh -c 'until grep -q "Ctrl-C stops" start.log && grep -q "^Oracle: .* on the session" start.log; do kill -0 '$!' && ! grep -qi "left out" start.log || exit 1; sleep 2; done' || { tail -50 start.log; exit 1; }

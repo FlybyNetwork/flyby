@@ -112,9 +112,13 @@ test("every test of the gateway runs, here and in check", () => {
   // Needs our own build of the engine, and runs where there is one.
   const all = readdirSync(new URL("../gateway/test", import.meta.url)).filter((name) => name.endsWith(".test.ts") && name !== "engines.test.ts");
   const named = (path: string, lines: RegExp) => sorted([...text(path).match(lines)!.join().matchAll(/\btest\/([\w-]+\.test\.ts)/g)].map(([, name]) => name!));
-  assert.deepEqual(named("gateway/package.json", /"test:(alone|engine)": .*/g), sorted(all), "gateway/package.json");
-  assert.deepEqual(found("gateway/package.json", /"test": "npm run (test:\w+) &&/g).concat(found("gateway/package.json", /"test": .*&& npm run (test:\w+)"/g)), ["test:alone", "test:engine"], "gateway/package.json");
-  assert.deepEqual(sorted(found(".github/workflows/check.yml", /- run: npm run (test:\w+)/g)), ["test:alone", "test:engine"], "check.yml");
+  assert.deepEqual(named("gateway/package.json", /"test:(alone|council|engine)": .*/g), sorted(all), "gateway/package.json");
+  assert.match(text("gateway/package.json"), /"test": "npm run test:alone && npm run test:council && npm run test:engine"/, "gateway/package.json");
+  const check = ".github/workflows/check.yml";
+  assert.match(text(check), /- run: npm run test:alone\n/, check);
+  assert.match(text(check), /- run: npm run test:\$\{\{ matrix\.tests \}\}\n +env: \{ SHARD: "\$\{\{ matrix\.shard \}\}" \}/, check);
+  assert.deepEqual(found(check, /- \{ tests: (.+) \}/g), ["council", ...[1, 2, 3].map((n) => `engine, shard: ${n}/3`)], check);
+  assert.match(text(check), /tests="[^"]* test\/engines\.test\.ts[^"]*"/, check);
 });
 
 test("they are counted right", () => {
