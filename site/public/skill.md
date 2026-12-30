@@ -108,7 +108,10 @@ It worked if `setup` ends with `Done`, `contracts` with `Built`, and `dev` print
 
 The app is in `apps/garden`: `stellar/src` (the contract on Stellar), `contract/src` (the one on the session), `src` (the page) and `deploy.ts`.
 Change it, run `npm run contracts` again after a change to a contract, and start `npm run dev` again, which deploys what changed.
-Before you try the page, run `npm run check`: it finds, for example, a `number` where the session contract takes a `bigint`. If the page says to check your connection, the cause is often something else: read the browser's console. The tests are still the counter's, so change them with the contracts:
+Before you try the page, run `npm run check`: it finds, for example, a `number` where the session contract takes a `bigint`. If the page says to check your connection, the cause is often something else: read the browser's console.
+Never catch an error without `console.warn(e)`. For what people see, `whyNot(e, { NotAllowed: "…" })` from `apps/why.ts` does that too and knows our errors. Put your contract's in by name, which an error has if you gave `run` the method. If something doesn't arrive: https://flyby.network/docs/troubleshooting/
+
+The tests are still the counter's, so change them with the contracts:
 
 ```sh
 (cd engine && cargo test -p garden)
@@ -124,7 +127,7 @@ Read the app in it that is closest to what you make, [each explained](https://fl
 - `predict`: bets on the price of bitcoin, up or down for ten seconds, against a bank in the contract
 - `dice`: random values, with scores kept on Stellar
 
-At the end tell the user the address of the page, what you built, how to start it again (`npm run dev` in the project), and that it's test money on testnet. To let others use it: https://flyby.network/docs/online/
+At the end tell the user the address of the page, what you built, how to start it again (`npm run dev` in the project), and that it's test money on testnet. If they want it on GitHub, push it with git: an upload in the browser doesn't go by `.gitignore`, and `.env` and `data` hold keys. To let others use it: https://flyby.network/docs/online/
 If it goes online, tell the user what keeps it there: the first line of that page again a few days after the first deploy and then every week, without `--replace`, or Stellar archives the contract. While many people use it, more often, as the contract pays for what it stores. And when we clear the public session, all three lines and a new upload.
 
 ### A session of your own
@@ -266,11 +269,13 @@ const player = flyby.wallet(crypto.getRandomValues(new Uint8Array(32)));
 await flyby.faucet(player.account.address, undefined, 6); // tokens for storage, on test networks only
 // `Counter` comes from src/garden.ts, which the build writes; `app` and `home` are in public/app.json, which `dev` writes.
 const call = Counter.v0_1.increment.invocation(engineAddress(app), gas(), { delegation });
-await run(player, call);                    // signs, sends, waits
+await run(player, call, Counter.v0_1.increment); // signs, sends, waits; with the method, a refusal has its name
 ```
 
 Keep those 32 bytes in `localStorage`, as `keysFor` in `apps/lent.ts` does. With a new key at each visit, a player takes tokens from the faucet every time and can't get back to what was theirs.
 If the faucet fails, let the player's next click ask again, with `fund` in `apps/storage.ts`, which looks at the balance first. A page that keeps the failed promise fails until it's reloaded.
+
+To have a key act for the user's Stellar account without a lock, use `flyby.allowKey` and give your contract the `keys` that `initialize` in `deploy.ts` gets (https://flyby.network/docs/keys/#own-account). It lasts a day unless you say how many seconds. After that the contract finds no account, so have the page ask for a new signature.
 
 One key may have many calls under way, so a page needn't wait for one answer before the next call: 50 at once all ran. They may run
 in any order. For all players behind one internet connection together, about 100 fit at once.
