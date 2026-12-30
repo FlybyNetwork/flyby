@@ -4,7 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { ask, BUILDS, fetched, saysOf, system } from "./build.ts";
+import { ask, BUILDS, fetched, saysOf, system, versionOf } from "./build.ts";
 import { THRUPUT } from "./version.ts";
 
 const tools = resolve(".tools"), thruput = join(tools, "bin/thruput");
@@ -40,17 +40,22 @@ async function ready() {
   mkdirSync(join(tools, "bin"), { recursive: true });
   // Its own, as another setup may be at work.
   const part = mkdtempSync(join(tools, "part-"));
-  const clear = () => rmSync(part, { recursive: true, force: true });
-  process.once("exit", clear);
-  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => process.exit(1));
+  const stop = new AbortController(), { signal } = stop, end = () => stop.abort();
+  const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"];
+  for (const one of SIGNALS) process.on(one, end);
   try {
-    await ask("tar", ["-xzf", "-"], { cwd: part, input: await fetched(build) });
-    const version = await ask(join(part, "thruput"), ["--version"]);
+    await ask("tar", ["-xzf", "-"], { cwd: part, input: await fetched(build, { signal }), signal });
+    const version = await versionOf(join(part, "thruput"), undefined, signal).catch((e: Error) => {
+      throw new Error(e.message.replace(`${part}/`, ""));
+    });
     if (!isRight(version)) throw new Error(`it's ${version.trim()}`);
     renameSync(join(part, "thruput"), thruput);
     for (const file of ["LICENSE", "THIRD-PARTY.txt"]) renameSync(join(part, file), join(tools, file));
   } finally {
-    clear();
+    rmSync(part, { recursive: true, force: true });
+    if (signal.aborted) process.exit(1);
+    // From here on a stop ends this program at once, also while it waits for cargo or rustup.
+    for (const one of SIGNALS) process.off(one, end);
   }
 }
 
