@@ -87,8 +87,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   const seed = () => randomBytes(32).toString("hex");
   const saved = load<Saved>(file, () => ({ bank: seed(), players: [seed(), seed(), seed()], bets: [] }));
   const store = () => save(file, saved);
-  // An older version didn't note the table of these. What was left there somebody has to clear by hand.
-  for (const list of [saved.old ?? [], saved.aside ?? []]) for (const one of list.filter(({ app }) => !app)) report({ kind: "unread", rounds: list.splice(list.indexOf(one as never), 1)[0] });
+  // An older version noted only the rounds, and they were those of its own table.
+  const its = saved.app ?? app;
+  saved.old = saved.old?.map((one) => (Array.isArray(one) ? { app: its, from: one[0], to: one[1] } : one));
+  saved.aside = saved.aside?.map((one) => (typeof one === "number" ? { app: its, round: one } : one));
   const since = roundAt(Date.now()).round - LOOK_BACK;
   if (saved.app && saved.app !== app) {
     // What is left at a table that this one replaced is seen to as well.

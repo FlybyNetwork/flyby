@@ -56,9 +56,11 @@ fn request_ledger(&amp;mut self, tag: u64, terms: [u8; 32]);</code></pre>
 <p>Testnet closes a ledger about every five seconds. Tell your players what they wait for: in Roulette the ball runs until then.</p>
 </section>
 <section id="rules">
-<h2>Three rules</h2>
+<h2>Five rules</h2>
 <ul>
-<li><b>Set a time limit.</b> <code>take_back</code> ends a request and tells you how far it was. If the operator never answered, give everybody their stake back. If it did, whoever didn't open their secret loses, or players would only open when they win. Coin flip gives them an hour. Count only time in which the session was there: <code>away_since</code> tells you if it wasn't, and Coin flip's hour then starts again.</li>
+<li><b>Set a time limit.</b> <code>take_back</code> ends a request and tells you how far it was. If the operator never answered, give everybody their stake back. If it did, whoever didn't open their secret loses, or players would only open when they win. Coin flip gives them an hour.</li>
+<li><b>Let nobody lose because the session was away.</b> Coin flip's hour starts again if it was away for more than 41 seconds. A timer in the contract notes every second that the session is there. In your own contract, <code>away_since</code> tells you if your timer hasn't run for too long.</li>
+<li><b>Set an upper limit as well.</b> Otherwise a session that keeps going away holds the winner's money for ever. In Coin flip it's over after three hours in all, and each time that the session was away counts as 41 seconds of those. So a player can lose without a full hour to open their secret, if the session goes away again and again.</li>
 <li><b>Put the bet into <code>terms</code>.</b> That's a hash of all that the number decides about, such as who plays, for how much and on which side. The operator's proof covers it.</li>
 <li><b>Take no secret or bet after somebody could know the other parts.</b> All hashes go into the request at once, and <code>open</code> is refused until the operator has answered.</li>
 </ul>

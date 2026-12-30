@@ -437,11 +437,16 @@ test("a table that was replaced is looked after until it takes no more bets, als
   assert.deepEqual(first.saved().old, [{ app: old, from: ROUND - 220, to: ROUND - 220, isOpen: true }]);
 });
 
-test("rounds in a file from an older version, which didn't note their table, are told and not tried", async (t) => {
-  const it = await house(t, late, { clear: ROUND + 1, old: [[ROUND - 9, ROUND - 2]], aside: [ROUND - 20, ROUND - 30, { app: APP, round: ROUND - 40 }] });
-  await it.house.act();
-  assert.deepEqual(it.said, [[ROUND - 9, ROUND - 2], ROUND - 20, ROUND - 30].map((rounds) => ({ kind: "unread", rounds })));
-  assert.deepEqual([it.saved().old, it.saved().aside], [[], []]);
+test("rounds in a file from an older version, which didn't note their table, are cleared at its own", async (t) => {
+  const left = { clear: ROUND + 1, old: [[ROUND - 9, ROUND - 7]], aside: [ROUND - 20, ROUND - 30] };
+  const rounds = [ROUND - 9, ROUND - 8, ROUND - 20, ROUND - 30], landed = Object.fromEntries(rounds.map((round) => [round, LANDED]));
+  for (const [app, world, at] of [[APP, { balls: landed }, ""], [toBase58(address(5)), { others: landed }, " of 5"]] as const) {
+    const it = await house(t, late, { ...left, app }, world);
+    for (const round of rounds) it.placed[round] = [[20, 17]];
+    await it.house.act();
+    assert.deepEqual(clears(it).sort(), rounds.map((round) => `clear ${round}${at} by 1: 20 on 17`).sort());
+    assert.deepEqual([it.saved().aside, it.saved().old.filter((one: { isOpen?: true }) => !one.isOpen), it.said.filter(({ kind }) => kind !== "stocked")], [[], [], []]);
+  }
 });
 
 test("while nothing can be cleared it goes back only so far, and it makes up for that later", async (t) => {
