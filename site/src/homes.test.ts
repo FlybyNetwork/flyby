@@ -50,7 +50,7 @@ test("an app counts as well only if it names its contract on this session", asyn
   answers(() => named());
   assert.deepEqual([await now(), await now("tapline")], [good, good]);
 
-  const behind = ["behind", "It still names an earlier session, so it can't be used on this one yet"];
+  const behind = ["behind", "It still names another session, so it can't be used on this one yet"];
   for (const other of [{ hub: at("A") }, { operator: 1 }]) {
     answers(() => named(other));
     assert.deepEqual(await now(), behind);

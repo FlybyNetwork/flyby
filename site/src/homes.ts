@@ -51,6 +51,6 @@ function told(text: string, session: Session | undefined): [Good, string] {
   }
   if (typeof says?.app !== "string" || !says.app) return [false, "Its site doesn't name its contract"];
   if (!session) return [undefined, "Its site answers. For which session is unknown until the session answers"];
-  if (!isSession(says, session)) return ["behind", "It still names an earlier session, so it can't be used on this one yet"];
+  if (!isSession(says, session)) return ["behind", "It still names another session, so it can't be used on this one yet"];
   return says.stopped ? ["stopped", `${WELL}. It takes nothing new right now`] : [true, WELL];
 }

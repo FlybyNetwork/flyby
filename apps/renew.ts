@@ -1,5 +1,5 @@
-// Keeps contracts on Stellar, which archives one after 30 days without that. The operator can't pay for it with an app's commit, which may
-// cost 1 XLM at most, so each app's own account does.
+// Keeps contracts on Stellar, which archives one after 30 days without that. The operator can't pay for it with an app's commit,
+// whose resources may cost 1 XLM at most, so each app's own account does.
 
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { checkFee, lateBy, openRpc, sendSurely, type StellarNetwork } from "@flyby/sdk";
