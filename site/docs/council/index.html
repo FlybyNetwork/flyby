@@ -7,7 +7,7 @@
     <h2>Run a member</h2>
     <p>This starts a member for our public session in Europe, on a rented server with Ubuntu 24.04 and an Intel or AMD processor. Run it as root:</p>
     <pre data-name="On the server"><code>curl -fsSL https://raw.githubusercontent.com/FlybyNetwork/flyby/main/live/member.sh | sh -s -- --by "Your name"</code></pre>
-    <p>It installs Docker, gives the member a disk of its own, builds it and prints its key. To update it, run the same again: its key and blocks stay. To read what it says:</p>
+    <p>It installs Docker, gives the member a disk of its own, builds it and prints its key. To update it, run the same again. Its key and its memory stay, and the blocks of the last 24 hours. Older ones go for good, unless the line ends with <code>--keep-hours=</code>. To read what it says:</p>
     <pre data-name="On the server"><code>docker logs -f flyby-member</code></pre>
     <p>To try one for a day or two, on Linux or on Windows with Docker Desktop, this is enough:</p>
     <pre data-name="In a terminal, with Docker"><code>docker run -d --name flyby-member --restart unless-stopped -v flyby-member:/data $(docker build -q -f live/member.Dockerfile https://github.com/FlybyNetwork/flyby.git) --session https://session.flyby.network --by "Your name"</code></pre>
