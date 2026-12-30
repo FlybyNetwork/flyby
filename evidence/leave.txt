@@ -1,4 +1,31 @@
-29 December 2026, 18:54 to 18:59 UTC, commit 8177dc02, Stellar testnet
+After a full day's wait, 30 December 2026, 11:28 to 11:29 UTC, commit 6afa8419, Stellar testnet
+Two players leave a session through flyby.network/leave/, served from a clone, in Chrome on an Apple M1 Max.
+
+Hub CAZRJTUWZO565IWWMQSIXAZFXMOKM4AEBVLUNCDXPL7XSAAZWN3YMYQ5, with days of 17,280 ledgers, as on the public one.
+It is contracts/stellar/flyby_hub.wasm of commit 2f35ee3e6, of 29 December. The hub has changed since then.
+Its operator 1 had run a session and posted results. That session didn't run during the day, so nobody answered.
+
+29 December, 11:27:56 UTC: the operator is asked for a sign of life, and has until ledger 6521283
+  https://testnet.steexp.com/tx/2c71449a30d17d93dbd752d9f6b1a38cb0305377653d40feaf6dd8b3f1ac56ee
+19:01 UTC: the deposits of both players, made by a script. Each has one of their own, and one kept for their address on Stellar
+25 XLM  https://testnet.steexp.com/tx/fc225eb0b1787177764ca39e9c31c2e9b5e1c5e0f8ec66e122339894213a584d
+ 3 XLM  https://testnet.steexp.com/tx/97c0c0eaadbb79641d111d47871684633903d44083b506509f848b71e1c06ebd
+30 XLM  https://testnet.steexp.com/tx/f1c71d2d3db30b5018c19f71bf14d593953c347ba486d7d428c54bf88fb66ba0
+ 3 XLM  https://testnet.steexp.com/tx/e967dc9f3c53035aa15c3e84c7baba0622c0709a5df5394a48d3f55b0f45958f
+
+30 December, 11:28:52 UTC: player 1 presses "Take my money out", which closes the operator
+  https://testnet.steexp.com/tx/ece00e848849f1d721234c81a5aef23fc6479c7f7a11863193552ee8f8cbe167
+and pays 25 and 3 XLM to a wallet's account, GCPX7MED6VSBOZ6SDKCGTHPULEJYWVAGC2LCI3U7ZDCO3PCIJW5BDLS6
+  https://testnet.steexp.com/tx/5de839d2b1028c21a1bc1e627bbbf41ac2d6a0de2a2514fd64d9ce826f006d7f
+  https://testnet.steexp.com/tx/d41d3b1073d32813b37f5fc0ce37fdd2b478b070fd78682cd905299436998244
+Player 2 confirms with the passkey, which pays 30 and 3 XLM to its account, CCF35IXEIQUIFJHAPBVSWKHXSNACHPPUETLNACAJMNXIWHLVYYOQGVA7
+  https://testnet.steexp.com/tx/d24db6fc5f59131b37ae43f552a9aa49e6bffabef6f3246affb0ebcc3adbd8dd
+  https://testnet.steexp.com/tx/1ed7b903fcaf70974fce6ed93b8f6734d1386d45c8366f189175c33eb336b202
+
+Afterwards the accounts had 28 and 33 XLM more. For both the page says "The hub counts nothing for you".
+Others had deposits with that operator too, which this run left alone.
+
+With days of 5 ledgers, 29 December 2026, 18:54 to 18:59 UTC, commit 8177dc02, Stellar testnet
 Two players leave a session through flyby.network/leave/, served from a clone, in Chrome on an Apple M1 Max.
 
 Hub CC3M34UJFJ2DHDAOMVKEJJ4AH3RDDIUXGR6TZDE2RAAYSBZXJGQLWYWV, new. It is contracts/stellar/flyby_hub.wasm,
