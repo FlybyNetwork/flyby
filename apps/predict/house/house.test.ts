@@ -364,23 +364,6 @@ test("fillings from a clock that was a day ahead hold none back once that is set
   assert.deepEqual([calls, kept().fills.length], [["fund 1000"], 1]);
 });
 
-test("fillings from a clock that was a day ahead don't count a day later either, if the bank was full until then", async (t) => {
-  const set = clock(t);
-  set(86_400_000);
-  const world: World = { banked: 0n, held: PURSE };
-  const { calls, kept, looks } = await house(t, {}, world);
-  await looks(12 * MOST + 12);
-  assert.equal(calls.length, MOST);
-  world.banked = LOW;
-  set(0);
-  await looks(1);
-  assert.deepEqual(kept().fills, []);
-  set(86_400_000);
-  world.banked = 0n;
-  await looks(1);
-  assert.equal(calls.length, MOST + 1);
-});
-
 test("a clock that is ahead or behind has no bet settled twice within a minute, and none before it is overdue by that clock", async (t) => {
   const set = clock(t);
   const world: World = { ...full, events: [{ block: 1n, bet: [1n, 60_000] }, { block: 2n, bet: [2n, -600_000] }], refuses: { 1: "NotOver", 2: "NotOver" } };

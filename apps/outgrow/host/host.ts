@@ -49,12 +49,10 @@ interface Saved extends Room {
   given?: Spent;
 }
 
-/** Those of the last hour. One from later than now was noted by a clock that was wrong, and would count for as long. */
-const recent = (spent: Spent = [], now = Date.now()) => spent.filter((one) => one.at <= now && now - one.at < 3_600_000);
-
 /** Counts `amount` before it is sent, and gives how to take that back, or nothing if it would be more than `most` an hour. */
 export function spend(saved: { pocketed?: Spent; given?: Spent }, on: "pocketed" | "given", amount: bigint, most: bigint, now = Date.now()) {
-  const spent = recent(saved[on], now);
+  // One from later than now was noted by a clock that was wrong, and would count for as long.
+  const spent = (saved[on] ?? []).filter((one) => one.at <= now && now - one.at < 3_600_000);
   if (spent.reduce((sum, one) => sum + BigInt(one.amount), amount) > most) return;
   const one = { at: now, amount: String(amount) };
   saved[on] = [...spent, one];
@@ -101,13 +99,6 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
   }
 
   async function stock() {
-    // Also if nothing is spent, or what a wrong clock noted for later would count once its time comes.
-    for (const on of ["pocketed", "given"] as const) {
-      const kept = recent(saved[on]);
-      if (kept.length === (saved[on]?.length ?? 0)) continue;
-      saved[on] = kept;
-      store();
-    }
     await approve();
     // A deposit that was begun is finished first, or it would be taken for the next one.
     if (saved.deposit || (await flyby.balance(coin, purse.account.address)) < LOW) {

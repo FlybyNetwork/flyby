@@ -87,7 +87,7 @@ function mockClocks(apis: ("setInterval" | "setTimeout")[]) {
 }
 
 /** A host with an empty arena, a purse and a Stellar that takes each deposit once, however often it is asked. */
-async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; given(): unknown[]; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[]; wrong: Set<string>; well: string[] }) => Promise<void>, bots: string[] = [], rounds?: string) {
+async function withPurse(purse: number, deposit: string | undefined, work: (at: { purse: number; has: number; isLate: boolean; fails: boolean; sent: string[]; kept(): string | undefined; after(ms: number): Promise<string[]>; told: unknown[]; approvals: bigint[]; wrong: Set<string>; well: string[] }) => Promise<void>, bots: string[] = [], rounds?: string) {
   const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json"), key = "11".repeat(32);
   writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit, rounds }));
   const endClocks = mockClocks(["setInterval", "setTimeout"]);
@@ -95,7 +95,6 @@ async function withPurse(purse: number, deposit: string | undefined, work: (at: 
   const at = {
     purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[], wrong: new Set<string>(), well: [] as string[],
     kept: () => JSON.parse(readFileSync(file, "utf8")).deposit,
-    given: () => JSON.parse(readFileSync(file, "utf8")).given,
     after: async (ms: number) => {
       calls.length = 0;
       for (let i = 0; i < ms; i += 50) {
@@ -248,19 +247,6 @@ test("the bots and the gifts go on when a clock that was a day ahead is set righ
     await at.after(78_000);
     assert.ok(!spared!.has(0));
   }, ["22".repeat(32)]);
-});
-
-test("what a clock that was a day ahead noted as given is dropped once that is set right, also if nothing is given then", async () => {
-  await withPurse(480, undefined, async (at) => {
-    game.frames.push({ time: 0, players: new Map(), pieces: new Map(), lunges: new Map(), viruses: [], shots: [], dots: [] });
-    const now = Date.now, clock = mock.method(Date, "now", () => now() + 86_400_000);
-    assert.deepEqual(await at.after(5000), ["give"]);
-    assert.equal(at.given().length, 1);
-    game.sitters[0] = undefined;
-    clock.mock.restore();
-    assert.deepEqual(await at.after(61_000), []);
-    assert.deepEqual(at.given(), []);
-  });
 });
 
 test("the bots go a minute after the last person, also if a clock that was a day ahead is set right meanwhile", async () => {
