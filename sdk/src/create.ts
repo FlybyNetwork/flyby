@@ -82,7 +82,7 @@ Made ${name}. Building its contracts needs Rust with \`rustup target add wasm32v
 \`stellar\` 30 or newer: ${stellar}
 
   cd ${name}
-  npm run setup          once: the session's compiler, which takes some minutes
+  npm run setup          once: gets the session's compiler and its part of Rust
   npm run contracts      builds them, and again after you change them
   npm run dev            deploys them to our session and Stellar testnet, and serves the page
 

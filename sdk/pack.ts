@@ -89,7 +89,7 @@ export async function release(file: Buffer, folder: string, site = SDK) {
 }
 
 /** What a packed file is made of, with the crates it leads to. */
-const PARTS = ["engine", "stellar", "sdk", "contracts/build.sh", "contracts/sources.sh", "gateway/src/version.ts", "new.ts", "package.json", "tsconfig.json", "LICENSE", "apps/starter"];
+export const PARTS = ["engine", "stellar", "sdk", "contracts/build.sh", "contracts/sources.sh", "contracts/stellar", "gateway/src/build.ts", "gateway/src/setup.ts", "gateway/src/version.ts", "new.ts", "package.json", "tsconfig.json", "LICENSE", "apps/starter"];
 
 /** The newest commit that anybody can get from GitHub, if it has all of that as this checkout has it. */
 export function publicCommit(repository = REPOSITORY, checkout = root) {

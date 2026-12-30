@@ -38,7 +38,7 @@ npm run dev</code></pre>
 <p>Then open the address it prints, usually <a href="http://127.0.0.1:5180">127.0.0.1:5180</a>, and press the buttons from left to right. <a href="/docs/first-app/">Your first app</a> goes on from here.</p>
 <details>
 <summary>What each command does, and a second app</summary>
-<p><code>setup</code> gets the session's compiler, and you need it only once. Run <code>contracts</code> again after you change a contract. A changed contract is built in under a minute.</p>
+<p><code>setup</code> gets the session's compiler, and you need it only once. It fetches ours, and builds Thruput's own with <code>npm run setup -- --compile</code> or where ours doesn't run. Run <code>contracts</code> again after you change a contract. A changed contract is built in under a minute.</p>
 <p>To add another app like it, with contracts of its own, run <code>npm run new -- orchard</code> in the project. <code>npm run contracts -- orchard</code> builds it, and <code>npm run dev -w @flyby/orchard</code> runs it.</p>
 <p>Some versions of npm warn that they don't know <code>allow-remote</code>. Leave it in the project's <code>.npmrc</code>, as npm 12 needs it.</p>
 </details>

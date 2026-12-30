@@ -67,7 +67,7 @@ impl Count {
 <pre data-name="apps/garden/contract/src/lib.rs"><code>#[path = "../../stellar/src/record.rs"]
 pub mod record;</code></pre>
 <ul>
-<li><code>record!</code> comes from <code>flyby-stellar</code> in one and from <code>flyby-engine</code> in the other. It adds <code>to_state</code> and <code>from_state</code>, with the same bytes on both sides.</li>
+<li><code>record!</code> comes from <code>flyby-stellar</code> in one and from <code>flyby-engine</code> in the other. It adds <code>to_state</code> and <code>from_state</code>, with the same bytes on both sides. In a test of the session's contract, <code>from_state_bytes</code> reads the state of a <code>CommitEvent</code>.</li>
 <li>A field is a <code>u32</code>, <code>i32</code>, <code>u64</code>, <code>i64</code>, <code>u128</code>, <code>i128</code>, <code>bool</code>, <code>Address</code>, <code>BytesN&lt;32></code> of any length, or another record. A list needs an encoding of your own.</li>
 <li>Rules that need no storage, such as <code>add</code>, can go there too. Then both contracts have the same ones.</li>
 <li id="record-size">A record has 768 bytes at most, or it doesn't build. That's what an <a href="/docs/commits/">action</a> can carry. A session function that returns it can answer with 1,024, where a <code>bool</code> or a short <code>BytesN</code> takes at least 4. The hub itself takes up to 4,096, for an encoding of your own.</li>
