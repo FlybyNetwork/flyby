@@ -206,6 +206,6 @@ export class Posting {
     }
     await this.#books.told(number, changes);
     this.#most = Math.min(MOST, this.#most * 2);
-    this.#state = { posted: this.#now() };
+    this.#state = { posted: this.#now(), putOff: this.#state.putOff };
   }
 }

@@ -537,6 +537,23 @@ test("results that cost much come less often, and new accounts are let in by tim
   assert.equal(hub.said.size, 701);
 });
 
+test("results that were put off stay so, and are told as that, when a cash-out brings its own along", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
+  bothClocks(t);
+  const { add, hub, posting, round, include } = start(t, 300_000);
+  add(mint(ANN, usd(50)), send(ANN, BEN, usd(20)));
+  // A tenth of a day's 500 XLM.
+  hub.fee = 500_000_000n;
+  await round();
+  assert.equal(posting.health().putOff, 8640);
+  t.mock.timers.tick(100_000);
+  add(send(ANN, BEN, usd(5)));
+  const { number } = hub;
+  await include(BEN);
+  assert.equal(hub.number, number + 1n);
+  assert.deepEqual([posting.health().seconds, posting.health().putOff], [0, 8540]);
+});
+
 test("a server that is behind changes nothing of what is known", async (t) => {
   const { books, add, hub, signal, round } = start(t);
   add(mint(ANN, usd(50)), send(ANN, BEN, usd(20)));
