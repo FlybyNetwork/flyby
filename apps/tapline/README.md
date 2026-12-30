@@ -92,6 +92,8 @@ One operator runs the session and posts the prices. Read
 - **Both prices** are made from eleven exchanges, five of them with spot and futures, without the two highest and two lowest. Someone who
   pushes many at once can still move them. For XLM that's cheap: in our count it costs about $14 to move it by 0.027% for a moment, three
   of its smallest rows, with about $12,400 at hand ([output](../../evidence/push.txt)). That's enough to touch a square.
+  A push can win what a column sets aside for one side of the price, and for both sides if the price also goes there and back:
+  $5,000 a column at the most on Bitcoin, and $4,000 on XLM.
 - **A long gap in the prices costs the pool, on average.** If more than two of a column's five seconds have no price, untouched stakes come back, and
   squares touched before are still paid.
 - **The total held** that goes to Stellar is all the test dollars the market has. Those sent straight to its address count too, though they

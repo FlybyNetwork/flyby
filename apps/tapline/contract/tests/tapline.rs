@@ -1461,6 +1461,53 @@ fn a_column_cannot_lose_more_than_its_room_to_one_side() {
     assert!(g.tap_of("alice", 2, ROW_NOW - 3).is_some());
 }
 
+/// A tap's side is where its box was when it came. If the price goes there and back between the taps, one push touches boxes of both.
+#[test]
+fn one_push_wins_no_more_than_what_both_sides_of_a_column_have() {
+    let g = Game::new();
+    g.open(3);
+    let room = FUND / 40;
+    let far = PRICE + 4 * ROW;
+    let mut taps = vec![];
+    for (ms, price, row, side) in [(1000, PRICE, ROW_NOW + 2, 1), (3000, far, ROW_NOW + 3, 0)] {
+        // Nothing is sold after a second without a price.
+        g.price(ms - 1000, PRICE);
+        g.price(ms, price);
+        for name in g.crowd(12) {
+            let left = g.rooms(3).unwrap()[side];
+            let line = g.line(g.column + 3, PRICE, 13);
+            let pays = line.pays[(row - line.row) as usize] as i128;
+            let stake = left / 4 * 90 / (pays - 100);
+            if stake >= 10 && g.tap(name, 3, row, stake, 0).is_success() {
+                taps.push((name, row));
+            }
+            g.next_block();
+        }
+        let left = g.rooms(3).unwrap()[side];
+        assert!(left < room / 5, "{left} of {room}");
+    }
+    for second in 4..=14 {
+        g.price(second * 1000, PRICE);
+    }
+    let staked: i128 = {
+        let all = taps.iter().map(|(name, row)| g.tap_of(name, 3, *row));
+        all.map(|tap| tap.unwrap().stake).sum()
+    };
+    g.price((3 * COLUMN * 1000) as i64 + 100, PRICE);
+    g.hold(3, far);
+    let had = g.balance("tapline");
+    for (name, row) in &taps {
+        g.settle(name, 3, *row).assert_success();
+        g.next_block();
+    }
+    let won = had - g.balance("tapline") - staked;
+    assert!(won > room * 3 / 2 && won <= 2 * room, "{won} of {room}");
+    g.close(3).assert_success();
+    g.next_block();
+    // All of it was set aside, and the rest is back in the pool.
+    assert_eq!(g.free(), FUND - won);
+}
+
 #[test]
 fn columns_open_and_close_once() {
     let g = Game::new();

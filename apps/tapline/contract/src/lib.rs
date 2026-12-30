@@ -37,8 +37,8 @@ const STALE: u64 = SECOND / 2;
 const WARM_UP: u64 = 60;
 /// Seconds to either side in which a price will do for one that is missing.
 const NEAR: u64 = 5;
-/// A column can lose at most this part of the free pool to boxes above the price, and as much to the others: whoever
-/// pushes the price one way wins no more than that, with however many accounts.
+/// A column can lose at most this part of the free pool to boxes above the price as they are tapped, and as much to the others.
+/// A push one way wins no more than that, but both if the price also goes there and back, with however many accounts.
 const ROOM: i128 = 40;
 /// Of what is left of it, one player's taps can win at most this part, so there is always some for the others.
 const SHARE: i128 = 4;
