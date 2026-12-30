@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -18,6 +18,8 @@ const text = (file: string) => readFileSync(new URL(`../${file}`, import.meta.ur
 // Without what was deleted and not committed yet.
 const all = kept().filter((file) => existsSync(new URL(`../${file}`, import.meta.url)));
 const about = JSON.parse(text("package.json")) as { version: string };
+/** Why a test is left out that makes the archive. A cargo that is there but fails is no reason. */
+const skip = (spawnSync("cargo", ["--version"]).error as NodeJS.ErrnoException | undefined)?.code === "ENOENT" && "needs Rust, https://rustup.rs";
 
 test("the core's archive has all that its files import, and nothing of another app", () => {
   const files = coreFiles(all);
@@ -117,7 +119,7 @@ test("the look into an archive reads each kind of tar", () => {
   assert.deepEqual(look(pax("SCHILY.xattr.user.note", "mine"), entry("one/a")), ["one/a has SCHILY.xattr.user.note"]);
 });
 
-test("the real archive and the SDK's file show nothing of this computer, also where it makes them in /tmp", (t) => {
+test("the real archive and the SDK's file show nothing of this computer, also where it makes them in /tmp", { skip }, (t) => {
   const at = folder(t), before = process.env.TMPDIR;
   t.after(() => (before === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = before)));
   for (const TMPDIR of ["/tmp", at]) {
@@ -174,7 +176,7 @@ test("a release waits for the public commit, a free tag and the SDK's file on th
   assert.deepEqual(said.trim().split("\n"), ["release", "create", "v1.2.3", "--target", rev, "--title", "Flyby 1.2.3", "--latest", "--notes-file", ...paths]);
 });
 
-test("a release takes the last one's place, with the very file that the site has, and sums that fit", async (t) => {
+test("a release takes the last one's place, with the very file that the site has, and sums that fit", { skip }, async (t) => {
   const rev = "0".repeat(40), to = join(folder(t), "release"), sdk = fileOf(rev), core = `flyby-core-${about.version}.tar.gz`;
   // The same contents in other bytes, as another computer packs them.
   const theirs = gzipSync(gunzipSync(pack(rev)), { level: 1 });
