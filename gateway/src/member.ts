@@ -1147,10 +1147,9 @@ export async function startMember(options: MemberOptions) {
     get session() {
       return session;
     },
-    /** How many blocks its engine keeps, and in how many hours the next ones go. One that lets old ones go has to look first. */
-    get kept() {
-      if (!newest) return options.keepHours ? undefined : { blocks: seen.height, goesIn: Infinity };
-      return { blocks: seen.height - newest.oldest(), goesIn: newest.goesIn() };
+    /** How many blocks its engine keeps. Before it has looked, one that lets old ones go says none. */
+    get blocks() {
+      return newest ? seen.height - newest.oldest() : options.keepHours ? 0 : seen.height;
     },
     get isStarting() {
       return isStarting;

@@ -114,17 +114,13 @@ export function lasting() {
 const EXT4 = 0xef53;
 /** The engine keeps a file for each block in one folder. On ext4 that folder was full at 8.4 million, with the disk nearly empty. */
 const EXT4_BLOCKS = 8_400_000;
-/** At full speed. */
-const BLOCKS_AN_HOUR = 360_000;
 
 /** What to say of a disk that takes no more blocks long before it is full. Linux does not tell us whether it was made with `large_dir`. */
-export function endsEarly(type: number, { blocks, goesIn }: { blocks: number; goesIn: number }, isMember = false) {
-  if (type !== EXT4 || (blocks < EXT4_BLOCKS * 0.7 && blocks + goesIn * BLOCKS_AN_HOUR < EXT4_BLOCKS)) return;
-  const letsGo = goesIn < Infinity;
-  const why = `The ${isMember ? "member" : "session"}'s folder is on ext4. Unless that was made with large_dir, the engine stops for good at about 8.4 million blocks, a day at full speed`;
-  if (isMember) return `${why}. It has ${(blocks / 1e6).toFixed(1)} million. ${letsGo ? "With fewer --keep-hours old ones go sooner. " : ""}On a server with Ubuntu, live/member.sh gives a new member a disk that takes them all. Its folder can't move there, so do it before this one signs, or have the operator put the new one in its place`;
-  if (letsGo) return `${why}, and this one can get there before enough old ones go. Start it with fewer --keep-hours`;
-  return blocks < EXT4_BLOCKS * 0.7 ? `${why}. Use XFS for a session that is to last, or --keep-hours with our build of the engine` : `${why}, and it is past ${EXT4_BLOCKS * 0.7 / 1e6} million. Start a new session on XFS soon`;
+export function endsEarly(type: number, blocks: number, member?: { letsGo: boolean }) {
+  if (type !== EXT4 || (member?.letsGo && blocks < EXT4_BLOCKS * 0.7)) return;
+  const why = `The ${member ? "member" : "session"}'s folder is on ext4. Unless that was made with large_dir, the engine stops for good at about 8.4 million blocks, a day at full speed`;
+  if (member) return `${why}. It has ${(blocks / 1e6).toFixed(1)} million. On a server with Ubuntu, live/member.sh gives a new member a disk that takes them all. Its folder can't move there, so do it before this one signs, or have the operator put the new one in its place`;
+  return blocks < EXT4_BLOCKS * 0.7 ? `${why}. Use XFS for a session that is to last` : `${why}, and it is past ${EXT4_BLOCKS * 0.7 / 1e6} million. Start a new session on XFS soon`;
 }
 
 /** Whether it is time to slow down, and whether to take only cash-outs: a full disk or memory stops the engine for good. */

@@ -82,18 +82,14 @@ test("a session slows down before it takes only cash-outs, for its disk and for 
 
 test("a session on ext4 is told at its start, and again in good time, that its folder fills up", () => {
   const [ext4, xfs] = [0xef53, 0x58465342];
-  const all = (blocks: number) => ({ blocks, goesIn: Infinity });
-  assert.match(endsEarly(ext4, all(2))!, /Use XFS/);
-  assert.match(endsEarly(ext4, all(5_880_000))!, /Start a new session on XFS soon/);
-  assert.match(endsEarly(ext4, all(2_000_000), true)!, /^The member's folder is on ext4\..* It has 2\.0 million\. .*live\/member\.sh/);
-  for (const isMember of [false, true]) {
-    assert.equal(endsEarly(xfs, all(20_000_000), isMember), undefined);
-    // One that lets old blocks go is told if it can have that many before they do. With 12 hours that's 12.5 at first, and half an hour later on.
-    for (const [blocks, goesIn] of [[0, 12.5], [2_000_000, 12.5], [4_500_000, 0.5]] as const) assert.equal(endsEarly(ext4, { blocks, goesIn }, isMember), undefined);
-    for (const [blocks, goesIn] of [[4_500_000, 12.5], [5_000_000, 12.5], [5_800_000, 12.5], [6_000_000, 0.5]] as const) {
-      assert.match(endsEarly(ext4, { blocks, goesIn }, isMember)!, /^The (session|member)'s folder is on ext4.* fewer --keep-hours/);
-    }
-  }
+  assert.match(endsEarly(ext4, 2)!, /Use XFS/);
+  assert.match(endsEarly(ext4, 5_880_000)!, /Start a new session on XFS soon/);
+  assert.match(endsEarly(ext4, 2_000_000, { letsGo: false })!, /^The member's folder is on ext4\..* It has 2\.0 million\. .*live\/member\.sh/);
+  assert.equal(endsEarly(xfs, 20_000_000), undefined);
+  assert.equal(endsEarly(xfs, 20_000_000, { letsGo: false }), undefined);
+  // One that lets old blocks go is only told if it has that many at once.
+  assert.equal(endsEarly(ext4, 2_000_000, { letsGo: true }), undefined);
+  assert.match(endsEarly(ext4, 6_000_000, { letsGo: true })!, /^The member's folder is on ext4/);
 });
 
 test("an address gets storage tokens for less than a third of the engine's memory", () => {

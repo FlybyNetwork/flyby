@@ -40,7 +40,6 @@ test("a session keeps the blocks that it made in the last hours it ran, also ove
   await until(() => world.tip >= 150, "it never looked");
   await newest.stop();
   assert.deepEqual([newest.oldest(), keepFrom()], [1, 0]);
-  assert(newest.goesIn() > HOURS / 24 && newest.goesIn() <= HOURS * 10 / 24, `${newest.goesIn() / HOURS}`);
   newest = start();
   await until(() => newest.oldest() > 50, "nothing went");
   await newest.stop();
@@ -48,9 +47,7 @@ test("a session keeps the blocks that it made in the last hours it ran, also ove
   assert.deepEqual([newest.oldest(), keepFrom()], [world.tip - 240, world.tip - 240]);
   assert.deepEqual(world.forgotten.map(([from]) => from), [1, ...world.forgotten.slice(0, -1).map(([, to]) => to)]);
   // Switched off, what is gone stays gone.
-  assert(newest.goesIn() <= HOURS / 24);
   const off = start({ hours: 0 });
-  assert.equal(off.goesIn(), Infinity);
   assert.equal(off.oldest(), newest.oldest());
   assert.deepEqual(world.errors, []);
 });

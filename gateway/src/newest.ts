@@ -97,8 +97,6 @@ export function startNewest(o: NewestOptions) {
   return {
     /** The first block whose events and receipts are still there. */
     oldest: () => kept.oldest,
-    /** How many hours it has to run until the next ones go. */
-    goesIn: () => (partMs ? ((PARTS + 1 - kept.marks.length) * partMs - (kept.ran ?? 0)) / 3_600_000 : Infinity),
     stop: async () => {
       stop.abort();
       await running;
