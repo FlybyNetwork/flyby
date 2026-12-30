@@ -174,19 +174,23 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
   }
 
   const failed = (job: string, e: unknown) => report({ kind: "retrying", job, why: e instanceof Error ? e.message : String(e) });
+  /** A time of day by the clock that nobody sets, which all waits go by. */
+  const steady = (at: number) => performance.now() + at - Date.now();
   const due = new Map<string, number>();
   let isPlaying = false;
   async function play() {
     if (isPlaying) return;
     isPlaying = true;
     for (const lot of [...saved.lots]) {
+      // Noted by a clock that was ahead, it would never count as lost.
+      lot.at = Math.min(lot.at, Date.now());
       const names = wallets.map((_, i) => `${lot.app} ${lot.auction} ${i}`);
       for (const [i, name] of names.entries()) {
-        if (Date.now() < (due.get(name) ?? 0)) continue;
-        due.set(name, await step(lot, i).then((next) => next ?? Infinity, (e) => {
+        if (performance.now() < (due.get(name) ?? 0)) continue;
+        due.set(name, await step(lot, i).then((next) => steady(next ?? Infinity), (e) => {
           failed(`lot ${name}`, e);
           // One that could be read once is there, however long the session is away.
-          return !lot.isRead && Date.now() - lot.at > LOST_MS ? Infinity : Date.now() + LOOK_MS;
+          return !lot.isRead && Date.now() - lot.at > LOST_MS ? Infinity : performance.now() + LOOK_MS;
         }));
       }
       if (names.some((name) => due.get(name) !== Infinity)) continue;
@@ -201,7 +205,7 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
   /** Whether somebody is there. A session that does not say when it rests makes few blocks then. */
   async function isAwake() {
     if (isAlone()) return false;
-    const now = { height: (await client.getChainTip()).blockHeight, at: Date.now() };
+    const now = { height: (await client.getChainTip()).blockHeight, at: performance.now() };
     const rate = before ? (Number(now.height - before.height) * 1000) / Math.max(1, now.at - before.at) : 0;
     before = now;
     return rate >= RESTING;
@@ -211,15 +215,15 @@ export async function startHouse(flyby: Flyby, { app, home }: { app: string; hom
   /** All that the seller's account on Stellar sends, one thing after another, or two would take the same number. The bids go
    * on beside it. */
   async function trade() {
-    if (isTrading || Date.now() < sellAt) return;
+    if (isTrading || performance.now() < sellAt) return;
     isTrading = true;
-    sellAt = Date.now() + LOOK_MS;
+    sellAt = performance.now() + LOOK_MS;
     const awake = await isAwake().catch((e) => failed("look", e));
-    if (awake && Date.now() >= stockAt) {
-      stockAt = Date.now() + STOCK_MS;
+    if (awake && performance.now() >= stockAt) {
+      stockAt = performance.now() + STOCK_MS;
       await approve().then(fill).catch((e) => failed("stock", e));
     }
-    if (awake) sellAt = await sell().catch((e) => (failed("sell", e), Date.now() + 30_000));
+    if (awake) sellAt = await sell().then(steady, (e) => (failed("sell", e), performance.now() + 30_000));
     isTrading = false;
   }
 
