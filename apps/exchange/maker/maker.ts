@@ -30,6 +30,8 @@ const MISSES = 4;
 /** Blocks the list of trades may be behind: about two seconds. */
 const LATE = 200n;
 const RESTOCK_MS = 600_000;
+/** How often it writes down what its trades came to. */
+const STORE_MS = 60_000;
 /** A price this much off the one before, as a part of it, has to hold for a while first. */
 const JUMP = 0.02;
 const HOLDS_MS = 60_000;
@@ -41,6 +43,14 @@ const UNKNOWN = 0.005;
 const ENOUGH = 1n << 100n;
 const { config, depth, place, orders } = Exchange.v0_1;
 const { TradeEvent } = exchange.v0_1;
+
+/** What the trades of the blocks `from` up to and without `next` come to. */
+interface Sum {
+  from: string;
+  next: string;
+  lots: number;
+  spent: number;
+}
 
 interface Saved {
   stellar: string;
@@ -55,8 +65,20 @@ interface Saved {
   deposit?: string;
   /** What the book was made from. */
   hash?: string;
-  /** The block today's trades are counted from, and the funds its loss is a part of. */
-  day?: { date: string; block?: string; began?: Funds; stopped?: boolean };
+  day?: {
+    date: string;
+    /** Where the day began. An earlier version writes and reads only this, and none of the sums. */
+    block?: string;
+    /** All of today's trades. The session may have let their blocks go by the next start. */
+    all?: Sum;
+    /** Those since its loss was last looked at, which the next day begins with. */
+    unseen?: Sum;
+    /** Both with the newest blocks too, while it has nothing in the book. Then no trade is missing, even if the blocks after them are gone. */
+    whole?: { all: Sum; unseen: Sum; began?: Funds };
+    /** The funds its loss is a part of. */
+    began?: Funds;
+    stopped?: boolean;
+  };
 }
 
 export interface MakerOptions {
@@ -79,7 +101,18 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const seed = () => randomBytes(32).toString("hex");
     return { stellar: seed(), engine: seed() };
   });
-  const store = () => save(file, saved);
+  /** Whether its file says that it has nothing in the book. */
+  let isEmptyNoted = !!saved.day?.whole;
+  const store = () => {
+    const { day } = saved;
+    // An earlier version doesn't know `whole` and would leave it there. But it writes `began` before it trades, and that tells.
+    save(file, day?.whole ? { ...saved, day: { ...day, began: undefined, whole: { ...day.whole, began: day.began } } } : saved);
+    isEmptyNoted = !!day?.whole;
+  };
+  if (saved.day?.whole) {
+    if (saved.day.began) saved.day.whole = undefined;
+    else saved.day.began = saved.day.whole.began;
+  }
   let last: Promise<unknown> = Promise.resolve();
   /** One transaction of `owner` after the other, as two at once would have the same number. */
   const inTurn = <T>(send: () => Promise<T>) => {
@@ -134,21 +167,34 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     store();
   }
 
+  /** The block from which on it has had nothing in the book. */
+  let emptyAt: bigint | undefined;
+  /** Before its offers are out, so that its file never says that nothing is while something can trade. */
+  function offers() {
+    emptyAt = undefined;
+    if (saved.day) saved.day.whole = undefined;
+    if (isEmptyNoted) store();
+  }
+
   /** Says how many of the new offers found no room. */
-  async function put(offers: Offer[], until = 0) {
+  async function put(wanted: Offer[], until = 0) {
+    if (wanted.length) offers();
     const { receipt } = await run(
       wallet,
       place.invocation(app, gas(), {
-        orders: offers.map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true, until: BigInt(until) })),
+        orders: wanted.map((o) => ({ buy: o.buy, price: BigInt(o.price), lots: BigInt(o.lots), rest: true, until: BigInt(until) })),
         replace: true,
       }),
       place,
     );
+    if (!wanted.length) emptyAt = receipt.blockHeight;
     return answers(receipt).filter((o) => !o.open && !o.traded).length;
   }
 
   async function mine() {
-    const { value } = await orders.view({ client, address: app, args: { owner: me } });
+    const { value, stateBlockHeight } = await orders.view({ client, address: app, args: { owner: me } });
+    if (value.bids.length || value.asks.length) offers();
+    else emptyAt ??= stateBlockHeight;
     const side = (buy: boolean, list: typeof value.bids) =>
       list.map((o) => ({ id: Number(o.id), buy, price: Number(o.price), lots: Number(o.lots), until: Number(o.until) }));
     return [...side(true, value.bids), ...side(false, value.asks)];
@@ -169,23 +215,36 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
   }
 
   const filters = [TradeEvent.filter({ addresses: [app], topics: { maker: me } }), TradeEvent.filter({ addresses: [app], topics: { taker: me } })];
-  let known: { from: bigint; next: bigint; trades: (Trade & { block: bigint })[] } | undefined;
-  /** All it has traded since block `from`. The newest blocks are read again each time: more can join them, and a kill can
-   * undo the last. */
-  async function tradesSince(from: bigint, tip: bigint) {
-    if (known?.from !== from) known = { from, next: from, trades: [] };
-    const count = known;
-    const trades = count.trades.filter((t) => t.block < count.next);
+  const sumFrom = (block: bigint | string): Sum => ({ from: String(block), next: String(block), lots: 0, spent: 0 });
+  /** With the trades that are new to it, up to block `until`. */
+  function plus(sum: Sum, trades: (Trade & { block: bigint })[], until: bigint): Sum {
+    const from = BigInt(sum.next);
+    if (until <= from) return sum;
+    const its = trades.filter(({ block }) => block >= from && block < until).map((t) => ({ ...t, lots: t.bought ? t.lots : -t.lots }));
+    return { ...sum, next: String(until), lots: its.reduce((all, t) => all + t.lots, sum.lots), spent: its.reduce((all, t) => all + t.lots * t.price, sum.spent) };
+  }
+  /** Adds the day's new trades to its sums, and returns the newest, which are read again each time: more can join them, and a kill can
+   * undo the last. Without all of the trades its loss is not known, so then it stops for the day. */
+  async function count(day: NonNullable<Saved["day"]>, tip: bigint) {
+    day.all ??= sumFrom(day.block ?? tip);
+    day.unseen ??= day.all;
+    day.block = day.all.from;
+    const from = BigInt(day.all.next);
+    const trades: (Trade & { block: bigint })[] = [];
     let cursor: string | null = null;
     let upTo: bigint | undefined;
     do {
       const page: Awaited<ReturnType<typeof client.getEvents>> = await client.getEvents(
-        cursor ? { filters, cursor } : { filters, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: count.next } } },
+        cursor ? { filters, cursor } : { filters, start: { order: "ascending", anchor: { kind: "atHeight", blockHeight: from } } },
       ).catch((e) => {
         const oldest = oldestKept(e);
-        if (oldest !== undefined && oldest > count.next) {
-          report({ kind: "uncounted", from: Number(count.next), until: Number(oldest) });
-          count.next = oldest;
+        if (oldest !== undefined && oldest > from && day.whole) {
+          const after = (sum: Sum) => (BigInt(sum.next) < oldest ? { ...sum, next: String(oldest) } : sum);
+          [day.all, day.unseen] = [after(day.whole.all), after(day.whole.unseen)];
+        } else if (oldest !== undefined && oldest > from) {
+          report({ kind: "uncounted", from: Number(from), until: Number(oldest) });
+          day.stopped = true;
+          store();
         }
         throw e;
       });
@@ -200,9 +259,18 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       }
       cursor = page.nextCursor;
     } while (cursor);
-    count.trades = trades;
-    if (upTo! - LATE > count.next) count.next = upTo! - LATE;
-    return trades;
+    const sums = (until: bigint) => ({ all: plus(day.all!, trades, until), unseen: plus(day.unseen!, trades, until) });
+    day.whole = emptyAt !== undefined && emptyAt < upTo! ? sums(upTo!) : undefined;
+    Object.assign(day, sums(upTo! - LATE));
+    const next = BigInt(day.all.next);
+    return { all: day.all, newest: trades.filter(({ block }) => block >= next), upTo: upTo! };
+  }
+  /** Counts to the end while it does not trade: the session may let the blocks go before it does again. */
+  async function finish(tip: bigint) {
+    const { day } = saved;
+    if (!day || day.stopped || (day.whole && isEmptyNoted)) return;
+    // What fails is tried again each round, and it offers nothing before that worked.
+    if (day.whole || (await count(day, tip).then(() => true, () => false))) store();
   }
 
   /** Fetches test tokens of whichever kind has run low. */
@@ -219,8 +287,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
           store();
         },
       }));
-      for (const end = Date.now() + 90_000; (await flyby.balance(base, me)) < stock.base; await sleep(200)) {
-        if (Date.now() > end) throw new Error("The deposit did not arrive");
+      for (const end = performance.now() + 90_000; (await flyby.balance(base, me)) < stock.base; await sleep(200)) {
+        if (performance.now() > end) throw new Error("The deposit did not arrive");
       }
       await lasting(flyby);
       saved.deposit = undefined;
@@ -237,11 +305,10 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     }
   }
 
-  /** The block up to which its trades were last counted. */
-  let counted: bigint | undefined;
+  let stored = -Infinity;
   let missed = 0;
   let heard = { at: 0n, when: 0 };
-  let restocked = 0;
+  let restocked = -Infinity;
   let steady = { price: 0, from: 0 };
   let moved: number | undefined;
   let state = "";
@@ -267,14 +334,15 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     };
     const wait = async (why = "no fresh price") => {
       if ((await mine()).length) await put([]);
+      await finish(tip);
       now(why);
     };
     if (!latest || old()) return wait(isAhead() ? "its price is from later than this computer's clock" : undefined);
     const price = fromFeed(Number(latest.price));
     // A wrong price would not even look like a loss, as trades are counted at it.
     const jumped = steady.price > 0 && Math.abs(price / steady.price - 1) > JUMP;
-    steady = { price, from: jumped ? Date.now() + HOLDS_MS : steady.from };
-    if (Date.now() < steady.from) return wait("the price jumped");
+    steady = { price, from: jumped ? performance.now() + HOLDS_MS : steady.from };
+    if (performance.now() < steady.from) return wait("the price jumped");
     // A deposit on its way is seen through first.
     const others = isAlone?.() && !saved.deposit ? await alone() : undefined;
     const held = await holdings();
@@ -287,44 +355,48 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
     const { open, funds } = held;
     const date = new Date().toISOString().slice(0, 10);
     if (saved.day?.date !== date) {
-      // Its offers can trade while it is away, so a new day has what the last one did not count. After
-      // a restart that is not known, and it has all of a day that did not end in a stop.
-      const last = saved.day?.stopped ? undefined : saved.day?.block;
-      saved.day = { date, block: counted === undefined ? last : String(counted) };
+      // Its offers can trade while it is away, so a new day has what the last one did not count.
+      const last = saved.day?.stopped ? undefined : saved.day;
+      saved.day = { date, block: last?.unseen?.from ?? last?.block, all: last?.unseen, whole: last?.whole && { ...last.whole, all: last.whole.unseen } };
     }
     const { day } = saved;
-    day.block ??= String(tip);
     if (day.stopped) {
-      counted = tip;
       // The engine can lose its newest block, and with it the call that took these away.
       if (open.length) await put([]);
       return now("stopped for today");
     }
     const low = Object.values(scarce(price, funds, settings, stock)).includes(true);
     // It does not trade while a deposit is on its way, or its arrival could not be told.
-    if (saved.deposit || (low && Date.now() - restocked > RESTOCK_MS)) {
+    if (saved.deposit || (low && performance.now() - restocked > RESTOCK_MS)) {
       // With nothing on offer, no trade can slip in after the count.
       if (open.length) return void (await put([]));
+      await finish(tip);
       day.began = undefined;
       store();
       now("restocking");
       // If this fails with nothing on its way, it trades on and asks again in a minute.
-      restocked = Date.now() - RESTOCK_MS + 60_000;
+      restocked = performance.now() - RESTOCK_MS + 60_000;
       await restock(price);
-      restocked = Date.now();
+      restocked = performance.now();
       return;
     }
     if (!day.began) {
       day.began = funds;
       store();
     }
-    const made = result(await tradesSince(BigInt(day.block), tip), price);
-    counted = tip;
+    const { all, newest, upTo } = await count(day, tip);
+    const made = all.lots * price - all.spent + result(newest, price);
+    day.unseen = sumFrom(upTo);
+    if (day.whole) day.whole.unseen = day.unseen;
     if (made < -settings.loss * worth(day.began, price)) {
       if (open.length) await put([]);
       day.stopped = true;
       store();
       return now("stopped for today", { made });
+    }
+    if ((day.whole && !isEmptyNoted) || performance.now() - stored > STORE_MS) {
+      store();
+      stored = performance.now();
     }
     const seen = fromFeed(Number(latest.fast > latest.slow ? latest.fast : latest.slow));
     const warm = latest.at / 1_000_000_000n >= latest.since + WARM;
@@ -377,6 +449,8 @@ export async function startMaker(flyby: Flyby, { file, app: joined, settings, st
       endSaves?.();
       await work;
       await put([]);
+      // The list of trades can be a moment behind.
+      for (let tries = 0; tries < 30 && saved.day && !saved.day.stopped && !isEmptyNoted; tries++) await finish(emptyAt!).then(() => sleep(100));
     },
   };
 }
