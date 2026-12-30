@@ -1,6 +1,6 @@
 name: check
 on:
-  push:
+  push: { branches: ["**"] }
   pull_request:
   workflow_dispatch:
 permissions:

@@ -1,7 +1,7 @@
 name: core
 # Makes the archive of the core that a release has. A machine that never had this repository then goes by the archive's README.
 on:
-  push:
+  push: { branches: ["**"] }
   pull_request:
   schedule:
     - cron: "47 3 * * *"
