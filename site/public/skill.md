@@ -236,11 +236,11 @@ For one board that all share, copy [`apps/board`](https://github.com/FlybyNetwor
 `deploy.ts`, `join` locks it, and `lends` names its key and the two functions of your Stellar contract that bring it home, `close` (asks for the release) and `rollback` (if the session is gone). `--stop` and `--replace` need them. Once the record was released, also by your own contract, `node deploy.ts` locks it again only with `--go-on`. `apps/outgrow` is a whole game on one, with money in it.
 
 - Anybody can call what you don't restrict. A commit takes the record for itself, and other calls wait for a later block. So refuse one that comes within a few seconds of the last, by `get_block_timepoint()`, which counts nanoseconds, but never one from your own timer. What it refused still has to be saved, also if nobody calls again: a timer in the contract does that, as in `apps/board`.
-- End a round in the contract, with a timer as `apps/board` does. Pages would all send that call at once, or none would if nobody has one open. Pass the round's number with each call, so a late one doesn't count in the next round.
+- End a round in the contract, with a timer as `apps/board` does. Pages would all send that call at once, or none would if nobody has one open. Pass the round's number with each call, so a late one doesn't count in the next round. More calls land between the one that decides a round and the timer, so have each check whether it's decided, or they can still change the winner.
 - What a call reads after it has added may lack what others added in the same block. So don't log the new total in an event: let the page read it.
 - The number of the lock is a new one after each release. Ask `flyby.record(home, key)` for it once and keep it, as that goes to Stellar and takes time. Read the session with a function that gives `null` when the record isn't there, like the counter's `record`: its `count` gives 0 then, and your page couldn't tell. On `null` drop the number, wait three seconds, ask again and read with what it gives, over and over until you get a record. A new number shows on Stellar before its record is on the session.
 
-`get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players. If a balance can be refilled for free, don't rank players by it: take their best round.
+`get_caller()` says who plays, by a key the page makes with `flyby.wallet`. Keys are free, so one person can be many players. If a balance can be refilled for free, don't rank players by it: take their best round. A match against a bot doesn't belong on the board that all share: play it in the page alone, as `apps/predict/src/practice.ts` does.
 
 ### Built in
 
@@ -275,6 +275,8 @@ If the faucet fails, let the player's next click ask again, with `fund` in `apps
 One key may have many calls under way, so a page needn't wait for one answer before the next call: 50 at once all ran. They may run
 in any order. For all players behind one internet connection together, about 100 fit at once.
 
+To show a tap at once in a number that others change too, add it on the page, and take it off once a view's `stateBlockHeight` has reached the `receipt.blockHeight` that `run` gave you. If you take it off when the call answers, the number can jump.
+
 Read the session, without a key:
 
 ```ts
@@ -302,7 +304,7 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
 `Account not found`. So what a new visitor sees, such as a table of scores, needs `readOptions`.
 
 - Keep a page up to date with `flyby.watch({ contracts, read, show })`, which reads again after each event of your
-  contracts. Call its `again()` after your own calls.
+  contracts. Call its `again()` after your own calls. An event comes seconds before Stellar has the commit. If the page also shows a number from Stellar, read that again until it has the new round.
 - Read addresses from `flyby.status`; never write them into the code.
 - If a record may be on another session, `await findSession(flyby.status, app, key)` opens the one that holds it.
 
@@ -320,7 +322,7 @@ const count = (await onStellar.count({ user })).result.unwrap(); // throws what 
 - `rollback` covers records, not tokens. Deposits need the operator's signature to leave.
 - Users have to trust the operator, as there are no fraud proofs. Say so on your page.
 - Call it a Flyby session on your page. The public one runs Thruput's engine with our patches, on our server. Don't show 10 ms as a live figure, but how long the visitor's own last call took, and don't promise that calls sent together land in one block. The block comes with each event and read, so don't ask `/status` for it on a timer.
-- Say “saved” only once your own contract on Stellar has it. Read it there until its total has reached what the player had on screen. If the value can also go down, count the saves or rounds in the record and wait until it has reached that number. A newer save can replace one that waits, so don't wait for exactly yours. A read like the counter's `record` on Stellar gives the last committed state, and the final one after a release. To wait, use `until` from `@flyby/sdk`: `await until(3000, async () => …)` asks every three seconds until you return true, and throws after 90 seconds. Say then that it isn't confirmed yet.
+- Say “saved” only once your own contract on Stellar has it. Read it there until its total has reached what the player had on screen. If the value can also go down, count the saves or rounds in the record and wait until it has reached that number. A newer save can replace one that waits, so don't wait for exactly yours. A read like the counter's `record` on Stellar gives the last committed state, and the final one after a release. To wait, use `until` from `@flyby/sdk`: `await until(3000, async () => …)` asks every three seconds until you return true, and throws after 90 seconds. Say then that it isn't confirmed yet. Leave the buttons on all the while, as the session goes on at once.
 
 ## More
 
