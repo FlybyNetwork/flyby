@@ -10,7 +10,7 @@ import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import { renamed, WITHOUT_WALLET } from "./apps/renamed.ts";
 import { THRUPUT } from "./gateway/src/version.ts";
-import { FILE, fileOf, isKey, REPOSITORY, SDK, whyNotCalled } from "./sdk/src/project.ts";
+import { FILE, fileOf, isKey, outlast, REPOSITORY, SDK, whyNotCalled } from "./sdk/src/project.ts";
 
 const root = import.meta.dirname;
 const SESSION = "https://session.flyby.network";
@@ -39,6 +39,7 @@ const change = (file: string, ...changes: [from: string, to: string][]) => {
 /** The end of the counter's tests, which an app of its own doesn't need. */
 const cut = (tests: string) => /\n\/\/ From here on it is about the port and the token alone\.[^]*$/.exec(readFileSync(tests, "utf8"))![0];
 
+outlast();
 if (from) template(from);
 else counter();
 // deploy.ts imports what the contracts' build makes, so it couldn't say this itself.

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
 
 const root = join(import.meta.dirname, "..");
 const at = mkdtempSync(join(tmpdir(), "flyby-new-"));
@@ -66,4 +67,21 @@ test("an app whose install failed is taken away again, and one that was there be
   const { status, stderr } = run();
   assert.deepEqual([status, stderr], [1, "apps/trial is there already\n"]);
   assert(existsSync(join(app, "mine")));
+});
+
+test("an app whose install somebody stops is taken away again", async () => {
+  const copy = join(at, "copy"), app = join(copy, "apps/trial"), began = join(at, "began");
+  writeFileSync(join(at, "bin/npm"), `#!/bin/sh\ntouch "${began}"\nexec sleep 20\n`, { mode: 0o755 });
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    rmSync(app, { recursive: true, force: true });
+    rmSync(began, { force: true });
+    // Ctrl-C in a terminal reaches npm as well.
+    const child = spawn(process.execPath, ["new.ts", "trial"], { cwd: copy, detached: true, stdio: "ignore", env: { ...process.env, PATH: `${join(at, "bin")}${delimiter}${process.env.PATH}` } });
+    const ends = new Promise((done) => child.once("exit", (...how) => done(how)));
+    while (!existsSync(began)) await wait(20);
+    assert(existsSync(app));
+    process.kill(-child.pid!, signal);
+    assert.deepEqual(await ends, [1, null]);
+    assert(!existsSync(app));
+  }
 });
