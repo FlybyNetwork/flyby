@@ -23,6 +23,8 @@ const OURS = process.env.FLYBY_ENGINE;
 /** One round of the scheduler takes 40,000. The engine takes calls until 5,000,000 wait, which need more memory than most computers have:
  * its own tests fill a small pool instead (`mempool_test.cc`). */
 const WAITING = Number(process.env.WAITING ?? 120_000);
+/** They send as many each. The engine takes at most 8,000 calls of one account that expire at the same block. */
+const PAYERS = 1000;
 /** Set where this file runs again with a small file system of its own. */
 const SMALL = process.env.SMALL_DISK;
 const skip = !OURS && "FLYBY_ENGINE is not set";
@@ -43,8 +45,9 @@ async function ask(url: string, method: string, all: object[]) {
   });
 }
 
-/** Signs these calls and sends none. The client library's own signer takes some 2 ms for each. */
-async function signAll(client: Client, calls: Invocation[], expiryBlocks: bigint) {
+/** Signs these calls of an account and sends none. The client library's own signer takes some 2 ms for each. */
+async function signAll(client: Client, seed: Buffer, calls: Invocation[], expiryBlocks: bigint) {
+  const signer = Ed25519Signer.fromSeed(seed);
   const key = createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]), format: "der", type: "pkcs8" });
   const form = await signer.sign(new Uint8Array(1));
   const quick = { publicKey: signer.publicKey, sign: async (message: Uint8Array) => ({ ...form, ed25519: new Uint8Array(sign(null, message, key)) }) };
@@ -91,18 +94,17 @@ test(`${WAITING} calls that wait at once all run once, and the session goes on`,
   const height = async () => Number((await client.getChainTip()).blockHeight);
   const drive = (driver: object) => ask(node.url, "dev_setBlockDriver", [driver]);
   const run = (receiver: ContractAddress, amount: bigint) => wallet.executeAndWait({ invocation: pay(receiver, amount), gasLimit: gas(50_000_000n) }, { timeoutMs: 300_000, pollingIntervalMs: 5 });
-  const feed = await deploy(wallet, engineCode("flyby_feed"), 10n * TOKEN, (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }));
-  const receivers = Array.from({ length: 1000 }, address);
-  for (let i = 0; i < receivers.length; i += 200) await Promise.all(receivers.slice(i, i + 200).map((receiver) => run(receiver, 10n * TOKEN)));
+  const payers = Array.from({ length: PAYERS }, () => randomBytes(32)), receivers = payers.map(address);
+  const accounts = payers.map((seed) => openWallet(client, Ed25519Signer.fromSeed(seed)).account.address);
+  const first = [...accounts.map((to) => [to, 10_000n * TOKEN] as const), ...receivers.map((to) => [to, 10n * TOKEN] as const)];
+  for (let i = 0; i < first.length; i += 200) await Promise.all(first.slice(i, i + 200).map(([to, sum]) => run(to, sum)));
   const before = await Promise.all(receivers.map((receiver) => holds(client, receiver)));
 
   let since = performance.now();
-  const payments = await signAll(client, Array.from({ length: WAITING }, (_, i) => pay(receivers[i % receivers.length]!, 1n)), 50_000n);
-  // All of these change one record, so that at most a few of them fit in one block.
-  const shared = await signAll(client, Array.from({ length: 500 }, (_, i) => FlybyFeed.v0_1.push.invocation(feed, gas(), { price: BigInt(i + 1), seen: 0n, until: 2n ** 64n - 1n })), 50_000n);
-  const signed = [...payments, ...shared];
-  assert.equal(new Set(signed.map(({ hash }) => hash)).size, signed.length);
-  t.diagnostic(`signed ${signed.length} calls in ${seconds(since)}`);
+  const each = WAITING / PAYERS, signed: { hash: string; call: string }[] = [];
+  for (const [i, seed] of payers.entries()) signed.push(...await signAll(client, seed, Array.from({ length: each }, () => pay(receivers[i]!, 1n)), 50_000n));
+  assert.equal(new Set(signed.map(({ hash }) => hash)).size, WAITING);
+  t.diagnostic(`signed ${WAITING} calls of ${PAYERS} accounts in ${seconds(since)}`);
 
   await drive({ mode: "manual" });
   const from = await height() + 1;
@@ -127,25 +129,20 @@ test(`${WAITING} calls that wait at once all run once, and the session goes on`,
   await drive({ mode: "instant", minGapMilliseconds: 9, heartbeatMilliseconds: 1000 });
   await run(address(), TOKEN);
   t.diagnostic(`a call sent behind them had its receipt after ${seconds(since)}`);
-  let left = signed, [again, dropped] = [0, 0];
-  for (const end = performance.now() + 600_000; left.length && performance.now() < end; await sleep(200)) {
+  let left = signed;
+  for (const end = performance.now() + 300_000; left.length && performance.now() < end; await sleep(200)) {
     const found = await ask(node.url, "getTransactionStatus", left.map(({ hash }) => ({ transactionHash: hash }))) as { status: string }[];
-    const lost = left.filter((_, i) => found[i]!.status !== "pending" && found[i]!.status !== "committed" && found[i]!.status !== "dropped");
-    dropped += found.filter(({ status }) => status === "dropped").length;
-    left = left.filter((_, i) => found[i]!.status !== "committed" && found[i]!.status !== "dropped");
-    // A call that lost to others for the same record too often has to be sent again. The SDK does that for a player.
-    again += lost.length;
-    await askAll(node.url, lost.map(({ call }) => ["sendTransaction", { signedTransaction: call }]));
+    left = left.filter((_, i) => found[i]!.status !== "committed");
   }
-  t.diagnostic(`all had run after ${seconds(since)}; ${again} times one was sent again`);
-  assert.deepEqual([left.length, dropped], [0, 0], "calls without an answer, and calls that the engine gave up");
+  t.diagnostic(`all had run after ${seconds(since)}`);
+  assert.equal(left.length, 0, "calls that were taken did not run");
 
   const to = await height(), { times, largest } = await counted(node.url, from, to);
   t.diagnostic(`blocks ${from} to ${to}, the largest with ${largest} calls`);
   assert.deepEqual([...times.values()].filter((n) => n !== 1), [], "a call is in two blocks");
-  assert.equal(signed.filter(({ hash }) => !times.has(hash)).length, 0, "calls that were taken did not run");
+  assert.equal(signed.filter(({ hash }) => !times.has(hash)).length, 0, "calls that were taken are in no block");
   const after = await Promise.all(receivers.map((receiver) => holds(client, receiver)));
-  for (const [i, sum] of after.entries()) assert.equal(sum - before[i]!, BigInt(payments.filter((_, n) => n % receivers.length === i).length));
+  for (const [i, sum] of after.entries()) assert.equal(sum - before[i]!, BigInt(each));
 
   const took: number[] = [];
   for (let i = 0; i < 100; i++) {
@@ -156,6 +153,38 @@ test(`${WAITING} calls that wait at once all run once, and the session goes on`,
   took.sort((a, b) => a - b);
   t.diagnostic(`then a call took ${took[50]!.toFixed(0)} ms at the median, and ${took[98]!.toFixed(0)} ms at most for 99 of 100`);
   assert(took[50]! < 500);
+});
+
+test("calls that write the same record of a contract all run, one after the other", { skip: skip || (SMALL && "not on the small disk"), timeout: 300_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-same-"));
+  const node = await startNode({ dir, operator, port: 9707, blockMs: 10 });
+  t.after(async () => {
+    await node.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const client = await connect(node.url), wallet = openWallet(client, signer), CALLS = 500;
+  const feed = await deploy(wallet, engineCode("flyby_feed"), 10n * TOKEN, (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: wallet.account.address }));
+  const push = (price: bigint) => FlybyFeed.v0_1.push.invocation(feed, gas(), { price, seen: 0n, until: 2n ** 64n - 1n });
+  // Without a longer time than the SDK gives a call, the last of them would expire in the line.
+  const expiryBlocks = 2000n;
+  for (const [what, make] of [["write one record", (i: number) => push(BigInt(i + 1))], ["pay another account each", () => pay(address(), TOKEN)]] as const) {
+    const from = Number((await client.getChainTip()).blockHeight) + 1, began = performance.now();
+    const receipts = await Promise.all(Array.from({ length: CALLS }, (_, i) => wallet.executeAndWait({ invocation: make(i), gasLimit: gas(50_000_000n), expiryBlocks }, { timeoutMs: 100_000, pollingIntervalMs: 20 })));
+    const took = performance.now() - began, { times, largest } = await counted(node.url, from, Number((await client.getChainTip()).blockHeight));
+    for (const { receipt } of receipts) assert.equal(times.get(toBase58(receipt.transactionHash)), 1);
+    t.diagnostic(`${CALLS} calls at once that ${what}: ${(CALLS * 1000 / took).toFixed(0)} a second, at most ${largest} in a block, in ${new Set(receipts.map(({ receipt }) => receipt.blockHeight)).size} blocks`);
+  }
+  // As a page sends them: whoever gets no turn before the call expires is told so, and the call never runs.
+  const from = Number((await client.getChainTip()).blockHeight) + 1, hashes: string[] = [];
+  const sent = Array.from({ length: CALLS }, (_, i) => wallet.executeAndWait({ invocation: push(BigInt(CALLS + i + 1)), gasLimit: gas(50_000_000n) }, {
+    timeoutMs: 20_000, pollingIntervalMs: 20, onSigned: (hash) => { hashes[i] = toBase58(hash); },
+  }));
+  const ends = await Promise.allSettled(sent), ran = ends.filter((end) => end.status === "fulfilled").length;
+  // The engine says validationFailure of one that expires with the block in which it would have run.
+  for (const end of ends) if (end.status === "rejected") assert.match(String(end.reason), /expired|Timed out|validationFailure/);
+  const { times } = await counted(node.url, from, Number((await client.getChainTip()).blockHeight));
+  assert.deepEqual(hashes.map((hash) => times.get(hash) ?? 0), ends.map((end) => (end.status === "fulfilled" ? 1 : 0)));
+  t.diagnostic(`of ${CALLS} at once with the time that the SDK gives them, ${ran} ran and ${CALLS - ran} got no turn`);
 });
 
 /** What the engine said last, without the lines of a stack. */
