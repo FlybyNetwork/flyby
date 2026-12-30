@@ -122,7 +122,7 @@ function rowOf({ key, on, ago: heard, report }: Seat, block: number, now: number
   const at = `at block ${report.block.toLocaleString("en")}`;
   const hasRefused = report.refused && now - report.refused.time < 86_400_000 ? `. Its engine got something else than it was asked to sign, ${ago(Math.max(0, Math.round((now - report.refused.time) / 1000)))}: ${report.refused.why}` : "";
   const requests = (n: number) => `${n.toLocaleString("en")} ${n === 1 ? "request" : "requests"}`;
-  const isOpen = (report.open ? `. ${requests(report.open)} open, until its engine has come that far` : "") + (report.left ? `. ${requests(report.left)} it could neither sign nor call wrong, or had no room for` : "");
+  const isOpen = (report.open ? `. ${requests(report.open)} it can't decide on yet` : "") + (report.left ? `. ${requests(report.left)} it could neither sign nor call wrong, or had no room for` : "");
   const state = report.state === "stopped" ? `Refuses to sign: ${report.why}`
     : report.state === "stuck" ? `Can sign nothing new: ${report.why}`
     : !on ? `Off${heard === undefined ? "" : `, last heard ${ago(heard)}`}, ${at}${report.why ? `. It last said: ${report.why}` : ""}`
