@@ -26,7 +26,7 @@ test("what the status page says of the money is never older than half a minute",
   let verdict: unknown;
   const heads = [.../<table[^>]*id="books">.*?<\/table>/s.exec(page)![0].matchAll(/<th>(.*?)<\/th>/g)].map(([, textContent]) => ({ textContent }));
   const books = { dataset: {}, tHead: { rows: [{ cells: heads }] }, tBodies: [{ replaceChildren: (...all: typeof table) => void (table = all) }] };
-  Object.assign(globalThis, { document: { hidden: false, createElement: made, getElementById: (id: string) => (id === "books" ? books : { textContent: "", hidden: false }), querySelectorAll: () => rows } });
+  Object.assign(globalThis, { document: { hidden: false, addEventListener: (_: string, take: () => void) => (looks = take), createElement: made, getElementById: (id: string) => (id === "books" ? books : { textContent: "", hidden: false }), querySelectorAll: () => rows } });
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: Date.now() });
   let back = 0;
   const onTime = Date.now.bind(Date);
@@ -34,6 +34,7 @@ test("what the status page says of the money is never older than half a minute",
   // This one can stand still while the computer sleeps.
   t.mock.method(performance, "now", () => 0);
 
+  let looks!: () => void, ledger!: (closed?: object) => void;
   let hears!: (session?: object, crowded?: boolean) => void;
   /** What a reading ends with, and how long it takes. */
   let [held, owed, takes, fails] = [100n, 90n, 0, false];
@@ -47,7 +48,7 @@ test("what the status page says of the money is never older than half a minute",
     return sums;
   } });
   mocked("./council.ts", { AWAY: "", NOBODY: "", UNREAD: "", readCouncil: never, seatText() {}, trustText() {}, works() {} });
-  mocked("./pulse.ts", { ANSWER_MS: 4000, GATEWAY: "", LOW_GB: 10, LOW_MEMORY: 0.35, isLow() {}, isResting() {}, onLedger() {}, onSession: (take: typeof hears) => (hears = take), paceText() {} });
+  mocked("./pulse.ts", { ANSWER_MS: 4000, GATEWAY: "", LOW_GB: 10, LOW_MEMORY: 0.35, isLow() {}, isResting() {}, onLedger: (take: typeof ledger) => (ledger = take), onSession: (take: typeof hears) => (hears = take), paceText() {} });
   mocked("./headline.ts", { headline: (parts: { name: string; good: unknown }[]) => ((verdict = parts.find(({ name }) => name === "money")!.good), "") });
   mocked("./shell.ts", { APPS: {} });
   mocked("./signers.ts", { watchChange() {} });
@@ -123,11 +124,31 @@ test("what the status page says of the money is never older than half a minute",
   await after(10);
   assert.deepEqual(shown(), good);
 
+  // Stellar's server answers, but has had no new ledger for a while.
+  ledger({ sequence: 1 });
+  ledger();
+  assert.deepEqual(shown(), unread);
+  await after(60);
+  assert.deepEqual(shown(), unread);
+  // What was asked for before it went on is still of the old one.
+  takes = 8000;
+  await after(6);
+  ledger();
+  ledger({ sequence: 2 });
+  await after(7);
+  assert.deepEqual(shown(), unread);
+  takes = 0;
+  await after(12);
+  assert.deepEqual(shown(), good);
+
   // The tab is hidden for an hour, in which it reads nothing.
   (globalThis.document as { hidden: boolean }).hidden = true;
   await after(3600);
   assert.deepEqual(shown(), unread);
   (globalThis.document as { hidden: boolean }).hidden = false;
+  looks();
+  await after(1);
+  assert.deepEqual(shown(), ["", "Asking", unread[2]], "nobody has tried to read it yet");
   await after(6);
   assert.deepEqual(shown(), good);
 

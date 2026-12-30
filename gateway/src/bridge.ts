@@ -771,7 +771,7 @@ class Bridge {
 
   async dateCashOuts() {
     const block = this.read.block - 1n;
-    if (block === this.counted?.block) return;
+    if (block < 0n || block === this.counted?.block) return;
     const made = await this.o.client.getBlockByHeight({ blockHeight: block });
     // From here on by the clock that nobody can set back.
     if (made) this.counted = { block, at: this.clock.now() - Math.max(0, Date.now() - Number(BigInt(made.blockTimepoint) / 1_000_000n)) };

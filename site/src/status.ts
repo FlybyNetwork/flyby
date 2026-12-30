@@ -68,7 +68,7 @@ function drawMoney() {
 }
 
 let status: Status | undefined;
-/** Of when the session's sum of what waits is, and since when it is this session. */
+/** Of when the session's sum of what waits is, and since when it is this session and somebody looks. */
 let [heard, since] = [0, 0];
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
@@ -103,9 +103,15 @@ onSession((s, crowded) => {
   if (memory === undefined) show("memory", null, "It doesn't say");
   else show("memory", memory <= LOW_MEMORY, `${memory <= LOW_MEMORY ? "" : "Little left. "}${memory < 0.01 ? "Under 1" : Math.round(memory * 100)}% of the engine's memory is in use`);
 });
-onLedger((l) =>
-  show("stellar", Boolean(l), l ? `Ledger ${l.sequence.toLocaleString("en")}` : "The Stellar node isn't answering, or has no new ledgers"),
-);
+/** Whether Stellar's server stands still, and how often it was found to. What it says of the hub is old then, however new the answer. */
+let [stands, stops] = [false, 0];
+onLedger((l) => {
+  stands = !l;
+  if (stands) stops++;
+  if (stands && books) books.at = 0;
+  drawMoney();
+  show("stellar", Boolean(l), l ? `Ledger ${l.sequence.toLocaleString("en")}` : "The Stellar node isn't answering, or has no new ledgers");
+});
 
 let client: Awaited<ReturnType<typeof connect>> | undefined;
 const moved = new Map<string, { at: bigint; seen: number }>();
@@ -141,11 +147,11 @@ let short: Status | undefined;
  * itself, so its address stands there, to compare with the one that the operator has made known. */
 async function money() {
   if (!status) return;
-  const of = status, at = Date.now();
+  const of = status, at = Date.now(), before = stops;
   try {
     client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
     const all = await readBacking({ ...of, network: serverOf(of.network) }, client);
-    if (!status || !isSession(status, of)) return;
+    if (!status || !isSession(status, of) || stands || stops > before) return;
     const lacks = all.find((t) => t.held < t.owed), isFirst = !short || !isSession(short, of);
     short = lacks && of;
     // Once can be a Stellar server that is a ledger behind.
@@ -238,3 +244,4 @@ const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), mo
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));
 setInterval(drawMoney, 1000);
+document.addEventListener("visibilitychange", () => (since = Date.now()));

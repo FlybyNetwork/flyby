@@ -20,7 +20,7 @@ test("the status page compares each app with the session it hears, and its title
   });
   const title = { textContent: "", hidden: false };
   const books = { dataset: {}, tHead: { rows: [{ cells: [] }] }, tBodies: [{ replaceChildren() {} }] };
-  Object.assign(globalThis, { document: { hidden: false, getElementById: (id: string) => (id === "books" ? books : title), querySelectorAll: () => rows } });
+  Object.assign(globalThis, { document: { hidden: false, addEventListener() {}, getElementById: (id: string) => (id === "books" ? books : title), querySelectorAll: () => rows } });
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 
   const app = (operator: number, more = {}) => Response.json({ hub: "HUB", operator, app: "9BdJ", ...more });

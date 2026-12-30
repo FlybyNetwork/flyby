@@ -14,7 +14,7 @@ test("the sum of what waits is as old as the newest block whose cash-outs are in
   let [tip, indexed, isTold, stands, isDown] = [1000n, 1000n, true, false, false];
   const made = new Map([[1000n, Date.now()]]);
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
-  const events: { kind: string }[] = [];
+  const events: { kind: string; what?: string }[] = [];
   const bridge = startBridge({
     clock, payments, port: new Uint8Array(32) as never, tokens: [], wallet: {} as never, save: () => {}, report: (e) => events.push(e),
     stellar: { getEvents: async () => ({ events: [], cursor: "430000000000-1" }) } as never,
@@ -25,9 +25,12 @@ test("the sum of what waits is as old as the newest block whose cash-outs are in
         return { events: [], latestIndexedBlockHeight: indexed, nextCursor: null };
       },
       getChainTip: async () => ({ blockHeight: tip }),
-      getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => (isTold && made.has(blockHeight) ? { blockTimepoint: `${made.get(blockHeight)}000000` } : null),
+      getBlockByHeight: async ({ blockHeight }: { blockHeight: bigint }) => {
+        if (blockHeight < 0n) throw new Error("Invalid native RPC request");
+        return isTold && made.has(blockHeight) ? { blockTimepoint: `${made.get(blockHeight)}000000` } : null;
+      },
     } as never,
-    progress: { ledger: 1, cursor: "430000000000-1", block: 1000n, bundles: [], offers: [], releases: [], takenBack: [], delegated: 5n },
+    progress: { ledger: 1, cursor: "430000000000-1", block: 0n, bundles: [], offers: [], releases: [], takenBack: [], delegated: 5n },
   });
   t.after(async () => {
     await bridge.stop();
@@ -48,6 +51,7 @@ test("the sum of what waits is as old as the newest block whose cash-outs are in
   isTold = false;
   await goOn(5);
   assert.equal(bridge.age(), undefined, "nothing is known of it yet");
+  assert.deepEqual(events.filter(({ what }) => what === "age of what waits"), [], "a new session has nothing to report");
   isTold = true;
   await goOn(5);
   isNew();
