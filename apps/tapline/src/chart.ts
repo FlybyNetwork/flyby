@@ -975,9 +975,9 @@ export class Chart {
     // What one more tap on it pays, while there is room for one.
     const now = this.isOnSale(column) ? payAt(this.board, column, row) : 0;
     const isFull = sign && mark.payout + (Math.min(...STAKES) * Math.max(now, 105)) / 100 > MOST_PAYOUT;
-    const more = isFull ? " · max" : now ? ` · now ${(now / 100).toFixed(2)}×` : "";
+    const more = isFull ? [`for ${costs} · max`, `${costs} · max`] : now ? [`tap again: ${(now / 100).toFixed(2)}×`] : [];
     const fits = (words: string) => words.length * 0.61 * 10 <= width - 9;
-    const forIt = [`for ${costs}${more}`, `${costs}${more}`, `for ${costs}`].find(fits) ?? costs;
+    const forIt = [...more, `for ${costs}`].find(fits) ?? costs;
     const words = dropped ? (why ?? "refused") : { sending: why ?? forIt, open: forIt, hit: "touched", won: "paid", lost: "missed", back: "returned" }[state];
     const hasWords = height > 3.2 * text;
     const size = Math.min(text, (width - 8) / (sum.length * 0.62));

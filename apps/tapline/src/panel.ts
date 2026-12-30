@@ -85,10 +85,10 @@ export function startPanel(rowOf: (one: Result) => string, checkOf: (one: Result
     const late = asks === undefined ? "" : asks > 0 ? `Asking again in ${asks} s` : "Asking again now";
     put($("late"), late && `Your test dollars are late. ${late}.`);
     const [first, second] = $("brief").children;
-    const most = marks.reduce((sum, { payout }) => sum + payout, 0);
+    const [most, staked] = [marks.reduce((sum, { payout }) => sum + payout, 0), marks.reduce((sum, { stake }) => sum + stake, 0)];
     const next = marks[0];
     if (next) {
-      put(first!, `${marks.length} open, up to $${exactly(most)}`);
+      put(first!, `${marks.length} open${isShort.matches ? "" : ` for $${exactly(staked)}`}, up to $${exactly(most)}`);
       if (isShort.matches) put(second!, next.state === "hit" ? "Being paid" : `${next.column * COLUMN > now / 1000 ? "Next " : ""}${countdown(next.column, now)}`);
       else put(second!, next.state === "hit" ? "Touched, being paid" : `${results.length ? "" : "If the line touches it, you win. "}${next.column * COLUMN > now / 1000 ? "Your next square starts " : "Running, "}${countdown(next.column, now)}`);
     } else if (late) {

@@ -172,8 +172,8 @@ function showTrial() {
   $("start").hidden = trial.hasTapped;
   $("late").textContent = `You have ${START} practice points, and need no account.`;
   const [first, second] = $("brief").children;
-  const open = trial.bets.running.length;
-  const texts = [`${trial.points.toFixed(2)} points`, open ? `${open} open. If the line touches it, you win.` : told];
+  const open = trial.bets.running;
+  const texts = [`${trial.points.toFixed(2)} points`, open.length ? `${open.length} open for ${exactly(open.reduce((sum, { stake }) => sum + stake, 0))}. If the line touches it, you win.` : told];
   [first!, second!].forEach((element, i) => { if (element.textContent !== texts[i]) element.textContent = texts[i]!; });
 }
 const showOpen = () => !isIn() ? showTrial() : panel.open(bets.running, engineNow(), isDry() && !isFresh, isDry() && nextAsk ? Math.max(0, Math.ceil((nextAsk - performance.now()) / 1000)) : undefined, new Set([...bets.others.values()].flat().map(({ player }) => player)).size);
