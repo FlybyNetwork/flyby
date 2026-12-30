@@ -595,9 +595,31 @@ test("a table that clears no round is asked ever less often, and then left until
   assert.deepEqual(it.saved().aside, [{ app: APP, round: ROUND }]);
 });
 
+test("a player that the table refuses holds up nobody in the same call", async (t) => {
+  const it = await house(t, late + CLEAR_MS, { clear: ROUND }, { balls: { [ROUND]: LANDED }, stuck: 31 });
+  it.placed[ROUND] = [[30, 1], [31, 17], [32, 5], [30, 2]];
+  await it.house.act();
+  assert.deepEqual(clears(it), ["30 on 1,2, 31 on 17, 32 on 5", "30 on 1,2", "31 on 17", "32 on 5"].map((left) => `clear ${ROUND} by 1: ${left}`));
+  assert.deepEqual(it.saved().aside, [{ app: APP, round: ROUND }]);
+  // Without a refusal one call is enough.
+  const calm = await house(t, late + CLEAR_MS, { clear: ROUND }, { balls: { [ROUND]: LANDED } });
+  calm.placed[ROUND] = [[30, 1], [31, 17], [32, 5]];
+  await calm.house.act();
+  assert.equal(clears(calm).length, 1);
+});
+
+test("a call that gets no answer is the last one of its round for now", async (t) => {
+  const it = await house(t, late + CLEAR_MS, { clear: ROUND }, { balls: { [ROUND]: LANDED }, isCleared: () => { throw new Error("no answer"); } });
+  it.placed[ROUND] = [30, 31].flatMap((who) => Array.from({ length: 37 }, (_, spot): [number, number] => [who, spot]));
+  await it.house.act();
+  assert.equal(clears(it).length, 1);
+  assert.deepEqual(it.saved().aside, [{ app: APP, round: ROUND }]);
+});
+
 test("a call that is refused holds up no other of its round, and all of them count as one try", async (t) => {
   const start = late + CLEAR_MS;
-  for (const [stuck, tries] of [[30, [2, 2, 4]], [31, [2, 2, 4]]] as const) {
+  // Two calls, and one for each player of a call that was refused.
+  for (const [stuck, tries] of [[30, [4, 4, 8]], [31, [4, 4, 8]]] as const) {
     const it = await house(t, start, { clear: ROUND }, { balls: { [ROUND]: LANDED }, stuck });
     // Too many places for one call, and player 31 is in both.
     it.placed[ROUND] = [30, 31].flatMap((who) => Array.from({ length: 37 }, (_, spot): [number, number] => [who, spot]));
@@ -607,6 +629,17 @@ test("a call that is refused holds up no other of its round, and all of them cou
       assert.equal(clears(it).length, calls);
     }
   }
+});
+
+test("a table that clears no round hides no gap in what the session still has of it", async (t) => {
+  const start = late + CLEAR_MS;
+  const it = await house(t, start, { clear: ROUND }, { balls: { [ROUND]: LANDED }, isOlder: true, oldest: ROUND * ROUND_MS + 1000 });
+  it.placed[ROUND] = [[20, 17]];
+  for (let i = 0; i < 30; i++) {
+    it.to(start + i * 3_600_000);
+    await it.house.act();
+  }
+  assert.deepEqual(it.said.filter(({ kind, job }) => job === `clear ${ROUND}` && kind !== "retrying").map(({ kind }) => kind), ["unseen", "left"]);
 });
 
 test("a table that is back keeps its rounds if another one takes its place before it has a bank", async (t) => {
