@@ -13,7 +13,7 @@ import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby
 import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type Invocation, toBase58 } from "@thruputchain/client";
 import { load, sameCode, save } from "../../saved.ts";
-import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, MOST_PAYOUT, tapKey, PATIENCE, WAIT } from "../src/market.ts";
+import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, MOST_PAYOUT, playedOn, tapKey, PATIENCE, WAIT } from "../src/market.ts";
 import { STORAGE } from "../../storage.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 import type { Verdict } from "../src/verdict.ts";
@@ -92,15 +92,8 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   };
   const wallet = flyby.wallet(Buffer.from(saved.engine, "hex"));
   const feed = engineAddress(flyby.status.feeds.find((feed) => feed.name === options.pair.feed)!.engine);
-  let { ending = false } = options;
-  if (!ending) try {
-    await knowsMoments(flyby, feed);
-  } catch (e) {
-    if (!(e instanceof OldFeed) || !saved.app) throw e;
-    // Bets that are open are still settled, unless the market is older than the events this reads.
-    ending = true;
-    options.report({ kind: "warning", why: e.message });
-  }
+  const { ending = false } = options;
+  if (!ending) await knowsMoments(flyby, feed);
   const app = ending ? engineAddress(saved.app!) : await setUp(flyby, wallet, feed, saved, options, store);
   const { client } = flyby;
   const view = { client, address: app };
@@ -133,7 +126,13 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
   void (async () => {
     while (!rules && !isClosed) {
       try {
-        rules = (await Tapline.v0_1.config.view({ ...view, args: undefined })).value;
+        const { value } = await Tapline.v0_1.config.view({ ...view, args: undefined });
+        rules = value;
+        const [wanted, its] = [options.pair, playedOn(options.pair, value)];
+        const other = (Object.keys(wanted) as (keyof Pair)[]).filter((key) => its[key] !== wanted[key]);
+        if (other.length && !ending) {
+          report({ kind: "warning", why: `This market keeps the numbers that it was made with. A new one gets others: ${other.map((key) => `${key} ${wanted[key]} instead of ${its[key]}`).join(", ")}` });
+        }
       } catch (e) {
         report({ kind: "retrying", job: "read the market", why: String(e) });
         await sleep(1000);
@@ -511,8 +510,6 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
 }
 
 /** A feed from before it kept when its prices were seen can't say which one a tap counts at. */
-class OldFeed extends Error {}
-
 async function knowsMoments({ client }: Flyby, feed: ContractAddress) {
   for (let tries = 1; ; tries++) {
     try {
@@ -520,7 +517,7 @@ async function knowsMoments({ client }: Flyby, feed: ContractAddress) {
     } catch (cause) {
       // An old one answers this all the same. If it doesn't, the session is what fails.
       await FlybyFeed.v0_1.quote.view({ client, address: feed, args: undefined });
-      if (tries === 3) throw new OldFeed("This session's price feed is too old for Tapline, so its board stays closed. It needs a new session", { cause });
+      if (tries === 3) throw new Error("This session's price feed is too old for Tapline, so its board stays closed. It needs a new session", { cause });
       await sleep(200);
     }
   }

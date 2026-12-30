@@ -80,9 +80,11 @@ One operator runs the session and posts the prices. Read
   limit always holds, except for a tap whose price the feed has forgotten: that one counts at 1x. In our
   test a player who could ask for all of them got back more than they staked, by counting mainly when the odds rose.
 - **A column stays open while a tap on it isn't decided,** for up to an hour. Until then the pool can't use what is set aside for it.
-- **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew. Its
-  keeper says so there and opens nothing more. It can't settle the bets of a market made before 30 December 2026, so end that
-  session with the old version first.
+- **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew. Only
+  the version that made a market before 30 December 2026 can settle its bets, so end that session with it first. Otherwise `npm start` and the
+  keeper refuse, and change nothing.
+- **A market keeps the numbers it was made with.** After an update with other settings the keeper names the ones that differ. They come with a
+  new market.
 - **If the computer's clock is set back, taps wait.** The time of the blocks stands still until the clock has caught up, and so does a tap
   that waits for its price. After that it counts at a new price, or its stake goes back.
 - **Both prices** are made from eleven exchanges, five of them with spot and futures, without the two highest and two lowest. Someone who

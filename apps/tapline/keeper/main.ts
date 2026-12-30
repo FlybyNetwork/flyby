@@ -15,6 +15,7 @@ import { topUp } from "../../saved.ts";
 import type { Board } from "../src/income.ts";
 import { fileFor, startIncome } from "./income.ts";
 import { startKeeper } from "./keeper.ts";
+import { olderMarket } from "./older.ts";
 
 const { values } = parseArgs({
   options: {
@@ -28,6 +29,11 @@ const log = (event: object) => console.log(new Date().toISOString(), JSON.string
 
 const flyby = await openFlyby(values.gateway, { background: true });
 const { hub, operator, network, tokens } = flyby.status;
+const why = olderMarket(values.dir, flyby.status.port);
+if (why) {
+  console.error(why);
+  process.exit(1);
+}
 /** Of Bitcoin's market the files are older than there were others. */
 const fileOf = (kind: string, name: string) => join(values.dir, `${kind}-${name === "btc" ? "" : `${name}-`}${flyby.status.port}.json`);
 /** A file is there from before its contract is. */

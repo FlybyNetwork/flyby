@@ -92,7 +92,7 @@ async function folder(files: Record<string, string> = {}, port?: number) {
     writeFileSync(join(dir, path), what);
   }
   chmodSync(join(dir, ".tools/bin/thruput"), 0o755);
-  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/failed.ts", "gateway/src/build.ts", "gateway/src/install.ts", "gateway/src/ports.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
+  for (const path of ["apps/orphaned.ts", "apps/reason.ts", "apps/tapline/keeper/older.ts", "apps/failed.ts", "gateway/src/build.ts", "gateway/src/install.ts", "gateway/src/ports.ts", "gateway/src/version.ts", "live/members.ts"]) cpSync(new URL(`../${path}`, import.meta.url), join(dir, path));
   return dir;
 }
 
@@ -301,6 +301,24 @@ test("on a server a page is only told of a contract that it was made for", { tim
   const up = (name: string) => [readFileSync(join(dir, "dist", name, "index.html"), "utf8"), JSON.parse(readFileSync(join(dir, "dist", name, "app.json"), "utf8"))];
   assert.deepEqual(["dice", "auction", "budget"].map(up), [["before", { app: "A", old: true, stopped: true }], ["new", { app: "B" }], ["before", { app: "A" }]]);
   assert.match(said(), /budget: the page that is up is for another contract/);
+  child.kill("SIGTERM");
+  assert.equal(await over, 0);
+});
+
+test("a start on a session with a Tapline market that only an older version can end touches nothing", { timeout: 60_000 }, async () => {
+  const market = (its: object) => JSON.stringify({ app: "A", hash: "00", funded: true, ...its });
+  const files = { "gateway/data/testnet/session.json": '{"port":"P"}', "apps/tapline/keeper/main.ts": READY, "dist/tapline/index.html": "before", "dist/tapline/assets/before.js": "", "apps/tapline/public/market.json": "{}", "node_modules/vite/bin/vite.js": 'import { mkdirSync, writeFileSync } from "node:fs"; const to = process.argv[process.argv.indexOf("--outDir") + 1]; mkdirSync(`${to}/assets`, { recursive: true }); writeFileSync(`${to}/index.html`, "new");' };
+  const old = await folder({ ...files, "apps/tapline/data/testnet/market-P.json": market({}) });
+  const first = run(old, "--live", "--apps", "site,tapline");
+  assert.equal(await first.over, 1);
+  assert.match(first.said(), /^This session has a Tapline market from before 30 December 2026 .*Go back to that version and end the session with it/);
+  assert.deepEqual([existsSync(join(old, "gateway/gateway.pid")), readFileSync(join(old, "dist/tapline/index.html"), "utf8")], [false, "before"]);
+
+  // One of an earlier session holds nothing up.
+  const dir = await folder({ ...files, "apps/tapline/data/testnet/market-Q.json": market({}), "apps/tapline/data/testnet/market-P.json": market({ mostLost: 2500 }) });
+  const { child, over, until } = run(dir, "--live", "--apps", "site,tapline");
+  await until("Live: the pages are in dist/");
+  assert.equal(readFileSync(join(dir, "dist/tapline/index.html"), "utf8"), "new");
   child.kill("SIGTERM");
   assert.equal(await over, 0);
 });

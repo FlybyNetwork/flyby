@@ -16,6 +16,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { bringFirst, bringUp, ended, few, holder, ranBy, tell, untilDone, untilReady, waysOf } from "./apps/bring.ts";
 import { ORPHANED } from "./apps/orphaned.ts";
+import { olderMarket } from "./apps/tapline/keeper/older.ts";
 import { hasBuild, ourBuild } from "./gateway/src/build.ts";
 import { about, findEngine, freeOf, getEngine, tools, unfit } from "./gateway/src/install.ts";
 import { isAnswered } from "./gateway/src/ports.ts";
@@ -85,6 +86,12 @@ if (moved !== undefined) {
   process.exit(1);
 }
 
+// Before the gateway runs, as an older one may not go on with what a newer one left.
+const older = wanted.includes("tapline") && existsSync(session) && olderMarket(join(root, "apps/tapline/data", network), JSON.parse(readFileSync(session, "utf8")).port);
+if (older) {
+  console.error(older);
+  process.exit(1);
+}
 const why = process.env.FLYBY_ENGINE ? undefined : unfit();
 if (why) {
   console.error(`${why}. Use Docker there, with its Compose and Buildx plugins: \`docker compose up\`.`);

@@ -44,8 +44,8 @@ export class Bets {
   /** By square, the block in which a tap on it last came back, and that of the last tap in what was read. */
   private returned = new Map<string, bigint>();
   private read = new Map<string, bigint>();
-  /** Taps of others that are not decided yet. */
-  private waiting = new Map<string, Placed>();
+  /** Taps of others that are not decided yet, by player and square, oldest first. */
+  private waiting = new Map<string, Placed[]>();
   private clock: () => number;
   /** The seconds as the feed's contract keeps them, which is what a settlement goes by. */
   private book = new Book();
@@ -148,7 +148,15 @@ export class Bets {
   private take(mark: Mark, stake: number) {
     let payout = 0;
     while (stake > NEXT_TO_NOTHING && mark.waits[0]?.came) {
-      const tap = mark.waits.shift()!;
+      const tap = mark.waits[0];
+      // Several taps that were read from the session at once are one here.
+      if (tap.stake - stake > NEXT_TO_NOTHING) {
+        const part = (tap.payout * stake) / tap.stake;
+        tap.stake -= stake;
+        tap.payout -= part;
+        return payout + part;
+      }
+      mark.waits.shift();
       stake -= tap.stake;
       payout += tap.payout;
     }
@@ -264,10 +272,15 @@ export class Bets {
   see(event: Placed | Landed | Settled) {
     const { topics: { player }, fields: { column, row } } = event;
     const id = `${toBase58(player)}/${keyOf(column, row)}`;
-    const tap = this.waiting.get(id);
-    this.waiting.delete(id);
-    if (event.name === "TapEvent") this.waiting.set(id, event);
-    else if (event.name === "LandEvent" && tap) this.show(tap);
+    const taps = this.waiting.get(id) ?? [];
+    if (event.name === "TapEvent") taps.push(event);
+    else if (event.name === "LandEvent") {
+      const tap = taps.shift();
+      if (tap) this.show(tap);
+    } else if (event.fields.counted) taps.length = 0;
+    else for (let back = event.fields.stake; back > 0n && taps.length; ) back -= taps.shift()!.fields.stake;
+    if (taps.length) this.waiting.set(id, taps);
+    else this.waiting.delete(id);
   }
 
   private show({ topics: { player }, fields: { column, row, stake } }: Placed) {

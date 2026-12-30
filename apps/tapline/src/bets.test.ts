@@ -177,6 +177,32 @@ test("others' taps show once they count", () => {
   assert.equal(bets.others.size, 1);
 });
 
+test("of two taps of another player on a square the second shows, also if the first came back", () => {
+  const { bets } = page();
+  const turnedDown = { ...settled(DOLLAR), topics: { player: you } } as Settled;
+  bets.see(placed(SQUARE, you));
+  bets.see(placed(SQUARE, you));
+  bets.see(turnedDown);
+  assert.equal(bets.others.size, 0);
+  bets.see(landed(SQUARE, you));
+  assert.equal(bets.others.get(`${C}/${SQUARE}`)?.length, 1);
+});
+
+test("two taps that a reload found undecided count one after the other", () => {
+  const { bets } = page();
+  const shows = () => { const { stake, payout, counts, waits } = bets.mine.get(`${C}/${SQUARE}`)!; return [stake, payout, counts.stake, waits.length]; };
+  bets.restore([has(0, 0, 2)], 1000, true);
+  bets.land(landed());
+  assert.deepEqual(shows(), [2, 4, 1, 1]);
+  bets.land(landed(SQUARE, me, 6n * DOLLAR, 2n * DOLLAR));
+  assert.deepEqual(shows(), [2, 6, 2, 0]);
+
+  const other = page().bets;
+  other.restore([has(0, 0, 2)], 1000, true);
+  assert.equal(other.refuse(settled(DOLLAR))?.stake, 1);
+  assert.equal(open(other)?.counts.stake, 1);
+});
+
 test("others' taps keep their place and colour, light up at the touch and go with their column", () => {
   const { bets } = page();
   for (const player of [you, me, you]) for (const event of [placed(SQUARE, player), landed(SQUARE, player)]) bets.see(event);
