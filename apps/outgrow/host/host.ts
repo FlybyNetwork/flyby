@@ -188,7 +188,8 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
       report({ kind: "retrying", bot: bot.cell.name, why: e instanceof Error ? e.message : String(e) });
       rest = Math.max(rest, 1000);
     } finally {
-      bot.next = Date.now() + rest;
+      // By a clock that nobody sets, or one that was ahead and is set right would stop it for as long.
+      bot.next = performance.now() + rest;
       bot.isBusy = false;
     }
   }
@@ -215,7 +216,7 @@ export async function startHost(flyby: Flyby, file: string, report: (event: Reco
     const wanted = Date.now() - personAt < STAYS_MS ? COMPANY - people : 0;
     const frame = game.frames.at(-1);
     for (const [n, bot] of bots.entries()) {
-      if (bot.isBusy || Date.now() < bot.next) continue;
+      if (bot.isBusy || performance.now() < bot.next) continue;
       const seat = game.seatOf(bot.cell.name);
       if (seat < 0) {
         const free = game.sitters.flatMap((s, i) => (s ? [] : [i]));

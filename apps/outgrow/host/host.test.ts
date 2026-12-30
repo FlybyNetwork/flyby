@@ -70,6 +70,8 @@ async function withPurse(purse: number, deposit: string | undefined, work: (at: 
   const dir = mkdtempSync(join(tmpdir(), "outgrow-")), file = join(dir, "host.json"), key = "11".repeat(32);
   writeFileSync(file, JSON.stringify({ stellar: key, engine: key, bots, deposit, rounds }));
   mock.timers.enable({ apis: ["setInterval", "setTimeout", "Date"], now: 1_000_000_000 });
+  // The clock that nobody sets goes by the same time.
+  const began = Date.now(), time = Date.now, passing = mock.method(performance, "now", () => time() - began + 1);
   mock.method(globalThis, "fetch", async () => ({ json: async () => status }));
   const at = {
     purse, has: 0, isLate: false, fails: false, sent: [] as string[], told: [] as unknown[], approvals: [] as bigint[], wrong: new Set<string>(), well: [] as string[],
@@ -106,6 +108,7 @@ async function withPurse(purse: number, deposit: string | undefined, work: (at: 
     await work(at);
   } finally {
     (await starts).stop();
+    passing.mock.restore();
     mock.timers.reset();
     rmSync(dir, { recursive: true });
   }
@@ -206,6 +209,18 @@ test("a bot without the stake stays out until it has it", async () => {
     at.has = 25;
     await at.after(9000);
     assert.ok(calls.includes("enter"));
+  }, ["22".repeat(32)]);
+});
+
+test("the bots go on when a clock that was a day ahead is set right", async () => {
+  await withPurse(480, undefined, async (at) => {
+    at.has = 25;
+    const now = Date.now, clock = mock.method(Date, "now", () => now() + 86_400_000);
+    await at.after(9000);
+    assert.ok(calls.includes("enter"));
+    clock.mock.restore();
+    await at.after(9000);
+    assert.ok(calls.includes("enter"), "also after it was set right");
   }, ["22".repeat(32)]);
 });
 
