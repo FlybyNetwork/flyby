@@ -195,6 +195,10 @@ The core is about 5,000 lines in four files: [the hub](stellar/hub/src/lib.rs), 
 [the bridge](gateway/src/bridge.ts) and [a council member](gateway/src/member.ts).
 [Where the rest is](https://flyby.network/docs/project/#source)
 
+Holdfast began on 3 December 2026 as a game without a blockchain, and we have adapted it to run on Flyby. By 13 December it had its dock, guns,
+bots and matches on a server of its own, and the port starts from the game of 25 December. The contract that checks every step and shot, the
+page's link to the session and the program that runs the bots were made for Flyby. Most of the page's code comes from the game.
+
 Each version is a [release](https://github.com/FlybyNetwork/flyby/releases). Its `flyby-core` archive is the code without the apps, and installs,
 builds and tests by itself.
 
