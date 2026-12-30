@@ -1,6 +1,15 @@
+import type { Client } from "@flyby/sdk";
+
 /** Blocks less far ahead of this clock are nothing to wait for. */
 const MOST_MS = 100;
 const LOOK_MS = 100;
+
+/** The time of the last block, in milliseconds. */
+export async function lastTime(client: Pick<Client, "getChainTip" | "getBlockByHeight">) {
+  const { blockHeight } = await client.getChainTip();
+  const last = await client.getBlockByHeight({ blockHeight });
+  return last ? Number(BigInt(last.blockTimepoint) / 1_000_000n) : undefined;
+}
 
 /** The time of blocks never goes back. If this computer's clock is set back, it stands still until the clock is there again: the feeds take
  * no price meanwhile, and no contract can see that the one it has is old. So whoever knows better must not call until then. `read` gives the

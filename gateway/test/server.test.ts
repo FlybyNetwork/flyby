@@ -36,6 +36,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type ContractCall, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
 import { ContractType } from "@thruputchain/protocol";
 import { Callers } from "../src/callers.ts";
+import { catchUp, lastTime } from "../src/catch-up.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER, sessionId } from "../src/council.ts";
 import { openLine } from "../src/line.ts";
@@ -2563,6 +2564,17 @@ test("the status says that the session rests, without waking it, and hears that 
   rests = false;
   assert(!("resting" in (await ask("?open"))));
   assert.deepEqual([held, called], [1, 0]);
+});
+
+test("the last block has this computer's time, so nobody waits for it", async (t) => {
+  await fund(operator, operator.account.address, 1n);
+  const catching = await catchUp(async () => {
+    const last = await lastTime(options.client);
+    assert(Math.abs(Date.now() - last!) < 5000, `${last}`);
+    return last;
+  }, assert.ifError);
+  t.after(catching.stop);
+  assert.equal(catching.ms(), 0);
 });
 
 test("the status says for how many seconds the session takes no calls, if a call can't wait for that itself", async (t) => {

@@ -17,7 +17,7 @@ import { joiningIn } from "./change.ts";
 import { checkThreshold, leastThreshold, reachedBy, refusedLately } from "./council.ts";
 import { openLine } from "./line.ts";
 import { changes, startAlarm } from "./alarm.ts";
-import { catchUp } from "./catch-up.ts";
+import { catchUp, lastTime } from "./catch-up.ts";
 import { backed, checked, stellarIndex } from "./index-price.ts";
 import { GAP_MS, startPace } from "./pace.ts";
 import { exchanges } from "./exchanges.ts";
@@ -266,11 +266,7 @@ const checkingClock = setInterval(() => void clockOff(stellar.rpcUrl).then((now)
 }, () => {}), 60_000);
 parts.push(() => clearInterval(checkingClock));
 going(() => clockFault(clock), "This computer's clock is right again");
-const catching = await catchUp(async () => {
-  const { blockHeight } = await client.getChainTip();
-  const head = await client.getBlockByHeight({ blockHeight });
-  return head ? Number(BigInt(head.blockTimepoint) / 1_000_000n) : undefined;
-}, onError);
+const catching = await catchUp(() => lastTime(client), onError);
 parts.push(catching.stop);
 let waited = false;
 const tellingWait = setInterval(() => {
