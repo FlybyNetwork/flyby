@@ -1718,7 +1718,7 @@ function taker(t: TestContext, most?: number) {
   let total = 0n;
   return {
     drain,
-    owe: (out: CashOut) => payments.owe([out]),
+    owe: (...outs: CashOut[]) => payments.owe(outs),
     next: () => payments.next(false),
     paid: (out: CashOut) => payments.paid(out),
     health: () => payments.health(),
@@ -1858,6 +1858,67 @@ test("a payout whose turn has come waits like any other, however often a try get
   }
   assert.deepEqual([health().waiting, health().spaced], [1, undefined]);
   assert(Math.abs(health().seconds - 1500) <= 1, `${health().seconds}`);
+});
+
+for (const [before, after, daysOff, since] of [[2, undefined, 0, 0], [1, 100, 0, 0], [10, 20, 0, 0], [2, 3, 3, 70 * HOUR + 60_000]] as const) {
+  test(`with ${after ?? "no number"} instead of ${before} payouts a day${daysOff ? ` after ${daysOff} days off` : ""}, one that may go now has waited since its turn, or since the start`, (t) => {
+    const { take, owe, next, paid, failed, health, again } = taker(t, before);
+    assert.equal(take(before + 1), before);
+    t.mock.timers.tick(before === 10 ? HOUR : 10 * HOUR);
+    owe(cashOut("waits", 1n));
+    t.mock.timers.tick(60_000 + daysOff * 24 * HOUR);
+    again(after);
+    assert.deepEqual([health().waiting, health().spaced], [2, undefined]);
+    assert(Math.abs(health().seconds - 60 - daysOff * 86_400) <= 1, `${health().seconds}`);
+    const first = next()!;
+    assert.equal(first.to, "waits");
+    paid(first);
+    assert(Math.abs(health().seconds - since / 1000) <= 1, `${health().seconds}`);
+    const last = next()!;
+    assert.equal(last.to, "greedy");
+    // It stays so on disk.
+    failed(last, false);
+    t.mock.timers.tick(HOUR);
+    again(after);
+    assert(Math.abs(health().seconds - since / 1000 - 3600) <= 1, `${health().seconds}`);
+  });
+}
+
+for (const after of [undefined, 100]) test(`payouts that a change to ${after ?? "no number"} a day sets free go behind whoever waited before that`, (t) => {
+  const { owe, drain, health, again } = taker(t, 1);
+  for (let n = 1; n <= 6; n++) owe({ ...cashOut("greedy", 1n, 1n), player: new Uint8Array(32).fill(n), payer: new Uint8Array(32) });
+  assert.equal(drain().length, 1);
+  t.mock.timers.tick(HOUR);
+  owe({ ...cashOut("honest", 1n, 1n), player: new Uint8Array(32).fill(9) });
+  t.mock.timers.tick(200_000);
+  again(after);
+  assert.deepEqual(health(), { waiting: 6, seconds: 200, failed: 0 });
+  assert.deepEqual(drain(), ["honest", ...Array(5).fill("greedy")]);
+});
+
+test("more turns than are taken at once come at the same time, and each is paid once", (t) => {
+  const { owe, next, paid, owes, health, unpaid } = taker(t, 1);
+  const [app, other] = [new Uint8Array(32), new Uint8Array(32).fill(1)];
+  const ask = (n: number, payer: Uint8Array, to: string) => {
+    const player = new Uint8Array(32).fill(2);
+    new DataView(player.buffer).setUint32(0, n);
+    return { ...cashOut(to, 1n, 1n), player, payer };
+  };
+  owe(...Array.from({ length: 2402 }, (_, n) => (n < 2301 ? ask(n, app, "shop") : ask(n, other, "friend"))));
+  for (let i = 0; i < 2; i++) paid(next()!);
+  assert.equal(health().spaced, 2400);
+  t.mock.timers.tick(24 * HOUR + 60_000);
+  const went: { to: string; id: string }[] = [];
+  for (let left = 2400; left; left--) {
+    // Some of them are in the row by now, and some still to be moved there.
+    if (left > 2396) assert.deepEqual([owes(), health()], [true, { waiting: left, seconds: 60, failed: 0 }]);
+    const out = next()!;
+    went.push({ to: out.to, id: Buffer.from(out.player).toString("hex") });
+    paid(out);
+  }
+  assert.deepEqual([next(), owes(), health().waiting, unpaid()], [undefined, false, 0, undefined]);
+  assert.equal(new Set(went.map(({ id }) => id)).size, 2400);
+  assert(went.slice(0, 20).some(({ to }) => to === "friend"), `${went.findIndex(({ to }) => to === "friend")}`);
 });
 
 test("payouts whose turn has come share the row with those who came since, and one payer's many hold up nobody", (t) => {

@@ -116,12 +116,12 @@ export class Payments {
     this.#lane = Number(this.#db.prepare("SELECT MIN(lane) AS lane FROM payment WHERE refusals = 0").get()!.lane ?? 0);
     const before = Number(this.#db.prepare("PRAGMA user_version").get()!.user_version);
     const now = clock.time();
-    // Whatever waits for its turn has it by the new number, as if that had held all along.
+    // Whatever waits for its turn has it by the new number, as if that had held all along. One whose turn is brought forward begins to wait only now.
     const turn = `COALESCE((SELECT until - ${DAY_MS} FROM share WHERE share.player = payment.payer AND share.recipient = payment.recipient), 0)`;
     if (before !== (most ?? 0)) this.#db.exec(`
       BEGIN;
       ${most ? `UPDATE share SET until = ${now} + (until - ${now}) * ${before / most}` : "DELETE FROM share"};
-      UPDATE payment SET due = ${turn} WHERE why = ${SPACED};
+      UPDATE payment SET due = MAX(${now}, ${turn}) WHERE why = ${SPACED} AND due > ${now};
       UPDATE payment SET next = ${turn} WHERE next > 0;
       PRAGMA user_version = ${most ?? 0};
       COMMIT;
@@ -219,7 +219,7 @@ export class Payments {
    * a hundred thousand would hold up everything for seconds. */
   #takeTurns() {
     this.#db.prepare(`
-      UPDATE payment SET since = due, due = 0, tries = tries - refusals, refusals = 0, why = 0, lane = turn.lane FROM (
+      UPDATE payment SET since = MAX(since, due), due = 0, tries = tries - refusals, refusals = 0, why = 0, lane = turn.lane FROM (
         SELECT id, MAX(?, (SELECT MAX(lane) FROM payment WHERE payer = one.payer)) + ROW_NUMBER() OVER (PARTITION BY payer ORDER BY due, id) AS lane
         FROM (SELECT rowid AS id, payer, due FROM payment WHERE why = ${SPACED} AND due <= ? ORDER BY due, rowid LIMIT 1000) AS one
       ) AS turn WHERE payment.rowid = turn.id`).run(this.#lane, this.#clock.time());
@@ -253,7 +253,7 @@ export class Payments {
   health(shut: ReadonlyMap<string, number> = new Map()) {
     const now = this.#clock.time();
     const firsts = this.#db
-      .prepare(`SELECT token, MIN(since) AS since FROM (SELECT token, since FROM payment WHERE refusals = 0 UNION ALL SELECT token, due FROM payment WHERE why = ${SPACED} AND due <= ?) GROUP BY token`)
+      .prepare(`SELECT token, MIN(since) AS since FROM (SELECT token, since FROM payment WHERE refusals = 0 UNION ALL SELECT token, MAX(since, due) FROM payment WHERE why = ${SPACED} AND due <= ?) GROUP BY token`)
       .all(now);
     const first = Math.min(...firsts.map(({ token, since }) => Math.max(Number(since), shut.get(String(token)) ?? 0)));
     const { fresh, failed, noTrustline, tooLittle, fullOrFrozen, spaced } = this.#db
