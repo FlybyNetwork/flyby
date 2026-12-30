@@ -78,11 +78,11 @@ const seeds = Array.from({ length: crowd }, () => randomBytes(32));
 const addresses = seeds.map((seed) => flyby.wallet(seed).account.address);
 const { transfer, getBalanceOf } = ERC20.v0_1;
 const balance = async (addr: ContractAddress) => (await getBalanceOf.view({ client: flyby.client, address: token, args: { addr } })).value;
-// A new session's faucet brings its own first.
+// A new session's faucet brings its own first. The first token is XLM, which it gives only if asked.
 for (const address of addresses) {
   for (const end = Date.now() + 300_000; !(await balance(address)); await sleep(2000)) {
     if (Date.now() > end) throw new Error("The faucet gives nothing");
-    await flyby.faucet(address);
+    await flyby.faucet(address, undefined, undefined, 100);
   }
 }
 const total = async () => (await Promise.all(addresses.map(balance))).reduce((a, b) => a + b, 0n);

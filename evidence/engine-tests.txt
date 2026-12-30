@@ -1,0 +1,26 @@
+29 December 2026. The tests that come with Thruput's engine, on our build flyby.3: 25 patches to the engine and 9 to its command line.
+On a PC with an AMD Ryzen 7 9850X3D, Ubuntu under WSL2, in Docker.
+
+The engine, each program by itself:
+
+container_test             54 passed
+hog_db_test               454 passed
+mempool_test              189 passed
+runtime_test              622 passed
+item_test                  41 passed
+components_test            87 passed
+exec_interface_test        72 passed
+view_test                  41 passed, 1 not
+hog_event_test            175 passed
+hog_indexer_test          137 passed
+hog_devnode_test           94 passed
+
+The one is ViewTest.ViewingSnapshotGoesStaleAfterBlockAdvance, and we expect it. It wants a read to be given up once another block is made
+meanwhile. With hogd/17-view-a-read-finishes-on-the-state-it-began-with.patch the read goes on, and finishes on the state that it began
+with: a session makes a block about every 10 ms, and a longer read would be given up again and again. What a block changes meanwhile is
+kept as it was for the reads that are open. A read that takes over 10 seconds, or needs too much of that, is given up as before and refuses
+to answer. So every answer is from one block, and nobody gets part of an older and part of a newer state.
+The patches that let old blocks go have no part in it: built without patches 22 to 25, view_test gives the same, 41 passed and that one not.
+
+The command line: 335 tests of its library passed. Of the 4 tests of its version text 3 did not pass, and we expect that too: they want the
+text of Thruput's own release to the letter, and ours ends in flyby.3, by which the gateway knows our build.
