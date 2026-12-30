@@ -2,7 +2,7 @@ import { type Flyby, openFlyby } from "@flyby/sdk";
 import { $ } from "./buttons.ts";
 import { silent, whenClosing } from "./closing.ts";
 import { GATEWAY } from "./gateway.ts";
-import { whenMoved } from "./moved.ts";
+import { startOver } from "./moved.ts";
 
 type Contracts = Pick<Flyby["status"], "network" | "hub" | "operator"> & { home: string; app: string };
 
@@ -11,11 +11,10 @@ type Contracts = Pick<Flyby["status"], "network" | "hub" | "operator"> & { home:
  * says what to add to the notice. */
 export async function join(without?: (contracts: Contracts) => string) {
   const looking = $("notice").textContent;
-  // From the start: a page from before a new session must not go on with it.
-  whenMoved("/app.json", () => location.reload());
   for (let contracts: Contracts | undefined;;) {
     try {
       contracts = await (await fetch("/app.json", { cache: "no-store" })).json() as Contracts;
+      startOver("/app.json", contracts.app);
       // Deposits go to the hub this page was made for, whatever answers at the gateway's address.
       const flyby = await openFlyby(GATEWAY, { expect: contracts });
       whenClosing(flyby);

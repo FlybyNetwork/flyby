@@ -18,3 +18,12 @@ export function whenMoved(file: string, moved: (now: Names) => void, app?: strin
   if (app) setTimeout(check, 15_000);
   else void check();
 }
+
+const watched = new Set<string>();
+/** Has the page start over once `file` names another contract than `app`, the first that the page loaded from it. For each load,
+ * also before the session answers: a page from before a new session must not go on with it. */
+export function startOver(file: string, app?: string) {
+  if (watched.has(file)) return;
+  watched.add(file);
+  whenMoved(file, () => location.reload(), app);
+}

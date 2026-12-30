@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { mock, test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import * as sdk from "@flyby/sdk";
+import { toBase58 } from "@thruputchain/client";
+import { address, anything, session } from "./pretend.ts";
+import * as signin from "./signin.ts";
+
+/** How many pages were opened. Each stops once the next one is. */
+let visits = 0;
+// A second here takes ten milliseconds.
+const { setTimeout: later } = globalThis;
+Object.assign(globalThis, { setInterval: () => 0, setTimeout: (work: () => void, ms = 0) => {
+  const mine = visits;
+  return later(() => { if (mine === visits) work(); }, ms / 100).unref();
+} });
+
+registerHooks({
+  resolve(name, context, next) {
+    if (name.startsWith("@fontsource")) return { url: "none:.css", shortCircuit: true };
+    const found = next(name, context);
+    // Each page has its own, as it notes what the page watches.
+    return found.url.endsWith("/apps/moved.ts") ? { ...found, url: `${found.url}?${visits}` } : found;
+  },
+  load(url, context, next) {
+    if (url.endsWith(".css")) return { format: "module", source: "", shortCircuit: true };
+    const loaded = next(url, context);
+    return /\/src\/main\.ts/.test(url) ? { ...loaded, source: Buffer.from(loaded.source as Uint8Array).toString().replaceAll("import.meta.env", "({})") } : loaded;
+  },
+});
+
+/** The page's parts, by their names. */
+const parts = new Map<string, { textContent: string }>();
+const part = (id: string) => parts.get(id) ?? parts.set(id, anything({ textContent: "" })).get(id)!;
+let reloads = 0;
+const place = { hash: "", search: "", pathname: "/", href: "http://page.test/", origin: "http://page.test", reload: () => void reloads++ };
+Object.assign(globalThis, {
+  window: globalThis, addEventListener() {}, requestAnimationFrame: () => 0, cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
+  location: place, innerWidth: 1000, innerHeight: 800, devicePixelRatio: 1,
+  getComputedStyle: () => anything(), ResizeObserver: class { observe() {} }, HTMLElement: class {}, Option: class {},
+  document: anything({ hidden: false, addEventListener() {}, getElementById: part, fonts: { ready: Promise.resolve(), load: async () => {} } }),
+});
+/** Not the usual one, which ends with each test. */
+const modules = new (mock.constructor as new () => typeof mock)();
+modules.method(console, "warn", () => {});
+const { flyby } = session();
+const named = (n: number) => toBase58(address(n));
+Object.assign(flyby.status, { feeds: ["BTC/USD", "XLM/USD"].map((name) => ({ name, engine: named(5) })) });
+/** The session, which is silent for the pages that only wait for it. */
+let answers: () => Promise<typeof flyby> = () => new Promise(() => {});
+modules.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: () => answers() } });
+modules.module(new URL("./signin.ts", import.meta.url).href, { namedExports: { ...signin, startSignIn: () => anything({ who: undefined, wanted: () => undefined }) } });
+
+const pages: [name: string, file: string, open: (visit: number) => unknown, search?: string][] = [
+  ["the templates", "/app.json", async (visit) => (await import(`./join.ts?${visit}`)).join()],
+  ["Exchange", "/market.json", (visit) => import(`./exchange/src/main.ts?${visit}`)],
+  ["Tapline", "/market.json", (visit) => import(`./tapline/src/main.ts?${visit}`)],
+  ["Tapline's XLM", "/market-xlm.json", (visit) => import(`./tapline/src/main.ts?${visit}`), "?xlm"],
+  // Bitcoin's is made anew with every session, XLM's may not be.
+  ["Tapline's XLM, by Bitcoin's board", "/market.json", (visit) => import(`./tapline/src/main.ts?${visit}`), "?xlm"],
+];
+for (const [name, file, open, search = ""] of pages) test(`${name}: a page that loaded one version starts over with the next, also if its first look for that failed`, async () => {
+  /** The reads that are sent as the page opens. Only the one that the page loads its app by gets an answer. */
+  let first: ((answer: Response | Error) => void)[] | undefined = [];
+  const caches: unknown[] = [];
+  globalThis.fetch = (async (path: string, { cache }: RequestInit = {}) => {
+    if (path !== file) return path.endsWith(".json") ? Response.json({ app: named(7), hub: "hub", operator: 1 }) : Promise.reject(new TypeError("fetch failed"));
+    caches.push(cache);
+    if (!first) return Response.json({ app: named(8) });
+    const answer = await new Promise<Response | Error>((done) => first!.push(done));
+    if (answer instanceof Error) throw answer;
+    return answer;
+  }) as typeof fetch;
+  [reloads, place.search] = [0, search];
+  void open(++visits);
+  while (!first.length) await sleep(5);
+  await sleep(20);
+  const [load, ...looks] = first.reverse();
+  first = undefined;
+  load!(Response.json({ app: named(7), hub: "hub", operator: 1 }));
+  for (const look of looks) look(new TypeError("fetch failed"));
+  await sleep(600);
+  assert.equal(reloads, 1);
+  // Else a page that the browser has kept the old file for would start over again and again.
+  assert.deepEqual(new Set(caches), new Set(["no-store"]));
+});
