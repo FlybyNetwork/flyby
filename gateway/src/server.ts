@@ -496,6 +496,8 @@ export async function startServer(options: ServerOptions) {
           // They went while they were read, so that calls can be missing.
           if (from >= oldest && from < options.oldest()) blocks = await options.packs.blocks(from, call);
           if (from < options.oldest() && !blocks.length) throw new Refusal(410, `Block ${from} is older than this session keeps. The oldest that it has is ${(await options.packs.oldest()) ?? options.oldest()}`);
+          // A member goes by this, so it's only said if it was looked up now.
+          if (from >= options.oldest()) response.setHeader("newest-block", options.journal.newest);
           // Each is a few questions to the engine, and so is each call in it.
           calls(who, blocks.reduce((sum, block) => sum + 0.1 + block.calls.length / 4, 0), true);
           const answer = JSON.stringify(blocks);

@@ -319,6 +319,9 @@
           },
           "200": {
             "description": "Up to 100 blocks in a row, without the newest one",
+            "headers": {
+              "newest-block": { "schema": { "type": "integer" }, "description": "The newest block that this address can give now. Left out if the first block comes from a packed file" }
+            },
             "content": {
               "application/json": {
                 "schema": {

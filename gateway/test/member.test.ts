@@ -13,7 +13,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { contract, Keypair, StrKey } from "@stellar/stellar-sdk";
 import { isAtWork, NETWORKS, openHub } from "@flyby/sdk";
 import { heardUpTo } from "../src/bridge.ts";
-import { ASKED_BY, askCouncil, type Claim, refusedLately, type Sent } from "../src/council.ts";
+import { ASKED_BY, askCouncil, type Claim, hashOf, refusedLately, type Sent } from "../src/council.ts";
 import { Journal } from "../src/journal.ts";
 import { Contradiction, blocksIn, whole, Arrivals, checkClock, checkNumber, checkOrder, checkRests, countAlong, keptState, keyIn, Marks, runAgain, Seen, startMember, takeKey, unsignedIn } from "../src/member.ts";
 import { checkEngine, FORGETS } from "../src/node.ts";
@@ -658,15 +658,16 @@ test("what a member didn't sign is kept: the first, the newest, and how many the
   ask(1, "open", 50);
   ask(2, "open");
   assert.equal(seen.firstOpen, 50);
-  assert.deepEqual(seen.open(49, 0), []);
-  assert.deepEqual(seen.open(50, 0).map(({ body }) => body), ["question 1"]);
-  assert.deepEqual(seen.open(0, Date.now() + 1).map(({ body }) => body), ["question 2", "question 1"]);
+  assert.deepEqual(seen.open(49, []), []);
+  assert.deepEqual(seen.open(50, []).map(({ body }) => body), ["question 1"]);
+  assert.deepEqual(seen.open(0, seen.undecided()).map(({ body }) => body), ["question 2", "question 1"]);
   seen.signed("question 1");
   ask(2, "unknown");
-  assert.deepEqual([seen.open(1e9, 1e15), seen.firstOpen, seen.unsigned.open, seen.unsigned.left], [[], Infinity, undefined, 1]);
+  assert.deepEqual([seen.open(1e9, [hashOf("question 1"), hashOf("question 2")]), seen.firstOpen, seen.unsigned.open, seen.unsigned.left], [[], Infinity, undefined, 1]);
   // It may be told after all when it's asked once more.
   ask(2);
-  assert.equal(seen.open(0, Date.now() + 1).length, 1);
+  assert.deepEqual(seen.undecided(), [hashOf("question 2")]);
+  assert.equal(seen.open(0, seen.undecided()).length, 1);
   ask(2, "unknown");
   for (let i = 3; i < 1010; i++) ask(i, "unknown");
   seen.close();
@@ -705,12 +706,20 @@ test("a request that is refused long after it was asked is news then", async (t)
   const kept = unsignedIn(root).find(({ body }) => body === "early 30")!;
   assert.equal(kept.at, new Date(asked).toISOString());
   assert(now() - Date.parse(kept.refusedAt!) < 60_000);
-  // The operator's signature has no time in it, so whoever got hold of the question could send it again.
+  // One that keeps coming stays news, and keeps the time of the first.
   t.mock.method(Date, "now", () => now() + 90_000_000);
+  assert(!refusedLately({ refused } as never));
   seen.ask({ header: "h", body: "early 30" });
-  assert.equal(seen.end({ header: "h", body: "early 30" }, "refused", "No such cash-out"), false);
-  assert.deepEqual([seen.unsigned.refused!.time, unsignedIn(root).find(({ body }) => body === "early 30")!.at], [refused!.time, kept.at]);
+  assert(refusedLately({ refused: seen.unsigned.refused } as never));
+  assert.equal(unsignedIn(root).find(({ body }) => body === "early 30")!.at, kept.at);
+  // A stop can come before anybody has an answer.
+  assert.deepEqual([seen.undecided(), seen.unsigned.open], [[], undefined]);
+  seen.ask({ header: "h", body: "last" });
+  assert.deepEqual(seen.undecided(), []);
   seen.close();
+  const next = new Seen(join(root, "seen.db"));
+  assert(next.undecided().includes(hashOf("last")));
+  next.close();
 });
 
 test("a member counts what players won along with the blocks, and stays some minutes behind", async () => {

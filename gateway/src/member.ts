@@ -470,40 +470,75 @@ export async function startMember(options: MemberOptions) {
     if (seen.end(question, "refused", why)) options.report({ kind: "refused", why });
   };
   let settling: Promise<void> | undefined;
-  /** Decides on what was open: on results of blocks that our engine has made, and on all else that was asked before the last of them was made,
-   * by the session's clock. It checks all that is checked before signing, and what can't be told now stays open. */
+  /** Those that were open when the session had this block as its newest, and those whose block our engine has come to since. An operator asks
+   * only for what is in a block already. No clock tells that, as any can be set. */
+  let mark: { asked: string[]; block: number } | undefined;
+  let due: string[] = [];
+  /** Decides on what was open: on results of blocks that our engine has made, and on all else that is due. What can't be told now stays open. Our
+   * own engine is asked first, so Stellar's silence hides nothing false. */
   const settle = () => {
     if (!at || at.block < seen.height) return;
-    const { block: upTo, time } = at, end = performance.now() + HOLD_MS;
+    const upTo = at.block;
+    if (mark && upTo >= mark.block) [due, mark] = [mark.asked, undefined];
+    let end = 0, isLeft = false, isCounting = false;
     const late = () => {
-      if (performance.now() > end) throw new Error("Not yet");
+      if (performance.now() > end) throw new Error("Our engine has not counted it yet");
     };
-    const decide = async (claim: Claim) => {
-      if (!("results" in claim)) {
-        if (!seen.supports(claim)) throw seen.notMade(claim);
-        late();
-        return checkSent(claim);
+    /** Whether that went well, or `undefined` if it's left open. */
+    const tried = async (question: Question, work: () => Promise<unknown>) => {
+      try {
+        await answered(work(), Math.max(1, end - performance.now()));
+        return true;
+      } catch (e) {
+        if (e instanceof Contradiction) refuse(question, e.message);
+        else if (e instanceof Unsure || e instanceof Disagreement) seen.end(question, "unknown", e.message);
+        else {
+          isLeft = true;
+          // Whoever asked may still wait for Stellar, and has written down no reason.
+          seen.end(question, "open", e instanceof Error ? e.message : String(e));
+          return;
+        }
+        return false;
       }
-      const { block, number } = claim.results;
-      if (Number(block) > upTo) throw new Contradiction(`Asked about results at block ${block}, which the session hadn't made: our engine is at block ${upTo}`);
-      late();
-      await compare(claim.results, late);
-      const { hub, session: { operator } } = following!;
-      const next = (await hub.standing({ operator })).result.number + 1n;
-      if (number > next) throw notNext(next, number);
     };
     settling ??= (async () => {
-      let isLeft = false;
-      for (const question of seen.open(upTo, time - HOLD_MS - ahead)) {
-        try {
-          await answered(decide(claimIn(question.body)), Math.max(1, end - performance.now()));
-          seen.signed(question.body);
-        } catch (e) {
-          if (e instanceof Contradiction) refuse(question, e.message);
-          else if (e instanceof Unsure || e instanceof Disagreement) seen.end(question, "unknown", e.message);
-          else isLeft = true;
-        }
+      const results: [Question, Results][] = [], sent: [Question, Sent][] = [];
+      end = performance.now() + HOLD_MS;
+      for (const question of seen.open(upTo, due)) {
+        let claim: Claim, isCount = false;
+        const isRight = await tried(question, async () => {
+          claim = claimIn(question.body);
+          if (!("results" in claim)) {
+            if (!seen.supports(claim)) throw seen.notMade(claim);
+            return;
+          }
+          const { block, tokens } = claim.results;
+          isCount = tokens.length > 0;
+          // The count can't go back to one that is still open.
+          if (isCount && isCounting) throw new Error("It waits for an earlier one");
+          if (Number(block) > upTo) throw new Contradiction(`Asked about results at block ${block}, which the session hadn't made: our engine is at block ${upTo}`);
+          late();
+          await compare(claim.results, late);
+        });
+        if (isRight === undefined && isCount) isCounting = true;
+        if (isRight) "results" in claim! ? results.push([question, claim.results]) : sent.push([question, claim!]);
       }
+      end = performance.now() + HOLD_MS;
+      let standing: Promise<{ next: bigint; isBehind: boolean }> | undefined;
+      const askHub = async () => {
+        const { hub, session: { operator } } = following!, heard = heardUpTo(seen.cursor);
+        const { result, simulation } = await hub.standing({ operator });
+        return { next: result.number + 1n, isBehind: simulation!.latestLedger < heard };
+      };
+      for (const [question, { block, number, tokens }] of results) {
+        const isRight = await tried(question, async () => {
+          if (tokens.length && Number(block) < seen.resultsAt) throw signedNewer();
+          const { next, isBehind } = await (standing ??= answered(askHub(), HOLD_MS / 2));
+          if (number > next) throw isBehind ? new Error("Stellar's server is behind") : new Unsure(notNext(next, number));
+        });
+        if (isRight) seen.signed(question.body);
+      }
+      for (const [question, claim] of sent) if (await tried(question, () => checkSent(claim))) seen.signed(question.body);
       // Someone else's server isn't asked again at once.
       if (isLeft) await sleep(1000, undefined, { signal });
     })().catch(() => {}).finally(() => (settling = undefined));
@@ -575,20 +610,26 @@ export async function startMember(options: MemberOptions) {
     late();
     if (results.tokens.length) {
       // The count forgets where it was when the engine begins again, and the hub takes older ones too.
-      if (block < seen.resultsAt) throw new Unsure(`It signed results of block ${seen.resultsAt} already`);
+      if (block < seen.resultsAt) throw signedNewer();
       seen.resultsAt = block;
     }
     return signer.sign(messageOf({ results }));
   }
+
+  const signedNewer = () => new Unsure(`It signed results of block ${seen.resultsAt} already`);
 
   function knowsAll({ tokens }: Results) {
     if (seen.from > 1 && tokens.length) throw new Unsure(`This member began with the state of block ${seen.from}, so it can't know what was won before`);
   }
 
   /** Throws if our own engine says something else of these, or can't tell. */
+  /** The newest that our engine found right. The count has gone past them, so they can't be compared again. */
+  const equal = new Set<string>();
   async function compare(results: Results, late = () => {}) {
     const { block, tokens, state } = results;
     knowsAll(results);
+    const key = hex(messageOf({ results: { ...results, number: 0n } }));
+    if (equal.has(key)) return;
     const said = tokens.flatMap(({ token, players }) =>
       players.map(({ player, result }) => {
         if (hex(player).length !== 64) throw new Contradiction("This is no player");
@@ -600,10 +641,12 @@ export async function startMember(options: MemberOptions) {
       if (at > block) throw new Unsure(`Results are counted up to block ${at} already`);
       if (found.wrong) throw new Contradiction(`Our engine says something else of what ${found.wrong.player} won`);
     }
-    if (!state) return;
-    const ours = await stateOf(Number(block));
-    if (!ours) throw new Unsure(seen.isAlike ? `The state of block ${block} is gone here` : `The session's engine ${UNLIKE}`);
-    if (ours !== hex(state)) throw new Contradiction(`Our engine ${OTHER_STATE} ${block}`);
+    if (state) {
+      const ours = await stateOf(Number(block));
+      if (!ours) throw new Unsure(seen.isAlike ? `The state of block ${block} is gone here` : `The session's engine ${UNLIKE}`);
+      if (ours !== hex(state)) throw new Contradiction(`Our engine ${OTHER_STATE} ${block}`);
+    }
+    if (equal.add(key).size > 1000) equal.delete(equal.values().next().value!);
   }
 
   /** Signs once our own engine has said the same. */
@@ -762,11 +805,17 @@ export async function startMember(options: MemberOptions) {
     let isSigned = seen.from === 1;
 
     const after = (at: number, restMs = 0) => {
+      let newest: number | undefined;
       const ask = (from: number, call = 0) => patiently(async () => {
         const query = `?from=${from}&call=${call}&of=${sessionId(session)}`;
-        return within(signal, 20_000, (over) => readBlocks(query, { headers: { [MEMBER]: askedBy(signer, query) }, signal: over }));
+        return within(signal, 20_000, (over) => readBlocks(query, { headers: { [MEMBER]: askedBy(signer, query) }, signal: over }, (block) => (newest = block)));
       });
-      const blocks = sleep(restMs, undefined, { signal }).then(() => patiently(async () => whole(await ask(at + 1), ask)));
+      const blocks = sleep(restMs, undefined, { signal }).then(() => patiently(async () => {
+        const asked = mark ? [] : seen.undecided();
+        const blocks = await whole(await ask(at + 1), ask);
+        if (asked.length && newest) mark ??= { asked, block: newest };
+        return blocks;
+      }));
       // It is waited for later, and we may stop before.
       blocks.catch(() => {});
       return blocks;
@@ -887,13 +936,11 @@ export async function startMember(options: MemberOptions) {
     }
     return status;
   }
-  /** How far the session's clock is ahead of ours. */
-  let ahead = 0;
   /** Never another session's, as our engine could not go on from those. */
-  async function readBlocks(query: string, how: RequestInit) {
+  async function readBlocks(query: string, how: RequestInit, heard?: (newest: number | undefined) => void) {
     if (!isHere) await readOwn(session!);
     const answer = await fetch(new URL(`blocks${query}`, options.session), how);
-    ahead = Math.max(0, Date.parse(answer.headers.get("date") ?? "") - Date.now());
+    heard?.(Number(answer.headers.get("newest-block")) || undefined);
     if (answer.status === 409) await readOwn(session!);
     if (!answer.ok) throw new Error(`The session answers ${answer.status}`);
     return blocksIn(await said(answer, MOST_BLOCKS_BYTES));
@@ -1300,10 +1347,10 @@ export async function checkNumber(hub: Pick<ReturnType<typeof openHub>, "standin
     if (number === next) return;
     if (number < next) throw new Error(`Results with the number ${number} are on Stellar already`);
     // Our server may not have the last ones yet.
-    if (performance.now() > end) throw notNext(next, number);
+    if (performance.now() > end) throw new Error(notNext(next, number));
   }
 }
-const notNext = (next: bigint, number: bigint) => new Unsure(`The hub takes results ${next} next, not ${number}`);
+const notNext = (next: bigint, number: bigint) => `The hub takes results ${next} next, not ${number}`;
 
 /** An action may only run if the commit its app made with it is on Stellar, or goes there
  * with it. Or the record could be taken back as it was before what the action pays for. */
@@ -1567,6 +1614,7 @@ export class Seen {
       CREATE TABLE IF NOT EXISTS held (delegation TEXT PRIMARY KEY, app TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS refused (app TEXT PRIMARY KEY, why TEXT NOT NULL) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, ended INTEGER, header TEXT NOT NULL, body TEXT NOT NULL);
+      UPDATE asked SET why = 'It was stopped before it could tell' WHERE state = 'open' AND why IS NULL;
       CREATE TABLE IF NOT EXISTS past (height INTEGER PRIMARY KEY, digest TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS note (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
     `);
@@ -1685,10 +1733,11 @@ export class Seen {
     this.#write("signer", key);
   }
 
-  /** Writes down a question before it's checked. What was refused stays so. */
+  /** Writes down a question before it's checked. What was refused stays so, and is news again. */
   ask({ header, body, block }: Question) {
     this.#together(() => {
-      this.#db.prepare(`INSERT INTO asked VALUES (?, ?, ?, ?, 'open', NULL, NULL, ?, ?) ON CONFLICT DO UPDATE SET state = IIF(state = 'refused', state, 'open')`)
+      this.#db.prepare(`INSERT INTO asked VALUES (?, ?, ?, ?, 'open', NULL, NULL, ?, ?) ON CONFLICT DO UPDATE SET
+        ended = IIF(state = 'refused', excluded.time, ended), state = IIF(state = 'refused', state, 'open')`)
         .run(hashOf(body), Date.now(), this.height, Number.isSafeInteger(block) ? block! : null, header, body);
       this.#makeRoom("others");
     });
@@ -1722,9 +1771,14 @@ export class Seen {
     this.#db.prepare("DELETE FROM asked WHERE hash = ? AND state <> 'refused'").run(hashOf(body));
   }
 
-  /** Those that can be decided: about results of blocks up to `upTo`, and all that came before a time. */
-  open(upTo: number, before: number) {
-    return this.#db.prepare("SELECT header, body, block FROM asked WHERE state = 'open' AND (block <= ? OR time < ?) ORDER BY block, rowid").all(upTo, before) as unknown as Question[];
+  /** Those that can be decided: about results of blocks up to `upTo`, and all that are `due`. */
+  open(upTo: number, due: string[]) {
+    return this.#db.prepare("SELECT header, body, block FROM asked WHERE state = 'open' AND (block <= ? OR hash IN (SELECT value FROM json_each(?))) ORDER BY block, rowid").all(upTo, JSON.stringify(due)) as unknown as Question[];
+  }
+
+  /** The hashes of those that whoever asked no longer waits for. */
+  undecided() {
+    return this.#db.prepare("SELECT hash FROM asked WHERE state = 'open' AND why IS NOT NULL").all().map(({ hash }) => hash as string);
   }
 
   /** The first block that a question about results is open for. The count can't go past that. */

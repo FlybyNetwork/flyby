@@ -50,8 +50,8 @@ let shown = "";
 let tamper = (blocks: Block[]) => blocks;
 /** What its status says is its newest block, unless it is the true one. */
 let newest: number | undefined;
-/** How far its clock is ahead of the members'. */
-let aheadMs = 0;
+/** Whether it says which block is its newest. */
+let tells = true;
 /** What its status says instead. */
 let altered: object = {};
 /** Another session answers at `moved/`, or this one, which gives its blocks only up to here. */
@@ -83,11 +83,11 @@ const server = createServer(async (request, response) => {
     };
     return void response.end(JSON.stringify(url.pathname.startsWith("/altered/") || (isMoved && url.pathname.startsWith("/moved/")) ? { ...status, ...altered } : status));
   }
-  if (aheadMs) response.setHeader("date", new Date(Date.now() + aheadMs).toUTCString());
   const upTo = url.pathname === "/moved/blocks" ? shownTo : Infinity;
   if (url.pathname === "/moved/blocks" && isMoved) return void response.writeHead(409).end();
   const blocks = (await session.journal.blocks(Number(url.searchParams.get("from")), MOST_BLOCKS, Number(url.searchParams.get("call"))))
     .filter(({ height }) => height <= upTo).map((block) => (block.height === bent && url.pathname === "/moved/blocks" ? { ...block, time: String(BigInt(block.time) + 1n) } : block));
+  if (tells) response.setHeader("newest-block", session.journal.newest);
   response.end(JSON.stringify(["/lies/blocks", "/altered/blocks"].includes(url.pathname) ? tamper(blocks) : blocks));
 });
 
@@ -190,21 +190,33 @@ test("a record and tokens come home with the council's signatures", async () => 
 });
 
 // Early, as these run all blocks so far.
-test("a member that is behind raises no alarm, and one whose session's address leads to another waits for its own", async () => {
+test("a member that is behind raises no alarm, and one whose session's address leads to another waits for its own", async (t) => {
   shownTo = 40;
-  const slow = await watch("slow", 9668, { session: `${shown}moved/` });
+  let slow = await watch("slow", 9668, { session: `${shown}moved/` });
   try {
     await until("its last block", () => slow.report().block === 40);
     const out = { token: xlm().stellar, player: wallet.account.address, to: user, total: 20n * TOKEN, amount: 20n * TOKEN };
     await assert.rejects(askCouncil({ threshold: 2, members: [slow] }, operator(), { out }, Buffer.alloc(1)), /Not seen up to block 40/);
     assert.deepEqual([slow.report().open, slow.report().refused, unsignedIn(join(root, "slow"))[0]!.is], [1, undefined, "open"]);
+    // Whatever its clock says meanwhile, and also if it starts again.
+    const { now } = Date;
+    for (const [i, wrong] of [-3_600_000, 3_600_000].entries()) {
+      const clock = t.mock.method(Date, "now", () => now() + wrong);
+      await assert.rejects(askCouncil({ threshold: 2, members: [slow] }, operator(), { out: { ...out, total: BigInt(19 - i) * TOKEN } }, Buffer.alloc(1)), /Not seen up to block 40/);
+      clock.mock.restore();
+    }
+    await slow.stop();
+    slow = await watch("slow", 9668, { session: `${shown}moved/` });
+    await until("its last block again", () => slow.report().block === 40);
+    await sleep(3000);
+    assert.deepEqual([slow.report().open, slow.report().refused], [3, undefined]);
     // Whoever has the address now is longer than what it ran, so that its blocks would come next.
     [isMoved, altered, shownTo] = [true, { operator: 77 }, Infinity];
     await until("the other session", () => /another session now/.test(slow.report().why ?? ""));
     await sleep(3000);
-    assert.deepEqual([slow.report().block, slow.state, slow.report().open], [40, "watching", 1]);
+    assert.deepEqual([slow.report().block, slow.state, slow.report().open], [40, "watching", 3]);
     [isMoved, altered] = [false, {}];
-    await until("the cash-out", () => !slow.report().open);
+    await until("the cash-outs", () => !slow.report().open);
     assert.deepEqual([slow.report().refused, unsignedIn(join(root, "slow"))], [undefined, []]);
     assert.equal(slow.state, "watching");
   } finally {
@@ -505,17 +517,58 @@ test("what a player won from another is on the hub, with the council's signature
   const counts = ["one", "two"].map((name) => new DatabaseSync(join(root, name, "results.db"), { timeout: 5000 }));
   counts.forEach((db) => db.exec("BEGIN EXCLUSIVE"));
   const later = (await session.client.getChainTip()).blockHeight - 1n;
-  const ask = (block: bigint, players: object[]) => {
-    const results = { number: number + 1n, tokens: players.length ? [{ token: xlm().stellar, players }] : [], block } as never;
+  const ask = (block: bigint, players: object[], after = 1n) => {
+    const results = { number: number + after, tokens: players.length ? [{ token: xlm().stellar, players }] : [], block } as never;
     return askCouncil(council, operator(), { results }, resultsMessage(session.hub, session.operator, results));
   };
-  await assert.rejects(ask(later, [{ player: Buffer.from(winner.account.address), result: 4n * TOKEN }]), /Only 1 of 3 signatures/);
+  const won4 = (result = 4n * TOKEN) => [{ player: Buffer.from(winner.account.address), result }];
+  await assert.rejects(ask(later, won4(99n * TOKEN)), /Only 1 of 3 signatures/);
   assert.deepEqual(members.map((m) => m.report().open), [1, 1]);
   const asked = performance.now();
   assert.equal((await ask((await session.client.getChainTip()).blockHeight - 1n, [])).length, 2);
   assert(performance.now() - asked < 5000, "it waited for the count");
+  // The count doesn't go on to a later one before it has said what is wrong with the first.
+  const tip = async () => (await session.client.getChainTip()).blockHeight - 1n;
+  await assert.rejects(ask(await tip(), won4()), /Only 1 of 3 signatures/);
   counts.forEach((db) => (db.exec("ROLLBACK"), db.close()));
   await until("the count to go on", () => members.every((m) => !m.report().open));
+  assert(["one", "two"].every((name) => unsignedIn(join(root, name)).some(({ is, body }) => is === "refused" && fromText(body).results?.block === later)));
+  // Nor past one that only Stellar's silence left open.
+  const quiet = t.mock.method(rpc.Server.prototype, "simulateTransaction", async () => { throw new Error("fetch failed"); });
+  const both = [await tip()];
+  await assert.rejects(ask(both[0]!, won4()), /fetch failed/);
+  both.push(await tip());
+  await assert.rejects(ask(both[1]!, won4()), /Only 1 of 3 signatures/);
+  assert.deepEqual(members.map((m) => m.report().open), [2, 2]);
+  quiet.mock.restore();
+  await until("both to be found right", () => members.every((m) => !m.report().open));
+  assert(["one", "two"].every((name) => !unsignedIn(join(root, name)).some(({ body }) => both.includes(fromText(body).results?.block))));
+  // While Stellar takes a question and never answers it, one that is right doesn't hide one that is wrong after it, and isn't lost by that.
+  const hanging = t.mock.method(rpc.Server.prototype, "simulateTransaction", () => new Promise<never>(() => {}));
+  const first = await tip();
+  await assert.rejects(ask(first, won4()), /Only 1 of 3 signatures/);
+  const second = await tip(), then = performance.now();
+  const wrong = assert.rejects(ask(second, won4(99n * TOKEN)), /Only 1 of 3 signatures/);
+  await until("the wrong one", () => ["one", "two"].every((name) => unsignedIn(join(root, name)).some(({ is, body }) => is === "refused" && fromText(body).results?.block === second)));
+  assert(performance.now() - then < 25_000, "it waited for Stellar");
+  await wrong;
+  // It may ask for the first again meanwhile.
+  await assert.rejects(ask(first, won4()), /Only 1 of 3 signatures/);
+  assert.deepEqual(members.map((m) => m.report().open), [1, 1]);
+  hanging.mock.restore();
+  await until("the right one", () => members.every((m) => !m.report().open));
+  assert(["one", "two"].every((name) => !unsignedIn(join(root, name)).some(({ body }) => fromText(body).results?.block === first)));
+  // A number that is too high for a server of Stellar's that is behind may still be right.
+  const { simulateTransaction } = rpc.Server.prototype;
+  const behind = t.mock.method(rpc.Server.prototype, "simulateTransaction", async function (this: rpc.Server, ...of: Parameters<typeof simulateTransaction>) {
+    return { ...(await simulateTransaction.apply(this, of)), latestLedger: 1 };
+  });
+  await assert.rejects(ask(await tip(), won4(), 2n), /Only 1 of 3 signatures/);
+  await sleep(3000);
+  assert.deepEqual(members.map((m) => m.report().open), [1, 1]);
+  behind.mock.restore();
+  await until("it to be too high", () => members.every((m) => !m.report().open));
+  assert(["one", "two"].every((name) => unsignedIn(join(root, name)).some(({ is, why }) => is === "unknown" && /takes results/.test(why ?? ""))));
 });
 
 test("a member signs neither more than was cashed out nor another state", async () => {
@@ -525,12 +578,12 @@ test("a member signs neither more than was cashed out nor another state", async 
   const before = keptBy("one").length;
   // What the session says of its own blocks, or doesn't, hides nothing: only those that the member ran count.
   newest = 1e9;
-  // To members whose clocks are slow, this can be about a block that they haven't run yet.
-  aheadMs = 60_000;
+  // It can be about a block that they haven't run yet, for all that they know.
+  tells = false;
   await assert.rejects(askCouncil(council, operator(), { out }, Buffer.alloc(1)), /Only 1 of 3 signatures; .*Not seen up to block \d+/);
-  await sleep(15_000);
+  await sleep(3000);
   assert.deepEqual([keptBy("one").length, members[0]!.report().open], [before, 1]);
-  aheadMs = 0;
+  tells = true;
   await until("the refusal", () => ["one", "two"].every((name) => keptBy(name).length === before + 1));
   newest = undefined;
   assert.match(keptBy("one").at(-1)!.why!, /Not seen up to block \d+: our engine made no such cash-out/);
@@ -557,6 +610,15 @@ test("a member signs neither more than was cashed out nor another state", async 
   const asText = { number: number + 1n, tokens: [{ token: xlm().stellar, players: [{ player: Buffer.from(wallet.account.address).toString("base64"), result: 9n * TOKEN }] }], block: block - 1_000_000n };
   await assert.rejects(askCouncil(council, operator(), { results: asText } as never, Buffer.alloc(1)), /text where bytes belong/);
   await until("this one too", () => /text where bytes belong/.test(keptBy("one").at(-1)!.why!));
+  // Others that keep coming don't put it off.
+  const since = performance.now();
+  const stream = Array.from({ length: 30 }, async (_, i) => {
+    await sleep(500 * i);
+    await assert.rejects(askCouncil(council, operator(), { out: { ...out, total: (24n + BigInt(i)) * TOKEN } }, Buffer.alloc(1)), /Not seen up to block/);
+  });
+  await until("the first of them", () => keptBy("one").some(({ body }) => body === toText({ out: { ...out, total: 24n * TOKEN } })));
+  assert(performance.now() - since < 14_000, "it waits ten seconds for its engine, and then only for a block");
+  await Promise.all(stream);
 });
 
 test("members sign nothing more of a contract that refused a secret, and go on with the others and with cash-outs", async (t) => {
