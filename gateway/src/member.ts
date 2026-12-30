@@ -262,7 +262,14 @@ export function addressIn(folder: string): string | undefined {
 export function unsignedIn(folder: string) {
   // An older version wrote these down in a file, and only what it refused.
   const file = join(folder, "refused.jsonl");
-  const older: Unsigned[] = existsSync(file) ? readFileSync(file, "utf8").trim().split("\n").map((line) => ({ is: "refused", ...JSON.parse(line) })) : [];
+  const older: Unsigned[] = existsSync(file) ? readFileSync(file, "utf8").split("\n").flatMap((line, i) => {
+    if (!line) return [];
+    try {
+      return [{ is: "refused", ...JSON.parse(line) }];
+    } catch {
+      return console.error(`Line ${i + 1} of ${file} isn't whole, so it isn't shown here`), [];
+    }
+  }) : [];
   const db = new DatabaseSync(join(folder, "seen.db"), { readOnly: true });
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'asked'").get()) return older;
@@ -1614,6 +1621,8 @@ export class Arrivals {
 }
 
 const ASKED = "CREATE TABLE IF NOT EXISTS asked (hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, state TEXT NOT NULL, why TEXT, ended INTEGER, header TEXT NOT NULL, body TEXT NOT NULL)";
+/** Named in each insert, so that this version can still write after a later one has added a column. */
+const COLUMNS = "hash, time, height, block, state, why, ended, header, body";
 
 /** Reads an older version's `asked` as a table of today, or `undefined` if it's one. The first kept no state: a reason meant refused. What was open
  * then is `unknown`, as nobody waits for it any more. When it refused last is only in a note. */
@@ -1769,7 +1778,7 @@ export class Seen {
   /** Writes down a question before it's checked. What was refused stays so, and is news again. */
   ask({ header, body, block }: Question) {
     this.#together(() => {
-      this.#db.prepare(`INSERT INTO asked VALUES (?, ?, ?, ?, 'open', NULL, NULL, ?, ?) ON CONFLICT DO UPDATE SET
+      this.#db.prepare(`INSERT INTO asked (${COLUMNS}) VALUES (?, ?, ?, ?, 'open', NULL, NULL, ?, ?) ON CONFLICT DO UPDATE SET
         ended = IIF(state = 'refused', excluded.time, ended), state = IIF(state = 'refused', state, 'open')`)
         .run(hashOf(body), Date.now(), this.height, Number.isSafeInteger(block) ? block! : null, header, body);
       this.#makeRoom("others");
@@ -1792,7 +1801,7 @@ export class Seen {
     const now = Date.now();
     let isNew = false;
     this.#together(() => {
-      isNew = !!this.#db.prepare("INSERT INTO asked VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET state = excluded.state, why = excluded.why, ended = excluded.ended WHERE state <> 'refused'")
+      isNew = !!this.#db.prepare(`INSERT INTO asked (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET state = excluded.state, why = excluded.why, ended = excluded.ended WHERE state <> 'refused'`)
         .run(hashOf(body), now, this.height, Number.isSafeInteger(block) ? block! : null, state, why.slice(0, 1000), now, header, body).changes;
       this.#makeRoom(state === "refused" ? "refused" : "others");
     });
