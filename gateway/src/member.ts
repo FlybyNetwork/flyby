@@ -380,6 +380,8 @@ export async function startMember(options: MemberOptions) {
   /** The session's address leads to it, and not to another one: `elsewhere` says to which. */
   let isHere = false;
   let elsewhere: string | undefined;
+  /** One of the session's contracts is in none of the blocks that it ran so far. */
+  let missing: string | undefined;
   /** What it found wrong before it was started again. The first and the last of all are in the file. */
   const differsFile = join(dir, "differs.json");
   const kept: { first: Differs; last: Differs; isPast?: boolean } | undefined = existsSync(differsFile) ? load(differsFile) : undefined;
@@ -390,7 +392,7 @@ export async function startMember(options: MemberOptions) {
   let isNear = false;
   let counting: string | undefined;
   /** Why it signs nothing now, though its engine may run. */
-  const heldBy = () => elsewhere ?? (differs && `It found something wrong at ${new Date(differs.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${differs.why}. It signs again once it has come past block ${differs.block.toLocaleString("en")}`);
+  const heldBy = () => elsewhere ?? missing ?? (differs && `It found something wrong at ${new Date(differs.at).toISOString().slice(0, 16).replace("T", " ")} UTC: ${differs.why}. It signs again once it has come past block ${differs.block.toLocaleString("en")}`);
   let signed: CouncilReport["signed"];
 
   const server = createServer(async (request, response) => {
@@ -782,7 +784,9 @@ export async function startMember(options: MemberOptions) {
       unchecked.push(...added.splice(0).map(feedAt));
       const isEarly = upTo < (session.listedAt ?? Infinity);
       if (unchecked.length && (events.length || !isEarly)) {
-        unchecked = await checkCode(client, unchecked, isOurs, isEarly);
+        unchecked = await checkCode(client, unchecked, isOurs, (name) => !options.isWitness || (isEarly && name === "flyby_feed"));
+        const [address, name] = unchecked.find(([, name]) => !isEarly || name !== "flyby_feed") ?? [];
+        missing = address && `The session names ${toBase58(address)} as its ${name}, which is in no block up to ${upTo}. This member signs once it's there`;
         if (Object.keys(passed).length > Object.keys(session.passed ?? {}).length) {
           save(sessionFile, { ...session, passed });
           session.passed = { ...passed };
@@ -1258,13 +1262,13 @@ function feedAt(feed: string): readonly [ContractAddress, OurName] {
   }
 }
 
-/** Another contract in their place could let out whatever it wants. Gives back the feeds that are not there yet, as an operator can add some later. */
-async function checkCode(client: Client, contracts: (readonly [ContractAddress, OurName])[], isOurs: (address: string, name: OurName, found: string) => boolean, isEarly: boolean) {
+/** Another contract in their place could let out whatever it wants. Gives back those that are not there yet, if they `mayMiss`. */
+async function checkCode(client: Client, contracts: (readonly [ContractAddress, OurName])[], isOurs: (address: string, name: OurName, found: string) => boolean, mayMiss: (name: OurName) => boolean) {
   const later: typeof contracts = [];
   for (const contract of contracts) {
     const [address, name] = contract;
     const found = (await client.getContractDeployment({ address }))?.deployment?.hash;
-    if (!found && isEarly && name === "flyby_feed") later.push(contract);
+    if (!found && mayMiss(name)) later.push(contract);
     else if (!found || !isOurs(toBase58(address), name, text(found))) throw new Disagreement(`${toBase58(address)} is not our ${name}`, "code");
   }
   return later;
