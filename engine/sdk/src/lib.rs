@@ -480,7 +480,7 @@ pub struct PriceEvent {
     pub at: TimePoint,
 }
 
-/// A price posted by its keeper as often as every block. A block sees the
+/// A price posted by its keeper up to ten times a second. A block sees the
 /// price of the block before it.
 #[contract(throws = FeedError, emits(PriceEvent))]
 pub trait FlybyFeed {

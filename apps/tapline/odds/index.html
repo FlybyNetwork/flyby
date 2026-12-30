@@ -80,17 +80,19 @@
         <div>
           <div class="table" tabindex="0" role="region" aria-label="What came back in our tests">
             <table>
-              <thead><tr><th>Back from every 100 staked, if you…</th><th>Bitcoin</th></tr></thead>
+              <thead><tr><th>Back from every 100 staked, if you…</th><th>Bitcoin, 26 days</th><th>XLM, 7 hours</th></tr></thead>
               <tbody>
-                <tr><th>tapped every square</th><td class="n">85.5</td></tr>
-                <tr><th>did so from 28 November to 4 December 2026, with a crash in it</th><td class="n">83.9</td></tr>
-                <tr><th>tapped every square of the column that closes next</th><td class="n">85.2</td></tr>
-                <tr><th>saw an exchange's price before the board did, and tapped only where it was going</th><td class="n">83.0</td></tr>
-                <tr><th>and kept to the squares that paid that player best, at 2x to 6x</th><td class="n">97.0</td></tr>
+                <tr><th>tapped every square</th><td class="n">85.1</td><td class="n">79 to 89</td></tr>
+                <tr><th>did so from 28 November to 4 December 2026, with a crash in it</th><td class="n">83.4</td><td class="n">–</td></tr>
+                <tr><th>tapped every square of the column that closes next</th><td class="n">84.9</td><td class="n">78 to 87</td></tr>
+                <tr><th>tapped every square that paid less than 2x</th><td class="n">91.1</td><td class="n">99 to 112</td></tr>
+                <tr><th>watched the exchanges, and tapped only where the price was going</th><td class="n">80.7</td><td class="n">76 to 95</td></tr>
+                <tr><th>and kept to the size of odds that paid that player best</th><td class="n">96.0</td><td class="n">82 to 110</td></tr>
               </tbody>
             </table>
           </div>
-          <p>These are Bitcoin's odds, played on 26 days of recorded prices of one exchange, moved to match the board's. XLM's aren't in the table, as we haven't tested them on its new price yet. Even someone who sees an exchange's prices before the board does shouldn't come out ahead. In the test that player got back less than they staked, at every size of odds. A better program than ours still might do more. <a href="/fair-play/#brake">A brake</a> limits what the pool can lose in an hour or two.</p>
+          <p>Bitcoin's odds were played on 26 days of one exchange's recorded prices, which came as late as the board's do. XLM's were played on the board's own price, the average of up to 16 markets. We have 7 hours of that, from the evening of 29 December 2026. That's short, so the table gives the range that chance leaves, and we chose the pool's share for XLM on the same hours. They were good hours for players: Bitcoin's odds gave back 91 in them.</p>
+          <p>On Bitcoin, someone who sees the exchanges' prices before the board does got back less than they staked, at every size of odds. On XLM we can't be sure of that yet, and squares under 2x gave back more than was staked. A better program than ours might do more on both. <a href="/fair-play/#brake">A brake</a> limits what the pool can lose in an hour or two.</p>
         </div>
       </section>
 
@@ -122,7 +124,7 @@
             <li><strong>The clock.</strong> Bitcoin is busier at some hours, and jumps on the hour, the half hour and around the US open and close. Squares that start in those minutes pay less.</li>
             <li><strong>The pool's share.</strong> A little on likely squares and more on long shots, as their chance is known least. That's also what keeps down what someone with a faster price can win. More again behind a sudden jump, and on Bitcoin when it hardly moves and in some minutes around the US open and close.</li>
             <li id="most"><strong>The most a square pays.</strong> 100× on Bitcoin and 50× on XLM, and 50× on both if the square starts within ten seconds. What would pay more shows a dash.</li>
-            <li><strong>The moment your tap lands.</strong> A tap counts at the odds of the first price that comes 50 ms after it. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above, so a 30x square may count at 15x. No square above 5x counts at less than 3.5x. You can choose 10%, 20% or any drop at the foot of the board. If the odds fall further, your stake comes back. In our test on Bitcoin's prices, 1 to 2 taps of 100 came back.</li>
+            <li><strong>The first price after your tap.</strong> Your tap is in a block first, without odds. The first price seen at least 50&nbsp;ms later fixes them, and a price is seen when the oldest offer in it reached us. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above, so a 30x square may count at 15x. No square above 5x counts at less than 3.5x. You can choose 10%, 20% or any drop at the foot of the board. If the odds fall further, your stake comes back. In our test on Bitcoin's prices, about 3 taps of 100 didn't count.</li>
           </ul>
         </div>
       </section>
@@ -150,19 +152,19 @@
           <ul>
             <li>These odds are for test money. They leave too little to spare for real money.</li>
             <li>The pool may not last. In the older test we played one of 40,000 through the same prices, with 24 taps of one to five each half minute. In about one of eleven spells of 13 weeks it was down a fifth at some point. In the worst, only a hundredth was left. Each of our pools starts with 400,000.</li>
-            <li id="xlm">XLM's odds are less sure. Its price has no record long enough to fit odds on, so the board uses Bitcoin's and asks for more. We haven't tested them on XLM's new price, which comes from more exchanges than before. That price is also <a href="/fair-play/#push">cheaper to push</a> than Bitcoin's. So at these odds XLM's board isn't safe for real money.</li>
-            <li>In our test the player ahead of the board watched two of an exchange's prices, and had taps at the session in 20 ms. Someone may watch more, or be faster.</li>
+            <li id="xlm">XLM's odds are less sure. Its price has no record long enough to fit odds on, so the board uses Bitcoin's and asks for more. We tested them on 7 hours of its price only. That price is also <a href="/fair-play/#push">cheaper to push</a> than Bitcoin's. So at these odds XLM's board isn't safe for real money.</li>
+            <li>In our test the player ahead of the board had taps at the session in 20 ms. On Bitcoin they watched two of an exchange's prices, on XLM all 16 markets as they reached us. Someone may watch more, or sit closer to the exchanges.</li>
             <li>Bitcoin's habits change, so the odds have to be fitted again every few months.</li>
             <li>There may be patterns the test didn't look for.</li>
           </ul>
           <details>
             <summary>How we tested</summary>
             <ul>
-              <li>The table at the top is from the board's own rules, played again on 598 recorded hours of Bitcoin, on 26 days from 28 November to 28 December 2026. Every 35 seconds the test tapped every square on sale, and those of the next column every three seconds.</li>
-              <li>The board's price is an average of up to 16 markets. We have no recording of that for so many days, so the test made it from the trades of one exchange's spot market and its futures. It can't show what happens when the exchanges are far apart, and the board's odds are 10% lower then.</li>
-              <li>A tap reached the session after 120 ms, about what a person at home gets. The player who saw prices first took 20 ms. Taps came back if the odds fell further than the board allows.</li>
-              <li>By chance alone the figures in the table could be off by about 1. The week of the crash is 28 November to 4 December.</li>
-              <li>We chose the pool's share with these days in view, so that the player ahead stays under 100 on each kind of square.</li>
+              <li>The table at the top is from the board's own rules, played again on recorded prices: 598 hours of Bitcoin on 26 days from 28 November to 28 December 2026, and 7 hours of both from 17:44 UTC on 29 December. Every 35 seconds the test tapped every square on sale, and those of the next column every three seconds.</li>
+              <li>The board's price is an average of up to 16 markets. We have no recording of that for 26 days, so for Bitcoin the test made it from the trades of one exchange's spot market and its futures, 0.24 to 0.36 seconds old as the board's are. It can't show what happens when the exchanges are far apart, and the board's odds are 10% lower then.</li>
+              <li>A tap reached the session after 120 ms, about what a person at home gets. The player who saw prices first took 20 ms. A tap counted at the first price seen 50 ms later or more, which took 0.35 seconds for half of them. Taps came back if the odds fell further than the board allows.</li>
+              <li>By chance alone Bitcoin's figures in the table could be off by about 1. XLM's ranges are two standard errors to each side. The week of the crash is 28 November to 4 December.</li>
+              <li>We chose the pool's share with these prices in view, so that on Bitcoin the player ahead stays under 100 on each kind of square.</li>
               <li>The odds themselves were fitted on Binance's one-second BTC/USDT trades of the two years to 23 December 2026.</li>
               <li>The older test had a smaller share for the pool. Its odds were fitted on up to two years, in squares of $5, and judged on the next 13 weeks in squares of $10. We did that six times, always on days the odds hadn't seen. The pool kept 4.0 of every 100, as below. Someone who kept to kinds of square that had paid before got back 98.5. A program that had learnt from months of prices gained 4.7, give or take 0.5, on the seventh of the squares it picked. We haven't played that program against today's odds.</li>
             </ul>

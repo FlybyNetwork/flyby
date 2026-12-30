@@ -2,8 +2,8 @@
 
 Tap a square on a live price chart. If the line touches it, you win. Test money only.
 
-The contract works out the odds itself and sets the full payout aside when a tap lands. A hash of the prices that decide it goes to
-Stellar.
+The contract works out the odds itself, at the first price seen after a tap, and sets the full payout aside then. A hash of the
+prices that decide it goes to Stellar.
 
 ## Where things are
 
@@ -69,11 +69,13 @@ DIST=/tmp/board node apps/tapline/boards.check.mjs
 One operator runs the session and posts the prices. Read
 [fair play](https://tapline.trade/fair-play/) and [odds](https://tapline.trade/odds/).
 
-- **XLM's odds are for test money.** They're Bitcoin's with more taken off, and not tested on XLM's new price yet. That price is also cheaper to
-  push, by [our count](../../evidence/push.txt).
+- **XLM's odds are for test money.** They're Bitcoin's with more taken off, and tested on [7 hours of its price](../../evidence/odds-xlm-replay.txt)
+  only. That price is also cheaper to push, by [our count](../../evidence/push.txt).
 - **What waits is decided late only if the feed still knows its price.** The feed keeps its last 4,096, which is 40 seconds at the least. A tap that
   nobody had decided by then gets its stake back. The keeper asks as soon as the price is there, and anyone else may ask too.
-- **The contract needs a price feed that has `first`.** A session opened before that was added needs to be opened anew.
+- **The contract needs a price feed that has `seen_since`.** A session opened before that was added needs to be opened anew.
+- **If the computer's clock is set back, taps wait.** The time of the blocks stands still until the clock has caught up, and so does a tap
+  that waits for its price. After that it counts at a new price, or its stake goes back.
 - **Both prices** are made from eleven exchanges, five of them with spot and futures, without the two highest and two lowest. Someone who
   pushes many at once can still move them. For XLM that's cheap: in our count it costs about $14 to move it by 0.027% for a moment, three
   of its smallest rows, with about $12,400 at hand ([output](../../evidence/push.txt)). That's enough to touch a square.

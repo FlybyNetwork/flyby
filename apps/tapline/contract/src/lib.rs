@@ -67,6 +67,8 @@ pub const KEPT: u64 = 600_000;
 pub const PROVEN: u64 = 120;
 /// The most that `more` can be: with it a box is asked twice its chance. And `thin`: a tenth of a sure thing.
 const MOST_MORE: u64 = 1000;
+/// And `likely`, or most boxes that it is for would pay too little to be sold.
+const MOST_LIKELY: u64 = 25;
 
 #[contract_exception]
 pub enum TaplineError {
@@ -112,8 +114,8 @@ pub struct Config {
     pub more: u64,
     /// Asked for every box, in ten thousandths of a sure thing. It weighs most on long shots.
     pub thin: u64,
-    /// Asked on top for a column that starts now, less for later ones, and nothing ten seconds ahead.
-    pub soon: u64,
+    /// A box that would pay less than twice the stake pays so many hundredths less of that.
+    pub likely: u64,
     /// Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then.
     pub jumpy: u64,
     /// The most hundredths that a box pays.
@@ -742,7 +744,7 @@ impl Tapline {
         let share = odds::Share {
             more: config.more,
             thin: config.thin,
-            soon: config.soon,
+            likely: config.likely,
             jumpy: config.jumpy,
             most: config.most,
             wild: config.wild,
@@ -767,7 +769,7 @@ impl Tapline {
         row: u64,
         more: u64,
         thin: u64,
-        soon: u64,
+        likely: u64,
         jumpy: u64,
         most: u64,
         wild: u64,
@@ -786,7 +788,7 @@ impl Tapline {
             row > 0
                 && more <= MOST_MORE
                 && thin <= MOST_MORE
-                && soon <= MOST_MORE
+                && likely <= MOST_LIKELY
                 && jumpy <= MOST_MORE
                 && (odds::LEAST..=odds::MOST).contains(&most)
                 && wild > 0
@@ -806,7 +808,7 @@ impl Tapline {
             row,
             more,
             thin,
-            soon,
+            likely,
             jumpy,
             most,
             wild,

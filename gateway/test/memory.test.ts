@@ -65,7 +65,7 @@ test("Tapline's largest calls leave some of the memory and the gas free", async 
     const me = player.account.address;
     const held = async () => (await whole(() => ERC20.v0_1.getBalanceOf.view({ client, address: dollar, args: { addr: me } }))).value;
     const app = await deploy(wallet, smaller(engineCode("tapline"), free), 50n * TOKEN, (at) =>
-      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more: 0n, thin: 0n, soon: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart: 0n, lead: BigInt(LEAD), leastStake: STAKE, mostPayout: 500n * DOLLAR }));
+      initialize.invocation(at, gas(), { owner: me, token: dollar, feed, row, more: 0n, thin: 0n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1_000_000n, cut: 0n, wildest: 1_000_000n, apart: 0n, lead: BigInt(LEAD), leastStake: STAKE, mostPayout: 500n * DOLLAR }));
     const at = { client, address: app };
     await fund(wallet, me, 200n * TOKEN);
     while ((await held()) < POOL + 10n * DOLLAR) await session.giveDollars(me).catch(() => sleep(200));

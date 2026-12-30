@@ -58,7 +58,7 @@ export namespace tapline {
 
     export interface Book { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; }
 
-    export interface Config { "owner": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; "row": bigint; "more": bigint; "thin": bigint; "soon": bigint; "jumpy": bigint; "most": bigint; "wild": bigint; "cut": bigint; "wildest": bigint; "apart": bigint; "lead": bigint; "least_stake": bigint; "most_payout": bigint; }
+    export interface Config { "owner": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; "row": bigint; "more": bigint; "thin": bigint; "likely": bigint; "jumpy": bigint; "most": bigint; "wild": bigint; "cut": bigint; "wildest": bigint; "apart": bigint; "lead": bigint; "least_stake": bigint; "most_payout": bigint; }
 
     export interface Line { "height": bigint; "row": bigint; "pays": bigint[]; }
 
@@ -181,7 +181,7 @@ export namespace Tapline {
       row: bigint;
       more: bigint;
       thin: bigint;
-      soon: bigint;
+      likely: bigint;
       jumpy: bigint;
       most: bigint;
       wild: bigint;
@@ -364,7 +364,7 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("more"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("thin"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("soon"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("likely"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("jumpy"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("most"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("wild"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
@@ -532,7 +532,7 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("more"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("thin"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("soon"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("likely"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("jumpy"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("most"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("wild"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
@@ -991,8 +991,8 @@ export const Tapline = {
           type: spec.interfaces[1]!.methods[6]!.args[5]!.ty,
         },
         {
-          abiName: "soon",
-          publicName: "soon",
+          abiName: "likely",
+          publicName: "likely",
           type: spec.interfaces[1]!.methods[6]!.args[6]!.ty,
         },
         {

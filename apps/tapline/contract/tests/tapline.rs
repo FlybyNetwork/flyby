@@ -1165,12 +1165,26 @@ fn the_next_column_is_closed_when_sales_end_five_seconds_ahead() {
 fn it_does_not_start_without_a_row_or_a_least_stake() {
     let chain = TestEnvironment::no_cost();
     tapline::register_mock_contract(&chain).deploy_contract_to(&who("tapline"));
-    for (row, more, thin, soon, jumpy, pays, wild, cut, wildest, apart, lead, least, most_payout) in [
+    for (
+        row,
+        more,
+        thin,
+        likely,
+        jumpy,
+        pays,
+        wild,
+        cut,
+        wildest,
+        apart,
+        lead,
+        least,
+        most_payout,
+    ) in [
         (0, 0, 0, 0, 0, 10_000, 1, 0, 1, 0, 1, 10, 100),
         (ROW, 0, 0, 0, 0, 10_000, 1, 0, 1, 0, 1, 0, 100),
         (ROW, 1001, 0, 0, 0, 10_000, 1, 0, 1, 0, 1, 10, 100),
         (ROW, 0, 1001, 0, 0, 10_000, 1, 0, 1, 0, 1, 10, 100),
-        (ROW, 0, 0, 1001, 0, 10_000, 1, 0, 1, 0, 1, 10, 100),
+        (ROW, 0, 0, 26, 0, 10_000, 1, 0, 1, 0, 1, 10, 100),
         (ROW, 0, 0, 0, 1001, 10_000, 1, 0, 1, 0, 1, 10, 100),
         (ROW, 0, 0, 0, 0, 10_000, 1, 0, 0, 0, 1, 10, 100),
         (ROW, 0, 0, 0, 0, 104, 1, 0, 1, 0, 1, 10, 100),
@@ -1196,7 +1210,7 @@ fn it_does_not_start_without_a_row_or_a_least_stake() {
                 row,
                 more,
                 thin,
-                soon,
+                likely,
                 jumpy,
                 pays,
                 wild,
@@ -1856,12 +1870,12 @@ const fn asks(more: u64) -> Share {
     Share {
         more,
         thin: 15,
-        soon: 0,
         jumpy: 0,
         most: 10_000,
         wild: WILDEST,
         cut: 0,
         apart: 0,
+        likely: 0,
     }
 }
 
@@ -2074,7 +2088,7 @@ fn odds_match_the_page_in_other_rows() {
             height,
             more,
             thin,
-            soon,
+            likely,
             jumpy,
             most,
             wild,
@@ -2090,11 +2104,11 @@ fn odds_match_the_page_in_other_rows() {
             then,
             apart: false,
         };
-        let ask = |more| {
+        let ask = |more, likely| {
             let share = Share {
                 more,
                 thin,
-                soon,
+                likely,
                 jumpy,
                 most,
                 wild,
@@ -2103,8 +2117,20 @@ fn odds_match_the_page_in_other_rows() {
             };
             multiplier(&market, starts, wait, row * height, height, share)
         };
-        assert_eq!(ask(more), Some(pays as u32), "{line}");
-        assert!(ask(0) >= ask(more) || ask(0).is_none(), "{line}");
+        assert_eq!(ask(more, likely), Some(pays as u32), "{line}");
+        assert!(
+            ask(0, likely) >= ask(more, likely) || ask(0, likely).is_none(),
+            "{line}"
+        );
+        let plain = ask(more, 0).unwrap() as u64;
+        for likely in [7, 25] {
+            let less = plain * (100 - if plain < 200 { likely } else { 0 }) / 100;
+            assert_eq!(
+                ask(more, likely),
+                (less >= 105).then_some(less as u32),
+                "{line}"
+            );
+        }
     }
     assert!(squares.lines().count() >= 240);
 }
@@ -2549,11 +2575,7 @@ fn a_tap_waits_for_a_price_of_offers_that_are_newer_than_it() {
             .map(|name| place(&g, name, 2, row))
             .to_vec()
     };
-    for (ms, seen) in [
-        (100, start - 200 * MS),
-        (200, start),
-        (300, start + WAIT - 1),
-    ] {
+    for (ms, seen) in [(100, start), (200, start + 1), (300, start + WAIT - 1)] {
         push(ms, PRICE, seen);
         g.wait(at(ms) + 1);
         assert_eq!(events(&g.land(both())), (vec![], vec![]), "{ms}");
@@ -2570,7 +2592,7 @@ fn a_tap_waits_for_a_price_of_offers_that_are_newer_than_it() {
     for (ms, price) in [(100, PRICE), (200, PRICE), (300, PRICE)] {
         other.wait(at(ms));
         other
-            .run("owner", move || feed().push(price, 0, u64::MAX))
+            .run("owner", move || feed().push(price, start, u64::MAX))
             .assert_success();
     }
     other.wait(at(400));
@@ -2591,8 +2613,8 @@ fn a_tap_waits_for_a_price_of_offers_that_are_newer_than_it() {
     assert_eq!((landed, ended), (vec![], vec![(100, false)]));
 }
 
-/// A computer's clock may be set back. No block comes until it is past the last one again, and a price seen by it before that
-/// has a time from before the tap.
+/// A computer's clock may be set back. The time of the blocks stands still until it is past the last one again, and what is
+/// posted by then has a time from before the tap.
 #[test]
 fn a_clock_that_is_set_back_makes_no_old_price_count() {
     let row = ROW_NOW + 2;
@@ -2603,18 +2625,20 @@ fn a_clock_that_is_set_back_makes_no_old_price_count() {
         g.push(PRICE);
         g.tap("alice", 2, row, 100, 0).assert_success();
         let tap = || vec![place(&g, "alice", 2, row)];
-        g.wait(start + 1);
-        // The clock was set back by half a second, and has caught up: what it saw meanwhile is refused.
-        for back in [500, 300, 1] {
-            let push = move || feed().push(PRICE + 2 * ROW, start - back * MS, u64::MAX);
-            g.run("owner", push).fails(FeedError::TooLate);
+        let post = |seen: u64| g.run("owner", move || feed().push(PRICE + ROW, seen, u64::MAX));
+        for block in 0..60 {
+            g.next_block_alone();
+            assert_eq!(
+                post(start - 500 * MS).assert_abort_as::<FeedError>(),
+                FeedError::TooLate
+            );
+            post(start + block).assert_success();
+            g.next_block_alone();
+            assert_eq!(events(&g.land(tap())), (vec![], vec![]));
         }
-        assert_eq!(events(&g.land(tap())), (vec![], vec![]));
-        if has_new {
-            g.wait(start + 700 * MS);
-            g.push(PRICE);
-        }
-        g.wait(start + 700 * MS + 1);
+        g.wait(start + 700 * MS);
+        post(if has_new { u64::MAX } else { start + 60 }).assert_success();
+        g.next_block_alone();
         let (landed, ended) = events(&g.land(tap()));
         assert_eq!((landed.len(), ended.len()), (has_new as usize, 0));
         g.wait(start + PATIENCE);

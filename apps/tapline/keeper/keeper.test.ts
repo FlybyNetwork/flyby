@@ -27,7 +27,8 @@ const square = (counts: boolean, waits: number, block: bigint) => ({ value: { st
 mock.method(Tapline.v0_1.tapOf, "view", (async () => square(false, 1, 7n)) as never);
 /** So many milliseconds before it came, what a price is made of was seen. */
 let age = 0;
-mock.method(FlybyMoments.v0_1.first, "view", (async ({ args: { at } }: { args: { at: bigint } }) => ({ value: at ? { seen: at - BigInt(age) * 1_000_000n } : undefined })) as never);
+mock.method(FlybyMoments.v0_1.first, "view", (async ({ args: { at } }: { args: { at: bigint } }) => ({ value: { seen: at - BigInt(age) * 1_000_000n } })) as never);
+mock.method(FlybyMoments.v0_1.seenSince, "view", (async () => ({ value: undefined })) as never);
 
 function event(kind: "TapEvent" | "LandEvent" | "SettleEvent", player: number, column: bigint, height = PAIRS.btc.row, counted = true) {
   const { topics: wanted } = tapline.v0_1[kind].filter({ addresses: [address(1)], topics: { player: address(player) } });
@@ -464,7 +465,7 @@ test("on a session whose feed is too old no market is made or gone on with, and 
     return startKeeper(flyby, { file, pair: PAIRS.btc, pool: 0n, leastStake: 1n, report: () => {} });
   };
   let isDown = false;
-  t.mock.method(FlybyMoments.v0_1.first, "view", (async () => Promise.reject(new Error("no such call"))) as never);
+  t.mock.method(FlybyMoments.v0_1.seenSince, "view", (async () => Promise.reject(new Error("no such call"))) as never);
   t.mock.method(FlybyFeed.v0_1.quote, "view", (async () => (isDown ? Promise.reject(new Error("no answer")) : { value: undefined })) as never);
   await assert.rejects(start({}), /price feed is too old for Tapline/);
   await assert.rejects(start({ app: toBase58(address(1)), funded: true }), /price feed is too old for Tapline/);
@@ -1291,7 +1292,7 @@ test("a market is made on its own pair's feed, with that pair's row and margin",
   } as unknown as Flyby;
   const file = join(dir, "market.json");
   await assert.rejects(startKeeper(flyby, { file, pair: PAIRS.xlm, pool: 0n, leastStake: 1n, report: () => {} }), stop);
-  const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, more: PAIRS.xlm.more, thin: PAIRS.xlm.thin, soon: PAIRS.xlm.soon, jumpy: PAIRS.xlm.jumpy, most: PAIRS.xlm.most, wild: PAIRS.xlm.wild, cut: PAIRS.xlm.cut, wildest: PAIRS.xlm.wildest, apart: PAIRS.xlm.apart, lead: BigInt(LEAD), leastStake: 1n, mostPayout: 500n * DOLLAR };
+  const asked = { owner: address(1), token: address(8), feed: address(10), row: PAIRS.xlm.row, more: PAIRS.xlm.more, thin: PAIRS.xlm.thin, likely: PAIRS.xlm.likely, jumpy: PAIRS.xlm.jumpy, most: PAIRS.xlm.most, wild: PAIRS.xlm.wild, cut: PAIRS.xlm.cut, wildest: PAIRS.xlm.wildest, apart: PAIRS.xlm.apart, lead: BigInt(LEAD), leastStake: 1n, mostPayout: 500n * DOLLAR };
   assert.deepEqual(made, Tapline.v0_1.initialize.invocation(address(5), gas(), asked).calldata);
 });
 

@@ -94,9 +94,9 @@ export interface Price {
   pays: number;
 }
 
-type Priced = Pick<Pair, "row" | "more" | "thin" | "soon" | "jumpy" | "most" | "wild" | "cut" | "apart">;
+type Priced = Pick<Pair, "row" | "more" | "thin" | "likely" | "jumpy" | "most" | "wild" | "cut" | "apart">;
 /** What the odds ask by themselves, with nothing on top. */
-export const BARE = { more: 0n, thin: 0n, soon: 0n, jumpy: 0n, most: BigInt(MOST), wild: 1_000_000n, cut: 0n, apart: 0n };
+export const BARE = { more: 0n, thin: 0n, likely: 0n, jumpy: 0n, most: BigInt(MOST), wild: 1_000_000n, cut: 0n, apart: 0n };
 
 /** Whether the average five-second move is more than `limit` millionths of the price. */
 export const isWild = ({ slow, price }: { slow: number | bigint; price: number | bigint }, limit: bigint) => BigInt(slow) * 1_000_000n > BigInt(price) * limit;
@@ -109,8 +109,7 @@ export function price(market: Market, column: number, wait: number, row: number,
   const { row: height, more, thin, jumpy } = pair;
   const starts = column * COLUMN;
   const low = BigInt(row) * height;
-  const soon = (pair.soon * BigInt(Math.max(0, SOON - wait))) / BigInt(SOON);
-  const extra = thin + soon + (jumpy * (jumpsByClock(starts) - 100n)) / 100n;
+  const extra = thin + (jumpy * (jumpsByClock(starts) - 100n)) / 100n;
   const ask = (unknown: readonly bigint[]) => {
     const move = level(market, starts, wait, unknown);
     const found = chance(market, move, starts, wait, low, height);
@@ -124,7 +123,8 @@ export function price(market: Market, column: number, wait: number, row: number,
     if (still.asked > most.asked) most = still;
   }
   const part = 100n - (isCut(market, pair) ? pair.cut : 0n) - (market.apart ? pair.apart : 0n);
-  return { chance: Number(most.found) / Number(SURE), pays: Number((part * SURE) / (most.asked || 1n)) };
+  const pays = (part * SURE) / (most.asked || 1n);
+  return { chance: Number(most.found) / Number(SURE), pays: Number((pays * (100n - (pays < 200n ? pair.likely : 0n))) / 100n) };
 }
 
 /** The most that is sold for a column that starts in `wait` milliseconds. */

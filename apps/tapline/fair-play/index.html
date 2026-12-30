@@ -39,7 +39,7 @@
         <div>
           <h2>Held by the contract</h2>
           <ul>
-            <li>A tap is a fixed order. The contract takes your stake at once, and the tap counts at the odds of the first price that comes 50 ms after it, whoever asks and whenever. Its stake, the least odds you take and its moment can't be changed afterwards by anybody. Then your payout is fixed and set aside in full. The pool's owner can withdraw only the rest.</li>
+            <li>A tap is a fixed order. The contract takes your stake once the tap is in a block. The first price seen at least 50&nbsp;ms after that fixes its odds, whoever asks and whenever. A price is seen when the oldest offer in it reached us. Its stake, the least odds you take and its moment can't be changed afterwards by anybody. Then your payout is fixed and set aside in full. The pool's owner can withdraw only the rest.</li>
             <li>The price feed's own record of each second decides whether the line touched your square.</li>
             <li>Anyone can ask for a tap to be settled. Our own program does it as squares end.</li>
             <li>If more than two of a column's five seconds have no price, every untouched stake on it comes back. Squares touched before it are still paid, so on average such a gap costs the pool.</li>
@@ -52,7 +52,7 @@
           <ul>
             <li>It runs the session. There are no fraud proofs, so it could record a wrong result. While the session runs, you can <a href="#check">see for yourself</a> if it did, but not undo it. Stellar keeps a hash of the prices, not your bet.</li>
             <li>It posts the price. It could post a wrong one, a late one or none, and one missing second can cost you a touch.</li>
-            <li>It sets the odds. <a href="/odds/#tested">In our test</a> on 26 days of Bitcoin's prices the pool kept about 15 of every 100 staked. The prices were one exchange's, moved to match ours. We haven't tested XLM's odds on its new price yet.</li>
+            <li>It sets the odds. <a href="/odds/#tested">In our test</a> on 26 days of Bitcoin's prices the pool kept about 15 of every 100 staked. The prices were one exchange's. On the 7 hours that we have of XLM's own price it kept about 16, which is too short to be sure.</li>
             <li>It orders the calls. It could hold back a tap, a settlement or a withdrawal.</li>
             <li>It signs every withdrawal. It could refuse, or pay out wrongly what it holds on Stellar, but nothing beyond that.</li>
           </ul>
@@ -165,7 +165,7 @@
           </div>
           <ul>
             <li><strong>What it shows:</strong> the prices that decided your bet weren't changed after they went to Stellar, and what they make of your square.</li>
-            <li><strong>What it doesn't:</strong> that the operator read the exchange right in the first place, or posted every price.</li>
+            <li><strong>What it doesn't:</strong> that the operator read the exchanges right in the first place, or posted every price.</li>
             <li>The session keeps prices for a week, but only while it runs. A new session starts without them, and with a new market. Stellar's public servers keep the way to the transaction for about a week too.</li>
             <li>Some bets can't be checked. After a break in the reports, only the last two minutes get a hash. If Stellar's contract refuses the totals, their hash is missing too. Our own program then sends new ones by itself, after an hour at most. A hash is also missing if the session drops a report after three failed tries. Then new totals go out only once another bet has ended. That contract accepts such gaps, so you only find out here.</li>
           </ul>
@@ -180,7 +180,7 @@
             <li><strong>A push on one exchange alone</strong> can't take the price past what the others say. Someone who pushes many at once can move it.</li>
             <li>A square is touched if any price from a second's lowest to its highest is in it. A price right on the line between two squares counts for the upper one. The price when that second began counts too. Prices from anywhere else don't.</li>
             <li>Posting stops while <a href="https://stellarindex.io">Stellar Index</a>, a price service of ours, is over 1% away, or <a href="https://reflector.network">Reflector</a>, an oracle on Stellar a few minutes behind, is over 10% away. If Stellar Index is silent, only the 10% check is left.</li>
-            <li>The feed is always a little behind the exchanges. <strong>Someone who reads them faster can tap on a move the odds don't know yet.</strong> That's why a tap counts at a price that comes after it, and why the odds leave room for it. <a href="/odds/#tested">In our test</a> on Bitcoin such a player got back less than they staked.</li>
+            <li>The feed is always a little behind the exchanges. <strong>Someone who reads them faster can tap on a move the odds don't know yet.</strong> That's why a tap counts at a price seen after it, and why the odds leave room for it. <a href="/odds/#tested">In our test</a> on Bitcoin such a player got back less than they staked.</li>
             <li id="push"><strong>Pushing the price.</strong> Somebody could trade on the exchanges to move the price into squares they tapped. Fewer people trade XLM, so its price is much cheaper to push than Bitcoin's. All winners above the price, or below it, share what one column has set aside for that side, with however many accounts. That caps what a push can win. It doesn't make one pointless: on XLM a push can cost less than it wins. That's another reason to play with test money only.</li>
             <li id="brake"><strong>The brake:</strong> no new column opens while the pool has lost more than a tenth of its free money in this clock hour and the one before. Bets that are late to settle count as losses for the pool. Columns that are already open go on, so the loss can go past that limit, by about two fifths of the pool at most. Bets already made are paid in full.</li>
           </ul>
@@ -199,7 +199,7 @@
             </ol>
           </div>
           <p>The board sells squares all day and night. It's empty only while no price comes in, or while the price is wilder than all but a thousandth of the time. Prices stop when their sources are too far apart, or too few can be heard. By our count that would last about 20 minutes if USDT, in which many exchanges trade, lost half a percent of its worth, and over an hour if it lost two. That's rare.</p>
-          <p>A tap counts at the odds when it lands. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above, so a 30x square may count at 15x. You can choose 10%, 20% or any drop at the bottom of the board. If the odds fell further, or the price is over half a second old, your stake comes back. So it does if no price comes within a second. A tap that counts can't be taken back.</p>
+          <p>A tap is in a block first. Its odds are fixed a moment later, by the first price seen after it. They can be lower than what you saw: by up to 30% on squares up to 5x, and by up to half above, so a 30x square may count at 15x. You can choose 10%, 20% or any drop at the bottom of the board. If the odds fell further, or the price is over half a second old, your stake comes back. So it does if no price comes within a second. A tap that counts can't be taken back.</p>
           <details>
             <summary>Every other reason</summary>
             <ul>

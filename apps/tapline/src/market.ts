@@ -28,8 +28,8 @@ export interface Pair {
   more: bigint;
   /** Asked for every square, in ten thousandths of a sure thing. It weighs most on long shots, whose chance is known least. */
   thin: bigint;
-  /** Asked on top of `thin` for a column that starts now, less for later ones, and nothing ten seconds ahead. */
-  soon: bigint;
+  /** A square that would pay less than twice the stake pays so many hundredths less of that. */
+  likely: bigint;
   /** Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then. */
   jumpy: bigint;
   /** The most hundredths that a square pays. */
@@ -50,9 +50,9 @@ export interface Pair {
 }
 export const PAIRS = {
   /** The odds were fitted on this one, in rows of $5, and tested on these. */
-  btc: { feed: "BTC/USD", name: "Bitcoin", row: 2n * 100_000_000n, more: 140n, thin: 1n, soon: 0n, jumpy: 0n, most: 10_000n, wild: 1021n, cut: 5n, wildest: 1540n, apart: 10n, mostLost: 2_500, digits: 2, file: "market.json" },
+  btc: { feed: "BTC/USD", name: "Bitcoin", row: 2n * 100_000_000n, more: 140n, thin: 1n, likely: 0n, jumpy: 0n, most: 10_000n, wild: 1021n, cut: 5n, wildest: 1540n, apart: 10n, mostLost: 2_500, digits: 2, file: "market.json" },
   /** XLM has no record long enough to fit odds on. `backtest/replay.ts` tests these on what there is. */
-  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 150n, thin: 60n, soon: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
+  xlm: { feed: "XLM/USD", name: "XLM", row: 1000n, more: 150n, thin: 60n, likely: 0n, jumpy: 300n, most: 5000n, wild: 691n, cut: 5n, wildest: 990n, apart: 10n, mostLost: 2_000, digits: 6, file: "market-xlm.json" },
 } satisfies Record<string, Pair>;
 /** A test dollar, in its smallest unit. */
 export const DOLLAR = 10_000_000n;

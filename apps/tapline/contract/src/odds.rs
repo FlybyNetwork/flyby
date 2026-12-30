@@ -77,6 +77,8 @@ pub const LOOKS: [u64; 6] = [1, 10, 120, 300, 600, 3600];
 /// average moves: twice what is usual.
 const UNKNOWN: [u64; 4] = [10, 15, 22, 54];
 
+/// In hundredths. Below it a box is likely, see `Share::likely`.
+const TWICE: u64 = 200;
 /// The part of a least average move at which its way counts for half, and how many of them count at most.
 const HALFWAY: i128 = 25;
 const FURTHEST: i128 = 6;
@@ -89,8 +91,8 @@ pub struct Share {
     pub more: u64,
     /// For every box alike, in ten thousandths of a sure thing. It weighs most on long shots, whose chance is known least.
     pub thin: u64,
-    /// Asked on top of `thin` for a column that starts now, less for later ones, and nothing from `SOON` milliseconds on.
-    pub soon: u64,
+    /// A box that would pay less than twice the stake pays so many hundredths less of that.
+    pub likely: u64,
     /// Asked on top of `thin` in the first minute of an hour and a half hour, for each time that prices move harder then.
     pub jumpy: u64,
     /// The most hundredths that a box pays. `MOST` at most, or half of that for columns that start within `SOON`.
@@ -193,8 +195,7 @@ fn offer(market: &Market, starts: u64, wait: u64, low: u64, row: u64, share: Sha
     if market.then[..2].contains(&None) {
         return None;
     }
-    let soon = share.soon * SOON.saturating_sub(wait) / SOON;
-    let thin = share.thin + soon + share.jumpy * (jumps_by_clock(starts) - 100) / 100;
+    let thin = share.thin + share.jumpy * (jumps_by_clock(starts) - 100) / 100;
     let ask = |unknown: &[u64; 4]| {
         let level = level(market, starts, wait, unknown);
         let chance = chance(market, level, starts, wait, low, row);
@@ -211,7 +212,9 @@ fn offer(market: &Market, starts: u64, wait: u64, low: u64, row: u64, share: Sha
     let apart = if market.apart { share.apart } else { 0 };
     let part = 100 - cut - apart;
     // Without `thin` a box may have no chance at all.
-    Some(part * SURE / most.max(1))
+    let pays = part * SURE / most.max(1);
+    let less = if pays < TWICE { share.likely } else { 0 };
+    Some(pays * (100 - less) / 100)
 }
 
 /// What a square is priced at: its chance and a little more. More still where

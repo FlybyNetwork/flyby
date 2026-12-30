@@ -206,8 +206,8 @@ function play(file: string): Result {
         done.push(open.at(-1)!);
         if (isSample && done.length % 997 === 0) for (const more of [0n, pair.more, 500n]) {
           const pays = multiplier(market, column, wait, row, { ...pair, row: BigInt(height), more });
-          const { thin, soon, jumpy, most, wild, cut } = pair;
-          if (pays && !market.then.includes(undefined)) result.kept.push([market.price, market.fast, market.slow, market.low, market.high, ...market.then, column * COLUMN, wait, row, height, more, thin, soon, jumpy, most, wild, cut, pays].join(" "));
+          const { thin, likely, jumpy, most, wild, cut } = pair;
+          if (pays && !market.then.includes(undefined)) result.kept.push([market.price, market.fast, market.slow, market.low, market.high, ...market.then, column * COLUMN, wait, row, height, more, thin, likely, jumpy, most, wild, cut, pays].join(" "));
         }
       }
       if (!isSample) continue;
