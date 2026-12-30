@@ -79,7 +79,7 @@ One operator runs the session and posts the prices. Read
   picked, over [369 days](../../evidence/odds-bitcoin-program-testnet.txt). With the tighter odds, `TIGHTER` in `src/market.ts`, it was as
   much on [5 of 100](../../evidence/odds-bitcoin-program.txt). Those kept about 20 of every 100 from blind taps on
   [the 26 days](../../evidence/odds-bitcoin-replay.txt). Real money needs tighter limits for each player too, and a brake that lasts a day.
-- **XLM's odds are for test money.** Blind taps got back 103.5 of every 100, give or take 2, on the [12 hours of its
+- **XLM's odds are for test money.** Blind taps got back 103.5 of every 100, give or take 4, on the [12 hours of its
   price](../../evidence/odds-xlm-testnet.txt) that we also chose them on. That price is also cheaper to push, by [our count](../../evidence/push.txt).
 - **What waits is decided late only if the feed still knows its price.** The feed keeps its last 4,096, which is 40 seconds at the least. At the
   most that ours posts, that's about seven minutes. A tap that nobody had decided by then counts at 1x: a hit pays its stake back, and a miss
