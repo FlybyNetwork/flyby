@@ -79,6 +79,7 @@ export function checked(first: PriceSource, second: PriceSource, most: number): 
       if (now && other && Math.abs(now.price / other.price - 1) > most) return undefined;
       return now;
     },
+    why: () => (first.latest() ? "A second source disagrees with it" : first.why?.()),
     stop: () => {
       first.stop();
       second.stop();
@@ -96,5 +97,6 @@ export function vouches(source: PriceSource) {
  * is never believed alone. They are stopped by whoever compares them. */
 export const backed = (source: PriceSource, ...others: PriceSource[]): PriceSource => ({
   latest: () => (others.some(vouches) ? source.latest() : undefined),
+  why: () => (source.latest() ? "No second source is there to check it" : source.why?.()),
   stop: source.stop,
 });

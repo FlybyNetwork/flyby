@@ -36,6 +36,7 @@ import { Keypair } from "@stellar/stellar-sdk";
 import { type ContractAddress, type ContractCall, deserializeSignedTransaction, Ed25519Signer, fromHex0x, toBase58 } from "@thruputchain/client";
 import { ContractType } from "@thruputchain/protocol";
 import { Callers } from "../src/callers.ts";
+import { catchUp, lastTime } from "../src/catch-up.ts";
 import { engineCode } from "../src/artifacts.ts";
 import { askedBy, MEMBER, sessionId } from "../src/council.ts";
 import { openLine } from "../src/line.ts";
@@ -46,6 +47,7 @@ import { topUp } from "../../apps/saved.ts";
 import { STORAGE } from "../../apps/storage.ts";
 import { Practice } from "../../site/src/practice.ts";
 import { startPace } from "../src/pace.ts";
+import { canMark } from "../src/prices.ts";
 import { post } from "../src/post.ts";
 import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
 import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, newAccount, type ServerOptions, startServer } from "../src/server.ts";
@@ -101,6 +103,7 @@ before(async () => {
     link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
     isLow: () => false,
     isFull: () => false,
+    waits: () => 0,
     waysOut: () => new Map(),
     names: startNames(join(dir, "names.json"), (e) => errors.push(e)),
     callers: new Callers(),
@@ -1523,6 +1526,42 @@ test("a call that the engine never took is no better off once the session is ful
   assert.equal(engine.asked, 3);
 });
 
+test("while the blocks wait for the computer's clock, only what brings money out goes on, and what ran before", async (t) => {
+  let waits = 0;
+  t.after(() => (waits = 0));
+  const engine = await loud(t, 9738, { waits: () => waits });
+  const from = "8.9.8.3";
+  assert.equal(await engine.send(from, { hash: "before" }), 200);
+  const told = async (params: object, headers: Record<string, string> = { "x-forwarded-for": from }) => {
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params });
+    const answer = await fetch("http://127.0.0.1:9738/rpc", { method: "POST", headers, body });
+    return (await answer.json()).error?.message;
+  };
+  waits = 40_000;
+  const { asked } = engine;
+  assert.match(await told({ hash: "tap" }), /clock .* set back.* 40 seconds/);
+  assert.equal(engine.asked, asked, "the engine never got it");
+  assert.equal(await told({ hash: "out", isExit: true }), undefined);
+  assert.equal(await told({ hash: "before" }), undefined);
+  // The operator's own programs come from this computer.
+  assert.equal(await told({ hash: "keeper" }, {}), undefined);
+  assert.equal(engine.asked, asked + 3);
+  // One that has to wait only a little does so itself, also if that takes longer than was said, and is one of its sender's at once.
+  waits = 100;
+  let turnedAway = 0;
+  const over = Promise.all(Array.from({ length: 150 }, (_, i) => told({ hash: `soon${i}` }).catch(() => void turnedAway++)));
+  await shows(async () => turnedAway, 50);
+  await sleep(300);
+  assert.equal(engine.asked, asked + 3);
+  assert.equal(await told({ hash: "out soon", isExit: true }), undefined);
+  waits = 0;
+  await over;
+  assert.deepEqual([turnedAway, engine.asked], [50, asked + 104]);
+  const from3 = performance.now();
+  for (let i = 0; i < 50; i++) assert.equal(await told({ hash: `usual${i}` }), undefined);
+  assert(performance.now() - from3 < 2500, `${performance.now() - from3} ms for 50 calls`);
+});
+
 test("whoever rents a range of addresses may log four callers' worth, whatever each of them logs", async (t) => {
   const engine = await loud(t, 9728);
   let sent = 0;
@@ -2543,4 +2582,35 @@ test("the status says that the session rests, without waking it, and hears that 
   rests = false;
   assert(!("resting" in (await ask("?open"))));
   assert.deepEqual([held, called], [1, 0]);
+});
+
+test("the last block has this computer's time, so nobody waits for it", async (t) => {
+  await fund(operator, operator.account.address, 1n);
+  const catching = await catchUp(async () => {
+    const last = await lastTime(options.client);
+    assert(Math.abs(Date.now() - last!) < 5000, `${last}`);
+    return last;
+  }, async () => true, assert.ifError);
+  t.after(catching.stop);
+  await shows(async () => catching.ms(), 0);
+});
+
+test("a feed from before the mark says at once that it has none, and one of today that it has", async () => {
+  const older = readFileSync(new URL("older-feed.rv32a", import.meta.url));
+  const [old, now] = await Promise.all([older, engineCode("flyby_feed")].map((code) =>
+    deploy(operator, code, 20n * TOKEN, (at) => FlybyFeed.v0_1.initialize.invocation(at, gas(), { keeper: operator.account.address }))));
+  const from = performance.now();
+  assert.deepEqual([await canMark(options.client, old!), await canMark(options.client, now!)], [false, true]);
+  assert(performance.now() - from < 3000);
+});
+
+test("the status says for how many seconds the session takes no calls, if a call can't wait for that itself", async (t) => {
+  let waits = 0;
+  t.after(await startServer({ ...options, port: 9736, waits: () => waits }));
+  const said = async () => (await (await fetch("http://127.0.0.1:9736/status")).json()).waits;
+  assert.equal(await said(), undefined);
+  waits = 900;
+  assert.equal(await said(), undefined);
+  waits = 39_100;
+  assert.equal(await said(), 40);
 });

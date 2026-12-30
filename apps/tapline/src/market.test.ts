@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { EACH_SECOND_MS, SILENT_MS } from "../../../gateway/src/prices.ts";
+import { SILENT_MS } from "../../../gateway/src/prices.ts";
 import { askedIn, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, Heights, inUnits, LEAD, leastFor, lineOf, linkTo, marketIn, PAIRS, STAKES, WAIT } from "./market.ts";
 
 test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
   for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
-  // A price is posted this long after it was heard at most, and is worth nothing if it lands later than this after that.
-  assert.ok(SILENT_MS + EACH_SECOND_MS < LEAD * 1000);
+  // A price lands this long after it was heard at most, and the contract sells on it for so long.
+  const stale = /const STALE: u64 = SECOND \/ (\d);/.exec(readFileSync(new URL("../contract/src/lib.rs", import.meta.url), "utf8"))![1];
+  assert.ok(SILENT_MS + 1000 / Number(stale) <= LEAD * 1000);
 });
 
 test("a tap counts after a drop of 30%, or of half on a long shot, which never counts at less than a likelier square may", () => {

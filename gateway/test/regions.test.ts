@@ -45,11 +45,12 @@ test("one that is dead, broken or silent holds nobody up for more than a second"
   assert.ok(performance.now() - start < 1500);
 });
 
-test("one that is full or closing is not picked, however near", async (t) => {
+test("one that is full or closing, or takes no calls for now, is not picked, however near", async (t) => {
   const full = await region(t, "full", (response) => response.end('{"full":true}'));
   const closing = await region(t, "closing", (response) => response.end('{"closing":true}'));
+  const waits = await region(t, "waits", (response) => response.end('{"waits":3600}'));
   const far = await region(t, "far", after(60));
-  assert.equal(await pickRegion([full, closing, far]), far);
+  assert.equal(await pickRegion([full, closing, waits, far]), far);
 });
 
 test("on a slow line the first that answers is picked, not the first in the list", async (t) => {

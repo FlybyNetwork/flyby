@@ -74,8 +74,10 @@ export interface Status {
   council?: { threshold: number; members: { url?: string; key: string }[]; on?: number; refusing?: number };
   port: string;
   tokens: { symbol: string; stellar: string; engine: string }[];
-  /** `unsettled` while there is no price, while the exchanges it is made from are too few or unusually far apart, and five seconds more. */
-  feeds: { name: string; engine: string; unsettled?: boolean }[];
+  /** `unsettled` while the exchanges that the price is made from are too few or unusually far apart, and five seconds more. If there is none,
+   * `missing` says why and for how many seconds. Both change from one second to the next, so ask `feeds()` before you sell on a price:
+   * `status` is from when you opened the session. */
+  feeds: { name: string; engine: string; unsettled?: boolean; missing?: { why: string; seconds: number } }[];
   /** Accounts of the operator's own programs, tests and bots, only with `/status?accounts`. */
   accounts?: { ours: string[]; bots: string[] };
   /** Contracts that call an app back: on a timer, and with random values. */
@@ -101,6 +103,9 @@ export interface Status {
   memory?: number;
   /** Its disk or memory is nearly full, so it takes only cash-outs until its operator makes room. */
   full?: boolean;
+  /** The clock of the session's computer was set back, and its blocks go on from where they were. So for this many seconds it takes no calls, but
+   * for those that bring money out. */
+  waits?: number;
   /** Price contracts without a price from the last minute, by name. Left out if there are none, and by older gateways. */
   noPrice?: string[];
   /** Cash-outs that Stellar has not paid yet: those not tried or not refused before, how long the first
@@ -224,7 +229,8 @@ async function statusOf(url: string): Promise<Status> {
   return answer.json();
 }
 
-function hasRoom({ full }: Status) {
+function hasRoom({ full, waits }: Status) {
+  if (waits) throw new NotTaken(`The clock of this session's computer was set back, so it takes calls again in ${waits} seconds`);
   if (full) throw new NotTaken("This session has nearly run out of room, so it takes nothing in for now");
 }
 
@@ -524,7 +530,12 @@ export async function openFlyby(url: string, { background = false, expect }: Ope
       return held;
     },
 
-    /** Throws a `NotTaken` while the session is nearly out of room. Ask before you hand a record over, as it would come
+    /** The feeds as they are now. */
+    async feeds() {
+      return (await statusOf(url)).feeds;
+    },
+
+    /** Throws a `NotTaken` while the session is nearly out of room, or waits for its computer's clock. Ask before you hand a record over, as it would come
      * straight back. */
     async hasRoom() {
       hasRoom(await statusOf(url));

@@ -16,9 +16,9 @@ async function ask(gateway: string, signal: AbortSignal, heard: (ms: number) => 
     const start = performance.now();
     try {
       const answer = await fetch(`${gateway}/status`, { cache: "no-store", signal });
-      const { full, closing } = await answer.json();
+      const { full, closing, waits } = await answer.json();
       // A web server in front of a dead session is quick to say so.
-      if (answer.ok && !full && !closing) heard(performance.now() - start);
+      if (answer.ok && !full && !closing && !waits) heard(performance.now() - start);
     } catch {
       // Only one more that did not answer.
     }

@@ -45,7 +45,7 @@ if (process.send) {
     cashOuts: () => ({ waiting: 0, seconds: 0, failed: 0 }),
     link: () => ({ waiting: 0, seconds: 0, refused: 0, heard: 1 }),
     isLow: () => false,
-    isFull: () => false,
+    isFull: () => false, waits: () => 0,
     waysOut: () => new Map(),
     names: { of: () => ({}), set: async () => "", ban: () => {}, stop: async () => {} },
     callers,
