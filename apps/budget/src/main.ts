@@ -149,6 +149,7 @@ let isOfBudget = true;
 const { on, say, draw } = buttons(() => [
   ...(signIn.who ? ["out"] : []),
   ...(!isOpen() && (!signIn.who || isKnown) ? ["open"] : []),
+  ...(isOpen() ? [] : ["another"]),
   ...(ready && left() > 0 && !isTheirs() && missing() && canBuy() ? ["add"] : []),
   ...(isOn() || (isOurs() && !isTaken && left() > 0 && now!.left >= PRICE && canAny() && canBuy()) ? ["run"] : []),
   // The clock here may be wrong, and only the contract says that it's over.
