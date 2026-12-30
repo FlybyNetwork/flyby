@@ -66,15 +66,16 @@
             <a href="http://localhost:5172/docs/concepts/#pace">about every 10&nbsp;ms</a> while people play, on our server, and your withdrawal settles on Stellar.
           </p>
         </div>
-        <canvas id="timeline" role="img" aria-label="A timeline of one example tap: confirmed on the session within milliseconds, paid when the line touches its square, then withdrawn in a Stellar ledger"></canvas>
+        <canvas id="timeline" role="img" aria-label="A timeline of one example tap: in a block on the session within milliseconds, its odds fixed by the first price seen after it, paid when the line touches its square, then withdrawn in a Stellar ledger"></canvas>
         <div class="zoom">
           <label for="zoom">Zoom out</label>
           <input id="zoom" type="range" min="0" max="1000" value="0" />
           <p><b id="span">80 ms</b> across, room for <b id="blocks">8</b> session blocks at the target speed</p>
         </div>
         <ol id="steps">
-          <li><button type="button">Tap</button><p>Your browser signs it with a key it made for you. The contract takes the stake, and 50&nbsp;ms later it fixes the odds and sets your full payout aside.</p></li>
-          <li><button type="button">Confirmed</button><p>In our test from a home, with our own patches to the engine, a tap was confirmed 67&nbsp;ms after signing, at the median. 38 of 40 clicks were confirmed. One came as the odds moved, and one was on a square without a number. On the server itself a simple call took 15&nbsp;ms.</p></li>
+          <li><button type="button">Tap</button><p>Your browser signs it with a key it made for you. From then on nobody can change its stake, or the least odds you take.</p></li>
+          <li><button type="button">In a block</button><p>The contract has taken the stake. In our test from a home, with our own patches to the engine, that was 67&nbsp;ms after signing, at the median. On the server itself a simple call took 15&nbsp;ms. The tap has no odds yet.</p></li>
+          <li><button type="button">Odds fixed</button><p>The first price seen at least 50&nbsp;ms after your tap fixes its odds, and your full payout is set aside. If they fell too far, or no such price comes within a second, your stake comes back.</p></li>
           <li><button type="button">Settled</button><p>Our own program pays a touched square at once. Anyone else can ask for the payment too.</p></li>
           <li><button type="button">Withdrawn</button><p>Your balance goes to your Stellar account in a real transaction. One withdrawal leaves per ledger, so a queue takes longer.</p></li>
         </ol>

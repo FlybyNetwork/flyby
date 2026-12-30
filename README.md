@@ -74,7 +74,7 @@ A counter's trip on 28 December 2026. [Every app has such a transaction](evidenc
 |---|---|
 | A new block on our server, while people use the session | [about every 10 ms](https://flyby.network/docs/concepts/#pace) |
 | An offer on Exchange, placed from a home | [65 ms](evidence/offers.txt) at the median |
-| A tap on Tapline, from a home | [67 ms](evidence/taps.txt) at the median |
+| A tap on Tapline, from a home, until it is in a block | [67 ms](evidence/taps.txt) at the median |
 | Locking a record on testnet | [0.018 to about 0.10 XLM](https://flyby.network/docs/project/#costs) |
 | `npm start` in a fresh clone on a clean Linux PC, until every page was up | [3 minutes and 38 seconds](evidence/first-start.txt) |
 
