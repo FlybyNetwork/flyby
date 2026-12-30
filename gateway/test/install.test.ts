@@ -53,6 +53,8 @@ test("the engine is installed once, and without Rust it says what to do", (t) =>
   const run = (FLYBY_ENGINE = "") => spawnSync(process.execPath, ["run.ts"], { cwd: dir, encoding: "utf8", env: { PATH: bin, FLYBY_ENGINE } }).stdout;
 
   assert.equal(run(), "Install Rust first (https://rustup.rs), or not.\n");
+  writeFileSync(join(bin, "cargo"), "#!/no/loader\n", { mode: 0o755 });
+  assert.equal(run(), "cargo doesn't start: its loader or a library is missing\n");
   writeFileSync(join(bin, "cargo"), "#!/bin/sh\necho 'rustup could not choose a version of cargo' >&2; exit 1\n", { mode: 0o755 });
   assert.equal(run(), "cargo doesn't start: rustup could not choose a version of cargo\n");
   // It is given its folder last, and puts the engine there.

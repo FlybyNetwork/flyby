@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import { THRUPUT } from "./version.ts";
 
@@ -59,11 +59,14 @@ export async function ask(command: string, args: string[], { cwd, input, signal 
   }
 }
 
+/** The folders where a command is looked for. */
+export const onPath = () => (process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir) => resolve(dir));
+
 /** Says of an engine's program that is there that it doesn't start, and why. */
 export class Stuck extends Error {}
 /** What an engine's program says of its version. Asked twice if need be, as a full computer may end one that is sound. */
 export const versionOf = (file: string) => ask(file, ["--version"]).catch(() => ask(file, ["--version"])).catch((e) => {
-  const isThere = e.code !== "ENOENT" || existsSync(file);
+  const isThere = e.code !== "ENOENT" || ["/", ...onPath()].some((dir) => existsSync(resolve(dir, file)));
   throw isThere ? new Stuck(`${file} doesn't start: ${e.code === "ENOENT" ? "its loader or a library is missing" : e.message}`) : e;
 });
 /** The same, or nothing if it isn't there or doesn't start. `stuck` gets the reason then. */

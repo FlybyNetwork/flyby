@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { checkFor, makeCore } from "./core.ts";
+import { Stuck, versionOf } from "./gateway/src/build.ts";
 import { pack, publicCommit, release } from "./sdk/pack.ts";
 import { FILE, fileOf, REPOSITORY, SDK } from "./sdk/src/project.ts";
 
@@ -24,6 +25,8 @@ export function notesOf(version: string, changelog = readFileSync(join(root, "si
 
 /** Why this checkout can't be released as `version` of `rev`, the newest public commit. */
 export async function whyNot(version: string, rev: string, checkout = root, repository = REPOSITORY, site = SDK) {
+  const cargo = await versionOf("cargo").then(() => undefined, (e) => (e instanceof Stuck ? e.message : "Install Rust first (https://rustup.rs), as cargo cuts the lists of the core's packages"));
+  if (cargo) return cargo;
   const git = (...args: string[]) => execFileSync("git", args, { cwd: checkout, encoding: "utf8" }).trim();
   if (git("rev-parse", "HEAD") !== rev) return `Run this in a clone of ${rev}, the newest public commit`;
   // GitHub would put the release on that tag's commit, whatever --target says.
@@ -38,11 +41,12 @@ const quoted = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`;
 export const command = (version: string, rev: string, notes: string, files: string[]) =>
   `gh release create v${version} --target ${rev} --title "Flyby ${version}" --latest --notes-file ${[notes, ...files].map(quoted).join(" ")}`;
 
-/** `rev` is the commit on GitHub that it is a release of. The SDK's file is the site's own, if it's there. */
-export async function makeRelease(rev: string, folder = join(root, "dist/release")) {
+/** `rev` is the commit on GitHub that it is a release of. The SDK's file is the site's own, if it's there. The files of the last one stay until all are made. */
+export async function makeRelease(rev: string, to = join(root, "dist/release")) {
   const version = versionIn("package.json");
   if (versionIn("sdk/package.json") !== version) throw new Error("package.json and sdk/package.json name two versions");
   const notes = notesOf(version);
+  const folder = `${to}.new`;
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
   const core = makeCore(rev), files = [basename(core), fileOf(rev)];
@@ -68,7 +72,9 @@ ${sums}\`\`\`
 
 Made from commit ${rev}.
 `);
-  return { version, files: [...files, "SHA256SUMS"].map((file) => join(folder, file)), notes: join(folder, "notes.md") };
+  rmSync(to, { recursive: true, force: true });
+  renameSync(folder, to);
+  return { version, files: [...files, "SHA256SUMS"].map((file) => join(to, file)), notes: join(to, "notes.md") };
 }
 
 if (process.argv[1] === import.meta.filename) {

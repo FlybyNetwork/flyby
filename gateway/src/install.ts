@@ -1,9 +1,9 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, realpathSync } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { folderIn, ourBuild, saysOf, Stuck, versionOf, works } from "./build.ts";
+import { folderIn, onPath, ourBuild, saysOf, Stuck, versionOf, works } from "./build.ts";
 import { CORE, THRUPUT } from "./version.ts";
 
 const root = join(import.meta.dirname, "../..");
@@ -56,8 +56,7 @@ export async function findEngine(release = false, stuck: string[] = []) {
     throw new Error(`FLYBY_ENGINE names ${named}, which has no thruput ${THRUPUT}, or not the hog-devnode that belongs to it. Build it again from engine-patches, or start without it.`);
   }
   const ours = folderIn(tools);
-  const others = (process.env.PATH ?? "").split(delimiter).filter(Boolean).map((dir) => resolve(dir));
-  for (const folder of new Set([...(!release && ours && (await works(ours, stuck)) ? [ours] : []), join(tools, "bin"), ...others, RELEASE])) {
+  for (const folder of new Set([...(!release && ours && (await works(ours, stuck)) ? [ours] : []), join(tools, "bin"), ...onPath(), RELEASE])) {
     const found = await engineIn(folder, release, stuck);
     if (found) return found;
   }
