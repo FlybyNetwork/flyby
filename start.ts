@@ -89,7 +89,7 @@ if (moved !== undefined) {
 // Before the gateway runs, as an older one may not go on with what a newer one left.
 const older = wanted.includes("tapline") && existsSync(session) && olderMarket(join(root, "apps/tapline/data", network), JSON.parse(readFileSync(session, "utf8")).port);
 if (older) {
-  console.error(older);
+  console.error(`${older} Until that version runs again, nothing of this session does: its other apps stand still too, and nobody can withdraw.`);
   process.exit(1);
 }
 const why = process.env.FLYBY_ENGINE ? undefined : unfit();

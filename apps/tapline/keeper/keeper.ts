@@ -17,6 +17,7 @@ import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type P
 import { STORAGE } from "../../storage.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 import type { Verdict } from "../src/verdict.ts";
+import { LAYOUT } from "./older.ts";
 import { onStellar } from "./stellar.ts";
 
 const CODE = new URL("../../../contracts/engine/tapline.rv32a", import.meta.url);
@@ -54,6 +55,8 @@ interface Saved {
   app?: string;
   /** What it was made from. */
   hash?: string;
+  /** See `older.ts`. */
+  layout?: number;
   funded?: boolean;
   /** The limit in dollars that it was given last, see `Pair`. */
   mostLost?: number;
@@ -551,6 +554,7 @@ async function setUp(
     );
     await lasting(flyby);
     saved.app = toBase58(app);
+    saved.layout = LAYOUT;
     saved.owner = randomBytes(32).toString("hex");
     saved.mostLost = 0;
     store();

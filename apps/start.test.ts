@@ -306,16 +306,16 @@ test("on a server a page is only told of a contract that it was made for", { tim
 });
 
 test("a start on a session with a Tapline market that only an older version can end touches nothing", { timeout: 60_000 }, async () => {
-  const market = (its: object) => JSON.stringify({ app: "A", hash: "00", funded: true, ...its });
+  const market = (its: object) => JSON.stringify({ app: "A", hash: "00", mostLost: 2500, funded: true, ...its });
   const files = { "gateway/data/testnet/session.json": '{"port":"P"}', "apps/tapline/keeper/main.ts": READY, "dist/tapline/index.html": "before", "dist/tapline/assets/before.js": "", "apps/tapline/public/market.json": "{}", "node_modules/vite/bin/vite.js": 'import { mkdirSync, writeFileSync } from "node:fs"; const to = process.argv[process.argv.indexOf("--outDir") + 1]; mkdirSync(`${to}/assets`, { recursive: true }); writeFileSync(`${to}/index.html`, "new");' };
   const old = await folder({ ...files, "apps/tapline/data/testnet/market-P.json": market({}) });
   const first = run(old, "--live", "--apps", "site,tapline");
   assert.equal(await first.over, 1);
-  assert.match(first.said(), /^This session has a Tapline market from before 30 December 2026 .*Go back to that version and end the session with it/);
+  assert.match(first.said(), /^This session has a Tapline market that another version made .*Go back to it and end the session with it.* its other apps stand still too, and nobody can withdraw/);
   assert.deepEqual([existsSync(join(old, "gateway/gateway.pid")), readFileSync(join(old, "dist/tapline/index.html"), "utf8")], [false, "before"]);
 
   // One of an earlier session holds nothing up.
-  const dir = await folder({ ...files, "apps/tapline/data/testnet/market-Q.json": market({}), "apps/tapline/data/testnet/market-P.json": market({ mostLost: 2500 }) });
+  const dir = await folder({ ...files, "apps/tapline/data/testnet/market-Q.json": market({}), "apps/tapline/data/testnet/market-P.json": market({ layout: 1 }) });
   const { child, over, until } = run(dir, "--live", "--apps", "site,tapline");
   await until("Live: the pages are in dist/");
   assert.equal(readFileSync(join(dir, "dist/tapline/index.html"), "utf8"), "new");

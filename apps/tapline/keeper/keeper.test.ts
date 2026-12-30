@@ -8,10 +8,11 @@ import { flyby_engine, FlybyFeed, FlybyMoments } from "@flyby/sdk/bindings/flyby
 import { nativeToScVal, StrKey } from "@stellar/stellar-sdk";
 import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import { CxsWriter } from "@thruputchain/protocol";
-import { sameCode } from "../../saved.ts";
+import { load, sameCode, save } from "../../saved.ts";
 import { COLUMN, columnAt, DOLLAR, LEAD, type Pair, PAIRS, WAIT } from "../src/market.ts";
 import { Tapline, tapline } from "../src/tapline.ts";
 import { MOST_LANDED, startKeeper } from "./keeper.ts";
+import { olderMarket } from "./older.ts";
 import { verdictOf } from "../src/verdict.ts";
 import { onStellar } from "./stellar.ts";
 
@@ -566,6 +567,32 @@ test("a market that is ending opens nothing, and is done once its last bet is se
   assert(keeper.isDone());
   assert.equal(calls.length, 1, "the settlement alone");
   assert.deepEqual(said.filter(({ kind }) => kind === "warning"), []);
+});
+
+test("a market that the keeper makes is one that it goes on with, also after an older version ran it", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "keeper-"));
+  const file = join(dir, "market-P.json");
+  t.after(() => rmSync(dir, { recursive: true }));
+  let [made, tip] = [0, 0n];
+  t.mock.method(Tapline.v0_1.free, "view", async () => ({ value: 5000n }));
+  const flyby = {
+    status: { feeds: [{ name: "BTC/USD", engine: toBase58(address(9)) }], tokens: [{ symbol: "TESTUSD", engine: toBase58(address(8)) }] },
+    wallet: () => ({
+      account: { address: address(7) },
+      deployContractAndWait: async () => (made++, { address: address(1) }),
+      executeAndWait: async () => ({ receipt: { blockHeight: 1n } }),
+    }),
+    faucet: async () => {},
+    client: { getChainTip: async () => ({ blockHeight: tip++ }) },
+    follow: () => () => {},
+  } as unknown as Flyby;
+  const start = async () => (await startKeeper(flyby, { file, pair: PAIRS.btc, pool: 5000n, leastStake: 1n, report: () => {} })).stop();
+  await start();
+  assert.deepEqual([made, olderMarket(dir, "P")], [1, undefined]);
+  // Whatever version saves the file, it keeps what it doesn't know.
+  save(file, load(file, () => assert.fail()));
+  await start();
+  assert.deepEqual([made, olderMarket(dir, "P")], [1, undefined]);
 });
 
 test("a market with other numbers than this version's says once which, unless it is ending", async (t) => {

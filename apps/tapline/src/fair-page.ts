@@ -58,7 +58,7 @@ async function bet() {
   try {
     const isXlm = new URLSearchParams(location.search).get("board") === "xlm";
     const pair = isXlm ? PAIRS.xlm : PAIRS.btc;
-    const [{ engineAddress, openFlyby }, { homeOf }, { check, saysOf }, { Tapline }] = await Promise.all([import("@flyby/sdk"), import("./totals.ts"), import("./proof.ts"), import("./tapline.ts")]);
+    const [{ engineAddress, openFlyby }, { homeOf }, { check, comparedOf, saysOf }, { Tapline }] = await Promise.all([import("@flyby/sdk"), import("./totals.ts"), import("./proof.ts"), import("./tapline.ts")]);
     const flyby = await openFlyby(GATEWAY, { background: true });
     const market = (await MARKETS)[isXlm ? 1 : 0];
     if (!market) return none("This page doesn't know where that board is.");
@@ -76,9 +76,7 @@ async function bet() {
       return line;
     }));
     const square = `${price(BigInt(row) * BigInt(height))} to ${price(BigInt(row + 1) * BigInt(height))}`;
-    const result = { won: "touched", lost: "missed", back: "returned" };
-    const isAgreed = told === end;
-    const facts = end ? [`By these prices, ${square} was ${result[end]}${told && told in result ? (isAgreed ? ", as the board said" : `, but the board said ${result[told as typeof end]}`) : ""}.`] : [];
+    const facts = end ? [comparedOf(square, end, told)] : [];
     says.textContent = [...facts, saysOf(checked)].join(" ");
     const isTest = flyby.status.network.passphrase.startsWith("Test");
     $("c-commits").replaceChildren(...commits.map(({ tx, hash, from, until, isSame, isOld }) => {
