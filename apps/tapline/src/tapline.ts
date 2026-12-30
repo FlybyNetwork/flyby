@@ -58,7 +58,7 @@ export namespace tapline {
 
     export interface Book { "port": __gh_protocol.ContractAddress; "home": __gh_codegen.flyby_engine$v0_1$StellarAddress; }
 
-    export interface Config { "owner": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; "row": bigint; "more": bigint; "thin": bigint; "likely": bigint; "jumpy": bigint; "most": bigint; "wild": bigint; "cut": bigint; "wildest": bigint; "apart": bigint; "lead": bigint; "least_stake": bigint; "most_payout": bigint; }
+    export interface Config { "owner": __gh_protocol.ContractAddress; "token": __gh_protocol.ContractAddress; "feed": __gh_protocol.ContractAddress; "row": bigint; "share": __gh_codegen.tapline$v0_1$odds$Share; "wildest": bigint; "lead": bigint; "least_stake": bigint; "most_payout": bigint; }
 
     export interface Line { "height": bigint; "row": bigint; "pays": bigint[]; }
 
@@ -116,6 +116,11 @@ export namespace tapline {
 
     export interface TapEventFilter {
       "player"?: __gh_client_contract.ContractEventFilterValue<__gh_protocol.ContractAddress>;
+    }
+
+    export namespace odds {
+
+      export interface Share { "more": bigint; "thin": bigint; "lean": bigint; "near": bigint; "likely": bigint; "jumpy": bigint; "most": bigint; "wild": bigint; "cut": bigint; "apart": bigint; }
     }
   }
 }
@@ -179,15 +184,8 @@ export namespace Tapline {
       token: __gh_protocol.ContractAddress;
       feed: __gh_protocol.ContractAddress;
       row: bigint;
-      more: bigint;
-      thin: bigint;
-      likely: bigint;
-      jumpy: bigint;
-      most: bigint;
-      wild: bigint;
-      cut: bigint;
+      share: __gh_codegen.tapline$v0_1$odds$Share;
       wildest: bigint;
-      apart: bigint;
       lead: bigint;
       leastStake: bigint;
       mostPayout: bigint;
@@ -362,15 +360,8 @@ export const spec: __gh_client_contract.ContractSpec = {
             { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("feed"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
             { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("more"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("thin"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("likely"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("jumpy"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("most"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("wild"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("cut"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+            { name: __gh_s("share"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline::odds"), declared: __gh_s("Share") }, args: [] } } },
             { name: __gh_s("wildest"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-            { name: __gh_s("apart"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("lead"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
             { name: __gh_s("least_stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
             { name: __gh_s("most_payout"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
@@ -530,15 +521,8 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("token"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("feed"), ty: { v: __gh_contract_spec.ContractTypeKind.Address } },
           { name: __gh_s("row"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("more"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("thin"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("likely"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("jumpy"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("most"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("wild"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("cut"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("share"), ty: { v: __gh_contract_spec.ContractTypeKind.Named, named: { name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline::odds"), declared: __gh_s("Share") }, args: [] } } },
           { name: __gh_s("wildest"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
-          { name: __gh_s("apart"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("lead"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("least_stake"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
           { name: __gh_s("most_payout"), ty: { v: __gh_contract_spec.ContractTypeKind.I128 } },
@@ -636,6 +620,25 @@ export const spec: __gh_client_contract.ContractSpec = {
           { name: __gh_s("least"), ty: { v: __gh_contract_spec.ContractTypeKind.U32 } },
           { name: __gh_s("came"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
           { name: __gh_s("is_above"), ty: { v: __gh_contract_spec.ContractTypeKind.Bool } },
+        ],
+      },
+    },
+    {
+      v: __gh_contract_spec.ContractTypeDefKind.TypeDefStruct,
+      struct_def: {
+        name: { crate_name: __gh_s("tapline"), major: __gh_s("0.1"), module_path: __gh_s("tapline::odds"), declared: __gh_s("Share") },
+        type_params: [],
+        fields: [
+          { name: __gh_s("more"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("thin"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("lean"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("near"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("likely"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("jumpy"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("most"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("wild"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("cut"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
+          { name: __gh_s("apart"), ty: { v: __gh_contract_spec.ContractTypeKind.U64 } },
         ],
       },
     },
@@ -981,64 +984,29 @@ export const Tapline = {
           type: spec.interfaces[1]!.methods[6]!.args[3]!.ty,
         },
         {
-          abiName: "more",
-          publicName: "more",
+          abiName: "share",
+          publicName: "share",
           type: spec.interfaces[1]!.methods[6]!.args[4]!.ty,
-        },
-        {
-          abiName: "thin",
-          publicName: "thin",
-          type: spec.interfaces[1]!.methods[6]!.args[5]!.ty,
-        },
-        {
-          abiName: "likely",
-          publicName: "likely",
-          type: spec.interfaces[1]!.methods[6]!.args[6]!.ty,
-        },
-        {
-          abiName: "jumpy",
-          publicName: "jumpy",
-          type: spec.interfaces[1]!.methods[6]!.args[7]!.ty,
-        },
-        {
-          abiName: "most",
-          publicName: "most",
-          type: spec.interfaces[1]!.methods[6]!.args[8]!.ty,
-        },
-        {
-          abiName: "wild",
-          publicName: "wild",
-          type: spec.interfaces[1]!.methods[6]!.args[9]!.ty,
-        },
-        {
-          abiName: "cut",
-          publicName: "cut",
-          type: spec.interfaces[1]!.methods[6]!.args[10]!.ty,
         },
         {
           abiName: "wildest",
           publicName: "wildest",
-          type: spec.interfaces[1]!.methods[6]!.args[11]!.ty,
-        },
-        {
-          abiName: "apart",
-          publicName: "apart",
-          type: spec.interfaces[1]!.methods[6]!.args[12]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[5]!.ty,
         },
         {
           abiName: "lead",
           publicName: "lead",
-          type: spec.interfaces[1]!.methods[6]!.args[13]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[6]!.ty,
         },
         {
           abiName: "least_stake",
           publicName: "leastStake",
-          type: spec.interfaces[1]!.methods[6]!.args[14]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[7]!.ty,
         },
         {
           abiName: "most_payout",
           publicName: "mostPayout",
-          type: spec.interfaces[1]!.methods[6]!.args[15]!.ty,
+          type: spec.interfaces[1]!.methods[6]!.args[8]!.ty,
         },
       ],
       returnType: spec.interfaces[1]!.methods[6]!.return_type,
@@ -1582,4 +1550,5 @@ export namespace __gh_codegen {
   export type tapline$v0_1$TaplineError = tapline.v0_1.TaplineError;
   export type tapline$v0_1$Totals = tapline.v0_1.Totals;
   export type tapline$v0_1$Wait = tapline.v0_1.Wait;
+  export type tapline$v0_1$odds$Share = tapline.v0_1.odds.Share;
 }
