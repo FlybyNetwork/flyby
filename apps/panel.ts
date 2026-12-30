@@ -413,8 +413,9 @@ export function startMoney({ flyby, me, signIn, name, coins, inPlay = () => "", 
     const owed = owing();
     for (const key of waiting.keys()) if (!owed.has(key)) waiting.delete(key);
     await Promise.all([...owed].map(async ([key, { to, token, sum }]) => {
-      if (await isTrusting(network, to, token, sum)) waiting.delete(key);
-      else waiting.set(key, !isXlm(network, token) && (await roomFor(network, to, token)) === "frozen");
+      const isLine = !isXlm(network, token) && !to.startsWith("C"), room = isLine ? await roomFor(network, to, token) : undefined;
+      if (isLine ? typeof room === "bigint" && room >= sum : await isTrusting(network, to, token, sum)) waiting.delete(key);
+      else waiting.set(key, room === "frozen");
     })).catch((e) => console.warn("Stellar does not say whether the account can take it:", e));
     draws();
   }

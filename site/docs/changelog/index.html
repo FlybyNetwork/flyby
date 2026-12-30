@@ -6,8 +6,8 @@
 <section id="1-january-2027">
 <h2>1 January 2027</h2>
 <ul>
-<li><a href="/docs/reference/typescript/"><code>flyby.withdraw</code></a> also throws <code>NotTaken</code> if the token's issuer has frozen the account's trustline, or hasn't allowed it yet. <code>lacksTrustline</code> is <code>true</code> then too, and the new <code>trustlineTrouble</code> says which it is: <code>missing</code> or <code>frozen</code>. Only the issuer can end a freeze, so ask for another account. If Stellar is too busy to say, the withdrawal goes on as before.</li>
-<li>What <code>leave</code> couldn't pay has a <code>kind</code> if it's the account that can't take it: <code>missing</code>, <code>frozen</code>, <code>full</code> or <code>reserve</code>.</li>
+<li><a href="/docs/reference/typescript/"><code>flyby.withdraw</code></a> also throws <code>NotTaken</code> if the token's issuer has frozen the account's trustline, or hasn't allowed it yet. <code>lacksTrustline</code> is <code>true</code> then too, and the new <code>trustlineTrouble</code> says which it is: <code>missing</code> or <code>frozen</code>. Only the issuer can end a freeze, so ask for another account. If Stellar is too busy to say, the withdrawal goes on as before. In our apps, one that has just asked for a new trustline stops instead until Stellar shows it.</li>
+<li>What <code>leave</code> couldn't pay has a <code>kind</code> if it's the account that can't take it: <code>missing</code>, <code>frozen</code>, <code>full</code> or <code>reserve</code>. During the wait too, <code>failed</code> can now name a token twice: once for the user's own money, which can go to another account, and once for what the hub holds for that address alone.</li>
 </ul>
 </section>
 <section id="v0-1-0">

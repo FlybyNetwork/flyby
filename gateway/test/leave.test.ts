@@ -152,7 +152,7 @@ test("a missing trustline, or too little to open the account, is told with the f
   const session = { network, hub, operator: 1, tokens: [dollars, xlm] }, sent: string[] = [];
   let [due, isOpen, isTrusted, isFrozen, isDown, closed] = [50n, true, false, false, false, false];
   /** What the token refuses to be paid out with, and what it says of the hub. */
-  let refusal = 0, ofHub: { isFree: boolean; has: bigint } | undefined = { isFree: true, has: 10n ** 9n };
+  let refusal = 0, ofHub: { isFree: boolean; has: bigint } | "silent" | undefined = { isFree: true, has: 10n ** 9n };
   /** What becomes of a press to close it: `lost` if somebody else was first. */
   let close = "";
   const refuses = (code: number) => ({ options: { contractId: hub }, simulation: { error: `HostError: Error(Contract, #${code})`, events: [{ event: {
@@ -164,6 +164,7 @@ test("a missing trustline, or too little to open the account, is told with the f
   t.mock.method(contract.AssembledTransaction, "build", async ({ method, contractId, args }: { method: string; contractId: string; args?: xdr.ScVal[] }) => {
     if (["authorized", "balance"].includes(method) && scValToNative(args![0]!) === hub) {
       if (!ofHub) throw new Error("503");
+      if (ofHub === "silent") return new Promise(() => {});
       return { result: method === "balance" ? ofHub.has : ofHub.isFree };
     }
     if (method === "authorized") {
@@ -227,7 +228,7 @@ test("a missing trustline, or too little to open the account, is told with the f
   assert.deepEqual(await asked(13, whole), says("The token refused: the account has no trustline for it", "missing"));
   assert.deepEqual(await asked(10, { ...whole, has: due - 1n }), says("The token refused: the hub has too little of it"));
   assert.deepEqual(await asked(11, { ...whole, isFree: false }), says("The token refused: the hub may not use it"));
-  for (const code of [10, 11]) assert.deepEqual(await asked(code, undefined), says("The token refused: Stellar doesn't say whether that is the account's fault or the hub's"));
+  for (const [code, of] of [[10, undefined], [11, undefined], [11, "silent"]] as const) assert.deepEqual(await asked(code, of), says("The token refused: Stellar doesn't say whether that is the account's fault or the hub's"));
 
   // A deposit takes from the account, so the hub can only be frozen.
   const deposit = async (code: number, of: typeof ofHub) => {

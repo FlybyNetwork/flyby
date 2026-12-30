@@ -70,6 +70,9 @@
 <tr><td>There is no account at this address on Stellar yet …</td><td>Its passkey hasn't made it, and somebody else still could. Send the user's own money to another account</td></tr>
 <tr><td>Stellar did not say who can spend from this address …</td><td><code>leave</code> couldn't check the address. Call it again</td></tr>
 <tr><td>The token refused: the hub may not use it</td><td>From <code>deposit</code> and <code>leave</code>. The token's issuer has frozen it in the hub or hasn't allowed the hub yet. Only the issuer can change that, and another account doesn't help</td></tr>
+<tr><td>The token refused: the hub has too little of it</td><td>From <code>leave</code>. The hub holds less of the token than is due, and another account doesn't help. Try again later</td></tr>
+<tr><td>The token refused: the account may not use it</td><td>From <code>deposit</code>. The token's issuer has frozen it in the account that pays, or hasn't allowed the account yet. Pay from another one</td></tr>
+<tr><td>The token refused: the account's trustline has no room for it</td><td>From <code>leave</code>. The account has a limit for the token that is too low. Its owner can raise it in their wallet</td></tr>
 <tr><td>The token refused: Stellar doesn't say whether that is the account's fault or the hub's</td><td>From <code>deposit</code> and <code>leave</code>. The token may not be used by one of the two, or <code>leave</code> found too little in the hub or no room in the account. Try again</td></tr>
 <tr><td>The token refused: there is no account yet …</td><td>Send 1 XLM or more, which opens it, or name an account that is open</td></tr>
 <tr><td>The session does not show block … yet</td><td>Reads are over two seconds behind. The session is overloaded or stopping</td></tr>

@@ -74,7 +74,8 @@ export interface Leaving {
   paid: { token: string; amount: bigint }[];
   /** What could not be paid, and why. The rest was paid all the same, and calling again tries these once more. With `waitFor` it's what couldn't be now,
    * as there's time to change that: a missing or frozen trustline, or too little to open the account. It keeps nobody from the rest, and is empty if Stellar doesn't say.
-   * `kind` is there if it's the account that can't take it. */
+   * `kind` is there if it's the account that can't take it. A token can be there twice: for the user's own money, which another account can have, and for
+   * what the hub holds for this address alone. */
   failed: { token: string; why: string; kind?: Trouble }[];
 }
 

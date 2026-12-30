@@ -33,7 +33,7 @@ const XLM = Asset.native().contractId("Test");
 const real = await import("./trust.ts");
 const { FROZEN } = await import("./why.ts");
 mock.module("./trust.ts", { namedExports: {
-  isXlm: real.isXlm, inTime: real.inTime, NEEDED_MS: real.NEEDED_MS, CONFIRM: real.CONFIRM, tied: real.tied, checkFrozen: async () => { if (stellar.isFrozen) throw new Told(FROZEN); }, heldThere: answer(() => stellar.there), roomFor: answer(() => stellar.room),
+  isXlm: real.isXlm, inTime: real.inTime, NEEDED_MS: real.NEEDED_MS, CONFIRM: real.CONFIRM, tied: real.tied, checkFrozen: async () => { if (stellar.isFrozen) throw new Told(FROZEN); }, heldThere: answer(() => stellar.there), roomFor: (_net: unknown, to: string, token: string) => answer(() => stellar.asked.push(token) && (to === stellar.lacks ? undefined : stellar.room))(),
   payable: async (...how: Parameters<typeof real.payable>) => {
     stellar.asked.push(how[2]);
     await (stellar.ready ? stellar.ready() : real.payable(...how));
@@ -890,7 +890,9 @@ test("what an account can't take yet is said to wait, with a way to let it in", 
   assert.match(page.status(), /^Stellar doesn't show yet that your account can take it\. If that stays so, whoever issues this coin has to allow your account first\.$/);
   // Nothing they could approve ends a freeze.
   stellar.room = "frozen";
+  stellar.asked.length = 0;
   await later();
+  assert.equal(stellar.asked.length, 1, "Stellar is asked once for all of it");
   assert.ok(says(/\$50\.00 is waiting for your account, as the issuer of this coin has frozen it there or doesn't let that account hold it\. Only the issuer can change that\./));
   assert.ok(!says(/Let my account take it/));
   stellar.room = undefined;

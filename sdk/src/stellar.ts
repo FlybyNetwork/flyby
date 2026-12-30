@@ -193,10 +193,10 @@ export function openHub(net: StellarNetwork, contractId: string, key?: Keypair |
   return new Hub({ ...(key ? clientOptions(net, key) : readOptions(net)), contractId });
 }
 
-/** What Stellar's own token contract says most. */
 /** What keeps an account from being paid a token: it has no trustline, its issuer has frozen that or not allowed it yet, its trustline has no
  * room, or there is no account and less than the 1 XLM that opens one. */
 export type Trouble = "missing" | "frozen" | "full" | "reserve";
+/** What Stellar's own token contract says most. */
 const TOKEN_ERRORS: Record<number, [why: string, kind?: Trouble]> = {
   // Either side's, so `checkTransfer` asks which.
   10: ["the balance is too low"], 11: ["the account or the hub may not use it"],
@@ -261,7 +261,8 @@ export async function checkTransfer(net: StellarNetwork, tx: contract.AssembledT
     const ask = async <T>(method: string) => (await contract.AssembledTransaction.build<T>({
       ...readOptions(net), contractId: token, method, args: [new Address(tx.options.contractId).toScVal()], parseResultXdr: scValToNative,
     })).result;
-    const [isFree, has] = await Promise.all([ask<boolean>("authorized"), pays === undefined ? 0n : ask<bigint>("balance")]).catch(() => []);
+    const both = Promise.all([ask<boolean>("authorized"), pays === undefined ? 0n : ask<bigint>("balance")]).catch(() => []);
+    const [isFree, has] = await Promise.race([both, new Promise<[]>((done) => setTimeout(done, 5000, []))]);
     const refused = (why: string, kind?: Trouble) => Object.assign(new Error(`The token refused: ${why}`, { cause: e }), { kind });
     if (isFree === undefined || has === undefined) throw refused("Stellar doesn't say whether that is the account's fault or the hub's");
     if (!isFree) throw refused("the hub may not use it");
