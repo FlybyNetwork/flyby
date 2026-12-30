@@ -38,7 +38,7 @@ test("the tutorial uses only fields that the counter's page has", () => {
 });
 
 test("no command to paste has a comment, which the Mac's shell takes for words of the command", () => {
-  const blocks = [...pages, { path: "/security/", html: readFileSync(join(site, "security/index.html"), "utf8") }]
+  const blocks = [...pages, { path: "/security/limits/", html: readFileSync(join(site, "security/limits/index.html"), "utf8") }]
     .flatMap(({ path, html }) => snippets(html).map(({ code }) => ({ path, code })));
   const readmes = ["apps", "contracts"].flatMap((at) => [at, ...readdirSync(join(root, at)).map((name) => `${at}/${name}`)]).map((at) => `${at}/README.md`).filter((path) => existsSync(join(root, path)));
   assert(readmes.length >= 5);

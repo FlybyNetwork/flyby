@@ -63,7 +63,7 @@ export const FOOTER = `<footer class="ground">
       <h2>About</h2>
       <a href="/docs/project/">The project</a>
       <a href="/security/">Security</a>
-      <a href="/security/#unfinished">Known limits</a>
+      <a href="/security/limits/">Known limits</a>
       <a href="/docs/changelog/">Changelog</a>
       <a href="https://github.com/FlybyNetwork/flyby/releases">Releases</a>
       <a href="https://github.com/FlybyNetwork/flyby">GitHub</a>
