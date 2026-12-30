@@ -10,7 +10,7 @@ import { bothClocks } from "./clocks.ts";
 function session(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_000_000 });
   const set = bothClocks(t);
-  const it = { hears: true, takes: true, answers: true, rests: false, blockMs: 10, keeps: 4096, landMs: 10 };
+  const it = { hears: true, takes: true, answers: true, rests: false, blockMs: 10, keeps: 4096, landMs: 10, isBetween: false };
   const landed: number[] = [], said: string[] = [];
   let block = 0;
   const execute = async () => {
@@ -22,6 +22,11 @@ function session(t: TestContext) {
   const source = calm({ latest: () => (it.hears ? { price: 100, at: Date.now() } : undefined), why: () => (it.hears ? undefined : "Too few exchanges are heard"), stop: () => {} });
   const first = async (at: number) => {
     if (!it.answers) throw new Error("no answer");
+    if (it.isBetween && at >= Date.now() - 500) {
+      // The first price in a long time lands just before the newest one is asked for.
+      landed.push((block = Date.now()));
+      [it.isBetween, it.takes] = [false, true];
+    }
     // It has nothing to say of a time before the prices it keeps.
     if (landed.length === it.keeps && landed[0]! > at) return undefined;
     return landed.find((ms) => ms >= at && ms <= Math.max(block, Date.now()));
@@ -163,6 +168,22 @@ test("a feed that forgot the last price that was looked at is watched from the n
   await pass(2000);
   assert.equal(said.length, 1, said.join("\n"));
   assert.match(said[0]!, /its source had none/);
+});
+
+test("two minutes without a price are told of, also if they end between two questions to the feed", async (t) => {
+  for (const rests of [false, true]) {
+    const { it, said, pass } = session(t);
+    await pass(2000);
+    it.takes = false;
+    await pass(120_000);
+    [it.isBetween, it.rests] = [true, rests];
+    await pass(3000);
+    assert.equal(it.isBetween, false);
+    assert.equal(said.length, 1, `rests: ${rests}, ${said.join()}`);
+    assert.match(said[0]!, /got no price for 12\d\d\d\d ms .*landed late or was refused/);
+    t.mock.timers.reset();
+    t.mock.restoreAll();
+  }
 });
 
 test("prices that are missing when the session comes to rest are told of then, and the pace of a session at rest is no gap", async (t) => {

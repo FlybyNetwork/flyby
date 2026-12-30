@@ -82,7 +82,11 @@ export function tellGaps(
     }
     if (performance.now() - last.real > FORGETS_MS) {
       const newer = await first(Date.now() - LOOK_MS);
-      if (newer !== undefined && newer > last.at) last = known(newer);
+      if (newer !== undefined && newer > last.at) {
+        // If the first price landed just now, the next look tells of the time before it.
+        if ((await first(last.at + HOP_MS)) !== undefined) return;
+        last = known(newer);
+      }
     }
     if (rests) {
       // Up to the last price itself.
