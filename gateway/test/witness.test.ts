@@ -839,7 +839,7 @@ test("Ctrl-C while the engine reads back its blocks ends all at once, and keeps 
   let said = "";
   child.stdout.setEncoding("utf8").on("data", (more) => (said += more));
   const code = new Promise((done) => child.once("close", done));
-  await until(() => existsSync(launches));
+  await until(() => existsSync(launches) && readFileSync(launches, "utf8"));
   lagMs = 1000;
   // A terminal tells all of them, and npm once more.
   process.kill(-child.pid!, "SIGINT");
