@@ -18,7 +18,10 @@ counted by minutes, and in brackets are the taps.
 
 Settings: row 1000, more 150, thin 60, lean 50, near 80, likely 3, jumpy 300, most 5000, wild 691, cut 5, wildest 990, apart 10
 
-$ node apps/tapline/backtest/replay.ts xlm XLM-evening.csv.gz XLM-night.csv.gz --tighter
+The commands are as they were run. Today this run and the two after it need `--tighter` for the same odds. Since then replay.ts also
+prints the settings, how many taps won, and lines of their own for the rows that the board shows.
+
+$ node apps/tapline/backtest/replay.ts xlm XLM-evening.csv.gz XLM-night.csv.gz
 
 XLM, 11.8 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -298,7 +301,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.18%, 
 
 The evening alone, on which these odds were chosen:
 
-$ node apps/tapline/backtest/replay.ts xlm XLM-evening.csv.gz --tighter
+$ node apps/tapline/backtest/replay.ts xlm XLM-evening.csv.gz
 
 XLM, 6.9 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -578,7 +581,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.14%, 
 
 The night alone:
 
-$ node apps/tapline/backtest/replay.ts xlm XLM-night.csv.gz --tighter
+$ node apps/tapline/backtest/replay.ts xlm XLM-night.csv.gz
 
 XLM, 4.9 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 

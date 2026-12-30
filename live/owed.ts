@@ -87,6 +87,7 @@ const kinds: Record<string, Owing> = {
 
 const { VITE_TAPLINE } = process.env;
 const files = { exchange: ["market"], auction: ["app"], predict: ["app"], budget: ["app"], stream: ["app"], roulette: ["app"], coinflip: ["app"], outgrow: ["game"], tapline: ["market", "market-xlm"] };
+let skipped = "";
 const asked = process.argv.slice(2).map((one) => one.split("=") as [string, string]);
 if (!asked.length) {
   for (const [name, all] of Object.entries(files)) {
@@ -96,6 +97,7 @@ if (!asked.length) {
       const market: Response = await fetch(`${page}/${file}.json`, { signal: AbortSignal.timeout(20_000) });
       // It opens only once its pool is full.
       if (file === "market-xlm" && market.status === 404) {
+        skipped = `. Tapline's XLM board wasn't looked at, as ${page} has no file of it`;
         console.log("no", "XLM board on this session");
         continue;
       }
@@ -132,5 +134,5 @@ for (const [name, app] of asked) {
   console.log("  ", `${looked} looked at, ${live} open`);
 }
 if (short || unread || wrong || old) throw new Error([short && `${short} hold less than they owe`, unread && `${unread} could not be read`, wrong && `${wrong} count wrongly what they owe`, old && `${old} may owe more than the session can still tell`].filter(Boolean).join(", "));
-console.log("Every contract holds what it owes");
+console.log(`Every contract ${skipped && "that was looked at "}holds what it owes${skipped}`);
 process.exit(0);

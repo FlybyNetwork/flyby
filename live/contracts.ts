@@ -10,24 +10,28 @@ const readme = new URL("../README.md", import.meta.url), HEAD = "| Contract | On
 /** Where our public session and its apps are. */
 export const at = Object.fromEntries([...readFileSync(new URL("compose.yaml", import.meta.url), "utf8").matchAll(/^ {2}VITE_(\w+): (https:\S+)/gm)].map(([, name, url]) => [name!.toLowerCase(), url!]));
 
-async function get(url: string): Promise<Record<string, unknown>> {
+/** Tapline's second board opens only once its pool is full. Until then its page has no file of it, and the table says so. */
+const PENDING = "XLM: not open yet";
+async function get(url: string): Promise<Record<string, unknown> | undefined> {
   const answer = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(20_000) });
+  if (answer.status === 404 && url === `${at.tapline}/market-xlm.json`) return;
   if (!answer.ok) throw new Error(`${url} says ${answer.status}`);
   return answer.json();
 }
 
 /** The table's rows as they should be now. */
 export async function now() {
-  const { hub } = await get(`${at.gateway}/status`);
+  const { hub } = (await get(`${at.gateway}/status`))!;
   /** What an app has on Stellar beside the hub. During an update it can still be on the hub before. */
   const contracts = async (url: string) => {
     const says = await get(url);
+    if (!says) return [PENDING];
     if (says.hub !== hub) throw new Error(`${url} is on another hub than the session: ${says.hub}`);
     const found = Object.values(says).filter((one): one is string => typeof one === "string" && /^C[A-Z2-7]{55}$/.test(one) && one !== hub);
     if (!found.length) throw new Error(`${url} names no contract`);
     return found;
   };
-  const cells = (name: string, all: unknown[]) => `| ${name} | ${all.map((one) => `[${String(one).slice(0, 4)}…${String(one).slice(-4)}](${pageOf(String(one))})`).join(", ")} `;
+  const cells = (name: string, all: unknown[]) => `| ${name} | ${all.map((one) => one === PENDING ? one : `[${String(one).slice(0, 4)}…${String(one).slice(-4)}](${pageOf(String(one))})`).join(", ")} `;
   const found = await Promise.all([
     cells("The hub", [hub]),
     contracts(`${at.flyby}/counter.json`).then((all) => cells("The counter", all)),

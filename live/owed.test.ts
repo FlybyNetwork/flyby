@@ -4,6 +4,8 @@ import * as sdk from "@flyby/sdk";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { budget } from "../apps/budget/src/budget.ts";
 import { address, session } from "../apps/pretend.ts";
+import { Exchange } from "../apps/exchange/src/exchange.ts";
+import { Outgrow } from "../apps/outgrow/src/outgrow.ts";
 import { predict, Predict } from "../apps/predict/src/predict.ts";
 import { rounds, Predict as Rounds } from "../apps/predict/src/rounds.ts";
 import { roulette, Roulette } from "../apps/roulette/src/roulette.ts";
@@ -234,10 +236,12 @@ test("what Tapline owes is its pool, both sides of each open column, and all tha
 test("without a file of Tapline's XLM board the others are checked all the same, and another file has to be there", async (t) => {
   const { flyby } = session();
   Object.assign(flyby.status, { account: toBase58(address(3)) });
-  Object.assign(flyby.client, { getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }), getEvents: async () => { throw new Error("busy"); }, readViews: async () => { throw new Error("busy"); } });
+  Object.assign(flyby.client, { getServerLimits: async () => ({ simulationBatch: { maxInvocations: 10 } }), getEvents: async () => ({ events: [], nextCursor: null, latestIndexedBlockHeight: 10n ** 12n }), readViews: async ({ calls }: { calls: { method: unknown }[] }) => ({ results: calls.map(({ method }) => ({ kind: "return", value: method === Outgrow.v0_1.books ? { arena: 0n, dots: 0n, waiting: 0n, owed: 0n } : 0n })) }) });
+  t.mock.method(Exchange.v0_1.config, "view", async () => ({ value: { lot: 1n } }));
   t.mock.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: async () => flyby } });
   const said: string[] = [];
   t.mock.method(console, "log", (...words: unknown[]) => void said.push(words.join(" ")));
+  t.mock.method(process, "exit", () => undefined as never);
   let missing = "market-xlm";
   t.mock.method(globalThis, "fetch", async (url: string) => (url.endsWith(`tapline/${missing}.json`) ? new Response("", { status: 404 }) : Response.json({ app: toBase58(address(2)) })));
   const { argv } = process;
@@ -248,8 +252,9 @@ test("without a file of Tapline's XLM board the others are checked all the same,
     process.argv = argv;
     for (const app of apps) delete process.env[`VITE_${app.toUpperCase()}`];
   });
-  await assert.rejects(import(`./owed.ts?${"xlm"}`), { message: "9 could not be read" });
+  await import(`./owed.ts?${"xlm"}`);
   assert.equal(said[0], "no XLM board on this session");
+  assert.equal(said.at(-1), "Every contract that was looked at holds what it owes. Tapline's XLM board wasn't looked at, as http://127.0.0.1:1/tapline has no file of it");
   missing = "market";
   await assert.rejects(import(`./owed.ts?${"btc"}`), /tapline\/market\.json/);
 });
