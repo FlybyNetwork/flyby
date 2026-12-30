@@ -125,15 +125,15 @@ test("whoever keeps the signatures is told once that nothing can keep them any m
   const open = (name: string) => new Journal(join(dir, name), "http://127.0.0.1:1", (why) => told.push(why));
   await open("sound.db").close();
   assert.deepEqual(told, []);
-  const broken = open("broken.db");
-  // Before its thread gets to it, which then ends.
+  // The journal can read this table, but its thread can't write to it, and ends.
   const other = new DatabaseSync(join(dir, "broken.db"));
-  other.exec("DROP TABLE signature");
+  other.exec("CREATE TABLE signature (call, signature, more)");
   other.close();
-  for (let i = 0; i < 500 && !told.length; i++) await sleep(10);
+  const broken = open("broken.db");
+  for (let i = 0; i < 3000 && !told.length; i++) await sleep(10);
   await sleep(100);
   assert.equal(told.length, 1);
-  assert.match(String(told[0]), /no such table/);
+  assert.match(String(told[0]), /3 columns/);
   await broken.close();
 });
 
