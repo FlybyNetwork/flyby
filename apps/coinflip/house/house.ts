@@ -99,8 +99,8 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
         store();
       },
     });
-    for (const end = Date.now() + 90_000; (await flyby.balance(coin, me)) < PURSE; await new Promise((done) => setTimeout(done, 500))) {
-      if (Date.now() > end) throw new Error("The deposit did not arrive");
+    for (const end = performance.now() + 90_000; (await flyby.balance(coin, me)) < PURSE; await new Promise((done) => setTimeout(done, 500))) {
+      if (performance.now() > end) throw new Error("The deposit did not arrive");
     }
     await lasting(flyby);
     saved.deposit = undefined;
@@ -148,13 +148,13 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     const isGap = (oldest: number) => oldest > (one.since ?? 0) - SPARE_MS;
     /** What this contract refused: how often, and when it is asked again. */
     const refused = new Map<string, { times: number; next: number }>();
-    const isDue = (what: string) => Date.now() >= (refused.get(what)?.next ?? 0);
+    const isDue = (what: string) => performance.now() >= (refused.get(what)?.next ?? 0);
     /** Whether it is refused so far, and not left yet. */
     const isTrying = (what: string) => refused.has(what) && refused.get(what)!.next < Infinity;
     /** An older version may let only the players themselves take their stakes back. */
     function refuse(what: string, left: object) {
       const times = (refused.get(what)?.times ?? 0) + 1;
-      refused.set(what, { times, next: times < MOST_TRIES ? Date.now() + LOOK_MS * 2 ** (times - 1) : Infinity });
+      refused.set(what, { times, next: times < MOST_TRIES ? performance.now() + LOOK_MS * 2 ** (times - 1) : Infinity });
       if (times === MOST_TRIES) report({ kind: "left", ...left });
     }
 
@@ -166,9 +166,10 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     async function empty() {
       const view = async (stakes: bigint[]) => (await look.view({ ...at, args: { player: me, stakes } })).value;
       if ((await view([])).is_open) return void (isEmptied = false, goneAt = next = 0, refused.delete("seats"));
-      const now = Date.now();
+      const now = performance.now();
       if (isEmptied || now < next || !isDue("seats")) return !isTrying("seats");
-      goneAt ||= now;
+      // In the session's time, so if this computer's clock was ahead then, an earlier one is nearer.
+      goneAt = Math.min(goneAt || Infinity, Date.now());
       const left: object[] = [];
       let failed: unknown, until = 0, oldest = 0n, isGone = false;
       // The stakes that it knows of don't wait for a list that doesn't answer.
@@ -299,13 +300,13 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
     }
 
     /** Whether the coin is from before this program, whose count it cannot read. */
-    let isOld = false, isTold = false, toldAt = 0;
+    let isOld = false, isTold = false, toldAt = -Infinity;
     /** Sends Stellar the flips since it was last sent the count, when no other lands to do it. Tells whether the last try went well. */
     async function tell() {
       if (isOld) {
         // Nothing is sent if there is nothing new.
-        if (Date.now() - toldAt < SAVE_MS + SPARE_MS) return isTold;
-        [toldAt, isTold] = [Date.now(), false];
+        if (performance.now() - toldAt < SAVE_MS + SPARE_MS) return isTold;
+        [toldAt, isTold] = [performance.now(), false];
       } else {
         const now = await count.view({ ...at, args: undefined }).then((got) => got.value, (e) => {
           isOld = isThruputError(e, "contractDecodeFailed");

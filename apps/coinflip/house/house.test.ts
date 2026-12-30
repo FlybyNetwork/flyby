@@ -9,6 +9,7 @@ import { FlybyTasks } from "@flyby/sdk/bindings/flyby_tasks.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
 import { buildNamedCodecs, resolveCodec } from "@thruputchain/client/contract";
 import { serializeCxs } from "@thruputchain/xdr";
+import { bothClocks } from "../../../gateway/test/clocks.ts";
 import { Coinflip, coinflip, spec } from "../src/coinflip.ts";
 import { LOST_MS } from "../src/stakes.ts";
 import { LOW, PURSE, startHouse } from "./house.ts";
@@ -378,10 +379,11 @@ test("a coin that stays in the air is given back also once the session has let g
 /** Lets the house's clocks run, by a clock of ours. */
 function clock(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
-  return async (ms = 5000) => {
+  const set = bothClocks(t);
+  return Object.assign(async (ms = 5000) => {
     t.mock.timers.tick(ms);
     for (let turns = 0; turns < 60; turns++) await new Promise(setImmediate);
-  };
+  }, { set });
 }
 
 test("a coin that the session's list of events shows late is given back all the same", async (t) => {
@@ -566,6 +568,7 @@ test("Stellar gets the last flips once nobody plays", async (t) => {
 
 test("a coin from before this program, whose count it can't read, is reported once, and still sends Stellar the last flips", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  bothClocks(t);
   // The flips, the heads, the XLM, and when and with how many Stellar was told, without the hash.
   const world: World = { ...calm, count: new Uint8Array([1, 5, 3, 9, 7, 3]) }, old = await house(t, {}, world);
   for (let i = 0; i < 16; i++) {
@@ -587,4 +590,25 @@ test("a coin that went home, or a session that is about to end or has no room, g
     const { calls, wrong } = await house(t, {}, { banked: 0n, held: PURSE, ...world });
     assert.deepEqual([calls, [...wrong]], [[], []]);
   }
+});
+
+test("a clock that was a day ahead and is set right puts off no stake that comes back, nor the count that Stellar gets", async (t) => {
+  const DAY = 86_400_000, turn = clock(t);
+  turn.set(DAY);
+  const world: World = { ...calm, isOpen: false, isOld: true, isOlder: true, seats: [{ player: address(2), heads: true, stake: 5n * TOKEN }] };
+  const it = await house(t, { app: OLD, down: undefined }, world);
+  const asked = () => it.calls.filter((call) => call.startsWith("leave")).length;
+  assert.equal(asked(), 1);
+  turn.set(-DAY);
+  Object.assign(world, { isOlder: false, runs: true });
+  await turn();
+  assert.equal(asked(), 2);
+  const counts: World = { ...calm, count: new Uint8Array([1, 5, 3, 9, 7, 3]), runs: true };
+  turn.set(DAY);
+  const old = await house(t, {}, counts);
+  for (let i = 0; i < 3; i++) await turn();
+  const sent = old.calls.length;
+  turn.set(-DAY);
+  for (let i = 0; i < 16; i++) await turn();
+  assert.ok(sent && old.calls.length > sent, `${sent} and ${old.calls.length}`);
 });
