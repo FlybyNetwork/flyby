@@ -4,7 +4,7 @@ import { Keypair, StrKey, xdr } from "@stellar/stellar-sdk";
 import { toBase58 } from "@thruputchain/client";
 import { Late } from "../../account.ts";
 import { countUp } from "../../arrival.ts";
-import { $, buttons, type Said, whyNot } from "../../buttons.ts";
+import { $, buttons, whyNot } from "../../buttons.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
@@ -134,8 +134,6 @@ let lookUntil = 0;
 const isTooLate = ({ how }: SignedIn) => (isAsking = how === "passkey" && performance.now() - pressedAt > 2000);
 const READY = "Ready. Press Approve, and your device asks for your passkey.";
 
-/** How they get to press for one that another tab's took the place of. */
-const BACK = "Once the one shown now is over, reload this page to see it again.";
 /** What the contract refuses, in words. */
 const REFUSED = {
   TooLittle: "Too little is earned for a payout yet. Wait a few seconds.",
@@ -146,7 +144,7 @@ const REFUSED = {
   BadAmount: "The stream can't take that amount.",
 };
 
-const { on, onShown, say, draw } = buttons(() => [
+const { on, say, draw } = buttons(() => [
   ...(signIn.who ? ["out"] : []),
   ...(!watched && !lookUntil && (!now || now.over) && plan() <= most() ? ["open"] : []),
   ...(isMine() && ready && left() > 0 && all() === 0n ? ["fund"] : []),
@@ -205,7 +203,7 @@ const { on, onShown, say, draw } = buttons(() => [
   $("end").hidden = !!watched || !now || now.over;
   $("collect").hidden = left() <= 0 || isDry;
   $("close").hidden = !late();
-}, REFUSED, { now: () => now && { id: now.id, name: `your stream of ${exact(now.per_second)} XLM a second`, over: now.over }, back: BACK });
+}, REFUSED);
 
 /** Between two calls nothing reaches the page, and nothing has to: the rate is known. */
 function count() {
@@ -496,36 +494,35 @@ async function isNew(address: string) {
   const account = new xdr.LedgerKeyAccount({ accountId: Keypair.fromPublicKey(address).xdrAccountId() });
   return !(await openRpc(network).getLedgerEntries(xdr.LedgerKey.account(account))).entries.length;
 }
-onShown("fund", "Adding the money", async (say) => {
+on("fund", "Adding the money", async () => {
   const { id } = now!;
   // What is left of it goes to this account.
   await signIn.who?.seenLately?.(() => say(`${CONFIRM}.`));
   await me.fund(id, clock.now());
   await again();
   say("");
-  return { here: "", there: "The money is in." };
+  return now?.id === id ? "" : "The money is in the stream that you added it to. This page now shows one that another tab opened since.";
 });
 /** Whoever only has the link never needed anything of the session before, and one that is nearly full gives them nothing. */
 const prepared = (whatElse: string) => patient(() => me.prepare(), say).catch((e) => {
   throw /run out of room/.test(String(e)) ? new Told(`The session is nearly full. ${whatElse}`) : e;
 });
-onShown("collect", "Sending it to Stellar", async (say) => {
+on("collect", "Sending it to Stellar", async () => {
   const { id } = now!;
   if (watched) await prepared("Your pay comes by itself when the stream ends, or the payer can press Pay it out now.");
   await me.collect(id);
   // Until that is read, there seems to be as much to send as before.
   await again();
   say("");
-  return { here: "", there: "What was earned is on its way to Stellar." };
+  return "";
 });
-onShown("pause", "", async () => {
+on("pause", "", async () => {
   [held, own] = [undefined, own + 1];
   const isStopping = !now!.paused, from = performance.now();
-  const { id } = now!;
-  await me.pause(id, isStopping);
-  if (now?.id === id) took = `The session had it ${((performance.now() - from) / 1000).toFixed(2)} s after your press.`;
+  await me.pause(now!.id, isStopping);
+  took = `The session had it ${((performance.now() - from) / 1000).toFixed(2)} s after your press.`;
   await again();
-  return { here: "", there: isStopping ? "It's paused." : "It goes on." };
+  return "";
   // Both can wait for Stellar for a while, and the worker goes on earning until then.
 }, ["end"]);
 $("copy").addEventListener("click", () => {
@@ -549,7 +546,7 @@ function ask(work: () => Promise<void>) {
   void mine.then(() => { if (asking === mine) asking = undefined; });
 }
 /** Stops the pay for an end that is about to be signed. Gives what has it go on if that is not signed. */
-function hold(id: bigint, say: (what: Said) => void) {
+function hold(id: bigint) {
   const mine = (ending = Symbol()), before = own;
   ask(async () => {
     if (own !== before) return;
@@ -570,16 +567,15 @@ function hold(id: bigint, say: (what: Said) => void) {
       void again();
     } catch (why) {
       console.warn("Could not go on:", why);
-      const maybe = `${whyNot(e, REFUSED)} The pay may be paused now.`;
-      if (ending === mine && !(now?.id === id && now.over)) say({ here: `${maybe} If it is, press Go on.`, there: `${maybe} ${BACK}` });
+      if (ending === mine && now?.id === id && !now.over) say(`${whyNot(e, REFUSED)} The pay may be paused now. If it is, press Go on.`);
     }
   });
 }
-onShown("end", "Asking Stellar to end it", async (say) => {
+on("end", "Asking Stellar to end it", async () => {
   const { id, paused } = now!, place = shown!;
   const who = await signIn.need();
   // Beside the request, as the device asks for a passkey only soon after the press.
-  const goOn = isMine() && left() > 0 && all() > 0n && (!paused || held === id) ? hold(id, say) : undefined;
+  const goOn = isMine() && left() > 0 && all() > 0n && (!paused || held === id) ? hold(id) : undefined;
   say(`${goOn && !paused ? "The pay stops now. " : ""}Asking Stellar to end it: ${confirm(who)}`);
   try {
     await me.end(who, place, () => say(`${CONFIRM}.`));
@@ -593,21 +589,18 @@ onShown("end", "Asking Stellar to end it", async (say) => {
   }
   say("Stellar has your request. Waiting for the session to act on it");
   const over = await ended(() => me.look(id));
-  if (!over) {
-    const why = "Stellar has your request, but the session hasn't acted on it.";
-    return { here: `${why}${now?.paused || left() <= 0 ? "" : " Until it does, the worker goes on earning."}`, there: `${why} ${BACK}` };
-  }
+  if (!over) return `Stellar has your request, but the session hasn't acted on it.${now?.paused || left() <= 0 ? "" : " Until it does, the worker goes on earning."}`;
   await again();
   say("");
-  return { here: "", there: "It's over." };
+  return "";
 });
 
-onShown("close", "Paying what was earned", async (say) => {
+on("close", "Paying what was earned", async () => {
   if (watched) await prepared("The payer can press Pay both sides out.");
   await me.close(now!.id);
   await again();
   say("");
-  return { here: "", there: "It's over." };
+  return "";
 });
 
 const { again } = flyby.watch({

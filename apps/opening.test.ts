@@ -40,7 +40,7 @@ const parts = new Map<string, { textContent: string; hidden?: boolean }>();
 const part = (id: string) => parts.get(id) ?? parts.set(id, anything({ textContent: "" })).get(id)!;
 let reloads = 0;
 let draws = false;
-const place = { hash: "", search: "", pathname: "/", href: "http://page.test/", origin: "http://page.test", reload: () => void reloads++ };
+const place = { hash: "", search: "", hostname: "page.test", pathname: "/", href: "http://page.test/", origin: "http://page.test", reload: () => void reloads++ };
 Object.assign(globalThis, {
   window: globalThis, addEventListener() {}, requestAnimationFrame: (draw: (at: number) => void) => (draws ? Number(setTimeout(() => draw(performance.now()), 1000)) : 0), cancelAnimationFrame() {}, matchMedia: () => ({ matches: false, addEventListener() {} }),
   location: place, scrollY: 0, sessionStorage: new Store(), innerWidth: 1000, innerHeight: 800, devicePixelRatio: 1,
@@ -57,7 +57,9 @@ Object.assign(flyby.status, { feeds: ["BTC/USD", "XLM/USD"].map((name) => ({ nam
 /** The session, which is silent for the pages that only wait for it. */
 let answers: () => Promise<typeof flyby> = () => new Promise(() => {});
 modules.module("@flyby/sdk", { namedExports: { ...sdk, openFlyby: () => answers() } });
-modules.module(new URL("./signin.ts", import.meta.url).href, { namedExports: { ...signin, startSignIn: () => anything({ who: undefined, wanted: () => undefined }) } });
+/** The real sign-in, for the pages that need it. */
+let signs: typeof signin.startSignIn | undefined;
+modules.module(new URL("./signin.ts", import.meta.url).href, { namedExports: { ...signin, startSignIn: (options: signin.SignInOptions) => signs?.(options) ?? anything({ who: undefined, wanted: () => undefined }) } });
 
 const pages: [name: string, file: string, open: (visit: number) => unknown, search?: string, hasSeen?: () => boolean][] = [
   ["the templates", "/app.json", async (visit) => (await import(`./join.ts?${visit}`)).join()],
@@ -154,30 +156,44 @@ test("an answer that was on its way while the page opened on the next version ha
   assert.equal(reloads, 1);
 });
 
-test("Tapline opens for practice in a browser that blocks the site's data, and says why it's no more than that", async (t) => {
+const BLOCKED = "This browser doesn't let the site keep your key, so you can't play with test dollars. Allow site data and reload.";
+const ROOMLESS = "This browser's storage is full, so the site can't keep your key and you can't play with test dollars. Free some space on this device, then reload.";
+for (const [how, says] of [["blocks the site's data", BLOCKED], ["is full", ROOMLESS], ["is full, with a sign-in that waits for room", ROOMLESS]] as const) test(`Tapline opens for practice in a browser that ${how}, and says why it's no more than that`, async (t) => {
   answers = async () => flyby;
   t.mock.method(Tapline.v0_1.config, "view", (async () => ({ value: { lead: 5n, row: 10n ** 9n } })) as never);
-  const own = (["localStorage", "sessionStorage"] as const).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
-  // There the page can't even name it.
-  for (const [name] of own) Object.defineProperty(globalThis, name, { configurable: true, get() { throw new DOMException("The operation is insecure.", "SecurityError"); } });
-  t.after(() => { for (const [name, is] of own) Object.defineProperty(globalThis, name, is); });
-  for (const hostname of ["localhost", "tapline.flyby.network"]) {
-    let looks = 0;
-    globalThis.fetch = (async (path: string) => {
-      if (path.endsWith("/status")) looks++;
-      if (path.endsWith(".json")) return Response.json({ app: named(7), hub: "hub", operator: 1 });
-      throw new TypeError("fetch failed");
-    }) as typeof fetch;
-    Object.assign(place, { search: "", hostname });
-    parts.clear();
-    void import(`./tapline/src/main.ts?${++visits}`);
-    for (let i = 0; i < 100 && !looks; i++) await sleep(10);
-    assert.ok(looks, "it goes on beside the open session");
-    assert.doesNotMatch(part("closed").textContent, /This browser/);
-    (part("real") as unknown as { onclick(): void }).onclick();
-    assert.equal(part("notice").textContent, "Your browser blocks this site from storing your key, so you can only practise.");
+  const tells: ((who: undefined) => void)[] = [];
+  signs = (options) => ({ ...signin.startSignIn(options), onChange: (tell) => void tells.push(tell) });
+  t.after(() => { signs = undefined; });
+  if (says === BLOCKED) {
+    const own = (["localStorage", "sessionStorage"] as const).map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)!] as const);
+    // There the page can't even name it.
+    for (const [name] of own) Object.defineProperty(globalThis, name, { configurable: true, get() { throw new DOMException("The operation is insecure.", "SecurityError"); } });
+    t.after(() => { for (const [name, is] of own) Object.defineProperty(globalThis, name, is); });
+  } else {
+    if (how !== "is full") {
+      localStorage.setItem("tapline-test-keys", "keys of the guest");
+      localStorage.setItem("flyby-signed-in", JSON.stringify({ address: StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 1)), how: "wallet", id: "xbull" }));
+    }
+    t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", () => { throw new DOMException("The quota has been exceeded.", "QuotaExceededError"); });
   }
-  Object.assign(place, { hostname: undefined });
+  let looks = 0;
+  globalThis.fetch = (async (path: string) => {
+    if (path.endsWith("/status")) looks++;
+    if (path.endsWith(".json")) return Response.json({ app: named(7), hub: "hub", operator: 1 });
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  place.search = "";
+  parts.clear();
+  void import(`./tapline/src/main.ts?${++visits}`);
+  for (let i = 0; i < 100 && !looks; i++) await sleep(10);
+  assert.ok(looks, "it goes on beside the open session");
+  assert.doesNotMatch(part("closed").textContent, /This browser/);
+  (part("real") as unknown as { onclick(): void }).onclick();
+  assert.equal(part("notice").textContent, says);
+  // Whoever logs in once there is room plays with test dollars after all.
+  reloads = 0;
+  for (const tell of tells) tell(undefined);
+  assert.equal(reloads, 1);
 });
 
 test("Tapline's fair page asks once for a board that isn't there", async () => {
@@ -228,7 +244,7 @@ test("Tapline's page has the browser load no file early that it watches, as it w
 });
 
 const FULL: [app: string, does: string, says: string][] = [
-  ["exchange", "trade", "closed"], ["tapline", "play", "closed"], ["outgrow", "play", "phase"],
+  ["exchange", "trade", "closed"], ["outgrow", "play", "phase"],
   ...["starter", "offer"].map((app) => [app, "lend anything", "notice"] as [string, string, string]),
   ...["budget", "stream", "auction", "coinflip", "predict", "dice", "roulette"].map((app) => [app, "start", "notice"] as [string, string, string]),
 ];
@@ -243,7 +259,7 @@ for (const [app, does, says] of FULL) test(`${app}: a first visit in a browser w
   answers = async () => flyby;
   t.mock.method(Tapline.v0_1.config, "view", (async () => ({ value: { lead: 5n, row: 10n ** 9n } })) as never);
   let isFull = "QuotaExceededError";
-  const { getItem, setItem } = localStorage;
+  const { setItem } = localStorage;
   t.mock.method(localStorage as Pick<typeof localStorage, "setItem">, "setItem", (key: string, value: string) => {
     if (isFull) throw new DOMException("The quota has been exceeded.", isFull);
     setItem.call(localStorage, key, value);
@@ -253,12 +269,8 @@ for (const [app, does, says] of FULL) test(`${app}: a first visit in a browser w
   draws = app === "outgrow";
   const notice = part(says);
   void import(`./${app}/src/main.ts?${++visits}`);
-  t.mock.method(localStorage as Pick<typeof localStorage, "getItem">, "getItem", (key: string) => {
-    if (isFull === "SecurityError") throw new DOMException("The operation is insecure.", isFull);
-    return getItem.call(localStorage, key);
-  });
-  // Outgrow shows an example until then, and the part of Budget for shops on the web needs no key, but a login.
-  const beside = (text: string) => `${draws ? "Example. " : ""}${text}${app === "budget" && isFull !== "SecurityError" ? " You can still log in, and open and end budgets for shops on the web below." : ""}`;
+  // Outgrow shows an example until then. Budget doesn't say that they can log in, which needs a key too.
+  const beside = (text: string) => `${draws ? "Example. " : ""}${text}`;
   const until = async (is: () => boolean) => { for (let i = 0; i < 100 && !is(); i++) await sleep(10); };
   const tells = async (text: string) => {
     await until(() => notice.textContent === beside(text));

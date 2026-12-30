@@ -8,7 +8,7 @@ import { type Arrival, type Onlooker, type Places, scene, small } from "./arriva
 import { pressBeside } from "./beside.ts";
 import { noKey } from "./closing.ts";
 import { pageOf } from "./explorer.ts";
-import { keptAt, tryRoom } from "./kept.ts";
+import { tryRoom } from "./kept.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
@@ -134,17 +134,7 @@ function whyNoPasskey(net?: StellarNetwork) {
   if (!("PublicKeyCredential" in window)) return "This browser can't use passkeys. Try a newer one";
 }
 
-/** That the browser is full or blocks the site's data, if it does, whatever it keeps already and whatever failed by it. A page that
- * waits for room may not have asked the session yet. */
-function whyNoRoom(e?: unknown) {
-  const why = noKey(e, "log in");
-  if (why) return why;
-  try {
-    tryRoom();
-  } catch (e) {
-    return noKey(e, "log in");
-  }
-}
+const whyNoRoom = (e: unknown) => noKey(e, "log in", "then try again");
 
 function whyNot(e: unknown, way: Way) {
   if (e instanceof NoAccount) return "That passkey has no Stellar account yet. Log in with it once more to make one.";
@@ -155,9 +145,9 @@ function whyNot(e: unknown, way: Way) {
     if (way === "wallet") return "Your wallet gave no account. Unlock it and try again.";
     return way === "new" ? "Your device didn't confirm it, so nothing was made. Try again." : "No passkey was used. Try again, or create a new one.";
   }
+  if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
   const why = whyNoRoom(e);
   if (why) return why;
-  if (e instanceof NoSession) return "The session isn't answering. Try again in a moment.";
   return way === "wallet" ? "The wallets didn't load. Check your connection and try again." : "That didn't work. Check your connection and try again.";
 }
 
@@ -277,8 +267,8 @@ function ask(options: SignInOptions, done: (who: Who) => string | undefined, clo
     busy(way);
     let why: string | undefined;
     try {
-      // Nobody can log in where the site's data is blocked, so no passkey is made there. This throws what the browser says.
-      if (keptAt("") === undefined) tryRoom();
+      // Whoever is in needs keys, which come later on some pages. Before the device makes a passkey that nobody could use.
+      tryRoom();
       const who = await sign(until);
       if (until.aborted) return;
       why = done(who);
@@ -569,7 +559,7 @@ export function startSignIn(options: SignInOptions): SignIn {
     know(app, kept.address);
     if (!isEntered) {
       // Started over, the page would know nothing of this, and ask again.
-      if (!isKept) return whyNoRoom() ?? "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
+      if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
       try {
         if (options.arrival) sessionStorage.setItem(arriving, String(Date.now()));
         if (now.wanted !== undefined) sessionStorage.setItem(later, JSON.stringify({ wanted: now.wanted, at: Date.now() }));

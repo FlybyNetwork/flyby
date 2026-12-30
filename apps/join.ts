@@ -3,7 +3,6 @@ import { roomForKeys } from "./account.ts";
 import { $ } from "./buttons.ts";
 import { noKey, silent, whenClosing } from "./closing.ts";
 import { GATEWAY } from "./gateway.ts";
-import { keptAt } from "./kept.ts";
 import { startOver } from "./moved.ts";
 
 type Contracts = Pick<Flyby["status"], "network" | "hub" | "operator"> & { home: string; app: string };
@@ -33,8 +32,7 @@ export async function join(without?: (contracts: Contracts) => string) {
         // It may need the key too, and must not end this.
         console.warn(e);
       }
-      // Where the site's data is blocked, nothing works that the page could name.
-      $("notice").textContent = [noKey(e, "start") ?? silent(e, "Can't reach the session"), keptAt("") !== undefined && more].filter(Boolean).join(" ");
+      $("notice").textContent = [noKey(e, "start") ?? silent(e, "Can't reach the session"), more].filter(Boolean).join(" ");
       await new Promise((done) => setTimeout(done, 3000));
     }
   }

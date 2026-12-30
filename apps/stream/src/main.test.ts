@@ -225,9 +225,7 @@ mock.module("../../signin.ts", { namedExports: {
 const brings: boolean[] = [];
 /** Holds up what an end on Stellar does on the session. */
 let ending = Promise.resolve();
-/** Whether the session has acted on it. */
-let hasEnded: true | undefined;
-mock.module("../../send.ts", { namedExports: { ended: async () => { await ending; return hasEnded; } } });
+mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
 mock.module("../../trust.ts", { namedExports: { ...await import("../../trust.ts"), payable: async () => void stellarAsked.push("payable") } });
 mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
@@ -522,54 +520,14 @@ test("each press goes to the stream on the page with its own terms, also if anot
   };
   assert.deepEqual(await press("end"), ["pause 30", "end"]);
   assert.deepEqual(ends, [shown]);
-  hasEnded = true;
-  await press("end");
-  assert.equal(part("notice").textContent, "About your stream of 1 XLM a second, which isn't the one on this page now: It's over.");
-  hasEnded = undefined;
-  // It may still run, and End is for the other one by now.
-  await press("end");
-  assert.equal(part("notice").textContent, "About your stream of 1 XLM a second, which isn't the one on this page now: Stellar has your request, but the session hasn't acted on it. Once the one shown now is over, reload this page to see it again.");
   assert.deepEqual(await press("pause"), ["pause 30"]);
-  assert.equal(part("notice").textContent, "About your stream of 1 XLM a second, which isn't the one on this page now: It's paused.");
   assert.deepEqual(await press("collect", { since: at(-10) }), ["collect 30"]);
   assert.deepEqual(await press("close", { ends: at(-60) }), ["close 30"]);
   // The page can show the other one while their account is asked who else signs for it.
   seenLately = () => look();
   assert.deepEqual(await press("fund", { left: 0n, paid: 0n }), ["fund 30"]);
-  assert.equal(part("notice").textContent, "About your stream of 1 XLM a second, which isn't the one on this page now: The money is in.");
+  assert.equal(part("notice").textContent, "The money is in the stream that you added it to. This page now shows one that another tab opened since.");
   seenLately = undefined;
-  [stream, place, there] = before;
-  await look();
-});
-
-test("what was said of a stream while it ran is not said again beside the next one", async () => {
-  const before = [stream, place, there] as const;
-  const shown = { id: 3n, session: 30n, payer }, next = { id: 4n, session: 31n, payer };
-  const notice = () => part("notice").textContent;
-  const about = "About your stream of 1 XLM a second, which isn't the one on this page now: ";
-  for (const [id, one, here] of [["pause", {}, ""], ["collect", { since: at(-10) }, ""], ["end", {}, /^Stellar has your request, but the session hasn't acted on it\./]] as const) {
-    [stream, place] = [{ ...running(), paused: null, ...one }, shown];
-    await look();
-    part(id).press();
-    await settled();
-    if (here) assert.match(notice(), here);
-    else assert.equal(notice(), here);
-    stream = { ...stream, over: true, left: 0n };
-    await look();
-    assert.equal(notice(), "", id);
-    [stream, place] = [{ ...running(), paused: null }, next];
-    await look();
-    assert.equal(notice(), "", id);
-  }
-  // One that ended meanwhile doesn't come back on show.
-  [stream, place, answers] = [{ ...running(), paused: null }, shown, { end: async () => {}, pause: async () => { throw new Error("NotHere"); } }];
-  await look();
-  part("pause").press();
-  await settled();
-  place = next;
-  await look();
-  assert.equal(notice(), `${about}This stream is over. Start a new one.`);
-  answers = undefined;
   [stream, place, there] = before;
   await look();
 });

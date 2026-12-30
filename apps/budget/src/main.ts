@@ -6,6 +6,7 @@ import { countUp } from "../../arrival.ts";
 import { $, buttons, whyNot } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
+import { tryRoom } from "../../kept.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { closer } from "../../late.ts";
 import { Told, typed, xlm } from "../../money.ts";
@@ -53,6 +54,8 @@ let without!: (net: StellarNetwork) => void;
 const away = new Promise<StellarNetwork>((done) => { without = done; });
 const joined = join(({ network }) => {
   without(network);
+  // This throws where nobody can log in.
+  tryRoom();
   return "You can still log in, and open and end budgets for shops on the web below.";
 });
 const net = Promise.race([joined.then(({ flyby }) => flyby.status.network), away]);
@@ -135,8 +138,6 @@ const READY = "Ready. Press Approve, and your device asks for your passkey.";
 
 /** The most that the contract takes, as there. */
 const MOST = 1n << 50n;
-/** How they get to press for one that another tab's took the place of. */
-const BACK = "This page shows it again once the one shown now is over.";
 /** What the contract refuses, in words. */
 const REFUSED = {
   NotEnough: "Less is left than a purchase costs. Open the next budget once this one ends.",
@@ -151,7 +152,7 @@ const REFUSED = {
 
 /** Whether a notice is of the budget, and goes when that is over. */
 let isOfBudget = true;
-const { on, onShown, say, draw, about } = buttons(() => [
+const { on, say, draw } = buttons(() => [
   ...(signIn.who ? ["out"] : []),
   ...(!isOpen() && (!signIn.who || isKnown) ? ["open"] : []),
   ...(isOpen() ? [] : ["another"]),
@@ -214,7 +215,7 @@ const { on, onShown, say, draw, about } = buttons(() => [
   $("add").hidden = !secs || isTheirs() || !missing();
   $("add").textContent = `Add the ${exact(missing())} XLM you signed for`;
   $("close").hidden = !late();
-}, REFUSED, { now: () => now && { id: session!, name: `your budget of ${exact(now.total)} XLM`, over: now.over }, back: BACK });
+}, REFUSED);
 
 /** Whether a budget is open. */
 function isOpen() { return !!now && !now.over; }
@@ -357,7 +358,7 @@ function each(secs: number) {
     Object.assign(stop, { id: `stop${i + 1}`, type: "button", textContent: "Stop", ariaLabel: `Stop program ${i + 1} for good` });
     row.append(...["i", "span", "b", "span"].map((name) => document.createElement(name)), stop);
     list.append(row);
-    onShown(stop.id, "Getting it ready", (say) => stopOne(i, say));
+    on(stop.id, "Getting it ready", () => stopOne(i));
   }
   all.forEach((one, i) => {
     const can = secs ? Math.floor(Math.min(free(one), Number(now!.left)) / 1e5) / 100 : 0;
@@ -369,7 +370,7 @@ function each(secs: number) {
   });
 }
 /** Has Stellar tell the session that one program may spend nothing more. What's left stays for the others. */
-async function stopOne(i: number, say: (text: string) => void) {
+async function stopOne(i: number) {
   isOfBudget = true;
   const place = shown!, { session } = place, { agent } = now!.programs[i]!;
   const who = await signIn.need();
@@ -378,18 +379,10 @@ async function stopOne(i: number, say: (text: string) => void) {
   say(`${isNew ? "Stellar has your request" : "Your first request is still on its way"}. Waiting for the session to act on it`);
   const how = await me.stopped(session, agent, arrival);
   const isStill = `Until this page shows it as stopped, program ${i + 1} can go on within its limit. Ending the budget stops them all.`;
-  const isStillThere = `Program ${i + 1} can go on within its limit. Stop on this page is now for another budget. ${BACK}`;
-  if (!how) {
-    const why = "Stellar has your request, but the session hasn't acted on it, and may still send it back.";
-    return { here: `${why} ${isStill}`, there: `${why} ${isStillThere}` };
-  }
-  if (how === "refused") {
-    const why = `Program ${i + 1} isn't stopped: the session sent your request back, as it does when it's full.`;
-    return { here: `${why} Press Stop again in a minute. ${isStill}`, there: `${why} ${isStillThere}` };
-  }
+  if (!how) return `Stellar has your request, but the session hasn't acted on it, and may still send it back. ${isStill}`;
+  if (how === "refused") return `Program ${i + 1} isn't stopped: the session sent your request back, as it does when it's full. Press Stop again in a minute. ${isStill}`;
   await again();
-  const done = `Program ${i + 1} is stopped for good.`;
-  return { here: isOpen() ? `${done} What's left is for the others.` : "", there: done };
+  return isOpen() ? `Program ${i + 1} is stopped for good. What's left is for the others.` : "";
 }
 
 /** The address of a program that runs elsewhere, if they gave one. */
@@ -467,8 +460,8 @@ function show({ mine, approved, found, place, before }: Awaited<ReturnType<typeo
   void collect();
   if (now?.over && now.returned && !returned.has(session!)) void follow(session!, now);
   if (now?.over && !checked.has(session!)) void compare(place!);
-  // What was said while it ran is no longer so. What names one of them goes by itself.
-  if (ran && isOfBudget && about() === undefined && (now?.over || session !== was)) say("");
+  // What was said of it while it ran is no longer so.
+  if (ran && isOfBudget && (now?.over || session !== was)) say("");
   // An older one may still run that another browser opened.
   if (ran && now?.over) void lookFor();
   draw();
@@ -664,7 +657,7 @@ async function openOne() {
   say("");
   return here ? start(opened) : "";
 }
-onShown("add", "Adding to the budget", async (say) => {
+on("add", "Adding to the budget", async () => {
   isOfBudget = true;
   const amount = missing();
   if (amount > balance) throw new Told(`You have ${xlm(balance)} XLM, and signed for ${exact(amount)} more. End this budget, and open a smaller one.`);
@@ -677,26 +670,26 @@ onShown("add", "Adding to the budget", async (say) => {
   stopped = undefined;
   // What it changed is read while the next button works again.
   void again();
-  return { here: isOn() || !isOurs() || isTaken ? `The ${many() ? "programs have" : "program has"} more to spend now.` : `The money is in. Start the ${programs()} to go on.`, there: "The money is in." };
+  if (session !== place.session) return "The money is in the budget that you added it to. This page now shows one that another tab opened since.";
+  return isOn() || !isOurs() || isTaken ? `The ${many() ? "programs have" : "program has"} more to spend now.` : `The money is in. Start the ${programs()} to go on.`;
 });
-onShown("run", "", async (say) => {
+on("run", "", async () => {
   isOfBudget = true;
   if (!isOn()) return start(shown!);
   stop();
-  const done = `The ${many() ? "programs have" : "program has"} stopped buying.`;
   // One payment may still be on its way.
   say(`Stopping the ${programs()}`);
   await spending;
-  return done;
+  return `The ${many() ? "programs have" : "program has"} stopped buying.`;
 });
-onShown("close", "Taking back what's left", async (say) => {
+on("close", "Taking back what's left", async () => {
   isOfBudget = true;
   await sure(me.close(session!));
   await again();
   say("");
-  return { here: "", there: "It's over." };
+  return "";
 });
-onShown("end", "Asking Stellar to end it", async (say) => {
+on("end", "Asking Stellar to end it", async () => {
   isOfBudget = true;
   const place = shown!, { session } = place;
   const who = await signIn.need();
@@ -705,13 +698,12 @@ onShown("end", "Asking Stellar to end it", async (say) => {
   if (running?.session === session) stop();
   say("Stellar has your request. Waiting for the session to act on it");
   if (!(await ended(() => me.look(session)))) {
-    const why = "Stellar has your request, but the session hasn't acted on it. Until it does, spending can go on within your limits.";
-    return { here: why, there: `${why} ${BACK}` };
+    return "Stellar has your request, but the session hasn't acted on it. Until it does, spending can go on within your limits.";
   }
   await again();
   say("");
   see("state");
-  return { here: "", there: "It's over." };
+  return "";
 });
 
 const { again } = flyby.watch({
