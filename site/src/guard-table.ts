@@ -2,12 +2,12 @@
 
 import { NETWORKS, readOptions } from "@flyby/sdk";
 import { Client as Guard } from "@flyby/sdk/bindings/stellar/guard/index.js";
+import { pageOf, txPage } from "../../apps/explorer.ts";
 import { dollars, read, when } from "./guard.ts";
 import { soon } from "./pulse.ts";
 
 /** The others change every few minutes at most. */
 const GUARD_MS = 15_000;
-export const EXPLORER = "https://testnet.steexp.com";
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T;
 
 /** Our price on Stellar, of the feed that is shown, with the guard's 14 decimals: as a fraction it would be rounded. */
@@ -24,7 +24,7 @@ async function findGuard() {
   if (!told) return guard?.client;
   if (told.guard !== guard?.home) guard = told.guard ? { home: told.guard, client: new Guard({ contractId: told.guard, ...readOptions(NETWORKS.testnet) }) } : undefined;
   $("used").hidden = !told.guard || !told.worth;
-  $("used").querySelector("a")!.href = `${EXPLORER}/tx/${told.worth}`;
+  if (told.worth) $("used").querySelector("a")!.href = txPage(told.worth);
   return guard?.client;
 }
 
@@ -86,7 +86,7 @@ export async function askGuard(base: string, quote: string, isAlone = false) {
         const line = document.createElement("tr");
         const cell = () => line.appendChild(document.createElement("td"));
         const [name, cost, from, state] = [cell(), cell(), cell(), cell()];
-        name.append(Object.assign(document.createElement("a"), { href: `${EXPLORER}/contract/${row.address}`, title: row.address, textContent: row.name }));
+        name.append(Object.assign(document.createElement("a"), { href: pageOf(row.address), title: row.address, textContent: row.name }));
         cost.textContent = row.price === undefined ? "–" : dollars(row.price);
         if (row.seconds === undefined) from.textContent = "–";
         else times.push({ cell: from, second: row.seconds, ours: row.name === "Ours" ? look.answers[i]!.last.price : undefined });

@@ -12,6 +12,7 @@ import { Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
+import { pageOf } from "../../explorer.ts";
 import { NotSignedIn, type SignedIn, startSignIn } from "../../signin.ts";
 import { GATEWAY } from "../../gateway.ts";
 import { CONFIRM, payable } from "../../trust.ts";
@@ -171,7 +172,7 @@ const { on, say, draw } = buttons(() => [
     returned.get(session!) === "not seen" ? " This page can't see if it's there yet, so look at your account."
     : returned.get(session!) === "too old" ? " That was longer ago than this session keeps, so look at your account to see it there." : ""}` : ""}${broken.has(session!) ? " The session says that it spent more than the limits you signed allow, and Stellar refuses that." : ""}`;
   $("links").hidden = !now;
-  if (signIn.who) link("yours", signIn.who.address.startsWith("C") ? "contract" : "account", signIn.who.address);
+  if (signIn.who) link("yours", signIn.who.address);
   $("there").hidden = !isElsewhere() || (isEmpty && isTheirs());
   $("there").textContent = open ? "This budget pays a shop that isn't there any more. End it to get the rest back." : "This budget paid a shop that isn't there any more. What it bought doesn't show here.";
   $("run").textContent = `${isOn() ? "Stop" : "Start"} the ${programs()}`;
@@ -782,10 +783,10 @@ async function compare(place: Place) {
   broken.add(place.session);
   draw();
 }
-function link(id: string, kind: string, address: string) {
-  $<HTMLAnchorElement>(id).href = `https://testnet.steexp.com/${kind}/${address}`;
+function link(id: string, address: string) {
+  $<HTMLAnchorElement>(id).href = pageOf(address);
 }
-link("contract", "contract", contracts.home);
+link("contract", contracts.home);
 $("command").textContent = `node apps/budget/agent.ts ${GATEWAY} ${contracts.app} ${location.origin}`;
 
 /** Its timer may never come. By a clock that is fast its time would seem up, so this waits for the session's. */

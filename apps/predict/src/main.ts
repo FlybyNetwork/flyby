@@ -3,6 +3,7 @@ import { flyby_engine } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { countUp } from "../../arrival.ts";
 import { $, buttons, choices, guesses, whyNot } from "../../buttons.ts";
 import { sessionClock } from "../../clock.ts";
+import { txPage } from "../../explorer.ts";
 import { join } from "../../join.ts";
 import { lately } from "../../lately.ts";
 import { Told, xlm } from "../../money.ts";
@@ -410,7 +411,7 @@ let commit: Awaited<ReturnType<typeof readKept>>["commit"];
 let last = -1n;
 async function followKept() {
   if (document.hidden) return;
-  const page = (kind: string, id: string) => (flyby.status.network.passphrase.startsWith("Test") ? `https://testnet.steexp.com/${kind}/${id}` : "");
+  const page = (tx: string) => (flyby.status.network.passphrase.startsWith("Test") ? txPage(tx) : "");
   const link = (text: string, href: string) => (href ? Object.assign(document.createElement("a"), { href, target: "_blank", textContent: text }) : text);
   try {
     const kept = await readKept(flyby, contracts.home), count = kept.market?.bets ?? 0n;
@@ -423,7 +424,7 @@ async function followKept() {
       $("rounds").replaceChildren(...betsOf(kept.market).map((text) => Object.assign(document.createElement("li"), { textContent: text })));
     }
     $("saved").replaceChildren(...(kept.market
-      ? commit ? [link("Saved", page("tx", commit.tx)), ` ${ago(Date.now() - commit.at.getTime())}`] : ["Saved"]
+      ? commit ? [link("Saved", page(commit.tx)), ` ${ago(Date.now() - commit.at.getTime())}`] : ["Saved"]
       : ["Nothing is saved yet. That comes seconds after a bet ends."]));
   } catch (e) {
     console.warn("Could not read Stellar:", e);

@@ -77,7 +77,7 @@ mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: (name: string
 mock.module("@flyby/sdk/bindings/stellar/oracle/index.js", { namedExports: { Client: class { last_save = () => saved(); } } });
 const beside = (name: string, namedExports: object) => mock.module(new URL(name, import.meta.url).href, { namedExports });
 beside("./entries.ts", { ownContracts: async () => ({}), short: (name: string) => name });
-beside("./guard-table.ts", { EXPLORER: "", tell: (last: unknown) => void (told = last), askGuard: async (base: string, quote: string) => void guarded.push(`${base}/${quote}`) });
+beside("./guard-table.ts", { tell: (last: unknown) => void (told = last), askGuard: async (base: string, quote: string) => void guarded.push(`${base}/${quote}`) });
 // The page's own limit on an answer counts here. Only Vite fills in `import.meta.env`.
 registerHooks({ load(url, context, next) {
   const file = next(url, context);

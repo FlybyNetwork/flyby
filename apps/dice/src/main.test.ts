@@ -1148,7 +1148,7 @@ test("before anything is kept the page says so, and the link to what brought a b
   assert.deepEqual(seen().slice(0, 2), ["77", "on its way to Stellar"]);
   kept.best = 77n;
   await look();
-  const there = ["77", "kept on Stellar", "https://testnet.steexp.com/tx/f00d"];
+  const there = ["77", "kept on Stellar", "https://testnet.stellarindex.io/transactions/f00d"];
   assert.deepEqual(seen(), there);
   await load("kept");
   assert.deepEqual(seen(), there);

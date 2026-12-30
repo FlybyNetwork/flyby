@@ -2,6 +2,7 @@ import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import "./site.css";
 import "./reading.css";
+import { txPage } from "../../explorer.ts";
 import { GATEWAY, hubLink, loadStatus, startChrome, stellarLink } from "./chrome.ts";
 import { askedIn, PAIRS } from "./market.ts";
 
@@ -82,7 +83,7 @@ async function bet() {
     $("c-commits").replaceChildren(...commits.map(({ tx, hash, from, until, isSame, isOld }) => {
       const item = document.createElement("li");
       const short = `${tx.slice(0, 8)}…${tx.slice(-4)}`;
-      const link = isTest ? Object.assign(document.createElement("a"), { href: `https://testnet.steexp.com/tx/${tx}`, target: "_blank", rel: "noreferrer", textContent: short }) : short;
+      const link = isTest ? Object.assign(document.createElement("a"), { href: txPage(tx), target: "_blank", rel: "noreferrer", textContent: short }) : short;
       item.append("Transaction ", link, ` has the hash of ${until - from} seconds of prices, ${hash.slice(0, 8)}…${hash.slice(-4)}. ${isOld ? "The session no longer has all of them." : `The session's prices give ${isSame ? "the same" : "another"} one.`}`);
       return item;
     }));

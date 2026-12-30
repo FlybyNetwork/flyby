@@ -6,6 +6,7 @@ import { StrKey } from "@stellar/stellar-sdk";
 import { claim, hasKeys, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { pressBeside } from "./beside.ts";
+import { pageOf } from "./explorer.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
 import { createPasskey, findPasskey, loadPasskeys, NoAccount, notRefused, ready, readyBehind, seenLately, takesPayment } from "./passkey.ts";
@@ -14,6 +15,8 @@ import { listWallets, loadWallets, pickWallet, reopen, TEST, testAccount, type W
 import { inTime } from "./trust.ts";
 import { brief, isKnown, know, offered, refuse, signedIn, site, wasOffered, type Who, whoIs } from "./who.ts";
 import { whyNot as whyNotMoney } from "./why.ts";
+
+export { pageOf, txPage } from "./explorer.ts";
 
 export interface SignedIn {
   address: string;
@@ -80,11 +83,6 @@ export interface SignInOptions {
 
 /** The dialog was closed, or somebody signed in elsewhere: what was wanted is not to go on. */
 export class NotSignedIn extends Error {}
-
-export const EXPLORER = "https://testnet.steexp.com";
-/** Its page at an explorer. */
-export const pageOf = (address: string) => `${EXPLORER}/${address.startsWith("C") ? "contract" : "account"}/${address}`;
-export const txPage = (tx: string) => `${EXPLORER}/tx/${tx}`;
 
 /** An account whose payments have to say who they are for, as at an exchange. */
 class NeedsMemo extends Error {}

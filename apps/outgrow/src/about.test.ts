@@ -19,5 +19,5 @@ test("the rounds are read from Stellar while the session is away", async () => {
   await import("./about.ts");
   assert.deepEqual(asked, [[network, "C1"]]);
   assert.deepEqual([page.rounds.hidden, page.sum.textContent], [false, "the sum"]);
-  assert.equal(page.keeper.href, "https://testnet.steexp.com/contract/C1");
+  assert.equal(page.keeper.href, "https://testnet.stellarindex.io/contracts/C1");
 });

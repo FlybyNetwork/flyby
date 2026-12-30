@@ -1,6 +1,7 @@
 import { needsTokens } from "@flyby/sdk";
 import { $, buttons, guesses, whyNot } from "../../buttons.ts";
 import { keys } from "../../account.ts";
+import { txPage } from "../../explorer.ts";
 import { join } from "../../join.ts";
 import { Told } from "../../money.ts";
 import { nameTag, playAs } from "../../names.ts";
@@ -144,7 +145,7 @@ const { on, say, draw } = buttons(
     const isFlying = !!mine && best() > kept;
     $("score").textContent = mine && best() ? String(best()) : "–";
     $("there").textContent = !mine ? "not read yet" : isFlying ? "on its way to Stellar" : best() ? "kept on Stellar" : "nothing on Stellar yet";
-    link("there", arrived && !isFlying && arrived.best === String(kept) ? `https://testnet.steexp.com/tx/${arrived.tx}` : pageOf(contracts.home));
+    link("there", arrived && !isFlying && arrived.best === String(kept) ? txPage(arrived.tx) : pageOf(contracts.home));
     $("there").classList.toggle("flying", isFlying);
     $("check").classList.toggle("known", !!thrown.length && !rolling && !now?.rolling);
     const isWorthIt = signIn.who ? mine?.best === kept : table.some(({ user }) => user === game.user);

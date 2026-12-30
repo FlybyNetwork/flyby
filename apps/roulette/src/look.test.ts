@@ -76,7 +76,7 @@ test("a round that is older than the session keeps is said to be, with a link to
   await look.number(1, LATEST);
   assert.deepEqual([elements["look-about"]!.textContent, elements["look-verdict"]!.textContent], ["Its round is no longer known", "This round is older than this session keeps, so there's nothing left to check here."]);
   assert.match(row().textContent, /^The table's commits stay there for good\. See /);
-  assert.equal(row().children[0]!.href, "https://testnet.steexp.com/contract/CTABLE");
+  assert.equal(row().children[0]!.href, "https://testnet.stellarindex.io/contracts/CTABLE");
   // The newest one can be that old too, if nobody played since.
   kept = { ledger: 1, numbers: [17], round: 9, digest: "ab", spins: 1n, staked: 2n, paid: 3n };
   const compared = async () => {

@@ -1,5 +1,6 @@
 // Fills in where the market is, which changes with each session.
 
+import { pageOf } from "../../explorer.ts";
 import { GATEWAY } from "../../gateway.ts";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -14,5 +15,5 @@ if (home) {
   $("home").title = home;
   $("there").hidden = $("record").hidden = false;
   const { network } = await read<{ network: { passphrase: string } }>(`${GATEWAY}/status`);
-  if (network.passphrase.startsWith("Test")) ($("home") as HTMLAnchorElement).href = `https://testnet.steexp.com/contract/${home}`;
+  if (network.passphrase.startsWith("Test")) ($("home") as HTMLAnchorElement).href = pageOf(home);
 }

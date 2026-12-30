@@ -2,6 +2,7 @@
 
 import type { Flyby } from "@flyby/sdk";
 import { $ } from "../../buttons.ts";
+import { ledgerPage, pageOf, txPage } from "../../explorer.ts";
 import { brief } from "../../who.ts";
 import { type Kept, readKept, readOlder } from "./kept.ts";
 import { besideKept, openProofs, type Proven, sayHeld } from "./proof.ts";
@@ -40,7 +41,7 @@ export function chipsOf(numbers: readonly number[]) {
 export function startLook(flyby: Flyby, { app, home }: { app: string; home: string }, isOut: (round: number) => boolean) {
   const panel = $("look");
   const proofs = openProofs(flyby, app);
-  const explorer = flyby.status.network.passphrase.startsWith("Test") ? "https://testnet.steexp.com" : undefined;
+  const isPublic = flyby.status.network.passphrase.startsWith("Test");
   /** What was opened last, as an answer can come after the next thing was opened. */
   let turn = 0;
   let from: HTMLElement | undefined;
@@ -118,7 +119,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
         if (!isOurs()) return;
         const isHeld = document.activeElement === look;
         if (typeof found === "object") {
-          const tx = link(brief(found.commit.tx), explorer && `${explorer}/tx/${found.commit.tx}`);
+          const tx = link(brief(found.commit.tx), isPublic ? txPage(found.commit.tx) : undefined);
           text.replaceChildren(...compare(proven, found), "It is in commit ", tx, ` of ledger ${count(found.commit.ledger)}.`);
         } else {
           text.textContent = found === "none" ? "A newer round got there with the same commit, so Stellar has no hash of this one."
@@ -152,7 +153,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       if (!proven) {
         about.textContent = round === undefined ? "Its round is no longer known" : `Round ${count(round)}`;
         verdict.textContent = "This round is older than this session keeps, so there's nothing left to check here.";
-        fact("On Stellar", "The table's commits stay there for good. See ", link(brief(home), explorer && `${explorer}/contract/${home}`));
+        fact("On Stellar", "The table's commits stay there for good. See ", link(brief(home), isPublic ? pageOf(home) : undefined));
         return;
       }
       const { asked, answered, ledger, landed, value, is, all } = proven;
@@ -163,7 +164,7 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       [verdict.textContent, limits.textContent] = [said.verdict, said.limits];
       fact("Asked", `${clock(end + asked.after, "ms")}, ${count(asked.after)} ms after bets closed, in block ${count(asked.block)}`);
       fact("Operator's part", `${clock(end + answered.after, "ms")}, ${count(answered.after - asked.after)} ms later, in block ${count(answered.block)}`);
-      const name = ledger.sequence === undefined ? "A ledger" : link(`Ledger ${count(ledger.sequence)}`, explorer && `${explorer}/ledger/${ledger.sequence}`);
+      const name = ledger.sequence === undefined ? "A ledger" : link(`Ledger ${count(ledger.sequence)}`, isPublic ? ledgerPage(ledger.sequence) : undefined);
       fact("Stellar", name, ` closed at ${clock(end + ledger.after, "ms")}, ${(ledger.after / 1000).toFixed(1)} s after bets`);
       fact("Number out", `${clock(end + landed.after, "ms")}, in block ${count(landed.block)}`);
       fact("Follows from", said.from);
@@ -192,9 +193,9 @@ export function startLook(flyby: Flyby, { app, home }: { app: string; home: stri
       about.textContent = `Read from Stellar itself, as of ledger ${count(ledger)}`;
       verdict.textContent = shown.length ? `The latest ${shown.length} numbers there, newest first:` : "No ball has landed on this table yet.";
       list.replaceChildren(...chipsOf(shown));
-      if (commit) fact("Newest commit", link(brief(commit.tx), explorer && `${explorer}/tx/${commit.tx}`), ` in ledger ${count(commit.ledger)}, ${clock(commit.at)}`);
+      if (commit) fact("Newest commit", link(brief(commit.tx), isPublic ? txPage(commit.tx) : undefined), ` in ledger ${count(commit.ledger)}, ${clock(commit.at)}`);
       else fact("Newest commit", "None in the last quarter of an hour");
-      fact("Contract", link(brief(home), explorer && `${explorer}/contract/${home}`), ". While the session runs, the hub holds its record, and its function last() reads it there.");
+      fact("Contract", link(brief(home), isPublic ? pageOf(home) : undefined), ". While the session runs, the hub holds its record, and its function last() reads it there.");
       limits.textContent = "A number gets there some seconds after its ball rests.";
       if (round === undefined || !isOut(round)) return;
       fact("Balls so far", count(spins));

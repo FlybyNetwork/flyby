@@ -2,6 +2,7 @@
 // Usage: node live/contracts.ts. live/check.ts compares the two.
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { pageOf } from "../apps/explorer.ts";
 import { APPS } from "../apps/preview.ts";
 import { FILES } from "../site/src/homes.ts";
 
@@ -26,7 +27,7 @@ export async function now() {
     if (!found.length) throw new Error(`${url} names no contract`);
     return found;
   };
-  const cells = (name: string, all: unknown[]) => `| ${name} | ${all.map((one) => `[${String(one).slice(0, 4)}…${String(one).slice(-4)}](https://testnet.steexp.com/contract/${one})`).join(", ")} `;
+  const cells = (name: string, all: unknown[]) => `| ${name} | ${all.map((one) => `[${String(one).slice(0, 4)}…${String(one).slice(-4)}](${pageOf(String(one))})`).join(", ")} `;
   const found = await Promise.all([
     cells("The hub", [hub]),
     contracts(`${at.flyby}/counter.json`).then((all) => cells("The counter", all)),

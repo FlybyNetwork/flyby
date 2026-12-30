@@ -121,12 +121,12 @@
     <table class="few">
       <thead><tr><th>What was sent to Stellar</th><th>What the hub did</th></tr></thead>
       <tbody>
-        <tr><td>A commit of 5, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/bc912f26d100590f868cf0a29e3a34176d5c79207ec31f1e4b333358a771ef18">Took it</a></td></tr>
-        <tr><td>A commit with one member off</td><td><a href="https://testnet.steexp.com/tx/edc10de2bf30d8d9d86773add6b6ea5bdff2e973f78de9727b3f62db2df1877b">Took it</a></td></tr>
-        <tr><td>A count of 1,000,000 instead of 21, which all four members refused to sign</td><td><a href="https://testnet.steexp.com/tx/019445896a6364c2c482f719ce3e5c5d8de4b8d8dd6d204c4a291ec4eb463240">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
-        <tr><td>The same with three forged signatures</td><td><a href="https://testnet.steexp.com/tx/ad73b3d252b9db65a9cb35258111ebe94d7962289fe08e11e0cd91c9a9ebef7f">Refused it</a></td></tr>
-        <tr><td>Everybody's deposits, signed by the operator alone</td><td><a href="https://testnet.steexp.com/tx/7f686eac45239296fe292cc47fa7a98586f36cb424134f57ed7461c6ebf509e9">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
-        <tr><td>The release, signed by the operator and three members</td><td><a href="https://testnet.steexp.com/tx/00541f2e844b578a02d97d2837769a632c6f81edaaaaed93a550e44ad3fd3bce">Took it</a></td></tr>
+        <tr><td>A commit of 5, signed by the operator and three members</td><td><a href="https://testnet.stellarindex.io/transactions/bc912f26d100590f868cf0a29e3a34176d5c79207ec31f1e4b333358a771ef18">Took it</a></td></tr>
+        <tr><td>A commit with one member off</td><td><a href="https://testnet.stellarindex.io/transactions/edc10de2bf30d8d9d86773add6b6ea5bdff2e973f78de9727b3f62db2df1877b">Took it</a></td></tr>
+        <tr><td>A count of 1,000,000 instead of 21, which all four members refused to sign</td><td><a href="https://testnet.stellarindex.io/transactions/019445896a6364c2c482f719ce3e5c5d8de4b8d8dd6d204c4a291ec4eb463240">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The same with three forged signatures</td><td><a href="https://testnet.stellarindex.io/transactions/ad73b3d252b9db65a9cb35258111ebe94d7962289fe08e11e0cd91c9a9ebef7f">Refused it</a></td></tr>
+        <tr><td>Everybody's deposits, signed by the operator alone</td><td><a href="https://testnet.stellarindex.io/transactions/7f686eac45239296fe292cc47fa7a98586f36cb424134f57ed7461c6ebf509e9">Refused it</a>: <code>NotEnoughSignatures</code></td></tr>
+        <tr><td>The release, signed by the operator and three members</td><td><a href="https://testnet.stellarindex.io/transactions/00541f2e844b578a02d97d2837769a632c6f81edaaaaed93a550e44ad3fd3bce">Took it</a></td></tr>
       </tbody>
     </table>
     <p>Each transaction lists its signatures by number: 0 is the operator, 1 to 4 are the members. The hub's
@@ -205,7 +205,7 @@ chmod +x .engine/quick/thruput</code></pre>
     <p><b>A witness doesn't stop a wrong commit.</b> It shows it afterwards, to whoever runs one. Only a council stops it. Tokens that were
       paid out wrongly don't come back.</p>
     <p>We tried it on testnet with a session of our own. It found the session right. Then we used the operator's own key to commit a count of
-      1,000,000 that nobody had tapped. The hub took it, as it wants no other signature there, and <a href="https://testnet.steexp.com/tx/b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0">the witness named the transaction</a>.
+      1,000,000 that nobody had tapped. The hub took it, as it wants no other signature there, and <a href="https://testnet.stellarindex.io/transactions/b7e509d1b2988dc84badd62b5ec40e54cda11829479658ff05c4adc09fd0afa0">the witness named the transaction</a>.
       To repeat that with new keys, run <code>node evidence/witness.ts</code>. It takes about 10 minutes. We ran both sides, so this shows that the
       check works. It doesn't show that anybody independent does it.</p>
     <h3>What it can't tell</h3>

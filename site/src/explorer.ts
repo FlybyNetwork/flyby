@@ -2,6 +2,7 @@ import "./shell.ts";
 import { isCrowded, NotTaken, openHub, openRpc } from "@flyby/sdk";
 import type { Client as Hub } from "@flyby/sdk/bindings/stellar/hub/index.js";
 import { StrKey } from "@stellar/stellar-sdk";
+import { pageOf } from "../../apps/explorer.ts";
 import { whenMoved } from "../../apps/moved.ts";
 import { aboutLink, detail, known, learnApps, learnNames, link, NAMES, nameOf, row, short, showRows, tokens, txLink } from "./entries.ts";
 import { readCouncil, signersIn } from "./council.ts";
@@ -252,7 +253,7 @@ onSession(async (s, crowded) => {
   status = found;
   hub = openHub(status.network, status.hub);
   if (s) callers.of(s.status);
-  $("hub").append("The hub contract: ", link(`contract/${status.hub}`, status.hub));
+  $("hub").append("The hub contract: ", link(pageOf(status.hub), status.hub));
   const missing = (e: unknown) => console.warn("Names are missing:", e);
   learnNames(status).then(named, missing);
   learnApps(status, named).catch(missing);

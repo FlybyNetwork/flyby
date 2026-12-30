@@ -4,6 +4,7 @@ import "./style.css";
 import { engineAddress, type Flyby, NotTaken, openFlyby, refusal, TOKEN } from "@flyby/sdk";
 import { flyby_engine, FlybyFeed } from "@flyby/sdk/bindings/flyby_feed.ts";
 import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { txPage } from "../../explorer.ts";
 import { patient } from "../../patient.ts";
 import { past } from "../../past.ts";
 import { able, choices, guesses, whyNot } from "../../buttons.ts";
@@ -896,8 +897,8 @@ function log(text: string, link?: string) {
 
 const onTestnet = ({ status }: Flyby) => status.network.passphrase.startsWith("Test");
 
-function explorer(flyby: Flyby, kind: string, id: string) {
-  if (onTestnet(flyby)) return `https://testnet.steexp.com/${kind}/${id}`;
+function explorer(flyby: Flyby, page: string) {
+  if (onTestnet(flyby)) return page;
 }
 
 /** Lets the exchange take what they trade, if the page closed before that. */
@@ -948,7 +949,7 @@ async function bring() {
       asks: () => go(DEPOSITING, `Approve ${sum} ${who.how === "wallet" ? "in your wallet" : "with your passkey"}.`),
       waits: () => go(DEPOSITING, "Your other tab is at it. If it asks you to approve, do that there."),
       sent: (hash) => {
-        line = deposits.get(hash) ?? log(`Deposited ${START} XLM on Stellar`, explorer(flyby, "tx", hash));
+        line = deposits.get(hash) ?? log(`Deposited ${START} XLM on Stellar`, explorer(flyby, txPage(hash)));
         deposits.set(hash, line);
         go(DEPOSITING, "Stellar has it. It's in your balance in a few seconds.");
         showCards();
@@ -1012,7 +1013,7 @@ let keptAt: { tx?: (hash: string) => string | undefined; home?: string } = {};
 /** Reads it from Stellar now, and again while the page is looked at: it changes once a minute at most. */
 async function followKept(flyby: Flyby, home: string) {
   $("keeping").hidden = false;
-  keptAt = { tx: (hash) => explorer(flyby, "tx", hash), home: explorer(flyby, "contract", home) };
+  keptAt = { tx: (hash) => explorer(flyby, txPage(hash)), home: explorer(flyby, pageOf(home)) };
   for (;;) {
     if (!document.hidden) {
       await readKept(flyby, home).then((now) => {
