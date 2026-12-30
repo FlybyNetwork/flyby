@@ -17,7 +17,7 @@ It's an unaudited prototype on testnet, and [one operator has to be trusted](#tr
 
 **Exchange**, [our order book for XLM](https://exchange.flyby.network), is the app to look at first. Say you move your offers four times a second.
 On Stellar 1 in 20 of those moves can take effect before the next one, and in a session all of them can. From a home an offer took
-[65 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
+[65 to 69 ms](evidence/offers.txt), and 3.2 seconds in Stellar's own order book, at the median.
 
 - **What that's worth** to a market maker depends on how close to the price it quotes. [In our model](https://flyby.network/use/#how-often) of two
   days of XLM's prices, those moves saved it money at 0.02% from the price and further out. At 0.005% and 0.01% they could cost more or less.
@@ -100,7 +100,7 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 | What | Measured |
 |---|---|
 | A new block on our server, while people use the session | [about every 10 ms](https://flyby.network/docs/concepts/#pace) |
-| An offer on Exchange, placed from a home | [65 ms](evidence/offers.txt) at the median |
+| An offer on Exchange, placed from a home | [65 and 69 ms](evidence/offers.txt), the medians of two runs |
 | A tap on Tapline, from a home, until it is in a block | [70 ms](evidence/taps.txt) at the median |
 | The same tap, until its odds are fixed by the first price seen after it | [483 ms](evidence/taps.txt) at the median |
 | Locking our counter's record on testnet | [0.079 XLM](evidence/fees.txt), 0.115 as the first on a hub, and [2.75](https://flyby.network/docs/project/#costs) the first time with its code |

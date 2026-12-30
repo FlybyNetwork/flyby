@@ -1,8 +1,142 @@
-28 December 2026, 21:05 UTC. Node on a busy Mac at a home, against our public session and Stellar's test network.
+Two runs of 20 rounds, on 30 and on 28 December 2026. Node on a busy Mac at a home, against our public session and Stellar's test network.
 Each transaction to Stellar was sent at a random moment: 0 to 5 seconds after the step before it, as ledgers close every
 5 seconds. On Exchange the cancel came half a second after the offer was placed.
-The links to session.flyby.network show these calls only while that session runs. A new one starts its blocks anew.
+The links to session.flyby.network show these calls only while that session runs. A new one starts its blocks anew, as ours did on
+30 December, so the links of the second run no longer show its calls.
 
+30 December 2026, 13:21 UTC
+$ node evidence/offers.ts 20
+2026-12-30T13:21:28.253Z, seller GBIPIRW7FD663EJR32XM2D4YWT4LZFQ3IRLGPTYRCFRMCKWUED4XIL23, book 5z3NR4RNaLkrib2SVQfZpW6Fxw3r376dLttX2ghmqDuB
+at operator 1 of the hub CAMH6WV4EAWIS3O3Y2EBAE6TQQX2VIJYSIU6L54PXSZ4TF5AXZZMELBM, where the seller is Ggxt9UAaYbMnZxvewp1PG6h34RGcwHMZVXbgHtCZTZrQ
+
+1. Stellar: placed in 3719 ms, cancelled in 5808 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/a366c96ae5b9ea728a464b617ded987ce3e09d72b5ecc9bca889e13645a4df91
+   https://testnet.steexp.com/tx/bd2214efe58c6cd36b69e70b7834044ddece808cab43b227ba7e1592df8281f9
+   Exchange: placed in 64 ms, cancelled in 72 ms
+   https://session.flyby.network/blocks?from=160393 4tRmjAyepMNnmRae77HadYpoVg1PaHo5ECR5LfsNxUjd
+   https://session.flyby.network/blocks?from=160454 86cNK3LNGHiqtSFRk2jFUiZsNHF8s1sCUYrNy5PLAXdA
+2. Stellar: placed in 1237 ms, cancelled in 4350 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/aaf4a1a2108fbbf088a0cd38faae436a62deba7889eafae4abd477d97be34b02
+   https://testnet.steexp.com/tx/a09561ac9a33653f880993507e6765fca9d4100738448771fdb775a1bd2cc683
+   Exchange: placed in 76 ms, cancelled in 84 ms
+   https://session.flyby.network/blocks?from=161471 3evosDK2AyK9FDYh2vqaGtMgSZYBxvNVwvUmanPo8yPo
+   https://session.flyby.network/blocks?from=161535 691qtr2JWk8z8pNRzj1EVPi4wTEHSUj84HutTB92V4kJ
+3. Stellar: placed in 2236 ms, cancelled in 5328 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/4b0eac4b0b6f13f6213d33c7097eb982472d8ba35edbe744124135f050cb8158
+   https://testnet.steexp.com/tx/63bb7684daa179e44620894dbebc2ef2f23df90ccc752b674f558045b26e10ab
+   Exchange: placed in 72 ms, cancelled in 64 ms
+   https://session.flyby.network/blocks?from=163066 CZUzn9Dwyxn1gRzibsEq68BHWX5aDNkUtPVW8hU9ELR8
+   https://session.flyby.network/blocks?from=163127 2f9HcV8Jz7Hi8YP5tUs1nkgJiWXHkKxrHJMG6BN48ART
+4. Stellar: placed in 4248 ms, cancelled in 4899 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/049dbe02d084e4149052ca8699765680530f5fa534307a987744cd49574b260a
+   https://testnet.steexp.com/tx/d346d9ad17a31f4d9685b1946b58ccf8e3ff35f729c5c9e08d038891cadf146f
+   Exchange: placed in 62 ms, cancelled in 72 ms
+   https://session.flyby.network/blocks?from=164147 Ck9LZMBq8WrwRLh8jA7qnB2FDg4uVKxhSLdNqj1Y3Mn1
+   https://session.flyby.network/blocks?from=164208 7QoiAAw12wb1LLThPtCuE9vJwNQrZssvx3CV1pcgwvSZ
+5. Stellar: placed in 3247 ms, cancelled in 1635 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/2bbfaabfda058b5bfb8c7fc062e742ec5b9b5c349deb872ee9f72d07bbd7daee
+   https://testnet.steexp.com/tx/c87f8ce2113d2577a5ac93b819dd6ac299d1f2aec6dcd83ad97829e9cd1c66d4
+   Exchange: placed in 70 ms, cancelled in 83 ms
+   https://session.flyby.network/blocks?from=165200 58c18UZLDemj3pGbPM773qm9vgEVPriTTKbKWD3DF2ux
+   https://session.flyby.network/blocks?from=165259 2qwam4GSS9rc3eKmjR71wUqWWVZbUx28EfSUYkNRp6FR
+6. Stellar: placed in 3488 ms, cancelled in 1840 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/2b335410e2cc183c63e750ceccdfcd3e2a19d47fbc90ff682059025daf871523
+   https://testnet.steexp.com/tx/770dd63c3c40a704a444cfbccd716914403baac39284c8fc32cebe930025d66b
+   Exchange: placed in 62 ms, cancelled in 62 ms
+   https://session.flyby.network/blocks?from=166263 85GJLsNxEtRnhHN6BFnjamSBpsD4TSqobPd4TZQtqCtG
+   https://session.flyby.network/blocks?from=166327 7JoMvteoCbJKCtsbvMc1Dn2S7fsh7PB7sEWKqW2qcbUW
+7. Stellar: placed in 5466 ms, cancelled in 5272 ms, fees 1000 and 1000 stroops
+   https://testnet.steexp.com/tx/97d9a330b05b39bf8bad1c9c61aa7ea75d5f142726e7889799d8f1a51b40ceda
+   https://testnet.steexp.com/tx/6aa0f7cf34d5790e11de836ab610db53ddcb98d8311c9fed5771f085cc13a2c6
+   Exchange: placed in 69 ms, cancelled in 71 ms
+   https://session.flyby.network/blocks?from=168425 HUSkhHptKupRZyGkYEm2jxKjiL1QCZvmo1F97CKX13wQ
+   https://session.flyby.network/blocks?from=168488 BwWDE2LDkXPcS2JU9KihBk1AvBf16GLkBPkWH8wc8y2B
+8. Stellar: placed in 4833 ms, cancelled in 1381 ms, fees 100 and 10000 stroops
+   https://testnet.steexp.com/tx/8a5e1a450601e6cbdacbf1fbc6ebdd6362f5f85c3f270cf8fc91eca64075c43a
+   https://testnet.steexp.com/tx/b28604cb9175b7b4af820adf2741c59279c1223674700359da5e320c768530cb
+   Exchange: placed in 77 ms, cancelled in 67 ms
+   https://session.flyby.network/blocks?from=170027 GmmoV3ZvhyvjVTLCNoRQ7bDmB2w2pH3LfgfUj55DiVgC
+   https://session.flyby.network/blocks?from=170090 DN1PnucRQ9s2jvJQFhAECsbLSR4r5Q5VkcKRraD7shbo
+9. Stellar: placed in 1201 ms, cancelled in 3023 ms, fees 1000 and 100 stroops
+   https://testnet.steexp.com/tx/015ee6a02e4eb10a3a1fc50345658aa80c4c79fac505def9242a7f61864c7d70
+   https://testnet.steexp.com/tx/751bf4231109e9333903234a7e803c25df0f8cbc925654b7ac66db53a4c1f841
+   Exchange: placed in 68 ms, cancelled in 67 ms
+   https://session.flyby.network/blocks?from=171090 4iQyxZezVQByUPxS1PEbti7uVSGEjnRxw2bsZRokWs5a
+   https://session.flyby.network/blocks?from=171151 EkU6pKcQMdGyhd9ZVmrQ6H237PSSi61yaV5X9fdFyF2h
+10. Stellar: placed in 989 ms, cancelled in 4016 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/2f41a22089c706081fda4fb6142d12e98b217fd5be86a2a70f7bfc561b27d55c
+   https://testnet.steexp.com/tx/34259cd75b5ac534869a2617469a8ffa98d945c9cecb7cf11fed5de7f5a7460f
+   Exchange: placed in 72 ms, cancelled in 70 ms
+   https://session.flyby.network/blocks?from=172148 3iouyRWRoEPrw42SWA7CXmt7qGWqrnV828GYYSMX5Pmb
+   https://session.flyby.network/blocks?from=172209 R557ZC7kC6GJEjQF1RM6qW7VFgyrg1RxXEHWRnK9cCT
+11. Stellar: placed in 3010 ms, cancelled in 3773 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/611d78d8faaaaf2671f5d40c1d7e8884a0e9e6c5acb951dac5c33344b822703d
+   https://testnet.steexp.com/tx/b8228c4932612416b61c8aa3e4196c63ab0c52b872ea12dd40bcf0c580f15b60
+   Exchange: placed in 65 ms, cancelled in 68 ms
+   https://session.flyby.network/blocks?from=173237 E9sYvH7UThu1J8v7y3c38D2pezre4jrftJrfjdqswoLS
+   https://session.flyby.network/blocks?from=173300 5XN6hCMojWCULqkFD5DkdJoZH5AQh9tgjbQaK75Jqvki
+12. Stellar: placed in 5235 ms, cancelled in 5309 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/adeec2c851773a6b60335e9080d3763f26a7c099db57a8c953b50ff1a9950270
+   https://testnet.steexp.com/tx/20486f59abb8bff685f36fbd39640318ee2154579ad9f9c941a611d4fe62c097
+   Exchange: placed in 83 ms, cancelled in 61 ms
+   https://session.flyby.network/blocks?from=175402 3fvRKcx1rWhKLcHVFEWCtv15ShNxVD3n42GEHpJMrNNh
+   https://session.flyby.network/blocks?from=175464 4UcRwmFngu6t3dwXz84V8B7HEguk955eeiRCkwhYH5ry
+13. Stellar: placed in 2020 ms, cancelled in 4931 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/2e10c44094bebdad2b5d04a3354de5e959682bd89a8eb98c3551a5969730a31f
+   https://testnet.steexp.com/tx/d949fc473cde106068c2495b7ad31c3b5deadb8f5158093db28f7112b9b6809d
+   Exchange: placed in 67 ms, cancelled in 71 ms
+   https://session.flyby.network/blocks?from=176487 BTGzxPN9tZQ4dCJCNQHgccbEugzmFvf8ERRmdjwCde7X
+   https://session.flyby.network/blocks?from=176549 3DrorvSXmvsDxveHZsZZ7vmbchuZwoqFmmiRa6VDktuQ
+14. Stellar: placed in 4584 ms, cancelled in 4301 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/80fb967ea8673a8f02354a0ea0d87e534cbc176e3f828b751f258ea9206c9372
+   https://testnet.steexp.com/tx/22fae17250aeab8bf3d9746c90194a65312f0d50d138bf19549e0aded9e17609
+   Exchange: placed in 66 ms, cancelled in 72 ms
+   https://session.flyby.network/blocks?from=178102 4NRLMtU8QUUCJPEbE6PwYPZqva6Bm6thfbER3QbUu9Ky
+   https://session.flyby.network/blocks?from=178165 4aG9Y2uKkA6ftLjPcViDNPbKwBW2x63oEwHAW9sWeMr4
+15. Stellar: placed in 2844 ms, cancelled in 2831 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/73e312ff7697b47c7502f7916e2881c48490ec97e5bbe500afd395b0d9400a9f
+   https://testnet.steexp.com/tx/a332e0a6d56c122fb15d46a9af789334ea18d5e647306593b4852e5e21a9a4b1
+   Exchange: placed in 65 ms, cancelled in 62 ms
+   https://session.flyby.network/blocks?from=179165 EV3ExWj4eYXtDyuRx3iVrxxy4eb5DFPGTLdWGdMzpC61
+   https://session.flyby.network/blocks?from=179231 F15P9JbRGzFfxTECNbpquyC77uuRQPPhgFkgrRWAU4M5
+16. Stellar: placed in 1046 ms, cancelled in 3602 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/687a4abfdda7ca623f95e8892feb6c216aaa20b1737153da17ab42d5fe714989
+   https://testnet.steexp.com/tx/9602a37ccd2009fa7e78e2c5e3941b30af55dd36b3766aea9463b7a7f33c8cde
+   Exchange: placed in 62 ms, cancelled in 72 ms
+   https://session.flyby.network/blocks?from=180271 7huc19YVUoc7KDaGVe2MBwYFu1Qku1JQNZvyxF1aDAWr
+   https://session.flyby.network/blocks?from=180332 BLRg2pdxU7ZnZW7PsVtvwAi9eFyBkCERwM5mG1e3xhr8
+17. Stellar: placed in 3166 ms, cancelled in 3596 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/16b9fb8ee2aad2bd1c5145afb79c1328e833490ff0e19285a257d10bee8cd538
+   https://testnet.steexp.com/tx/715600f4d1d3b59ce9504985037e89add98d902a515630d80dbabfda6c33d264
+   Exchange: placed in 64 ms, cancelled in 65 ms
+   https://session.flyby.network/blocks?from=181341 2M8qBjyZmHarivpysmY2tgMA3UKavEEcaVaWNMd25Gvm
+   https://session.flyby.network/blocks?from=181404 F7siprpa49YMUkCTgwsRR4v4yjz29p3QTsXpNygHHXYf
+18. Stellar: placed in 1221 ms, cancelled in 1042 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/17989eff5bf7ca01681b1e369f4f8c1ae1a62b430748e81c678325e2e76b1fc6
+   https://testnet.steexp.com/tx/9b12c7e0192d730ddeb238627c4fdfa97e5fcb507b0c30f61cad540206408adf
+   Exchange: placed in 169 ms, cancelled in 64 ms
+   https://session.flyby.network/blocks?from=182421 98qztszAqAann6pBNNFf7hNkx34HrpWiLDoqVr6FwXtz
+   https://session.flyby.network/blocks?from=182482 5UMNvAR3KgNxqbgq3SS6atjeYxdRHeECFR9yFonnKtyY
+19. Stellar: placed in 5314 ms, cancelled in 4558 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/156600987642a75d168df52ba321f4b152567970f978bad76792516e8726f06d
+   https://testnet.steexp.com/tx/0f87d42b762cbdcad67ffc9076d456ac6aef7e2a6971f178126144a90ea04641
+   Exchange: placed in 71 ms, cancelled in 67 ms
+   https://session.flyby.network/blocks?from=184040 EuriV2UR6cTQkF5GkxD4SWQNAHMYya1ppuwGtC7g6JMu
+   https://session.flyby.network/blocks?from=184101 2nF3cib2qEjgXzKgupEGXpykc67R7wmi8MaU64SvrguB
+20. Stellar: placed in 4960 ms, cancelled in 4687 ms, fees 100 and 100 stroops
+   https://testnet.steexp.com/tx/0050a88a7f37437423a08f01db95e0b90e7d86457d52ab03ea6b3b5c056a127d
+   https://testnet.steexp.com/tx/314b2c915e3aede46b03675734b09645914f61ece077a89ecebdc7f045c14b48
+   Exchange: placed in 169 ms, cancelled in 64 ms
+   https://session.flyby.network/blocks?from=185649 DmgfgmhBSQDsfz1dUPy4LEqTJC97D3LnAq4hoBxJL8ph
+   https://session.flyby.network/blocks?from=185711 D9q55JGY7F8GvUZNceS8NTduLUapMp9SmybWnAmf77R6
+
+20 of 20 rounds counted
+Stellar, place: median 3207 ms, fastest 989 ms, slowest 5466 ms
+Stellar, cancel: median 4159 ms, fastest 1042 ms, slowest 5808 ms
+Exchange, place: median 69 ms, fastest 62 ms, slowest 169 ms
+Exchange, cancel: median 68 ms, fastest 61 ms, slowest 84 ms
+
+28 December 2026, 21:05 UTC
 $ node evidence/offers.ts 20
 2026-12-28T21:05:02.217Z, seller GA6ZA3UEMN2DPPEDMYOHUYNSALAEWHJ7H5FXLJROXOABRUREAHGXXRPX, book 6g6eEYkwgFcnsrsfrfPktpSfTiS7WgN42NGz9KDuRK9z
 at operator 1 of the hub CDMH7G2TVU3CT5EP3PHPKI2SADHLYGXZI5A3AC6NN4JODRYHSZI2HJ3X, where the seller is 951vHhTq2rca2t68tRhb8m1cmCew6UESqqcbnGBk9Ngu
