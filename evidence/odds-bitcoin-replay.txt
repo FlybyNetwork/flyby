@@ -17,7 +17,10 @@ counted by minutes, and in brackets are the taps.
 
 Settings: row 200000000, more 140, thin 1, lean 50, near 150, likely 0, jumpy 0, most 10000, wild 1021, cut 5, wildest 1540, apart 10
 
-$ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz --tighter
+The commands are as they were run. Today this run and the four after it need `--tighter` for the same odds. Since then replay.ts also
+prints the settings, how many taps won, and lines of their own for the rows that the board shows.
+
+$ node apps/tapline/backtest/replay.ts btc btc-2026-*.csv.gz
 
 Bitcoin, 598.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -318,7 +321,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.15%, 
 
 The same for the seven days with the crash, 28 November to 4 December 2026:
 
-$ node apps/tapline/backtest/replay.ts btc btc-2026-11-28.csv.gz … btc-2026-12-04.csv.gz --tighter
+$ node apps/tapline/backtest/replay.ts btc btc-2026-11-28.csv.gz … btc-2026-12-04.csv.gz
 
 Bitcoin, 161.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -619,7 +622,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.16%, 
 
 On the board's own price, the average of up to 16 markets, on 29 December 2026 from 16:44 UTC to 00:38, and from there to 06:30 on 30 December:
 
-$ node apps/tapline/backtest/replay.ts btc BTC-evening.csv.gz BTC-night.csv.gz --tighter
+$ node apps/tapline/backtest/replay.ts btc BTC-evening.csv.gz BTC-night.csv.gz
 
 Bitcoin, 11.8 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -906,7 +909,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.25%
 
 The evening alone:
 
-$ node apps/tapline/backtest/replay.ts btc BTC-evening.csv.gz --tighter
+$ node apps/tapline/backtest/replay.ts btc BTC-evening.csv.gz
 
 Bitcoin, 6.9 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
@@ -1193,7 +1196,7 @@ Refused at any drop, as the square is no longer sold: too many rows away 0.22%
 
 The night alone:
 
-$ node apps/tapline/backtest/replay.ts btc BTC-night.csv.gz --tighter
+$ node apps/tapline/backtest/replay.ts btc BTC-night.csv.gz
 
 Bitcoin, 4.9 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
 
