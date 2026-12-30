@@ -40,17 +40,18 @@ let status: Status | undefined;
 /** When it was asked for, by the clock that nobody sets. */
 let asked = 0;
 const looks = new Set<() => void>();
-/** The session's first answer that was asked for at `since` or later. While it refuses calls this waits, as the last one gets old. */
-const answerSince = (since: number) => new Promise<Status>((done, fail) => {
+/** The session's first answer that was asked for at `since` or later, however long that takes. */
+const answerSince = (since: number) => new Promise<Status>((done) => {
   const look = () => {
-    if (status && asked < since) return;
+    if (!status || asked < since) return;
     looks.delete(look);
-    if (status) done(status);
-    else fail(new Error("The session isn't answering"));
+    done(status);
   };
   looks.add(look);
   look();
 });
+/** The session that the shortfalls were counted for. One that doesn't answer for a moment is still the same. */
+let counted: Status | undefined;
 /** What the checks need is known once the session was asked. */
 let begin!: () => void;
 const begun = new Promise<void>((done) => (begin = done));
@@ -60,8 +61,9 @@ onSession((s, crowded) => {
   asked = s ? performance.now() - (Date.now() - s.asked) : 0;
   // What an app was on the session before says nothing of it on this one.
   if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");
+  if (s && counted && !isSession(counted, s.status)) shortfalls.forget();
+  counted = s?.status ?? counted;
   if (isOther && sums.length) {
-    shortfalls.forget();
     drawBooks(sums.map(({ token, symbol }) => ({ token, symbol })));
     show("money", undefined, "Asking");
   }
@@ -121,6 +123,10 @@ async function price(name: string, feed: string) {
   }
 }
 
+/** A reading that took longer is left out. */
+const OLD_MS = 15_000;
+/** How often the hub's own balance is read. */
+const WHOLE_MS = 60_000;
 /** What the hub has, which hub that is, and when it was read. */
 let whole: { hub: string; now: Awaited<ReturnType<typeof holdings>> | null; at: number } | undefined;
 
@@ -143,14 +149,15 @@ function drawBooks(all: Sums[]) {
  * itself, so its address stands there, to compare with the one that the operator has made known. */
 async function money() {
   if (!status) return;
-  const { hub, operator, tokens, network } = status;
+  const { hub, operator, tokens, network } = status, start = performance.now();
   try {
     client ??= await connect(`${GATEWAY}/rpc?background`, { timeoutMs: ANSWER_MS });
     const all = await readSums(tokens, from({ ...status, network: serverOf(network) }, client, answerSince));
-    // It may be gone by now, or another.
-    if (!all || status?.hub !== hub || status.operator !== operator) return;
+    // It may be gone by now, or another. And after a long wait, as while it refuses calls, too much was paid meanwhile to say anything.
+    if (performance.now() - start > OLD_MS || status?.hub !== hub || status.operator !== operator) return;
     drawBooks(all);
-    const [good, text] = booksNow(all, whole?.hub === hub ? whole.now : undefined, shortfalls.count(all));
+    const { waiting = 0, failed = 0, spaced = 0 }: Partial<Status["cashOuts"]> = status.cashOuts ?? {};
+    const [good, text] = booksNow(all, whole?.hub === hub && performance.now() - whole.at < 2 * WHOLE_MS ? whole.now : undefined, shortfalls.count(all, waiting + failed + spaced));
     show("money", good, `${text}. The hub is ${hub}`);
   } catch (e) {
     if (!status || isCrowded(e)) return;
@@ -161,7 +168,7 @@ async function money() {
 
 /** The hub's own balance, against its books for all its operators. Once a minute, but sooner for another hub and after no answer. */
 async function tokensThere() {
-  if (!status || (whole?.hub === status.hub && performance.now() - whole.at < (whole.now ? 60_000 : 15_000))) return;
+  if (!status || (whole?.hub === status.hub && performance.now() - whole.at < (whole.now ? WHOLE_MS : 15_000))) return;
   const { hub, network, tokens } = status;
   const now = await holdings({ hub, tokens, network: serverOf(network) }).catch((e) => (console.warn("The hub's tokens can't be read:", e), null));
   whole = { hub, now, at: performance.now() };

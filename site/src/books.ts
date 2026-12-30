@@ -1,4 +1,7 @@
 // What stands behind each token of the session: whether the hub on Stellar holds all that the session owes.
+//
+// The rule: money goes into the hub, to an account, to those who wait and out of the hub, so it is read backwards, and what moves meanwhile
+// is missed once and never counted twice.
 
 import { type Client, engineAddress, isCrowded, openHub, type Status, TOKEN } from "@flyby/sdk";
 import { ERC20 } from "@flyby/sdk/bindings/flyby_token.ts";
@@ -10,8 +13,9 @@ export interface Sums {
   /** Its contract on Stellar, as two can have one symbol. */
   token: string;
   symbol: string;
-  /** What the hub's books have for this session. */
+  /** What the hub's books have for this session, and what it has paid out by them. */
   held?: bigint;
+  paid?: bigint;
   /** What all accounts in the session have together. */
   owed?: bigint;
   /** What waits to be paid out, and what of it surely wasn't paid yet. The session has let go of it, so it comes on top. */
@@ -22,50 +26,37 @@ export interface Sums {
 type Asks = {
   /** The session's answer that was asked for at `since` or later, by `performance.now()`. */
   status: (since: number) => Promise<Pick<Status, "tokens" | "cashOuts">>;
-  held: (token: string) => Promise<bigint>;
+  pool: (token: string) => Promise<{ deposited: bigint; paid: bigint }>;
   owed: (token: string) => Promise<bigint>;
 };
 
 /** From Stellar and from the session itself. Only what waits is the gateway's own word. */
 export const from = ({ network, hub, operator }: Pick<Status, "network" | "hub" | "operator">, client: Client, status: Asks["status"]): Asks => ({
   status,
-  held: async (token) => {
-    const { deposited, paid } = (await openHub(network, hub).pool({ operator, token })).result;
-    return deposited - paid;
-  },
+  pool: async (token) => (await openHub(network, hub).pool({ operator, token })).result,
   owed: async (token) => (await ERC20.v0_1.totalSupply.view({ client, address: engineAddress(token), args: undefined })).value,
 });
 
-const most = (a: bigint, b: bigint) => (a > b ? a : b), least = (a: bigint, b: bigint) => (a < b ? a : b);
-/** Two readings of the same as one, or `undefined` if either is missing. */
-const both = (a: bigint | undefined, b: bigint | undefined, pick: typeof most) => (a === undefined || b === undefined ? undefined : pick(a, b));
-
 /** The gateway counts what waits once a second at most, so an answer can be that old when it comes. */
 const KEPT_MS = 1000;
-/** What was read longer before the session's answer than this isn't compared with it. */
-const OLD_MS = 15_000;
-/** Reads what can change meanwhile on both sides, and takes what speaks for the hub: a payout or a deposit in between is no shortfall. Nothing
- * comes of it if the session's answer took too long. */
-export async function readSums(tokens: Status["tokens"], asks: Asks): Promise<Sums[] | undefined> {
+/** Reads one after the other what was paid, what waits, what the accounts have and what came in. */
+export async function readSums(tokens: Status["tokens"], asks: Asks): Promise<Sums[]> {
   const read = <T>(question: Promise<T>): Promise<T | undefined> => question.catch((e) => {
     // It does answer, only not to so many calls.
     if (isCrowded(e)) throw e;
     console.warn("Can't be read:", e);
     return undefined;
   });
-  const unpaid = async (since: number) => (await read(asks.status(since)))?.cashOuts.unpaid;
-  const before = await unpaid(0);
-  const all = await Promise.all(tokens.map(async ({ symbol, stellar, engine }) => {
-    const first = await read(asks.held(stellar));
-    const owed = await read(asks.owed(engine));
-    return { token: stellar, symbol, owed, held: both(first, await read(asks.held(stellar)), most) };
-  }));
-  const done = performance.now();
-  const after = await unpaid(done + KEPT_MS);
-  if (performance.now() - done > OLD_MS) return;
-  const sum = (list: typeof after, token: string, which: "amount" | "surely") => list?.[token] && BigInt(list[token][which]);
-  return all.map((one) => ({
-    ...one, waiting: sum(after, one.token, "amount"), surely: both(sum(before, one.token, "surely"), sum(after, one.token, "surely"), least),
+  const pools = await Promise.all(tokens.map(({ stellar }) => read(asks.pool(stellar))));
+  const cashOuts = (await read(asks.status(performance.now() + KEPT_MS)))?.cashOuts;
+  return Promise.all(tokens.map(async ({ symbol, stellar, engine }, i) => {
+    const paid = pools[i]?.paid, waits = cashOuts?.unpaid?.[stellar];
+    const owed = await read(asks.owed(engine)), last = await read(asks.pool(stellar));
+    return {
+      token: stellar, symbol, held: last && paid !== undefined ? last.deposited - paid : undefined, paid, owed, waiting: waits && BigInt(waits.amount),
+      // A folder that was brought back from a copy may have some on its list that were paid since.
+      surely: waits && (cashOuts!.uncounted ? 0n : BigInt(waits.surely)),
+    };
   }));
 }
 
@@ -74,31 +65,62 @@ export const exact = (units: bigint) => `${units < 0n ? "-" : ""}${(abs(units) /
 const abs = (n: bigint) => (n < 0n ? -n : n);
 export const cell = (units?: bigint) => (units === undefined ? "Unknown" : exact(units));
 
+const most = (a: bigint, b: bigint) => (a > b ? a : b);
 /** By how much the hub lacks what the accounts have and this much more, if all of it is known. */
 const lacks = ({ held, owed }: Sums, more: bigint | undefined) => (held === undefined || owed === undefined || more === undefined ? undefined : most(0n, owed + more - held));
 
-/** Counts in a row, seconds apart. Another Stellar server can be a ledger or two behind, and that is no shortfall. */
-const SURE = 4;
-/** With what may be paid already it takes a few minutes. The gateway asks the hub about that every ten seconds, so by then it's paid or it isn't. */
-const STAYS = 30;
+/** Shortfalls in a row, seconds apart. */
+const SURE = 3;
 /** After a longer pause, as while the page is hidden, a row begins anew. */
 const PAUSE_MS = 60_000;
+/** Within this time the gateway takes a payout off its list, also one that somebody else has sent. With this many on it, it asks the hub about
+ * ten at a time, with an answer in 0.2 seconds and a rest of 0.1, and rests ten seconds after each round. Twice that, as one can land right after
+ * it was asked about, and five minutes at least. */
+export const notedWithin = (payouts: number) => Math.max(300_000, 2 * (10_000 + (payouts / 10) * 300));
 /** Counts for each token how often in a row the hub had too little, and says what it surely lacks. If a sum is unknown, that is no count. */
 export function counter() {
   const rows = new Map<string, { times: number; at: number }>();
-  const count = (row: string, lack: bigint | undefined, enough: number) => {
+  /** The sums of the count before. A Stellar server can be a ledger behind and not have a deposit that the accounts have, so these are held
+   * against what has come in by now. */
+  const last = new Map<string, Sums>();
+  /** Since when the hub was seen to have paid so much. */
+  const payouts = new Map<string, { at: number; paid: bigint }[]>();
+  const inRow = (row: string, lack: bigint | undefined) => {
     if (!lack) {
       if (lack === 0n) rows.delete(row);
       return 0n;
     }
-    const at = Date.now(), last = rows.get(row);
-    const times = last && at - last.at < PAUSE_MS ? last.times + 1 : 1;
+    const at = Date.now(), so = rows.get(row);
+    const times = so && at - so.at < PAUSE_MS ? so.times + 1 : 1;
     rows.set(row, { times, at });
-    return times < enough ? 0n : lack;
+    return times < SURE ? 0n : lack;
+  };
+  /** What the hub had paid so long ago that none of it is on the gateway's list any more, if the page was open then. */
+  const paidBefore = ({ token, paid }: Sums, ms: number) => {
+    if (paid === undefined) return;
+    const at = Date.now(), seen = payouts.get(token) ?? [];
+    payouts.set(token, seen);
+    if (!seen.length || paid > seen.at(-1)!.paid) seen.push({ at, paid });
+    while (seen[1] && seen[1].at <= at - ms) seen.shift();
+    return seen[0]!.at <= at - ms ? seen[0]!.paid : undefined;
   };
   return {
-    count: (all: Sums[]) => all.map((one) => most(count(one.token, lacks(one, one.surely ?? 0n), SURE), count(`${one.token} in all`, lacks(one, one.waiting), STAYS))),
-    forget: () => rows.clear(),
+    /** `queue` is how many wait at the gateway. */
+    count: (all: Sums[], queue = 0) => all.map((one) => {
+      const before = paidBefore(one, notedWithin(queue)), was = last.get(one.token);
+      if (one.held === undefined || one.paid === undefined || one.owed === undefined) return 0n;
+      last.set(one.token, one);
+      if (!was) return 0n;
+      const cameIn = one.held + one.paid;
+      // Whatever was paid since `before` may still be on that list, so it counts as if the hub still had it.
+      const inAll = before === undefined ? undefined : lacks({ ...was, held: cameIn - before }, was.waiting);
+      return most(inRow(one.token, lacks({ ...was, held: cameIn - was.paid! }, was.surely ?? 0n)), inRow(`${one.token} in all`, inAll));
+    }),
+    forget: () => {
+      rows.clear();
+      last.clear();
+      payouts.clear();
+    },
   };
 }
 

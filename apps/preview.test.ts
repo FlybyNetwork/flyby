@@ -86,7 +86,7 @@ test("a file with keys stays out of git, the image and the dev server, wherever 
   const kept = files.map((file) => file.replace("/old/", "/data/dev/"));
   assert.deepEqual(ignored(project, [...files, ...own, ...kept]), kept);
   // Nor does it keep what its setup and its program write beside the page.
-  const beside = ["app.json", "app-kept.json", "alive.json"].map((name) => `apps/garden/public/${name}`);
+  const beside = ["app.json", "app-kept.json", "alive.json", "app.json.new", "app-kept.json.new", "alive.json.new"].map((name) => `apps/garden/public/${name}`);
   assert.deepEqual(ignored(project, beside), beside);
   assert.deepEqual([...files, ...own].filter((file) => isKey(basename(file))), files);
   const lines = readFileSync(join(root, ".dockerignore"), "utf8").trim().split("\n");
@@ -106,7 +106,9 @@ test("the image takes along no log and nothing that a program wrote for this mac
   const git = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
   const written = git.filter((line) => /^(apps|site)\/.*public\//.test(line)).map((line) => line.replace("apps/*", "apps/auction").replace("/*-", "/oracle-").replace(/\/$/, "/item.json"));
   assert(written.length > 9);
-  assert.deepEqual([...written, "npm-debug.log", "gateway/run.log", "apps/auction/public/app.json.new"].filter((file) => !leftOut(file)), []);
+  // What the gateway keeps of a session, in a copy that `npm run backup -- save monday` makes.
+  const copied = ["session.json", "payments-8402.db", "payments-8402.db-wal", "results-8402.db", "seen.db", "keys.json", "numbers.json", "numbers-commits.json", "names.json", "refused.jsonl", "ways-out.json", "stopped-feeds.json", "usual-prices.json", "copied.json", "chain/blocks/0001"].map((name) => `gateway/monday/${name}`);
+  assert.deepEqual([...written, ...copied, "npm-debug.log", "gateway/run.log", "apps/auction/public/app.json.new"].filter((file) => !leftOut(file)), []);
   const tracked = spawnSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
   assert.deepEqual(tracked.filter(leftOut), []);
   // The build takes these where they are, and else makes plain shapes without a word on the page.
