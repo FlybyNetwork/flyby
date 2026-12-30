@@ -600,7 +600,7 @@ const TICK_MS = 250;
 function tend() {
   if (!signIn.who) return;
   for (const { id, auction } of lots.filter((l) => me.has(l.id) && isOpen(l))) {
-    if (looks.has(id) && (looks.get(id) ?? time() + 1n) > time()) continue;
+    if (looks.has(id) && (looks.get(id) ?? Infinity) > time()) continue;
     // Nothing until it is done.
     looks.set(id, undefined);
     void me.tend(auction).catch((e) => (console.warn(e), time() + 1_000_000_000n)).then((next) => {
