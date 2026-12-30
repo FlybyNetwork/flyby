@@ -84,6 +84,29 @@ test("Stellar's silence is told of at once on opening, and after three failures 
   assert.match(line.textContent, /from ledger 20,000/);
 });
 
+test("an operator's announcement goes as another one takes over, also while Stellar is silent", async (t) => {
+  const good = answer;
+  t.after(() => (answer = good));
+  const { line, hears, passed } = await open(t);
+  await hears("seen", 1);
+  assert.match(line.textContent, /from ledger 20,000/);
+  answer = () => { throw new Error("Network Error"); };
+  await hears("seen", 2);
+  assert.deepEqual([line.textContent, line.hidden], ["", true]);
+  await passed(30_000);
+  assert.match(line.textContent, /can't tell/);
+
+  let late!: (says: object) => void;
+  answer = () => new Promise((done) => (late = done));
+  await passed(30_000);
+  const before = late;
+  answer = () => ({ result: undefined });
+  await hears("seen", 3);
+  before(good());
+  await passed();
+  assert.deepEqual([line.textContent, line.hidden], ["", true], "what was asked of the one before");
+});
+
 test("the site's own session goes before another that this browser saw, and brings the tokens it saw there", async (t) => {
   t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(status("own"))));
   const tokens = [{ symbol: "XLM" }];

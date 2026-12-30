@@ -33,7 +33,7 @@ export async function lastPlace(): Promise<Place | undefined> {
 }
 
 /** Whether both are the same session: a hub can have several operators. */
-export const isSession = (one: Partial<Pick<Place, "hub" | "operator">>, other: Pick<Place, "hub" | "operator">) => one.hub === other.hub && one.operator === other.operator;
+export const isSession = (one: Partial<Pick<Place, "hub" | "operator">>, other: Partial<Pick<Place, "hub" | "operator">>) => one.hub === other.hub && one.operator === other.operator;
 
 /** Whether what a page shows of one session is wrong for the other. */
 export const hasMoved = (was: Place, now: Place) => !isSession(now, was) || now.tokens.length !== was.tokens.length;

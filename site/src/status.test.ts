@@ -53,13 +53,30 @@ test("the status page compares each app with the session it hears, and its title
   assert.deepEqual(goods(), [true, undefined, "behind", "stopped", true, null]);
   assert.equal(title.textContent, "dice isn't on this session yet");
 
+  const unknown = [undefined, undefined, undefined, undefined];
   hears({ status: { ...status, operator: 2 } });
+  assert.deepEqual(goods().slice(2), unknown, "what an app was on the session before says nothing");
   t.mock.timers.tick(5000);
   await settled();
   assert.deepEqual(goods(), [true, undefined, true, "behind", "behind", "behind"]);
   assert.equal(title.textContent, "3 apps aren't on this session yet");
 
+  let answer!: (says: Response) => void;
+  t.mock.method(globalThis, "fetch", async (url: string) => (url.includes("dice") ? new Promise<Response>((done) => (answer = done)) : new Response("", { status: 503 })));
+  t.mock.timers.tick(5000);
+  await settled();
+  const late = answer;
+  hears({ status: { ...status, operator: 3 } });
+  late(app(2));
+  await settled();
+  assert.equal(goods()[2], undefined, "an answer from before is compared with no session");
+  answer(app(2));
+  await settled();
+  assert.equal(goods()[2], "behind");
+
   hears(undefined);
+  assert.deepEqual(goods().slice(2), unknown);
+  t.mock.method(globalThis, "fetch", async (url: string) => files[url]?.() ?? new Response("", { status: 404 }));
   t.mock.timers.tick(5000);
   await settled();
   assert.deepEqual(goods(), [false, undefined, undefined, undefined, undefined, undefined]);

@@ -6,6 +6,7 @@ import { AWAY, type Council, NOBODY, readCouncil, seatText, trustText, UNREAD, w
 import { type Good, headline } from "./headline.ts";
 import { appNow } from "./homes.ts";
 import { serverOf } from "./hub.ts";
+import { isSession } from "./last.ts";
 import { lasts } from "./pace.ts";
 import { ANSWER_MS, GATEWAY, isLow, isResting, LOW_GB, LOW_MEMORY, onLedger, onSession, paceText } from "./pulse.ts";
 import { cashOutsNow, linkNow } from "./refused.ts";
@@ -34,7 +35,10 @@ let status: Status | undefined;
 let begin!: () => void;
 const begun = new Promise<void>((done) => (begin = done));
 onSession((s, crowded) => {
+  const isOther = !isSession(status ?? {}, s?.status ?? {});
   status = s?.status;
+  // What an app was on the session before says nothing of it on this one.
+  if (isOther) for (const name of Object.keys(APPS)) show(name, undefined, "Asking");
   begin();
   if (!s) {
     show("session", crowded ? undefined : false, crowded ? "Too many calls from your network. Trying again" : "It isn't answering");
@@ -174,6 +178,12 @@ function draw(title: string, block?: number, its?: Council) {
   if (!part.isConnected) councils.append(...[...councils.children, part].sort((a, b) => Number((a as HTMLElement).dataset.at) - Number((b as HTMLElement).dataset.at)));
 }
 
+async function app(name: string) {
+  const on = status, now = await appNow(name, APPS[name]!, ANSWER_MS, on);
+  if (!isSession(on ?? {}, status ?? {})) return app(name);
+  show(name, ...now);
+}
+
 /** Each on its own, so one that is slow to answer holds up no other. */
 async function often(check: () => Promise<void>) {
   for (;;) {
@@ -183,6 +193,6 @@ async function often(check: () => Promise<void>) {
 }
 // Only our own site is built with regions.
 document.getElementById("elsewhere")!.hidden = !import.meta.env.VITE_HOLDFAST_REGIONS;
-const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => async () => show(name, ...(await appNow(name, APPS[name]!, ANSWER_MS, status))))];
+const checks = [() => price("btc", "BTC/USD"), () => price("xlm", "XLM/USD"), money, council, ...Object.keys(APPS).map((name) => () => app(name))];
 void watchChange(document.getElementById("keys")!, onSession);
 for (const check of checks) void begun.then(() => often(check));

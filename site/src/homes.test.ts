@@ -24,7 +24,7 @@ test("a contract has the name of the app that says it's its own, whichever other
   assert.deepEqual(found.sort(), [["9BdJ5QwMSK9QvpP7P8MvW77H29Z47jk9aUDpZfA4N1VW", "roulette"], [at("A"), "outgrow"], [at("G"), "outgrow"], [at("R"), "roulette"], [at("X"), "tapline"]]);
 });
 
-test("an app that still names another session is to be asked again, and its contracts have their name already", async (t) => {
+test("an app is to be asked again until each of its files names this session, and its contracts have their name already", async (t) => {
   const files: Record<string, object> = {
     "https://roulette/app.json": { hub: at("H"), operator: 1, home: at("R") },
     "https://dice/app.json": { hub: at("H"), operator: 2, home: at("D") },
@@ -34,8 +34,10 @@ test("an app that still names another session is to be asked again, and its cont
   t.mock.method(globalThis, "fetch", async (url: string) => (files[url] ? Response.json(files[url]) : new Response("", { status: 404 })));
   const apps = Object.fromEntries(["roulette", "tapline", "dice", "budget"].map((name) => [name, `https://${name}`]));
   const found: string[] = [];
-  assert.deepEqual(await homes(apps, { hub: at("H"), operator: 2 }, (_, app) => found.push(app)), { roulette: "https://roulette", tapline: "https://tapline" });
+  assert.deepEqual(await homes(apps, { hub: at("H"), operator: 2 }, (_, app) => found.push(app)), { left: { budget: "https://budget", roulette: "https://roulette", tapline: "https://tapline" }, isBehind: true });
   assert.deepEqual(found.sort(), ["dice", "roulette", "tapline", "tapline"]);
+  files["https://tapline/market-xlm.json"] = files["https://dice/app.json"]!;
+  assert.deepEqual(await homes({ dice: "https://dice", tapline: "https://tapline", budget: "https://budget" }, { hub: at("H"), operator: 2 }, () => {}), { left: { budget: "https://budget" }, isBehind: false });
 });
 
 test("an app counts as well only if it names its contract on this session", async (t) => {

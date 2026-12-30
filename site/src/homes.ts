@@ -7,16 +7,19 @@ type Session = Pick<Place, "hub" | "operator">;
 export const FILES: Record<string, string[]> = { tapline: ["market.json", "market-xlm.json"], exchange: ["market.json"], outgrow: ["game.json"], holdfast: ["game.json"] };
 
 /** Tells which app each contract on Stellar, and the one it has on the session, belongs to, as soon as that app says so itself.
- * One that doesn't answer is left out. Returns those that still name another session, to be asked again. */
+ * Returns those that are left to be asked again, as not all of their files name this session, and whether any names another one. */
 export async function homes(apps: Record<string, string>, session: Session, found: (address: string, app: string) => void) {
-  const behind: Record<string, string> = {};
+  const left: Record<string, string> = {};
+  let isBehind = false;
   await Promise.all(Object.entries(apps).flatMap(([app, at]) => (FILES[app] ?? ["app.json"]).map(async (file) => {
     const says: Partial<Session> & { app?: unknown } = await fetch(`${at}/${file}`, { cache: "no-store", signal: AbortSignal.timeout(5000) }).then((r) => r.json()).catch(() => ({}));
     if (typeof says.app === "string") found(says.app, app);
     for (const value of Object.values(says)) if (typeof value === "string" && /^C[A-Z2-7]{55}$/.test(value) && value !== says.hub) found(value, app);
-    if (says.hub && !isSession(says, session)) behind[app] = at;
+    if (isSession(says, session)) return;
+    left[app] = at;
+    if (says.hub) isBehind = true;
   })));
-  return behind;
+  return { left, isBehind };
 }
 
 const isPage = (text: string) => text.trimStart().startsWith("<");

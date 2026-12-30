@@ -17,6 +17,7 @@ import { markChanges, watchChange } from "./signers.ts";
 const BARS = 120;
 const PAGE = 25;
 const MOST_RECORDS = 20;
+const AGAIN_MS = 60_000;
 /** In ledgers, as an hour has more of them on a network of one's own. */
 const SPAN = `the last ${BACK} ledgers`;
 
@@ -30,8 +31,8 @@ let ledger = 0;
 let status: Place | undefined;
 let hub: Hub | undefined;
 let hasCallers = false;
-/** Apps that still named another session when they were asked. */
-let behind: Record<string, string> = {};
+/** Apps that haven't named this session yet, whether any named another one, and when they were asked. */
+let unnamed: Awaited<ReturnType<typeof learnApps>> & { at: number } = { left: {}, isBehind: false, at: 0 };
 
 const bars = Array.from({ length: BARS }, () => document.createElement("i"));
 $("bars").replaceChildren(...bars);
@@ -231,8 +232,9 @@ function take(entries: Entry[], latest: number, done: boolean) {
 
 const missing = (e: unknown) => console.warn("Names are missing:", e);
 async function nameApps(apps?: Record<string, string>) {
-  behind = {};
-  behind = await learnApps(status!, named, apps).catch((e) => (missing(e), {}));
+  const nobody = { left: {}, isBehind: false }, at = performance.now();
+  unnamed = { ...nobody, at };
+  unnamed = { ...await learnApps(status!, named, apps).catch((e) => (missing(e), nobody)), at };
 }
 
 showReadings(1000);
@@ -249,7 +251,9 @@ onLedger((l) => {
   if (!l) return;
   ledger = Math.max(ledger, l.sequence);
   drawBars();
-  if (Object.keys(behind).length) void nameApps(behind);
+  // One that names another session is likely to change soon. Anything else, such as a board that isn't open, can take long.
+  const { left, isBehind, at } = unnamed;
+  if (Object.keys(left).length && (isBehind || performance.now() - at >= AGAIN_MS)) void nameApps(left);
 });
 onSession(async (s, crowded) => {
   if (s && status && hasMoved(status, s.status)) return location.reload();
