@@ -758,6 +758,23 @@ const waits = (dir: string) => startMember({
   session: "http://127.0.0.1:9/", dir, host: "127.0.0.1", port: 0, stellar: NETWORKS.local, report: () => {}, onExit: () => {},
 });
 
+test("a member keeps requests in a table to which a later version added a column", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "flyby-requests-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "seen.db");
+  new Seen(file).close();
+  const db = new DatabaseSync(file);
+  db.exec("ALTER TABLE asked ADD COLUMN later TEXT");
+  db.close();
+  const seen = new Seen(file);
+  t.after(() => seen.close());
+  seen.ask({ header: "signed", body: "one", block: 6 });
+  seen.ask({ header: "signed", body: "two" });
+  seen.end({ header: "signed", body: "two" }, "refused", "Wrong");
+  assert.partialDeepStrictEqual(unsignedIn(dir), [{ is: "open", body: "one" }, { is: "refused", why: "Wrong", body: "two" }]);
+  assert.equal(seen.firstOpen, 6);
+});
+
 test("a member and a witness start with the requests that an older version kept", async (t) => {
   const first = "hash TEXT PRIMARY KEY, time INTEGER NOT NULL, height INTEGER NOT NULL, block INTEGER, why TEXT, header TEXT NOT NULL, body TEXT NOT NULL";
   const second = first.replace("why TEXT", "state TEXT NOT NULL, why TEXT");
