@@ -42,7 +42,7 @@ import { askedBy, MEMBER, sessionId } from "../src/council.ts";
 import { openLine } from "../src/line.ts";
 import { type Block, Journal, waysOut } from "../src/journal.ts";
 import { startNames } from "../src/names.ts";
-import { startNode } from "../src/node.ts";
+import { ENGINE_MEMORY, startNode } from "../src/node.ts";
 import { topUp } from "../../apps/saved.ts";
 import { STORAGE } from "../../apps/storage.ts";
 import { Practice } from "../../site/src/practice.ts";
@@ -51,7 +51,7 @@ import { canMark } from "../src/prices.ts";
 import { post } from "../src/post.ts";
 import { Shooter, SHOT_MS } from "../../apps/holdfast/src/game.ts";
 import { BYTES_A_CALL, KEPT_BYTES, LIMITS, MAX_HELD_ASKING, MAX_HELD_EACH, newAccount, type ServerOptions, startServer } from "../src/server.ts";
-import { giftsFor, storable } from "../src/space.ts";
+import { bytesOf, giftsFor, storable } from "../src/space.ts";
 import { NothingGiven, Unsure } from "../src/stock.ts";
 import { shows } from "./shows.ts";
 
@@ -83,7 +83,7 @@ before(async () => {
     client,
     pace,
     behindProxy: true,
-    limits: { callsPerSecond: 200, faucet: 3 },
+    limits: { callsPerSecond: 200, faucet: 6 },
     onError: (e) => errors.push(e),
     status: {
       network: NETWORKS.local,
@@ -1915,7 +1915,7 @@ test("one address gets tokens for a third of the memory that is free, and whoeve
     (await fetch("http://127.0.0.1:9764/faucet", { method: "POST", headers: { "x-forwarded-for": who }, body: JSON.stringify({ engine, tokens }) })).status;
   /** How many tokens it gets until it is refused. */
   const all = async (who: string) => {
-    for (let sum = 0; ; sum += 20) if ((await ask(who)) === 429) return sum;
+    for (let sum = 0; ; sum += 6) if ((await ask(who, 6)) === 429) return sum;
   };
   const pass = passer(t);
   const first = await all("4.3.0.2");
@@ -1939,6 +1939,54 @@ test("one address gets tokens for a third of the memory that is free, and whoeve
   assert(await all("4.3.0.3") <= storable({ memory }) / 2);
   memory = 0.549;
   assert.equal(await ask("4.3.0.4", 20), 200);
+});
+
+for (const [size, port, stated] of [["2G", 9785, 40], ["4G", 9789, 80]] as const) {
+  test(`with ${size} at least ${stated} players a day get in beside programs that keep asking behind the same address`, async (t) => {
+    let memory = 0, stores = false;
+    const left = () => storable({ memory }, size);
+    t.after(await startServer({
+      ...options, port, limits: { callsPerSecond: 5000, faucet: giftsFor(size) },
+      // The gateway counts with ENGINE_MEMORY, which may be another size.
+      room: () => ({ freeGb: 42, memory: 0.55 - (left() * 1e6) / bytesOf(ENGINE_MEMORY) }),
+      faucet: async (_to, _stellar, _own, tokens = 20) => (stores && (memory += (tokens * 1e6) / bytesOf(size)), false),
+    }));
+    const engine = toBase58(operator.account.address);
+    const most = async (who: string, tokens?: number) => {
+      for (let i = 0; ; i++) {
+        const { status } = await fetch(`http://127.0.0.1:${port}/faucet`, { method: "POST", headers: { "x-forwarded-for": who }, body: JSON.stringify({ engine, tokens }) });
+        if (status !== 200) return i;
+      }
+    };
+    const pass = passer(t);
+    for (const used of [0.02, 0.3]) for (const isStored of [false, true]) {
+      [memory, stores] = [used, isStored];
+      const who = `4.7.${used * 100}.${+isStored}`, state = `${used} in use, ${isStored ? "stored" : "held"}`;
+      const third = left() / 3;
+      let programs = 0, players = 0;
+      for (let hour = 0; hour < 24; hour++) {
+        programs += await most(who);
+        players += await most(who, 6);
+        if (!hour) assert(programs > 1 && programs * 20 <= third / 2 && programs * 20 + players * 6 <= third, `${programs} and ${players} at once, ${state}`);
+        pass(3_600_000);
+      }
+      assert(players >= stated, `${players} players, ${state}`);
+      assert(programs * 20 <= third / 2 + giftsFor(size) * 10, `${programs} programs, ${state}`);
+    }
+  });
+}
+
+test("programs beside the gateway start again however little can still be stored", async (t) => {
+  const given: boolean[] = [];
+  t.after(await startServer({
+    ...options, port: 9797, behindProxy: false, here: 10, limits: { callsPerSecond: 5000, faucet: 6 }, room: () => ({ freeGb: 42, memory: 0.549 }),
+    faucet: async (_to, _stellar, own) => (given.push(own), false),
+  }));
+  const engine = toBase58(operator.account.address);
+  const ask = async () => (await fetch("http://127.0.0.1:9797/faucet", { method: "POST", body: JSON.stringify({ engine }) })).status;
+  for (let i = 0; i < 60; i++) assert.equal(await ask(), 200, `request ${i}`);
+  assert.equal(await ask(), 429);
+  assert.deepEqual(given, Array(60).fill(true));
 });
 
 test("a request that the faucet gave nothing for takes nothing from an address, unless it asks thousands of times", async (t) => {
@@ -1967,12 +2015,12 @@ test("the faucet and the calls are limited per caller", async (t) => {
   assert.equal((await call("/faucet", { engine }, "9.9.9.9, 2.2.2.2")).status, 429);
   assert.equal((await call("/faucet", { engine }, "3.3.3.3")).status, 200);
   // Who asks for less may ask more often, up to a point, with an account on Stellar or without.
-  const small = await Promise.all(Array.from({ length: 11 }, () => call("/faucet", { engine, tokens: 1 }, "5.5.5.5")));
-  assert.deepEqual([200, 429].map((code) => small.filter(({ status }) => status === code).length), [10, 1]);
+  const small = await Promise.all(Array.from({ length: 21 }, () => call("/faucet", { engine, tokens: 1 }, "5.5.5.5")));
+  assert.deepEqual([200, 429].map((code) => small.filter(({ status }) => status === code).length), [20, 1]);
   const stellar = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
   const accounts = [];
-  for (let i = 0; i < 11; i++) accounts.push((await call("/faucet", { engine, stellar, tokens: 1 }, "6.6.6.6")).status);
-  assert.deepEqual(accounts, [...Array(10).fill(200), 429]);
+  for (let i = 0; i < 21; i++) accounts.push((await call("/faucet", { engine, stellar, tokens: 1 }, "6.6.6.6")).status);
+  assert.deepEqual(accounts, [...Array(20).fill(200), 429]);
   const full = [];
   for (let i = 0; i < 4; i++) full.push((await call("/faucet", { engine, stellar }, "6.6.6.7")).status);
   assert.deepEqual(full, [200, 200, 200, 429]);
@@ -1994,7 +2042,7 @@ test("the faucet and the calls are limited per caller", async (t) => {
     assert.equal(asked.status, 200);
   }
   // Strangers get less, as what they store fills the engine's memory.
-  assert.deepEqual(askers, [...Array(4 + 10 + 10 + 3 + 3).fill("stranger"), ...Array(3).fill("own")]);
+  assert.deepEqual(askers, [...Array(4 + 20 + 20 + 3 + 3).fill("stranger"), ...Array(3).fill("own")]);
   // A large body takes as long as many calls, and is charged like them.
   t.after(await startServer({ ...options, port: 9627, limits: { callsPerSecond: 0.5, faucet: 1 } }));
   const large = { ...visitor, method: "POST", body: JSON.stringify({ method: "nothing", params: "x".repeat(400_000) }) };
