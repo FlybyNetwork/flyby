@@ -37,7 +37,7 @@ import {
 } from "@flyby/sdk";
 import { engineCode } from "../src/artifacts.ts";
 import type { Block } from "../src/journal.ts";
-import { whole } from "../src/member.ts";
+import { startMember, whole } from "../src/member.ts";
 import { XLM_LOW } from "../src/session.ts";
 import { uploadCode } from "../src/stellar.ts";
 import { type Compared, ENDS, verdict } from "../src/verdict.ts";
@@ -256,6 +256,27 @@ test("old blocks that went can still be checked, from the first one or from a st
     t.diagnostic(`${Math.round((Date.now() - began) / 1000)} s: ${verdict(done).text}`);
     assert.equal(verdict(done).code, ENDS.right);
     assert.equal(!!done!.from, recent);
+  }
+  if (!hasState) return;
+  const folder = mkdtempSync(join(tmpdir(), "flyby-member-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  let begun = 0;
+  // The second time it goes on in the folder that the first one left.
+  for (const recent of [true, false]) {
+    const member = await startMember({
+      session: `${URL}/`, dir: folder, host: "127.0.0.1", port: 9642, recent, stellar: net,
+      report: (event: { kind?: string; block?: number }) => event.kind === "begins" && (begun = event.block!),
+      onExit: (why) => t.diagnostic(why),
+    });
+    try {
+      const at = async () => (await (await fetch(`${member.url}status`)).json()) as { state: string; block: number };
+      let from = 0;
+      await until("a member to watch", async () => begun > 1 && (await at()).state === "watching" && (from = (await at()).block) >= begun, 60);
+      await flyby.faucet(flyby.wallet(randomBytes(32)).account.address);
+      await until("a member to run more blocks", async () => (await at()).block > from, 60);
+    } finally {
+      await member.stop();
+    }
   }
 });
 
