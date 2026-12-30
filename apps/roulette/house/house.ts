@@ -207,9 +207,7 @@ export async function startHouse(flyby: Flyby, app: string, file: string, report
   async function watch() {
     const last = Math.floor((Date.now() - BETS_MS - LATE_MS) / ROUND_MS);
     let stuck: number | undefined, isWell = true;
-    // One that is yet to come was noted by a clock that was ahead, and nobody knows what it passed over.
-    const next = (saved.next ?? 0) > roundAt(Date.now()).round + 1 ? 0 : saved.next ?? 0;
-    for (let round = Math.max(next, last - LOOK_BACK); round <= last; round++) {
+    for (let round = Math.max(saved.next ?? 0, last - LOOK_BACK); round <= last; round++) {
       const over = await isOver(app, round).catch((e) => (failed(`end ${round}`, e), isWell = false));
       if (!over) stuck ??= round;
     }
