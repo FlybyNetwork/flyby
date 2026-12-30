@@ -17,7 +17,6 @@ const timers: { then: () => void; ms: number }[] = [];
 let time = 0;
 Object.assign(globalThis, {
   document: { getElementById: part },
-  fetch: async () => ({ json: async () => ({ app: "APP", home: "HOME" }) }),
   setTimeout: (then: () => void, ms: number) => void timers.push({ then, ms }),
   setInterval: (then: () => void) => { tick = then; },
 });
@@ -26,10 +25,11 @@ mock.method(performance, "now", () => time);
 
 /** The locks that Stellar knows of, and what the session has, by the lock's number. */
 let locked: bigint | undefined;
+let [isDown, isMute] = [false, true];
 const here = new Map<bigint, object>();
 const asked: (bigint | undefined)[] = [];
 const calls: { delegation: bigint; round: bigint; blue: boolean }[] = [];
-let saved = { red: 0, blue: 0, even: 0 };
+let saved = { red: 1, blue: 1, even: 0 };
 let [funds, refuses] = [0, ""];
 let answers = Promise.withResolvers<void>();
 let shown: () => Promise<void> = async () => {};
@@ -49,31 +49,34 @@ mock.module("@flyby/sdk", { namedExports: {
   },
   until: (_: number, met: () => Promise<boolean>) => new Promise<void>((done, fail) => {
     const again = async () => {
-      const isMet = await met();
+      const isMet = await met().catch(() => false);
       if (isMet) done();
       return isMet;
     };
     poll = { again, giveUp: () => fail(new Error("This is taking longer than it should")) };
     void again();
   }),
-  openFlyby: async () => ({
-    status: {}, client: {},
-    wallet: () => ({ account: { address: "ME" } }),
-    record: async () => { asked.push(locked); return locked && { delegation: locked }; },
-    watch: ({ read, show }: { read: () => Promise<unknown>; show: (state: unknown) => void }) => {
-      shown = async () => show(await read());
-      void shown();
-      return { again: () => shown() };
-    },
-  }),
 } });
-mock.module("@flyby/sdk/bindings/stellar/board/index.js", { namedExports: { Client: class { rounds = async () => ({ result: { unwrap: () => saved } }); } } });
+mock.module("../../join.ts", { namedExports: { join: async () => ({ contracts: { app: "APP", home: "HOME" }, flyby: {
+  status: {}, client: {},
+  wallet: () => ({ account: { address: "ME" } }),
+  record: async () => {
+    asked.push(locked);
+    if (isDown) throw new Error("fetch failed");
+    return locked && { delegation: locked };
+  },
+  watch: ({ read, show }: { read: () => Promise<unknown>; show: (state: unknown) => void }) => {
+    shown = async () => show(await read());
+    void shown();
+    return { again: () => shown() };
+  },
+} }) } });
+mock.module("@flyby/sdk/bindings/stellar/board/index.js", { namedExports: { Client: class { rounds = async () => { if (isMute) throw new Error("fetch failed"); return { result: { unwrap: () => saved } }; }; } } });
 mock.module("./board.ts", { namedExports: { Board: { v0_1: {
   board: { view: async ({ args }: { args: { delegation: bigint } }) => ({ value: here.get(args.delegation) ?? null }) },
   press: { invocation: (_: unknown, __: unknown, args: object) => args },
 } } } });
 mock.module("../../buttons.ts", { namedExports: { $: part, whyNot: (e: Error) => e.message } });
-mock.module("../../gateway.ts", { namedExports: { GATEWAY: "" } });
 mock.module("../../lent.ts", { namedExports: { keysFor: () => ({ player: new Uint8Array(32) }) } });
 mock.module("../../storage.ts", { namedExports: { fund: async () => { funds++; if (refuses) throw new Error("The faucet is empty"); } } });
 
@@ -88,6 +91,14 @@ await settle();
 test("a page that opens before the board is there finds it once it is", async () => {
   assert.equal(part("red").disabled, true);
   assert.deepEqual(asked, [undefined]);
+  // What is saved needs no session, and is asked for until Stellar answers.
+  const first = poll;
+  poll!.giveUp();
+  await settle();
+  assert.notEqual(poll, first);
+  isMute = false;
+  assert.equal(await poll!.again(), true);
+  assert.equal(text("saved"), "Red 1, Blue 1");
   // Stellar has the lock some seconds before the session has the board.
   locked = 7n;
   await wait();
@@ -163,6 +174,7 @@ test("a board that went home and came back is found under its new number", async
   await shown();
   assert.equal(part("blue").disabled, true);
   assert.match(text("notice"), /isn't on the session now/);
+  assert.deepEqual([text("round"), text("reds"), text("won")], ["–", "–", "–"]);
   press("blue");
   assert.equal(calls.length, 6);
   await wait();
@@ -173,6 +185,33 @@ test("a board that went home and came back is found under its new number", async
   press("blue");
   await settle();
   assert.equal(calls.at(-1)!.delegation, 8n);
+});
+
+test("what the owner took back on Stellar isn't said to be on its way, and a silent Stellar isn't a board that has gone", async () => {
+  here.set(8n, board({ red_rounds: 5n, blue_rounds: 2n, round: 9n }));
+  await shown();
+  await settle();
+  assert.equal(text("saved"), "Red 4, Blue 2. Round 8 isn't there yet");
+  here.clear();
+  locked = undefined;
+  isDown = true;
+  await shown();
+  await wait();
+  assert.match(text("notice"), /^Stellar doesn't answer/);
+  assert.match(text("saved"), /isn't there yet$/);
+  isDown = false;
+  await wait();
+  assert.match(text("notice"), /isn't on the session now/);
+  assert.equal(await poll!.again(), true);
+  assert.equal(text("saved"), "Red 4, Blue 2");
+  // One that ended as the board went home.
+  saved = { red: 4, blue: 3, even: 1 };
+  await wait();
+  assert.equal(text("saved"), "Red 4, Blue 3");
+  locked = 9n;
+  here.set(9n, board({ red_rounds: 4n, blue_rounds: 2n, round: 8n }));
+  await wait();
+  assert.equal(part("blue").disabled, false);
 });
 
 test("a press that fails says why, and the next one tries again", async () => {

@@ -247,6 +247,8 @@ impl FlybyApp for Board {
         self.rounds.at_mut(&delegation).delete_exclusive();
         self.clocks.at_mut(&delegation).delete_exclusive();
         // The presses stay behind. To delete them, this would have to wait for a block without any.
+        // Pages read again after this, and see that the board has gone.
+        log_event(&ChangedEvent { delegation });
         port.client().release(delegation, rounds.to_state());
     }
 }

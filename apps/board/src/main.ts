@@ -1,7 +1,7 @@
-import { engineAddress, gas, needsTokens, openFlyby, readOptions, run, until } from "@flyby/sdk";
+import { engineAddress, gas, needsTokens, readOptions, run, until } from "@flyby/sdk";
 import { Client as Home } from "@flyby/sdk/bindings/stellar/board/index.js";
 import { $, whyNot } from "../../buttons.ts";
-import { GATEWAY } from "../../gateway.ts";
+import { join } from "../../join.ts";
 import { keysFor } from "../../lent.ts";
 import { fund } from "../../storage.ts";
 import { Board } from "./board.ts";
@@ -16,12 +16,7 @@ const SIDES = ["red", "blue"] as const;
 type View = NonNullable<Awaited<ReturnType<typeof read>>>;
 const say = (text: string) => { $("notice").textContent = text; };
 
-const contracts = await (await fetch("/app.json")).json();
-// Only the session that `deploy.ts` made this page for, whatever answers at the gateway's address.
-const flyby = await openFlyby(GATEWAY, { expect: contracts }).catch((e) => {
-  say("Can't reach the session. Start it, then reload the page.");
-  throw e;
-});
+const { flyby, contracts } = await join();
 const app = engineAddress(contracts.app);
 const onStellar = new Home({ ...readOptions(flyby.status.network), contractId: contracts.home });
 
@@ -32,8 +27,10 @@ let view: View | null = null;
 let ends = 0;
 let sent = 0;
 let isLooking = false;
+/** Whether Stellar didn't answer when it was asked for the board. */
+let isSilent = false;
 /** How many rounds have ended here, and how many of them Stellar has. */
-let [rounds, saved] = [0, 0];
+let [rounds, saved] = [0, -1];
 let isSaving = false;
 
 async function read() {
@@ -48,7 +45,10 @@ function show(now: View | null) {
   view = now;
   for (const side of SIDES) $<HTMLButtonElement>(side).disabled = !now;
   ends = now?.ms_left ? performance.now() + Number(now.ms_left) : 0;
-  if (!now) return void look(delegation === undefined && !before ? 0 : AGAIN_MS);
+  if (!now) {
+    for (const id of ["round", "reds", "blues", "won"]) $(id).textContent = "–";
+    return void look(delegation === undefined && !before ? 0 : AGAIN_MS);
+  }
   $("lead").textContent = String(now.lead);
   $("round").textContent = String(now.round);
   $("reds").textContent = String(now.red);
@@ -67,11 +67,18 @@ async function look(wait: number) {
   if (isLooking) return;
   isLooking = true;
   if (wait) {
-    say("The board isn't on the session now. This page goes on once it's back.");
+    say(isSilent ? "Stellar doesn't answer. This page keeps trying." : "The board isn't on the session now. This page goes on once it's back.");
     await new Promise((done) => setTimeout(done, wait));
   }
-  delegation = (await flyby.record(contracts.home, KEY).catch(console.warn))?.delegation;
+  isSilent = false;
+  const lock = await flyby.record(contracts.home, KEY).catch((e) => {
+    console.warn(e);
+    isSilent = true;
+  });
+  delegation = lock?.delegation;
   isLooking = false;
+  // With the board at home, Stellar has all rounds that there are.
+  if (!lock && !isSilent) void save(0);
   if (delegation === undefined) void look(AGAIN_MS);
   else void watch.again();
 }

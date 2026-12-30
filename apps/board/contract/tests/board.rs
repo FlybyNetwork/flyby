@@ -156,6 +156,11 @@ fn sent(result: &TransactResult) -> Vec<(Rounds, bool)> {
     sent.collect()
 }
 
+/// Whether pages are told to read again.
+fn is_told(result: &TransactResult) -> bool {
+    !result.filter_events::<ChangedEvent>(&who("board")).is_empty()
+}
+
 fn fails(result: TransactResult, with: BoardError) {
     assert_eq!(result.assert_abort_as::<BoardError>(), with);
 }
@@ -325,6 +330,7 @@ fn it_goes_home_while_people_press_but_not_in_a_block_that_ends_a_round() {
     g.presses(1, true, 2);
     g.press("alice", 1, true).assert_success();
     let home = g.close();
+    assert!(is_told(&home), "pages read again and see that it has gone");
     home.assert_success();
     assert_eq!(sent(&home), [(won(0, 0, 0), true)]);
     let g = Game::new();
