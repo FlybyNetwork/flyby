@@ -1,23 +1,1048 @@
-28 December 2026, 09:52 to 10:13 UTC, commit 0312dd68. A new home folder with empty caches on a PC:
-AMD Ryzen 7 9850X3D, limited to 6 of its 16 threads and with other jobs running. Ubuntu 24.04.4 under WSL2, Node 24.24.0, Rust 1.101.0.
+Three first starts, each from a fresh clone and with empty caches, until every page answered. Rust or Docker was there already, and isn't counted:
 
-From a fresh clone to every page:
+ 212 s  npm start -- --release, on a PC with 6 threads of an AMD Ryzen 7 9850X3D. 78 of them went into building Thruput's release of the engine
+ 201 s  docker compose up, on the same PC with all of its 16 threads
+ 627 s  docker compose up, on a laptop from 2016
 
-  29 s  npm ci
- 189 s  npm start, until it printed every address. 86 of them went into building the engine
- 218 s  together
+Without --release, npm start downloads the engine instead of building it. That isn't measured yet.
+The two with Docker are at the end. This is all that evidence/first-start.sh built printed. The PC runs Linux under WSL2, and nothing else was
+running on it. The number in front of each line says how many seconds its step had taken by then.
 
-With that running:
+== The engine is built. 2026-12-30 12:09 UTC, AMD Ryzen 7 9850X3D 8-Core Processor, 6 of 16 threads and 8 GB of memory, load 1.08
+Ubuntu 24.04.5 LTS, Node v24.24.0, npm 11.21.3, git, curl, a C compiler and libdbus. A new user with an empty home folder
 
-  77 s  npm run example, on this session
-   1 s  npm run new -- garden
-  61 s  npm run contracts -- garden, the first time
-  23 s  npm run dev -w @flyby/garden, until its page was up
+$ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    0 s | info: downloading installer
+    0 s | info: profile set to default
+    0 s | info: default host tuple is x86_64-unknown-linux-gnu
+    0 s | info: syncing channel updates for stable-x86_64-unknown-linux-gnu
+    1 s | info: latest update on 2026-12-24 for version 1.101.0 (4fe83d837 2026-12-22)
+    1 s | info: downloading 6 components
+    8 s | info: default toolchain set to stable-x86_64-unknown-linux-gnu
+    8 s | 
+    8 s |   stable-x86_64-unknown-linux-gnu installed - rustc 1.101.0 (4fe83d837 2026-12-22)
+    8 s | 
+    8 s | 
+    8 s | Rust is installed now. Great!
+    8 s | 
+    8 s | To get started you may need to restart your current shell.
+    8 s | This would reload your PATH environment variable to include
+    8 s | Cargo's bin directory ($HOME/.cargo/bin).
+    8 s | 
+    8 s | To configure your current shell, you need to source the
+    8 s | corresponding env file under $HOME/.cargo.
+    8 s | 
+    8 s | Consider running the right command for your shell (note the leading DOT):
+    8 s | . "$HOME/.cargo/env" # For sh/ash/dash/pdksh/bash
+    8 s | cargo:rerun-if-env-changed=CC_x86_64-unknown-linux-gnu
+    8 s | CC_x86_64-unknown-linux-gnu = None
+    8 s | cargo:rerun-if-env-changed=CC_x86_64_unknown_linux_gnu
+    8 s | CC_x86_64_unknown_linux_gnu = None
+    8 s | cargo:rerun-if-env-changed=HOST_CC
+    8 s | HOST_CC = None
+    8 s | cargo:rerun-if-env-changed=CC
+    8 s | CC = None
+    8 s | cargo:rerun-if-env-changed=CC_ENABLE_DEBUG_OUTPUT
+    8 s | cargo:rerun-if-env-changed=CPATH
+    8 s | cargo:rerun-if-env-changed=C_INCLUDE_PATH
+    8 s | cargo:rerun-if-env-changed=CPLUS_INCLUDE_PATH
+    8 s | cargo:rerun-if-env-changed=OBJC_INCLUDE_PATH
+    8 s | cargo:rerun-if-env-changed=OBJCPLUS_INCLUDE_PATH
+    8 s | cargo:rerun-if-env-changed=COMPILER_PATH
+    8 s | cargo:rerun-if-env-changed=SOURCE_DATE_EPOCH
+    8 s | cargo:rerun-if-env-changed=GCC_EXEC_PREFIX
+    8 s | cargo:rerun-if-env-changed=CRATE_CC_NO_DEFAULTS
+    8 s | CRATE_CC_NO_DEFAULTS = None
+    8 s | cargo:rerun-if-env-changed=CPPFLAGS
+    8 s | CPPFLAGS = None
+    8 s | cargo:rerun-if-env-changed=HOST_CPPFLAGS
+    8 s | HOST_CPPFLAGS = None
+    8 s | cargo:rerun-if-env-changed=CPPFLAGS_x86_64_unknown_linux_gnu
+    8 s | CPPFLAGS_x86_64_unknown_linux_gnu = None
+    8 s | cargo:rerun-if-env-changed=CPPFLAGS_x86_64-unknown-linux-gnu
+    8 s | CPPFLAGS_x86_64-unknown-linux-gnu = None
+    8 s | cargo:rerun-if-env-changed=CFLAGS
+    8 s | CFLAGS = None
+    8 s | cargo:rerun-if-env-changed=HOST_CFLAGS
+    8 s | HOST_CFLAGS = None
+    8 s | cargo:rerun-if-env-changed=CFLAGS_x86_64_unknown_linux_gnu
+    8 s | CFLAGS_x86_64_unknown_linux_gnu = None
+    8 s | cargo:rerun-if-env-changed=CFLAGS_x86_64-unknown-linux-gnu
+    8 s | CFLAGS_x86_64-unknown-linux-gnu = None
+= 8 s
+Rust is one of the tools here, so its time isn't counted
 
-The stellar tool, 30.1.0:
+$ git clone /flyby.bundle flyby
+    0 s | Cloning into 'flyby'...
+= 1 s
 
-   1 s  Stellar's installer, with --dir="$PWD/.tools/bin" and without sudo. npm run contracts then found it there
- 303 s  cargo install stellar-cli --locked --root .tools. It failed: this Linux had no dbus-1.pc, and installing that needs sudo
+Commit 460fc075 of 2026-12-30 12:03:44 +0000
+
+$ npm start -- --release
+    1 s | 
+    1 s | > flyby@0.1.0 prestart
+    1 s | > node old-node.cjs
+    1 s | 
+    1 s | 
+    1 s | > flyby@0.1.0 start
+    1 s | > node start.ts --release
+    1 s | 
+    3 s | npm warn deprecated @ledgerhq/hw-transport-webusb@6.29.12: This package is no longer maintained. Use @ledgerhq/device-transport-kit-web-hid instead.
+    3 s | npm warn deprecated @ledgerhq/errors@6.37.0: This package is no longer maintained and will not receive updates. Published versions remain available.
+    3 s | npm warn deprecated @stellar/freighter-api@6.0.0: @stellar/freighter-api is deprecated. Use @stellar/varial-sdk for new features. Bug fixes continue for now.
+   11 s | 
+   11 s | added 221 packages, and audited 239 packages in 10s
+   11 s | 
+   11 s | 48 packages are looking for funding
+   11 s |   run `npm fund` for details
+   11 s | 
+   11 s | found 0 vulnerabilities
+   11 s | Installing Thruput 0.49.1. This takes a few minutes, once.
+   11 s |     Updating crates.io index
+   12 s |  Downloading crates ...
+   12 s |   Downloaded thruput v0.49.1
+   12 s |   Installing thruput v0.49.1
+   12 s |     Updating crates.io index
+   15 s | warning: package `pin-project-lite v0.2.17` in Cargo.lock is yanked in registry `crates-io`
+   15 s | warning: package `serde v1.0.229` in Cargo.lock is yanked in registry `crates-io`
+   15 s | warning: package `serde_core v1.0.229` in Cargo.lock is yanked in registry `crates-io`
+   15 s | warning: package `serde_derive v1.0.229` in Cargo.lock is yanked in registry `crates-io`
+   16 s |     Updating crates.io index
+   17 s |  Downloading crates ...
+   17 s |   Downloaded adler2 v2.0.1
+   17 s |   Downloaded anstyle-query v1.1.5
+   17 s |   Downloaded anstream v1.0.0
+   17 s |   Downloaded annotate-snippets v0.12.16
+   17 s |   Downloaded block-buffer v0.12.1
+   17 s |   Downloaded allocator-api2 v0.2.21
+   17 s |   Downloaded by_address v1.2.1
+   17 s |   Downloaded castaway v0.2.4
+   17 s |   Downloaded byteorder v1.5.0
+   17 s |   Downloaded async-trait v0.1.92
+   17 s |   Downloaded autocfg v1.5.1
+   17 s |   Downloaded block-buffer v0.10.4
+   17 s |   Downloaded approx v0.5.1
+   17 s |   Downloaded atomic-waker v1.1.2
+   17 s |   Downloaded anstyle v1.0.14
+   17 s |   Downloaded anstyle-parse v1.0.0
+   17 s |   Downloaded axum-core v0.5.6
+   17 s |   Downloaded futures-sink v0.3.34
+   17 s |   Downloaded futures-core v0.3.34
+   17 s |   Downloaded cfg_aliases v0.2.2
+   17 s |   Downloaded heck v0.5.0
+   17 s |   Downloaded crypto-common v0.2.2
+   17 s |   Downloaded crate-git-revision v0.0.9
+   17 s |   Downloaded cpufeatures v0.3.1
+   17 s |   Downloaded arraydeque v0.5.1
+   17 s |   Downloaded equivalent v1.0.2
+   17 s |   Downloaded bs58 v0.5.1
+   17 s |   Downloaded futures-task v0.3.34
+   17 s |   Downloaded errno v0.3.14
+   17 s |   Downloaded darling_macro v0.24.1
+   17 s |   Downloaded cfg-if v1.0.5
+   17 s |   Downloaded colorchoice v1.0.5
+   17 s |   Downloaded generic-array v0.14.7
+   17 s |   Downloaded hash32 v0.3.1
+   17 s |   Downloaded escape-bytes v0.1.1
+   17 s |   Downloaded cpufeatures v0.2.17
+   17 s |   Downloaded fnv v1.0.7
+   17 s |   Downloaded futures-io v0.3.34
+   17 s |   Downloaded ident_case v1.0.1
+   17 s |   Downloaded document-features v0.2.12
+   17 s |   Downloaded futures-macro v0.3.34
+   17 s |   Downloaded clap_lex v1.1.1
+   17 s |   Downloaded crypto-common v0.1.7
+   17 s |   Downloaded dunce v1.0.5
+   17 s |   Downloaded dyn-clone v1.0.20
+   17 s |   Downloaded lazy_static v1.5.1
+   17 s |   Downloaded critical-section v1.2.0
+   17 s |   Downloaded data-encoding v2.11.1
+   17 s |   Downloaded either v1.18.0
+   17 s |   Downloaded find-msvc-tools v0.1.14
+   17 s |   Downloaded displaydoc v0.2.7
+   17 s |   Downloaded is_terminal_polyfill v1.70.2
+   17 s |   Downloaded bitflags v2.13.2
+   17 s |   Downloaded bytes v1.12.1
+   17 s |   Downloaded fs_extra v1.3.0
+   17 s |   Downloaded form_urlencoded v1.2.3
+   17 s |   Downloaded cmov v0.5.4
+   17 s |   Downloaded idna_adapter v1.2.2
+   17 s |   Downloaded curve25519-dalek-derive v0.1.1
+   17 s |   Downloaded convert_case v0.10.0
+   17 s |   Downloaded jsonrpsee-types v0.26.1
+   17 s |   Downloaded itoa v1.0.18
+   17 s |   Downloaded core_detect v1.0.0
+   17 s |   Downloaded digest v0.10.7
+   17 s |   Downloaded mime v0.3.17
+   17 s |   Downloaded encoding_rs_io v0.1.8
+   17 s |   Downloaded cmake v0.1.58
+   17 s |   Downloaded ref-cast-impl v1.0.27
+   17 s |   Downloaded filetime v0.2.29
+   17 s |   Downloaded num-conv v0.2.2
+   17 s |   Downloaded tower-layer v0.3.3
+   17 s |   Downloaded time-core v0.1.9
+   17 s |   Downloaded tokio-macros v2.7.2
+   17 s |   Downloaded rustc_version v0.4.1
+   17 s |   Downloaded clap_derive v4.6.7
+   17 s |   Downloaded fastrand v2.5.0
+   17 s |   Downloaded matchers v0.2.0
+   17 s |   Downloaded route-recognizer v0.3.1
+   17 s |   Downloaded proc-macro-crate v3.5.0
+   17 s |   Downloaded linkme-impl v0.3.37
+   17 s |   Downloaded potential_utf v0.1.6
+   17 s |   Downloaded rand_pcg v0.10.2
+   17 s |   Downloaded crc32fast v1.5.2
+   17 s |   Downloaded getrandom v0.2.17
+   17 s |   Downloaded ref-cast v1.0.27
+   17 s |   Downloaded want v0.3.2
+   17 s |   Downloaded multiversion_no_op v1.0.0
+   17 s |   Downloaded http-body v1.1.0
+   17 s |   Downloaded palette_math v0.7.7
+   17 s |   Downloaded percent-encoding v2.3.2
+   17 s |   Downloaded utf8_iter v1.0.4
+   17 s |   Downloaded httpdate v1.0.3
+   17 s |   Downloaded rand_chacha v0.3.1
+   17 s |   Downloaded lru-slab v0.1.3
+   17 s |   Downloaded ctutils v0.4.5
+   17 s |   Downloaded foldhash v0.2.0
+   17 s |   Downloaded rtoolbox v0.0.6
+   17 s |   Downloaded powerfmt v0.2.0
+   17 s |   Downloaded rustc-hash v2.1.3
+   17 s |   Downloaded digest v0.11.3
+   17 s |   Downloaded ed25519 v3.0.0
+   17 s |   Downloaded linkme v0.3.37
+   17 s |   Downloaded futures-channel v0.3.34
+   17 s |   Downloaded ipnet v2.12.2
+   17 s |   Downloaded keccak v0.2.2
+   17 s |   Downloaded line-clipping v0.3.8
+   17 s |   Downloaded deranged v0.5.8
+   17 s |   Downloaded http-range-header v0.4.2
+   17 s |   Downloaded jsonrpsee v0.26.1
+   17 s |   Downloaded openssl-probe v0.2.1
+   17 s |   Downloaded serde_spanned v1.1.1
+   17 s |   Downloaded getrandom v0.3.4
+   17 s |   Downloaded instability v0.3.14
+   17 s |   Downloaded lock_api v0.4.14
+   17 s |   Downloaded nu-ansi-term v0.50.3
+   17 s |   Downloaded palette_derive v0.7.7
+   17 s |   Downloaded rand_core v0.6.4
+   17 s |   Downloaded module-lattice v0.2.3
+   17 s |   Downloaded rand_core v0.10.1
+   17 s |   Downloaded num_threads v0.1.7
+   17 s |   Downloaded pin-project-internal v1.1.13
+   17 s |   Downloaded thruput-contract-util v0.67.0
+   17 s |   Downloaded chacha20 v0.10.2
+   17 s |   Downloaded base64 v0.22.1
+   17 s |   Downloaded rpassword v7.5.4
+   17 s |   Downloaded toml_writer v1.1.2+spec-1.1.0
+   17 s |   Downloaded pkg-config v0.3.34
+   17 s |   Downloaded thruput-encoding v0.49.1
+   17 s |   Downloaded thruput-exn v0.67.0
+   17 s |   Downloaded thruput-bundle-identity v0.49.1
+   17 s |   Downloaded mime_guess v2.0.5
+   17 s |   Downloaded ratatui-crossterm v0.1.2
+   17 s |   Downloaded zeroize v1.9.1
+   17 s |   Downloaded serde_urlencoded v0.7.1
+   17 s |   Downloaded which v8.0.6
+   17 s |   Downloaded rand_core v0.9.5
+   17 s |   Downloaded const-oid v0.10.2
+   17 s |   Downloaded quote v1.0.47
+   17 s |   Downloaded futures v0.3.34
+   17 s |   Downloaded getrandom v0.4.3
+   17 s |   Downloaded jsonrpsee-proc-macros v0.26.1
+   17 s |   Downloaded kasuari v0.4.13
+   17 s |   Downloaded indoc v2.0.7
+   17 s |   Downloaded jobserver v0.1.35
+   18 s |   Downloaded clap_complete v4.6.11
+   18 s |   Downloaded sha1 v0.10.7
+   18 s |   Downloaded serde_derive_internals v0.30.0
+   18 s |   Downloaded thread_local v1.1.10
+   18 s |   Downloaded hex v0.4.3
+   18 s |   Downloaded untrusted v0.9.0
+   18 s |   Downloaded tower-service v0.3.3
+   18 s |   Downloaded thruput-x23-transport v0.49.1
+   18 s |   Downloaded jsonrpsee-http-client v0.26.1
+   18 s |   Downloaded zerofrom v0.1.8
+   18 s |   Downloaded darling v0.24.1
+   18 s |   Downloaded hybrid-array v0.4.15
+   18 s |   Downloaded ppv-lite86 v0.2.21
+   18 s |   Downloaded rustls-native-certs v0.8.4
+   18 s |   Downloaded litemap v0.8.3
+   18 s |   Downloaded pin-project-lite v0.2.17
+   18 s |   Downloaded scopeguard v1.2.0
+   18 s |   Downloaded base64 v0.23.1
+   18 s |   Downloaded strum_macros v0.28.0
+   18 s |   Downloaded matchit v0.8.4
+   18 s |   Downloaded subtle v2.6.1
+   18 s |   Downloaded once_cell v1.21.4
+   18 s |   Downloaded rustls-pki-types v1.15.1
+   18 s |   Downloaded zerovec-derive v0.11.6
+   18 s |   Downloaded quinn-udp v0.5.16
+   18 s |   Downloaded semver v1.0.28
+   18 s |   Downloaded rand_chacha v0.9.0
+   18 s |   Downloaded icu_provider v2.3.1
+   18 s |   Downloaded jsonrpsee-server v0.26.1
+   18 s |   Downloaded thruput-scp v0.73.0
+   18 s |   Downloaded thruput-syscall v0.73.0
+   18 s |   Downloaded signal-hook-mio v0.2.5
+   18 s |   Downloaded sync_wrapper v1.0.2
+   18 s |   Downloaded thruput-erc20-if v0.1.83
+   18 s |   Downloaded thruput-open-rpc-macros v0.49.1
+   18 s |   Downloaded thruput-rv32-lower v0.49.1
+   18 s |   Downloaded flate2 v1.1.10
+   18 s |   Downloaded thruput-rpc-api v0.4.0
+   18 s |   Downloaded clap v4.6.7
+   18 s |   Downloaded thruput-signed-op-if v0.1.83
+   18 s |   Downloaded jsonrpsee-core v0.26.1
+   18 s |   Downloaded thruput-view v0.73.0
+   18 s |   Downloaded thruput-node-rpc v0.73.0
+   18 s |   Downloaded thruput-xdr-macros v0.73.0
+   18 s |   Downloaded tracing-log v0.2.0
+   18 s |   Downloaded unicase v2.9.0
+   18 s |   Downloaded writeable v0.6.4
+   18 s |   Downloaded log v0.4.34
+   18 s |   Downloaded num-traits v0.2.19
+   18 s |   Downloaded yoke-derive v0.8.4
+   18 s |   Downloaded rustls-platform-verifier v0.5.3
+   18 s |   Downloaded litrs v1.0.0
+   18 s |   Downloaded lru v0.18.5
+   18 s |   Downloaded parking_lot_core v0.9.12
+   18 s |   Downloaded compact_str v0.9.1
+   18 s |   Downloaded derive_more v2.1.1
+   18 s |   Downloaded simdutf8 v0.1.5
+   18 s |   Downloaded parking_lot v0.12.5
+   18 s |   Downloaded pin-project v1.1.13
+   18 s |   Downloaded proc-macro2 v1.0.107
+   18 s |   Downloaded thruput-erc20-pausable-if v0.1.83
+   18 s |   Downloaded try-lock v0.2.5
+   18 s |   Downloaded zeroize_derive v1.5.0
+   18 s |   Downloaded same-file v1.0.6
+   18 s |   Downloaded toml v1.1.6+spec-1.1.0
+   18 s |   Downloaded smallvec v1.16.2
+   18 s |   Downloaded toml_datetime v1.1.1+spec-1.1.0
+   18 s |   Downloaded strum v0.28.0
+   18 s |   Downloaded thiserror-impl v2.0.21
+   18 s |   Downloaded thruput-erc20-permit-if v0.1.83
+   18 s |   Downloaded thruput-tx-validation v0.49.1
+   18 s |   Downloaded stable_deref_trait v1.2.1
+   18 s |   Downloaded thruput-build-info v0.49.1
+   18 s |   Downloaded sponge-cursor v0.1.0
+   18 s |   Downloaded thruput-spec v0.73.0
+   18 s |   Downloaded version_check v0.9.5
+   18 s |   Downloaded thruput-indexer v0.73.0
+   18 s |   Downloaded darling_core v0.24.1
+   18 s |   Downloaded thruput-signing v0.49.1
+   18 s |   Downloaded miniz_oxide v0.9.1
+   18 s |   Downloaded ml-dsa v0.1.1
+   18 s |   Downloaded toml_parser v1.1.3+spec-1.1.0
+   18 s |   Downloaded thruput-db-gateway v0.73.0
+   18 s |   Downloaded ratatui v0.30.2
+   18 s |   Downloaded thruput-json-rpc-client v0.49.1
+   18 s |   Downloaded simd-adler32 v0.3.10
+   18 s |   Downloaded aho-corasick v1.1.5
+   18 s |   Downloaded thruput-cli-macros v0.49.1
+   18 s |   Downloaded signal-hook v0.3.18
+   18 s |   Downloaded slab v0.4.12
+   18 s |   Downloaded thruput-contract-spec v0.67.0
+   18 s |   Downloaded icu_locale_core v2.3.0
+   18 s |   Downloaded stellar-strkey v1.0.0
+   18 s |   Downloaded zstd-safe v8.2.0
+   18 s |   Downloaded thruput-open-rpc v0.49.1
+   18 s |   Downloaded utf8parse v0.2.2
+   18 s |   Downloaded schemars_derive v1.2.3
+   18 s |   Downloaded signature v3.0.0
+   18 s |   Downloaded tempfile v3.27.0
+   18 s |   Downloaded thruput-hogd-backend v0.49.1
+   18 s |   Downloaded tokio-stream v0.1.19
+   18 s |   Downloaded thruput-node-types v0.73.0
+   18 s |   Downloaded tracing-core v0.1.36
+   18 s |   Downloaded unicode-truncate v2.0.1
+   18 s |   Downloaded thruput-spec-tool v0.67.0
+   18 s |   Downloaded idna v1.1.0
+   18 s |   Downloaded shlex v2.0.1
+   18 s |   Downloaded signal-hook-registry v1.4.8
+   18 s |   Downloaded strsim v0.11.1
+   18 s |   Downloaded thruput-access-control-if v0.1.83
+   18 s |   Downloaded thruput-event v0.67.0
+   18 s |   Downloaded rand v0.8.8
+   18 s |   Downloaded rustls-webpki v0.103.16
+   18 s |   Downloaded signal-hook v0.4.6
+   18 s |   Downloaded ed25519-dalek v3.0.0
+   18 s |   Downloaded indexmap v2.14.2
+   18 s |   Downloaded derive_more-impl v2.1.1
+   18 s |   Downloaded thruput-toolchain v0.49.1
+   18 s |   Downloaded rustversion v1.0.23
+   18 s |   Downloaded tinystr v0.8.4
+   18 s |   Downloaded serde_path_to_error v0.1.20
+   18 s |   Downloaded tinyvec v1.13.3
+   18 s |   Downloaded thruput-rv32-artifact v0.49.1
+   18 s |   Downloaded zerofrom-derive v0.1.8
+   18 s |   Downloaded serde_derive v1.0.229
+   18 s |   Downloaded synstructure v0.14.0
+   18 s |   Downloaded thiserror v2.0.21
+   18 s |   Downloaded soketto v0.8.1
+   18 s |   Downloaded hyper-rustls v0.27.10
+   18 s |   Downloaded static_assertions v1.1.0
+   18 s |   Downloaded sharded-slab v0.1.7
+   18 s |   Downloaded unicode-ident v1.0.26
+   18 s |   Downloaded yoke v0.8.3
+   18 s |   Downloaded thruput-xdr-common v0.19.1
+   18 s |   Downloaded tokio-rustls v0.26.6
+   18 s |   Downloaded thruput-trace v0.73.0
+   18 s |   Downloaded thruput-json-rpc-api v0.49.1
+   18 s |   Downloaded thruput-u256 v0.67.0
+   18 s |   Downloaded quinn v0.11.12
+   18 s |   Downloaded rand v0.9.5
+   18 s |   Downloaded thruput-xdr-derive v0.19.1
+   18 s |   Downloaded schemars v1.2.3
+   18 s |   Downloaded rand v0.10.3
+   18 s |   Downloaded httparse v1.10.1
+   18 s |   Downloaded thruput-domain-separator v0.67.0
+   18 s |   Downloaded thruput-client v0.49.1
+   18 s |   Downloaded http-body-util v0.1.5
+   18 s |   Downloaded cc v1.5.1
+   18 s |   Downloaded sha2 v0.11.1
+   18 s |   Downloaded toml_edit v0.25.15+spec-1.1.0
+   18 s |   Downloaded zmij v1.0.23
+   18 s |   Downloaded memchr v2.8.3
+   18 s |   Downloaded mio v1.2.3
+   18 s |   Downloaded unicode-segmentation v1.13.3
+   18 s |   Downloaded thruput-json-rpc-types v0.49.1
+   18 s |   Downloaded thruput-xdr-repr v0.19.1
+   18 s |   Downloaded tracing-attributes v0.1.31
+   18 s |   Downloaded url v2.5.9
+   18 s |   Downloaded ryu v1.0.23
+   18 s |   Downloaded serde_core v1.0.229
+   18 s |   Downloaded serde v1.0.229
+   18 s |   Downloaded typenum v1.20.1
+   18 s |   Downloaded zstd v0.14.3
+   18 s |   Downloaded socket2 v0.6.5
+   18 s |   Downloaded thruput-macros v0.67.0
+   18 s |   Downloaded icu_collections v2.3.0
+   18 s |   Downloaded tar v0.4.46
+   18 s |   Downloaded zerotrie v0.2.5
+   18 s |   Downloaded libm v0.2.16
+   18 s |   Downloaded icu_normalizer_data v2.3.0
+   18 s |   Downloaded rustls-platform-verifier v0.7.1
+   18 s |   Downloaded hyper-util v0.1.21
+   18 s |   Downloaded icu_properties_data v2.3.0
+   18 s |   Downloaded heapless v0.9.4
+   18 s |   Downloaded icu_properties v2.3.0
+   18 s |   Downloaded thruput-json-rpc-server v0.49.1
+   18 s |   Downloaded thruput-xdr v0.73.0
+   18 s |   Downloaded futures-util v0.3.34
+   18 s |   Downloaded reqwest v0.13.5
+   18 s |   Downloaded itertools v0.14.0
+   18 s |   Downloaded h2 v0.4.19
+   18 s |   Downloaded clap_builder v4.6.7
+   18 s |   Downloaded axum v0.8.9
+   18 s |   Downloaded http v1.5.0
+   18 s |   Downloaded crossterm v0.29.0
+   18 s |   Downloaded hashbrown v0.17.1
+   18 s |   Downloaded tower v0.5.3
+   18 s |   Downloaded ratatui-core v0.1.2
+   18 s |   Downloaded thruput-rpc-driver v0.19.0
+   18 s |   Downloaded granit-parser v1.3.0
+   18 s |   Downloaded aws-lc-rs v1.18.1
+   18 s |   Downloaded thruput-xdrs v0.19.1
+   18 s |   Downloaded portable-atomic v1.15.0
+   18 s |   Downloaded zerovec v0.11.8
+   18 s |   Downloaded tokio-util v0.7.19
+   18 s |   Downloaded serde_json v1.0.157
+   18 s |   Downloaded tower-http v0.6.11
+   18 s |   Downloaded thruput-sdk v0.67.0
+   18 s |   Downloaded hyper v1.12.0
+   18 s |   Downloaded zlib-rs v0.6.8
+   18 s |   Downloaded thruput-node-supervisor v0.49.1
+   18 s |   Downloaded ratatui-widgets v0.3.2
+   18 s |   Downloaded winnow v1.0.4
+   18 s |   Downloaded unicode-width v0.2.3
+   18 s |   Downloaded tower-http v0.7.1
+   18 s |   Downloaded quinn-proto v0.11.19
+   18 s |   Downloaded tracing-subscriber v0.3.23
+   18 s |   Downloaded curve25519-dalek v5.1.0
+   18 s |   Downloaded palette v0.7.7
+   18 s |   Downloaded time v0.3.55
+   18 s |   Downloaded shake v0.1.0
+   18 s |   Downloaded encoding_rs v0.8.42
+   18 s |   Downloaded icu_normalizer v2.3.0
+   18 s |   Downloaded zerocopy v0.8.59
+   18 s |   Downloaded syn v3.0.6
+   18 s |   Downloaded regex-syntax v0.8.11
+   18 s |   Downloaded syn v2.0.119
+   18 s |   Downloaded rustls v0.23.46
+   18 s |   Downloaded rustix v1.1.6
+   18 s |   Downloaded tokio v1.54.1
+   18 s |   Downloaded tracing v0.1.44
+   18 s |   Downloaded regex-automata v0.4.18
+   18 s |   Downloaded serde-saphyr v1.3.0
+   18 s |   Downloaded libc v0.2.191
+   18 s |   Downloaded zstd-sys v2.1.2+zstd.1.5.7
+   18 s |   Downloaded ring v0.17.14
+   18 s |   Downloaded linux-raw-sys v0.12.1
+   18 s |   Downloaded aws-lc-sys v0.45.0
+   19 s |    Compiling proc-macro2 v1.0.107
+   19 s |    Compiling unicode-ident v1.0.26
+   19 s |    Compiling quote v1.0.47
+   19 s |    Compiling libc v0.2.191
+   19 s |    Compiling cfg-if v1.0.5
+   19 s |    Compiling itoa v1.0.18
+   19 s |    Compiling zmij v1.0.23
+   19 s |    Compiling foldhash v0.2.0
+   19 s |    Compiling equivalent v1.0.2
+   19 s |    Compiling allocator-api2 v0.2.21
+   19 s |    Compiling serde_core v1.0.229
+   19 s |    Compiling memchr v2.8.3
+   19 s |    Compiling stable_deref_trait v1.2.1
+   19 s |    Compiling rustversion v1.0.23
+   19 s |    Compiling hashbrown v0.17.1
+   19 s |    Compiling serde v1.0.229
+   19 s |    Compiling syn v3.0.6
+   19 s |    Compiling syn v2.0.119
+   19 s |    Compiling serde_json v1.0.157
+   19 s |    Compiling indexmap v2.14.2
+   19 s |    Compiling thiserror v2.0.21
+   19 s |    Compiling strsim v0.11.1
+   19 s |    Compiling ident_case v1.0.1
+   20 s |    Compiling autocfg v1.5.1
+   20 s |    Compiling encoding_rs v0.8.42
+   20 s |    Compiling multiversion_no_op v1.0.0
+   20 s |    Compiling ref-cast v1.0.27
+   20 s |    Compiling log v0.4.34
+   20 s |    Compiling num-traits v0.2.19
+   20 s |    Compiling scopeguard v1.2.0
+   20 s |    Compiling byteorder v1.5.0
+   20 s |    Compiling core_detect v1.0.0
+   20 s |    Compiling heapless v0.9.4
+   20 s |    Compiling dyn-clone v1.0.20
+   20 s |    Compiling simdutf8 v0.1.5
+   20 s |    Compiling hash32 v0.3.1
+   20 s |    Compiling anstyle v1.0.14
+   20 s |    Compiling smallvec v1.16.2
+   20 s |    Compiling arraydeque v0.5.1
+   20 s |    Compiling unicode-width v0.2.3
+   20 s |    Compiling annotate-snippets v0.12.16
+   21 s |    Compiling darling_core v0.24.1
+   21 s |    Compiling serde_derive_internals v0.30.0
+   21 s |    Compiling encoding_rs_io v0.1.8
+   21 s |    Compiling granit-parser v1.3.0
+   21 s |    Compiling zeroize_derive v1.5.0
+   21 s |    Compiling zeroize v1.9.1
+   21 s |    Compiling serde_derive v1.0.229
+   21 s |    Compiling thiserror-impl v2.0.21
+   21 s |    Compiling ref-cast-impl v1.0.27
+   21 s |    Compiling schemars_derive v1.2.3
+   21 s |    Compiling typenum v1.20.1
+   22 s |    Compiling escape-bytes v0.1.1
+   22 s |    Compiling serde-saphyr v1.3.0
+   22 s |    Compiling errno v0.3.14
+   22 s |    Compiling find-msvc-tools v0.1.14
+   22 s |    Compiling shlex v2.0.1
+   22 s |    Compiling darling_macro v0.24.1
+   22 s |    Compiling pin-project-lite v0.2.17
+   22 s |    Compiling signal-hook-registry v1.4.8
+   22 s |    Compiling thruput-xdr v0.73.0
+   22 s |    Compiling darling v0.24.1
+   22 s |    Compiling thruput-xdr-derive v0.19.1
+   22 s |    Compiling bytes v1.12.1
+   22 s |    Compiling jobserver v0.1.35
+   22 s |    Compiling once_cell v1.21.4
+   22 s |    Compiling cc v1.5.1
+   22 s |    Compiling parking_lot_core v0.9.12
+   22 s |    Compiling bs58 v0.5.1
+   22 s |    Compiling thruput-syscall v0.73.0
+   22 s |    Compiling schemars v1.2.3
+   22 s |    Compiling lock_api v0.4.14
+   22 s |    Compiling mio v1.2.3
+   22 s |    Compiling parking_lot v0.12.5
+   22 s |    Compiling cmov v0.5.4
+   22 s |    Compiling futures-core v0.3.34
+   22 s |    Compiling ctutils v0.4.5
+   23 s |    Compiling pkg-config v0.3.34
+   23 s |    Compiling hybrid-array v0.4.15
+   23 s |    Compiling thruput-xdr-macros v0.73.0
+   23 s |    Compiling synstructure v0.14.0
+   23 s |    Compiling tracing-core v0.1.36
+   23 s |    Compiling thruput-xdr-common v0.19.1
+   23 s |    Compiling tokio-macros v2.7.2
+   23 s |    Compiling thruput-xdrs v0.19.1
+   23 s |    Compiling socket2 v0.6.5
+   23 s |    Compiling futures-sink v0.3.34
+   23 s |    Compiling zerofrom-derive v0.1.8
+   23 s |    Compiling tracing-attributes v0.1.31
+   23 s |    Compiling tokio v1.54.1
+   23 s |    Compiling futures-io v0.3.34
+   23 s |    Compiling crypto-common v0.2.2
+   23 s |    Compiling zerofrom v0.1.8
+   23 s |    Compiling tracing v0.1.44
+   23 s |    Compiling block-buffer v0.12.1
+   23 s |    Compiling yoke-derive v0.8.4
+   23 s |    Compiling http v1.5.0
+   24 s |    Compiling const-oid v0.10.2
+   24 s |    Compiling digest v0.11.3
+   24 s |    Compiling yoke v0.8.3
+   24 s |    Compiling slab v0.4.12
+   24 s |    Compiling futures-channel v0.3.34
+   24 s |    Compiling cmake v0.1.58
+   24 s |    Compiling zerovec-derive v0.11.6
+   24 s |    Compiling getrandom v0.2.17
+   24 s |    Compiling fs_extra v1.3.0
+   24 s |    Compiling dunce v1.0.5
+   24 s |    Compiling aws-lc-sys v0.45.0
+   24 s |    Compiling zerovec v0.11.8
+   24 s |    Compiling async-trait v0.1.92
+   24 s |    Compiling futures-macro v0.3.34
+   25 s |    Compiling displaydoc v0.2.7
+   25 s |    Compiling futures-task v0.3.34
+   25 s |    Compiling futures-util v0.3.34
+   25 s |    Compiling http-body v1.1.0
+   25 s |    Compiling ring v0.17.14
+   25 s |    Compiling tower-service v0.3.3
+   25 s |    Compiling percent-encoding v2.3.2
+   25 s |    Compiling cpufeatures v0.3.1
+   25 s |    Compiling aws-lc-rs v1.18.1
+   25 s |    Compiling tinystr v0.8.4
+   25 s |    Compiling httparse v1.10.1
+   25 s |    Compiling litemap v0.8.3
+   25 s |    Compiling tokio-util v0.7.19
+   26 s |    Compiling subtle v2.6.1
+   26 s |    Compiling writeable v0.6.4
+   26 s |    Compiling heck v0.5.0
+   26 s |    Compiling zerocopy v0.8.59
+   26 s |    Compiling icu_locale_core v2.3.0
+   26 s |    Compiling sha2 v0.11.1
+   27 s |    Compiling zerotrie v0.2.5
+   27 s |    Compiling potential_utf v0.1.6
+   27 s |    Compiling rustls-pki-types v1.15.1
+   27 s |    Compiling icu_normalizer_data v2.3.0
+   27 s |    Compiling tower-layer v0.3.3
+   27 s |    Compiling untrusted v0.9.0
+   27 s |    Compiling utf8_iter v1.0.4
+   27 s |    Compiling icu_properties_data v2.3.0
+   27 s |    Compiling icu_provider v2.3.1
+   27 s |    Compiling icu_collections v2.3.0
+   27 s |    Compiling sync_wrapper v1.0.2
+   27 s |    Compiling httpdate v1.0.3
+   27 s |    Compiling version_check v0.9.5
+   27 s |    Compiling rustls v0.23.46
+   27 s |    Compiling try-lock v0.2.5
+   27 s |    Compiling fnv v1.0.7
+   27 s |    Compiling atomic-waker v1.1.2
+   27 s |    Compiling want v0.3.2
+   27 s |    Compiling h2 v0.4.19
+   27 s |    Compiling generic-array v0.14.7
+   28 s |    Compiling http-body-util v0.1.5
+   28 s |    Compiling thruput-rpc-api v0.4.0
+   28 s |    Compiling getrandom v0.3.4
+   28 s |    Compiling icu_normalizer v2.3.0
+   28 s |    Compiling icu_properties v2.3.0
+   29 s |    Compiling ppv-lite86 v0.2.21
+   29 s |    Compiling tower v0.5.3
+   29 s |    Compiling form_urlencoded v1.2.3
+   29 s |    Compiling base64 v0.23.1
+   29 s |    Compiling ipnet v2.12.2
+   29 s |    Compiling hyper v1.12.0
+   29 s |    Compiling idna_adapter v1.2.2
+   29 s |    Compiling thruput-spec v0.73.0
+   29 s |    Compiling crate-git-revision v0.0.9
+   29 s |    Compiling bitflags v2.13.2
+   30 s |    Compiling openssl-probe v0.2.1
+   30 s |    Compiling hyper-util v0.1.21
+   30 s |    Compiling thruput-contract-spec v0.67.0
+   30 s |    Compiling rustls-native-certs v0.8.4
+   31 s |    Compiling stellar-strkey v1.0.0
+   31 s |    Compiling rand_core v0.9.5
+   31 s |    Compiling idna v1.1.0
+   31 s |    Compiling winnow v1.0.4
+   31 s |    Compiling toml_parser v1.1.3+spec-1.1.0
+   31 s |    Compiling url v2.5.9
+   31 s |    Compiling rand_chacha v0.9.0
+   32 s |    Compiling block-buffer v0.10.4
+   32 s |    Compiling crypto-common v0.1.7
+   32 s |    Compiling thruput-node-types v0.73.0
+   32 s |    Compiling rand_core v0.6.4
+   32 s |    Compiling pin-project-internal v1.1.13
+   32 s |    Compiling data-encoding v2.11.1
+   32 s |    Compiling hex v0.4.3
+   32 s |    Compiling toml_datetime v1.1.1+spec-1.1.0
+   32 s |    Compiling toml_edit v0.25.15+spec-1.1.0
+   32 s |    Compiling pin-project v1.1.13
+   32 s |    Compiling rand_chacha v0.3.1
+   33 s |    Compiling digest v0.10.7
+   33 s |    Compiling rand v0.9.5
+   33 s |    Compiling thruput-trace v0.73.0
+   33 s |    Compiling jsonrpsee-types v0.26.1
+   33 s |    Compiling base64 v0.22.1
+   33 s |    Compiling cpufeatures v0.2.17
+   33 s |    Compiling linkme-impl v0.3.37
+   33 s |    Compiling rustc-hash v2.1.3
+   33 s |    Compiling jsonrpsee-core v0.26.1
+   33 s |    Compiling sha1 v0.10.7
+   33 s |    Compiling rand v0.8.8
+   33 s |    Compiling proc-macro-crate v3.5.0
+   33 s |    Compiling thruput-encoding v0.49.1
+   33 s |    Compiling thruput-scp v0.73.0
+   33 s |    Compiling futures v0.3.34
+   33 s |    Compiling linkme v0.3.37
+   34 s |    Compiling soketto v0.8.1
+   34 s |    Compiling thruput-contract-util v0.67.0
+   34 s |    Compiling thruput-u256 v0.67.0
+   34 s |    Compiling tokio-stream v0.1.19
+   34 s |    Compiling route-recognizer v0.3.1
+   34 s |    Compiling semver v1.0.28
+   34 s |    Compiling rustix v1.1.6
+   34 s |    Compiling rustc_version v0.4.1
+   34 s |    Compiling jsonrpsee-server v0.26.1
+   34 s |    Compiling thruput-macros v0.67.0
+   34 s |    Compiling jsonrpsee-proc-macros v0.26.1
+   34 s |    Compiling thruput-event v0.67.0
+   34 s |    Compiling thruput-exn v0.67.0
+   34 s |    Compiling ryu v1.0.23
+   35 s |    Compiling mime v0.3.17
+   35 s |    Compiling thruput-node-rpc v0.73.0
+   35 s |    Compiling thruput-indexer v0.73.0
+   36 s |    Compiling thruput-json-rpc-types v0.49.1
+   36 s |    Compiling linux-raw-sys v0.12.1
+   36 s |    Compiling thruput-sdk v0.67.0
+   37 s |    Compiling curve25519-dalek v5.1.0
+   37 s |    Compiling thruput-open-rpc-macros v0.49.1
+   37 s |    Compiling signature v3.0.0
+   37 s |    Compiling thruput-open-rpc v0.49.1
+   37 s |    Compiling signal-hook v0.3.18
+   37 s |    Compiling unicode-segmentation v1.13.3
+   37 s |    Compiling either v1.18.0
+   37 s |    Compiling utf8parse v0.2.2
+   37 s |    Compiling itertools v0.14.0
+   37 s |    Compiling anstyle-parse v1.0.0
+   37 s |    Compiling convert_case v0.10.0
+   37 s |    Compiling thruput-rv32-artifact v0.49.1
+   37 s |    Compiling strum_macros v0.28.0
+   38 s |    Compiling zstd-sys v2.1.2+zstd.1.5.7
+   38 s |    Compiling curve25519-dalek-derive v0.1.1
+   38 s |    Compiling castaway v0.2.4
+   38 s |    Compiling keccak v0.2.2
+   38 s |    Compiling sponge-cursor v0.1.0
+   38 s |    Compiling static_assertions v1.1.0
+   38 s |    Compiling thruput-build-info v0.49.1
+   38 s |    Compiling is_terminal_polyfill v1.70.2
+   38 s |    Compiling anstyle-query v1.1.5
+   38 s |    Compiling colorchoice v1.0.5
+   38 s |    Compiling unicase v2.9.0
+   38 s |    Compiling getrandom v0.4.3
+   38 s |    Compiling mime_guess v2.0.5
+   38 s |    Compiling strum v0.28.0
+   38 s |    Compiling anstream v1.0.0
+   38 s |    Compiling unicode-truncate v2.0.1
+   38 s |    Compiling compact_str v0.9.1
+   38 s |    Compiling shake v0.1.0
+   38 s |    Compiling module-lattice v0.2.3
+   38 s |    Compiling derive_more-impl v2.1.1
+   39 s |    Compiling ed25519 v3.0.0
+   39 s |    Compiling kasuari v0.4.13
+   39 s |    Compiling lru v0.18.5
+   39 s |    Compiling indoc v2.0.7
+   39 s |    Compiling litrs v1.0.0
+   39 s |    Compiling crc32fast v1.5.2
+   39 s |    Compiling clap_lex v1.1.1
+   39 s |    Compiling critical-section v1.2.0
+   39 s |    Compiling ratatui-core v0.1.2
+   39 s |    Compiling clap_builder v4.6.7
+   39 s |    Compiling document-features v0.2.12
+   40 s |    Compiling thruput-tx-validation v0.49.1
+   40 s |    Compiling instability v0.3.14
+   40 s |    Compiling signal-hook-mio v0.2.5
+   40 s |    Compiling ed25519-dalek v3.0.0
+   40 s |    Compiling derive_more v2.1.1
+   40 s |    Compiling ml-dsa v0.1.1
+   41 s |    Compiling thruput-bundle-identity v0.49.1
+   41 s |    Compiling thruput-domain-separator v0.67.0
+   41 s |    Compiling clap_derive v4.6.7
+   42 s |    Compiling regex-syntax v0.8.11
+   43 s |    Compiling fastrand v2.5.0
+   43 s |    Compiling adler2 v2.0.1
+   43 s |    Compiling simd-adler32 v0.3.10
+   43 s |    Compiling zstd-safe v8.2.0
+   43 s |    Compiling miniz_oxide v0.9.1
+   44 s |    Compiling tempfile v3.27.0
+   44 s |    Compiling regex-automata v0.4.18
+   45 s |    Compiling clap v4.6.7
+   45 s |    Compiling thruput-signing v0.49.1
+   46 s |    Compiling crossterm v0.29.0
+   47 s |    Compiling thruput-erc20-if v0.1.83
+   47 s |    Compiling thruput-db-gateway v0.73.0
+   48 s |    Compiling tower-http v0.6.11
+   48 s |    Compiling line-clipping v0.3.8
+   48 s |    Compiling thruput-rpc-driver v0.19.0
+   48 s |    Compiling thruput-view v0.73.0
+   48 s |    Compiling filetime v0.2.29
+   48 s |    Compiling lazy_static v1.5.1
+   48 s |    Compiling toml_writer v1.1.2+spec-1.1.0
+   48 s |    Compiling signal-hook v0.4.6
+   48 s |    Compiling http-range-header v0.4.2
+   48 s |    Compiling thruput-node-supervisor v0.49.1
+   48 s |    Compiling tower-http v0.7.1
+   49 s |    Compiling sharded-slab v0.1.7
+   49 s |    Compiling tar v0.4.46
+   49 s |    Compiling thruput-x23-transport v0.49.1
+   49 s |    Compiling ratatui-widgets v0.3.2
+   50 s |    Compiling thruput-erc20-permit-if v0.1.83
+   50 s |    Compiling flate2 v1.1.10
+   50 s |    Compiling ratatui-crossterm v0.1.2
+   50 s |    Compiling matchers v0.2.0
+   50 s |    Compiling thruput-access-control-if v0.1.83
+   50 s |    Compiling thruput-erc20-pausable-if v0.1.83
+   50 s |    Compiling thruput-signed-op-if v0.1.83
+   50 s |    Compiling axum-core v0.5.6
+   51 s |    Compiling serde_urlencoded v0.7.1
+   51 s |    Compiling tracing-log v0.2.0
+   51 s |    Compiling thruput v0.49.1
+   51 s |    Compiling serde_spanned v1.1.1
+   51 s |    Compiling serde_path_to_error v0.1.20
+   51 s |    Compiling rtoolbox v0.0.6
+   51 s |    Compiling thread_local v1.1.10
+   51 s |    Compiling same-file v1.0.6
+   51 s |    Compiling matchit v0.8.4
+   51 s |    Compiling nu-ansi-term v0.50.3
+   51 s |    Compiling tracing-subscriber v0.3.23
+   51 s |    Compiling axum v0.8.9
+   51 s |    Compiling thruput-rv32-lower v0.49.1
+   52 s |    Compiling rpassword v7.5.4
+   52 s |    Compiling toml v1.1.6+spec-1.1.0
+   52 s |    Compiling thruput-spec-tool v0.67.0
+   54 s |    Compiling ratatui v0.30.2
+   54 s |    Compiling clap_complete v4.6.11
+   54 s |    Compiling thruput-cli-macros v0.49.1
+   54 s |    Compiling which v8.0.6
+   61 s |    Compiling rustls-webpki v0.103.16
+   61 s |    Compiling zstd v0.14.3
+   63 s |    Compiling tokio-rustls v0.26.6
+   63 s |    Compiling rustls-platform-verifier v0.7.1
+   63 s |    Compiling hyper-rustls v0.27.10
+   63 s |    Compiling reqwest v0.13.5
+   64 s |    Compiling thruput-toolchain v0.49.1
+   64 s |    Compiling rustls-platform-verifier v0.5.3
+   65 s |    Compiling jsonrpsee-http-client v0.26.1
+   65 s |    Compiling jsonrpsee v0.26.1
+   65 s |    Compiling thruput-json-rpc-api v0.49.1
+   65 s |    Compiling thruput-json-rpc-server v0.49.1
+   66 s |    Compiling thruput-hogd-backend v0.49.1
+   67 s |    Compiling thruput-json-rpc-client v0.49.1
+   67 s |    Compiling thruput-client v0.49.1
+   89 s |     Finished `release` profile [optimized] target(s) in 1m 17s
+   89 s |   Installing /home/new/flyby/.tools/release/bin/thruput
+   89 s |    Installed package `thruput v0.49.1` (executable `thruput`)
+   89 s | warning: be sure to add `/home/new/flyby/.tools/release/bin` to your PATH to be able to run the installed binaries
+   89 s | The engine is thruput 0.49.1 (commit e68283df) with hog-devnode 0.1.38-rc.2, from /home/new/flyby/.tools/release/bin. `npm start` without --release takes the build with our patches, if there is one for this system.
+   89 s | Opening a session on testnet
+  149 s | flyby: 2026-12-30T12:12:43.351Z {"kind":"credited","arrival":"1","player":"H2qRFwYPRGAqde2HMMADbMyNDQqrRNF159qPbY8UT8y5","token":"CCAGHIRJJ2BIJK3ISXWPKZFJDUCPJ5AQSNW4DGD5CU3XXWFCHG6NIH2E","amount":"10000000000000"}
+  154 s | flyby: 2026-12-30T12:12:48.212Z {"kind":"credited","arrival":"2","player":"H2qRFwYPRGAqde2HMMADbMyNDQqrRNF159qPbY8UT8y5","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"90000000000"}
+  169 s | flyby: 2026-12-30T12:13:03.290Z {"kind":"credited","arrival":"3","player":"H2qRFwYPRGAqde2HMMADbMyNDQqrRNF159qPbY8UT8y5","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"90000000000"}
+  170 s | flyby: 2026-12-30T12:13:04.165Z {"kind":"warning","why":"This system does not tell how full the engine's memory is, so the session does not slow down for it"}
+  170 s | flyby: 2026-12-30T12:13:04.187Z {"kind":"ready","gateway":"http://127.0.0.1:8787","network":"testnet"}
+  170 s | Deploying auction to the session and Stellar, which takes about 20 seconds
+  177 s | Deploying flyby_counter to the session and Stellar, which takes about 20 seconds
+  177 s | Deploying budget to the session and Stellar, which takes about 20 seconds
+  177 s | Deploying predict to the session and Stellar, which takes about 20 seconds
+  177 s | Deploying stream to the session and Stellar, which takes about 20 seconds
+  177 s | Deploying roulette to the session and Stellar, which takes about 20 seconds
+  177 s | Deploying coinflip to the session and Stellar, which takes about 20 seconds
+  177 s | Deploying dice to the session and Stellar, which takes about 20 seconds
+  177 s | tapline: 2026-12-30T12:13:11.342Z {"kind":"deployed","app":"CDP1FVQdhWWqbeoJNq73m5SsCG4bi1MBHVU9zumUwbHB","market":"btc"}
+  178 s | tapline: 2026-12-30T12:13:12.352Z {"kind":"stocked","pool":40000,"market":"btc"}
+  179 s | tapline: 2026-12-30T12:13:12.965Z {"kind":"deployed","app":"duWvwMrcUiWhLZJNfEsFCy6ZPXmAgPNSfKeeVKFCRD8","market":"xlm"}
+  180 s | tapline: 2026-12-30T12:13:14.099Z {"kind":"stocked","pool":40000,"market":"xlm"}
+  180 s | tapline: 2026-12-30T12:13:14.413Z {"kind":"ready","apps":["CDP1FVQdhWWqbeoJNq73m5SsCG4bi1MBHVU9zumUwbHB","duWvwMrcUiWhLZJNfEsFCy6ZPXmAgPNSfKeeVKFCRD8"]}
+  180 s | tapline page: 
+  180 s | tapline page:   VITE v8.4.5  ready in 162 ms
+  180 s | tapline page: 
+  180 s | tapline page:   ➜  Local:   http://127.0.0.1:5173/
+  189 s | holdfast: 2026-12-30T12:13:23.348Z {"kind":"deployed","home":"CAWNKKA5SUJJWS7KR2DZNGXLMBATBGQ7UXD3U5FLJGR363WSBUMCJGPJ"}
+  189 s | holdfast: 2026-12-30T12:13:23.563Z {"kind":"deployed","app":"5TsbLBgTNhifa7sZQA6isXZFPcxsyhZUCG4QSDVSDqkD"}
+  190 s | exchange: 2026-12-30T12:13:24.183Z {"kind":"deployed","app":"ExWVbCbpzU8hbriMmK1wtRjXBY2SNaSmQBcah1MaZNSw"}
+  190 s | outgrow: 2026-12-30T12:13:24.409Z {"kind":"deployed","home":"CDV3MKDXKMHBKHREFRIZO7ELQ57PFFNJQ7OQ5KRARBUYTPQUTMXO3VL5"}
+  190 s | exchange: 2026-12-30T12:13:24.453Z {"kind":"ready","app":"ExWVbCbpzU8hbriMmK1wtRjXBY2SNaSmQBcah1MaZNSw","maker":"4MuvuJqkkCPnRzD4KZUkUmo4J7BfdMCDiVkq71ZmWStF"}
+  190 s | Contracts: CDEUSVI74F2XNLGTDLOSFELQCCQNXTERCZ3533KPF6ELFG5YUOY3ZL2E on Stellar, 7HnuA58MZrjRihEYD3khkW7ohiPco8o88D58hHZABRh1 on the session
+  190 s | exchange: 2026-12-30T12:13:24.500Z {"kind":"restocking"}
+  190 s | exchange page: 
+  190 s | exchange page:   VITE v8.4.5  ready in 142 ms
+  190 s | exchange page: 
+  190 s | exchange page:   ➜  Local:   http://127.0.0.1:5175/
+  191 s | auction: 2026-12-30T12:13:25.004Z {"kind":"ready","app":"7HnuA58MZrjRihEYD3khkW7ohiPco8o88D58hHZABRh1","seller":"GC6P4QTKHAEFK5DW2226GBVCYVXDL2ON5PBPS756I43DVQ6RPDDZLGFY","bots":["J1xa599bhtWraYs1XbGc3yR9Xts6hvwVTCLE9dtKPPyc","FuDPuLqG7v1w56VFSqDqL6dxkAi1dy79ePbLXqgruP8J"],"buyers":["GABE3ZG7LJLTNFP4STGNG5BGIEOE5QDC7ZD45FUA73NN4DFBE3F2IGP7","GACIIC63HAIOOVRBAZ3JRSR66WQ7OSETV23TQ23QNFFR7NXM4B5YGO73"]}
+  191 s | auction page: 
+  191 s | auction page:   VITE v8.4.5  ready in 130 ms
+  191 s | auction page: 
+  191 s | auction page:   ➜  Local:   http://127.0.0.1:5177/
+  193 s | Contracts: CBDGH6ZOFOH6DORM43NFMGCTEINYCEG42X5Z6DFQTLSJ7GIHVTPLJYHS on Stellar, 8ZUi5MFuqNaPJe9i9f1gYdSNkVsitkLEH1fhTDM5JsSs on the session
+  193 s | Contracts: CB33FYX63YNG5GJCSPWJYJIEAXIOTIX5PQEXFNW7SSGJ5H242DPRKP5R on Stellar, 7aUj1GABT48ymfXd5qyPEenihNNishJCCFfTvRMGCwsa on the session
+  194 s | flyby page: 
+  194 s | flyby page:   VITE v8.4.5  ready in 177 ms
+  194 s | flyby page: 
+  194 s | flyby page:   ➜  Local:   http://127.0.0.1:5172/
+  194 s | flyby: 2026-12-30T12:13:28.222Z {"kind":"arrived","arrival":"4"}
+  194 s | flyby: 2026-12-30T12:13:28.297Z {"kind":"arrived","arrival":"5"}
+  194 s | flyby: 2026-12-30T12:13:28.366Z {"kind":"arrived","arrival":"6"}
+  195 s | holdfast: 2026-12-30T12:13:29.270Z {"kind":"opened","delegation":4}
+  195 s | holdfast: 2026-12-30T12:13:29.282Z {"kind":"ready","app":"5TsbLBgTNhifa7sZQA6isXZFPcxsyhZUCG4QSDVSDqkD","home":"CAWNKKA5SUJJWS7KR2DZNGXLMBATBGQ7UXD3U5FLJGR363WSBUMCJGPJ","code":"222ba6f6652c9dae3489ce1dec1c2df0619f41ddebca32612e62da99ea818537","since":"2026-12-30T12:13:10.909Z","bots":["HkHC8gxFtTL9MbWs2m3zibZL4JPCJXDdphNQtCa1p75q","D3G6BRSPq9H7AGZ9dnUM4DpMhvCf1D3FmPCgrnEkP2GP","Aqsd8MmeQ7ShmEZPoSuwAcviCREr5NQVCCJrG8yeqreU","61CoiVrHTn7sDGJ2bKZg4dgFhAQVBv9miZkMJagcvcRd","Gge2mSFoDn9SLQqx8iNFPDPv9jHEF2iuttnfcJk7Cuum","4Mcbff1oU6dNGzL735XTxRS8eqes9CqVvTski8WVnztX","9ucFb1Ko8LWPAsEogMkz3t26VC9j4Pxxbqh3per27B91"]}
+  195 s | Contracts: CA5YKZTBWCMM56MDYYCC6WR7MKBAOS35FNGCDADHPE53QRW36BMI3L3W on Stellar, F1AdLP13gQ34dw57F41vgTMLyGc32ngQ7NxBUpx65Uym on the session
+  195 s | holdfast page: Holdfast: apps/holdfast/game/page is not here, so plain shapes stand in for the soldiers, the gun and their sounds.
+  195 s | holdfast page: 
+  195 s | holdfast page:   VITE v8.4.5  ready in 419 ms
+  195 s | holdfast page: 
+  195 s | holdfast page:   ➜  Local:   http://127.0.0.1:5181/
+  195 s | stream page: 
+  195 s | stream page:   VITE v8.4.5  ready in 171 ms
+  195 s | stream page: 
+  195 s | stream page:   ➜  Local:   http://127.0.0.1:5171/
+  196 s | Contracts: CD4WB6RHG3MN4A2OP3KW5V4K2FQUIGL4XQXBOWSRTE32HZIW67Y7OSJB on Stellar, AWwXzfmiNz979eCSxskjutHH2ZwoLg7jbj5XHZStqWKJ on the session
+  196 s | Contracts: CCQI3S5LBHGDTJQZ6NXTHWTJ7IVXPQ4PJRYTUF4RJZOGY2HNTZELT7RZ on Stellar, HkiaJ1ieAdQdUFztqaC5xYhnRCABRi6rHjQtKkS5WoEe on the session
+  196 s | Contracts: CACAJWESSQIPMJWO3DKOKFZO6Y326ZCDCD65WRKYY2SFYLHKVJJPBJTD on Stellar, BRNrMZq8uggi9AZGiisFeDW1Wy2tJYRhubgaWKa5LQHf on the session
+  196 s | budget: 2026-12-30T12:13:30.666Z {"kind":"ready"}
+  197 s | coinflip: 2026-12-30T12:13:30.896Z {"kind":"ready"}
+  197 s | budget page: 
+  197 s | budget page:   VITE v8.4.5  ready in 176 ms
+  197 s | budget page: 
+  197 s | budget page:   ➜  Local:   http://127.0.0.1:5179/
+  197 s | coinflip page: 
+  197 s | coinflip page:   VITE v8.4.5  ready in 241 ms
+  197 s | coinflip page: 
+  197 s | coinflip page:   ➜  Local:   http://127.0.0.1:5183/
+  197 s | holdfast: 2026-12-30T12:13:31.381Z {"kind":"ready","app":"5TsbLBgTNhifa7sZQA6isXZFPcxsyhZUCG4QSDVSDqkD","bots":7}
+  198 s | roulette: 2026-12-30T12:13:32.690Z {"kind":"ready","app":"BRNrMZq8uggi9AZGiisFeDW1Wy2tJYRhubgaWKa5LQHf","bots":["FjJmf9qpB1DkFHiCdwsWaRS6xh5sCBob4XNKaJKuQuZ9","E6tkWVNSm8ZbXmyfQsDXGYjGomA4JT2aX53mg3bGnYTD","hbZCkxYDxCkh9QJkWRPCt7KQukSj2qMRqQ1QZkbkURV"]}
+  198 s | roulette: 2026-12-30T12:13:32.740Z {"kind":"stocked","bank":5000}
+  198 s | roulette page: 
+  198 s | roulette page:   VITE v8.4.5  ready in 134 ms
+  198 s | roulette page: 
+  198 s | roulette page:   ➜  Local:   http://127.0.0.1:5182/
+  199 s | dice: 2026-12-30T12:13:32.994Z {"kind":"ready"}
+  199 s | exchange: 2026-12-30T12:13:33.177Z {"kind":"lent","home":"CCRQO3VQ6HAMWRL73RCAQCPQMESNOHUYSPAZY5QTU5NHQQEFIS2RQV7Z"}
+  199 s | dice page: 
+  199 s | dice page:   VITE v8.4.5  ready in 155 ms
+  199 s | dice page: 
+  199 s | dice page:   ➜  Local:   http://127.0.0.1:5176/
+  199 s | flyby: 2026-12-30T12:13:33.341Z {"kind":"arrived","arrival":"7"}
+  199 s | flyby: 2026-12-30T12:13:33.449Z {"kind":"arrived","arrival":"8"}
+  199 s | roulette: 2026-12-30T12:13:33.767Z {"kind":"stocked","bank":10000}
+  200 s | outgrow: 2026-12-30T12:13:34.083Z {"kind":"deployed","rounds":"CAREIT2HQDFPFK2W5I7IPPRGP3DCPWZBH7KLVCHLCBNM6BZPAXXACAIP"}
+  200 s | outgrow: 2026-12-30T12:13:34.300Z {"kind":"deployed","app":"5WB5wVMw2QpQYoN9erV8Rp4udUT9CwGgjb3kJ2kmpmPv"}
+  200 s | roulette: 2026-12-30T12:13:34.605Z {"kind":"stocked","bank":15000}
+  201 s | roulette: 2026-12-30T12:13:35.463Z {"kind":"stocked","bank":20000}
+  202 s | roulette: 2026-12-30T12:13:36.301Z {"kind":"stocked","bank":25000}
+  203 s | roulette: 2026-12-30T12:13:37.177Z {"kind":"stocked","bank":30000}
+  204 s | roulette: 2026-12-30T12:13:37.976Z {"kind":"stocked","bank":35000}
+  204 s | flyby: 2026-12-30T12:13:38.161Z {"kind":"committed","app":"CCQ4PJ4KQV7PUPGPFITV3XNK5MMUNACN7VCDSQTBXLPHH76Z2N57JDJN","bundle":{"app":"CCQ4PJ4KQV7PUPGPFITV3XNK5MMUNACN7VCDSQTBXLPHH76Z2N57JDJN","actions":[],"commits":[{"key":"xzj8WoP8","delegation":"8","number":"1","state":{"type":"Buffer","data":[0,0,4,110,173,220,201,131,0,0,0,0,107,52,245,111,0,0,4,110,105,224,150,253,0,0,4,111,24,91,8,32,0,0,0,0,107,52,245,81,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,167,150,228,0,0,0,0,107,52,245,111,0,0,0,0,0,167,120,57,0,0,0,0,0,167,150,242,0,0,0,0,107,52,245,81,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]},"release":false,"after":"0"}]},"hash":"868e22bb2fa0877d83baef095da834637a54225762408f0a120fe245fd2c0363"}
+  204 s | flyby: 2026-12-30T12:13:38.238Z {"kind":"credited","arrival":"9","player":"DvGfhmttvgwAcS8FjFBs5KJJfzotCGfmnAMu6uE4zHQC","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"20000000000"}
+  204 s | flyby: 2026-12-30T12:13:38.308Z {"kind":"credited","arrival":"10","player":"4MuvuJqkkCPnRzD4KZUkUmo4J7BfdMCDiVkq71ZmWStF","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"500000000000"}
+  204 s | flyby: 2026-12-30T12:13:38.453Z {"kind":"credited","arrival":"12","player":"J1xa599bhtWraYs1XbGc3yR9Xts6hvwVTCLE9dtKPPyc","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"2000000000"}
+  204 s | flyby: 2026-12-30T12:13:38.454Z {"kind":"arrived","arrival":"11"}
+  204 s | flyby: 2026-12-30T12:13:38.577Z {"kind":"arrived","arrival":"13"}
+  204 s | coinflip: 2026-12-30T12:13:38.703Z {"kind":"stocked","symbol":"XLM"}
+  204 s | auction: 2026-12-30T12:13:38.733Z {"kind":"stocked","bidder":0,"symbol":"XLM"}
+  204 s | exchange: 2026-12-30T12:13:38.817Z {"kind":"stocked","symbol":"XLM","hash":"23483071f792e803d1178649ea07ad2be712cfd299012b971cd0c243daea94b2"}
+  204 s | roulette: 2026-12-30T12:13:38.847Z {"kind":"stocked","bank":40000}
+  205 s | Contracts: CDS23WQZII4CRTPSFSI27Z37IKRIOWGBYRT42IEW6D26FE3ANWJ5TBB7 on Stellar, 7g4frBzGRi3TP4c6bHvrriTWvz8DwNwb2gE9V5MNXnVL on the session
+  205 s | predict: 2026-12-30T12:13:39.415Z {"kind":"ready"}
+  205 s | exchange: 2026-12-30T12:13:39.568Z {"kind":"stocked","symbol":"TESTUSD"}
+  205 s | predict page: 
+  205 s | predict page:   VITE v8.4.5  ready in 132 ms
+  205 s | predict page: 
+  205 s | predict page:   ➜  Local:   http://127.0.0.1:5178/
+  205 s | roulette: 2026-12-30T12:13:39.761Z {"kind":"stocked","bank":45000}
+  206 s | exchange: 2026-12-30T12:13:39.937Z {"kind":"quoting","price":10984.172}
+  206 s | outgrow: 2026-12-30T12:13:39.978Z {"kind":"opened","delegation":13}
+  206 s | roulette: 2026-12-30T12:13:40.631Z {"kind":"stocked","bank":50000}
+  207 s | roulette: 2026-12-30T12:13:41.461Z {"kind":"stocked","bank":55000}
+  208 s | roulette: 2026-12-30T12:13:42.226Z {"kind":"stocked","bank":60000}
+  208 s | flyby: 2026-12-30T12:13:42.870Z {"kind":"arrived","arrival":"14"}
+  209 s | flyby: 2026-12-30T12:13:42.935Z {"kind":"arrived","arrival":"15"}
+  209 s | auction: 2026-12-30T12:13:42.952Z {"kind":"stocked","bidder":1,"symbol":"XLM"}
+  209 s | flyby: 2026-12-30T12:13:42.973Z {"kind":"credited","arrival":"16","player":"9psuxbiNwunimpD7s9eufwX7wQGxhsRPQPgBhbHSW6UP","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"5000000000"}
+  209 s | flyby: 2026-12-30T12:13:43.067Z {"kind":"credited","arrival":"17","player":"FuDPuLqG7v1w56VFSqDqL6dxkAi1dy79ePbLXqgruP8J","token":"CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC","amount":"2000000000"}
+  209 s | roulette: 2026-12-30T12:13:43.077Z {"kind":"stocked","bank":65000}
+  209 s | tapline: 2026-12-30T12:13:43.303Z {"kind":"kept","home":"CB7RJSEAKUUNYX2RD4PJGXLKB27SVV44JIC3GF3TMA5FUZVQM4PP7J6I","market":"xlm"}
+  209 s | outgrow: 2026-12-30T12:13:43.330Z {"kind":"stocked","symbol":"XLM"}
+  210 s | outgrow: 2026-12-30T12:13:43.936Z {"kind":"ready","app":"5WB5wVMw2QpQYoN9erV8Rp4udUT9CwGgjb3kJ2kmpmPv","home":"CDV3MKDXKMHBKHREFRIZO7ELQ57PFFNJQ7OQ5KRARBUYTPQUTMXO3VL5","rounds":"CAREIT2HQDFPFK2W5I7IPPRGP3DCPWZBH7KLVCHLCBNM6BZPAXXACAIP","code":"0a2fb40f49688d7cfd291aa62b92c5f4154886ff6c87375a960d843db53c90ee","bots":["2tLPdDeoTrmKz4P8FtiYvZcFiWeEDHBfexJFgaPWPP2B","6q1G2Vfr3NEQFFbgtT4jNEhCJmD2GbtvRWVNkHweVcFn","35Kksthg8BdMFNERBCMifTPkUTAFakPhvQ3nzPZAUFAC","Dx8GuN9CiJ9toijWqMYQCkq6W2CgybQamLJ5w3deBGtu","CccFoiqqVrPQFxzLhsyZofr5SQUvskjx6iMEnehxKCzH","DiRd6gXuw7kraSYDnj1aL4DkCkRZRFuYa7Ur3UXrzdVB"]}
+  210 s | roulette: 2026-12-30T12:13:44.074Z {"kind":"stocked","bank":70000}
+  210 s | outgrow page: 
+  210 s | outgrow page:   VITE v8.4.5  ready in 140 ms
+  210 s | outgrow page: 
+  210 s | 
+  210 s | Flyby       http://localhost:5172
+  210 s | Tapline     http://localhost:5173
+  210 s | Holdfast    http://localhost:5181
+  210 s | Exchange    http://localhost:5175
+  210 s | Budget      http://localhost:5179
+  210 s | Stream      http://localhost:5171
+  210 s | Sealed bids http://localhost:5177
+  210 s | Up or down  http://localhost:5178
+  210 s | Outgrow     http://localhost:5184
+  210 s | Roulette    http://localhost:5182
+  210 s | Coin flip   http://localhost:5183
+  210 s | Dice        http://localhost:5176
+  210 s | Gateway     http://127.0.0.1:8787/status
+  210 s | Ctrl-C stops everything.
+  210 s | outgrow page:   ➜  Local:   http://127.0.0.1:5184/
+        | http://localhost:5172/fly/ answers
+        | http://localhost:5172 answers
+        | http://localhost:5173 answers
+        | http://localhost:5181 answers
+        | http://localhost:5175 answers
+        | http://localhost:5179 answers
+        | http://localhost:5171 answers
+        | http://localhost:5177 answers
+        | http://localhost:5178 answers
+        | http://localhost:5184 answers
+        | http://localhost:5182 answers
+        | http://localhost:5183 answers
+        | http://localhost:5176 answers
+        | http://127.0.0.1:8787/status answers
+= 211 s
+
+212 s from the clone until every page answered
+
+A record goes to that session and back
+
+$ npm run example
+    1 s | 
+    1 s | > flyby@0.1.0 preexample
+    1 s | > node old-node.cjs
+    1 s | 
+    1 s | 
+    1 s | > flyby@0.1.0 example
+    1 s | > node examples/counter.ts
+    1 s | 
+   13 s | Faucet: a Stellar account and an engine account            11.3 s
+   13 s | 
+   13 s | Deploy the same app on both sides
+   24 s |   Stellar contract                                         10.8 s
+   24 s |   Engine contract                                          81 ms
+   29 s |   Point the first at the second                            5.5 s
+   29 s | 
+   29 s | Play on the engine
+   33 s |   Hand the counter over                                    3.8 s
+   39 s |   100 increments, one after the other                      6.1 s
+   41 s |   20 more by a timer, one every 50 ms                      1.5 s
+   41 s |   A roll of the die                                        235 ms
+   41 s | 
+   41 s | Settle on Stellar
+   47 s |   Commit 125 to Stellar                                    6.4 s
+   57 s |   Hand the counter back                                    10.1 s
+   58 s | 
+   58 s | Tokens
+   63 s |   Deposit 50 XLM                                           5.2 s
+   78 s |   Cash 20 XLM out to a friend                              15.3 s
+   78 s | 
+   78 s | Hub CCGLHLEHZK6F6T3YJM625EHILVOCWKYTMSTWKPDAHQHXYKLRHIA4YCUE
+   78 s | App CA5LX53LB4IJYTGTVWWWGNYU7LTHCZW4G4LM6TH2WUPQA54CKNLYXUXG
+   78 s | Player 9qTa4PkX41iHQVVrq6kbmPMuPEkr83DPVEfJ3rE3W7mD
+   78 s | 
+   78 s | delegated                https://testnet.stellarindex.io/transactions/68d5bfe4baae05b136c089ded62b37af7bf3f6a0c5118ca3dcdca107743fa9f0
+   78 s | committed                https://testnet.stellarindex.io/transactions/9b74661dd4c71938d73a2dcd7aa31f998145a485ef4a2f7086c661e767b94461
+   78 s | action_ran               https://testnet.stellarindex.io/transactions/9b74661dd4c71938d73a2dcd7aa31f998145a485ef4a2f7086c661e767b94461
+   78 s | undelegation_requested   https://testnet.stellarindex.io/transactions/729c72e3d2da2b607a7f1232af13454c9a9787913acfdd0049a5b2fff62ad220
+   78 s | committed                https://testnet.stellarindex.io/transactions/39cc3d6c036305cfad04d87957e2ac1efbeb260c25aca35f0c219cba4c776b6c
+   78 s | deposited                https://testnet.stellarindex.io/transactions/ae94ec74adeb82f84a2d20b32731bd5a2e34c53d0693ec76e3978361d0fe2087
+   78 s | cashed_out               https://testnet.stellarindex.io/transactions/3708407205c3b92b81f6f5dfe045d661ad5e4af39dc3af323297433398db3deb
+= 78 s
 
 With only Docker: 29 December 2026, 03:56 to 04:00 UTC, commit bdc5030e. The same PC with all of its 16 threads and nothing else running,
 Docker 29.2.1, a fresh clone and no build cache:
