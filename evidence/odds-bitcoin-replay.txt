@@ -97,3 +97,96 @@ A person's taps that don't count, by the drop allowed: refused as they come, and
   any size, usual: 0.2% and 0.0% of 7347708
   any size, wild, odds cut: 0.6% and 0.0% of 45799
 Refused at any drop, as the square is no longer sold: too many rows away 0.21%, too likely 0.00%
+
+
+The same for the seven days with the crash, 28 November to 4 December 2026:
+
+$ node apps/tapline/backtest/replay.ts btc btc-2026-11-28.csv.gz … btc-2026-12-04.csv.gz
+
+Bitcoin, 161.0 hours. Back of every 100 staked, by minutes, for taps that count if the odds fell by 30%, half above 5x, at the most.
+
+                                                                    saw it first        best guesser     nearest squares            anywhere
+a drop of 10%                                                   78.5 ±1.1 (302k)    71.6 ±1.6 (124k)   83.2 ±0.5 (2228k)   85.0 ±0.7 (2525k)
+a drop of 10%, pays 1.05x to 2x                                  91.7 ±0.6 (28k)     92.2 ±0.8 (14k)    92.6 ±0.2 (293k)     89.1 ±0.6 (38k)
+a drop of 10%, pays 2x to 6x                                     96.4 ±0.8 (83k)     95.7 ±1.3 (31k)    94.7 ±0.3 (624k)    90.9 ±0.4 (751k)
+a drop of 10%, pays 6x to 15x                                    92.1 ±1.6 (61k)     86.8 ±2.6 (22k)    88.7 ±0.7 (517k)    88.4 ±0.7 (785k)
+a drop of 10%, pays 15x to 25x                                   72.0 ±2.3 (44k)     62.5 ±3.5 (19k)    76.1 ±1.0 (305k)    83.2 ±1.5 (315k)
+a drop of 10%, pays 25x to 50x                                   50.7 ±2.1 (86k)     39.7 ±2.7 (38k)    61.8 ±1.1 (489k)    73.4 ±1.8 (428k)
+a drop of 10%, pays 50x to 100x                                151.5 ±149.2 (0k)       0.0 ±0.0 (0k)     32.0 ±31.9 (0k)    76.6 ±3.5 (208k)
+a drop of 20%                                                   78.3 ±1.1 (333k)    72.8 ±1.4 (152k)   82.6 ±0.5 (2390k)   84.4 ±0.7 (2679k)
+a drop of 20%, pays 1.05x to 2x                                  91.5 ±0.5 (33k)     91.8 ±0.7 (18k)    92.5 ±0.2 (306k)     89.0 ±0.6 (39k)
+a drop of 20%, pays 2x to 6x                                     95.7 ±0.8 (93k)     94.0 ±1.1 (41k)    94.3 ±0.3 (673k)    90.3 ±0.4 (793k)
+a drop of 20%, pays 6x to 15x                                    91.0 ±1.5 (67k)     85.4 ±2.3 (28k)    88.0 ±0.6 (555k)    88.1 ±0.7 (826k)
+a drop of 20%, pays 15x to 25x                                   71.8 ±2.2 (47k)     64.4 ±3.3 (22k)    75.7 ±1.0 (325k)    83.2 ±1.4 (332k)
+a drop of 20%, pays 25x to 50x                                   50.4 ±2.1 (93k)     41.0 ±2.6 (43k)    60.7 ±1.1 (531k)    73.3 ±1.8 (458k)
+a drop of 20%, pays 50x to 100x                                142.9 ±140.8 (0k)       0.0 ±0.0 (0k)     28.6 ±28.6 (0k)    73.9 ±3.3 (230k)
+a drop of any size                                              78.4 ±1.0 (394k)    74.4 ±1.2 (211k)   82.0 ±0.5 (2604k)   83.7 ±0.6 (2868k)
+a drop of any size, pays 1.05x to 2x                             91.4 ±0.5 (35k)     91.7 ±0.6 (20k)    92.5 ±0.2 (312k)     88.9 ±0.6 (39k)
+a drop of any size, pays 2x to 6x                               94.1 ±0.7 (112k)     91.5 ±0.8 (60k)    93.7 ±0.3 (739k)    89.9 ±0.3 (824k)
+a drop of any size, pays 6x to 15x                               89.5 ±1.4 (83k)     84.1 ±1.7 (44k)    87.1 ±0.6 (613k)    87.5 ±0.6 (879k)
+a drop of any size, pays 15x to 25x                              72.5 ±2.0 (57k)     68.7 ±2.7 (31k)    75.4 ±0.9 (357k)    83.0 ±1.3 (360k)
+a drop of any size, pays 25x to 50x                             52.0 ±1.9 (107k)     45.6 ±2.2 (56k)    60.4 ±1.0 (583k)    73.3 ±1.7 (497k)
+a drop of any size, pays 50x to 100x                           181.5 ±137.6 (0k)   111.6 ±108.3 (0k)     60.7 ±32.8 (0k)    72.1 ±3.0 (269k)
+all                                                             78.2 ±1.1 (369k)    73.5 ±1.3 (187k)   82.1 ±0.5 (2524k)   83.9 ±0.6 (2827k)
+in a burst                                                        92.9 ±9.8 (9k)      92.7 ±9.7 (7k)     88.7 ±7.1 (21k)     95.3 ±7.5 (16k)
+in a half hour's first minute                                     59.7 ±5.1 (9k)      48.0 ±3.9 (5k)     69.0 ±3.5 (55k)     83.6 ±4.3 (51k)
+in an hour's first minute                                        62.4 ±6.0 (10k)      40.1 ±3.8 (5k)     69.6 ±3.3 (61k)     75.1 ±2.7 (52k)
+markets 3 ten thousandths apart or more                         70.8 ±1.9 (124k)     68.4 ±2.3 (74k)    70.9 ±1.2 (371k)    78.9 ±1.9 (347k)
+markets 5 ten thousandths apart or more                          76.6 ±3.0 (58k)     74.2 ±3.3 (39k)    74.5 ±1.9 (156k)    83.5 ±2.9 (150k)
+markets 7 ten thousandths apart or more                          82.9 ±4.3 (32k)     78.8 ±4.6 (23k)     78.3 ±2.6 (81k)     90.4 ±4.1 (77k)
+markets 10 ten thousandths apart or more                         87.1 ±5.9 (15k)     79.5 ±6.0 (11k)     84.6 ±3.9 (36k)     90.5 ±6.1 (34k)
+pays 1.05x to 2x                                                 91.4 ±0.5 (34k)     91.7 ±0.6 (20k)    92.5 ±0.2 (310k)     88.9 ±0.6 (39k)
+pays 2x to 6x                                                   94.8 ±0.7 (102k)     92.5 ±1.0 (49k)    94.0 ±0.3 (703k)    90.0 ±0.3 (814k)
+pays 6x to 15x                                                   89.9 ±1.4 (78k)     84.2 ±1.9 (39k)    87.3 ±0.6 (596k)    87.6 ±0.6 (872k)
+pays 15x to 25x                                                  72.0 ±2.1 (53k)     67.3 ±2.9 (28k)    75.4 ±1.0 (347k)    83.1 ±1.4 (353k)
+pays 25x to 50x                                                 51.4 ±2.0 (102k)     43.7 ±2.4 (52k)    60.3 ±1.1 (568k)    73.3 ±1.7 (488k)
+pays 50x to 100x                                               138.9 ±136.9 (0k)       0.0 ±0.0 (0k)     42.9 ±30.9 (0k)    72.2 ±3.0 (262k)
+while the price is wild                                          60.4 ±5.5 (11k)      51.7 ±5.8 (8k)     56.4 ±3.8 (25k)     66.9 ±7.6 (25k)
+
+Four rows or more for sale on both sides of the price, from the second column on: 99.6% of the time
+Rows: $2.00 0.7%, $3.00 24.4%, $5.00 34.6%, $10.00 20.8%, $20.00 13.9%, $30.00 4.2%, $50.00 1.1%, $100.00 0.2%
+Odds are cut 1.6% of the time, 32 minutes at the longest, and nothing is sold 0.3%
+The markets are apart by 3 ten thousandths or more 12.1%, 5 ten thousandths or more 5.0%, 7 ten thousandths or more 2.7%, 10 ten thousandths or more 1.3% of the time
+
+A person's taps that don't count, by the drop allowed: refused as they come, and given back
+  10%, lively: 11.2% and 6.3% of 911951
+  10%, pays 1.05x to 2x: 2.1% and 1.8% of 39150
+  10%, pays 15x to 25x: 8.3% and 4.2% of 360240
+  10%, pays 25x to 50x: 10.0% and 4.4% of 499867
+  10%, pays 2x to 6x: 5.1% and 3.7% of 823791
+  10%, pays 50x to 100x: 19.0% and 4.6% of 272261
+  10%, pays 6x to 15x: 6.6% and 4.1% of 879049
+  10%, quiet: 16.3% and 1.4% of 240225
+  10%, usual: 5.2% and 3.2% of 1696505
+  10%, wild, odds cut: 16.2% and 5.7% of 25677
+  20%, lively: 6.0% and 3.9% of 911951
+  20%, pays 1.05x to 2x: 0.3% and 0.3% of 39150
+  20%, pays 15x to 25x: 4.2% and 3.5% of 360240
+  20%, pays 25x to 50x: 5.0% and 3.4% of 499867
+  20%, pays 2x to 6x: 1.7% and 1.9% of 823791
+  20%, pays 50x to 100x: 11.7% and 3.7% of 272261
+  20%, pays 6x to 15x: 3.0% and 3.0% of 879049
+  20%, quiet: 3.9% and 1.4% of 240225
+  20%, usual: 2.7% and 2.5% of 1696505
+  20%, wild, odds cut: 8.8% and 3.4% of 25677
+  30%, half above 5x, lively: 1.2% and 0.9% of 911951
+  30%, half above 5x, pays 1.05x to 2x: 0.1% and 0.0% of 39150
+  30%, half above 5x, pays 15x to 25x: 0.9% and 1.1% of 360240
+  30%, half above 5x, pays 25x to 50x: 1.4% and 1.1% of 499867
+  30%, half above 5x, pays 2x to 6x: 0.5% and 0.7% of 823791
+  30%, half above 5x, pays 50x to 100x: 2.4% and 1.5% of 272261
+  30%, half above 5x, pays 6x to 15x: 0.3% and 0.5% of 879049
+  30%, half above 5x, quiet: 0.6% and 0.7% of 240225
+  30%, half above 5x, usual: 0.6% and 0.8% of 1696505
+  30%, half above 5x, wild, odds cut: 2.1% and 0.9% of 25677
+  any size, lively: 0.4% and 0.0% of 911951
+  any size, pays 1.05x to 2x: 0.0% and 0.0% of 39150
+  any size, pays 15x to 25x: 0.2% and 0.0% of 360240
+  any size, pays 25x to 50x: 0.5% and 0.0% of 499867
+  any size, pays 2x to 6x: 0.0% and 0.0% of 823791
+  any size, pays 50x to 100x: 1.0% and 0.0% of 272261
+  any size, pays 6x to 15x: 0.0% and 0.0% of 879049
+  any size, quiet: 0.0% and 0.0% of 240225
+  any size, usual: 0.2% and 0.0% of 1696505
+  any size, wild, odds cut: 0.6% and 0.0% of 25677
+Refused at any drop, as the square is no longer sold: too many rows away 0.23%, too likely 0.00%
