@@ -10,6 +10,11 @@ export const COLUMNS = 8;
 export const LEAD = 1;
 /** What a player can choose instead of the usual: how many hundredths under the odds shown a tap may still count. */
 export const SLIPS = [100];
+/** What a choice from an earlier visit is now, and how many hundredths it was if it isn't offered any more. */
+export function chosen(stored: string | null) {
+  const slip = SLIPS.find((one) => String(one) === stored);
+  return { slip, gone: slip === undefined ? Number(stored) || 0 : 0 };
+}
 /** The contract refuses a tap that asks for more than so many hundredths of the odds at its arrival, `KEPT_ODDS` there. */
 export const KEPT = 80;
 export const mostAsked = (pays: number) => Math.floor((pays * KEPT) / 100);

@@ -255,6 +255,19 @@ test("a board that opens after the hour's notes is noted at once, and the page h
   assert.ok(lastDay(notes(), ["btc", "xlm"]));
 });
 
+test("so is one that comes back after a note without it in the same hour, but not at every start", async (t) => {
+  const { its, start, play, notes } = setUp(t);
+  await (await start()).stop();
+  const alone = await start(["btc"]);
+  play(10, 5);
+  await alone.stop();
+  its.down.add("xlm");
+  for (let i = 0; i < 3; i++) await (await start()).stop();
+  its.down.clear();
+  for (let i = 0; i < 3; i++) await (await start()).stop();
+  assert.deepEqual(notes().map(({ boards }) => Object.keys(boards)), [["btc", "xlm"], ["btc"], ["btc", "xlm"]]);
+});
+
 test("the page goes by the markets that run or have notes", async (t) => {
   const { dir, start, pass } = setUp(t);
   const told = async (...names: string[]) => {
@@ -288,9 +301,10 @@ test("a broken file of notes, or a folder that can't be written, stops nothing",
     await pass(1000);
     assert.match(its.warnings.splice(0).join(), /^Could not read the notes, so they start again: /);
   }
-  writeFileSync(its.file, JSON.stringify({ notes: [null, notes()[0], { at: NOON + 2000, boards: { btc: {} } }] }));
+  const good = notes()[0];
+  writeFileSync(its.file, JSON.stringify({ notes: [null, good, { at: NOON + 2000, boards: { btc: {} } }] }));
   await (await start()).stop();
-  assert.equal(notes().filter(({ boards }) => boards.btc).length, 1, "a good note between bad ones stays");
+  assert.deepEqual(notes().find(({ boards }) => boards.btc), good, "a good note between bad ones stays");
   assert.match(its.warnings.splice(0).join(), /^Some notes can't be counted\. The file as it was is .*\.broken$/);
   // It can't be read, but moved. Root can read any file, but no folder in its place.
   const aside = `${its.file}.${Date.now()}.broken`;

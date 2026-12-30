@@ -16,7 +16,7 @@ import { type Signs, silent } from "../../alive.ts";
 import { renewer } from "../../renew.ts";
 import { faucetOf, load, sameCode, save } from "../../saved.ts";
 import { COLUMN, COLUMNS, columnAt, DOLLAR, dollarOf, LEAD, type OpenTap, type Pair, MOST_PAYOUT, playedOn, tapKey, PATIENCE, WAIT } from "../src/market.ts";
-import { STORAGE } from "../../storage.ts";
+import { isEnding, STORAGE } from "../../storage.ts";
 import { decodeEvent, Tapline } from "../src/tapline.ts";
 import type { Verdict } from "../src/verdict.ts";
 import { LAYOUT } from "./older.ts";
@@ -130,7 +130,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
    * all stays as it was: a slow Stellar stops no board. */
   const isRefused = () => saved.verdict?.ok === false;
   /** No column is opened before this. A market without a contract on Stellar has no answer to wait for. */
-  let unheard = saved.home ? Date.now() + FIRST_ANSWER_MS : 0;
+  let unheard = saved.home ? performance.now() + FIRST_ANSWER_MS : 0;
   /** What the market was made with, which is not always what new ones get. */
   let rules: { lead: bigint } | undefined;
   void (async () => {
@@ -162,7 +162,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
       return false;
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
-      if (why.includes("LosingFast")) resting = Date.now() + REST_MS;
+      if (why.includes("LosingFast")) resting = performance.now() + REST_MS;
       report({ kind: "retrying", job, why });
       await sleep(200);
       return true;
@@ -359,7 +359,7 @@ export async function startKeeper(flyby: Flyby, options: KeeperOptions) {
     // The first who comes waits for one, and the engine runs calls on one pool one by one: the nearest gets a head start.
     const isFirst = ![...columns.keys()].some((c) => c >= now + first) && ![...busy].some((job) => job.startsWith("open"));
     for (let column = now + first; column <= now + COLUMNS && !ending; column++) {
-      if (columns.has(column) || Date.now() < Math.max(resting, unheard) || isRefused() || options.isAlone?.()) continue;
+      if (columns.has(column) || performance.now() < Math.max(resting, unheard) || isRefused() || options.isAlone?.()) continue;
       const open = Tapline.v0_1.open.invocation(app, gas(), { column: BigInt(column) });
       void once(`open ${column}`, open, () => {
         if (!columns.has(column)) columns.set(column, newest);
@@ -541,11 +541,12 @@ async function knowsMoments({ client }: Flyby, feed: ContractAddress) {
  * there, so it asks only for the rest. */
 async function collect(flyby: Flyby, me: ContractAddress, amount: bigint, report: KeeperOptions["report"]) {
   const coin = engineAddress(dollarOf(flyby).engine);
-  const began = Date.now();
+  const began = performance.now();
   let told = began;
   let isDry = false;
   let has = 0n;
   for (;;) {
+    if (await isEnding(flyby).catch(() => false)) throw new Error("The session takes no deposits any more, so this pool isn't filled");
     let why: unknown;
     const before = has;
     try {
@@ -553,7 +554,7 @@ async function collect(flyby: Flyby, me: ContractAddress, amount: bigint, report
       if (has >= amount) return;
       // One takes a second, and gives this much.
       const asks = isDry ? 1 : Math.min(MOST_ASKS, Math.ceil(Number(amount - has) / Number(1000n * DOLLAR)));
-      const isShort = (await flyby.balance(coin, faucetOf(flyby))) < SPARE;
+      const isShort = (await flyby.balance(coin, faucetOf(flyby))) < SPARE + BigInt(asks) * 1000n * DOLLAR;
       const answers = await Promise.allSettled(Array.from({ length: isShort ? 0 : asks }, () => flyby.faucet(me, undefined, STORAGE)));
       why = isShort ? new Error("The faucet has few TESTUSD left") : answers.find((answer) => answer.status === "rejected")?.reason;
       has = await flyby.balance(coin, me);
@@ -564,7 +565,7 @@ async function collect(flyby: Flyby, me: ContractAddress, amount: bigint, report
     isDry = has <= before;
     // It answers without dollars while it waits for more itself.
     why ??= isDry ? new Error("The faucet gives no TESTUSD") : undefined;
-    const now = Date.now();
+    const now = performance.now();
     if (now - began >= FILL_MS) throw why ?? new Error("The faucet is too slow");
     if (now - told >= 60_000) {
       told = now;

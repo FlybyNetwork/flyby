@@ -122,8 +122,8 @@ export async function startIncome({ client }: Pick<Flyby, "client">, { file, mar
   }
   await askOdds();
   publish();
-  // A market that opened after this hour's notes isn't one that didn't answer.
-  if (!isNoted() || (await ask(running.filter(({ app }) => !noted().has(app)))).length) await next();
+  // The page shows the newest note, which is without a market that opened after it.
+  if (!isNoted() || (await ask(running.filter(({ name, app }) => notes.at(-1)?.boards[name]?.app !== app))).length) await next();
   else timer = setTimeout(next, pause());
 
   return {

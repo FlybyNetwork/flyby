@@ -13,8 +13,8 @@ type Tries = [number, string?][];
 
 /** Runs the program for so many minutes of its own clock, which jumps to the next timer whenever nothing else is left to do. Gives what it said
  * with the minute, and the files of the page that is up. The page's folder and that of the build are not the project's.
- * The file `blocked` can't be written in the first seconds after the second minute. */
-function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 30, blocked?: string) {
+ * The file `blocked` can't be written until a few seconds after the second minute. It's told to end after `stopped` minutes. */
+function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 30, blocked?: string, stopped = Infinity) {
   const dir = mkdtempSync(join(tmpdir(), "tapline-"));
   t.after(() => rmSync(dir, { recursive: true }));
   for (const name of ["data", "public", "served"]) mkdirSync(join(dir, name));
@@ -35,7 +35,8 @@ function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 3
         if (why && takes) report({ kind: "filling the pool", has: 3, of: 5, why });
         if (why) throw new Error(why);
         report({ kind: "opens" });
-        return { app: new Uint8Array(32).fill(name === "btc" ? 1 : 2), home: () => undefined, openTaps: () => 0, stop: async () => {} };
+        if (${!!blocked}) setTimeout(() => report({ kind: "kept" }), 1000);
+        return { app: new Uint8Array(32).fill(name === "btc" ? 1 : 2), home: () => undefined, openTaps: () => 0, stop: async () => report({ kind: "stops" }) };
       };`,
     "./income.ts": `export const fileFor = () => "";
       export const startIncome = async (_flyby, { markets }) => {
@@ -69,6 +70,7 @@ function runOf(t: TestContext, boards: Record<"btc" | "xlm", Tries>, minutes = 3
       if (blocked && now >= 125_000) rmSync(blocked, { recursive: true, force: true });
       if ((now = one.at) > ${minutes} * 60_000) process.exit(0);
       if (one.ms) due.push({ ...one, at: now + one.ms });
+      if (now >= ${stopped === Infinity ? "Infinity" : stopped * 60_000}) process.emit("SIGTERM");
       one.what();
     };
     next();`;
@@ -103,8 +105,17 @@ test("XLM's board is never given up: it is tried again every few minutes, and jo
 
 test("a market that's open isn't opened again if its file can't be written, only the file is", (t) => {
   const { said, page } = runOf(t, { btc: [[1]], xlm: [[1]] }, 5, "market-xlm.json.new");
-  assert.deepEqual(said, ["0 starts btc", "1 opens btc", "1 starts xlm", "2 opens xlm", "2 retrying", "2 retrying", "2 notes btc,xlm", "2 ready"]);
+  assert.deepEqual(said, ["0 starts btc", "1 opens btc", "1 starts xlm", "1 kept btc", "2 opens xlm", "2 retrying", "2 retrying", "2 kept xlm", "2 retrying", "2 notes btc,xlm", "2 ready"]);
   assert.deepEqual(page, ["btc", "xlm"]);
+});
+
+test("a stop while XLM's pool still fills lets Bitcoin's market settle first, and one before any is open ends at once", (t) => {
+  const slow = runOf(t, { btc: [[1]], xlm: [[45]] }, 30, undefined, 3);
+  assert.deepEqual([slow.said, slow.status], [["0 starts btc", "1 opens btc", "1 starts xlm", "3 stops btc"], 0], slow.stderr);
+  const none = runOf(t, { btc: [[45]], xlm: [[1]] }, 30, undefined, 3);
+  assert.deepEqual([none.said, none.status], [["0 starts btc"], 0], none.stderr);
+  const up = runOf(t, { btc: [[1]], xlm: [[1]] }, 30, undefined, 3);
+  assert.deepEqual(up.said.slice(-3).sort(), ["3 noted", "3 stops btc", "3 stops xlm"], up.stderr);
 });
 
 test("what fails at once doesn't hold up the page", (t) => {

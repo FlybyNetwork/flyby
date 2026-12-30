@@ -60,8 +60,8 @@ node apps/tapline/keeper/check.ts <column> <row> <height>
 node apps/tapline/keeper/check.ts <column> <row> <height> btc https://session.flyby.network <app>
 ```
 
-This tries the board in Chrome on a built page, with a running session: practice points through Back and Forward, and a refusal beside a
-late price. It needs `playwright-core`, which `PLAYWRIGHT=<a package.json beside it>` finds if it is installed elsewhere.
+This tries the board in Chrome on a built page, with a running session: practice points through Back and Forward, a refusal beside a
+late price, and XLM's board opening after Bitcoin's. It needs `playwright-core`, which `PLAYWRIGHT=<a package.json beside it>` finds if it is installed elsewhere.
 
 ```sh
 (cd apps/tapline && VITE_GATEWAY=http://localhost:5468/live npx vite build --outDir /tmp/board)

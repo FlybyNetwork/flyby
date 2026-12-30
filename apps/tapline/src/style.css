@@ -229,6 +229,8 @@ body > footer a { color: var(--text); }
   #words:has(+ #past[hidden]) { grid-column: 1 / -1; }
   #past { justify-self: end; margin-left: 0.75rem; }
   #more { margin-left: 0.5rem; }
+  /* Three lines, above the stakes. */
+  #start { line-height: 1.15; }
   /* One line, whatever it says: what has no room beside the first words goes below it, out of sight. */
   #brief { display: flex; flex-wrap: wrap; gap: 0 0.5rem; height: 1lh; overflow: hidden; font-variant-numeric: tabular-nums; }
   #brief b { max-width: 100%; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

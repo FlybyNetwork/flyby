@@ -48,13 +48,26 @@ setInterval(sign.alive, 10_000);
 mkdirSync(page, { recursive: true });
 const keepers: Awaited<ReturnType<typeof startKeeper>>[] = [];
 const markets: { name: Board; app: (typeof keepers)[number]["app"] }[] = [];
+let income: Awaited<ReturnType<typeof startIncome>> | undefined;
+// Before the first is open, as Bitcoin's bets are settled while XLM's pool still fills.
+endAfter(() => [...(income ? [income] : []), ...keepers].map(async (one) => one.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");
 const rest = watchRest(values.gateway, () => keepers.some((keeper) => keeper.openTaps() > 0));
 /** Whether the page that is up stays, as Bitcoin's market is older than this code. */
 let isOld = false;
 /** Makes a market, or goes on with it. The page reads its file to find it. */
 async function open(name: string, pair: Pair) {
   let keeper: Awaited<ReturnType<typeof startKeeper>> | undefined;
-  const tell = () => keeper && publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, network, tokens, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
+  /** Only this is tried again if it fails, and the market goes on meanwhile. */
+  const tell = async () => {
+    while (keeper) {
+      try {
+        return publish(fileURLToPath(new URL(pair.file, page)), { hub, operator, network, tokens, app: toBase58(keeper.app), home: keeper.home(), waysOut: [toBase58(Tapline.v0_1.settle.entrypoint)] }, values.served);
+      } catch (e) {
+        log({ kind: "retrying", job: "publish the market", why: String(e) });
+        await new Promise((done) => setTimeout(done, 5000));
+      }
+    }
+  };
   keeper = await startKeeper(flyby, {
     file: fileOf(name),
     pool: BigInt(values.pool) * DOLLAR,
@@ -66,7 +79,7 @@ async function open(name: string, pair: Pair) {
       isOld ||= event.kind === "old contract";
       // Its contract on Stellar may be made after the market is open.
       // The contract is there from its first try on, also if the market never gets to it.
-      if (event.kind === "kept" || event.job === "tell Stellar") tell();
+      if (event.kind === "kept" || event.job === "tell Stellar") void tell();
       log({ ...event, market: name });
       // `start.ts` ends one that isn't ready in time, and gives the last line here as the reason.
       if (event.kind === "filling the pool" && event.why) console.error(`${pair.name}'s pool has ${event.has} of ${event.of} test dollars: ${event.why}`);
@@ -74,15 +87,7 @@ async function open(name: string, pair: Pair) {
   });
   keepers.push(keeper);
   markets.push({ name: name as Board, app: keeper.app });
-  // It's open now, so only this is tried again, and not the whole market.
-  for (;;) {
-    try {
-      return tell();
-    } catch (e) {
-      log({ kind: "retrying", job: "publish the market", why: String(e) });
-      await new Promise((done) => setTimeout(done, 5000));
-    }
-  }
+  await tell();
 }
 const { btc, ...others } = PAIRS;
 await open("btc", btc);
@@ -115,7 +120,7 @@ const noteAll = () => startIncome(flyby, {
 // A file of an earlier session would send players nowhere.
 for (const [name, pair] of Object.entries(others)) if (!markets.some((market) => market.name === name)) rmSync(new URL(pair.file, page), { force: true });
 let known = markets.length;
-let income = await noteAll();
+income = await noteAll();
 log({ kind: "ready", apps: keepers.map(({ app }) => toBase58(app)) });
 const fill = () => keepers.forEach(({ app }) => void topUp(flyby, app).catch((e) => log({ kind: "retrying", job: "top up", why: String(e) })));
 fill();
@@ -131,9 +136,7 @@ if (values.served) setInterval(() => {
 void all.then(async () => {
   if (markets.length === known) return;
   known = markets.length;
-  await income.stop();
+  await income?.stop();
   income = await noteAll();
   fill();
 });
-
-endAfter(() => [income, ...keepers].map(async (one) => one.stop()), "what it was settling or saving is taken up at the next start, but a contract it was just making may be made again");

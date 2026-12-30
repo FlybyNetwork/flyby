@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SILENT_MS } from "../../../gateway/src/prices.ts";
-import { askedIn, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, Heights, inUnits, KEPT, LEAD, leastFor, lineOf, linkTo, marketIn, mostAsked, PAIRS, SLIPS, STAKES, WAIT } from "./market.ts";
+import { askedIn, chosen, COLUMN, COLUMNS, DOLLAR, exactly, fillIn, Heights, inUnits, KEPT, LEAD, leastFor, lineOf, linkTo, marketIn, mostAsked, PAIRS, SLIPS, STAKES, WAIT } from "./market.ts";
 
 test("sales end at the same time on every board, and before anybody can know a price of the column", () => {
   for (const pair of Object.values(PAIRS)) assert.ok(!("lead" in pair), `${pair.name} has no time of its own`);
@@ -18,6 +18,10 @@ test("a tap counts after a drop of 30%, or of half on a long shot, which never c
   assert.equal(Number(kept), KEPT);
   // The contract takes no tap whose limit is above that at its arrival, so each choice needs room for a fall on the way.
   for (const slip of [undefined, ...SLIPS]) for (const pays of [105, 200, 500, 3000, 10_000]) assert.ok(leastFor(pays, slip) <= mostAsked(Math.floor(pays * 0.9)), `${slip} at ${pays}`);
+});
+
+test("a choice of an earlier visit goes on if it is still offered, and is said if not", () => {
+  assert.deepEqual(["100", "20", "10", "", null, "none"].map(chosen), [{ slip: 100, gone: 0 }, { slip: undefined, gone: 20 }, { slip: undefined, gone: 10 }, ...Array(3).fill({ slip: undefined, gone: 0 })]);
 });
 
 test("every stake is a whole number of units", () => {
