@@ -141,8 +141,10 @@ function own(out: string) {
   // Also in a build, which would look for a session on each visitor's computer.
   change("../gateway.ts", ['"http://127.0.0.1:8787"', `"${SESSION}"`]);
   const { type, engines, overrides, devDependencies } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const nightly = readFileSync(join(root, "engine/rust-toolchain.toml"), "utf8").match(/^channel = "(.+)"$/m)![1];
   const scripts = {
-    setup: `command -v cargo >/dev/null || { echo "This needs Rust, from https://rustup.rs. Then open a new terminal and run it again." >&2; exit 1; }; cargo install thruput --version ${THRUPUT} --locked $(.tools/bin/thruput --version >/dev/null 2>&1 || echo --force) --root .tools && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
+    // rustup fetches the nightly here, but doesn't notice if one that was there before has lost files, nor with its automatic installs off.
+    setup: `command -v cargo >/dev/null || { echo "This needs Rust, from https://rustup.rs. Then open a new terminal and run it again." >&2; exit 1; }; cargo install thruput --version ${THRUPUT} --locked $(.tools/bin/thruput --version >/dev/null 2>&1 || echo --force) --root .tools && { [ -f "$(cd engine && rustc --print sysroot)/lib/rustlib/src/rust/library/Cargo.lock" ] || { echo "The contracts need Rust's ${nightly} with its rust-src, and that isn't all here. This gets it, and then run npm run setup again:" >&2; echo "  rustup toolchain uninstall ${nightly}; rustup toolchain install ${nightly} --component rust-src --target riscv32im-unknown-none-elf" >&2; exit 1; }; } && echo Done, and your PATH can stay as it is. Next: npm run contracts`,
     contracts: "sh contracts/build.sh",
     new: "flyby new",
     dev: `npm run dev -w @flyby/${name}`,

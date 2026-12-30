@@ -253,6 +253,24 @@ test("a project takes another app, and keeps nothing of one that failed", () => 
   }
 });
 
+test("setting up names the way to a Rust that lacks the part for the contracts, which rustup doesn't always notice", () => {
+  const project = join(at, "partless"), tools = join(at, "partless-tools"), src = join(tools, "lib/rustlib/src/rust/library");
+  cpSync(template, project, { recursive: true });
+  mkdirSync(tools);
+  writeFileSync(join(tools, "cargo"), "#!/bin/sh\n", { mode: 0o755 });
+  // As with rustup, the folder's file decides which Rust it is.
+  writeFileSync(join(tools, "rustc"), `#!/bin/sh\n[ -f rust-toolchain.toml ] && echo "${tools}"\n`, { mode: 0o755 });
+  const setUp = () => spawnSync("sh", ["-c", JSON.parse(readFileSync(join(project, "package.json"), "utf8")).scripts.setup], { cwd: project, env: { PATH: `${tools}:/usr/bin:/bin` }, encoding: "utf8" });
+  const without = setUp();
+  assert.deepEqual([without.status, without.stdout], [1, ""]);
+  assert.match(without.stderr, /^ {2}rustup toolchain uninstall (nightly-[\d-]+); rustup toolchain install \1 --component rust-src --target riscv32im-unknown-none-elf$/m);
+  mkdirSync(src, { recursive: true });
+  writeFileSync(join(src, "Cargo.lock"), "");
+  const whole = setUp();
+  assert.deepEqual([whole.status, whole.stderr], [0, ""]);
+  assert.match(whole.stdout, /Next: npm run contracts/);
+});
+
 test("setting up says what comes next, and an old stellar how to get a new one that is found first", () => {
   const project = join(at, "tooled");
   cpSync(template, project, { recursive: true });
