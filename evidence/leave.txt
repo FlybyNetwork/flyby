@@ -25,60 +25,58 @@ Player 2 confirms with the passkey, which pays 30 and 3 XLM to its account, CCF3
 Afterwards the accounts had 28 and 33 XLM more. For both the page says "The hub counts nothing for you".
 Others had deposits with that operator too, which this run left alone.
 
-With days of 5 ledgers, 29 December 2026, 18:54 to 18:59 UTC, commit 8177dc02, Stellar testnet
-Two players leave a session through flyby.network/leave/, served from a clone, in Chrome on an Apple M1 Max.
-
-Hub CC3M34UJFJ2DHDAOMVKEJJ4AH3RDDIUXGR6TZDE2RAAYSBZXJGQLWYWV, new. It is contracts/stellar/flyby_hub.wasm,
-with days of 5 ledgers in place of 17,280. So the wait was half a minute here and not a day.
+With days of 5 ledgers, 30 December 2026, 11:32 to 11:35 UTC, commit cbee336c9, Stellar testnet
+Two other players leave through the same page, on a new hub, CA6Z435GBQUTF2ZAAAOZJZJDLUUU2J65LPG6TBQ47NFJBRTRMC4DP7PQ.
+It is contracts/stellar/flyby_hub.wasm of that commit, with days of 5 ledgers in place of 17,280. So the wait was half a minute here and not a day.
 Its operator 1 was only registered. It never ran, so it never answered.
 
-The deposits, made by a script. Each player has one of their own, and one kept for their address on Stellar
-25 XLM  https://testnet.steexp.com/tx/8b8171b03a4a698324d68718b2c353cda0e9b9f163e46f77cdd26f4f4b9b0a90
- 3 XLM  https://testnet.steexp.com/tx/02fccd9520097c8457de4ce541570543999d780d0ed17c5f06b0cfcd8ee87be4
-30 XLM  https://testnet.steexp.com/tx/f052ff6eecd744d4364c8756d2dff7feb9e91320b5e05a0595ec4e9f761dffe8
- 3 XLM  https://testnet.steexp.com/tx/74a5deacc33ab8e47df822e5d3de8c1c1740cdc6f3e68d21bef5813a32c2433a
+The deposits, made by a script, again with one kept for each player's address
+25 XLM  https://testnet.steexp.com/tx/40a7b62db15c7e55fcb311da93d7fa34077b6faa1a336b182ab21237b1789285
+ 3 XLM  https://testnet.steexp.com/tx/9878dbb05f69d68ad566f1bb3f54715e2d11034a41e1624afbea2b8552ad631a
+30 XLM  https://testnet.steexp.com/tx/bca8cd817907f6c636830643a142d20239300528b5498265306a19a5d651fb84
+ 3 XLM  https://testnet.steexp.com/tx/844bf96f9c1b5b8caf4c7d6221896ef4a50be57a9b41798dec89fdea110cc95f
 
 From here on only the page, in a new browser with each player's file and address
 Player 1 asks the operator for a sign of life
-  https://testnet.steexp.com/tx/f725e1547153b81276687fbd2a2d700c2c6de0e43ea8bc6694060a1294c2293e
+  https://testnet.steexp.com/tx/4aa6fbcec992ac9f0eb0057cc37ca48cb7ceb18cd4872f460cb428f90d603210
 After the wait player 1 presses again, which closes the operator
-  https://testnet.steexp.com/tx/a8d9652586ad99d59ad6a74a077ebf4a79f27c48d2542f8db6af1de8c5c939dc
-and pays 25 and 3 XLM to a wallet's account, GDUJVTBNMNE5Z2T5YVG2NCO4SDO4PG3WZLRLGPEI3LZO2OHSWQPIR3MA
-  https://testnet.steexp.com/tx/7dbdde50720ef1d7026e270853b9307b3b66d120b4a0d3f102502553ec7e8cb4
-  https://testnet.steexp.com/tx/f21861e83fff0743c0f2851ec94760be750436e7da7f7f02094d44575826c079
-Player 2 confirms with the passkey, which pays 30 and 3 XLM to its account, CCUSVVTJYMV3HO2FYBF7YBJWOY7I4I2CR7CUFLKSSVJX2JPSHM6XSFU6
-  https://testnet.steexp.com/tx/3c5898d8fbb9f86b786deb99943742bfe8186bcdef555e79d8041a56a8f9c5e1
-  https://testnet.steexp.com/tx/1bb46a402cab17b1deb67ef1d78feb19ae2e49280d70976cc76d8271cecf90d1
+  https://testnet.steexp.com/tx/2734e7250fa5e76611a94af2a914230ab7a883643ea042be1d2ff150389d5f4a
+and pays 25 and 3 XLM to a wallet's account, GBBYBNSVNTC3X6AFBHWJ5AMRRA43QJNV42ONAEKNSWXSOBDU76XCVCXD
+  https://testnet.steexp.com/tx/dc4a04d1a7c7aeadb490f6d0324adfdb5437034d717b50f49f61677493a0debc
+  https://testnet.steexp.com/tx/46aad6d13a3d507f7f917752a6da3a4d4a8f0246817fe855d79d43a1d43514eb
+Player 2 confirms with the passkey, which pays 30 and 3 XLM to its account, CAGHR3IWHX5CQLDWGTV5MCD3HMD5GECGXSGNKFYVI7AQWUQYYFY7QAY3
+  https://testnet.steexp.com/tx/6995fc36fc42db13f944727da9d1a6a04b16ad29a2a5cd96b09c5f7c6517fde5
+  https://testnet.steexp.com/tx/be65e68cbca376ccfbe3292104ebba992d82fe77ccd677d08abf41ccf74862e8
 
-Afterwards the accounts had 28 and 33 XLM more. For both the page says "The hub counts nothing for you", and its button is off.
+Afterwards the accounts had 28 and 33 XLM more. For both the page says "The hub counts nothing for you".
 The hub had 61 XLM deposited and 61 XLM paid.
 
 The passkey was one that Chrome makes for tests. Safari and a real phone were not tried.
 
-By command, 19:18 to 19:20 UTC, with the commit that added this text
+What the hub holds for an address alone, through the page, 30 December 2026, 11:36 to 11:39 UTC, commit cbee336c9
+The browser had neither passkey, so nothing could be confirmed there. The players' keys had nothing of their own.
+Hub CC5UVSHAPOGU2JAN44DJXOJ4D4ATXV4R4DEGGH23DKPBIYBDGF3O57EV, new, from the same code and with days of 5 ledgers too. Its operator never ran either.
+3 XLM kept for a passkey's account, CAPSXYFGATF7AFVC5MWZZHVOZJOW6MZQOZKBTZXPAJRDU4Y5R4EUIJBU
+  https://testnet.steexp.com/tx/476d25c592620dbcb2ea5be1b083979162fa83b604b3a36fa1ecda610a065576
+3 XLM kept for the address of a passkey whose account wasn't made yet, CDSGO4LGWXWNQM5EGTSUL6GPIOKV4DSS4LTOWLZIZ5VCQFO5QZVDVAQE
+  https://testnet.steexp.com/tx/94bde0578affc744c7f8ceae65d0213d597e15f26da665544d5a283d0d815ec6
+The page asks the operator for a sign of life, closes it after the wait, and pays both
+  https://testnet.steexp.com/tx/4c4b34d0639b680dbcb2c14162638a4f46a0f1c939c2f505881fd6d2db433898
+  https://testnet.steexp.com/tx/9ae491a6a0822b4b11019a7edec1f93c3ef82dee5aeccdb660c2a86eb8f59c15
+  https://testnet.steexp.com/tx/d3ae850a9557dfe241b0ade11653e7027f699aa00b087afe790e7c7f7fc20e1f
+  https://testnet.steexp.com/tx/0b2ffa596d5296e4048c2cc57b1973ab1c1edadb606740608bc552419e6fb271
+Then the second passkey's browser made its account, which had the 3 XLM and got 10,000 from the test network's faucet.
+It could spend all 10,003 with its passkey, here into another operator of the same hub
+  https://testnet.steexp.com/tx/578e587f84320d7a07ceb7e3bc27b5fa16f76bfa2ba7c5c573cb8be1f25c5daf
+
+By command, 29 December 2026, 19:18 to 19:20 UTC, commit 0c782d6b8
 What the hub holds for an address alone goes there, and nothing of the player's own does if one passkey alone can't spend from it.
-Hub CBO767XHZ7SR5R4L53GU5JUFVYJBUGI5XDUO6HGYDUYAJ5SAMKAQUXOV, new, with days of 5 ledgers too. Its operator never ran either.
+Hub CBO767XHZ7SR5R4L53GU5JUFVYJBUGI5XDUO6HGYDUYAJ5SAMKAQUXOV, new, from the hub code of that commit and with days of 5 ledgers too. Its operator never ran either.
 4 XLM for the player's key
   https://testnet.steexp.com/tx/9ecb59a893d6a0faa3ab661fe5dc39d9087dfa29b4694977a5b6782bf2b8215f
-5 XLM kept for the first hub's address, which is a contract and nobody's account
+5 XLM kept for the address of another hub, which is a contract and nobody's account
   https://testnet.steexp.com/tx/00de3289a91f395487471b441fcd723c61209fea51172861f955a8e41d35eefe
 $ npm run leave -- held.json --to CC3M34UJFJ2DHDAOMVKEJJ4AH3RDDIUXGR6TZDE2RAAYSBZXJGQLWYWV
 pays the 5 XLM and says of the rest: "This contract on Stellar isn't an account that one passkey alone can sign for."
   https://testnet.steexp.com/tx/08d34f98fdb5bf527e804f928d5af22ef0c6eaed17f3563c1aa0711ff50c7319
 The same once more sends nothing. The hub still counts the 4 XLM for the player's key, for an account of theirs.
-
-What the hub holds for an address alone, through the page, 20:19 to 20:22 UTC, with the commit that added this text
-The browser had neither passkey, so nothing could be confirmed there. The players' keys had nothing of their own.
-Hub CA6P3FDSTPY4IDWTJOEV4P25LT3BLAPQZCGMHS37SJBP7T4NLEUQWJRQ, new, with days of 5 ledgers too. Its operator never ran either.
-3 XLM kept for a passkey's account, CAVC3FW4CWEYEKXN4BIHY744RRMGTEAVKANUMVI6SZVLXD26IAU7XROU
-  https://testnet.steexp.com/tx/59175fa504803d047bf27ab1376aaab6d3cfc2bd9bbafde3261f8c294cc82602
-3 XLM kept for the address of a passkey whose account wasn't made yet, CCDYB4HP37ENG2HMXLGR3OHS5C5HR2F62XWCMZMIW5Y4XFB7HFWXVVCD
-  https://testnet.steexp.com/tx/04564d9957e69b70cd8f64ebabfef3a423391ec2b8f1638254b12a7bb4d418bb
-The page asks the operator for a sign of life, closes it after the wait, and pays both
-  https://testnet.steexp.com/tx/e08c622b6c851022d090532565e60fee661f65b337cc6345597ee6ee6bbcb8c7
-  https://testnet.steexp.com/tx/f838c8c09165b3d980a57f69d6481a5175b66d2234ce1fb5561e42e2270f217e
-  https://testnet.steexp.com/tx/69ddf08f4f417bf4cc92c1465f780daabef888fde7411b754d3e04cf7f1df4aa
-  https://testnet.steexp.com/tx/aedf16e4f7f991c36760e35d0e4fb482f245e15d7804a6a77a57694f45ee8e1e
-Then the second passkey's browser made its account, which had the 3 XLM and got 10,000 from the test network's faucet.
-It could spend all 10,003 with its passkey, here into another operator of the same hub
-  https://testnet.steexp.com/tx/0d81d351f09b434f432d7a4831bec17f9e392da1e6cea1fe7c196507708dcb1a
