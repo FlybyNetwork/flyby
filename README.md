@@ -14,6 +14,11 @@ Flyby lets a Stellar contract change many times a second. On Stellar itself a ch
 
 It's an unaudited prototype on testnet, and [one operator has to be trusted](#trust). To try it, [open one of the apps](https://flyby.network/apps/) on our public session.
 
+**A council checks the operator.** Its members run every block again on their own servers, and refuse to sign if theirs comes out differently. Once it's on,
+a commit or a payout needs signatures of its members as well as the operator's. In our test the operator signed a theft of every deposit. The four members
+refused, and [so did Stellar](evidence/council.txt). Four members are joining our public session in Europe now, [two of them run by people outside our
+team](https://flyby.network/status/#councils). Until they sign with us, we sign alone. [Run a member](https://flyby.network/docs/council/#run) with one command.
+
 ## Who it's for
 
 - **Instead of a call to Stellar for each step:** 50 price changes, one after the other, took [5.3 seconds](evidence/single-offer.txt) on a session, and
@@ -141,10 +146,8 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 
 ## Trust
 
-- One operator runs a session. On the public one that's us. A [council](https://flyby.network/docs/council/) can sign with it: members run every
-  block again, and refuse if theirs comes out differently. The [status page](https://flyby.network/status/#councils) says who sits on it now, and
-  which members are our own. Without one, or with enough of our own, we can settle alone.
-- [Run a member](https://flyby.network/docs/council/#run) with one command. It needs no open port.
+- One operator runs a session. On the public one that's us. Without a [council](https://flyby.network/docs/council/), or with enough of our own members
+  on it, we can settle alone. The [status page](https://flyby.network/status/#councils) says who sits on it now, and which members are our own.
 - Stellar checks signatures, not the work. A bad operator could commit a wrong state or pay deposits out wrongly, but never more of a
   token than was deposited with it. An app's contract on Stellar can [refuse what breaks its rules](https://flyby.network/docs/stellar/#check).
 - If the operator signs alone, whoever steals its key can take every deposit, unless there's [a limit for each day](https://flyby.network/docs/operator/#owner).
@@ -158,7 +161,7 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 
 ### Unfinished
 
-- Nobody outside our team sits on the public session's council yet.
+- The public session's council doesn't sign yet. Two of the four members that are joining are our own, and our session in the US has no council.
 - The operator learns the quick random values first, and could [use that](https://flyby.network/security/limits/#operator). Nobody knows a
   [sealed one](https://flyby.network/docs/random/sealed/) early.
 - Bets are settled by the session's prices. On Stellar, Up or down and Tapline only refuse a record whose prices are far from the [price guard's](https://flyby.network/docs/prices/#guard).
