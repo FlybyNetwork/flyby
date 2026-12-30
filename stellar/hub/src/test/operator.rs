@@ -84,6 +84,8 @@ fn records_come_home_during_a_pause() {
 fn no_pause_can_lock_money_for_good() {
     let w = world();
     let op = w.full();
+    // Not from ledger 0, where a pause's end and its length are the same number.
+    w.wait(1000);
     let start = w.env.ledger().sequence();
     assert_eq!(w.hub.try_pause(&op, &0), Err(Ok(Error::BadPause)));
     assert_eq!(
@@ -155,6 +157,7 @@ fn whoever_sent_commits_goes_on_until_the_owner_names_another() {
     assert_eq!(w.hub.sender(&op), old);
     w.hub.offer_owner(&op, &Address::generate(&w.env));
     w.hub.accept_owner(&op);
+    assert_ne!(w.owner(op), old);
     assert_eq!(w.send_one(op, w.commit(d, 1, 5, false)), Ok(()));
     assert_eq!(w.asked(), old);
 
@@ -209,8 +212,10 @@ fn a_lower_limit_counts_at_once_and_a_higher_one_after_a_day() {
     let w = world();
     let op = w.full();
     let all = w.cash_out(op, 7, &Address::generate(&w.env), 1000);
-    w.hub.set_limit(&op, &w.token, &300);
-    w.hub.set_limit(&op, &w.token, &900);
+    let now = w.env.ledger().sequence();
+    assert_eq!(w.hub.set_limit(&op, &w.token, &300), now);
+    assert_eq!(w.hub.set_limit(&op, &w.token, &300), now);
+    assert_eq!(w.hub.set_limit(&op, &w.token, &900), now + DAY);
     assert_eq!(w.take_all(&all), 300);
     // Asked for again it starts its day anew, and what counts stays.
     w.wait(DAY - 1);
@@ -235,6 +240,33 @@ fn a_limit_first_set_counts_from_then_on() {
     assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 400)), Ok(400));
     w.hub.set_limit(&op, &w.token, &100);
     assert_eq!(w.take_all(&w.cash_out(op, 7, &to, 1000)), 100);
+}
+
+#[test]
+fn a_limit_pays_no_part_of_more_than_the_operator_holds() {
+    let w = world();
+    let (op, other) = (w.full(), w.full());
+    let (to, home) = (Address::generate(&w.env), Address::generate(&w.env));
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 400)), Ok(400));
+    w.hub.set_limit(&op, &w.token, &100);
+    let too_much = w.cash_out(op, 7, &to, 1100);
+    assert_eq!(w.pay_signed(&too_much), Err(Some(Error::Underfunded)));
+    assert_eq!(w.balance(&w.hub.address), 600 + 1000);
+    assert_eq!(w.pay_signed(&w.cash_out(op, 7, &to, 1000)), Ok(100));
+    assert_eq!(w.pay_signed(&w.cash_out(other, 7, &home, 1000)), Ok(1000));
+}
+
+#[test]
+fn a_higher_limit_counts_a_day_later_to_the_ledger() {
+    let w = world();
+    let op = w.full();
+    let all = w.cash_out(op, 7, &Address::generate(&w.env), 1000);
+    w.hub.set_limit(&op, &w.token, &100);
+    w.hub.set_limit(&op, &w.token, &500);
+    w.wait(DAY - 1);
+    assert_eq!(w.take_all(&all), 100);
+    w.wait(1);
+    assert_eq!(w.take_all(&all), 500);
 }
 
 /// Or whoever has the owner's key could keep everyone's money in the hub.
