@@ -153,8 +153,7 @@ impl Tapline {
     /// The market's totals, right after they were committed. An error here is a refusal: the hub's `ActionRan` event
     /// says so, and `totals` stays as it was.
     pub fn flyby_action(env: Env, app: Address, data: Bytes) -> Result<(), Error> {
-        let hub = hub(&env).address;
-        hub.require_auth();
+        let hub = only_hub(&env);
         if app != env.current_contract_address() {
             return Err(Error::NotAllowed);
         }
@@ -163,8 +162,7 @@ impl Tapline {
 
     /// The hub asked `flyby_check` before. If the hub has less or a price is too far off, the record comes home and the totals from before stay.
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        let hub = hub(&env).address;
-        hub.require_auth();
+        let hub = only_hub(&env);
         if key != record(&env) {
             return Err(Error::BadState);
         }
@@ -180,6 +178,13 @@ fn record(env: &Env) -> Bytes {
 /// Stellar archives a contract nobody renews: this gives it 30 more days.
 fn renew(env: &Env) {
     env.storage().instance().extend_ttl(518_400 / 2, 518_400);
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &Env) -> Address {
+    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    hub.require_auth();
+    hub
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

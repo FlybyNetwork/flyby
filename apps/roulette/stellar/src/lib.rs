@@ -14,7 +14,7 @@ mod test;
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum Error {
     BadState = 1,
-    /// There are fewer spins than before, or the last round is an older one, or not as it was.
+    /// There are fewer spins than before, or a newer round without one more, or the last round is an older one or not as it was.
     GoesBack = 2,
 }
 
@@ -94,10 +94,8 @@ impl Roulette {
         decode(&record.map_or_else(|| stored(&env), |r| r.state))
     }
 
-    /// The rule that Stellar holds a session to: spins are never fewer, and the last round stays as it was until a newer one.
-    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
-        // Keeps this contract for 30 more days.
-        let _ = hub(&env);
+    /// The rule that Stellar holds a session to: spins are never fewer, and the last round stays as it was until a newer one, which takes one more spin.
+    pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
         let new = decode(&new)?.ok_or(Error::BadState)?;
         let Some(old) = decode(&old)? else {
             return Ok(());
@@ -109,15 +107,15 @@ impl Roulette {
             owed: new.owed,
             ..old.clone()
         };
-        if new.spins < old.spins || new.round < old.round || (new.round == old.round && new != same)
-        {
+        let is_newer = new.round > old.round && new.spins > old.spins;
+        if !is_newer && (new != same || new.spins < old.spins) {
             return Err(Error::GoesBack);
         }
         Ok(())
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        hub(&env).address.require_auth();
+        only_hub(&env);
         if key != table(&env) {
             return Err(Error::BadState);
         }
@@ -131,6 +129,12 @@ impl Roulette {
 
 fn table(env: &Env) -> Bytes {
     Bytes::from_slice(env, b"table")
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &Env) {
+    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

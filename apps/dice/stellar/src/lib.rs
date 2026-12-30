@@ -150,9 +150,7 @@ impl Dice {
     }
 
     /// The rule that Stellar holds a session to: neither a score nor a best round goes down.
-    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
-        // Keeps this contract for 30 more days.
-        let _ = hub(&env);
+    pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
         let (old, new) = (decode(&old)?, decode(&new)?);
         if new.total < old.total || new.best < old.best {
             return Err(Error::GoesBack);
@@ -161,7 +159,7 @@ impl Dice {
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        hub(&env).address.require_auth();
+        only_hub(&env);
         let user = Address::from_xdr(&env, &key).map_err(|_| Error::BadState)?;
         store(&env, user, &state)
     }
@@ -251,6 +249,12 @@ fn place(env: &Env, user: Address, best: u32) {
         table.pop_back();
     }
     env.storage().instance().set(&Key::Table, &table);
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &Env) {
+    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

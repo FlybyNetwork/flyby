@@ -90,9 +90,7 @@ impl Standings {
 
     /// The rule that Stellar holds a session to: 20 players at most, best first, and no place has a lower score than before.
     /// A player's own score only rises, and full standings let in only who has more than the last.
-    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
-        // Keeps this contract for 30 more days.
-        let _ = hub(&env);
+    pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
         let (old, new) = (scores(&old)?, scores(&new)?);
         if !new.is_sorted_by(|a, b| a >= b) || new.iter().zip(&old).any(|(new, old)| new < old) {
             return Err(Error::GoesBack);
@@ -101,7 +99,7 @@ impl Standings {
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        hub(&env).address.require_auth();
+        only_hub(&env);
         if key != room(&env) {
             return Err(Error::BadState);
         }
@@ -111,6 +109,12 @@ impl Standings {
 
 fn room(env: &Env) -> Bytes {
     Bytes::from_slice(env, b"room")
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &Env) {
+    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

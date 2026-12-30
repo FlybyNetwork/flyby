@@ -82,9 +82,7 @@ impl Coinflip {
     }
 
     /// The rule that Stellar holds a session to: each change brings more coins, and takes away neither heads nor tails nor stakes.
-    pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
-        // Keeps this contract for 30 more days.
-        let _ = hub(&env);
+    pub fn flyby_check(_env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
         let new = decode(&new)?.ok_or(Error::BadState)?;
         let Some(old) = decode(&old)? else {
             return Ok(());
@@ -101,7 +99,7 @@ impl Coinflip {
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        hub(&env).address.require_auth();
+        only_hub(&env);
         if key != coin(&env) {
             return Err(Error::BadState);
         }
@@ -115,6 +113,12 @@ impl Coinflip {
 
 fn coin(env: &Env) -> Bytes {
     Bytes::from_slice(env, b"coin")
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &Env) {
+    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

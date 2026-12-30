@@ -186,7 +186,7 @@ impl Oracle {
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        hub(&env).address.require_auth();
+        only_hub(&env);
         if key != record(&env) || state.len() != stored(&env).len() {
             return Err(Error::BadState);
         }
@@ -197,6 +197,12 @@ impl Oracle {
 
 fn record(env: &Env) -> Bytes {
     Bytes::from_slice(env, b"prices")
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &Env) {
+    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

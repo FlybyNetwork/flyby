@@ -1,6 +1,6 @@
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::testutils::{storage::Instance as _, Address as _, Ledger as _};
 
 struct World {
     chain: Env,
@@ -336,4 +336,26 @@ fn odd_lots_and_strangers_are_refused() {
         .house
         .try_flyby_undelegate(&key(&w.chain, lamp), &state)
         .is_err());
+}
+
+/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
+#[test]
+fn what_the_hub_calls_keeps_the_contract_no_longer() {
+    let w = world();
+    w.chain
+        .ledger()
+        .with_mut(|l| l.min_persistent_entry_ttl = 518_400);
+    let id = w.open();
+    let lives = || {
+        let read = || w.chain.storage().instance().get_ttl();
+        w.chain.as_contract(&w.house.address, read)
+    };
+    w.chain.ledger().with_mut(|l| {
+        l.min_persistent_entry_ttl = 518_400;
+        l.sequence_number += 400_000;
+    });
+    let left = lives();
+    assert!(left < 518_400 / 2);
+    assert!(w.end(id, &w.sold(&w.seller, 500)));
+    assert_eq!(lives(), left);
 }

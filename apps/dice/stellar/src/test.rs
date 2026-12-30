@@ -4,7 +4,7 @@ use super::*;
 use ed25519_dalek::{Signer, SigningKey};
 use flyby_hub::{testutils::TestHub, Lent};
 use soroban_sdk::{
-    testutils::{Address as _, Ledger as _},
+    testutils::{storage::Instance as _, Address as _, Ledger as _},
     Symbol,
 };
 
@@ -548,4 +548,58 @@ fn an_honest_score_passes_whatever_happened_before() {
     let id = w.delegate(&user);
     w.commit(&user, id, 1, (u64::MAX, u32::MAX), false);
     w.commit(&user, id, 2, (u64::MAX, u32::MAX), true);
+}
+
+/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
+#[test]
+fn what_the_hub_calls_keeps_the_contract_no_longer() {
+    keeps_no_longer(world());
+}
+
+/// With the contract that is shipped, as most of what it costs to keep one is for its code.
+#[test]
+fn a_commit_costs_less_than_an_operator_pays_however_old_the_contract_is() {
+    const SHIPPED: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contracts/stellar/flyby_dice.wasm"
+    ));
+    let mut w = world();
+    let made = (w.hub.hub.address.clone(), Address::generate(&w.chain));
+    w.dice = DiceClient::new(&w.chain, &w.chain.register(SHIPPED, made));
+    w.dice.set_session(
+        &w.hub.operator,
+        &BytesN::from_array(&w.chain, &[9; 32]),
+    );
+    keeps_no_longer(w);
+}
+
+fn keeps_no_longer(w: World) {
+    let user = w.user();
+    let id = w.delegate(&user);
+    let key = user.clone().to_xdr(&w.chain);
+    let commit = |number, total, release| {
+        let state = encode(&w.chain, &Score { total, best: 9 });
+        let app = &w.dice.address;
+        w.hub.commit(app, &key, id, number, &state, release, None)
+    };
+    let lives = || {
+        let read = || w.chain.storage().instance().get_ttl();
+        w.chain.as_contract(&w.dice.address, read)
+    };
+    w.chain.ledger().with_mut(|l| {
+        l.min_persistent_entry_ttl = 518_400;
+        l.sequence_number += 400_000;
+    });
+    let left = lives();
+    assert!(left < 518_400 / 2);
+    // The operator keeps the hub itself, long before then.
+    w.chain.as_contract(&w.hub.hub.address, || {
+        w.chain.storage().instance().extend_ttl(518_400, 518_400)
+    });
+    let is_cheap = || w.chain.cost_estimate().fee().total < 10_000_000;
+    assert!(commit(1, 12, false));
+    assert!(is_cheap());
+    assert!(commit(2, 20, true));
+    assert!(is_cheap());
+    assert_eq!(lives(), left);
 }

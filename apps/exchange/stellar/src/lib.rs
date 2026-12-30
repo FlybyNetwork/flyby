@@ -111,14 +111,12 @@ impl Exchange {
     /// The rules that Stellar holds a session to, as an honest one never breaks them. What the hub has of the tokens is not among
     /// them: somebody who took theirs out can be paid before the market says so, and then the record could not come home.
     pub fn flyby_check(env: Env, _key: Bytes, old: Bytes, new: Bytes) -> Result<(), Error> {
-        // Keeps this contract for 30 more days.
-        let _ = hub(&env);
         let new = decode(&new)?.ok_or(Error::BadState)?;
         check(&new, decode(&old)?.as_ref(), env.ledger().timestamp())
     }
 
     pub fn flyby_undelegate(env: Env, key: Bytes, state: Bytes) -> Result<(), Error> {
-        hub(&env).address.require_auth();
+        only_hub(&env);
         if key != record(&env) {
             return Err(Error::BadState);
         }
@@ -132,6 +130,12 @@ impl Exchange {
 
 fn record(env: &Env) -> Bytes {
     Bytes::from_slice(env, b"market")
+}
+
+/// For what the hub calls. It keeps this contract no longer, as that would cost more than an operator pays for a commit.
+fn only_hub(env: &Env) {
+    let hub: Address = env.storage().instance().get(&Key::Hub).unwrap();
+    hub.require_auth();
 }
 
 fn hub(env: &Env) -> HubClient<'_> {

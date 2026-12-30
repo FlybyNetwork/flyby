@@ -2,7 +2,7 @@ extern crate std;
 
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::testutils::{storage::Instance as _, Address as _, Ledger as _};
 
 fn world() -> (Env, TestHub, CounterClient<'static>) {
     let chain = Env::default();
@@ -73,4 +73,29 @@ fn only_the_hub_brings_a_count_home() {
     let forged = counter.try_flyby_undelegate(&user.clone().to_xdr(&chain), &state);
     assert!(forged.is_err());
     assert_eq!(counter.count(&user), 0);
+}
+
+/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
+#[test]
+fn what_the_hub_calls_keeps_the_contract_no_longer() {
+    let (chain, hub, counter) = world();
+    let user = Address::generate(&chain);
+    let id = counter.delegate(&user, &BytesN::from_array(&chain, &[5; 32]));
+    let lives = || {
+        let read = || chain.storage().instance().get_ttl();
+        chain.as_contract(&counter.address, read)
+    };
+    chain.ledger().with_mut(|l| {
+        l.min_persistent_entry_ttl = 518_400;
+        l.sequence_number += 400_000;
+    });
+    let left = lives();
+    assert!(left < 518_400 / 2);
+    let key = user.clone().to_xdr(&chain);
+    for (number, home) in [(1, false), (2, true)] {
+        let state = counted(&chain, number);
+        let score = Some((number, state.clone()));
+        assert!(hub.commit(&counter.address, &key, id, number, &state, home, score));
+    }
+    assert_eq!(lives(), left);
 }

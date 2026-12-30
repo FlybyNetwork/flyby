@@ -2,7 +2,7 @@ extern crate std;
 
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::testutils::{storage::Instance as _, Address as _, Ledger as _};
 
 struct World {
     chain: Env,
@@ -208,4 +208,47 @@ fn only_the_host_moves_the_room() {
         .game
         .try_flyby_undelegate(&room(&w.chain), &w.won(9))
         .is_err());
+}
+
+/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
+#[test]
+fn what_the_hub_calls_keeps_the_contract_no_longer() {
+    keeps_no_longer(world());
+}
+
+/// With the contract that is shipped, as most of what it costs to keep one is for its code.
+#[test]
+fn a_commit_costs_less_than_an_operator_pays_however_old_the_contract_is() {
+    const SHIPPED: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../contracts/stellar/flyby_standings.wasm"
+    ));
+    let mut w = world();
+    let made = (w.hub.hub.address.clone(), Address::generate(&w.chain));
+    w.game = StandingsClient::new(&w.chain, &w.chain.register(SHIPPED, made));
+    keeps_no_longer(w);
+}
+
+fn keeps_no_longer(w: World) {
+    let room = w.open();
+    let lives = || {
+        let read = || w.chain.storage().instance().get_ttl();
+        w.chain.as_contract(&w.game.address, read)
+    };
+    w.chain.ledger().with_mut(|l| {
+        l.min_persistent_entry_ttl = 518_400;
+        l.sequence_number += 400_000;
+    });
+    let left = lives();
+    assert!(left < 518_400 / 2);
+    // The operator keeps the hub itself, long before then.
+    w.chain.as_contract(&w.hub.hub.address, || {
+        w.chain.storage().instance().extend_ttl(518_400, 518_400)
+    });
+    let is_cheap = || w.chain.cost_estimate().fee().total < 10_000_000;
+    assert!(w.commit(room, 1, &w.ranked(&[9; 20]), false));
+    assert!(is_cheap());
+    assert!(w.commit(room, 2, &w.ranked(&[10; 20]), true));
+    assert!(is_cheap());
+    assert_eq!(lives(), left);
 }

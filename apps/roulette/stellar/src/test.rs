@@ -1,6 +1,6 @@
 use super::*;
 use flyby_hub::testutils::TestHub;
-use soroban_sdk::testutils::{Address as _, Ledger as _};
+use soroban_sdk::testutils::{storage::Instance as _, Address as _, Ledger as _};
 
 struct World {
     chain: Env,
@@ -143,6 +143,8 @@ fn a_table_that_goes_back_or_changes_its_last_round_is_refused() {
         // Fewer spins, or an older round.
         w.landed(5, 101, amounts, &[9, 7, 1], 7),
         w.landed(7, 99, amounts, &[9, 7, 1], 7),
+        // A newer round without another spin.
+        w.landed(6, 101, amounts, &[9, 7, 1], 7),
         // The same round with another bet, payout, number or proof.
         w.landed(7, 100, [2, 4, 5, 6], &[7, 1], 6),
         w.landed(7, 100, [3, 5, 5, 6], &[7, 1], 6),
@@ -180,4 +182,47 @@ fn an_honest_table_passes_whatever_happened_before() {
     assert!(w.commit(id, 2, &w.landed(91, 9_000, [1, 0, 60, 2], &full, 3), true));
     let id = w.open();
     assert!(w.commit(id, 1, &w.landed(91, 9_000, [1, 0, 80, 0], &full, 3), true));
+}
+
+/// An operator pays 1 XLM for a commit at most, and to keep a contract for longer costs more than that.
+#[test]
+fn what_the_hub_calls_keeps_the_contract_no_longer() {
+    keeps_no_longer(world());
+}
+
+/// With the contract that is shipped, as most of what it costs to keep one is for its code.
+#[test]
+fn a_commit_costs_less_than_an_operator_pays_however_old_the_contract_is() {
+    const SHIPPED: &[u8] = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contracts/stellar/flyby_roulette.wasm"
+    ));
+    let mut w = world();
+    let made = (w.hub.hub.address.clone(), Address::generate(&w.chain));
+    w.game = RouletteClient::new(&w.chain, &w.chain.register(SHIPPED, made));
+    keeps_no_longer(w);
+}
+
+fn keeps_no_longer(w: World) {
+    let id = w.open();
+    let lives = || {
+        let read = || w.chain.storage().instance().get_ttl();
+        w.chain.as_contract(&w.game.address, read)
+    };
+    w.chain.ledger().with_mut(|l| {
+        l.min_persistent_entry_ttl = 518_400;
+        l.sequence_number += 400_000;
+    });
+    let left = lives();
+    assert!(left < 518_400 / 2);
+    // The operator keeps the hub itself, long before then.
+    w.chain.as_contract(&w.hub.hub.address, || {
+        w.chain.storage().instance().extend_ttl(518_400, 518_400)
+    });
+    let is_cheap = || w.chain.cost_estimate().fee().total < 10_000_000;
+    assert!(w.commit(id, 1, &w.table(2, &[36, 0]), false));
+    assert!(is_cheap());
+    assert!(w.commit(id, 2, &w.table(3, &[7, 36, 0]), true));
+    assert!(is_cheap());
+    assert_eq!(lives(), left);
 }
