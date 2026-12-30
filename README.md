@@ -2,9 +2,9 @@
 
 ![Flyby: Build for the real-time economy. A record is locked for a session, committed and released](site/public/og.png)
 
-Flyby is for any app that can't wait for the next ledger: trading, agents that pay, pay by use, live auctions, games and live events.
-The app answers in a fraction of a second, and a contract on Stellar holds the money.
-It lets a Stellar contract change many times a second. On Stellar itself a change takes effect with a ledger, about every five seconds.
+Flyby is for any app where many people or programs act on the same thing at once and can't wait for the next ledger: trading, agents that
+pay, pay by use, live auctions, games and live events. The app answers in a fraction of a second, and a contract on Stellar holds the money.
+Flyby lets a Stellar contract change many times a second. On Stellar itself a change takes effect with a ledger, about every five seconds.
 
 1. **Lock.** Your contract on Stellar locks one of its records, such as an order book or a budget.
 2. **Change.** A second contract of yours changes it in a *session*, a fast chain beside Stellar.
@@ -16,10 +16,8 @@ It's an unaudited prototype on testnet, and [one operator has to be trusted](#tr
 
 ## Who it's for
 
-Any app where many people or programs act on the same thing at once, and the result and the money belong on Stellar.
-
 - **Instead of a call to Stellar for each step:** 50 price changes, one after the other, took [5.3 seconds](evidence/single-offer.txt) on a session, and
-  would take about 4 minutes at one a ledger. Fees are no reason to choose Flyby, as they're low on Stellar anyway.
+  would take about 4 minutes at one a ledger. Fees are low on Stellar already. What a session saves is time.
 - **Instead of your own server:** the rules are a public contract, [anyone can run a session's blocks again](https://flyby.network/docs/council/#witness)
   in its first seven days, and a contract on Stellar holds the money. You still have to trust the operator. [The three ways compared](https://flyby.network/use/#compare)
 - **With a contract you already have:** one of Stellar's examples sends its prices to a session with [137 lines added and 1 removed](evidence/single-offer.diff),

@@ -28,7 +28,7 @@
           <div id="games"><dt>Games and live events</dt><dd>Everybody plays in the same place at once. A contract checks every move, and Stellar gets the results. <a data-app="outgrow">Play %CELL%</a></dd></div>
           <div id="devices"><dt>Devices and meters</dt><dd>A session can add up a charger's readings and send Stellar the total. We haven't built an app for this. <a href="/docs/timers/">How timers work</a></dd></div>
         </dl>
-        <p class="after">It isn't only for these. Flyby suits anything where many people or programs act on the same thing at once.</p>
+        <p class="after">It suits anything where many people or programs act on the same thing at once.</p>
       </section>
 
       <section id="existing">
@@ -44,18 +44,18 @@
         <table class="plain reach three">
           <thead><tr><th></th><th>Each change on Stellar</th><th>Your own server</th><th>Flyby</th></tr></thead>
           <tbody>
-            <tr><td>Time for the 50 changes</td><td data-in="Stellar">About 4 minutes, at one a ledger</td><td data-in="Your server">As quick as your server</td><td data-in="Flyby">5.3 seconds <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/single-offer.txt">on a busy laptop</a>, with 4 before it to lock the price and 3 after it to commit</td></tr>
+            <tr><td>Time for the 50 changes</td><td data-in="Stellar">About 4 minutes, at one a ledger</td><td data-in="Your server">As quick as your server</td><td data-in="Flyby">5.3 seconds <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/single-offer.txt">on a busy laptop</a>. Locking the price before took 4, and the commit after it 3</td></tr>
             <tr><td>Transactions on Stellar</td><td data-in="Stellar">50</td><td data-in="Your server">1</td><td data-in="Flyby">2, and 2 more to bring the record home</td></tr>
             <tr><td>Who can check the changes</td><td data-in="Stellar">Stellar's validators check each one</td><td data-in="Your server">You</td><td data-in="Flyby">Anyone can <a href="/docs/council/#witness">run the blocks again</a>, in a session's first seven days</td></tr>
             <tr><td>Who holds the money</td><td data-in="Stellar">A contract</td><td data-in="Your server">You, or a contract that pays when you say so</td><td data-in="Flyby">A contract, and a payout needs the operator's signature</td></tr>
             <tr><td>If it goes silent</td><td data-in="Stellar">Nothing changes, as there's no operator</td><td data-in="Your server">Your users depend on you</td><td data-in="Flyby"><a href="/security/#way-out">Records can be taken back</a> about an hour after asking and tokens about a day after, as last saved on Stellar</td></tr>
             <tr><td>What you write</td><td data-in="Stellar">One contract</td><td data-in="Your server">The server, sign-in and payouts</td><td data-in="Flyby">Two contracts. The SDK has sign-in, deposits and withdrawals</td></tr>
-            <tr><td>Real money</td><td data-in="Stellar">Yes</td><td data-in="Your server">Yes</td><td data-in="Flyby">No. It's an unaudited prototype on testnet</td></tr>
+            <tr><td>Real money</td><td data-in="Stellar">Yes</td><td data-in="Your server">Yes</td><td data-in="Flyby">Not yet: testnet only, and no outside audit so far</td></tr>
           </tbody>
         </table>
         </div>
         <p id="trust">You still have to trust the operator. It could <a href="/security/#operator">commit a wrong state or pay deposits out wrongly</a>.</p>
-        <p>Fees are no reason to choose Flyby. An offer in Stellar's own order book <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">cost 0.00001 XLM</a>, and locking a small record for a session <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">0.079</a>, both on testnet.</p>
+        <p>Fees are low on Stellar already. What a session saves is time. An offer in Stellar's own order book <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/offers.txt">cost 0.00001 XLM</a>, and locking a small record for a session <a href="https://github.com/FlybyNetwork/flyby/blob/main/evidence/fees.txt">0.079</a>, both on testnet.</p>
       </section>
 
       <section id="quoting">
