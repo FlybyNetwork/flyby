@@ -31,6 +31,7 @@ test("an answer is broken off if the engine's error says so, whatever its caller
   assert(isTorn(answer(failed)) && isFailed(answer(failed)));
   assert(!isFailed(answer({ error: { code: -32050, message: "retry the view" } })));
   assert(!isFailed(answer({ error: { code: -32602, message: "no such contract" } }, "simulation batch failed")));
+  assert(!isFailed(answer({ error: { code: -32602, message: "invalid params: simulation batch exceeds backend limits" } }, "simulation batch failed")));
   assert(!isTorn(answer({ result: "read" }, "retry the view")));
   assert(!isTorn(answer({ error: { code: -32602, message: "no such contract" } }, "retry the view")));
   // The engine repeats what it doesn't know.

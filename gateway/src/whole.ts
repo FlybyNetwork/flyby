@@ -6,9 +6,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 const TORN = /retry the view|simulation could not complete|kSyscallErrorCodeInvalidSyscallInput|simulation batch exceeds backend limits|simulation batch failed/;
 /** Whether its answer says so, in the error's `message`. That has words of the engine alone, while `id` and the error's `data`
  * repeat what the caller wrote. */
-export const isTorn = (answer: string) => TORN.test(answer) && TORN.test(JSON.parse(answer).error?.message);
+const says = (words: RegExp, answer: string) => words.test(answer) && words.test(JSON.parse(answer).error?.message);
+export const isTorn = (answer: string) => says(TORN, answer);
 /** Whether such an answer can also mean that the engine is broken. */
-export const isFailed = (answer: string) => isTorn(answer) && answer.includes("simulation batch failed");
+export const isFailed = (answer: string) => says(/simulation batch failed/, answer);
 export const VIEW_TRIES = 20;
 /** Past those it goes on for this long, as each of many short blocks can break off a long read. */
 export const VIEW_MS = 5000;
