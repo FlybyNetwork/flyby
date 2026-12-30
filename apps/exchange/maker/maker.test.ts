@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { type ContractAddress, toBase58 } from "@thruputchain/client";
+import { type ContractAddress, ThruputError, toBase58 } from "@thruputchain/client";
 import type { Flyby } from "@flyby/sdk";
 import type { MakerOptions } from "./maker.ts";
 import { LOT } from "../src/market.ts";
@@ -45,7 +45,11 @@ let since = 0n;
 const price = () => ({ price: priced, at: BigInt(pricedAt()) * 1_000_000n, fast: since ? 0n : 1000n, slow: since ? 0n : 1000n, since });
 const sdk = await import("@flyby/sdk");
 mock.module("@flyby/sdk", {
-  namedExports: { ...sdk, lasting: async () => {}, run: async (_: unknown, orders: Omit<Order, "id">[]) => ({ receipt: replace(orders) }) },
+  namedExports: { ...sdk, lasting: async () => {}, run: async (_: unknown, orders: Omit<Order, "id">[]) => {
+    const receipt = Object.assign(replace(orders), { blockHeight: height });
+    if (!orders.length && !isStill) height++;
+    return { receipt };
+  } },
 });
 mock.module("@thruputchain/client/contracts", {
   namedExports: { DefaultWallet: { v0_1: { execute: { decodeReceipt: (receipt: unknown) => ({ value: [receipt] }) } } } },
@@ -67,14 +71,25 @@ function trade(buy: boolean, price: bigint, lots: bigint) {
 }
 /** How long the list of trades takes. */
 let reading = 0;
+/** Whether no block follows the one in which the maker took its offers away. */
+let isStill = false;
+/** How many blocks the list of trades is behind. */
+let behind = 0n;
+/** The block of an answer from before its offers went in. */
+let early: bigint | undefined;
+/** The first block that the session still has. */
+let kept = 0n;
 /** One trade a page. */
 const getEvents = async ({ start, cursor }: { start?: { anchor: { blockHeight: bigint } }; cursor?: string }) => {
   if (reading) await sleep(reading);
+  if (start && start.anchor.blockHeight < kept) {
+    throw new ThruputError("nativeRpcError", "gone", { context: { code: -32013, data: { kind: "historyUnavailable", oldestIndexedBlockHeight: kept } } } as never);
+  }
   const at = cursor ? Number(cursor) : trades.findIndex((t) => t.blockHeight >= start!.anchor.blockHeight);
   return {
     events: at < 0 ? [] : trades.slice(at, at + 1),
     nextCursor: at < 0 || at + 1 >= trades.length ? null : String(at + 1),
-    latestIndexedBlockHeight: height,
+    latestIndexedBlockHeight: height - behind,
   };
 };
 mock.module("../src/exchange.ts", {
@@ -93,7 +108,8 @@ mock.module("../src/exchange.ts", {
         orders: {
           view: async () => {
             looked();
-            return { value: { bids: side(true), asks: side(false) } };
+            if (early) return { value: { bids: [], asks: [] }, stateBlockHeight: early };
+            return { value: { bids: side(true), asks: side(false) }, stateBlockHeight: height };
           },
         },
       },
@@ -101,8 +117,10 @@ mock.module("../src/exchange.ts", {
   },
 });
 const saved: Record<string, string | undefined> = { stellar: "11".repeat(32), engine: "22".repeat(32), app: XLM, approved: XLM };
+/** What it wrote down last. */
+let file: { day?: { began?: object | null; whole?: { began?: object }; block?: string } } = {};
 mock.module("../../saved.ts", {
-  namedExports: { load: () => saved, save: () => {}, gather: async () => {}, sameCode: () => {} },
+  namedExports: { load: () => saved, save: (_: string, its: typeof file) => (file = structuredClone(its)), gather: async () => {}, sameCode: () => {} },
 });
 const { startMaker } = await import("./maker.ts");
 
@@ -202,6 +220,292 @@ test("a loss that no round of the old day saw counts in the new one", async (t) 
   }
 });
 
+/** It loses 3%, with the limit at 5%, and ends. Then the session lets those blocks go. */
+async function loseAndEnd(t: TestContext, isKilled = false) {
+  t.after(() => (kept = 0n));
+  afresh();
+  const { said, stop } = await start(t);
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  trade(true, 1n, 200_000n);
+  height += 1000n;
+  await sleep(600);
+  const before = file.day;
+  await stop();
+  assert(!said.includes("stopped for today"));
+  (saved as { day?: unknown }).day = structuredClone(isKilled ? before : file.day);
+  height += 1000n;
+  kept = height - 300n;
+}
+const day = () => (saved as { day?: { date: string } }).day!;
+
+test("a loss from blocks that the session let go still counts after a stop, but not the day after", async (t) => {
+  for (const isLater of [false, true]) {
+    await loseAndEnd(t);
+    if (isLater) day().date = "2026-01-01";
+    const { said, stop } = await start(t);
+    await until("offers again", () => open.length > 0);
+    trade(true, 1n, 200_000n);
+    if (isLater) await sleep(1000);
+    else await until("the stop", () => said.includes("stopped for today"));
+    assert.deepEqual([open.length > 0, said.includes("stopped for today"), said.includes("uncounted")], [isLater, !isLater, false]);
+    await stop();
+  }
+});
+
+test("a loss that the last round of a day counted is not held against the next one", async (t) => {
+  t.after(() => (kept = 0n));
+  afresh();
+  let rests = false;
+  const { said, stop } = await start(t, {}, undefined, () => rests);
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  trade(true, 1n, 200_000n);
+  rests = true;
+  await until("sleep", () => said.at(-1) === "asleep");
+  await stop();
+  (saved as { day?: unknown }).day = structuredClone(file.day);
+  day().date = "2026-01-01";
+  height += 1000n;
+  kept = height - 300n;
+  const next = await start(t);
+  await until("offers again", () => open.length > 0);
+  trade(true, 1n, 200_000n);
+  await sleep(1000);
+  assert.deepEqual([open.length > 0, next.said.includes("stopped for today"), next.said.includes("uncounted")], [true, false, false]);
+});
+
+test("one that ends just after it fell asleep loses no day either, stopped or killed", async (t) => {
+  t.after(() => (kept = 0n));
+  for (const isKilled of [false, true]) {
+    kept = 0n;
+    afresh();
+    let rests = false;
+    const { said, stop } = await start(t, {}, undefined, () => rests);
+    await until("offers", () => open.length > 0 && said.includes("quoting"));
+    rests = true;
+    await until("sleep", () => said.at(-1) === "asleep");
+    await sleep(600);
+    const its = structuredClone(file.day);
+    await stop();
+    (saved as { day?: unknown }).day = isKilled ? its : structuredClone(file.day);
+    height += 1000n;
+    kept = height - 300n;
+    const next = await start(t);
+    await until("offers again", () => open.length > 0);
+    assert(!next.said.includes("uncounted"));
+    await next.stop();
+  }
+});
+
+test("a note that nothing can trade counts for nothing once an earlier version went on from that file", async (t) => {
+  // That one reads and writes what it knows, and leaves the rest as it is. It writes its funds before it trades, and takes them out to refill.
+  for (const isRefilling of [false, true]) {
+    await loseAndEnd(t);
+    const { began: _, ...its } = file.day!;
+    assert(its.whole!.began);
+    (saved as { day?: unknown }).day = structuredClone(isRefilling ? its : { ...its, began: its.whole!.began });
+    const { said, stop } = await start(t);
+    await until("the stop", () => said.includes("stopped for today"));
+    assert.deepEqual([open.length, said.includes("uncounted")], [0, true]);
+    await stop();
+  }
+});
+
+test("a start on such a file that is stopped before its first count still writes a note of its own", async (t) => {
+  t.after(() => ([behind, pricedAt] = [0n, () => Date.now()]));
+  await loseAndEnd(t);
+  kept = 0n;
+  const { whole } = file.day!;
+  (saved as { day?: unknown }).day = structuredClone({ ...file.day, began: whole!.began });
+  file = {};
+  const at = Date.now() - 6000;
+  [behind, pricedAt] = [2000n, () => at];
+  const { said, stop } = await start(t);
+  await until("no price", () => said.includes("no fresh price"));
+  assert.deepEqual(file, {});
+  behind = 0n;
+  await stop();
+  assert(file.day?.whole);
+  assert.equal(file.day.began, null);
+});
+
+test("one that was killed in a refill still knows the day's losses without the blocks", async (t) => {
+  t.after(() => ([kept, isStill] = [0n, false], delete saved.deposit));
+  for (const isAtRest of [false, true]) {
+    kept = 0n;
+    afresh();
+    let fail = () => {};
+    const deposit = () => new Promise((_, no) => (fail = () => no(new Error("fetch failed"))));
+    const { said, stop } = await start(t, { deposit });
+    await until("offers", () => open.length > 0 && said.includes("quoting"));
+    trade(true, 1n, 200_000n);
+    height += 1000n;
+    await sleep(600);
+    isStill = isAtRest;
+    balances[XLM]! -= 43_000n * UNIT;
+    // A session at rest makes a block now and then.
+    if (isAtRest) setTimeout(() => height++, 1500);
+    await until("the refill", () => said.includes("restocking"));
+    const its = structuredClone(file.day);
+    isStill = false;
+    await sleep(300);
+    fail();
+    await stop();
+    (saved as { day?: unknown }).day = its;
+    Object.assign(balances, { [XLM]: 48_000n * UNIT, [DOLLAR]: 6000n * UNIT });
+    height += 1000n;
+    kept = height - 300n;
+    const next = await start(t);
+    await until("offers again", () => open.length > 0);
+    trade(true, 1n, 200_000n);
+    await until("the stop", () => next.said.includes("stopped for today"));
+    assert(!next.said.includes("uncounted"));
+    await next.stop();
+  }
+});
+
+test("an answer from before its offers went in does not count as an empty book", async (t) => {
+  t.after(() => ([early, pricedAt] = [undefined, () => Date.now()]));
+  afresh();
+  const { said } = await start(t);
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  const at = Date.now() - 6000;
+  [early, pricedAt] = [height - 1n, () => at];
+  height += 1000n;
+  await until("no price", () => said.includes("no fresh price"));
+  await sleep(600);
+  assert.deepEqual([open.length > 0, file.day!.whole], [true, undefined]);
+});
+
+test("a block that can still get a trade is not taken for counted", async (t) => {
+  t.after(() => (isStill = false));
+  afresh();
+  const { said, stop } = await start(t);
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  isStill = true;
+  await stop();
+  assert.deepEqual([open.length, file.day!.whole], [0, undefined]);
+});
+
+test("while it waits for a price and the list of trades is behind, it sends nothing and says why it waits", async (t) => {
+  t.after(() => ([behind, pricedAt] = [0n, () => Date.now()]));
+  afresh();
+  const { said } = await start(t);
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  const at = Date.now() - 6000;
+  [behind, pricedAt] = [500n, () => at];
+  await until("no price", () => said.at(-1) === "no fresh price");
+  const before = puts;
+  await sleep(2000);
+  assert.deepEqual([puts, said.includes("retrying")], [before, false]);
+});
+
+test("each day keeps the block it began with, which is all that an earlier version reads", async (t) => {
+  // Its first day, and one that such a version began.
+  for (const isFirst of [true, false]) {
+    afresh();
+    const began = height;
+    if (!isFirst) (saved as { day?: unknown }).day = { date: new Date().toISOString().slice(0, 10), block: String(began) };
+    const { said, stop } = await start(t);
+    await until("offers", () => open.length > 0 && said.includes("quoting"));
+    trade(true, 1n, 200_000n);
+    height += 1000n;
+    await sleep(600);
+    await stop();
+    assert.equal(file.day!.block, String(began));
+    day().date = "2026-01-01";
+    const next = await start(t);
+    await until("offers the day after", () => open.length > 0);
+    await until("its first block", () => BigInt(file.day!.block!) > began + 1n);
+    await next.stop();
+  }
+});
+
+test("a trade counts once, also in the block that the next count begins with", async (t) => {
+  afresh();
+  const { said } = await start(t);
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  trade(true, 1n, 200_000n);
+  await sleep(600);
+  // The newest 200 blocks are read again each time.
+  for (const more of [200n, 1n, 1000n]) {
+    height += more;
+    await sleep(600);
+  }
+  assert(!said.includes("stopped for today"));
+  trade(true, 1n, 200_000n);
+  await until("the stop", () => said.includes("stopped for today"));
+});
+
+test("one that was killed has what it wrote down last, and none of the losses that yesterday saw", async (t) => {
+  t.after(() => (kept = 0n));
+  for (const isLater of [false, true]) {
+    kept = 0n;
+    afresh();
+    const { said, stop } = await start(t);
+    await until("offers", () => open.length > 0 && said.includes("quoting"));
+    trade(true, 1n, 200_000n);
+    height += 1000n;
+    await sleep(600);
+    const real = performance.now.bind(performance);
+    const clock = t.mock.method(performance, "now", () => real() + 61_000);
+    await sleep(1000);
+    const its = structuredClone(file.day);
+    await stop();
+    clock.mock.restore();
+    (saved as { day?: unknown }).day = its;
+    kept = height - 300n;
+    if (isLater) day().date = "2026-01-01";
+    const next = await start(t);
+    await until("offers again", () => open.length > 0);
+    trade(true, 1n, 200_000n);
+    if (isLater) await sleep(1000);
+    else await until("the stop", () => next.said.includes("stopped for today"));
+    assert.deepEqual([next.said.includes("stopped for today"), next.said.includes("uncounted")], [!isLater, false]);
+    await next.stop();
+  }
+});
+
+test("one that was killed with offers out stops for the day if the blocks after that are gone", async (t) => {
+  t.after(() => (pricedAt = () => Date.now()));
+  for (const [isLater, waits] of [[false, false], [false, true], [true, false], [true, true]]) {
+    await loseAndEnd(t, true);
+    if (isLater) day().date = "2026-01-01";
+    const at = Date.now() - 6000;
+    if (waits) pricedAt = () => at;
+    const { said, stop } = await start(t);
+    // The first price it finds can be an old one.
+    if (waits) await until("no price", () => said.includes("no fresh price"));
+    pricedAt = () => Date.now();
+    await until("the stop", () => said.includes("stopped for today"));
+    assert.deepEqual([open.length, said.includes("quoting"), said.includes("uncounted")], [0, false, true]);
+    // The day after starts where this one ended.
+    day().date = "2026-01-01";
+    await until("offers the day after", () => open.length > 0);
+    await stop();
+  }
+});
+
+test("a long time without a price costs it no day, and hides no loss from before it", async (t) => {
+  t.after(() => ([kept, pricedAt] = [0n, () => Date.now()]));
+  afresh();
+  const { said } = await start(t);
+  await until("offers", () => open.length > 0 && said.includes("quoting"));
+  trade(true, 1n, 200_000n);
+  const at = Date.now() - 6000;
+  pricedAt = () => at;
+  await until("no price", () => said.at(-1) === "no fresh price");
+  height += 1000n;
+  kept = height - 300n;
+  pricedAt = () => Date.now();
+  assert(file.day!.whole);
+  await until("offers again", () => open.length > 0);
+  assert.equal(file.day!.whole, undefined, "its file still says that nothing can trade");
+  assert(!said.includes("stopped for today"));
+  trade(true, 1n, 200_000n);
+  await until("the stop", () => said.includes("stopped for today"));
+  assert(!said.includes("uncounted"));
+});
+
 test("somebody who trades with it all the time does not keep its offers where they are", async (t) => {
   Object.assign(balances, { [XLM]: 50_000n * UNIT, [DOLLAR]: 6000n * UNIT });
   open = [];
@@ -282,6 +586,45 @@ test("a price that jumps takes its offers away, until the new one has held", asy
   await until("they are gone", () => !open.length && said.at(-1) === "the price jumped");
   await sleep(600);
   assert.equal(open.length, 0);
+});
+
+test("a clock that was a day ahead and is set right does not hold it up for that day", async (t) => {
+  afresh();
+  t.after(() => (priced = 40_000_000n));
+  const [date, time] = [Date.now, performance.now.bind(performance)];
+  const clock = t.mock.method(Date, "now", () => date() + 86_400_000);
+  const { said } = await start(t);
+  await until("its offers are in the book", () => open.length === 16);
+  priced = 20_000_000n;
+  await until("they are gone", () => !open.length && said.at(-1) === "the price jumped");
+  clock.mock.restore();
+  await sleep(600);
+  assert.equal(open.length, 0);
+  t.mock.method(performance, "now", () => time() + 61_000);
+  await until("offers again", () => open.length === 16);
+});
+
+for (const arrives of [true, false]) test(`nor is a refill held up by it, ${arrives ? "the one after" : "nor one that does not arrive"}`, async (t) => {
+  // So that it ends whatever it waits for.
+  t.after(() => (balances[XLM] = 50_000n * UNIT));
+  afresh();
+  balances[XLM] = 1000n * UNIT;
+  const [date, time] = [Date.now, performance.now.bind(performance)];
+  const clock = t.mock.method(Date, "now", () => date() + 86_400_000);
+  let sent = 0;
+  const deposit = async (_from: unknown, _token: unknown, _to: unknown, amount: bigint) => {
+    sent++;
+    if (arrives) balances[XLM]! += amount;
+    return "hash";
+  };
+  const { said } = await start(t, { deposit }, undefined, () => true);
+  await until("the refill", () => (arrives ? said.at(-1) === "asleep" : sent === 1));
+  await sleep(300);
+  clock.mock.restore();
+  balances[XLM] = 1000n * UNIT;
+  // Ten minutes between two refills, and a minute and a half for a deposit.
+  t.mock.method(performance, "now", () => time() + (arrives ? 601_000 : 91_000));
+  await until("the end of the wait", () => (arrives ? sent === 2 : said.includes("retrying")));
 });
 
 test("after a gap in the prices it does not take silence for calm", async (t) => {

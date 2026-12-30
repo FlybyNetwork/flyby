@@ -50,6 +50,8 @@ every page, and `Ctrl-C` stops them.
   On a Mac with an Intel chip only Docker works.
 - With all apps it takes 8 GB of memory, well over 10 GB of free disk, and right after the start about 6 processor threads.
 - On an ext4 disk, which Docker usually has, the engine stops for good at about 8.4 million blocks, [a day at full speed](https://flyby.network/docs/operator/#disk).
+  With our build of the engine, a new session started with `npm start -- --keep-hours=12` lets old events and receipts go, and stays under that
+  at up to 100 blocks a second. The Docker image can't do this: it has Thruput's release, which keeps everything.
 - It needs no environment variables ([two are optional](https://flyby.network/docs/local/#three-ways)) and no keys. Testnet's faucet pays.
 - Ports 5172, 8787 and 8788 have to be free. The apps are at 5171, 5173, 5175 to 5179 and 5181 to 5184.
 
