@@ -941,6 +941,8 @@ async function keeping(t: TestContext, saved: object) {
   const clock = Date.now;
   let ahead = 600_000 - (clock() % 3_600_000);
   t.mock.method(Date, "now", () => clock() + ahead);
+  const passed = performance.now.bind(performance), began = ahead;
+  t.mock.method(performance, "now", () => passed() + ahead - began);
   t.mock.timers.enable({ apis: ["setInterval"] });
   // Its file is written every five seconds, which takes too long where hours go by. A stop writes it too.
   const every = globalThis.setInterval;
@@ -1052,7 +1054,7 @@ async function keeping(t: TestContext, saved: object) {
     data.writeUint64(BigInt(column * 5) * 1_000_000_000n);
     stream.take([{ contract: toBase58(address(9)), topics: [flyby_engine.v0_1.PriceEvent.signature], data: data.finish(), block: 8, tx: "t" }]);
   };
-  /** An hour later on the clock alone, and then a minute. */
+  /** An hour later on the clocks alone, and then a minute. */
   const hourLater = async () => {
     ahead += 3_600_000;
     await minutes();

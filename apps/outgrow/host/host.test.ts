@@ -149,8 +149,8 @@ test("the standings and the rounds on Stellar are looked at once an hour, also w
     // One try that failed is no trouble yet, as they last for weeks.
     assert(!at.wrong.has("renew"));
     // Only the clock moves on, or every timer would run through the hour.
-    const now = Date.now;
-    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    const now = performance.now.bind(performance);
+    const clock = mock.method(performance, "now", () => now() + 3_600_000);
     await at.after(6000);
     assert.deepEqual(renewed, ["C1", "C2"]);
     clock.mock.restore();
@@ -164,8 +164,8 @@ test("they aren't renewed before a deposit that is signed and not through, but a
   await withPurse(480, "the earlier", async (at) => {
     await at.after(6000);
     assert.deepEqual([at.kept(), renewed, at.told], [undefined, [], ["renew"]]);
-    const now = Date.now;
-    const clock = mock.method(Date, "now", () => now() + 3_600_000);
+    const now = performance.now.bind(performance);
+    const clock = mock.method(performance, "now", () => now() + 3_600_000);
     await at.after(6000);
     clock.mock.restore();
     assert.deepEqual(renewed, ["C1", "C2"]);
@@ -178,8 +178,8 @@ test("so are they in a session that is full or ends, and it's told if that fails
     renewed.length = 0;
     await withPurse(480, undefined, async (at) => {
       let hours = 0;
-      const now = Date.now;
-      const clock = mock.method(Date, "now", () => now() + hours * 3_600_000);
+      const now = performance.now.bind(performance);
+      const clock = mock.method(performance, "now", () => now() + hours * 3_600_000);
       try {
         await at.after(11_000);
         assert(!at.wrong.has("renew"));

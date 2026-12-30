@@ -92,7 +92,7 @@ test("it says which one isn't there, and signs nothing that costs too much", asy
 
 test("a program looks once an hour, and it's trouble once that failed twice in a row", async (t) => {
   let now = 0, asked = 0, works = false;
-  t.mock.method(Date, "now", () => now);
+  t.mock.method(performance, "now", () => now);
   const told: { job?: unknown }[] = [];
   const look = renewer(async () => {
     asked++;
@@ -112,7 +112,7 @@ test("a program looks once an hour, and it's trouble once that failed twice in a
 
 test("one that never ends is a miss as well", async (t) => {
   let now = 0;
-  t.mock.method(Date, "now", () => now);
+  t.mock.method(performance, "now", () => now);
   const look = renewer(() => new Promise(() => {}), () => {});
   void look();
   assert.equal(await look(), true);
@@ -121,8 +121,24 @@ test("one that never ends is a miss as well", async (t) => {
   assert.equal(await look(), false);
 });
 
+test("a clock that was weeks ahead when the program began, and is then set right, puts off no look", async (t) => {
+  let passed = 0, ahead = 60 * 86_400_000, asked = 0;
+  t.mock.method(Date, "now", () => ahead + passed);
+  t.mock.method(performance, "now", () => passed);
+  const look = renewer(async () => void asked++, () => {});
+  await look();
+  ahead = 0;
+  passed += 3_599_000;
+  await look();
+  assert.equal(asked, 1, "within the hour");
+  passed += 1000;
+  await look();
+  assert.equal(asked, 2, "an hour later");
+});
+
 test("the alarm hears of it from a program without a loop of its own, until that stops", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval", "Date"], now: 1 });
+  t.mock.method(performance, "now", () => Date.now());
   const heard: boolean[] = [];
   const stop = keepRenewed(async () => { throw new Error("Stellar is away"); }, () => {}, { went: (_job, well) => void heard.push(well), over() {}, alive() {} });
   const minutes = async (count: number) => {

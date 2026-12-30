@@ -60,8 +60,9 @@ const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function renewer(work: () => Promise<void>, report: (event: Record<string, unknown>) => void) {
   let next = 0, missed = 0;
   return async () => {
-    if (Date.now() >= next) {
-      next = Date.now() + HOUR_MS;
+    // By a clock that nobody sets: one that was weeks ahead and is set right would put it off for as long.
+    if (performance.now() >= next) {
+      next = performance.now() + HOUR_MS;
       // Counted until it went well, as one that never ends is a miss too.
       missed++;
       await work().then(() => { missed = 0; }, (e) => report({ kind: "retrying", job: "renew", why: reasonOf(e) }));
