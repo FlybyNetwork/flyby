@@ -117,6 +117,8 @@ Our public session's contracts, [as it names them now](live/contracts.ts):
 - Stellar checks signatures, not the work. A bad operator could commit a wrong state or pay deposits out wrongly, but never more of a
   token than was deposited with it. An app's contract on Stellar can [refuse what breaks its rules](https://flyby.network/docs/stellar/#check).
 - If the operator signs alone, whoever steals its key can take every deposit, unless there's [a limit for each day](https://flyby.network/docs/operator/#owner).
+  Our public session has none. Anybody can get test money, so a stranger could use up a day's limit by paying in and out, and nobody else
+  could withdraw until the next day. An operator with real money sets one with `npm run operator -- limit`.
 - If it goes silent, players can take out their tokens [about a day after asking](https://flyby.network/leave/), as of the results that it
   posts every five minutes. Our apps' contracts can take their records back about an hour after asking, as of the last commit. [Sealed
   bids](https://flyby.network/docs/templates/auction/#limits) can only once the operator is closed. [We tried it](evidence/README.md#the-way-out).
