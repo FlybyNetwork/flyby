@@ -1045,7 +1045,7 @@ test("long answers, requests that are no good and reads that nobody waits for co
   };
   const askChecked = options.journal.askChecked.bind(options.journal);
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
-  const journal = { blocks, askChecked } as unknown as Journal;
+  const journal = { newest: 9, blocks, askChecked } as unknown as Journal;
   t.after(await startServer({ ...options, port: 9771, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 0.5, faucet: 1 } }));
   t.after(await startServer({ ...options, port: 9773, node: "http://127.0.0.1:9772", pace, journal, limits: { callsPerSecond: 10, faucet: 1 } }));
   const post = (port: number, from: string, body: string) => fetch(`http://127.0.0.1:${port}/rpc`, { method: "POST", headers: { "x-forwarded-for": from }, body }).then(({ status }) => status);
@@ -1135,7 +1135,7 @@ test("a stream tells twice a second that the session goes on, and no more once i
 });
 
 test("blocks that the engine let go come from where they were put, and one that isn't there either is said to be gone", async (t) => {
-  const [journal, packs] = ["engine", "packs"].map((from) => ({ oldest: async () => 100, blocks: async (height: number) => (height < 100 ? [] : [{ height, from, calls: [] }]) }));
+  const [journal, packs] = ["engine", "packs"].map((from) => ({ newest: 200, oldest: async () => 100, blocks: async (height: number) => (height < 100 ? [] : [{ height, from, calls: [] }]) }));
   t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => 500, port: 9634 }));
   const ask = async (path: string) => {
     const answer = await fetch(`http://127.0.0.1:9634/${path}`);
@@ -1149,7 +1149,7 @@ test("blocks that the engine let go come from where they were put, and one that 
 test("blocks that go while they are read come from where they were put", async (t) => {
   let oldest = 500, isLost = false;
   const errors: unknown[] = [];
-  const journal = { blocks: async (height: number) => {
+  const journal = { newest: 700, blocks: async (height: number) => {
     if (height === 500) oldest = 600;
     if (isLost) throw new Error("The signature of a call is lost");
     return [{ height, from: "engine", calls: [] }];
@@ -1158,12 +1158,12 @@ test("blocks that go while they are read come from where they were put", async (
   t.after(await startServer({ ...options, journal: journal as unknown as Journal, packs: packs as unknown as ServerOptions["packs"], oldest: () => oldest, port: 9652, onError: (e) => errors.push(e) }));
   const ask = async (height: number) => {
     const answer = await fetch(`http://127.0.0.1:9652/blocks?from=${height}`);
-    return [answer.status, answer.ok && (await answer.json())[0].from];
+    return [answer.status, answer.ok && (await answer.json())[0].from, answer.headers.get("newest-block")];
   };
-  assert.deepEqual(await ask(500), [200, "packs"]);
-  assert.deepEqual(await ask(600), [200, "engine"]);
+  assert.deepEqual(await ask(500), [200, "packs", null]);
+  assert.deepEqual(await ask(600), [200, "engine", "700"]);
   [oldest, isLost] = [500, true];
-  assert.deepEqual(await ask(500), [200, "packs"]);
+  assert.deepEqual(await ask(500), [200, "packs", null]);
   assert.equal((await ask(600))[0], 502, "that one is still there, so it's a fault");
   assert.match(String(errors), /^Error: The signature of a call is lost$/);
 });
@@ -1172,7 +1172,7 @@ test("the council reads blocks however busy the visitors are", async (t) => {
   const [one, stranger] = [Keypair.random(), Keypair.random()];
   let letGo = () => {};
   const free = new Promise<void>((done) => (letGo = done));
-  const journal = { blocks: async (from: number) => (from === 1 ? free.then(() => []) : []) } as unknown as Journal;
+  const journal = { newest: 9, blocks: async (from: number) => (from === 1 ? free.then(() => []) : []) } as unknown as Journal;
   const council = { threshold: 2, members: [{ url: "", key: one.publicKey() }] };
   t.after(await startServer({ ...options, journal, port: 9629, status: { ...options.status, council }, limits: { callsPerSecond: 40, faucet: 1 } }));
   const ask = async (query: string, from: string, by?: Keypair, signed = query) => {
@@ -1282,7 +1282,7 @@ test("one address that runs into debt does not shut out the others of its range"
   const askChecked = options.journal.askChecked.bind(options.journal);
   const pace = { called: async () => {} } as unknown as ServerOptions["pace"];
   const limits = { callsPerSecond: 400, faucet: 1 };
-  t.after(await startServer({ ...options, port: 9782, pace, limits, journal: { blocks, askChecked } as unknown as Journal }));
+  t.after(await startServer({ ...options, port: 9782, pace, limits, journal: { newest: 9, blocks, askChecked } as unknown as Journal }));
   const ask = async (from: string, path: string, body?: string) => {
     const answer = await fetch(`http://127.0.0.1:9782${path}`, { method: body ? "POST" : "GET", headers: { "x-forwarded-for": from }, body });
     await answer.text();
@@ -1643,7 +1643,7 @@ test("whoever rents a range of addresses leaves reads of blocks for others", asy
     reading++;
     return new Promise((_, fail) => signal.addEventListener("abort", () => fail(signal.reason)));
   };
-  t.after(await startServer({ ...options, journal: { blocks } as unknown as Journal, port: 9779 }));
+  t.after(await startServer({ ...options, journal: { newest: 9, blocks } as unknown as Journal, port: 9779 }));
   const stop = new AbortController();
   t.after(() => stop.abort());
   const read = (from: string) => fetch("http://127.0.0.1:9779/blocks?from=1", { headers: { "x-forwarded-for": from }, signal: stop.signal });
@@ -1666,7 +1666,7 @@ test("blocks are read no further once whoever asked has left", async (t) => {
     reading = true;
     return new Promise((_, fail) => signal.addEventListener("abort", () => (isOver = true, fail(signal.reason))));
   };
-  t.after(await startServer({ ...options, journal: { blocks } as unknown as Journal, port: 9632 }));
+  t.after(await startServer({ ...options, journal: { newest: 9, blocks } as unknown as Journal, port: 9632 }));
   const stop = new AbortController();
   const asked = fetch("http://127.0.0.1:9632/blocks?from=1", { signal: stop.signal });
   asked.catch(() => {});
@@ -2506,7 +2506,7 @@ test("blocks are told with every call signed, except the newest", async () => {
   await fund(wallet, operator.account.address, 1n);
   const ask = async (at: number | string) => {
     const answer = await fetch(`${url}/blocks?from=${at}`);
-    return { status: answer.status, blocks: answer.ok ? await answer.json() as Block[] : [] };
+    return { status: answer.status, blocks: answer.ok ? await answer.json() as Block[] : [], newest: Number(answer.headers.get("newest-block")) };
   };
   let blocks: Block[] = [];
   for (const end = Date.now() + 10_000; !blocks.some((b) => b.calls.length) && Date.now() < end; await sleep(50)) ({ blocks } = await ask(from));
@@ -2536,6 +2536,12 @@ test("blocks are told with every call signed, except the newest", async () => {
   assert.equal(n, 0);
   assert((await ask(1)).blocks.length <= 100);
   assert.deepEqual((await ask(from + 1_000_000)).blocks, []);
+  // Each says how far it can give them now. Without that a member calls nothing refused.
+  for (const at of [1, from, from + 1_000_000]) {
+    const least = Number((await options.client.getChainTip()).blockHeight) - 1;
+    const { newest } = await ask(at);
+    assert(newest >= least && newest < Number((await options.client.getChainTip()).blockHeight), `${newest} at ${at}, and it had ${least}`);
+  }
   for (const bad of ["0", "-1", "x", "1.5", ""]) assert.equal((await ask(bad)).status, 400);
   // A member names its session, so that it never runs another one's blocks.
   const its = options.status;

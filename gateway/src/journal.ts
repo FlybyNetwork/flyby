@@ -94,6 +94,8 @@ export class Journal {
   #failsSince?: number;
   #fails = 0;
   #network?: string;
+  /** The newest block that it could give when somebody last asked for some. */
+  newest = 0;
 
   /** `onBroken` hears of it once no signature can be kept any more, and so no call be sent, until the program starts again. */
   constructor(file: string, node: string, onBroken?: (why: unknown) => void) {
@@ -203,6 +205,7 @@ export class Journal {
   /** The blocks from `from` on, the first from its call `call` on. Not the newest one, which a crash can still undo. */
   async blocks(from: number, count: number, call = 0, signal?: AbortSignal): Promise<Block[]> {
     const tip = Number((await this.#ask([["getChainTip", {}]]))[0].blockHeight);
+    this.newest = Math.max(this.newest, tip - 1);
     const there = Math.max(0, Math.min(count, MOST_BLOCKS, tip - from));
     if (!there) return [];
     const heights = Array.from({ length: there + 1 }, (_, i) => String(from + i));
