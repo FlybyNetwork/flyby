@@ -4,7 +4,8 @@
 // With --out <folder> --rev <commit>, sdk/pack.ts has it make a project for sdk/src/create.ts to copy. That one needs nothing else of
 // this repository, and takes the crates from the commit on GitHub.
 
-import { execFileSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
+import { once } from "node:events";
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { parseArgs } from "node:util";
@@ -39,7 +40,11 @@ const change = (file: string, ...changes: [from: string, to: string][]) => {
 /** The end of the counter's tests, which an app of its own doesn't need. */
 const cut = (tests: string) => /\n\/\/ From here on it is about the port and the token alone\.[^]*$/.exec(readFileSync(tests, "utf8"))![0];
 
-outlast();
+let npm: ChildProcess | undefined, isStopped = false;
+outlast((signal) => {
+  isStopped = true;
+  npm?.kill(signal);
+});
 try {
   if (from) template(from);
   else counter();
@@ -54,9 +59,9 @@ if (out) {
   own(out);
   process.exit();
 }
-try {
-  execFileSync("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
-} catch {
+npm = spawn("npm", ["install", "--prefer-offline", "--no-audit", "--no-fund", "--loglevel", "error"], { cwd: root, stdio: "inherit" });
+const [code] = await once(npm, "exit").catch(() => [1]);
+if (code !== 0 || isStopped) {
   rmSync(app, { recursive: true });
   fail(`npm install failed, so apps/${name} was taken away again. Run the same command once more when that's solved`);
 }

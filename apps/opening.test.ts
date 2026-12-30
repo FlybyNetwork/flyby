@@ -31,7 +31,7 @@ registerHooks({
     // Node gives no source for an old module without a type.
     if (url.endsWith("/nacl-fast.js")) return { format: "commonjs", source: readFileSync(new URL(url)), shortCircuit: true };
     const loaded = next(url, context);
-    return /\/src\/main\.ts/.test(url) ? { ...loaded, source: Buffer.from(loaded.source as Uint8Array).toString().replaceAll("import.meta.env", "({})") } : loaded;
+    return /\/src\/(main|chrome)\.ts/.test(url) ? { ...loaded, source: Buffer.from(loaded.source as Uint8Array).toString().replaceAll("import.meta.env", "({})") } : loaded;
   },
 });
 
@@ -64,6 +64,8 @@ const pages: [name: string, file: string, open: (visit: number) => unknown, sear
   ["Offer", "/app.json", (visit) => import(`./offer/src/main.ts?${visit}`)],
   ["Exchange", "/market.json", (visit) => import(`./exchange/src/main.ts?${visit}`)],
   ["Exchange's about page", "/market.json", (visit) => import(`./exchange/src/about.ts?${visit}`)],
+  ["Outgrow's about page", "/game.json", (visit) => import(`./outgrow/src/about.ts?${visit}`)],
+  ["Tapline's fair page", "/market.json", (visit) => import(`./tapline/src/fair-page.ts?${visit}`)],
   ["Tapline", "/market.json", (visit) => import(`./tapline/src/main.ts?${visit}`)],
   ["Tapline's XLM", "/market-xlm.json", (visit) => import(`./tapline/src/main.ts?${visit}`), "?xlm"],
   // Bitcoin's is made anew with every session, XLM's may not be.

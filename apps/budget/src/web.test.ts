@@ -118,6 +118,18 @@ test("all their budgets are found from their address, and each can be ended", as
   assert.equal(web.rows().length, 1);
 });
 
+test("a browser that keeps nothing shows their budgets all the same, and ends them", async (t) => {
+  const { sessionStorage } = globalThis;
+  t.after(() => Object.assign(globalThis, { sessionStorage }));
+  const blocked = () => { throw new DOMException("The operation is insecure.", "SecurityError"); };
+  Object.assign(globalThis, { sessionStorage: { getItem: blocked, setItem: blocked } });
+  there = { C0: standing(3n * TOKEN) };
+  const web = await page();
+  assert.equal(web.rows().length, 1);
+  await web.end(0);
+  assert.deepEqual(sent, [["close", "signer", "C0"]]);
+});
+
 test("a budget that is all spent stays on the page until its time is up, with nothing to end or to buy", async () => {
   there = { C0: standing(TOKEN) };
   const web = await page();

@@ -8,7 +8,7 @@ import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { onlyCloses } from "../../keypad.ts";
 import { closer } from "../../late.ts";
-import { Told, typed, xlm } from "../../money.ts";
+import { ofEarlier, Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { patient, together } from "../../patient.ts";
 import { ended } from "../../send.ts";
@@ -379,7 +379,8 @@ async function stopOne(i: number) {
   if (!how) return `Stellar has your request, but the session hasn't acted on it, and may still send it back. ${isStill}`;
   if (how === "refused") return `Program ${i + 1} isn't stopped: the session sent your request back, as it does when it's full. Press Stop again in a minute. ${isStill}`;
   await again();
-  return isOpen() ? `Program ${i + 1} is stopped for good. What's left is for the others.` : "";
+  return ofEarlier(shown?.session === session, `In the budget that you pressed Stop for, program ${i + 1} is stopped for good.`)
+    || (isOpen() ? `Program ${i + 1} is stopped for good. What's left is for the others.` : "");
 }
 
 /** The address of a program that runs elsewhere, if they gave one. */
@@ -667,8 +668,7 @@ on("add", "Adding to the budget", async () => {
   stopped = undefined;
   // What it changed is read while the next button works again.
   void again();
-  if (session !== place.session) return "The money is in the budget that you added it to. This page now shows one that another tab opened since.";
-  return isOn() || !isOurs() || isTaken ? `The ${many() ? "programs have" : "program has"} more to spend now.` : `The money is in. Start the ${programs()} to go on.`;
+  return ofEarlier(session === place.session, "The money is in the budget that you added it to.") || (isOn() || !isOurs() || isTaken ? `The ${many() ? "programs have" : "program has"} more to spend now.` : `The money is in. Start the ${programs()} to go on.`);
 });
 on("run", "", async () => {
   isOfBudget = true;
@@ -700,7 +700,7 @@ on("end", "Asking Stellar to end it", async () => {
   await again();
   say("");
   see("state");
-  return "";
+  return ofEarlier(shown?.session === session, "The budget that you ended is over.");
 });
 
 const { again } = flyby.watch({

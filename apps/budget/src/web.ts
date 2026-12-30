@@ -189,10 +189,22 @@ export function startWeb(form: HTMLFormElement, { signIn, net, token, now }: { s
   onlyCloses(...Object.values(fields));
   form.addEventListener("submit", (e) => e.preventDefault());
   // The page starts over for some who sign in.
-  const kept = JSON.parse(sessionStorage.getItem(FIELDS) ?? "{}") as Record<string, string>;
+  let kept: Record<string, string> = {};
+  try {
+    kept = JSON.parse(sessionStorage.getItem(FIELDS) ?? "{}");
+  } catch (e) {
+    // The rest works in a browser that keeps nothing.
+    console.warn(e);
+  }
   for (const [name, field] of Object.entries(fields)) {
     if (kept[name]) field.value = kept[name];
-    field.addEventListener("change", () => sessionStorage.setItem(FIELDS, JSON.stringify(Object.fromEntries(Object.entries(fields).map(([name, { value }]) => [name, value])))));
+    field.addEventListener("change", () => {
+      try {
+        sessionStorage.setItem(FIELDS, JSON.stringify(Object.fromEntries(Object.entries(fields).map(([name, { value }]) => [name, value]))));
+      } catch (e) {
+        console.warn(e);
+      }
+    });
   }
   signIn.onChange(() => void read());
   void read();

@@ -1,3 +1,4 @@
+import { noKey } from "../../../../closing.ts";
 import { pageOf, txPage } from "../../../../signin.ts";
 import { ARENAS, titleOf, willed } from "../../../src/arenas.ts";
 import { enter, ready, Unfunded } from "../../../src/session.ts";
@@ -50,6 +51,9 @@ export async function contractLink(sim: SimExports): Promise<ContractLink> {
       look();
     },
   }).catch((e: unknown) => {
+    // Wherever they play.
+    const kept = noKey(e, "play");
+    if (kept) throw new KeptOut(kept);
     const message = e instanceof Error ? e.message : "",
       why = e instanceof Unfunded ? message : KEPT_OUT[message];
     // Whoever picked the region stays until they press for another, and is told which one it is.

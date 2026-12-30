@@ -225,7 +225,9 @@ mock.module("../../signin.ts", { namedExports: {
 const brings: boolean[] = [];
 /** Holds up what an end on Stellar does on the session. */
 let ending = Promise.resolve();
-mock.module("../../send.ts", { namedExports: { ended: async () => void (await ending) } });
+/** Whether the session has acted on it. */
+let hasEnded: true | undefined;
+mock.module("../../send.ts", { namedExports: { ended: async () => { await ending; return hasEnded; } } });
 mock.module("../../trust.ts", { namedExports: { ...await import("../../trust.ts"), payable: async () => void stellarAsked.push("payable") } });
 mock.module("../../panel.ts", { namedExports: { startMoney: () => ({ open: async () => {} }) } });
 const settled = async () => { for (let i = 0; i < 20; i++) await turn(); };
@@ -520,6 +522,10 @@ test("each press goes to the stream on the page with its own terms, also if anot
   };
   assert.deepEqual(await press("end"), ["pause 30", "end"]);
   assert.deepEqual(ends, [shown]);
+  hasEnded = true;
+  await press("end");
+  assert.equal(part("notice").textContent, "The stream that you ended is over. This page now shows one that another tab opened since.");
+  hasEnded = undefined;
   assert.deepEqual(await press("pause"), ["pause 30"]);
   assert.deepEqual(await press("collect", { since: at(-10) }), ["collect 30"]);
   assert.deepEqual(await press("close", { ends: at(-60) }), ["close 30"]);

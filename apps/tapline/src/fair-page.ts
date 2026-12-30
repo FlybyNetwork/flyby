@@ -3,6 +3,7 @@ import "@fontsource-variable/geist-mono";
 import "./site.css";
 import "./reading.css";
 import { txPage } from "../../explorer.ts";
+import { startOver } from "../../moved.ts";
 import { GATEWAY, hubLink, loadStatus, startChrome, stellarLink } from "./chrome.ts";
 import { askedIn, PAIRS } from "./market.ts";
 
@@ -11,7 +12,10 @@ startChrome();
 const $ = (id: string) => document.getElementById(id)!;
 const short = (address: string) => `${address.slice(0, 8)}…${address.slice(-4)}`;
 
-const MARKETS = Promise.all([PAIRS.btc, PAIRS.xlm].map(({ file }) => fetch(`/${file}`).then((r) => r.json() as Promise<{ app: string }>).catch(() => undefined)));
+const MARKETS = Promise.all([PAIRS.btc, PAIRS.xlm].map(({ file }) => fetch(`/${file}`, { cache: "no-store" }).then((r) => r.json() as Promise<{ app: string }>).then((market) => {
+  startOver(`/${file}`, market.app);
+  return market;
+}).catch(() => undefined)));
 
 /** Fills the column of each board. The numbers come from Stellar, and only where to look from the session. */
 async function totals() {

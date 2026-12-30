@@ -589,9 +589,19 @@ const owner = () => claimed?.account;
 /** Collects what put-aside keys still have, for whoever plays on this page now. */
 let gathers = () => {};
 
+/** What the browser had no room for yet, and has to come before the keys are read: whoever plays may get other ones by it. */
+let unclaimed: (() => void) | undefined;
+export const claimLater = (claims: () => void) => { unclaimed = claims; };
+/** Throws while there is still no room for it. */
+function settleClaim() {
+  unclaimed?.();
+  unclaimed = undefined;
+}
+
 /** The player's keys as an app writes them: those of whoever signed in, or those at `free` that nobody has yet, made with
  * `fresh` if there are none. For apps that do not use `Account`; `free` is `<app>-test-key` or `<app>-test-keys`. */
 export function playerKeys(free: string, fresh: () => string) {
+  settleClaim();
   const isOurs = claimed && FREE.some((end) => free === claimed!.app + end);
   const place = isOurs ? placeOf(claimed!.app, claimed!.account) : free;
   // Another tab may have moved them since, and this page goes on with those it began with.
@@ -610,6 +620,7 @@ export function playerKeys(free: string, fresh: () => string) {
 
 /** Throws if the player of this page has no keys yet and the browser no room to keep any. An app has a browser's storage to itself. */
 export function roomForKeys() {
+  settleClaim();
   const isTheirs = (place: string) => (claimed ? place === placeOf(claimed.app, claimed.account) : FREE.some((end) => place.endsWith(end)));
   if (Object.keys(localStorage).some(isTheirs)) return;
   localStorage.setItem("room", "0".repeat(500));

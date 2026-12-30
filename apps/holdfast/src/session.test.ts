@@ -70,9 +70,16 @@ class Player {
 mock.module("@flyby/sdk", { namedExports: { ...sdk, engineAddress: (a: string) => a, refusal: (e: { refused?: boolean }) => e.refused, openFlyby: (...how: unknown[]) => opens(...how) } });
 mock.module(new URL("game.ts", import.meta.url).href, { namedExports: { ...game, Match: Room, Shooter: Player } });
 
-mock.module(new URL("../../moved.ts", import.meta.url).href, { namedExports: { whenMoved: (file: string) => void followed.push(file) } });
-/** The files whose news the page waits for. */
-const followed: string[] = [];
+mock.module(new URL("../../moved.ts", import.meta.url).href, { namedExports: {
+  startOver: (file: string, app: string, moved: Moved) => { followed.push(file); loaded.set(file, app); news = moved; },
+  whenMoved: (file: string, moved: Moved, app: string) => { goesOn.push([file, app]); news = moved; },
+  hasLoaded: (file: string, { app }: { app?: string }) => loaded.get(file) === app,
+} });
+type Moved = (now: { app?: string }) => void;
+/** The files whose news the page waits for, the arena it opened from each, and those it goes on to wait for after news that was no reason to start over. */
+const followed: string[] = [], loaded = new Map<string, string>(), goesOn: string[][] = [];
+/** Tells of another arena. */
+let news: Moved;
 
 // The browser's own locks: one page holds it, and asks in vain for what it holds itself.
 let held = false;
@@ -462,6 +469,27 @@ test("a link to a region opens the arena there, by what that region's own page s
   assert.deepEqual(asked, ["https://us/game.json"], "no other region is asked");
   assert.equal(new URL(location.href).searchParams.get("region"), "us");
   assert.equal(followed.at(-1), "https://us/game.json");
+});
+
+test("the page starts over for a new arena in the region they play in, and not for one it has opened on or one elsewhere", async (t) => {
+  const { location, asked } = browse(t, "?play&region=us", ["eu", "us"]);
+  let reloads = 0;
+  Object.assign(location, { reload: () => reloads++ });
+  ({ stop } = await enter(ARENAS, {}));
+  const ofUs = news;
+  goesOn.length = 0;
+  // It went silent, and the page is in the new one before its look at the file.
+  loaded.set("https://us/game.json", "second");
+  ofUs({ app: "second" });
+  assert.deepEqual([reloads, goesOn], [0, [["https://us/game.json", "second"]]]);
+  ofUs({ app: "third" });
+  assert.equal(reloads, 1);
+  stop!();
+  location.href = "https://holdfast.test/?play&region=eu";
+  ({ stop } = await enter(ARENAS, {}));
+  assert.equal(asked.at(-1), "https://eu/game.json");
+  ofUs({ app: "fourth" });
+  assert.deepEqual([reloads, goesOn.at(-1)], [1, ["https://us/game.json", "fourth"]]);
 });
 
 test("the region found stays for the visit and is in the address", async (t) => {

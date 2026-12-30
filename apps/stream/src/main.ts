@@ -9,7 +9,7 @@ import { onlyCloses } from "../../keypad.ts";
 import { sessionClock } from "../../clock.ts";
 import { join } from "../../join.ts";
 import { closer } from "../../late.ts";
-import { exact, Told, typed, xlm } from "../../money.ts";
+import { exact, ofEarlier, Told, typed, xlm } from "../../money.ts";
 import { startMoney } from "../../panel.ts";
 import { beganAt, past } from "../../past.ts";
 import { patient, together } from "../../patient.ts";
@@ -501,7 +501,7 @@ on("fund", "Adding the money", async () => {
   await me.fund(id, clock.now());
   await again();
   say("");
-  return now?.id === id ? "" : "The money is in the stream that you added it to. This page now shows one that another tab opened since.";
+  return ofEarlier(now?.id === id, "The money is in the stream that you added it to.");
 });
 /** Whoever only has the link never needed anything of the session before, and one that is nearly full gives them nothing. */
 const prepared = (whatElse: string) => patient(() => me.prepare(), say).catch((e) => {
@@ -592,7 +592,7 @@ on("end", "Asking Stellar to end it", async () => {
   if (!over) return `Stellar has your request, but the session hasn't acted on it.${now?.paused || left() <= 0 ? "" : " Until it does, the worker goes on earning."}`;
   await again();
   say("");
-  return "";
+  return ofEarlier(now?.id === id, "The stream that you ended is over.");
 });
 
 on("close", "Paying what was earned", async () => {

@@ -717,6 +717,24 @@ test("money that is added is said to be in the budget it went to, also if the pa
   assert.equal(text("notice"), "The money is in the budget that you added it to. This page now shows one that another tab opened since.");
 });
 
+test("what is said after a stop or an end names the budget it was for, if the page shows a later one by then", async () => {
+  const both = { ...running(), programs: [one(), one({ agent: address(2) })] };
+  /** Another tab opens the next one while Stellar and the session act on this. */
+  const opens = (since: Partial<typeof both>) => async () => {
+    others = { 7: { ...both, ...since }, 8: both };
+    place = { ...mine, id: 1n, session: 8n };
+  };
+  await visit(both, mine, { stop: opens({ programs: [one({ per_minute: 0n }), both.programs[1]!] }) });
+  await part("stop1").click();
+  assert.equal(text("notice"), "In the budget that you pressed Stop for, program 1 is stopped for good. This page now shows one that another tab opened since.");
+  await visit(both, mine, { end: opens({ over: true, left: 0n }) });
+  await part("end").click();
+  assert.equal(text("notice"), "The budget that you ended is over. This page now shows one that another tab opened since.");
+  await visit(both, mine, { end: async () => { now = over(); } });
+  await part("end").click();
+  assert.equal(text("notice"), "");
+});
+
 test("after a reload the program goes on, also if the clock here is fast", async () => {
   ahead = 300_000;
   await visit(running(), mine, {}, "7");

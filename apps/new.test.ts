@@ -83,16 +83,19 @@ test("an app that couldn't be copied whole is taken away again", () => {
 test("an app whose install somebody stops is taken away again", async () => {
   const copy = join(at, "copy"), app = join(copy, "apps/trial"), began = join(at, "began");
   writeFileSync(join(at, "bin/npm"), `#!/bin/sh\ntouch "${began}"\nexec sleep 20\n`, { mode: 0o755 });
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  // Ctrl-C in a terminal reaches npm as well, and another program's stop maybe only this one.
+  for (const [signal, isForAll] of [["SIGINT", true], ["SIGTERM", true], ["SIGTERM", false]] as const) {
     rmSync(app, { recursive: true, force: true });
     rmSync(began, { force: true });
-    // Ctrl-C in a terminal reaches npm as well.
     const child = spawn(process.execPath, ["new.ts", "trial"], { cwd: copy, detached: true, stdio: "ignore", env: { ...process.env, PATH: `${join(at, "bin")}${delimiter}${process.env.PATH}` } });
     const ends = new Promise((done) => child.once("exit", (...how) => done(how)));
     while (!existsSync(began)) await wait(20);
     assert(existsSync(app));
-    process.kill(-child.pid!, signal);
+    const asked = performance.now();
+    process.kill(isForAll ? -child.pid! : child.pid!, signal);
     assert.deepEqual(await ends, [1, null]);
+    // It didn't wait for the 20 seconds that npm would take here.
+    assert(performance.now() - asked < 10_000);
     assert(!existsSync(app));
   }
 });

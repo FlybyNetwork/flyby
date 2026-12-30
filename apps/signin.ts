@@ -3,9 +3,10 @@
 
 import { type ContractSigner, needsMemo, NotTaken, type StellarNetwork, type StellarSigner } from "@flyby/sdk";
 import { StrKey } from "@stellar/stellar-sdk";
-import { claim, hasKeys, isOutdated, saveKeys } from "./account.ts";
+import { claim, claimLater, hasKeys, isOutdated, saveKeys } from "./account.ts";
 import { type Arrival, type Onlooker, type Places, scene, small } from "./arrival.ts";
 import { pressBeside } from "./beside.ts";
+import { noKey } from "./closing.ts";
 import { pageOf } from "./explorer.ts";
 import { Told } from "./money.ts";
 import { copyButton, isUnnamed, nameField } from "./names.ts";
@@ -538,7 +539,15 @@ export function startSignIn(options: SignInOptions): SignIn {
     isKept = signedIn(kept);
     know(app, kept.address);
     const now = asking!;
-    if (!enter(kept, answerOf(() => options.goesAlong?.()))) {
+    let isEntered: boolean;
+    try {
+      isEntered = enter(kept, answerOf(() => options.goesAlong?.()));
+    } catch (e) {
+      const why = noKey(e, "log in");
+      if (!why) throw e;
+      return why;
+    }
+    if (!isEntered) {
       // Started over, the page would know nothing of this, and ask again.
       if (!isKept) return "This browser doesn't let the page remember you, which this account needs. Allow cookies and site data, then try again.";
       try {
@@ -736,7 +745,14 @@ export function startSignIn(options: SignInOptions): SignIn {
     if (who || !now) return startOver();
     // Of a round that went to another account meanwhile, nothing stays for the next one.
     const behind = isOutdated(app) ? undefined : answerOf(stays);
-    if (!enter(now)) {
+    let isEntered: boolean;
+    try {
+      isEntered = enter(now);
+    } catch (e) {
+      // The next look tries again.
+      return void console.warn("Not logged in yet:", e);
+    }
+    if (!isEntered) {
       if (behind) sessionStorage.setItem(waiting, behind);
       return startOver();
     }
@@ -752,16 +768,30 @@ export function startSignIn(options: SignInOptions): SignIn {
   const before = whoIs();
   const left = (before && answerOf(() => sessionStorage.getItem(waiting))) ?? undefined;
   answerOf(() => sessionStorage.removeItem(waiting));
-  if (before) {
-    if (!enter(before)) throw new Error("startSignIn has to come before the player's keys are read");
+  function goOn(as: Who) {
+    if (!enter(as)) throw new Error("startSignIn has to come before the player's keys are read");
     // Some browsers forget after a week what a page wrote, so each visit writes it anew.
-    signedIn(before);
+    signedIn(as);
     if (isArriving()) {
       const now = begin();
       now.answer.catch(() => {});
       // After a turn, as above.
       setTimeout(() => void settle(now, who!));
     } else greet();
+  }
+  try {
+    if (before) goOn(before);
+  } catch (e) {
+    if (!noKey(e, "play")) throw e;
+    console.warn(e);
+    // The app asks for the keys again until it gets them, and says why it can't.
+    claimLater(() => {
+      const now = whoIs();
+      if (who || !now) return;
+      goOn(now);
+      // After a turn, as the app is still getting ready.
+      setTimeout(() => { for (const tell of told) tell(who); });
+    });
   }
   draw();
   button.onclick = () => { if (!who) need().catch(() => {}); };
